@@ -1,0 +1,44 @@
+﻿using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace Asswipe.Engine.Graphics
+{
+    public class VulkanMeshAsset : IDisposable
+    {
+        private readonly Vk _vk;
+        private readonly Device _device;
+
+        public Buffer VertexBuffer { get; private set; }
+        public DeviceMemory VertexMemory { get; private set; }
+        public Buffer IndexBuffer { get; private set; }
+        public DeviceMemory IndexMemory { get; private set; }
+        public uint IndexCount { get; private set; }
+
+        public int RefCount { get; private set; } = 1;
+
+        public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount)
+        {
+            _vk = vk;
+            _device = device;
+            VertexBuffer = vBuffer;
+            VertexMemory = vMem;
+            IndexBuffer = iBuffer;
+            IndexMemory = iMem;
+            IndexCount = indexCount;
+        }
+
+        public void AddRef() => RefCount++;
+        public int ReleaseRef() => --RefCount;
+
+        public void Dispose()
+        {
+            unsafe
+            {
+                if (VertexBuffer.Handle != 0) _vk.DestroyBuffer(_device, VertexBuffer, null);
+                if (VertexMemory.Handle != 0) _vk.FreeMemory(_device, VertexMemory, null);
+                if (IndexBuffer.Handle != 0) _vk.DestroyBuffer(_device, IndexBuffer, null);
+                if (IndexMemory.Handle != 0) _vk.FreeMemory(_device, IndexMemory, null);
+            }
+        }
+    }
+}
