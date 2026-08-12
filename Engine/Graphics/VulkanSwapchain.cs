@@ -1,14 +1,14 @@
-﻿using Silk.NET.Vulkan;
+﻿using Asswipe.Engine.Graphics;
+using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 using Silk.NET.Windowing;
 using Semaphore = Silk.NET.Vulkan.Semaphore;
-
-namespace Asswipe.Engine.Graphics;
 
 public class VulkanSwapchain : IDisposable
 {
     private readonly VulkanContext _context;
     private readonly KhrSwapchain _khrSwapchain;
+    private readonly IWindow _window;
 
     public SwapchainKHR Swapchain { get; private set; }
     public Format ImageFormat { get; private set; }
@@ -16,7 +16,6 @@ public class VulkanSwapchain : IDisposable
     public Image[] SwapchainImages { get; private set; } = Array.Empty<Image>();
     public ImageView[] SwapchainImageViews { get; private set; } = Array.Empty<ImageView>();
 
-    // Command Recording & Synchronization
     public CommandPool CommandPool { get; private set; }
     public CommandBuffer[] CommandBuffers { get; private set; } = Array.Empty<CommandBuffer>();
 
@@ -28,26 +27,61 @@ public class VulkanSwapchain : IDisposable
     public uint ImageIndex { get; private set; }
     public const int MaxFramesInFlight = 2;
 
+    public bool IsSizeDirty { get; set; } = false;
+
     public VulkanSwapchain(VulkanContext context, IWindow window)
     {
         _context = context;
+        _window = window;
 
         if (!_context.Vk.TryGetDeviceExtension(_context.Instance, _context.Device, out _khrSwapchain))
         {
             throw new Exception("[VulkanSwapchain] Failed to load VK_KHR_swapchain extension.");
         }
 
-        CreateSwapchain(window);
+        CreateSwapchain();
         CreateImageViews();
         CreateCommandPoolAndBuffers();
         CreateSyncObjects();
     }
 
-    private unsafe void CreateSwapchain(IWindow window)
+    public void RecreateSwapchain()
+    {
+        // Don't recreate if minimized (width or height is 0)
+        if (_window.FramebufferSize.X == 0 || _window.FramebufferSize.Y == 0)
+            return;
+
+        unsafe
+        {
+            _context.Vk.DeviceWaitIdle(_context.Device);
+        }
+
+        CleanupSwapchainOnly();
+
+        CreateSwapchain();
+        CreateImageViews();
+
+        IsSizeDirty = false;
+    }
+
+    private unsafe void CleanupSwapchainOnly()
+    {
+        foreach (var view in SwapchainImageViews)
+        {
+            if (view.Handle != 0)
+                _context.Vk.DestroyImageView(_context.Device, view, null);
+        }
+
+        if (Swapchain.Handle != 0)
+        {
+            _khrSwapchain.DestroySwapchain(_context.Device, Swapchain, null);
+        }
+    }
+
+    private unsafe void CreateSwapchain()
     {
         _context.khrSurface.GetPhysicalDeviceSurfaceCapabilities(_context.PhysicalDevice, _context.Surface, out var capabilities);
 
-        // Pick surface format (prefer B8G8R8A8_SRGB)
         uint formatCount = 0;
         _context.khrSurface.GetPhysicalDeviceSurfaceFormats(_context.PhysicalDevice, _context.Surface, &formatCount, null);
         SurfaceFormatKHR* formats = stackalloc SurfaceFormatKHR[(int)formatCount];
@@ -65,7 +99,6 @@ public class VulkanSwapchain : IDisposable
 
         ImageFormat = surfaceFormat.Format;
 
-        // Determine swapchain extent
         if (capabilities.CurrentExtent.Width != uint.MaxValue)
         {
             Extent = capabilities.CurrentExtent;
@@ -74,8 +107,8 @@ public class VulkanSwapchain : IDisposable
         {
             Extent = new Extent2D
             {
-                Width = Math.Clamp((uint)window.Size.X, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width),
-                Height = Math.Clamp((uint)window.Size.Y, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height)
+                Width = Math.Clamp((uint)_window.FramebufferSize.X, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width),
+                Height = Math.Clamp((uint)_window.FramebufferSize.Y, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height)
             };
         }
 
@@ -98,8 +131,9 @@ public class VulkanSwapchain : IDisposable
             ImageSharingMode = SharingMode.Exclusive,
             PreTransform = capabilities.CurrentTransform,
             CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
-            PresentMode = PresentModeKHR.FifoKhr, // Guaranteed to be supported (VSync)
-            Clipped = true
+            PresentMode = PresentModeKHR.FifoKhr,
+            Clipped = true,
+            OldSwapchain = Swapchain
         };
 
         if (_khrSwapchain.CreateSwapchain(_context.Device, &createInfo, null, out var swapchain) != Result.Success)
@@ -109,7 +143,6 @@ public class VulkanSwapchain : IDisposable
 
         Swapchain = swapchain;
 
-        // Retrieve swapchain images
         _khrSwapchain.GetSwapchainImages(_context.Device, Swapchain, &imageCount, null);
         SwapchainImages = new Image[imageCount];
         fixed (Image* imagesPtr = SwapchainImages)
@@ -211,13 +244,21 @@ public class VulkanSwapchain : IDisposable
         }
     }
 
-    public unsafe CommandBuffer BeginFrame()
+    public unsafe bool BeginFrame(out CommandBuffer cmd)
     {
+        cmd = default;
+
+        if (IsSizeDirty)
+        {
+            RecreateSwapchain();
+            return false;
+        }
+
         Fence fence = _inFlightFences[CurrentFrame];
         _context.Vk.WaitForFences(_context.Device, 1, &fence, true, ulong.MaxValue);
 
         uint imgIndex = 0;
-        Result acquireResult = _khrSwapchain.AcquireNextImage(
+        Result result = _khrSwapchain.AcquireNextImage(
             _context.Device,
             Swapchain,
             ulong.MaxValue,
@@ -225,7 +266,12 @@ public class VulkanSwapchain : IDisposable
             default,
             &imgIndex);
 
-        if (acquireResult != Result.Success && acquireResult != Result.SuboptimalKhr)
+        if (result == Result.ErrorOutOfDateKhr)
+        {
+            RecreateSwapchain();
+            return false;
+        }
+        else if (result != Result.Success && result != Result.SuboptimalKhr)
         {
             throw new Exception("[VulkanSwapchain] Failed to acquire next image.");
         }
@@ -233,7 +279,7 @@ public class VulkanSwapchain : IDisposable
         ImageIndex = imgIndex;
         _context.Vk.ResetFences(_context.Device, 1, &fence);
 
-        CommandBuffer cmd = CommandBuffers[CurrentFrame];
+        cmd = CommandBuffers[CurrentFrame];
         _context.Vk.ResetCommandBuffer(cmd, 0);
 
         CommandBufferBeginInfo beginInfo = new CommandBufferBeginInfo
@@ -243,7 +289,7 @@ public class VulkanSwapchain : IDisposable
         };
 
         _context.Vk.BeginCommandBuffer(cmd, &beginInfo);
-        return cmd;
+        return true;
     }
 
     public unsafe void EndFrame(CommandBuffer cmd)
@@ -282,7 +328,17 @@ public class VulkanSwapchain : IDisposable
             PImageIndices = &imgIndex
         };
 
-        _khrSwapchain.QueuePresent(_context.PresentQueue, &presentInfo);
+        Result result = _khrSwapchain.QueuePresent(_context.PresentQueue, &presentInfo);
+
+        if (result == Result.ErrorOutOfDateKhr || result == Result.SuboptimalKhr || IsSizeDirty)
+        {
+            IsSizeDirty = false;
+            RecreateSwapchain();
+        }
+        else if (result != Result.Success)
+        {
+            throw new Exception("[VulkanSwapchain] Failed to present swapchain image.");
+        }
 
         CurrentFrame = (CurrentFrame + 1) % MaxFramesInFlight;
     }
@@ -301,15 +357,7 @@ public class VulkanSwapchain : IDisposable
             _context.Vk.DestroyCommandPool(_context.Device, CommandPool, null);
         }
 
-        foreach (var view in SwapchainImageViews)
-        {
-            _context.Vk.DestroyImageView(_context.Device, view, null);
-        }
-
-        if (Swapchain.Handle != 0)
-        {
-            _khrSwapchain.DestroySwapchain(_context.Device, Swapchain, null);
-        }
+        CleanupSwapchainOnly();
 
         _khrSwapchain.Dispose();
     }
