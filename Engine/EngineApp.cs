@@ -66,20 +66,67 @@ public abstract class EngineApp : IDisposable
         Core.Tick(dt);
     }
 
-    private void InternalRender(double deltaTime)
+    private unsafe void InternalRender(double deltaTime)
     {
-        // Don't render when minimized
         if (Window.FramebufferSize.X == 0 || Window.FramebufferSize.Y == 0)
             return;
 
-        // Skip frame if swapchain is out-of-date or undergoing recreation
         if (!Swapchain.BeginFrame(out CommandBuffer cmd))
             return;
 
-        // Recalculate aspect ratio dynamically using active Swapchain Extent
-        float aspectRatio = (float)Swapchain.Extent.Width / Swapchain.Extent.Height;
-        Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 2, 5), Vector3.Zero, Vector3.UnitY);
-        Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
+        // 1. Transition Swapchain Image from UNDEFINED/PRESENT to COLOR_ATTACHMENT_OPTIMAL
+        TransitionImageLayout(
+            cmd,
+            Swapchain.SwapchainImages[Swapchain.ImageIndex],
+            ImageLayout.Undefined,
+            ImageLayout.ColorAttachmentOptimal
+        );
+
+        // 2. Set Dynamic States (Viewport & Scissor)
+        Viewport viewport = new Viewport
+        {
+            X = 0,
+            Y = 0,
+            Width = Swapchain.Extent.Width,
+            Height = Swapchain.Extent.Height,
+            MinDepth = 0.0f,
+            MaxDepth = 1.0f
+        };
+
+        Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
+
+        Rect2D scissor = new Rect2D { Extent = Swapchain.Extent };
+        Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
+
+        // 3. Begin Dynamic Rendering
+        RenderingAttachmentInfo colorAttachment = new RenderingAttachmentInfo
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = Swapchain.SwapchainImageViews[Swapchain.ImageIndex],
+            ImageLayout = ImageLayout.ColorAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.Store,
+            ClearValue = new ClearValue { Color = new ClearColorValue(0.1f, 0.1f, 0.12f, 1.0f) } // Dark gray clear
+        };
+
+        RenderingInfo renderingInfo = new RenderingInfo
+        {
+            SType = StructureType.RenderingInfo,
+            RenderArea = new Rect2D { Extent = Swapchain.Extent },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            PColorAttachments = &colorAttachment
+        };
+
+        // Begin Rendering Pass
+        Vulkan.Vk.CmdBeginRendering(cmd, &renderingInfo);
+
+        // 4. Bind Global Graphics Pipeline
+        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, GetGlobalPipeline());
+
+        // 5. Update Frame Context & Run Flecs Systems (Triggers VulkanRenderSystem)
+        Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
+        Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, (float)Swapchain.Extent.Width / Swapchain.Extent.Height, 0.1f, 100f);
 
         Core.World.Set(new RenderFrameContextComponent
         {
@@ -87,6 +134,20 @@ public abstract class EngineApp : IDisposable
             PipelineLayout = GetGlobalPipelineLayout(),
             ViewProjectionMatrix = view * proj
         });
+
+        // Execute Flecs System Draw Calls
+        Core.Tick((float)deltaTime);
+
+        // 6. End Dynamic Rendering
+        Vulkan.Vk.CmdEndRendering(cmd);
+
+        // 7. Transition Swapchain Image to PRESENT_SRC_KHR
+        TransitionImageLayout(
+            cmd,
+            Swapchain.SwapchainImages[Swapchain.ImageIndex],
+            ImageLayout.ColorAttachmentOptimal,
+            ImageLayout.PresentSrcKhr
+        );
 
         Swapchain.EndFrame(cmd);
     }
@@ -113,5 +174,57 @@ public abstract class EngineApp : IDisposable
     {
         Window.FramebufferResize -= OnFramebufferResize;
         Window.Dispose();
+    }
+
+    private unsafe void TransitionImageLayout(CommandBuffer cmd, Image image, ImageLayout oldLayout, ImageLayout newLayout)
+    {
+        ImageMemoryBarrier barrier = new ImageMemoryBarrier
+        {
+            SType = StructureType.ImageMemoryBarrier,
+            OldLayout = oldLayout,
+            NewLayout = newLayout,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = image,
+            SubresourceRange = new ImageSubresourceRange
+            {
+                AspectMask = ImageAspectFlags.ColorBit,
+                BaseMipLevel = 0,
+                LevelCount = 1,
+                BaseArrayLayer = 0,
+                LayerCount = 1
+            }
+        };
+
+        PipelineStageFlags sourceStage;
+        PipelineStageFlags destinationStage;
+
+        if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ColorAttachmentOptimal)
+        {
+            barrier.SrcAccessMask = 0;
+            barrier.DstAccessMask = AccessFlags.ColorAttachmentWriteBit;
+            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
+        }
+        else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.PresentSrcKhr)
+        {
+            barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
+            barrier.DstAccessMask = 0;
+            sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
+            destinationStage = PipelineStageFlags.BottomOfPipeBit;
+        }
+        else
+        {
+            throw new InvalidOperationException("[Vulkan] Unsupported layout transition!");
+        }
+
+        Vulkan.Vk.CmdPipelineBarrier(
+            cmd,
+            sourceStage, destinationStage,
+            0,
+            0, null,
+            0, null,
+            1, &barrier
+        );
     }
 }
