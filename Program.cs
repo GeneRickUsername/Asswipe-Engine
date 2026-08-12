@@ -20,6 +20,7 @@ public class GameApp : EngineApp
         };
 
         var playerEntity = Core.SpawnFromPrototype("PlayerEntity", overrides);
+        playerEntity.InspectEntity("Spawned Cube", Core.Instance.ComponentRegistry);
         playerEntity.Set(new MeshComponent { MeshId = loadedMeshId, MaterialId = 1 });
     }
 
