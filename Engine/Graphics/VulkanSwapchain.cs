@@ -1,0 +1,316 @@
+﻿using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+using Silk.NET.Windowing;
+using Semaphore = Silk.NET.Vulkan.Semaphore;
+
+namespace Asswipe.Engine.Graphics;
+
+public class VulkanSwapchain : IDisposable
+{
+    private readonly VulkanContext _context;
+    private readonly KhrSwapchain _khrSwapchain;
+
+    public SwapchainKHR Swapchain { get; private set; }
+    public Format ImageFormat { get; private set; }
+    public Extent2D Extent { get; private set; }
+    public Image[] SwapchainImages { get; private set; } = Array.Empty<Image>();
+    public ImageView[] SwapchainImageViews { get; private set; } = Array.Empty<ImageView>();
+
+    // Command Recording & Synchronization
+    public CommandPool CommandPool { get; private set; }
+    public CommandBuffer[] CommandBuffers { get; private set; } = Array.Empty<CommandBuffer>();
+
+    private Semaphore[] _imageAvailableSemaphores = Array.Empty<Semaphore>();
+    private Semaphore[] _renderFinishedSemaphores = Array.Empty<Semaphore>();
+    private Fence[] _inFlightFences = Array.Empty<Fence>();
+
+    public uint CurrentFrame { get; private set; }
+    public uint ImageIndex { get; private set; }
+    public const int MaxFramesInFlight = 2;
+
+    public VulkanSwapchain(VulkanContext context, IWindow window)
+    {
+        _context = context;
+
+        if (!_context.Vk.TryGetDeviceExtension(_context.Instance, _context.Device, out _khrSwapchain))
+        {
+            throw new Exception("[VulkanSwapchain] Failed to load VK_KHR_swapchain extension.");
+        }
+
+        CreateSwapchain(window);
+        CreateImageViews();
+        CreateCommandPoolAndBuffers();
+        CreateSyncObjects();
+    }
+
+    private unsafe void CreateSwapchain(IWindow window)
+    {
+        _context.khrSurface.GetPhysicalDeviceSurfaceCapabilities(_context.PhysicalDevice, _context.Surface, out var capabilities);
+
+        // Pick surface format (prefer B8G8R8A8_SRGB)
+        uint formatCount = 0;
+        _context.khrSurface.GetPhysicalDeviceSurfaceFormats(_context.PhysicalDevice, _context.Surface, &formatCount, null);
+        SurfaceFormatKHR* formats = stackalloc SurfaceFormatKHR[(int)formatCount];
+        _context.khrSurface.GetPhysicalDeviceSurfaceFormats(_context.PhysicalDevice, _context.Surface, &formatCount, formats);
+
+        SurfaceFormatKHR surfaceFormat = formats[0];
+        for (int i = 0; i < formatCount; i++)
+        {
+            if (formats[i].Format == Format.B8G8R8A8Srgb && formats[i].ColorSpace == ColorSpaceKHR.SpaceSrgbNonlinearKhr)
+            {
+                surfaceFormat = formats[i];
+                break;
+            }
+        }
+
+        ImageFormat = surfaceFormat.Format;
+
+        // Determine swapchain extent
+        if (capabilities.CurrentExtent.Width != uint.MaxValue)
+        {
+            Extent = capabilities.CurrentExtent;
+        }
+        else
+        {
+            Extent = new Extent2D
+            {
+                Width = Math.Clamp((uint)window.Size.X, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width),
+                Height = Math.Clamp((uint)window.Size.Y, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height)
+            };
+        }
+
+        uint imageCount = capabilities.MinImageCount + 1;
+        if (capabilities.MaxImageCount > 0 && imageCount > capabilities.MaxImageCount)
+        {
+            imageCount = capabilities.MaxImageCount;
+        }
+
+        SwapchainCreateInfoKHR createInfo = new SwapchainCreateInfoKHR
+        {
+            SType = StructureType.SwapchainCreateInfoKhr,
+            Surface = _context.Surface,
+            MinImageCount = imageCount,
+            ImageFormat = surfaceFormat.Format,
+            ImageColorSpace = surfaceFormat.ColorSpace,
+            ImageExtent = Extent,
+            ImageArrayLayers = 1,
+            ImageUsage = ImageUsageFlags.ColorAttachmentBit,
+            ImageSharingMode = SharingMode.Exclusive,
+            PreTransform = capabilities.CurrentTransform,
+            CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
+            PresentMode = PresentModeKHR.FifoKhr, // Guaranteed to be supported (VSync)
+            Clipped = true
+        };
+
+        if (_khrSwapchain.CreateSwapchain(_context.Device, &createInfo, null, out var swapchain) != Result.Success)
+        {
+            throw new Exception("[VulkanSwapchain] Failed to create Swapchain.");
+        }
+
+        Swapchain = swapchain;
+
+        // Retrieve swapchain images
+        _khrSwapchain.GetSwapchainImages(_context.Device, Swapchain, &imageCount, null);
+        SwapchainImages = new Image[imageCount];
+        fixed (Image* imagesPtr = SwapchainImages)
+        {
+            _khrSwapchain.GetSwapchainImages(_context.Device, Swapchain, &imageCount, imagesPtr);
+        }
+    }
+
+    private unsafe void CreateImageViews()
+    {
+        SwapchainImageViews = new ImageView[SwapchainImages.Length];
+
+        for (int i = 0; i < SwapchainImages.Length; i++)
+        {
+            ImageViewCreateInfo createInfo = new ImageViewCreateInfo
+            {
+                SType = StructureType.ImageViewCreateInfo,
+                Image = SwapchainImages[i],
+                ViewType = ImageViewType.Type2D,
+                Format = ImageFormat,
+                Components = new ComponentMapping
+                {
+                    R = ComponentSwizzle.Identity,
+                    G = ComponentSwizzle.Identity,
+                    B = ComponentSwizzle.Identity,
+                    A = ComponentSwizzle.Identity
+                },
+                SubresourceRange = new ImageSubresourceRange
+                {
+                    AspectMask = ImageAspectFlags.ColorBit,
+                    BaseMipLevel = 0,
+                    LevelCount = 1,
+                    BaseArrayLayer = 0,
+                    LayerCount = 1
+                }
+            };
+
+            if (_context.Vk.CreateImageView(_context.Device, &createInfo, null, out SwapchainImageViews[i]) != Result.Success)
+            {
+                throw new Exception($"[VulkanSwapchain] Failed to create ImageView for index {i}.");
+            }
+        }
+    }
+
+    private unsafe void CreateCommandPoolAndBuffers()
+    {
+        CommandPoolCreateInfo poolInfo = new CommandPoolCreateInfo
+        {
+            SType = StructureType.CommandPoolCreateInfo,
+            Flags = CommandPoolCreateFlags.ResetCommandBufferBit,
+            QueueFamilyIndex = _context.GraphicsQueueFamilyIndex
+        };
+
+        if (_context.Vk.CreateCommandPool(_context.Device, &poolInfo, null, out var pool) != Result.Success)
+        {
+            throw new Exception("[VulkanSwapchain] Failed to create Command Pool.");
+        }
+        CommandPool = pool;
+
+        CommandBufferAllocateInfo allocInfo = new CommandBufferAllocateInfo
+        {
+            SType = StructureType.CommandBufferAllocateInfo,
+            CommandPool = CommandPool,
+            Level = CommandBufferLevel.Primary,
+            CommandBufferCount = MaxFramesInFlight
+        };
+
+        CommandBuffers = new CommandBuffer[MaxFramesInFlight];
+        fixed (CommandBuffer* cbPtr = CommandBuffers)
+        {
+            if (_context.Vk.AllocateCommandBuffers(_context.Device, &allocInfo, cbPtr) != Result.Success)
+            {
+                throw new Exception("[VulkanSwapchain] Failed to allocate Command Buffers.");
+            }
+        }
+    }
+
+    private unsafe void CreateSyncObjects()
+    {
+        _imageAvailableSemaphores = new Semaphore[MaxFramesInFlight];
+        _renderFinishedSemaphores = new Semaphore[MaxFramesInFlight];
+        _inFlightFences = new Fence[MaxFramesInFlight];
+
+        SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+        FenceCreateInfo fenceInfo = new FenceCreateInfo
+        {
+            SType = StructureType.FenceCreateInfo,
+            Flags = FenceCreateFlags.SignaledBit
+        };
+
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            if (_context.Vk.CreateSemaphore(_context.Device, &semaphoreInfo, null, out _imageAvailableSemaphores[i]) != Result.Success ||
+                _context.Vk.CreateSemaphore(_context.Device, &semaphoreInfo, null, out _renderFinishedSemaphores[i]) != Result.Success ||
+                _context.Vk.CreateFence(_context.Device, &fenceInfo, null, out _inFlightFences[i]) != Result.Success)
+            {
+                throw new Exception("[VulkanSwapchain] Failed to create sync objects.");
+            }
+        }
+    }
+
+    public unsafe CommandBuffer BeginFrame()
+    {
+        Fence fence = _inFlightFences[CurrentFrame];
+        _context.Vk.WaitForFences(_context.Device, 1, &fence, true, ulong.MaxValue);
+
+        uint imgIndex = 0;
+        Result acquireResult = _khrSwapchain.AcquireNextImage(
+            _context.Device,
+            Swapchain,
+            ulong.MaxValue,
+            _imageAvailableSemaphores[CurrentFrame],
+            default,
+            &imgIndex);
+
+        if (acquireResult != Result.Success && acquireResult != Result.SuboptimalKhr)
+        {
+            throw new Exception("[VulkanSwapchain] Failed to acquire next image.");
+        }
+
+        ImageIndex = imgIndex;
+        _context.Vk.ResetFences(_context.Device, 1, &fence);
+
+        CommandBuffer cmd = CommandBuffers[CurrentFrame];
+        _context.Vk.ResetCommandBuffer(cmd, 0);
+
+        CommandBufferBeginInfo beginInfo = new CommandBufferBeginInfo
+        {
+            SType = StructureType.CommandBufferBeginInfo,
+            Flags = CommandBufferUsageFlags.OneTimeSubmitBit
+        };
+
+        _context.Vk.BeginCommandBuffer(cmd, &beginInfo);
+        return cmd;
+    }
+
+    public unsafe void EndFrame(CommandBuffer cmd)
+    {
+        _context.Vk.EndCommandBuffer(cmd);
+
+        Semaphore waitSemaphore = _imageAvailableSemaphores[CurrentFrame];
+        Semaphore signalSemaphore = _renderFinishedSemaphores[CurrentFrame];
+        PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
+
+        SubmitInfo submitInfo = new SubmitInfo
+        {
+            SType = StructureType.SubmitInfo,
+            WaitSemaphoreCount = 1,
+            PWaitSemaphores = &waitSemaphore,
+            PWaitDstStageMask = &waitStage,
+            CommandBufferCount = 1,
+            PCommandBuffers = &cmd,
+            SignalSemaphoreCount = 1,
+            PSignalSemaphores = &signalSemaphore
+        };
+
+        Fence fence = _inFlightFences[CurrentFrame];
+        _context.Vk.QueueSubmit(_context.GraphicsQueue, 1, &submitInfo, fence);
+
+        SwapchainKHR swapchain = Swapchain;
+        uint imgIndex = ImageIndex;
+
+        PresentInfoKHR presentInfo = new PresentInfoKHR
+        {
+            SType = StructureType.PresentInfoKhr,
+            WaitSemaphoreCount = 1,
+            PWaitSemaphores = &signalSemaphore,
+            SwapchainCount = 1,
+            PSwapchains = &swapchain,
+            PImageIndices = &imgIndex
+        };
+
+        _khrSwapchain.QueuePresent(_context.PresentQueue, &presentInfo);
+
+        CurrentFrame = (CurrentFrame + 1) % MaxFramesInFlight;
+    }
+
+    public unsafe void Dispose()
+    {
+        for (int i = 0; i < MaxFramesInFlight; i++)
+        {
+            _context.Vk.DestroySemaphore(_context.Device, _imageAvailableSemaphores[i], null);
+            _context.Vk.DestroySemaphore(_context.Device, _renderFinishedSemaphores[i], null);
+            _context.Vk.DestroyFence(_context.Device, _inFlightFences[i], null);
+        }
+
+        if (CommandPool.Handle != 0)
+        {
+            _context.Vk.DestroyCommandPool(_context.Device, CommandPool, null);
+        }
+
+        foreach (var view in SwapchainImageViews)
+        {
+            _context.Vk.DestroyImageView(_context.Device, view, null);
+        }
+
+        if (Swapchain.Handle != 0)
+        {
+            _khrSwapchain.DestroySwapchain(_context.Device, Swapchain, null);
+        }
+
+        _khrSwapchain.Dispose();
+    }
+}

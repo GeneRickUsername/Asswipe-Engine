@@ -12,6 +12,7 @@ public abstract class EngineApp : IDisposable
 {
     protected IWindow Window { get; }
     protected VulkanContext Vulkan { get; private set; } = null!;
+    protected VulkanSwapchain Swapchain { get; private set; } = null!;
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
     protected Core Core { get; private set; } = null!;
 
@@ -36,12 +37,14 @@ public abstract class EngineApp : IDisposable
 
     private void InternalLoad()
     {
-        // 1. Initialize Vulkan Backend & Subsystems
-        Vulkan = new VulkanContext(Window.Title);
+        // 1. Initialize Vulkan Backend, Swapchain & Subsystems
+        Vulkan = new VulkanContext(Window.Title, Window);
+        Swapchain = new VulkanSwapchain(Vulkan, Window);
+
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         Core = new Core(Vulkan.Vk, MeshManager, "Prototypes");
 
-        // 2. Hook up Default Graphics Systems
+        // 2. Hook up Graphics Systems
         var renderSystem = new VulkanRenderSystem(Vulkan.Vk, MeshManager);
         renderSystem.RegisterSystem(Core.World);
 
@@ -62,12 +65,14 @@ public abstract class EngineApp : IDisposable
 
     private void InternalRender(double deltaTime)
     {
-        CommandBuffer cmd = BeginFrame();
+        // Acquire current swapchain image and command buffer
+        CommandBuffer cmd = Swapchain.BeginFrame();
 
-        // Supply current frame parameters to Flecs render systems
+        // Calculate matrices
         Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 2, 5), Vector3.Zero, Vector3.UnitY);
         Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, (float)Window.Size.X / Window.Size.Y, 0.1f, 100f);
 
+        // Provide frame state to Flecs render systems
         Core.World.Set(new RenderFrameContextComponent
         {
             CommandBuffer = cmd,
@@ -75,7 +80,8 @@ public abstract class EngineApp : IDisposable
             ViewProjectionMatrix = view * proj
         });
 
-        EndFrame(cmd);
+        // Submit frame command buffer and present to swapchain
+        Swapchain.EndFrame(cmd);
     }
 
     private void InternalClosing()
@@ -86,6 +92,7 @@ public abstract class EngineApp : IDisposable
 
         MeshManager.Dispose();
         Core.Dispose();
+        Swapchain.Dispose();
         Vulkan.Dispose();
     }
 
@@ -94,10 +101,7 @@ public abstract class EngineApp : IDisposable
     protected virtual void OnUpdate(float deltaTime) { }
     protected virtual void OnShutdown() { }
 
-    // --- Mock Swapchain Hooks (Implement with actual Vulkan Swapchain) ---
-    protected virtual CommandBuffer BeginFrame() => default;
     protected virtual PipelineLayout GetGlobalPipelineLayout() => default;
-    protected virtual void EndFrame(CommandBuffer cmd) { }
 
     public void Dispose()
     {

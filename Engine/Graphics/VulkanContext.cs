@@ -1,5 +1,7 @@
 ﻿using System.Runtime.InteropServices;
 using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+using Silk.NET.Windowing;
 
 namespace Asswipe.Engine.Graphics;
 
@@ -7,6 +9,7 @@ public class VulkanContext : IDisposable
 {
     public Vk Vk { get; }
     public Instance Instance { get; private set; }
+    public KhrSurface khrSurface { get; private set; } = null!;
     public SurfaceKHR Surface { get; private set; }
     public PhysicalDevice PhysicalDevice { get; private set; }
     public Device Device { get; private set; }
@@ -15,16 +18,16 @@ public class VulkanContext : IDisposable
     public uint GraphicsQueueFamilyIndex { get; private set; }
     public uint PresentQueueFamilyIndex { get; private set; }
 
-    public VulkanContext(string appName)
+    public VulkanContext(string appName, IWindow window)
     {
         Vk = Vk.GetApi();
-        InitializeVulkan(appName);
+        InitializeVulkan(appName, window);
     }
 
-    private unsafe void InitializeVulkan(string appName)
+    private unsafe void InitializeVulkan(string appName, IWindow window)
     {
         // -------------------------------------------------------------
-        // 1. Create Application Info & Instance
+        // 1. Get Window Extensions & Create VkInstance
         // -------------------------------------------------------------
         IntPtr appNamePtr = Marshal.StringToHGlobalAnsi(appName);
         IntPtr engineNamePtr = Marshal.StringToHGlobalAnsi("Asswipe Engine");
@@ -36,15 +39,18 @@ public class VulkanContext : IDisposable
             ApplicationVersion = Vk.MakeVersion(1, 0, 0),
             PEngineName = (byte*)engineNamePtr,
             EngineVersion = Vk.MakeVersion(1, 0, 0),
-            ApiVersion = Vk.Version13 // Use Vulkan 1.3 features if available
+            ApiVersion = Vk.Version13
         };
+
+        // Retrieve required instance surface extensions from Silk.NET Window
+        byte** requiredExtensions = window.VkSurface!.GetRequiredExtensions(out uint extensionCount);
 
         InstanceCreateInfo instanceInfo = new InstanceCreateInfo
         {
             SType = StructureType.InstanceCreateInfo,
             PApplicationInfo = &appInfo,
-            EnabledExtensionCount = 0,
-            PpEnabledExtensionNames = null,
+            EnabledExtensionCount = extensionCount,
+            PpEnabledExtensionNames = requiredExtensions,
             EnabledLayerCount = 0,
             PpEnabledLayerNames = null
         };
@@ -61,18 +67,23 @@ public class VulkanContext : IDisposable
         Marshal.FreeHGlobal(engineNamePtr);
 
         // -------------------------------------------------------------
-        // 2. Query & Select Discrete GPU
+        // 2. Load KhrSurface Extension & Create Surface Handle
+        // -------------------------------------------------------------
+        if (!Vk.TryGetInstanceExtension(Instance, out KhrSurface khrSurfaceCreate))
+        {
+            throw new Exception("[Vulkan Context] VK_KHR_surface extension not found.");
+        }
+
+        khrSurface = khrSurfaceCreate;
+        Surface = window.VkSurface.Create<AllocationCallbacks>(Instance.ToHandle(), null).ToSurface();
+
+        // -------------------------------------------------------------
+        // 3. Select Discrete GPU
         // -------------------------------------------------------------
         PhysicalDevice = SelectGPU(Instance);
 
-        // Print selected GPU Name for verification
-        Vk.GetPhysicalDeviceProperties(PhysicalDevice, out PhysicalDeviceProperties props);
-        byte* namePtr = props.DeviceName;
-        string gpuName = Marshal.PtrToStringAnsi((IntPtr)namePtr)!;
-        Console.WriteLine($"[Vulkan Context] Selected GPU: {gpuName} ({props.DeviceType})");
-
         // -------------------------------------------------------------
-        // 3. Find Graphics Queue Family
+        // 4. Find Graphics and Present Queue Families
         // -------------------------------------------------------------
         uint queueFamilyCount = 0;
         Vk.GetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &queueFamilyCount, null);
@@ -80,92 +91,95 @@ public class VulkanContext : IDisposable
         Vk.GetPhysicalDeviceQueueFamilyProperties(PhysicalDevice, &queueFamilyCount, queueFamilies);
 
         GraphicsQueueFamilyIndex = uint.MaxValue;
+        PresentQueueFamilyIndex = uint.MaxValue;
+
         for (uint i = 0; i < queueFamilyCount; i++)
         {
+            // Check Graphics Support
             if ((queueFamilies[i].QueueFlags & QueueFlags.GraphicsBit) != 0)
             {
                 GraphicsQueueFamilyIndex = i;
+            }
+
+            // Check Presentation Support via KhrSurface instance method
+            khrSurface.GetPhysicalDeviceSurfaceSupport(PhysicalDevice, i, Surface, out var presentSupport);
+            if (presentSupport)
+            {
+                PresentQueueFamilyIndex = i;
+            }
+
+            if (GraphicsQueueFamilyIndex != uint.MaxValue && PresentQueueFamilyIndex != uint.MaxValue)
+            {
                 break;
             }
         }
 
-        if (GraphicsQueueFamilyIndex == uint.MaxValue)
+        if (GraphicsQueueFamilyIndex == uint.MaxValue || PresentQueueFamilyIndex == uint.MaxValue)
         {
-            throw new Exception("[Vulkan Context] Selected GPU does not support a graphics queue.");
+            throw new Exception("[Vulkan Context] Selected GPU does not support both Graphics and Present queues.");
         }
 
         // -------------------------------------------------------------
-        // 4. Create Logical Device
+        // 5. Create Logical Device with Swapchain Extension
         // -------------------------------------------------------------
+        HashSet<uint> uniqueQueueFamilies = new() { GraphicsQueueFamilyIndex, PresentQueueFamilyIndex };
+        DeviceQueueCreateInfo* queueCreateInfos = stackalloc DeviceQueueCreateInfo[uniqueQueueFamilies.Count];
+
         float queuePriority = 1.0f;
-        DeviceQueueCreateInfo queueCreateInfo = new DeviceQueueCreateInfo
+        int queueInfoIdx = 0;
+        foreach (var familyIdx in uniqueQueueFamilies)
         {
-            SType = StructureType.DeviceQueueCreateInfo,
-            QueueFamilyIndex = GraphicsQueueFamilyIndex,
-            QueueCount = 1,
-            PQueuePriorities = &queuePriority
-        };
+            queueCreateInfos[queueInfoIdx++] = new DeviceQueueCreateInfo
+            {
+                SType = StructureType.DeviceQueueCreateInfo,
+                QueueFamilyIndex = familyIdx,
+                QueueCount = 1,
+                PQueuePriorities = &queuePriority
+            };
+        }
+
+        byte* swapchainExtensionName = (byte*)Marshal.StringToHGlobalAnsi(KhrSwapchain.ExtensionName);
 
         DeviceCreateInfo deviceCreateInfo = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo,
-            QueueCreateInfoCount = 1,
-            PQueueCreateInfos = &queueCreateInfo
+            QueueCreateInfoCount = (uint)uniqueQueueFamilies.Count,
+            PQueueCreateInfos = queueCreateInfos,
+            EnabledExtensionCount = 1,
+            PpEnabledExtensionNames = &swapchainExtensionName
         };
 
         if (Vk.CreateDevice(PhysicalDevice, &deviceCreateInfo, null, out var device) != Result.Success)
         {
+            Marshal.FreeHGlobal((IntPtr)swapchainExtensionName);
             throw new Exception("[Vulkan Context] Failed to create Vulkan Logical Device.");
         }
         Device = device;
+        Marshal.FreeHGlobal((IntPtr)swapchainExtensionName);
 
-        // Fetch Queue Handle
-        Vk.GetDeviceQueue(Device, GraphicsQueueFamilyIndex, 0, out var queue);
-        GraphicsQueue = queue;
+        // Fetch Queue Handles
+        Vk.GetDeviceQueue(Device, GraphicsQueueFamilyIndex, 0, out var gQueue);
+        GraphicsQueue = gQueue;
+
+        Vk.GetDeviceQueue(Device, PresentQueueFamilyIndex, 0, out var pQueue);
+        PresentQueue = pQueue;
     }
 
-    /// <summary>
-    /// Enumerates physical devices and picks the Discrete GPU (e.g., NVIDIA/AMD dedicated card).
-    /// Falls back to Integrated GPU (Intel Iris/AMD APU) if no discrete card is found.
-    /// </summary>
     private unsafe PhysicalDevice SelectGPU(Instance instance)
     {
         uint gpuCount = 0;
         Vk.EnumeratePhysicalDevices(instance, &gpuCount, null);
-
-        if (gpuCount == 0)
-        {
-            throw new Exception("[Vulkan Context] No Vulkan-compatible physical devices found.");
-        }
+        if (gpuCount == 0) throw new Exception("[Vulkan Context] No physical GPUs found.");
 
         PhysicalDevice* gpus = stackalloc PhysicalDevice[(int)gpuCount];
         Vk.EnumeratePhysicalDevices(instance, &gpuCount, gpus);
 
-        PhysicalDevice? discreteGpu = null;
-        PhysicalDevice? integratedGpu = null;
-
         for (int i = 0; i < gpuCount; i++)
         {
-            PhysicalDevice gpu = gpus[i];
-            Vk.GetPhysicalDeviceProperties(gpu, out PhysicalDeviceProperties properties);
-
-            // Priority 1: Pick Discrete GPU (Dedicated Card)
+            Vk.GetPhysicalDeviceProperties(gpus[i], out var properties);
             if (properties.DeviceType == PhysicalDeviceType.DiscreteGpu)
-            {
-                discreteGpu = gpu;
-                break; // Immediate match found!
-            }
-
-            // Priority 2: Hold Integrated GPU as fallback
-            if (properties.DeviceType == PhysicalDeviceType.IntegratedGpu && integratedGpu == null)
-            {
-                integratedGpu = gpu;
-            }
+                return gpus[i];
         }
-
-        // Return Discrete GPU first, then fallback to Integrated, then any primary GPU device
-        if (discreteGpu.HasValue) return discreteGpu.Value;
-        if (integratedGpu.HasValue) return integratedGpu.Value;
 
         return gpus[0];
     }
@@ -175,8 +189,14 @@ public class VulkanContext : IDisposable
         unsafe
         {
             if (Device.Handle != 0) Vk.DestroyDevice(Device, null);
+            if (Surface.Handle != 0 && khrSurface != null)
+            {
+                khrSurface.DestroySurface(Instance, Surface, null);
+            }
+            khrSurface?.Dispose();
             if (Instance.Handle != 0) Vk.DestroyInstance(Instance, null);
         }
         Vk.Dispose();
+        khrSurface.Dispose();
     }
 }
