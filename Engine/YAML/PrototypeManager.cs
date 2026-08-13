@@ -1,5 +1,4 @@
 ﻿using System.Reflection;
-using Asswipe.Engine.Components;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -70,6 +69,12 @@ public class PrototypeManager
 
         Entity newEntity = _world.Entity().IsA(prefab);
 
+        // If no overrides were provided, Flecs handles component inheritance automatically via IsA()
+        if (fieldOverrides == null || fieldOverrides.Count == 0)
+        {
+            return newEntity;
+        }
+
         MethodInfo? hasGenericDef = typeof(Entity).GetMethods()
             .FirstOrDefault(m => m.Name == "Has"
                               && m.IsGenericMethod
@@ -94,24 +99,29 @@ public class PrototypeManager
         foreach (var pair in _componentRegistry.ComponentTypes)
         {
             Type compType = pair.Value;
+            FieldInfo[] fields = compType.GetFields(BindingFlags.Public | BindingFlags.Instance);
 
-            // Check if entity has component using safely resolved Has<T>()
+            // 1. SKIP TAGS / EMPTY COMPONENTS IMMEDIATELY
+            // Tags have no fields, so field overrides can never apply to them.
+            if (fields.Length == 0) continue;
+
+            // 2. Check if the entity has the component (inherited via IsA or direct)
             MethodInfo hasMethod = hasGenericDef.MakeGenericMethod(compType);
             bool hasComponent = (bool)hasMethod.Invoke(newEntity, null)!;
 
             if (!hasComponent) continue;
 
+            // 3. Safely call Get<T>() now that we know fields.Length > 0
             object? componentInstance = getGenericDef.MakeGenericMethod(compType).Invoke(newEntity, null);
             if (componentInstance == null) continue;
 
-            FieldInfo[] fields = compType.GetFields(BindingFlags.Public | BindingFlags.Instance);
             bool componentWasMutated = false;
 
             foreach (FieldInfo field in fields)
             {
                 string fieldNameLower = field.Name.ToLowerInvariant();
 
-                if (fieldOverrides != null && fieldOverrides.TryGetValue(fieldNameLower, out object? overrideValue) && overrideValue != null)
+                if (fieldOverrides.TryGetValue(fieldNameLower, out object? overrideValue) && overrideValue != null)
                 {
                     try
                     {
@@ -132,6 +142,7 @@ public class PrototypeManager
                 }
             }
 
+            // 4. Write back the overridden struct to the entity instance
             if (componentWasMutated)
             {
                 setGenericDef.MakeGenericMethod(compType).Invoke(newEntity, new[] { componentInstance });
@@ -244,42 +255,55 @@ public class PrototypeManager
                 }
             }
 
+            FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
 
-            MethodInfo? setGenericDef = typeof(Entity).GetMethods()
-                .FirstOrDefault(m => m.Name == "Set"
-                                  && m.IsGenericMethod
-                                  && m.GetParameters().Length == 1);
-
-            MethodInfo? getGenericDef = typeof(Entity).GetMethods()
-                .FirstOrDefault(m => m.Name == "Get"
-                                  && m.IsGenericMethod
-                                  && m.GetParameters().Length == 0);
-
-            if (setGenericDef != null && getGenericDef != null)
+            if (fields.Length == 0)
             {
-                // Make Set<T>(instance) for the exact runtime struct Type
-                MethodInfo setMethod = setGenericDef.MakeGenericMethod(type);
-                setMethod.Invoke(prefab, new[] { instance });
+                // COMPONENT IS EMPTY (TAG) - Use Add<T>() instead of Set<T>()
+                MethodInfo? addGenericDef = typeof(Entity).GetMethods()
+                    .FirstOrDefault(m => m.Name == "Add"
+                                      && m.IsGenericMethod
+                                      && m.GetParameters().Length == 0);
 
-                // Make Get<T>() to retrieve what Flecs stored in memory
-                MethodInfo getMethod = getGenericDef.MakeGenericMethod(type);
-                object? storedComponent = getMethod.Invoke(prefab, null);
-
-                //Console.WriteLine($"[PrototypeManager] Attached [{type.Name}] to Prototype '{bp.Id}'. Inspecting stored struct fields:");
-
-                if (storedComponent != null)
+                if (addGenericDef != null)
                 {
-                    // 2. Iterate over fields of the struct returned by prefab.Get<T>()
-                    FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
-                    foreach (FieldInfo fieldInfo in fields)
-                    {
-                        object? val = fieldInfo.GetValue(storedComponent);
-                        //Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
-                    }
+                    MethodInfo addMethod = addGenericDef.MakeGenericMethod(type);
+                    addMethod.Invoke(prefab, null);
                 }
-                else
+            }
+            else
+            {
+                // COMPONENT HAS DATA - Use Set<T>(instance)
+                MethodInfo? setGenericDef = typeof(Entity).GetMethods()
+                    .FirstOrDefault(m => m.Name == "Set"
+                                      && m.IsGenericMethod
+                                      && m.GetParameters().Length == 1);
+
+                MethodInfo? getGenericDef = typeof(Entity).GetMethods()
+                    .FirstOrDefault(m => m.Name == "Get"
+                                      && m.IsGenericMethod
+                                      && m.GetParameters().Length == 0);
+
+                if (setGenericDef != null && getGenericDef != null)
                 {
-                    Console.Error.WriteLine($"[PrototypeManager Error] prefab.Get<{type.Name}>() returned null!");
+                    MethodInfo setMethod = setGenericDef.MakeGenericMethod(type);
+                    setMethod.Invoke(prefab, new[] { instance }); // Segfault avoided
+
+                    MethodInfo getMethod = getGenericDef.MakeGenericMethod(type);
+                    object? storedComponent = getMethod.Invoke(prefab, null);
+
+                    if (storedComponent != null)
+                    {
+                        foreach (FieldInfo fieldInfo in fields)
+                        {
+                            object? val = fieldInfo.GetValue(storedComponent);
+                            // Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                        }
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine($"[PrototypeManager Error] prefab.Get<{type.Name}>() returned null!");
+                    }
                 }
             }
         }
