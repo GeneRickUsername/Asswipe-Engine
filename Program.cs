@@ -6,7 +6,7 @@ namespace Asswipe;
 
 public class GameApp : EngineApp
 {
-    public GameApp() : base("Asswipe Engine - Flecs C# Vulkan Rasterizer", 1280, 720) { }
+    public GameApp() : base("Asswipe Engine", 1280, 720) { }
 
     protected override void OnStartup()
     {

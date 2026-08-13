@@ -3,6 +3,7 @@ using Asswipe.Engine;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Systems;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
@@ -14,10 +15,11 @@ public abstract class EngineApp : IDisposable
 {
     protected IWindow Window { get; }
     protected VulkanContext Vulkan { get; private set; } = null!;
-    protected VulkanSwapchain Swapchain { get; private set; } = null!;
+    protected WindowTarget PrimaryTarget { get; private set; } = null!;
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
     protected VulkanPipelineBuilder PipelineBuilder { get; private set; } = null!;
     protected Core Core { get; private set; } = null!;
+    protected IInputContext InputContext { get; private set; } = null!;
 
     public EngineApp(string title = "Asswipe Engine", int width = 1280, int height = 720)
     {
@@ -31,12 +33,6 @@ public abstract class EngineApp : IDisposable
         Window.Update += InternalUpdate;
         Window.Render += InternalRender;
         Window.Closing += InternalClosing;
-        Window.FramebufferResize += OnFramebufferResize;
-    }
-
-    private void OnFramebufferResize(Vector2D<int> newSize)
-    {
-        if (Swapchain != null) Swapchain.IsSizeDirty = true;
     }
 
     public void Run() => Window.Run();
@@ -44,7 +40,11 @@ public abstract class EngineApp : IDisposable
     private void InternalLoad()
     {
         Vulkan = new VulkanContext(Window.Title, Window);
-        Swapchain = new VulkanSwapchain(Vulkan, Window);
+        PrimaryTarget = Vulkan.Targets[0];
+
+        InputContext = Window.CreateInput();
+        Input.RegisterWindow(InputContext);
+        
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         Core = new Core(Vulkan.Vk, MeshManager, "Prototypes");
 
@@ -84,7 +84,7 @@ void main() {
         byte[] fragSpirv = compiler.CompileGlslToSpirv(fragShaderGlsl, "shader.frag", ShaderKind.FragmentShader);
 
         PipelineBuilder = new VulkanPipelineBuilder(Vulkan.Vk, Vulkan.Device);
-        PipelineBuilder.BuildPipeline(vertSpirv, fragSpirv, Swapchain.ImageFormat);
+        PipelineBuilder.BuildPipeline(vertSpirv, fragSpirv, PrimaryTarget.Swapchain.ImageFormat);
 
         var renderSystem = new VulkanRenderSystem(Vulkan.Vk, MeshManager);
         renderSystem.RegisterSystem(Core.World);
@@ -96,29 +96,32 @@ void main() {
     {
         float dt = (float)deltaTime;
         OnUpdate(dt);
+        Input.Update();
     }
 
     private unsafe void InternalRender(double deltaTime)
     {
         if (Window.FramebufferSize.X == 0 || Window.FramebufferSize.Y == 0) return;
 
-        if (!Swapchain.BeginFrame(out CommandBuffer cmd)) return;
+        var swapchain = PrimaryTarget.Swapchain;
+
+        if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
         // 1. Transition to ColorAttachment
-        TransitionImageLayout(cmd, Swapchain.SwapchainImages[Swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+        TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
         // 2. Set Dynamic States
-        Viewport viewport = new Viewport { X = 0, Y = 0, Width = Swapchain.Extent.Width, Height = Swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
+        Viewport viewport = new Viewport { X = 0, Y = 0, Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
         Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
 
-        Rect2D scissor = new Rect2D { Extent = Swapchain.Extent };
+        Rect2D scissor = new Rect2D { Extent = swapchain.Extent };
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
         // 3. Begin Dynamic Rendering
         RenderingAttachmentInfo colorAttachment = new RenderingAttachmentInfo
         {
             SType = StructureType.RenderingAttachmentInfo,
-            ImageView = Swapchain.SwapchainImageViews[Swapchain.ImageIndex],
+            ImageView = swapchain.SwapchainImageViews[swapchain.ImageIndex],
             ImageLayout = ImageLayout.ColorAttachmentOptimal,
             LoadOp = AttachmentLoadOp.Clear,
             StoreOp = AttachmentStoreOp.Store,
@@ -128,7 +131,7 @@ void main() {
         RenderingInfo renderingInfo = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D { Extent = Swapchain.Extent },
+            RenderArea = new Rect2D { Extent = swapchain.Extent },
             LayerCount = 1,
             ColorAttachmentCount = 1,
             PColorAttachments = &colorAttachment
@@ -140,7 +143,7 @@ void main() {
         Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, PipelineBuilder.Pipeline);
 
         // 5. Calculate Projection with Vulkan Y-flip
-        float aspectRatio = (float)Swapchain.Extent.Width / Swapchain.Extent.Height;
+        float aspectRatio = (float)swapchain.Extent.Width / swapchain.Extent.Height;
         Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
         Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
         proj.M22 *= -1; // Correct Vulkan clip space Y orientation
@@ -158,9 +161,9 @@ void main() {
         Vulkan.Vk.CmdEndRendering(cmd);
 
         // 7. Transition to Present
-        TransitionImageLayout(cmd, Swapchain.SwapchainImages[Swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+        TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
 
-        Swapchain.EndFrame(cmd);
+        swapchain.EndFrame(cmd);
     }
 
     private unsafe void TransitionImageLayout(CommandBuffer cmd, Image image, ImageLayout oldLayout, ImageLayout newLayout)
@@ -214,10 +217,10 @@ void main() {
 
         OnShutdown();
 
+        InputContext.Dispose();
         PipelineBuilder.Dispose();
         MeshManager.Dispose();
         Core.Dispose();
-        Swapchain.Dispose();
         Vulkan.Dispose();
     }
 

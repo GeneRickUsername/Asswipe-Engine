@@ -3,7 +3,7 @@ using Asswipe.Engine.Components;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
-namespace Asswipe.Engine;
+namespace Asswipe.Engine.YAML;
 
 public class PrototypeManager
 {
@@ -163,6 +163,10 @@ public class PrototypeManager
                         bp.Components[cType.ToString()!] = cleanDict;
                     }
                 }
+                else if (compData is string tagType)
+                {
+                    bp.Components[tagType] = new Dictionary<string, object>();
+                }
             }
         }
         return bp;
@@ -261,7 +265,7 @@ public class PrototypeManager
                 MethodInfo getMethod = getGenericDef.MakeGenericMethod(type);
                 object? storedComponent = getMethod.Invoke(prefab, null);
 
-                Console.WriteLine($"[PrototypeManager] Attached [{type.Name}] to Prototype '{bp.Id}'. Inspecting stored struct fields:");
+                //Console.WriteLine($"[PrototypeManager] Attached [{type.Name}] to Prototype '{bp.Id}'. Inspecting stored struct fields:");
 
                 if (storedComponent != null)
                 {
@@ -270,7 +274,7 @@ public class PrototypeManager
                     foreach (FieldInfo fieldInfo in fields)
                     {
                         object? val = fieldInfo.GetValue(storedComponent);
-                        Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                        //Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
                     }
                 }
                 else

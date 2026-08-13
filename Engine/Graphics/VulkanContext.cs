@@ -17,11 +17,21 @@ public class VulkanContext : IDisposable
     public Queue PresentQueue { get; private set; }
     public uint GraphicsQueueFamilyIndex { get; private set; }
     public uint PresentQueueFamilyIndex { get; private set; }
+    private readonly List<WindowTarget> _targets = new();
+    public IReadOnlyList<WindowTarget> Targets => _targets;
 
     public VulkanContext(string appName, IWindow window)
     {
         Vk = Vk.GetApi();
         InitializeVulkan(appName, window);
+        RegisterWindow(window);
+    }
+
+    public WindowTarget RegisterWindow(IWindow window)
+    {
+        var target = new WindowTarget(this, window);
+        _targets.Add(target);
+        return target;
     }
 
     private unsafe void InitializeVulkan(string appName, IWindow window)
@@ -196,7 +206,10 @@ public class VulkanContext : IDisposable
             khrSurface?.Dispose();
             if (Instance.Handle != 0) Vk.DestroyInstance(Instance, null);
         }
+        foreach (var target in _targets)
+        {
+            target.Dispose();
+        }
         Vk.Dispose();
-        khrSurface.Dispose();
     }
 }

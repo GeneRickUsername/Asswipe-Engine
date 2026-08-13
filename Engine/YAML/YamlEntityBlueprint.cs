@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Engine;
+﻿namespace Asswipe.Engine.YAML;
 
 /// <summary>
 /// In-memory representation of an un-compiled entity prototype deserialized from YAML.

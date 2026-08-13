@@ -7,3 +7,4 @@
   - type: Mesh
     meshPath: "models/player.gltf"
     materialId: 1
+  - type: Player
