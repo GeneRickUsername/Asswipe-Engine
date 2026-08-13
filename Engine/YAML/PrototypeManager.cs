@@ -9,11 +9,36 @@ public class PrototypeManager
     private readonly World _world;
     private readonly IComponentRegistry _componentRegistry;
     private readonly Dictionary<string, Entity> _prototypes = new();
+    private readonly Dictionary<Type, Dictionary<string, IPrototype>> _dataPrototypes = new();
+    private readonly Dictionary<string, Type> _prototypeTypes = new();
 
     public PrototypeManager(World world, IComponentRegistry componentRegistry)
     {
         _world = world;
         _componentRegistry = componentRegistry;
+        RegisterPrototypeTypes();
+    }
+
+    /// <summary>
+    /// Automatically finds all implementations of IPrototype in your loaded assemblies.
+    /// </summary>
+    private void RegisterPrototypeTypes()
+    {
+        var types = AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(a => a.GetTypes())
+            .Where(t => typeof(IPrototype).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract);
+
+        foreach (var type in types)
+        {
+            // By default, match type name or strip "Prototype" suffix
+            // e.g. "MartialArtsPrototype" maps to "MartialArts"
+            string key = type.Name.EndsWith("Prototype")
+                ? type.Name[..^9]
+                : type.Name;
+
+            _prototypeTypes[key] = type;
+            _dataPrototypes[type] = new Dictionary<string, IPrototype>();
+        }
     }
 
     public void LoadPrototypesFromDirectory(string directoryPath)
@@ -24,10 +49,16 @@ public class PrototypeManager
             return;
         }
 
-        var deferredPrototypes = new List<YamlEntityBlueprint>();
+        var deferredEntityBlueprints = new List<YamlEntityBlueprint>();
+
+        // YamlDotNet instances
         var deserializer = new DeserializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .WithTypeConverter(new ProtoIdYamlConverter())
+            .IgnoreUnmatchedProperties()
             .Build();
+
+        var serializer = new SerializerBuilder().Build();
 
         foreach (string filePath in Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories)
                      .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
@@ -42,8 +73,37 @@ public class PrototypeManager
 
                 foreach (var rawDoc in rawList)
                 {
-                    var bp = ParseBlueprintFromYamlData(rawDoc);
-                    if (bp != null) deferredPrototypes.Add(bp);
+                    // Check for the mandatory 'type' node
+                    if (!rawDoc.TryGetValue("type", out object? rawType) || rawType is not string typeName)
+                    {
+                        Console.Error.WriteLine($"[PrototypeManager Warning] Node missing string 'type' in '{filePath}'. Skipping.");
+                        continue;
+                    }
+
+                    // 1. DATA PROTOTYPE ROUTE (e.g. "MartialArts", "Recipe", "Tile")
+                    if (_prototypeTypes.TryGetValue(typeName, out Type? targetType))
+                    {
+                        // Convert raw dictionary back to YAML text, then deserialize directly into target class
+                        string yamlText = serializer.Serialize(rawDoc);
+                        if (deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
+                        {
+                            _dataPrototypes[targetType][dataProto.ID] = dataProto;
+                            Console.WriteLine($"[PrototypeManager] Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
+                        }
+                    }
+                    // 2. FLECS ENTITY BLUEPRINT ROUTE
+                    else if (typeName.Equals("Entity", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var bp = ParseBlueprintFromYamlData(rawDoc);
+                        if (bp != null)
+                        {
+                            deferredEntityBlueprints.Add(bp);
+                        }
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine($"[PrototypeManager Warning] Unknown prototype type '{typeName}' in '{filePath}'.");
+                    }
                 }
             }
             catch (Exception ex)
@@ -52,8 +112,9 @@ public class PrototypeManager
             }
         }
 
-        // Instantiates base prefabs first, then inherited prefabs
-        foreach (var bp in deferredPrototypes.OrderBy(b => string.IsNullOrEmpty(b.Parent) ? 0 : 1))
+        // 3. BUILD FLECS PREFABS
+        // Sort so base entity prefabs build before child prefabs
+        foreach (var bp in deferredEntityBlueprints.OrderBy(b => string.IsNullOrEmpty(b.Parent) ? 0 : 1))
         {
             BuildFlecsPrefab(bp);
         }
@@ -312,6 +373,34 @@ public class PrototypeManager
         Console.WriteLine($"[PrototypeManager] Cached Entity Prototype: '{bp.Id}'");
     }
 
+    /// <summary>
+    /// Fetch a data prototype by type and ID.
+    /// </summary>
+    public T Index<T>(string id) where T : class, IPrototype
+    {
+        if (_dataPrototypes.TryGetValue(typeof(T), out var dict) &&
+            dict.TryGetValue(id, out var proto))
+        {
+            return (T)proto;
+        }
+
+        throw new KeyNotFoundException($"Prototype [{typeof(T).Name}] with ID '{id}' was not found!");
+    }
+
+    /// <summary>
+    /// Try fetching a data prototype safely without throwing exceptions.
+    /// </summary>
+    public bool TryIndex<T>(string id, out T? prototype) where T : class, IPrototype
+    {
+        prototype = null;
+        if (_dataPrototypes.TryGetValue(typeof(T), out var dict) &&
+            dict.TryGetValue(id, out var proto))
+        {
+            prototype = (T)proto;
+            return true;
+        }
+        return false;
+    }
 
     private static string ToCamelCase(string str)
     {

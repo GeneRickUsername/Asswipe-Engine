@@ -3,12 +3,13 @@ using Silk.NET.Input;
 
 namespace Asswipe.Engine.Systems;
 
-public class PlayerMovementSystem
+public class PlayerMovementSystem : IEntitySystem
 {
-    public static void Register(World world)
+    public void RegisterSystem(World world)
     {
-        world.System<TransformComponent, PlayerComponent>("PlayerMovementSystem")
-            .Each((ref TransformComponent transform, ref PlayerComponent _) =>
+        world.System<TransformComponent>("PlayerMovementSystem")
+            .With<PlayerComponent>()
+            .Each((ref TransformComponent transform) =>
             {
                 float speed = 5.0f * world.DeltaTime();
 
