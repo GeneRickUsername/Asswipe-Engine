@@ -1,5 +1,7 @@
 ﻿using Asswipe.Engine.Graphics;
+using Flecs.NET.Core;
 using Silk.NET.Vulkan;
+using static Flecs.NET.Bindings.flecs;
 
 namespace Asswipe.Engine;
 
@@ -18,12 +20,13 @@ public sealed class Core : IDisposable
         World = World.Create();
 
         // Import standard C# module tags if required by your application
-        // World.Import<Ecs.Units>();
-        // World.Import<Ecs.Stats>();
+        World.Import<Ecs.Meta>();
+        World.Import<Ecs.Units>();
+        World.Import<Ecs.Stats>();
 
         // Enable Flecs Rest API / Explorer
-        World.Set(default(flecs.EcsRest));
-
+        World.Set<EcsRest>(default);
+        
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         SystemRegistry = new SystemRegistry();

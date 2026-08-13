@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using Asswipe.Engine.Components;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -187,11 +188,17 @@ public class PrototypeManager
             object instance = Activator.CreateInstance(type)!;
             var fieldsData = pair.Value;
 
-            foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
+            var fieldMap = type.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+
+            foreach (var (rawKey, rawVal) in fieldsData)
             {
-                string camelCaseName = ToCamelCase(field.Name);
-                if (!fieldsData.TryGetValue(camelCaseName, out var rawVal) || rawVal == null)
+                if (rawKey == "type" || rawVal == null) continue;
+
+                string keyLower = rawKey.ToLowerInvariant();
+
+                if (!fieldMap.TryGetValue(keyLower, out var field))
                 {
+                    Console.Error.WriteLine($"[YAML Warning] Unknown field '{rawKey}' specified for component '{type.Name}' on prototype '{bp.Id}'. Skipping.");
                     continue;
                 }
 
@@ -233,12 +240,50 @@ public class PrototypeManager
                 }
             }
 
-            prefab.Set(_world.Component(pair.Key), instance);
+
+            MethodInfo? setGenericDef = typeof(Entity).GetMethods()
+                .FirstOrDefault(m => m.Name == "Set"
+                                  && m.IsGenericMethod
+                                  && m.GetParameters().Length == 1);
+
+            MethodInfo? getGenericDef = typeof(Entity).GetMethods()
+                .FirstOrDefault(m => m.Name == "Get"
+                                  && m.IsGenericMethod
+                                  && m.GetParameters().Length == 0);
+
+            if (setGenericDef != null && getGenericDef != null)
+            {
+                // Make Set<T>(instance) for the exact runtime struct Type
+                MethodInfo setMethod = setGenericDef.MakeGenericMethod(type);
+                setMethod.Invoke(prefab, new[] { instance });
+
+                // Make Get<T>() to retrieve what Flecs stored in memory
+                MethodInfo getMethod = getGenericDef.MakeGenericMethod(type);
+                object? storedComponent = getMethod.Invoke(prefab, null);
+
+                Console.WriteLine($"[PrototypeManager] Attached [{type.Name}] to Prototype '{bp.Id}'. Inspecting stored struct fields:");
+
+                if (storedComponent != null)
+                {
+                    // 2. Iterate over fields of the struct returned by prefab.Get<T>()
+                    FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
+                    foreach (FieldInfo fieldInfo in fields)
+                    {
+                        object? val = fieldInfo.GetValue(storedComponent);
+                        Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                    }
+                }
+                else
+                {
+                    Console.Error.WriteLine($"[PrototypeManager Error] prefab.Get<{type.Name}>() returned null!");
+                }
+            }
         }
 
         _prototypes[bp.Id] = prefab;
         Console.WriteLine($"[PrototypeManager] Cached Entity Prototype: '{bp.Id}'");
     }
+
 
     private static string ToCamelCase(string str)
     {
