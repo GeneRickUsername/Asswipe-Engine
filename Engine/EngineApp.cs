@@ -61,13 +61,13 @@ public abstract class EngineApp : IDisposable
         renderSystem.RegisterSystem(Core.World);
 
 
-        //DepthTarget = new VulkanDepthTarget(
-        //    Vulkan.Vk,
-        //    Vulkan.Device,
-        //    Vulkan.PhysicalDevice,
-        //    PrimaryTarget.Swapchain.Extent,
-        //    Vulkan.FindDepthFormat()
-        //);
+        DepthTarget = new VulkanDepthTarget(
+            Vulkan.Vk,
+            Vulkan.Device,
+            Vulkan.PhysicalDevice,
+            PrimaryTarget.Swapchain.Extent,
+            Vulkan.FindDepthFormat()
+        );
 
         OnStartup();
     }
@@ -109,15 +109,15 @@ public abstract class EngineApp : IDisposable
             ClearValue = new ClearValue { Color = new ClearColorValue(0.1f, 0.1f, 0.12f, 1.0f) }
         };
 
-        //RenderingAttachmentInfo depthAttachment = new()
-        //{
-        //    SType = StructureType.RenderingAttachmentInfo,
-        //    ImageView = DepthTarget.ImageView,
-        //    ImageLayout = ImageLayout.DepthAttachmentOptimal,
-        //    LoadOp = AttachmentLoadOp.Clear,      // Clear depth at the start of frame
-        //    StoreOp = AttachmentStoreOp.DontCare,  // We don't need to read depth after rendering
-        //    ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) } // 1.0 = Far plane in Vulkan
-        //};
+        RenderingAttachmentInfo depthAttachment = new()
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = DepthTarget.ImageView,
+            ImageLayout = ImageLayout.DepthAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Clear,      // Clear depth at the start of frame
+            StoreOp = AttachmentStoreOp.DontCare,  // We don't need to read depth after rendering
+            ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) } // 1.0 = Far plane in Vulkan
+        };
 
         RenderingInfo renderingInfo = new RenderingInfo
         {
@@ -126,7 +126,7 @@ public abstract class EngineApp : IDisposable
             LayerCount = 1,
             ColorAttachmentCount = 1,
             PColorAttachments = &colorAttachment,
-            //PDepthAttachment = &depthAttachment
+            PDepthAttachment = &depthAttachment
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &renderingInfo);
