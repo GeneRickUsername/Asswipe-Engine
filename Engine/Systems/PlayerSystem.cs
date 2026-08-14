@@ -17,6 +17,8 @@ public class PlayerMovementSystem : IEntitySystem
                 if (Input.IsKeyDown(Key.S)) transform.Position.Z += speed;
                 if (Input.IsKeyDown(Key.A)) transform.Position.X -= speed;
                 if (Input.IsKeyDown(Key.D)) transform.Position.X += speed;
+                if (Input.IsKeyDown(Key.ControlLeft)) transform.Position.Y -= speed;
+                if (Input.IsKeyDown(Key.Space)) transform.Position.Y += speed;
             });
     }
 }

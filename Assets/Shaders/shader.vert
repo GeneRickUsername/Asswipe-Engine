@@ -12,5 +12,5 @@ layout(location = 0) out vec3 fragColor;
 
 void main() {
     gl_Position = pc.mvp * vec4(inPosition, 1.0);
-    fragColor = inNormal; // Use normal as color for visualization
+    fragColor = inNormal * 0.5 + vec3(0.5);
 }

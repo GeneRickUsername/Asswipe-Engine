@@ -16,6 +16,7 @@ public abstract class EngineApp : IDisposable
     protected IWindow Window { get; }
     protected VulkanContext Vulkan { get; private set; } = null!;
     protected WindowTarget PrimaryTarget { get; private set; } = null!;
+    protected VulkanDepthTarget DepthTarget { get; private set; } = null!;
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
     protected VulkanPipelineBuilder PipelineBuilder { get; private set; } = null!;
     protected Core Core { get; private set; } = null!;
@@ -46,48 +47,27 @@ public abstract class EngineApp : IDisposable
         Input.RegisterWindow(InputContext);
         
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
-        Core = new Core(Vulkan.Vk, MeshManager, "Prototypes");
-
-        string vertShaderGlsl = @"
-#version 450
-
-layout(location = 0) in vec3 inPosition;
-layout(location = 1) in vec3 inNormal;
-layout(location = 2) in vec2 inUV;
-
-layout(push_constant) uniform PushConstants {
-    mat4 mvp;
-} pc;
-
-layout(location = 0) out vec3 fragColor;
-
-void main() {
-    gl_Position = pc.mvp * vec4(inPosition, 1.0);
-    fragColor = inNormal;
-}
-";
-
-        string fragShaderGlsl = @"
-#version 450
-
-layout(location = 0) in vec3 fragColor;
-layout(location = 0) out vec4 outColor;
-
-void main() {
-    outColor = vec4(fragColor, 1.0);
-}
-";
+        Core = new Core(Vulkan.Vk, MeshManager, "Assets/Prototypes");
 
         using var compiler = new RuntimeShaderCompiler();
 
-        byte[] vertSpirv = compiler.CompileGlslToSpirv(vertShaderGlsl, "shader.vert", ShaderKind.VertexShader);
-        byte[] fragSpirv = compiler.CompileGlslToSpirv(fragShaderGlsl, "shader.frag", ShaderKind.FragmentShader);
+        byte[] vertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/shader.vert", ShaderKind.VertexShader);
+        byte[] fragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/shader.frag", ShaderKind.FragmentShader);
 
         PipelineBuilder = new VulkanPipelineBuilder(Vulkan.Vk, Vulkan.Device);
-        PipelineBuilder.BuildPipeline(vertSpirv, fragSpirv, PrimaryTarget.Swapchain.ImageFormat);
+        PipelineBuilder.BuildPipeline(vertSpirv, fragSpirv, PrimaryTarget.Swapchain.ImageFormat, Vulkan.FindDepthFormat());
 
         var renderSystem = new VulkanRenderSystem(Vulkan.Vk, MeshManager);
         renderSystem.RegisterSystem(Core.World);
+
+
+        //DepthTarget = new VulkanDepthTarget(
+        //    Vulkan.Vk,
+        //    Vulkan.Device,
+        //    Vulkan.PhysicalDevice,
+        //    PrimaryTarget.Swapchain.Extent,
+        //    Vulkan.FindDepthFormat()
+        //);
 
         OnStartup();
     }
@@ -109,6 +89,7 @@ void main() {
 
         // 1. Transition to ColorAttachment
         TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+        //TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthAttachmentOptimal);
 
         // 2. Set Dynamic States
         Viewport viewport = new Viewport { X = 0, Y = 0, Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
@@ -128,13 +109,24 @@ void main() {
             ClearValue = new ClearValue { Color = new ClearColorValue(0.1f, 0.1f, 0.12f, 1.0f) }
         };
 
+        //RenderingAttachmentInfo depthAttachment = new()
+        //{
+        //    SType = StructureType.RenderingAttachmentInfo,
+        //    ImageView = DepthTarget.ImageView,
+        //    ImageLayout = ImageLayout.DepthAttachmentOptimal,
+        //    LoadOp = AttachmentLoadOp.Clear,      // Clear depth at the start of frame
+        //    StoreOp = AttachmentStoreOp.DontCare,  // We don't need to read depth after rendering
+        //    ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) } // 1.0 = Far plane in Vulkan
+        //};
+
         RenderingInfo renderingInfo = new RenderingInfo
         {
             SType = StructureType.RenderingInfo,
             RenderArea = new Rect2D { Extent = swapchain.Extent },
             LayerCount = 1,
             ColorAttachmentCount = 1,
-            PColorAttachments = &colorAttachment
+            PColorAttachments = &colorAttachment,
+            //PDepthAttachment = &depthAttachment
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &renderingInfo);

@@ -1,4 +1,5 @@
-﻿using Silk.NET.Shaderc;
+﻿using System.Text;
+using Silk.NET.Shaderc;
 
 namespace Asswipe.Engine.Graphics;
 
@@ -25,8 +26,13 @@ public class RuntimeShaderCompiler : IDisposable
     /// <param name="source">GLSL code text</param>
     /// <param name="fileName">Name for error logging (e.g., "shader.vert")</param>
     /// <param name="stage">Shader stage (Vertex, Fragment, Compute, etc.)</param>
-    public unsafe byte[] CompileGlslToSpirv(string source, string fileName, ShaderKind stage)
+    public unsafe byte[] CompileGlslToSpirv(string source, string fileName, ShaderKind stage, bool isHlsl = false)
     {
+        if (isHlsl)
+            _shaderc.CompileOptionsSetSourceLanguage(_options, SourceLanguage.Hlsl);
+        else
+            _shaderc.CompileOptionsSetSourceLanguage(_options, SourceLanguage.Glsl);
+
         CompilationResult* result = _shaderc.CompileIntoSpv(
             _compiler,
             source,
@@ -57,6 +63,22 @@ public class RuntimeShaderCompiler : IDisposable
 
         _shaderc.ResultRelease(result);
         return spirvBytes;
+    }
+
+    /// <summary>
+    /// Loads and compiles a GLSL or HLSL shader file into SPIR-V byte code.
+    /// </summary>
+    public unsafe byte[] LoadShaderFromFile(string filePath, ShaderKind stage, bool isHlsl = false)
+    {
+        if (!File.Exists(filePath))
+            throw new FileNotFoundException($"Shader file not found at: {filePath}");
+
+        string sourceCode = File.ReadAllText(filePath);
+        string fileName = Path.GetFileName(filePath);
+
+        CompileOptions* options = _shaderc.CompileOptionsInitialize();
+
+        return CompileGlslToSpirv(sourceCode, fileName, stage, isHlsl);
     }
 
     public unsafe void Dispose()
