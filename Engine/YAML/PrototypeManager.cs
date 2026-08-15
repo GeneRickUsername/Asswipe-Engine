@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using Asswipe.Engine.Prototypes;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -49,7 +50,7 @@ public class PrototypeManager
             return;
         }
 
-        var deferredEntityBlueprints = new List<YamlEntityBlueprint>();
+        var deferredEntityBlueprints = new List<EntityPrototype>();
 
         // YamlDotNet instances
         var deserializer = new DeserializerBuilder()
@@ -116,7 +117,7 @@ public class PrototypeManager
         // Sort so base entity prefabs build before child prefabs
         foreach (var bp in deferredEntityBlueprints.OrderBy(b => string.IsNullOrEmpty(b.Parent) ? 0 : 1))
         {
-            BuildFlecsPrefab(bp);
+            BuildFlecsPrefab(bp, deserializer, serializer);
         }
     }
 
@@ -213,12 +214,12 @@ public class PrototypeManager
         return newEntity;
     }
 
-    private YamlEntityBlueprint? ParseBlueprintFromYamlData(Dictionary<string, object> doc)
+    private EntityPrototype? ParseBlueprintFromYamlData(Dictionary<string, object> doc)
     {
         if (!doc.TryGetValue("type", out var typeObj) || typeObj?.ToString() != "entity") return null;
         if (!doc.TryGetValue("id", out var idObj) || idObj == null) return null;
 
-        var bp = new YamlEntityBlueprint { Id = idObj.ToString()! };
+        var bp = new EntityPrototype { ID = idObj.ToString()! };
 
         if (doc.TryGetValue("parent", out var parentObj) && parentObj != null)
             bp.Parent = parentObj.ToString();
@@ -244,9 +245,9 @@ public class PrototypeManager
         return bp;
     }
 
-    private void BuildFlecsPrefab(YamlEntityBlueprint bp)
+    private void BuildFlecsPrefab(EntityPrototype bp, IDeserializer deserializer, ISerializer serializer)
     {
-        Entity prefab = _world.Prefab(bp.Id);
+        Entity prefab = _world.Prefab(bp.ID);
 
         if (!string.IsNullOrEmpty(bp.Parent) && _prototypes.TryGetValue(bp.Parent, out Entity parentPrefab))
         {
@@ -261,6 +262,7 @@ public class PrototypeManager
                 continue;
             }
 
+
             object instance = Activator.CreateInstance(type)!;
             var fieldsData = pair.Value;
 
@@ -274,40 +276,80 @@ public class PrototypeManager
 
                 if (!fieldMap.TryGetValue(keyLower, out var field))
                 {
-                    Console.Error.WriteLine($"[YAML Warning] Unknown field '{rawKey}' specified for component '{type.Name}' on prototype '{bp.Id}'. Skipping.");
+                    Console.Error.WriteLine($"[YAML Warning] Unknown field '{rawKey}' specified for component '{type.Name}' on prototype '{bp.ID}'. Skipping.");
                     continue;
                 }
 
                 try
                 {
-                    if (rawVal is List<object> arrayData && !field.FieldType.IsPrimitive && field.FieldType != typeof(string))
+                    bool isListType = typeof(System.Collections.IList).IsAssignableFrom(field.FieldType);
+
+                    if (rawVal is List<object> arrayData)
                     {
-                        var constructor = field.FieldType.GetConstructors()
-                            .FirstOrDefault(c => c.GetParameters().Length == arrayData.Count);
-
-                        if (constructor != null)
+                        if (isListType)
                         {
-                            var ctorParams = constructor.GetParameters();
-                            object[] convertedArgs = new object[arrayData.Count];
+                            // 1. HANDLE LISTS (e.g. List<ChildSpawnData>)
+                            Type elementType = field.FieldType.IsGenericType
+                                ? field.FieldType.GetGenericArguments()[0]
+                                : typeof(object);
 
-                            for (int i = 0; i < arrayData.Count; i++)
+                            var listInstance = (System.Collections.IList)Activator.CreateInstance(field.FieldType)!;
+
+                            foreach (var elementRaw in arrayData)
                             {
-                                convertedArgs[i] = Convert.ChangeType(arrayData[i], ctorParams[i].ParameterType);
+                                if (elementRaw is Dictionary<object, object> elemDict)
+                                {
+                                    // Element is a nested object mapping (e.g. ChildSpawnData)
+                                    object elemInstance = Activator.CreateInstance(elementType)!;
+                                    var elemFieldMap = elementType.GetFields(BindingFlags.Public | BindingFlags.Instance)
+                                        .ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+
+                                    foreach (var (k, v) in elemDict)
+                                    {
+                                        string kLower = k.ToString()!.ToLowerInvariant();
+                                        if (elemFieldMap.TryGetValue(kLower, out var elemField) && v != null)
+                                        {
+                                            // Convert YamlDotNet deserialized types or ProtoIdYamlConverter if needed
+                                            object convertedElemVal = ConvertValue(v, elemField.FieldType, deserializer, serializer);
+                                            elemField.SetValue(elemInstance, convertedElemVal);
+                                        }
+                                    }
+                                    listInstance.Add(elemInstance);
+                                }
+                                else
+                                {
+                                    // Element is a primitive/string (e.g. List<string> or List<ProtoId<EntityPrototype>>)
+                                    object convertedElemVal = ConvertValue(elementRaw, elementType, deserializer, serializer);
+                                    listInstance.Add(convertedElemVal);
+                                }
                             }
 
-                            object complexObject = constructor.Invoke(convertedArgs);
-                            field.SetValue(instance, complexObject);
+                            field.SetValue(instance, listInstance);
                         }
-                        else
+                        else if (!field.FieldType.IsPrimitive && field.FieldType != typeof(string))
                         {
-                            Console.Error.WriteLine($"[YAML Error] Could not find matching constructor ({arrayData.Count} args) on '{field.FieldType.Name}'");
-                            continue;
+                            // 2. HANDLE STRUCTS/CONSTRUCTORS (e.g. Vector3, Quaternion)
+                            var constructor = field.FieldType.GetConstructors()
+                                .FirstOrDefault(c => c.GetParameters().Length == arrayData.Count);
+
+                            if (constructor != null)
+                            {
+                                var ctorParams = constructor.GetParameters();
+                                object[] convertedArgs = new object[arrayData.Count];
+
+                                for (int i = 0; i < arrayData.Count; i++)
+                                {
+                                    convertedArgs[i] = Convert.ChangeType(arrayData[i], ctorParams[i].ParameterType);
+                                }
+
+                                object complexObject = constructor.Invoke(convertedArgs);
+                                field.SetValue(instance, complexObject);
+                            }
+                            else
+                            {
+                                Console.Error.WriteLine($"[YAML Error] Could not find matching constructor ({arrayData.Count} args) on '{field.FieldType.Name}'");
+                            }
                         }
-                    }
-                    else
-                    {
-                        object convertedValue = Convert.ChangeType(rawVal, field.FieldType);
-                        field.SetValue(instance, convertedValue);
                     }
                 }
                 catch (Exception ex)
@@ -355,10 +397,40 @@ public class PrototypeManager
 
                     if (storedComponent != null)
                     {
+                        Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
                         foreach (FieldInfo fieldInfo in fields)
                         {
                             object? val = fieldInfo.GetValue(storedComponent);
-                            // Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+
+                            if (val == null)
+                            {
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
+                            }
+                            // 1. DICTIONARIES
+                            else if (val is System.Collections.IDictionary dict)
+                            {
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
+                                foreach (System.Collections.DictionaryEntry entry in dict)
+                                {
+                                    Console.WriteLine($"       ├── [{entry.Key}]: {FormatValue(entry.Value)}");
+                                }
+                            }
+                            // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
+                            else if (val is System.Collections.IEnumerable list && val is not string)
+                            {
+                                var items = list.Cast<object?>().ToList();
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
+
+                                for (int i = 0; i < items.Count; i++)
+                                {
+                                    Console.WriteLine($"       ├── [{i}]: {FormatValue(items[i])}");
+                                }
+                            }
+                            // 3. STANDARD PRIMITIVES & STRUCTS
+                            else
+                            {
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                            }
                         }
                     }
                     else
@@ -369,8 +441,8 @@ public class PrototypeManager
             }
         }
 
-        _prototypes[bp.Id] = prefab;
-        Console.WriteLine($"[PrototypeManager] Cached Entity Prototype: '{bp.Id}'");
+        _prototypes[bp.ID] = prefab;
+        Console.WriteLine($"[PrototypeManager] Cached Entity Prototype: '{bp.ID}'");
     }
 
     /// <summary>
@@ -408,5 +480,55 @@ public class PrototypeManager
             return str;
 
         return char.ToLowerInvariant(str[0]) + str[1..];
+    }
+
+    private object ConvertValue(object rawVal, Type targetType, IDeserializer deserializer, ISerializer serializer)
+    {
+        if (rawVal.GetType() == targetType || targetType.IsAssignableFrom(rawVal.GetType()))
+            return rawVal;
+
+        try
+        {
+            // Re-serialize raw YamlDotNet object to YAML string, then deserialize using configured converters
+            string yaml = serializer.Serialize(rawVal);
+            return deserializer.Deserialize(yaml, targetType)!;
+        }
+        catch
+        {
+            return Convert.ChangeType(rawVal, targetType);
+        }
+    }
+
+    private static string FormatValue(object? item)
+    {
+        if (item == null) return "null";
+
+        Type itemType = item.GetType();
+
+        // If it's a primitive, enum, string, or Vector/Quaternion, display directly
+        if (itemType.IsPrimitive || itemType == typeof(string) || itemType.IsEnum || itemType.Namespace?.StartsWith("System.Numerics") == true)
+        {
+            return item.ToString() ?? "null";
+        }
+
+        // Expand public fields of complex nested structs/classes (e.g. ChildSpawnData)
+        var fields = itemType.GetFields(BindingFlags.Public | BindingFlags.Instance);
+        var properties = itemType.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+
+        if (fields.Length > 0 || properties.Length > 0)
+        {
+            var members = new List<string>();
+
+            foreach (var f in fields)
+                members.Add($"{f.Name} = {f.GetValue(item)}");
+
+            foreach (var p in properties)
+                if (p.CanRead && p.GetIndexParameters().Length == 0)
+                    members.Add($"{p.Name} = {p.GetValue(item)}");
+
+            return $"{itemType.Name} {{ {string.Join(", ", members)} }}";
+        }
+
+        return item.ToString() ?? "null";
     }
 }
