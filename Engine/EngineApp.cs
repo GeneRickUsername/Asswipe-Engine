@@ -89,7 +89,7 @@ public abstract class EngineApp : IDisposable
 
         // 1. Transition to ColorAttachment
         TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        //TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthAttachmentOptimal);
+        TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthAttachmentOptimal, ImageAspectFlags.DepthBit);
 
         // 2. Set Dynamic States
         Viewport viewport = new Viewport { X = 0, Y = 0, Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
@@ -158,9 +158,9 @@ public abstract class EngineApp : IDisposable
         swapchain.EndFrame(cmd);
     }
 
-    private unsafe void TransitionImageLayout(CommandBuffer cmd, Image image, ImageLayout oldLayout, ImageLayout newLayout)
+    private unsafe void TransitionImageLayout(CommandBuffer cmd, Image image, ImageLayout oldLayout, ImageLayout newLayout, ImageAspectFlags aspectMask = ImageAspectFlags.ColorBit)
     {
-        ImageMemoryBarrier barrier = new ImageMemoryBarrier
+        ImageMemoryBarrier barrier = new()
         {
             SType = StructureType.ImageMemoryBarrier,
             OldLayout = oldLayout,
@@ -170,7 +170,7 @@ public abstract class EngineApp : IDisposable
             Image = image,
             SubresourceRange = new ImageSubresourceRange
             {
-                AspectMask = ImageAspectFlags.ColorBit,
+                AspectMask = aspectMask,
                 BaseMipLevel = 0,
                 LevelCount = 1,
                 BaseArrayLayer = 0,
@@ -181,23 +181,50 @@ public abstract class EngineApp : IDisposable
         PipelineStageFlags sourceStage;
         PipelineStageFlags destinationStage;
 
+        // Undefined -> Color Attachment
         if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ColorAttachmentOptimal)
         {
-            barrier.SrcAccessMask = 0;
+            barrier.SrcAccessMask = AccessFlags.None;
             barrier.DstAccessMask = AccessFlags.ColorAttachmentWriteBit;
             sourceStage = PipelineStageFlags.TopOfPipeBit;
             destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
         }
+        // Color Attachment -> Swapchain Present
         else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.PresentSrcKhr)
         {
             barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
-            barrier.DstAccessMask = 0;
+            barrier.DstAccessMask = AccessFlags.None;
             sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.BottomOfPipeBit;
         }
+        // Undefined/Any -> Depth Attachment
+        else if (newLayout == ImageLayout.DepthAttachmentOptimal || newLayout == ImageLayout.DepthStencilAttachmentOptimal)
+        {
+            barrier.SrcAccessMask = oldLayout switch
+            {
+                ImageLayout.DepthAttachmentOptimal => AccessFlags.DepthStencilAttachmentWriteBit,
+                _ => AccessFlags.None
+            };
+
+            barrier.DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit;
+
+            sourceStage = oldLayout switch
+            {
+                ImageLayout.Undefined => PipelineStageFlags.TopOfPipeBit,
+                _ => PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit
+            };
+
+            destinationStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+
+            // Auto-fix aspect mask if caller omitted DepthBit
+            if (!aspectMask.HasFlag(ImageAspectFlags.DepthBit))
+            {
+                barrier.SubresourceRange.AspectMask = ImageAspectFlags.DepthBit;
+            }
+        }
         else
         {
-            throw new InvalidOperationException("[Vulkan] Unsupported layout transition!");
+            throw new InvalidOperationException($"[Vulkan] Unsupported layout transition: {oldLayout} -> {newLayout}");
         }
 
         Vulkan.Vk.CmdPipelineBarrier(cmd, sourceStage, destinationStage, 0, 0, null, 0, null, 1, &barrier);

@@ -270,6 +270,10 @@ public unsafe class VulkanContext : IDisposable
 
     public void Dispose()
     {
+        foreach (var target in _targets)
+        {
+            target.Dispose();
+        }
         unsafe
         {
             if (Device.Handle != 0) Vk.DestroyDevice(Device, null);
@@ -279,10 +283,6 @@ public unsafe class VulkanContext : IDisposable
             }
             khrSurface?.Dispose();
             if (Instance.Handle != 0) Vk.DestroyInstance(Instance, null);
-        }
-        foreach (var target in _targets)
-        {
-            target.Dispose();
         }
         Vk.Dispose();
     }

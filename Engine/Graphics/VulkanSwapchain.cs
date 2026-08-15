@@ -131,11 +131,9 @@ public class VulkanSwapchain : IDisposable
 
         Extent = new Extent2D { Width = width, Height = height };
 
-        uint imageCount = capabilities.MinImageCount + 1;
+        uint imageCount = capabilities.MinImageCount;
         if (capabilities.MaxImageCount > 0 && imageCount > capabilities.MaxImageCount)
-        {
             imageCount = capabilities.MaxImageCount;
-        }
 
         SwapchainCreateInfoKHR createInfo = new SwapchainCreateInfoKHR
         {
