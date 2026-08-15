@@ -57,10 +57,6 @@ public abstract class EngineApp : IDisposable
         PipelineBuilder = new VulkanPipelineBuilder(Vulkan.Vk, Vulkan.Device);
         PipelineBuilder.BuildPipeline(vertSpirv, fragSpirv, PrimaryTarget.Swapchain.ImageFormat, Vulkan.FindDepthFormat());
 
-        var renderSystem = new VulkanRenderSystem(Vulkan.Vk, MeshManager);
-        renderSystem.RegisterSystem(Core.World);
-
-
         DepthTarget = new VulkanDepthTarget(
             Vulkan.Vk,
             Vulkan.Device,

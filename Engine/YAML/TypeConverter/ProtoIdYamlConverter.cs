@@ -2,7 +2,7 @@
 using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
 
-namespace Asswipe.Engine.YAML;
+namespace Asswipe.Engine.YAML.TypeConverter;
 
 public class ProtoIdYamlConverter : IYamlTypeConverter
 {

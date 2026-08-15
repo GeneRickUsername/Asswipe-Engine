@@ -2,7 +2,7 @@
   id: ChildEntity
   components:
   - type: Transform
-    position: [0.0, 1.0, 0.0]
+    position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: Mesh
     meshPath: "models/player.gltf"

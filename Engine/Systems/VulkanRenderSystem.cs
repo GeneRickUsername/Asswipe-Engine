@@ -6,19 +6,12 @@ using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Systems;
 
-public class VulkanRenderSystem : IEntitySystem
+public sealed partial class VulkanRenderSystem : EntitySystem
 {
-    private readonly Vk _vk;
-    private readonly VulkanMeshManager _meshManager;
-
-    public VulkanRenderSystem(Vk vk, VulkanMeshManager meshManager)
+    public override void RegisterSystem(World world)
     {
-        _vk = vk;
-        _meshManager = meshManager;
-    }
-
-    public void RegisterSystem(World world)
-    {
+        var vk = world.Get<EngineContext>().Vk;
+        var meshManager = world.Get<EngineContext>().MeshManager;
         // Flecs System executed during the render phase
         world.System<TransformComponent, MeshComponent>("VulkanRenderPass")
             .Kind(Ecs.OnStore) // Render phase step
@@ -27,7 +20,7 @@ public class VulkanRenderSystem : IEntitySystem
                 if (!world.Has<RenderFrameContextComponent>()) return;
 
                 RenderFrameContextComponent ctx = world.Get<RenderFrameContextComponent>();
-                VulkanMeshAsset? mesh = _meshManager.GetMesh(meshComp.MeshId);
+                VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
 
                 if (mesh == null) return;
 
@@ -37,7 +30,7 @@ public class VulkanRenderSystem : IEntitySystem
                 unsafe
                 {
                     // Pass MVP Matrix to Shader via Push Constants
-                    _vk.CmdPushConstants(
+                    vk.CmdPushConstants(
                         cmd,
                         ctx.PipelineLayout,
                         ShaderStageFlags.VertexBit,
@@ -49,11 +42,11 @@ public class VulkanRenderSystem : IEntitySystem
                     // Bind Vertex Buffer
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;
-                    _vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
+                    vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
 
                     // Bind Index Buffer & Draw
-                    _vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
-                    _vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
+                    vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
+                    vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
                 }
             });
     }

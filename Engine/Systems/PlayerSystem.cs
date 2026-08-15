@@ -3,9 +3,9 @@ using Silk.NET.Input;
 
 namespace Asswipe.Engine.Systems;
 
-public class PlayerMovementSystem : IEntitySystem
+public sealed partial class PlayerMovementSystem : EntitySystem
 {
-    public void RegisterSystem(World world)
+    public override void RegisterSystem(World world)
     {
         world.System<TransformComponent>("PlayerMovementSystem")
             .With<PlayerComponent>()

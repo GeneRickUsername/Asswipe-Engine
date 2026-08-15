@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using Asswipe.Engine.Prototypes;
+using Asswipe.Engine.YAML.TypeConverter;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -53,11 +54,24 @@ public class PrototypeManager
         var deferredEntityBlueprints = new List<EntityPrototype>();
 
         // YamlDotNet instances
-        var deserializer = new DeserializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .WithTypeConverter(new ProtoIdYamlConverter())
-            .IgnoreUnmatchedProperties()
-            .Build();
+        var builder = new DeserializerBuilder()
+        .WithNamingConvention(CamelCaseNamingConvention.Instance)
+        .IgnoreUnmatchedProperties();
+
+        // Automatically discover and instantiate all custom IYamlTypeConverters in the assembly
+        var converterTypes = typeof(PrototypeManager).Assembly.GetTypes()
+            .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t)
+                     && !t.IsInterface
+                     && !t.IsAbstract
+                     && t.GetConstructor(Type.EmptyTypes) != null);
+
+        foreach (var converterType in converterTypes)
+        {
+            var converter = (IYamlTypeConverter)Activator.CreateInstance(converterType)!;
+            builder.WithTypeConverter(converter);
+        }
+
+        var deserializer = builder.Build();
 
         var serializer = new SerializerBuilder().Build();
 
@@ -121,7 +135,7 @@ public class PrototypeManager
         }
     }
 
-    public Entity SpawnFromPrototype(string protoName, Dictionary<string, object>? fieldOverrides = null)
+    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<string, object>? fieldOverrides = null)
     {
         if (!_prototypes.TryGetValue(protoName, out Entity prefab))
         {
@@ -397,41 +411,45 @@ public class PrototypeManager
 
                     if (storedComponent != null)
                     {
-                        Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
-                        foreach (FieldInfo fieldInfo in fields)
-                        {
-                            object? val = fieldInfo.GetValue(storedComponent);
+                        /*
 
-                            if (val == null)
+                            Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
+                            foreach (FieldInfo fieldInfo in fields)
                             {
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
-                            }
-                            // 1. DICTIONARIES
-                            else if (val is System.Collections.IDictionary dict)
-                            {
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
-                                foreach (System.Collections.DictionaryEntry entry in dict)
-                                {
-                                    Console.WriteLine($"       ├── [{entry.Key}]: {FormatValue(entry.Value)}");
-                                }
-                            }
-                            // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
-                            else if (val is System.Collections.IEnumerable list && val is not string)
-                            {
-                                var items = list.Cast<object?>().ToList();
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
+                                object? val = fieldInfo.GetValue(storedComponent);
 
-                                for (int i = 0; i < items.Count; i++)
+                                if (val == null)
                                 {
-                                    Console.WriteLine($"       ├── [{i}]: {FormatValue(items[i])}");
+                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
                                 }
-                            }
-                            // 3. STANDARD PRIMITIVES & STRUCTS
-                            else
-                            {
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                                // 1. DICTIONARIES
+                                else if (val is System.Collections.IDictionary dict)
+                                {
+                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
+                                    foreach (System.Collections.DictionaryEntry entry in dict)
+                                    {
+                                        Console.WriteLine($"       ├── [{entry.Key}]: {FormatValue(entry.Value)}");
+                                    }
+                                }
+                                // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
+                                else if (val is System.Collections.IEnumerable list && val is not string)
+                                {
+                                    var items = list.Cast<object?>().ToList();
+                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
+
+                                    for (int i = 0; i < items.Count; i++)
+                                    {
+                                        Console.WriteLine($"       ├── [{i}]: {FormatValue(items[i])}");
+                                    }
+                                }
+                                // 3. STANDARD PRIMITIVES & STRUCTS
+                                else
+                                {
+                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                                }
                             }
                         }
+                        */
                     }
                     else
                     {

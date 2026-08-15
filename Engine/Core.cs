@@ -31,10 +31,16 @@ public sealed class Core : IDisposable
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         SystemRegistry = new SystemRegistry();
+        
+        World.Set(new EngineContext
+        {
+            Vk = vk,
+            MeshManager = meshManager,
+            PrototypeManager = PrototypeManager,
+        });
 
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
-        object[] ctorArgs = new object[] { vk, meshManager };
-        SystemRegistry.AutoRegisterAllSystems(World, ctorArgs);
+        SystemRegistry.AutoRegisterAllSystems(World);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<string, object>? fieldOverrides = null)
