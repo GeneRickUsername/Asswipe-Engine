@@ -1,7 +1,7 @@
 ﻿using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Engine.Graphics
+namespace Asswipe.Engine.Graphics.Vulkan
 {
     public class VulkanMeshAsset : IDisposable
     {

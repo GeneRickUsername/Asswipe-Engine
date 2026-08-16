@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Engine.YAML;
+﻿using Asswipe.Engine.YAML;
 
 public static class PrototypeManagerExtensions
 {

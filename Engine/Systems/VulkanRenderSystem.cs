@@ -1,6 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
-using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 

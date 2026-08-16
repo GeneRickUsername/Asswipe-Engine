@@ -1,6 +1,6 @@
 ﻿using Silk.NET.Vulkan;
 
-namespace Asswipe.Engine.Graphics;
+namespace Asswipe.Engine.Graphics.Vulkan;
 
 public unsafe class VulkanCommandBufferHelper
 {

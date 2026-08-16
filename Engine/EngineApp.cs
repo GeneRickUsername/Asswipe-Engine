@@ -2,6 +2,7 @@
 using Asswipe.Engine;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Systems;
 using Silk.NET.Input;
 using Silk.NET.Maths;

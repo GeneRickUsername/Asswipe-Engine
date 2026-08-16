@@ -1,9 +1,12 @@
-﻿using Silk.NET.Assimp;
+﻿using System.Numerics;
+using System.Runtime.CompilerServices;
+using Asswipe.Engine.Components;
+using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 using File = System.IO.File;
 
-namespace Asswipe.Engine.Graphics;
+namespace Asswipe.Engine.Graphics.Vulkan;
 
 public class VulkanMeshManager : IDisposable
 {
@@ -152,10 +155,58 @@ public class VulkanMeshManager : IDisposable
         _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memProperties);
         for (int i = 0; i < memProperties.MemoryTypeCount; i++)
         {
-            if ((typeFilter & (1 << i)) != 0 && (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties)
+            if ((typeFilter & 1 << i) != 0 && (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties)
                 return (uint)i;
         }
         throw new Exception("Failed to find suitable Vulkan memory type.");
+    }
+
+    // In VulkanMeshManager.cs
+
+    private unsafe void ProcessBones(Mesh* mesh, List<SkinnedVertex> vertices, Dictionary<string, BoneInfo> boneMapping)
+    {
+        for (int i = 0; i < mesh->MNumBones; i++)
+        {
+            Bone* bone = mesh->MBones[i];
+            string boneName = bone->MName.AsString;
+            int boneId;
+
+            if (!boneMapping.TryGetValue(boneName, out BoneInfo? info))
+            {
+                boneId = boneMapping.Count;
+                info = new BoneInfo
+                {
+                    Id = boneId,
+                    OffsetMatrix = Matrix4x4.Transpose(Unsafe.Read<Matrix4x4>(&bone->MOffsetMatrix))
+                };
+                boneMapping[boneName] = info;
+            }
+            else
+            {
+                boneId = info.Id;
+            }
+
+            // Attach weights to vertices
+            for (int j = 0; j < bone->MNumWeights; j++)
+            {
+                VertexWeight weight = bone->MWeights[j];
+                uint vertexId = weight.MVertexId;
+                float weightVal = weight.MWeight;
+
+                var vertArray = vertices.ToArray();
+                // Insert bone ID & Weight into vertex slot (0..3)
+                AddBoneData(ref vertArray[(int)vertexId], boneId, weightVal);
+            }
+        }
+    }
+
+    private void AddBoneData(ref SkinnedVertex vertex, int boneId, float weight)
+    {
+        // Find empty slot in BoneWeights (where weight == 0) and assign boneId + weight
+        if (vertex.BoneWeights.X == 0.0f) { vertex.BoneIndices.X = boneId; vertex.BoneWeights.X = weight; }
+        else if (vertex.BoneWeights.Y == 0.0f) { vertex.BoneIndices.Y = boneId; vertex.BoneWeights.Y = weight; }
+        else if (vertex.BoneWeights.Z == 0.0f) { vertex.BoneIndices.Z = boneId; vertex.BoneWeights.Z = weight; }
+        else if (vertex.BoneWeights.W == 0.0f) { vertex.BoneIndices.W = boneId; vertex.BoneWeights.W = weight; }
     }
 
     public void Dispose()
