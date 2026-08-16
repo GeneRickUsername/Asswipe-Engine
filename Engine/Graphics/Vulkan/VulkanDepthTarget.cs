@@ -1,7 +1,7 @@
 ﻿using System;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Engine.Graphics;
+namespace Asswipe.Engine.Graphics.Vulkan;
 
 public unsafe class VulkanDepthTarget : IDisposable
 {
@@ -84,7 +84,7 @@ public unsafe class VulkanDepthTarget : IDisposable
 
         for (int i = 0; i < memProperties.MemoryTypeCount; i++)
         {
-            if ((typeFilter & (1u << i)) != 0 &&
+            if ((typeFilter & 1u << i) != 0 &&
                 (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties)
             {
                 return (uint)i;

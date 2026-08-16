@@ -5,7 +5,7 @@ using Silk.NET.Vulkan.Extensions.EXT;
 using Silk.NET.Vulkan.Extensions.KHR;
 using Silk.NET.Windowing;
 
-namespace Asswipe.Engine.Graphics;
+namespace Asswipe.Engine.Graphics.Vulkan;
 
 public unsafe class VulkanContext : IDisposable
 {
@@ -57,7 +57,7 @@ public unsafe class VulkanContext : IDisposable
         string[] extensions = new string[windowExtCount + 1];
         for (int i = 0; i < windowExtCount; i++)
         {
-            extensions[i] = SilkMarshal.PtrToString((IntPtr)windowExtensions[i]);
+            extensions[i] = SilkMarshal.PtrToString((nint)windowExtensions[i]);
         }
         extensions[windowExtCount] = ExtDebugUtils.ExtensionName;
 
@@ -76,8 +76,8 @@ public unsafe class VulkanContext : IDisposable
 
         byte** pLayers = (byte**)SilkMarshal.StringArrayToPtr(layers);
         byte** pExtensions = (byte**)SilkMarshal.StringArrayToPtr(extensions);
-        IntPtr engineNamePtr = Marshal.StringToHGlobalAnsi("Asswipe Engine");
-        IntPtr appNamePtr = Marshal.StringToHGlobalAnsi(appName);
+        nint engineNamePtr = Marshal.StringToHGlobalAnsi("Asswipe Engine");
+        nint appNamePtr = Marshal.StringToHGlobalAnsi(appName);
 
         ApplicationInfo appInfo = new()
         {
@@ -102,8 +102,8 @@ public unsafe class VulkanContext : IDisposable
 
         if (Vk.CreateInstance(&instanceInfo, null, out var instance) != Result.Success)
         {
-            SilkMarshal.Free((IntPtr)pLayers);
-            SilkMarshal.Free((IntPtr)pExtensions);
+            SilkMarshal.Free((nint)pLayers);
+            SilkMarshal.Free((nint)pExtensions);
             Marshal.FreeHGlobal(appNamePtr);
             Marshal.FreeHGlobal(engineNamePtr);
             throw new Exception("[Vulkan Context] Failed to create Vulkan Instance with Validation Layers.");
@@ -111,8 +111,8 @@ public unsafe class VulkanContext : IDisposable
         Instance = instance;
 
         // Free temporary string pointers used during creation
-        SilkMarshal.Free((IntPtr)pLayers);
-        SilkMarshal.Free((IntPtr)pExtensions);
+        SilkMarshal.Free((nint)pLayers);
+        SilkMarshal.Free((nint)pExtensions);
         Marshal.FreeHGlobal(appNamePtr);
         Marshal.FreeHGlobal(engineNamePtr);
 
@@ -210,12 +210,12 @@ public unsafe class VulkanContext : IDisposable
 
         if (Vk.CreateDevice(PhysicalDevice, &deviceCreateInfo, null, out var device) != Result.Success)
         {
-            Marshal.FreeHGlobal((IntPtr)swapchainExtensionName);
+            Marshal.FreeHGlobal((nint)swapchainExtensionName);
             throw new Exception("[Vulkan Context] Failed to create Vulkan Logical Device.");
         }
 
         Device = device;
-        Marshal.FreeHGlobal((IntPtr)swapchainExtensionName);
+        Marshal.FreeHGlobal((nint)swapchainExtensionName);
 
         // Fetch Queue Handles
         Vk.GetDeviceQueue(Device, GraphicsQueueFamilyIndex, 0, out var gQueue);
@@ -250,7 +250,7 @@ public unsafe class VulkanContext : IDisposable
         DebugUtilsMessengerCallbackDataEXT* pCallbackData,
         void* pUserData)
     {
-        string message = Marshal.PtrToStringAnsi((IntPtr)pCallbackData->PMessage) ?? "Unknown Vulkan Warning";
+        string message = Marshal.PtrToStringAnsi((nint)pCallbackData->PMessage) ?? "Unknown Vulkan Warning";
 
         if (severity.HasFlag(DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt))
         {
@@ -297,7 +297,7 @@ public unsafe class VulkanContext : IDisposable
 
         for (int i = 0; i < layerCount; i++)
         {
-            string currentLayer = SilkMarshal.PtrToString((IntPtr)availableLayers[i].LayerName);
+            string currentLayer = SilkMarshal.PtrToString((nint)availableLayers[i].LayerName);
             if (currentLayer == layerName)
             {
                 return true;

@@ -2,7 +2,7 @@
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Engine.Graphics;
+namespace Asswipe.Engine.Graphics.Vulkan;
 
 public class VulkanPipelineBuilder : IDisposable
 {
@@ -28,7 +28,7 @@ public class VulkanPipelineBuilder : IDisposable
         ShaderModule vertShaderModule = CreateShaderModule(vertShaderCode);
         ShaderModule fragShaderModule = CreateShaderModule(fragShaderCode);
 
-        IntPtr mainEntryPoint = Marshal.StringToHGlobalAnsi("main");
+        nint mainEntryPoint = Marshal.StringToHGlobalAnsi("main");
 
         try
         {

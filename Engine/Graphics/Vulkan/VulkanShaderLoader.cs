@@ -3,7 +3,7 @@ using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Buffer = System.Buffer;
 
-namespace Asswipe.Engine.Graphics;
+namespace Asswipe.Engine.Graphics.Vulkan;
 
 public unsafe class VulkanShaderLoader : IDisposable
 {
@@ -69,7 +69,7 @@ public unsafe class VulkanShaderLoader : IDisposable
         }
 
         nuint length = _shaderc.ResultGetLength(result);
-        byte* pBytes = (byte*)_shaderc.ResultGetBytes(result);
+        byte* pBytes = _shaderc.ResultGetBytes(result);
 
         byte[] spirvBytes = new byte[length];
         fixed (byte* pDest = spirvBytes)
