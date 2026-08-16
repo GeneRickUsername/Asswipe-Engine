@@ -25,10 +25,8 @@ public sealed class Core : IDisposable
         World.Import<Ecs.Units>();
         World.Import<Ecs.Stats>();
 
-        // Enable Flecs Rest API / Explorer
-        World.Set<EcsRest>(default);
-        
         ComponentRegistry = new ComponentRegistry();
+        //ComponentRegistry.RegisterAllWithFlecs(World);
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         SystemRegistry = new SystemRegistry();
         
@@ -41,6 +39,9 @@ public sealed class Core : IDisposable
 
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
         SystemRegistry.AutoRegisterAllSystems(World);
+
+        // Enable Flecs Rest API / Explorer
+        World.Set<EcsRest>(default);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<string, object>? fieldOverrides = null)
@@ -50,6 +51,7 @@ public sealed class Core : IDisposable
 
     public void Tick(float deltaTime)
     {
+        //HierarchyDebugPrinter.PrintTree(World);
         World.Progress(deltaTime);
     }
 

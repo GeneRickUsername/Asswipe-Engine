@@ -5,10 +5,9 @@
     position: [0.0, 1.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: Mesh
-    meshPath: "models/player.gltf"
+    meshPath: "Assets/Models/character.obj"
     materialId: 1
   - type: Player
   - type: ChildSpawner
     children:
-    - childProto
     - childProto

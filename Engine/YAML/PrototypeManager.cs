@@ -1,6 +1,5 @@
 ﻿using System.Reflection;
 using Asswipe.Engine.Prototypes;
-using Asswipe.Engine.YAML.TypeConverter;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -294,6 +293,7 @@ public class PrototypeManager
                     continue;
                 }
 
+
                 try
                 {
                     bool isListType = typeof(System.Collections.IList).IsAssignableFrom(field.FieldType);
@@ -365,6 +365,11 @@ public class PrototypeManager
                             }
                         }
                     }
+                    else
+                    {
+                        object convertedVal = ConvertValue(rawVal, field.FieldType, deserializer, serializer);
+                        field.SetValue(instance, convertedVal);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -413,40 +418,39 @@ public class PrototypeManager
                     {
                         /*
 
-                            Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
-                            foreach (FieldInfo fieldInfo in fields)
+                        Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
+                        foreach (FieldInfo fieldInfo in fields)
+                        {
+                            object? val = fieldInfo.GetValue(storedComponent);
+
+                            if (val == null)
                             {
-                                object? val = fieldInfo.GetValue(storedComponent);
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
+                            }
+                            // 1. DICTIONARIES
+                            else if (val is System.Collections.IDictionary dict)
+                            {
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
+                                foreach (System.Collections.DictionaryEntry entry in dict)
+                                {
+                                    Console.WriteLine($"       ├── [{entry.Key}]: {FormatValue(entry.Value)}");
+                                }
+                            }
+                            // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
+                            else if (val is System.Collections.IEnumerable list && val is not string)
+                            {
+                                var items = list.Cast<object?>().ToList();
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
 
-                                if (val == null)
+                                for (int i = 0; i < items.Count; i++)
                                 {
-                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
+                                    Console.WriteLine($"       ├── [{i}]: {FormatValue(items[i])}");
                                 }
-                                // 1. DICTIONARIES
-                                else if (val is System.Collections.IDictionary dict)
-                                {
-                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
-                                    foreach (System.Collections.DictionaryEntry entry in dict)
-                                    {
-                                        Console.WriteLine($"       ├── [{entry.Key}]: {FormatValue(entry.Value)}");
-                                    }
-                                }
-                                // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
-                                else if (val is System.Collections.IEnumerable list && val is not string)
-                                {
-                                    var items = list.Cast<object?>().ToList();
-                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
-
-                                    for (int i = 0; i < items.Count; i++)
-                                    {
-                                        Console.WriteLine($"       ├── [{i}]: {FormatValue(items[i])}");
-                                    }
-                                }
-                                // 3. STANDARD PRIMITIVES & STRUCTS
-                                else
-                                {
-                                    Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
-                                }
+                            }
+                            // 3. STANDARD PRIMITIVES & STRUCTS
+                            else
+                            {
+                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
                             }
                         }
                         */

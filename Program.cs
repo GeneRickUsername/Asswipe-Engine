@@ -12,8 +12,7 @@ public class GameApp : EngineApp
     {
         base.OnStartup();
 
-        // 1. Import OBJ/FBX Meshes into GPU Memory via Engine
-        uint loadedMeshId = MeshManager.GetOrLoadMesh("Assets/Models/character.obj");
+        //uint loadedMeshId = MeshManager.GetOrLoadMesh("Assets/Models/character.obj");
 
         // 2. Spawn Entities from YAML Prototypes
         var overrides = new Dictionary<string, object>
@@ -29,7 +28,7 @@ public class GameApp : EngineApp
                 { "position", new Vector3(-5 + 3 * i, 2 * i, -i - 5f) }
             };
             //playerEntity.InspectEntity($"Spawned Cube {i}", Core.Instance.ComponentRegistry);
-            playerEntity.Set(new MeshComponent { MeshId = loadedMeshId, MaterialId = 1 });
+            //playerEntity.Set(new MeshComponent { MeshId = loadedMeshId, MaterialId = 1 });
         }
     }
 }
