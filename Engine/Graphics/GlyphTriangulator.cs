@@ -21,10 +21,8 @@ public static class GlyphTriangulator
 
             if (glyph == null) continue;
 
-            // Generate geometry for this specific glyph at the current cursor offset
             ProcessGlyph(glyph, cursor, scale, color, vertices, indices);
 
-            // Advance cursor for the next character
             cursor.X += glyph.OriginalAdvanceWidth * scale;
         }
 
@@ -41,22 +39,27 @@ public static class GlyphTriangulator
     {
         if (glyph.GlyphPoints == null || glyph.GlyphPoints.Length == 0) return;
 
-        // 1. Deconstruct Glyph contours into Lines and Quadratic Béziers
-        List<Vector2> solidPolygonPoints = new();
-
         int pointOffset = 0;
         foreach (int contourEnd in glyph.EndPoints)
         {
             int pointCount = contourEnd - pointOffset + 1;
+            if (pointCount < 3)
+            {
+                pointOffset = contourEnd + 1;
+                continue;
+            }
+
             var contourPoints = new ReadOnlySpan<GlyphPointF>(glyph.GlyphPoints, pointOffset, pointCount);
 
+            // Accumulate interior points per-contour
+            List<Vector2> solidPolygonPoints = new();
             ProcessContour(contourPoints, origin, scale, color, solidPolygonPoints, vertices, indices);
+
+            // Triangulate each contour's interior independently
+            TriangulateSolidInterior(solidPolygonPoints, color, vertices, indices);
 
             pointOffset = contourEnd + 1;
         }
-
-        // 2. Triangulate Solid Interior using Ear-Clipping / Fan Triangulation
-        TriangulateSolidInterior(solidPolygonPoints, color, vertices, indices);
     }
 
     private static void ProcessContour(
@@ -68,46 +71,56 @@ public static class GlyphTriangulator
         List<TextCurveVertex> vertices,
         List<uint> indices)
     {
-        if (points.Length < 3) return;
-
+        int len = points.Length;
         int i = 0;
-        while (i < points.Length)
+
+        while (i < len)
         {
             var p0 = GetWorldPoint(points[i], origin, scale);
-            var p1 = GetWorldPoint(points[(i + 1) % points.Length], origin, scale);
 
-            if (!points[(i + 1) % points.Length].IsOnCurve())
+            bool p1Off = !points[(i + 1) % len].IsOnCurve();
+            bool p2Off = !points[(i + 2) % len].IsOnCurve();
+
+            if (p1Off && p2Off)
             {
-                // Quadratic Bézier Curve (p0 -> control p1 -> p2)
-                var p2 = GetWorldPoint(points[(i + 2) % points.Length], origin, scale);
+                // 1. CUBIC BEZIER (OTF / CFF) - Two consecutive control points
+                var p1 = GetWorldPoint(points[(i + 1) % len], origin, scale);
+                var p2 = GetWorldPoint(points[(i + 2) % len], origin, scale);
+                var p3 = GetWorldPoint(points[(i + 3) % len], origin, scale);
 
-                // Add curve triangle for GPU evaluation
+                AddCubicAsQuadraticCurves(p0, p1, p2, p3, color, solidPolygonPoints, vertices, indices);
+                i += 3;
+            }
+            else if (p1Off)
+            {
+                // 2. QUADRATIC BEZIER (TTF) - Single control point
+                var p1 = GetWorldPoint(points[(i + 1) % len], origin, scale);
+                var p2 = GetWorldPoint(points[(i + 2) % len], origin, scale);
+
                 AddCurveTriangle(p0, p1, p2, color, vertices, indices);
 
-                // For solid filling, approximate the curve edge
                 solidPolygonPoints.Add(p0);
                 solidPolygonPoints.Add(p2);
-
-                i += 2; // Advanced past control point and end point
+                i += 2;
             }
             else
             {
-                // Straight Line Segment
+                // 3. STRAIGHT LINE SEGMENT
                 solidPolygonPoints.Add(p0);
                 i += 1;
             }
         }
     }
+
     private static void AddCubicAsQuadraticCurves(
-    Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Vector4 color,
-    List<Vector2> solidPolygonPoints, List<TextCurveVertex> vertices, List<uint> indices)
+        Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Vector4 color,
+        List<Vector2> solidPolygonPoints, List<TextCurveVertex> vertices, List<uint> indices)
     {
-        // Midpoint evaluation (de Casteljau's algorithm at t = 0.5)
+        // De Casteljau midpoint approximation to convert cubic segment to quadratic
         Vector2 q0 = p0;
-        Vector2 q1 = 0.75f * p1 + 0.75f * p2 - 0.25f * p0 - 0.25f * p3; // Approx quad control point
+        Vector2 q1 = 0.75f * p1 + 0.75f * p2 - 0.25f * p0 - 0.25f * p3;
         Vector2 q2 = p3;
 
-        // Add converted quadratic curve triangle for Loop-Blinn shader
         AddCurveTriangle(q0, q1, q2, color, vertices, indices);
 
         solidPolygonPoints.Add(q0);
@@ -120,10 +133,7 @@ public static class GlyphTriangulator
     {
         uint baseIndex = (uint)vertices.Count;
 
-        // Loop-Blinn UV coordinates:
-        // P0 = (0, 0)
-        // P1 = (0.5, 0)
-        // P2 = (1, 1)
+        // Loop-Blinn UV space (u^2 - v = 0)
         vertices.Add(new TextCurveVertex { Position = p0, UV = new Vector2(0.0f, 0.0f), Color = color });
         vertices.Add(new TextCurveVertex { Position = p1, UV = new Vector2(0.5f, 0.0f), Color = color });
         vertices.Add(new TextCurveVertex { Position = p2, UV = new Vector2(1.0f, 1.0f), Color = color });
@@ -139,16 +149,12 @@ public static class GlyphTriangulator
     {
         if (polygon.Count < 3) return;
 
-        // Simple Center-Fan Triangulation for Glyph Interior
-        // Note: For complex multi-contour glyphs (like 'O' or 'B' with holes), 
-        // use an Ear-Clipping or LibTessDotNet tessellation pass here.
-
         Vector2 center = Vector2.Zero;
         foreach (var p in polygon) center += p;
         center /= polygon.Count;
 
         uint centerIdx = (uint)vertices.Count;
-        // UV = (-1, -1) tells the shader to skip curve math and draw solid color
+        // UV = (-1, -1) instructs shader to bypass curve math and fill solid
         vertices.Add(new TextCurveVertex { Position = center, UV = new Vector2(-1.0f, -1.0f), Color = color });
 
         for (int i = 0; i < polygon.Count; i++)
@@ -164,7 +170,7 @@ public static class GlyphTriangulator
             }
         }
 
-        // Close the loop
+        // Close the contour fan
         indices.Add(centerIdx);
         indices.Add((uint)vertices.Count - 1);
         indices.Add(centerIdx + 1);
@@ -174,4 +180,4 @@ public static class GlyphTriangulator
     {
         return new Vector2(origin.X + (p.X * scale), origin.Y + (p.Y * scale));
     }
-}
+} 

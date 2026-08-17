@@ -2,7 +2,7 @@
 
 namespace Asswipe.Engine;
 
-public class SystemRegistry
+public class SystemRegistry : EngineClass
 {
     public void AutoRegisterAllSystems(World world, Assembly? targetAssembly = null)
     {
@@ -19,11 +19,11 @@ public class SystemRegistry
                 systemInstance = (IEntitySystem)Activator.CreateInstance(type)!;
                 systemInstance.RegisterSystem(world);
 
-                Console.WriteLine($"[SystemRegistry] Successfully auto-registered system: '{type.Name}'");
+                LogInfo($"Successfully auto-registered system: '{type.Name}'");
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[SystemRegistry Error] Failed to instantiate system '{type.Name}': {ex.InnerException?.Message ?? ex.Message}");
+                LogError($"Failed to instantiate system '{type.Name}': {ex.InnerException?.Message ?? ex.Message}");
             }
         }
     }

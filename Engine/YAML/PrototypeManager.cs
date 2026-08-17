@@ -5,7 +5,7 @@ using YamlDotNet.Serialization.NamingConventions;
 
 namespace Asswipe.Engine.YAML;
 
-public class PrototypeManager
+public class PrototypeManager : EngineClass
 {
     private readonly World _world;
     private readonly IComponentRegistry _componentRegistry;
@@ -46,7 +46,7 @@ public class PrototypeManager
     {
         if (!Directory.Exists(directoryPath))
         {
-            Console.Error.WriteLine($"[PrototypeManager Error] Directory not found: '{directoryPath}'");
+            LogError($"Directory not found: '{directoryPath}'");
             return;
         }
 
@@ -90,7 +90,7 @@ public class PrototypeManager
                     // Check for the mandatory 'type' node
                     if (!rawDoc.TryGetValue("type", out object? rawType) || rawType is not string typeName)
                     {
-                        Console.Error.WriteLine($"[PrototypeManager Warning] Node missing string 'type' in '{filePath}'. Skipping.");
+                        LogWarning($"Node missing string 'type' in '{filePath}'. Skipping.");
                         continue;
                     }
 
@@ -102,7 +102,7 @@ public class PrototypeManager
                         if (deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
                         {
                             _dataPrototypes[targetType][dataProto.ID] = dataProto;
-                            Console.WriteLine($"[PrototypeManager] Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
+                            LogInfo($"Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
                         }
                     }
                     // 2. FLECS ENTITY BLUEPRINT ROUTE
@@ -116,13 +116,13 @@ public class PrototypeManager
                     }
                     else
                     {
-                        Console.Error.WriteLine($"[PrototypeManager Warning] Unknown prototype type '{typeName}' in '{filePath}'.");
+                        LogWarning($"Unknown prototype type '{typeName}' in '{filePath}'.");
                     }
                 }
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[PrototypeManager Error] Failed to parse '{filePath}': {ex.Message}");
+                LogError($"Failed to parse '{filePath}': {ex.Message}");
             }
         }
 
@@ -138,7 +138,7 @@ public class PrototypeManager
     {
         if (!_prototypes.TryGetValue(protoName, out Entity prefab))
         {
-            Console.Error.WriteLine($"[PrototypeManager Error] Prototype '{protoName}' does not exist!");
+            LogError($"Prototype '{protoName}' does not exist!");
             return default;
         }
 
@@ -212,7 +212,7 @@ public class PrototypeManager
                     }
                     catch (Exception ex)
                     {
-                        Console.Error.WriteLine($"[PrototypeManager Error] Failed to override field '{field.Name}' on '{compType.Name}': {ex.Message}");
+                        LogError($"Failed to override field '{field.Name}' on '{compType.Name}': {ex.Message}");
                     }
                 }
             }
@@ -271,7 +271,7 @@ public class PrototypeManager
         {
             if (!_componentRegistry.TryGetType(pair.Key, out Type type))
             {
-                Console.Error.WriteLine($"[YAML Error] Could not map shorthand name '{pair.Key}' to any project component struct.");
+                LogError($"Could not map shorthand name '{pair.Key}' to any project component struct.");
                 continue;
             }
 
@@ -289,7 +289,7 @@ public class PrototypeManager
 
                 if (!fieldMap.TryGetValue(keyLower, out var field))
                 {
-                    Console.Error.WriteLine($"[YAML Warning] Unknown field '{rawKey}' specified for component '{type.Name}' on prototype '{bp.ID}'. Skipping.");
+                    LogWarning($"Unknown field '{rawKey}' specified for component '{type.Name}' on prototype '{bp.ID}'. Skipping.");
                     continue;
                 }
 
@@ -361,7 +361,7 @@ public class PrototypeManager
                             }
                             else
                             {
-                                Console.Error.WriteLine($"[YAML Error] Could not find matching constructor ({arrayData.Count} args) on '{field.FieldType.Name}'");
+                                LogError($"Could not find matching constructor ({arrayData.Count} args) on '{field.FieldType.Name}'");
                             }
                         }
                     }
@@ -373,7 +373,7 @@ public class PrototypeManager
                 }
                 catch (Exception ex)
                 {
-                    Console.Error.WriteLine($"[YAML Error] Failed to parse field '{field.Name}' on '{type.Name}': {ex.Message}");
+                    LogError($"Failed to parse field '{field.Name}' on '{type.Name}': {ex.Message}");
                 }
             }
 
@@ -457,14 +457,14 @@ public class PrototypeManager
                     }
                     else
                     {
-                        Console.Error.WriteLine($"[PrototypeManager Error] prefab.Get<{type.Name}>() returned null!");
+                        LogError($"prefab.Get<{type.Name}>() returned null!");
                     }
                 }
             }
         }
 
         _prototypes[bp.ID] = prefab;
-        Console.WriteLine($"[PrototypeManager] Cached Entity Prototype: '{bp.ID}'");
+        LogInfo($"Cached Entity Prototype: '{bp.ID}'");
     }
 
     /// <summary>

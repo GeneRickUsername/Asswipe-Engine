@@ -4,6 +4,8 @@
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
-  - type: Mesh
-    meshPath: "Assets/Models/character.obj"
-    materialId: 1
+  - type: Text
+    text: "Child Entity"
+    fontSize: 24
+    fontPath: "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf"
+    color: [1.0, 1.0, 1.0, 1.0]

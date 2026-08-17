@@ -8,7 +8,7 @@ using File = System.IO.File;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
-public class VulkanMeshManager : IDisposable
+public class VulkanMeshManager : EngineClass, IDisposable
 {
     private readonly Vk _vk;
     private readonly Device _device;
@@ -66,7 +66,7 @@ public class VulkanMeshManager : IDisposable
             }
             if (targetPath != null) _pathToId.Remove(targetPath);
 
-            Console.WriteLine($"[VulkanMeshManager] Unloaded Mesh ID {meshId} from GPU memory.");
+            LogInfo($"Unloaded Mesh ID {meshId} from GPU memory.");
         }
     }
 
@@ -198,6 +198,36 @@ public class VulkanMeshManager : IDisposable
                 AddBoneData(ref vertArray[(int)vertexId], boneId, weightVal);
             }
         }
+    }
+
+    /// <summary>
+    /// Uploads dynamic geometry (e.g., UI text, procedural meshes) directly to GPU memory and returns a Mesh ID handle.
+    /// </summary>
+    public uint UploadDynamicMesh<T>(T[] vertices, uint[] indices) where T : unmanaged
+    {
+        if (vertices == null || vertices.Length == 0 || indices == null || indices.Length == 0)
+            return 0;
+
+        // 1. Allocate GPU buffers for vertices and indices
+        CreateGpuBuffer(vertices, BufferUsageFlags.VertexBufferBit, out Buffer vBuffer, out DeviceMemory vMemory);
+        CreateGpuBuffer(indices, BufferUsageFlags.IndexBufferBit, out Buffer iBuffer, out DeviceMemory iMemory);
+
+        // 2. Wrap into VulkanMeshAsset
+        VulkanMeshAsset meshAsset = new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length);
+
+        // 3. Register asset with a unique mesh ID
+        uint newId = _nextMeshId++;
+        _loadedMeshes[newId] = meshAsset;
+
+        return newId;
+    }
+
+    /// <summary>
+    /// Convenient overload specifically for TextCurveVertex output from GlyphTriangulator.
+    /// </summary>
+    public uint UploadDynamicMesh(TextCurveVertex[] vertices, uint[] indices)
+    {
+        return UploadDynamicMesh<TextCurveVertex>(vertices, indices);
     }
 
     private void AddBoneData(ref SkinnedVertex vertex, int boneId, float weight)

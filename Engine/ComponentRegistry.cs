@@ -1,7 +1,5 @@
 ﻿using System.Reflection;
 using System.Runtime.InteropServices;
-using Flecs.NET.Core;
-using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine;
 
@@ -12,7 +10,7 @@ public interface IComponentRegistry
     void RegisterAllWithFlecs(World world);
 }
 
-public class ComponentRegistry : IComponentRegistry
+public class ComponentRegistry : EngineClass, IComponentRegistry
 {
     private readonly Dictionary<string, Type> _cachedComponentTypes = new(StringComparer.OrdinalIgnoreCase);
 
@@ -37,7 +35,7 @@ public class ComponentRegistry : IComponentRegistry
                 }
                 else
                 {
-                    Console.Error.WriteLine($"[ComponentRegistry Warning] '{baseName}' does not follow the 'Component' suffix naming convention.");
+                    LogError($"'{baseName}' does not follow the 'Component' suffix naming convention.");
                 }
             }
         }
