@@ -6,6 +6,6 @@
     scale: [1.0, 1.0, 1.0]
   - type: Text
     text: "Child Entity"
-    fontSize: 2
+    fontSize: 0.1
     fontPath: "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf"
     color: [1.0, 1.0, 1.0, 1.0]

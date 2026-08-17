@@ -25,12 +25,7 @@ public static class GlyphTriangulator
 
             ProcessGlyph(glyph, cursor, scale, color, vertices, indices);
 
-            float advance = (glyph.OriginalAdvanceWidth / (float)typeface.UnitsPerEm) * fontSize;
-            if (advance <= 0)
-                advance = glyph.OriginalAdvanceWidth * scale;
-
-            advance = fontSize;
-
+            float advance = GetGlyphAdvance(glyph, typeface, scale);
             cursor.X += advance;
         }
 
@@ -145,12 +140,11 @@ public static class GlyphTriangulator
     }
 
     private static void TriangulateEarClipping(
-        List<Vector2> polygon, Vector4 color,
-        List<TextCurveVertex> vertices, List<uint> indices)
+    List<Vector2> polygon, Vector4 color,
+    List<TextCurveVertex> vertices, List<uint> indices)
     {
         if (polygon.Count < 3) return;
 
-        // Remove redundant duplicate points
         List<Vector2> poly = new(polygon.Capacity);
         for (int i = 0; i < polygon.Count; i++)
         {
@@ -161,6 +155,16 @@ public static class GlyphTriangulator
         }
 
         if (poly.Count < 3) return;
+
+        // Calculate signed area to determine contour winding direction
+        float area = 0.0f;
+        for (int i = 0; i < poly.Count; i++)
+        {
+            Vector2 curr = poly[i];
+            Vector2 next = poly[(i + 1) % poly.Count];
+            area += (next.X - curr.X) * (next.Y + curr.Y);
+        }
+        bool isClockwise = area > 0.0f;
 
         List<int> V = new();
         for (int i = 0; i < poly.Count; i++) V.Add(i);
@@ -183,7 +187,7 @@ public static class GlyphTriangulator
                 Vector2 b = poly[curr];
                 Vector2 c = poly[next];
 
-                if (IsEar(a, b, c, poly, V, count))
+                if (IsEar(a, b, c, poly, V, count, isClockwise))
                 {
                     uint baseIdx = (uint)vertices.Count;
 
@@ -202,15 +206,17 @@ public static class GlyphTriangulator
                 }
             }
 
-            if (!earFound) break; // Escape degenerate non-simple geometry
+            if (!earFound) break;
         }
     }
 
-    private static bool IsEar(Vector2 a, Vector2 b, Vector2 c, List<Vector2> poly, List<int> V, int count)
+    private static bool IsEar(Vector2 a, Vector2 b, Vector2 c, List<Vector2> poly, List<int> V, int count, bool isClockwise)
     {
-        // Cross product check for convex corner orientation
         float cross = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
-        if (cross <= 0.000001f) return false;
+
+        // Adjust convex test based on winding orientation
+        if (isClockwise ? (cross >= -0.000001f) : (cross <= 0.000001f))
+            return false;
 
         for (int i = 0; i < count; i++)
         {
@@ -236,7 +242,25 @@ public static class GlyphTriangulator
 
     private static Vector2 GetWorldPoint(GlyphPointF p, Vector2 origin, float scale)
     {
-        // Note: -p.Y flips font space (+Y Up) to screen/Vulkan world space (+Y Down)
-        return new Vector2(origin.X + (p.X * scale), origin.Y - (p.Y * scale));
+        // +Y stays pointing Up to match standard 3D world space
+        return new Vector2(origin.X + (p.X * scale), origin.Y + (p.Y * scale));
+    }
+
+    private static float GetGlyphAdvance(Glyph glyph, Typeface typeface, float scale)
+    {
+        // 1. Try standard advance properties
+        if (glyph.OriginalAdvanceWidth > 0)
+            return glyph.OriginalAdvanceWidth * scale;
+
+        // 2. Try glyph bounds (XMax - XMin + LeftSideBearing)
+        float glyphWidth = glyph.Bounds.XMax - glyph.Bounds.XMin;
+        if (glyphWidth > 0)
+        {
+            // Add ~15% padding for character spacing if bearing isn't exposed
+            return (glyphWidth + (typeface.UnitsPerEm * 0.1f)) * scale;
+        }
+
+        // 3. Absolute fallback for whitespace / missing glyph bounds (e.g. ' ')
+        return typeface.UnitsPerEm * 0.33f * scale;
     }
 }
