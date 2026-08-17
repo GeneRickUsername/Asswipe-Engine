@@ -1,12 +1,11 @@
 ﻿using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace Asswipe.Engine.Graphics;
-
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
+[StructLayout(LayoutKind.Sequential)]
 public struct TextCurveVertex
 {
-    public Vector2 Position; // Screen-space or normalized UI coordinates (-1 to 1)
-    public Vector2 UV;       // Curve control parameters (u, v)
-    public Vector4 Color;    // RGBA Tint/Color
+    public Vector3 Position; // X, Y, Z (Z = 0.0f for planar text)
+    public Vector3 Normal;   // (0, 0, 1) pointing facing out
+    public Vector2 UV;       // Loop-Blinn control UVs
+    public Vector4 Color;    // RGBA
 }

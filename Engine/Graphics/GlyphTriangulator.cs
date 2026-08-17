@@ -5,6 +5,8 @@ namespace Asswipe.Engine.Graphics;
 
 public static class GlyphTriangulator
 {
+    private static readonly Vector3 DefaultNormal = new Vector3(0.0f, 0.0f, 1.0f);
+
     public static (List<TextCurveVertex> Vertices, List<uint> Indices) BuildTextMesh(
         Typeface typeface, string text, float fontSize, Vector4 color)
     {
@@ -23,7 +25,13 @@ public static class GlyphTriangulator
 
             ProcessGlyph(glyph, cursor, scale, color, vertices, indices);
 
-            cursor.X += glyph.OriginalAdvanceWidth * scale;
+            float advance = (glyph.OriginalAdvanceWidth / (float)typeface.UnitsPerEm) * fontSize;
+            if (advance <= 0)
+                advance = glyph.OriginalAdvanceWidth * scale;
+
+            advance = fontSize;
+
+            cursor.X += advance;
         }
 
         return (vertices, indices);
@@ -49,14 +57,13 @@ public static class GlyphTriangulator
                 continue;
             }
 
-            var contourPoints = new ReadOnlySpan<GlyphPointF>(glyph.GlyphPoints, pointOffset, pointCount);
+            var contourPoints = glyph.GlyphPoints.AsSpan(pointOffset, pointCount);
 
-            // Accumulate interior points per-contour
             List<Vector2> solidPolygonPoints = new();
             ProcessContour(contourPoints, origin, scale, color, solidPolygonPoints, vertices, indices);
 
-            // Triangulate each contour's interior independently
-            TriangulateSolidInterior(solidPolygonPoints, color, vertices, indices);
+            // Ear-clipping triangulation for interior mesh (handles concave geometry)
+            TriangulateEarClipping(solidPolygonPoints, color, vertices, indices);
 
             pointOffset = contourEnd + 1;
         }
@@ -72,59 +79,54 @@ public static class GlyphTriangulator
         List<uint> indices)
     {
         int len = points.Length;
-        int i = 0;
+        if (len < 3) return;
 
-        while (i < len)
+        // Unroll TrueType contours resolving implicit midpoint on-curve points
+        List<(Vector2 Pos, bool IsOnCurve)> decompressed = new();
+
+        for (int i = 0; i < len; i++)
         {
-            var p0 = GetWorldPoint(points[i], origin, scale);
+            var curr = points[i];
+            var next = points[(i + 1) % len];
 
-            bool p1Off = !points[(i + 1) % len].IsOnCurve();
-            bool p2Off = !points[(i + 2) % len].IsOnCurve();
+            Vector2 currWorld = GetWorldPoint(curr, origin, scale);
+            bool currOn = curr.IsOnCurve();
+            bool nextOn = next.IsOnCurve();
 
-            if (p1Off && p2Off)
+            decompressed.Add((currWorld, currOn));
+
+            // If two off-curve points are adjacent, add implicit midpoint
+            if (!currOn && !nextOn)
             {
-                // 1. CUBIC BEZIER (OTF / CFF) - Two consecutive control points
-                var p1 = GetWorldPoint(points[(i + 1) % len], origin, scale);
-                var p2 = GetWorldPoint(points[(i + 2) % len], origin, scale);
-                var p3 = GetWorldPoint(points[(i + 3) % len], origin, scale);
-
-                AddCubicAsQuadraticCurves(p0, p1, p2, p3, color, solidPolygonPoints, vertices, indices);
-                i += 3;
-            }
-            else if (p1Off)
-            {
-                // 2. QUADRATIC BEZIER (TTF) - Single control point
-                var p1 = GetWorldPoint(points[(i + 1) % len], origin, scale);
-                var p2 = GetWorldPoint(points[(i + 2) % len], origin, scale);
-
-                AddCurveTriangle(p0, p1, p2, color, vertices, indices);
-
-                solidPolygonPoints.Add(p0);
-                solidPolygonPoints.Add(p2);
-                i += 2;
-            }
-            else
-            {
-                // 3. STRAIGHT LINE SEGMENT
-                solidPolygonPoints.Add(p0);
-                i += 1;
+                Vector2 nextWorld = GetWorldPoint(next, origin, scale);
+                Vector2 midWorld = (currWorld + nextWorld) * 0.5f;
+                decompressed.Add((midWorld, true)); // Implied on-curve point
             }
         }
-    }
 
-    private static void AddCubicAsQuadraticCurves(
-        Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Vector4 color,
-        List<Vector2> solidPolygonPoints, List<TextCurveVertex> vertices, List<uint> indices)
-    {
-        // De Casteljau midpoint approximation to convert cubic segment to quadratic
-        Vector2 q0 = p0;
-        Vector2 q1 = 0.75f * p1 + 0.75f * p2 - 0.25f * p0 - 0.25f * p3;
-        Vector2 q2 = p3;
+        int count = decompressed.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var p0 = decompressed[i];
+            var p1 = decompressed[(i + 1) % count];
 
-        AddCurveTriangle(q0, q1, q2, color, vertices, indices);
+            if (p0.IsOnCurve && !p1.IsOnCurve)
+            {
+                var p2 = decompressed[(i + 2) % count];
 
-        solidPolygonPoints.Add(q0);
-        solidPolygonPoints.Add(q2);
+                // Quadratic Bezier curve triangle
+                AddCurveTriangle(p0.Pos, p1.Pos, p2.Pos, color, vertices, indices);
+
+                solidPolygonPoints.Add(p0.Pos);
+                solidPolygonPoints.Add(p2.Pos);
+                i++; // Skip control point
+            }
+            else if (p0.IsOnCurve && p1.IsOnCurve)
+            {
+                // Straight edge segment
+                solidPolygonPoints.Add(p0.Pos);
+            }
+        }
     }
 
     private static void AddCurveTriangle(
@@ -133,51 +135,108 @@ public static class GlyphTriangulator
     {
         uint baseIndex = (uint)vertices.Count;
 
-        // Loop-Blinn UV space (u^2 - v = 0)
-        vertices.Add(new TextCurveVertex { Position = p0, UV = new Vector2(0.0f, 0.0f), Color = color });
-        vertices.Add(new TextCurveVertex { Position = p1, UV = new Vector2(0.5f, 0.0f), Color = color });
-        vertices.Add(new TextCurveVertex { Position = p2, UV = new Vector2(1.0f, 1.0f), Color = color });
+        vertices.Add(new TextCurveVertex { Position = new Vector3(p0, 0.0f), Normal = DefaultNormal, UV = new Vector2(0.0f, 0.0f), Color = color });
+        vertices.Add(new TextCurveVertex { Position = new Vector3(p1, 0.0f), Normal = DefaultNormal, UV = new Vector2(0.5f, 0.0f), Color = color });
+        vertices.Add(new TextCurveVertex { Position = new Vector3(p2, 0.0f), Normal = DefaultNormal, UV = new Vector2(1.0f, 1.0f), Color = color });
 
         indices.Add(baseIndex);
         indices.Add(baseIndex + 1);
         indices.Add(baseIndex + 2);
     }
 
-    private static void TriangulateSolidInterior(
+    private static void TriangulateEarClipping(
         List<Vector2> polygon, Vector4 color,
         List<TextCurveVertex> vertices, List<uint> indices)
     {
         if (polygon.Count < 3) return;
 
-        Vector2 center = Vector2.Zero;
-        foreach (var p in polygon) center += p;
-        center /= polygon.Count;
-
-        uint centerIdx = (uint)vertices.Count;
-        // UV = (-1, -1) instructs shader to bypass curve math and fill solid
-        vertices.Add(new TextCurveVertex { Position = center, UV = new Vector2(-1.0f, -1.0f), Color = color });
-
+        // Remove redundant duplicate points
+        List<Vector2> poly = new(polygon.Capacity);
         for (int i = 0; i < polygon.Count; i++)
         {
-            uint currentIdx = (uint)vertices.Count;
-            vertices.Add(new TextCurveVertex { Position = polygon[i], UV = new Vector2(-1.0f, -1.0f), Color = color });
-
-            if (i > 0)
+            if (poly.Count == 0 || Vector2.DistanceSquared(polygon[i], poly[^1]) > 0.00001f)
             {
-                indices.Add(centerIdx);
-                indices.Add(currentIdx - 1);
-                indices.Add(currentIdx);
+                poly.Add(polygon[i]);
             }
         }
 
-        // Close the contour fan
-        indices.Add(centerIdx);
-        indices.Add((uint)vertices.Count - 1);
-        indices.Add(centerIdx + 1);
+        if (poly.Count < 3) return;
+
+        List<int> V = new();
+        for (int i = 0; i < poly.Count; i++) V.Add(i);
+
+        int count = poly.Count;
+        int timeout = count * 2;
+
+        while (count > 2 && timeout > 0)
+        {
+            timeout--;
+            bool earFound = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                int prev = V[(i + count - 1) % count];
+                int curr = V[i];
+                int next = V[(i + 1) % count];
+
+                Vector2 a = poly[prev];
+                Vector2 b = poly[curr];
+                Vector2 c = poly[next];
+
+                if (IsEar(a, b, c, poly, V, count))
+                {
+                    uint baseIdx = (uint)vertices.Count;
+
+                    vertices.Add(new TextCurveVertex { Position = new Vector3(a, 0.0f), Normal = DefaultNormal, UV = new Vector2(-1.0f, -1.0f), Color = color });
+                    vertices.Add(new TextCurveVertex { Position = new Vector3(b, 0.0f), Normal = DefaultNormal, UV = new Vector2(-1.0f, -1.0f), Color = color });
+                    vertices.Add(new TextCurveVertex { Position = new Vector3(c, 0.0f), Normal = DefaultNormal, UV = new Vector2(-1.0f, -1.0f), Color = color });
+
+                    indices.Add(baseIdx);
+                    indices.Add(baseIdx + 1);
+                    indices.Add(baseIdx + 2);
+
+                    V.RemoveAt(i);
+                    count--;
+                    earFound = true;
+                    break;
+                }
+            }
+
+            if (!earFound) break; // Escape degenerate non-simple geometry
+        }
+    }
+
+    private static bool IsEar(Vector2 a, Vector2 b, Vector2 c, List<Vector2> poly, List<int> V, int count)
+    {
+        // Cross product check for convex corner orientation
+        float cross = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        if (cross <= 0.000001f) return false;
+
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 p = poly[V[i]];
+            if (p == a || p == b || p == c) continue;
+            if (PointInTriangle(p, a, b, c)) return false;
+        }
+
+        return true;
+    }
+
+    private static bool PointInTriangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+    {
+        float det = (b.Y - c.Y) * (a.X - c.X) + (c.X - b.X) * (a.Y - c.Y);
+        if (MathF.Abs(det) < 0.000001f) return false;
+
+        float alpha = ((b.Y - c.Y) * (p.X - c.X) + (c.X - b.X) * (p.Y - c.Y)) / det;
+        float beta = ((c.Y - a.Y) * (p.X - c.X) + (a.X - c.X) * (p.Y - c.Y)) / det;
+        float gamma = 1.0f - alpha - beta;
+
+        return alpha >= 0 && beta >= 0 && gamma >= 0;
     }
 
     private static Vector2 GetWorldPoint(GlyphPointF p, Vector2 origin, float scale)
     {
-        return new Vector2(origin.X + (p.X * scale), origin.Y + (p.Y * scale));
+        // Note: -p.Y flips font space (+Y Up) to screen/Vulkan world space (+Y Down)
+        return new Vector2(origin.X + (p.X * scale), origin.Y - (p.Y * scale));
     }
-} 
+}

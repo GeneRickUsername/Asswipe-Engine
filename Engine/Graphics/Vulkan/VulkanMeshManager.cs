@@ -218,7 +218,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
         // 3. Register asset with a unique mesh ID
         uint newId = _nextMeshId++;
         _loadedMeshes[newId] = meshAsset;
-
+        LogInfo($"Added unique mesh at ID: {newId}");
+        
         return newId;
     }
 

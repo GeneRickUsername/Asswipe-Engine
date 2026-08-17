@@ -1,4 +1,6 @@
-﻿using Silk.NET.Vulkan;
+﻿using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
@@ -38,19 +40,19 @@ public static class PipelineFactory
     {
         var builder = new VulkanPipelineBuilder(vk, device);
 
-        // Layout for TextCurveVertex: Vector2 Position (8), Vector2 UV (8), Vector4 Color (16) = 32 bytes
         var binding = new VertexInputBindingDescription
         {
             Binding = 0,
-            Stride = 32,
+            Stride = (uint)Unsafe.SizeOf<TextCurveVertex>(),
             InputRate = VertexInputRate.Vertex
         };
 
-        Span<VertexInputAttributeDescription> attributes = stackalloc VertexInputAttributeDescription[]
+        var attributes = new VertexInputAttributeDescription[]
         {
-            new VertexInputAttributeDescription { Binding = 0, Location = 0, Format = Format.R32G32Sfloat, Offset = 0 },       // Position
-            new VertexInputAttributeDescription { Binding = 0, Location = 1, Format = Format.R32G32Sfloat, Offset = 8 },       // Curve UV
-            new VertexInputAttributeDescription { Binding = 0, Location = 2, Format = Format.R32G32B32A32Sfloat, Offset = 16 } // Color
+            new() { Location = 0, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 0 },
+            new() { Location = 1, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = (uint)Marshal.OffsetOf<TextCurveVertex>(nameof(TextCurveVertex.Normal)) },
+            new() { Location = 2, Binding = 0, Format = Format.R32G32Sfloat, Offset = (uint)Marshal.OffsetOf<TextCurveVertex>(nameof(TextCurveVertex.UV)) },
+            new() { Location = 3, Binding = 0, Format = Format.R32G32B32A32Sfloat, Offset = (uint)Marshal.OffsetOf<TextCurveVertex>(nameof(TextCurveVertex.Color)) }
         };
 
         // For 3D floating text, depth testing is enabled, but depth writing is disabled so transparent text won't block objects behind it

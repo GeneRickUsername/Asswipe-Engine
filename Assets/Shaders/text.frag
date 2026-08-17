@@ -29,5 +29,5 @@ void main() {
         discard;
     }
 
-    outColor = vec4(fragColor.rgb, fragColor.a * alpha);
+    outColor = vec4(fragColor.rgb, 1);
 }

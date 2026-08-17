@@ -110,7 +110,7 @@ public class VulkanPipelineBuilder : IDisposable
                     LineWidth = 1.0f,
                     CullMode = CullModeFlags.None, // Double-sided rendering for text/geometry
                     FrontFace = FrontFace.Clockwise,
-                    DepthBiasEnable = false
+                    DepthBiasEnable = false,
                 };
 
                 PipelineMultisampleStateCreateInfo multisampling = new PipelineMultisampleStateCreateInfo

@@ -12,13 +12,12 @@ public class TextRenderSystem : EntitySystem
     {
         var meshManager = world.Get<EngineContext>().MeshManager;
 
-        // System that updates mesh data whenever a text component is modified or created
         world.System<TextComponent>()
             .Each((Entity entity, ref TextComponent textComp) =>
             {
                 if (!textComp.IsDirty && textComp.MeshCreated) return;
 
-                // Cleaning
+                // Cleanup existing mesh on re-build
                 if (entity.Has<RenderableTextMeshComponent>())
                 {
                     ref var oldRenderMesh = ref entity.GetMut<RenderableTextMeshComponent>();
@@ -44,22 +43,31 @@ public class TextRenderSystem : EntitySystem
                     LogInfo($"Font loaded and cached: {textComp.FontPath}.");
                 }
 
-                // 2. Generate vector glyph geometry
+                // 1. Generate 3D vector glyph mesh using FontSize as base mesh resolution
+                float baseFontSize = textComp.FontSize > 0 ? textComp.FontSize : 1.0f;
                 var (vertices, indices) = GlyphTriangulator.BuildTextMesh(
                     typeface,
                     textComp.Text,
-                    textComp.FontSize,
+                    baseFontSize,
                     textComp.Color
                 );
 
-                // 3. Upload or update GPU Mesh Handle
+                LogInfo($"Saving mesh");
+                ObjExporter.SaveToObj(vertices, indices, "Assets/ass.obj");
+
+                if (vertices.Count == 0 || indices.Count == 0)
+                {
+                    textComp.IsDirty = false;
+                    return;
+                }
+
+                // 2. Upload mesh to GPU
                 uint meshId = meshManager.UploadDynamicMesh(vertices.ToArray(), indices.ToArray());
 
-                // 4. Attach/Update Render Mesh component on the Flecs Entity
+                // 3. Attach RenderableTextMeshComponent handle
                 entity.Set(new RenderableTextMeshComponent
                 {
-                    MeshId = meshId,
-                    Position = textComp.ScreenPosition
+                    MeshId = meshId
                 });
 
                 textComp.IsDirty = false;
