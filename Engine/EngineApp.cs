@@ -19,7 +19,8 @@ public abstract class EngineApp : IDisposable
     protected WindowTarget PrimaryTarget { get; private set; } = null!;
     protected VulkanDepthTarget DepthTarget { get; private set; } = null!;
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
-    protected VulkanPipelineBuilder PipelineBuilder { get; private set; } = null!;
+    protected VulkanPipelineBuilder StandardPipelineBuilder { get; private set; } = null!;
+    protected VulkanPipelineBuilder TextPipelineBuilder { get; private set; } = null!;
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
 
@@ -55,15 +56,26 @@ public abstract class EngineApp : IDisposable
         byte[] vertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/shader.vert", ShaderKind.VertexShader);
         byte[] fragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/shader.frag", ShaderKind.FragmentShader);
 
-        PipelineBuilder = new VulkanPipelineBuilder(Vulkan.Vk, Vulkan.Device);
-        PipelineBuilder.BuildPipeline(vertSpirv, fragSpirv, PrimaryTarget.Swapchain.ImageFormat, Vulkan.FindDepthFormat());
+        byte[] textVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/text.vert", ShaderKind.VertexShader);
+        byte[] textFragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/text.frag", ShaderKind.FragmentShader);
+
+        Format colorFormat = PrimaryTarget.Swapchain.ImageFormat;
+        Format depthFormat = Vulkan.FindDepthFormat();
+
+        StandardPipelineBuilder = PipelineFactory.CreateStandard3DPipeline(
+            Vulkan.Vk, Vulkan.Device, vertSpirv, fragSpirv, colorFormat, depthFormat
+        );
+
+        TextPipelineBuilder = PipelineFactory.Create3DTextPipeline(
+            Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv, colorFormat, depthFormat
+        );
 
         DepthTarget = new VulkanDepthTarget(
             Vulkan.Vk,
             Vulkan.Device,
             Vulkan.PhysicalDevice,
             PrimaryTarget.Swapchain.Extent,
-            Vulkan.FindDepthFormat()
+            depthFormat
         );
 
         OnStartup();
@@ -128,11 +140,11 @@ public abstract class EngineApp : IDisposable
 
         Vulkan.Vk.CmdBeginRendering(cmd, &renderingInfo);
 
-        // 4. BIND PIPELINE HERE
-        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, PipelineBuilder.Pipeline);
-
         // 5. Calculate Projection with Vulkan Y-flip
-        float aspectRatio = (float)swapchain.Extent.Width / swapchain.Extent.Height;
+        float viewportWidth = swapchain.Extent.Width;
+        float viewportHeight = swapchain.Extent.Height;
+
+        float aspectRatio = viewportWidth / viewportHeight;
         Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
         Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
         proj.M22 *= -1; // Correct Vulkan clip space Y orientation
@@ -140,8 +152,13 @@ public abstract class EngineApp : IDisposable
         Core.World.Set(new RenderFrameContextComponent
         {
             CommandBuffer = cmd,
-            PipelineLayout = PipelineBuilder.PipelineLayout,
-            ViewProjectionMatrix = view * proj
+            MeshPipeline = StandardPipelineBuilder.Pipeline,
+            MeshPipelineLayout = StandardPipelineBuilder.PipelineLayout,
+            TextPipeline = TextPipelineBuilder.Pipeline,
+            TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
+            ViewProjectionMatrix = view * proj,
+            ViewportHeight = (int)viewportHeight,
+            ViewportWidth = (int)viewportWidth,
         });
 
         // 6. Execute Flecs Systems (VulkanRenderSystem draws meshes here)
@@ -234,7 +251,6 @@ public abstract class EngineApp : IDisposable
         OnShutdown();
 
         InputContext.Dispose();
-        PipelineBuilder.Dispose();
         MeshManager.Dispose();
         Core.Dispose();
         Vulkan.Dispose();

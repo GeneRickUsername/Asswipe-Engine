@@ -12,7 +12,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     {
         var vk = world.Get<EngineContext>().Vk;
         var meshManager = world.Get<EngineContext>().MeshManager;
-        // Flecs System executed during the render phase
+
         world.System<TransformComponent, MeshComponent>("VulkanRenderPass")
             .Kind(Ecs.OnStore) // Render phase step
             .Each((Entity e, ref TransformComponent transform, ref MeshComponent meshComp) =>
@@ -30,15 +30,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 unsafe
                 {
                     // Pass MVP Matrix to Shader via Push Constants
+                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
                     vk.CmdPushConstants(
                         cmd,
-                        ctx.PipelineLayout,
+                        ctx.MeshPipelineLayout,
                         ShaderStageFlags.VertexBit,
                         0,
                         (uint)sizeof(Matrix4x4),
                         &mvp
                     );
-
+                    
                     // Bind Vertex Buffer
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;

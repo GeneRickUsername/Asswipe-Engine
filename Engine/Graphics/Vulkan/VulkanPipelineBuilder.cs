@@ -22,9 +22,12 @@ public class VulkanPipelineBuilder : IDisposable
         ReadOnlySpan<byte> vertShaderCode,
         ReadOnlySpan<byte> fragShaderCode,
         Format colorAttachmentFormat,
-        Format depthFormat = Format.Undefined)
+        VertexInputBindingDescription bindingDescription,
+        ReadOnlySpan<VertexInputAttributeDescription> attributeDescriptions,
+        Format depthFormat = Format.Undefined,
+        bool depthWrite = true,
+        bool enableAlphaBlending = true)
     {
-        // 1. Create Shader Modules
         ShaderModule vertShaderModule = CreateShaderModule(vertShaderCode);
         ShaderModule fragShaderModule = CreateShaderModule(fragShaderCode);
 
@@ -37,7 +40,7 @@ public class VulkanPipelineBuilder : IDisposable
                 SType = StructureType.PipelineShaderStageCreateInfo,
                 Stage = ShaderStageFlags.VertexBit,
                 Module = vertShaderModule,
-                PName = (byte*) mainEntryPoint
+                PName = (byte*)mainEntryPoint
             };
 
             PipelineShaderStageCreateInfo fragStageInfo = new PipelineShaderStageCreateInfo
@@ -45,184 +48,157 @@ public class VulkanPipelineBuilder : IDisposable
                 SType = StructureType.PipelineShaderStageCreateInfo,
                 Stage = ShaderStageFlags.FragmentBit,
                 Module = fragShaderModule,
-                PName = (byte*) mainEntryPoint
+                PName = (byte*)mainEntryPoint
             };
 
             PipelineShaderStageCreateInfo* shaderStages = stackalloc PipelineShaderStageCreateInfo[] { vertStageInfo, fragStageInfo };
 
-            // 2. Vertex Input Layout (Matches a standard Position + Color/UV Vertex struct)
-            VertexInputBindingDescription bindingDescription = new VertexInputBindingDescription
+            // 1. Dynamic Vertex Input Configured via Arguments
+            fixed (VertexInputAttributeDescription* pAttributes = attributeDescriptions)
             {
-                Binding = 0,
-                Stride = 32, // e.g., Vector3 Position (12 bytes) + Vector3 Normal (12 bytes) + Vector2 UV (8 bytes)
-                InputRate = VertexInputRate.Vertex
-            };
+                PipelineVertexInputStateCreateInfo vertexInputInfo = new PipelineVertexInputStateCreateInfo
+                {
+                    SType = StructureType.PipelineVertexInputStateCreateInfo,
+                    VertexBindingDescriptionCount = 1,
+                    PVertexBindingDescriptions = &bindingDescription,
+                    VertexAttributeDescriptionCount = (uint)attributeDescriptions.Length,
+                    PVertexAttributeDescriptions = pAttributes
+                };
 
-            VertexInputAttributeDescription* attributeDescriptions = stackalloc VertexInputAttributeDescription[]
-            {
-                new VertexInputAttributeDescription { Binding = 0, Location = 0, Format = Format.R32G32B32Sfloat, Offset = 0 },  // Position
-                new VertexInputAttributeDescription { Binding = 0, Location = 1, Format = Format.R32G32B32Sfloat, Offset = 12 }, // Normal
-                new VertexInputAttributeDescription { Binding = 0, Location = 2, Format = Format.R32G32Sfloat, Offset = 24 }   // UV
-            };
+                PipelineInputAssemblyStateCreateInfo inputAssembly = new PipelineInputAssemblyStateCreateInfo
+                {
+                    SType = StructureType.PipelineInputAssemblyStateCreateInfo,
+                    Topology = PrimitiveTopology.TriangleList,
+                    PrimitiveRestartEnable = false
+                };
 
-            PipelineVertexInputStateCreateInfo vertexInputInfo = new PipelineVertexInputStateCreateInfo
-            {
-                SType = StructureType.PipelineVertexInputStateCreateInfo,
-                VertexBindingDescriptionCount = 1,
-                PVertexBindingDescriptions = &bindingDescription,
-                VertexAttributeDescriptionCount = 3,
-                PVertexAttributeDescriptions = attributeDescriptions
-            };
+                // 2. Depth Stencil Configuration
+                bool useDepth = depthFormat != Format.Undefined;
+                PipelineDepthStencilStateCreateInfo depthStencilInfo = new()
+                {
+                    SType = StructureType.PipelineDepthStencilStateCreateInfo,
+                    DepthTestEnable = useDepth,
+                    DepthWriteEnable = useDepth && depthWrite,
+                    DepthCompareOp = CompareOp.LessOrEqual,
+                    DepthBoundsTestEnable = false,
+                    StencilTestEnable = false
+                };
 
-            // 3. Input Assembly
-            PipelineInputAssemblyStateCreateInfo inputAssembly = new PipelineInputAssemblyStateCreateInfo
-            {
-                SType = StructureType.PipelineInputAssemblyStateCreateInfo,
-                Topology = PrimitiveTopology.TriangleList,
-                PrimitiveRestartEnable = false
-            };
+                // 3. Dynamic States
+                DynamicState* dynamicStates = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor };
+                PipelineDynamicStateCreateInfo dynamicState = new PipelineDynamicStateCreateInfo
+                {
+                    SType = StructureType.PipelineDynamicStateCreateInfo,
+                    DynamicStateCount = 2,
+                    PDynamicStates = dynamicStates
+                };
 
-            bool useDepth = depthFormat != Format.Undefined;
-            PipelineDepthStencilStateCreateInfo depthStencil = new()
-            {
-                SType = StructureType.PipelineDepthStencilStateCreateInfo,
-                DepthTestEnable = true,
-                DepthWriteEnable = true,
-                DepthCompareOp = CompareOp.LessOrEqual, // Draw pixels closer to camera
-                DepthBoundsTestEnable = false,
-                StencilTestEnable = false
-            };
+                PipelineViewportStateCreateInfo viewportState = new PipelineViewportStateCreateInfo
+                {
+                    SType = StructureType.PipelineViewportStateCreateInfo,
+                    ViewportCount = 1,
+                    ScissorCount = 1
+                };
 
-            // 4. Dynamic Viewport and Scissor State
-            DynamicState* dynamicStates = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor };
-            PipelineDynamicStateCreateInfo dynamicState = new PipelineDynamicStateCreateInfo
-            {
-                SType = StructureType.PipelineDynamicStateCreateInfo,
-                DynamicStateCount = 2,
-                PDynamicStates = dynamicStates
-            };
+                // 4. Rasterizer
+                PipelineRasterizationStateCreateInfo rasterizer = new PipelineRasterizationStateCreateInfo
+                {
+                    SType = StructureType.PipelineRasterizationStateCreateInfo,
+                    DepthClampEnable = false,
+                    RasterizerDiscardEnable = false,
+                    PolygonMode = PolygonMode.Fill,
+                    LineWidth = 1.0f,
+                    CullMode = CullModeFlags.None, // Double-sided rendering for text/geometry
+                    FrontFace = FrontFace.Clockwise,
+                    DepthBiasEnable = false
+                };
 
-            PipelineViewportStateCreateInfo viewportState = new PipelineViewportStateCreateInfo
-            {
-                SType = StructureType.PipelineViewportStateCreateInfo,
-                ViewportCount = 1,
-                ScissorCount = 1
-            };
+                PipelineMultisampleStateCreateInfo multisampling = new PipelineMultisampleStateCreateInfo
+                {
+                    SType = StructureType.PipelineMultisampleStateCreateInfo,
+                    SampleShadingEnable = false,
+                    RasterizationSamples = SampleCountFlags.Count1Bit
+                };
 
-            // 5. Rasterizer Configuration (Disable Culling for testing)
-            PipelineRasterizationStateCreateInfo rasterizer = new PipelineRasterizationStateCreateInfo
-            {
-                SType = StructureType.PipelineRasterizationStateCreateInfo,
-                DepthClampEnable = false,
-                RasterizerDiscardEnable = false,
-                PolygonMode = PolygonMode.Fill,
-                LineWidth = 1.0f,
-                CullMode = CullModeFlags.None, // Set to None so geometry won't disappear if wound backwards
-                FrontFace = FrontFace.Clockwise,
-                DepthBiasEnable = false
-            };
+                // 5. Blending
+                PipelineColorBlendAttachmentState colorBlendAttachment = new PipelineColorBlendAttachmentState
+                {
+                    ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit | ColorComponentFlags.ABit,
+                    BlendEnable = enableAlphaBlending,
+                    SrcColorBlendFactor = BlendFactor.SrcAlpha,
+                    DstColorBlendFactor = BlendFactor.OneMinusSrcAlpha,
+                    ColorBlendOp = BlendOp.Add,
+                    SrcAlphaBlendFactor = BlendFactor.One,
+                    DstAlphaBlendFactor = BlendFactor.Zero,
+                    AlphaBlendOp = BlendOp.Add,
+                };
 
-            // 6. Multisampling
-            PipelineMultisampleStateCreateInfo multisampling = new PipelineMultisampleStateCreateInfo
-            {
-                SType = StructureType.PipelineMultisampleStateCreateInfo,
-                SampleShadingEnable = false,
-                RasterizationSamples = SampleCountFlags.Count1Bit
-            };
+                PipelineColorBlendStateCreateInfo colorBlending = new PipelineColorBlendStateCreateInfo
+                {
+                    SType = StructureType.PipelineColorBlendStateCreateInfo,
+                    LogicOpEnable = false,
+                    AttachmentCount = 1,
+                    PAttachments = &colorBlendAttachment
+                };
 
-            // 7. Color Blending
-            PipelineColorBlendAttachmentState colorBlendAttachment = new PipelineColorBlendAttachmentState
-            {
-                ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit | ColorComponentFlags.ABit,
-                BlendEnable = true,
-                SrcColorBlendFactor = BlendFactor.SrcAlpha,
-                DstColorBlendFactor = BlendFactor.OneMinusSrcAlpha,
-                ColorBlendOp = BlendOp.Add,
-                SrcAlphaBlendFactor = BlendFactor.One,
-                DstAlphaBlendFactor = BlendFactor.Zero,
-                AlphaBlendOp = BlendOp.Add,
-            };
+                // 6. Push Constants for MVP Matrix (Used by both 3D meshes & 3D text)
+                PushConstantRange pushConstantRange = new PushConstantRange
+                {
+                    StageFlags = ShaderStageFlags.VertexBit,
+                    Offset = 0,
+                    Size = (uint)sizeof(System.Numerics.Matrix4x4)
+                };
 
-            PipelineColorBlendStateCreateInfo colorBlending = new PipelineColorBlendStateCreateInfo
-            {
-                SType = StructureType.PipelineColorBlendStateCreateInfo,
-                LogicOpEnable = false,
-                AttachmentCount = 1,
-                PAttachments = &colorBlendAttachment
-            };
+                PipelineLayoutCreateInfo pipelineLayoutInfo = new PipelineLayoutCreateInfo
+                {
+                    SType = StructureType.PipelineLayoutCreateInfo,
+                    PushConstantRangeCount = 1,
+                    PPushConstantRanges = &pushConstantRange
+                };
 
-            // 8. Pipeline Layout & Push Constants (Allows Matrix4x4 MVP in VulkanRenderSystem)
-            PushConstantRange pushConstantRange = new PushConstantRange
-            {
-                StageFlags = ShaderStageFlags.VertexBit,
-                Offset = 0,
-                Size = (uint)sizeof(System.Numerics.Matrix4x4)
-            };
+                if (_vk.CreatePipelineLayout(_device, &pipelineLayoutInfo, null, out var pipelineLayout) != Result.Success)
+                {
+                    throw new Exception("[VulkanPipelineBuilder] Failed to create Pipeline Layout.");
+                }
+                PipelineLayout = pipelineLayout;
 
-            PipelineLayoutCreateInfo pipelineLayoutInfo = new PipelineLayoutCreateInfo
-            {
-                SType = StructureType.PipelineLayoutCreateInfo,
-                PushConstantRangeCount = 1,
-                PPushConstantRanges = &pushConstantRange
-            };
+                // 7. Dynamic Rendering Info (Vulkan 1.3)
+                PipelineRenderingCreateInfo renderingCreateInfo = new PipelineRenderingCreateInfo
+                {
+                    SType = StructureType.PipelineRenderingCreateInfo,
+                    ColorAttachmentCount = 1,
+                    PColorAttachmentFormats = &colorAttachmentFormat,
+                    DepthAttachmentFormat = depthFormat
+                };
 
-            if (_vk.CreatePipelineLayout(_device, &pipelineLayoutInfo, null, out var pipelineLayout) != Result.Success)
-            {
-                throw new Exception("[VulkanPipelineBuilder] Failed to create Pipeline Layout.");
+                GraphicsPipelineCreateInfo pipelineInfo = new GraphicsPipelineCreateInfo
+                {
+                    SType = StructureType.GraphicsPipelineCreateInfo,
+                    PNext = &renderingCreateInfo,
+                    PDepthStencilState = &depthStencilInfo,
+                    StageCount = 2,
+                    PStages = shaderStages,
+                    PVertexInputState = &vertexInputInfo,
+                    PInputAssemblyState = &inputAssembly,
+                    PViewportState = &viewportState,
+                    PRasterizationState = &rasterizer,
+                    PMultisampleState = &multisampling,
+                    PColorBlendState = &colorBlending,
+                    PDynamicState = &dynamicState,
+                    Layout = PipelineLayout,
+                    Subpass = 0
+                };
+
+                if (_vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, out var pipeline) != Result.Success)
+                {
+                    throw new Exception("[VulkanPipelineBuilder] Failed to create Graphics Pipeline.");
+                }
+                Pipeline = pipeline;
             }
-            PipelineLayout = pipelineLayout;
-
-            // 9. Vulkan 1.3 Dynamic Rendering Attachment Info
-
-            PipelineRenderingCreateInfo renderingCreateInfo = new PipelineRenderingCreateInfo
-            {
-                SType = StructureType.PipelineRenderingCreateInfo,
-                ColorAttachmentCount = 1,
-                PColorAttachmentFormats = &colorAttachmentFormat,
-                DepthAttachmentFormat = depthFormat
-            };
-
-            PipelineDepthStencilStateCreateInfo depthStencilInfo = new()
-            {
-                SType = StructureType.PipelineDepthStencilStateCreateInfo,
-                DepthTestEnable = true,          // Enable depth testing
-                DepthWriteEnable = true,         // Enable writing to depth buffer
-                DepthCompareOp = CompareOp.Less, // Use standard depth comparison
-                DepthBoundsTestEnable = false,
-                StencilTestEnable = false
-            };
-
-            // 10. Pipeline Creation
-            GraphicsPipelineCreateInfo pipelineInfo = new GraphicsPipelineCreateInfo
-            {
-                SType = StructureType.GraphicsPipelineCreateInfo,
-                PNext = &renderingCreateInfo, // Enables VK_KHR_dynamic_rendering
-                PDepthStencilState = &depthStencilInfo,
-                StageCount = 2,
-                PStages = shaderStages,
-                PVertexInputState = &vertexInputInfo,
-                PInputAssemblyState = &inputAssembly,
-                PViewportState = &viewportState,
-                PRasterizationState = &rasterizer,
-                PMultisampleState = &multisampling,
-                PColorBlendState = &colorBlending,
-                PDynamicState = &dynamicState,
-                Layout = PipelineLayout,
-                Subpass = 0
-            };
-
-            if (_vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, out var pipeline) != Result.Success)
-            {
-                throw new Exception("[VulkanPipelineBuilder] Failed to create Graphics Pipeline.");
-            }
-            Pipeline = pipeline;
-            }
+        }
         finally
         {
-            // Free unmanaged string allocation
             Marshal.FreeHGlobal(mainEntryPoint);
-
-            // Destroy temporary shader modules
             _vk.DestroyShaderModule(_device, vertShaderModule, null);
             _vk.DestroyShaderModule(_device, fragShaderModule, null);
         }
