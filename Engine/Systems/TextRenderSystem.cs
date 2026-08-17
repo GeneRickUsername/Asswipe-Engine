@@ -52,9 +52,6 @@ public class TextRenderSystem : EntitySystem
                     textComp.Color
                 );
 
-                LogInfo($"Saving mesh");
-                ObjExporter.SaveToObj(vertices, indices, "Assets/ass.obj");
-
                 if (vertices.Count == 0 || indices.Count == 0)
                 {
                     textComp.IsDirty = false;

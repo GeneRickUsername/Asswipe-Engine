@@ -47,7 +47,10 @@ public abstract class EngineApp : IDisposable
 
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
-        
+
+        PrimaryTarget.Swapchain.OnSwapchainResized += RecreateDepthTarget;
+        Window.FramebufferResize += OnFramebufferResize;
+
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         Core = new Core(Vulkan.Vk, MeshManager, "Assets/Prototypes");
 
@@ -244,12 +247,39 @@ public abstract class EngineApp : IDisposable
         Vulkan.Vk.CmdPipelineBarrier(cmd, sourceStage, destinationStage, 0, 0, null, 0, null, 1, &barrier);
     }
 
+    private void RecreateDepthTarget(Extent2D extent)
+    {
+        // Clean up existing depth target before creating a new one matching the swapchain extent
+        DepthTarget?.Dispose();
+
+        DepthTarget = new VulkanDepthTarget(
+            Vulkan.Vk,
+            Vulkan.Device,
+            Vulkan.PhysicalDevice,
+            extent,
+            Vulkan.FindDepthFormat()
+        );
+    }
+
+    private void OnFramebufferResize(Vector2D<int> newSize)
+    {
+        if (newSize.X > 0 && newSize.Y > 0)
+        {
+            PrimaryTarget.Swapchain.IsSizeDirty = true;
+        }
+    }
+
     private void InternalClosing()
     {
         unsafe { Vulkan.Vk.DeviceWaitIdle(Vulkan.Device); }
 
         OnShutdown();
 
+        // Unsubscribe from resize events
+        PrimaryTarget.Swapchain.OnSwapchainResized -= RecreateDepthTarget;
+        Window.FramebufferResize -= OnFramebufferResize;
+
+        DepthTarget?.Dispose();
         InputContext.Dispose();
         MeshManager.Dispose();
         Core.Dispose();

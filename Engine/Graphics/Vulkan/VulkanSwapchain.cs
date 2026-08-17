@@ -19,9 +19,15 @@ public class VulkanSwapchain : IDisposable
     public CommandPool CommandPool { get; private set; }
     public CommandBuffer[] CommandBuffers { get; private set; } = Array.Empty<CommandBuffer>();
 
+    // Signal when swapchain finishes recreating (e.g., to recreate depth buffer)
+    public event Action<Extent2D>? OnSwapchainResized;
+
+    // Index by CurrentFrame (Frames-in-Flight)
     private Semaphore[] _imageAvailableSemaphores = Array.Empty<Semaphore>();
-    private Semaphore[] _renderFinishedSemaphores = Array.Empty<Semaphore>();
     private Fence[] _inFlightFences = Array.Empty<Fence>();
+
+    // Index by ImageIndex (Swapchain Images Count)
+    private Semaphore[] _renderFinishedSemaphores = Array.Empty<Semaphore>();
 
     public uint CurrentFrame { get; private set; }
     public uint ImageIndex { get; private set; }
@@ -47,20 +53,16 @@ public class VulkanSwapchain : IDisposable
 
     public void RecreateSwapchain()
     {
-        // 1. Guard against 0x0 window dimensions (Minimization or active dragging)
         if (_window.FramebufferSize.X <= 0 || _window.FramebufferSize.Y <= 0)
             return;
 
         unsafe
         {
-            // 2. Wait for graphics queue to finish executing existing command buffers
             _context.Vk.DeviceWaitIdle(_context.Device);
         }
 
-        // 3. Store old swapchain handle BEFORE cleanup
         SwapchainKHR oldSwapchain = Swapchain;
 
-        // 4. Destroy ImageViews ONLY (DO NOT destroy OldSwapchain yet!)
         unsafe
         {
             foreach (var view in SwapchainImageViews)
@@ -70,10 +72,8 @@ public class VulkanSwapchain : IDisposable
             }
         }
 
-        // 5. Create new Swapchain passing oldSwapchain
         CreateSwapchain(oldSwapchain);
 
-        // 6. NOW safely destroy the old swapchain
         unsafe
         {
             if (oldSwapchain.Handle != 0)
@@ -82,10 +82,13 @@ public class VulkanSwapchain : IDisposable
             }
         }
 
-        // 7. Recreate ImageViews for the new swapchain images
         CreateImageViews();
+        RecreateRenderFinishedSemaphores();
 
         IsSizeDirty = false;
+
+        // Notify external renderers to resize depth buffer and framebuffer targets
+        OnSwapchainResized?.Invoke(Extent);
     }
 
     private unsafe void CleanupSwapchainOnly()
@@ -123,7 +126,6 @@ public class VulkanSwapchain : IDisposable
 
         ImageFormat = surfaceFormat.Format;
 
-        // Guard against 0 dimensions
         uint width = Math.Clamp((uint)_window.FramebufferSize.X, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width);
         uint height = Math.Clamp((uint)_window.FramebufferSize.Y, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height);
 
@@ -131,7 +133,7 @@ public class VulkanSwapchain : IDisposable
 
         Extent = new Extent2D { Width = width, Height = height };
 
-        uint imageCount = capabilities.MinImageCount;
+        uint imageCount = capabilities.MinImageCount + 1;
         if (capabilities.MaxImageCount > 0 && imageCount > capabilities.MaxImageCount)
             imageCount = capabilities.MaxImageCount;
 
@@ -150,10 +152,9 @@ public class VulkanSwapchain : IDisposable
             CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr,
             PresentMode = PresentModeKHR.FifoKhr,
             Clipped = true,
-            OldSwapchain = oldSwapchain // Pass valid old handle
+            OldSwapchain = oldSwapchain
         };
 
-        // Reload extension handle if VTable was invalidated
         if (!_context.Vk.TryGetDeviceExtension(_context.Instance, _context.Device, out KhrSwapchain khrSwapchain))
         {
             throw new Exception("[VulkanSwapchain] Failed to reload VK_KHR_swapchain extension.");
@@ -246,7 +247,6 @@ public class VulkanSwapchain : IDisposable
     private unsafe void CreateSyncObjects()
     {
         _imageAvailableSemaphores = new Semaphore[MaxFramesInFlight];
-        _renderFinishedSemaphores = new Semaphore[MaxFramesInFlight];
         _inFlightFences = new Fence[MaxFramesInFlight];
 
         SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
@@ -259,10 +259,31 @@ public class VulkanSwapchain : IDisposable
         for (int i = 0; i < MaxFramesInFlight; i++)
         {
             if (_context.Vk.CreateSemaphore(_context.Device, &semaphoreInfo, null, out _imageAvailableSemaphores[i]) != Result.Success ||
-                _context.Vk.CreateSemaphore(_context.Device, &semaphoreInfo, null, out _renderFinishedSemaphores[i]) != Result.Success ||
                 _context.Vk.CreateFence(_context.Device, &fenceInfo, null, out _inFlightFences[i]) != Result.Success)
             {
-                throw new Exception("[VulkanSwapchain] Failed to create sync objects.");
+                throw new Exception("[VulkanSwapchain] Failed to create frame sync objects.");
+            }
+        }
+
+        RecreateRenderFinishedSemaphores();
+    }
+
+    private unsafe void RecreateRenderFinishedSemaphores()
+    {
+        foreach (var sem in _renderFinishedSemaphores)
+        {
+            if (sem.Handle != 0)
+                _context.Vk.DestroySemaphore(_context.Device, sem, null);
+        }
+
+        _renderFinishedSemaphores = new Semaphore[SwapchainImages.Length];
+        SemaphoreCreateInfo semaphoreInfo = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+
+        for (int i = 0; i < SwapchainImages.Length; i++)
+        {
+            if (_context.Vk.CreateSemaphore(_context.Device, &semaphoreInfo, null, out _renderFinishedSemaphores[i]) != Result.Success)
+            {
+                throw new Exception("[VulkanSwapchain] Failed to create render finished semaphore.");
             }
         }
     }
@@ -320,7 +341,7 @@ public class VulkanSwapchain : IDisposable
         _context.Vk.EndCommandBuffer(cmd);
 
         Semaphore waitSemaphore = _imageAvailableSemaphores[CurrentFrame];
-        Semaphore signalSemaphore = _renderFinishedSemaphores[CurrentFrame];
+        Semaphore signalSemaphore = _renderFinishedSemaphores[ImageIndex]; // Indexed by ImageIndex!
         PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
 
         SubmitInfo submitInfo = new SubmitInfo
@@ -371,8 +392,13 @@ public class VulkanSwapchain : IDisposable
         for (int i = 0; i < MaxFramesInFlight; i++)
         {
             _context.Vk.DestroySemaphore(_context.Device, _imageAvailableSemaphores[i], null);
-            _context.Vk.DestroySemaphore(_context.Device, _renderFinishedSemaphores[i], null);
             _context.Vk.DestroyFence(_context.Device, _inFlightFences[i], null);
+        }
+
+        foreach (var sem in _renderFinishedSemaphores)
+        {
+            if (sem.Handle != 0)
+                _context.Vk.DestroySemaphore(_context.Device, sem, null);
         }
 
         if (CommandPool.Handle != 0)
