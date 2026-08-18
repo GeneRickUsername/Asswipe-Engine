@@ -21,6 +21,8 @@ public abstract class EngineApp : IDisposable
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
     protected VulkanPipelineBuilder StandardPipelineBuilder { get; private set; } = null!;
     protected VulkanPipelineBuilder TextPipelineBuilder { get; private set; } = null!;
+    protected VulkanPipelineBuilder GBufferPipelineBuilder { get; private set; } = null!;
+    protected VulkanPipelineBuilder DeferredLightingPipelineBuilder { get; private set; } = null!;
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
 
@@ -62,6 +64,12 @@ public abstract class EngineApp : IDisposable
         byte[] textVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/text.vert", ShaderKind.VertexShader);
         byte[] textFragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/text.frag", ShaderKind.FragmentShader);
 
+        byte[] gbufferVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.vert", ShaderKind.VertexShader);
+        byte[] gbufferFragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.frag", ShaderKind.FragmentShader);
+
+        byte[] deferredVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.vert", ShaderKind.VertexShader);
+        byte[] deferredFragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.frag", ShaderKind.FragmentShader);
+
         Format colorFormat = PrimaryTarget.Swapchain.ImageFormat;
         Format depthFormat = Vulkan.FindDepthFormat();
 
@@ -71,6 +79,14 @@ public abstract class EngineApp : IDisposable
 
         TextPipelineBuilder = PipelineFactory.Create3DTextPipeline(
             Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv, colorFormat, depthFormat
+        );
+
+        GBufferPipelineBuilder = PipelineFactory.CreateGBufferPipeline(
+            Vulkan.Vk, Vulkan.Device, gbufferVertSpirv, gbufferFragSpirv, depthFormat
+        );
+
+        DeferredLightingPipelineBuilder = PipelineFactory.CreateDeferredLightingPipeline(
+            Vulkan.Vk, Vulkan.Device, deferredVertSpirv, deferredFragSpirv, colorFormat
         );
 
         DepthTarget = new VulkanDepthTarget(
@@ -276,6 +292,11 @@ public abstract class EngineApp : IDisposable
         OnShutdown();
 
         // Unsubscribe from resize events
+        StandardPipelineBuilder?.Dispose();
+        TextPipelineBuilder?.Dispose();
+        GBufferPipelineBuilder?.Dispose();
+        DeferredLightingPipelineBuilder?.Dispose();
+
         PrimaryTarget.Swapchain.OnSwapchainResized -= RecreateDepthTarget;
         Window.FramebufferResize -= OnFramebufferResize;
 
