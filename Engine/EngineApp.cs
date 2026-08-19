@@ -1,5 +1,5 @@
 ﻿using System.Numerics;
-using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
@@ -18,6 +18,8 @@ public abstract class EngineApp : IDisposable
     protected WindowTarget PrimaryTarget { get; private set; } = null!;
     protected VulkanDepthTarget DepthTarget { get; private set; } = null!;
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
+    protected VulkanMaterialManager MaterialManager { get; private set; } = null!;
+    protected VulkanTextureManager TextureManager { get; private set; } = null!;
 
     // Pipelines
     protected VulkanPipelineBuilder StandardPipelineBuilder { get; private set; } = null!;
@@ -66,13 +68,20 @@ public abstract class EngineApp : IDisposable
         PrimaryTarget.Swapchain.OnSwapchainResized += RecreateGBufferTargets;
         Window.FramebufferResize += OnFramebufferResize;
 
-        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
-        Core = new Core(Vulkan.Vk, MeshManager, "Assets/Prototypes");
-
-        // --- Descriptor Layout Initialization ---
+        // 1. Create Descriptor Set Layouts first (needed by MaterialManager)
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet1Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         EmptySet0Layout = FoxPipelineFactory.CreateEmptyDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+
+        // 2. Instantiate Managers with Vulkan Context parameters
+        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
+
+        TextureManager = new VulkanTextureManager(Vulkan);
+
+        MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet1Layout);
+
+        // 3. Instantiate Core with all managers
+        Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
 
         using var compiler = new RuntimeShaderCompiler();
 
@@ -93,7 +102,6 @@ public abstract class EngineApp : IDisposable
         Format depthFormat = Vulkan.FindDepthFormat();
         Format[] gBufferFormats = new[] { Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm };
 
-        // --- Pipeline Instantiation ---
         StandardPipelineBuilder = FoxPipelineFactory.CreateStandard3DPipeline(
             Vulkan.Vk, Vulkan.Device, vertSpirv, fragSpirv, colorFormat, depthFormat
         );
@@ -116,7 +124,6 @@ public abstract class EngineApp : IDisposable
             Vulkan.Vk, Vulkan.Device, deferredVertSpirv, deferredFragSpirv, colorFormat
         );
 
-        // Allocate Depth and G-Buffer targets
         RecreateGBufferTargets(PrimaryTarget.Swapchain.Extent);
 
         OnStartup();
@@ -368,6 +375,8 @@ public abstract class EngineApp : IDisposable
 
         InputContext.Dispose();
         MeshManager.Dispose();
+        MaterialManager.Dispose();
+        TextureManager.Dispose();
         Core.Dispose();
         Vulkan.Dispose();
     }

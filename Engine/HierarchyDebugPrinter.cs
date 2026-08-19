@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Graphics;
 
 namespace Asswipe.Engine;
 

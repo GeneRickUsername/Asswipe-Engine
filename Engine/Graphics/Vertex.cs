@@ -11,6 +11,7 @@ public struct Vertex
     public Vector3 Position;
     public Vector3 Normal;
     public Vector2 TexCoord;
+    public Vector4 Color;
 
     /// <summary>
     /// Alias for TexCoord to support mesh loaders and generators expecting UV.
@@ -58,6 +59,13 @@ public struct Vertex
                 Location = 2,
                 Format = Format.R32G32Sfloat,
                 Offset = (uint)Marshal.OffsetOf<Vertex>(nameof(TexCoord))
+            },
+            new VertexInputAttributeDescription
+            {
+                Binding = 0,
+                Location = 3,
+                Format = Format.R32G32B32A32Sfloat, // Or R8G8B8A8Unorm depending on color/weights
+                Offset = (uint)Marshal.OffsetOf<Vertex>(nameof(Color))
             }
         };
     }

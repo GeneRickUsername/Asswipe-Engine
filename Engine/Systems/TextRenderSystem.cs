@@ -1,4 +1,4 @@
-﻿using Asswipe.Engine.Components;
+﻿using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
 using OpenFontSharp;
 

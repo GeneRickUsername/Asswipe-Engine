@@ -9,13 +9,12 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>
     private readonly Vk _vk;
     private readonly Device _device;
     private readonly PhysicalDevice _physicalDevice;
-    private readonly CommandBuffer _stagingCmdBuffer;
-    private readonly Queue _graphicsQueue;
+    private readonly VulkanContext _vulkanContext;
 
-    public VulkanTextureManager(Vk vk, Device device, PhysicalDevice physicalDevice, CommandBuffer stagingCmdBuffer, Queue graphicsQueue)
+    public VulkanTextureManager(VulkanContext vulkanContext)
     {
-        _vk = vk; _device = device; _physicalDevice = physicalDevice;
-        _stagingCmdBuffer = stagingCmdBuffer; _graphicsQueue = graphicsQueue;
+        _vulkanContext = vulkanContext;
+        _vk = vulkanContext.Vk; _device = vulkanContext.Device; _physicalDevice = vulkanContext.PhysicalDevice;
     }
 
     protected override unsafe VulkanTextureAsset LoadAsset(string path)
@@ -102,61 +101,75 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>
 
     private unsafe void TransitionImageLayout(Image image, ImageLayout oldLayout, ImageLayout newLayout)
     {
-        ImageMemoryBarrier barrier = new()
+        _vulkanContext.ExecuteSingleTimeCommands(cmdBuffer =>
         {
-            SType = StructureType.ImageMemoryBarrier,
-            OldLayout = oldLayout,
-            NewLayout = newLayout,
-            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Image = image,
-            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
-        };
+            ImageMemoryBarrier barrier = new()
+            {
+                SType = StructureType.ImageMemoryBarrier,
+                OldLayout = oldLayout,
+                NewLayout = newLayout,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Image = image,
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
+            };
 
-        CommandBufferBeginInfo beginInfo = new() { SType = StructureType.CommandBufferBeginInfo, Flags = CommandBufferUsageFlags.OneTimeSubmitBit };
-        _vk.BeginCommandBuffer(_stagingCmdBuffer, &beginInfo);
-        _vk.CmdPipelineBarrier(_stagingCmdBuffer, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &barrier);
-        _vk.EndCommandBuffer(_stagingCmdBuffer);
+            // Determine correct pipeline stages and access masks depending on transition state
+            PipelineStageFlags sourceStage = PipelineStageFlags.AllCommandsBit;
+            PipelineStageFlags destinationStage = PipelineStageFlags.AllCommandsBit;
 
-        CommandBuffer cmdBuffer = _stagingCmdBuffer;
-        SubmitInfo submitInfo = new()
-        {
-            SType = StructureType.SubmitInfo,
-            CommandBufferCount = 1,
-            PCommandBuffers = &cmdBuffer
-        };
+            if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.TransferDstOptimal)
+            {
+                barrier.SrcAccessMask = 0;
+                barrier.DstAccessMask = AccessFlags.TransferWriteBit;
 
-        _vk.QueueSubmit(_graphicsQueue, 1, &submitInfo, new Fence());
-        _vk.QueueWaitIdle(_graphicsQueue);
+                sourceStage = PipelineStageFlags.TopOfPipeBit;
+                destinationStage = PipelineStageFlags.TransferBit;
+            }
+            else if (oldLayout == ImageLayout.TransferDstOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+            {
+                barrier.SrcAccessMask = AccessFlags.TransferWriteBit;
+                barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+
+                sourceStage = PipelineStageFlags.TransferBit;
+                destinationStage = PipelineStageFlags.FragmentShaderBit;
+            }
+
+            _vk.CmdPipelineBarrier(
+                cmdBuffer,
+                sourceStage,
+                destinationStage,
+                0,
+                0, null,
+                0, null,
+                1, &barrier
+            );
+        });
     }
 
     private unsafe void CopyBufferToImage(Buffer buffer, Image image, uint width, uint height)
     {
-        BufferImageCopy region = new()
+        _vulkanContext.ExecuteSingleTimeCommands(cmdBuffer =>
         {
-            BufferOffset = 0,
-            BufferRowLength = 0,
-            BufferImageHeight = 0,
-            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
-            ImageOffset = new Offset3D(0, 0, 0),
-            ImageExtent = new Extent3D(width, height, 1)
-        };
+            BufferImageCopy region = new()
+            {
+                BufferOffset = 0,
+                BufferRowLength = 0,
+                BufferImageHeight = 0,
+                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                ImageOffset = new Offset3D(0, 0, 0),
+                ImageExtent = new Extent3D(width, height, 1)
+            };
 
-        CommandBufferBeginInfo beginInfo = new() { SType = StructureType.CommandBufferBeginInfo, Flags = CommandBufferUsageFlags.OneTimeSubmitBit };
-        _vk.BeginCommandBuffer(_stagingCmdBuffer, &beginInfo);
-        _vk.CmdCopyBufferToImage(_stagingCmdBuffer, buffer, image, ImageLayout.TransferDstOptimal, 1, &region);
-        _vk.EndCommandBuffer(_stagingCmdBuffer);
-
-        CommandBuffer cmdBuffer = _stagingCmdBuffer;
-        SubmitInfo submitInfo = new()
-        {
-            SType = StructureType.SubmitInfo,
-            CommandBufferCount = 1,
-            PCommandBuffers = &cmdBuffer
-        };
-
-        _vk.QueueSubmit(_graphicsQueue, 1, &submitInfo, new Fence());
-        _vk.QueueWaitIdle(_graphicsQueue);
+            _vk.CmdCopyBufferToImage(
+                cmdBuffer,
+                buffer,
+                image,
+                ImageLayout.TransferDstOptimal,
+                1,
+                &region
+            );
+        });
     }
 
     private unsafe void CreateBuffer(ulong size, BufferUsageFlags usage, MemoryPropertyFlags properties, out Buffer buffer, out DeviceMemory memory)

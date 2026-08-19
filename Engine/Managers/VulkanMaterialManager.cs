@@ -12,20 +12,27 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     private readonly VulkanTextureManager _textureManager;
     private readonly DescriptorPool _descriptorPool;
     private readonly DescriptorSetLayout _materialLayout;
+    private readonly uint _defaultTextureId;
 
-    public VulkanMaterialManager(Vk vk, Device device, VulkanTextureManager textureManager, DescriptorPool descriptorPool, DescriptorSetLayout materialLayout)
+    public VulkanMaterialManager(VulkanContext vulkanContext, VulkanTextureManager textureManager, DescriptorSetLayout materialLayout)
     {
-        _vk = vk; _device = device;
+        _vk = vulkanContext.Vk; _device = vulkanContext.Device;
         _textureManager = textureManager;
-        _descriptorPool = descriptorPool;
+        _descriptorPool = vulkanContext.DescriptorPool;
         _materialLayout = materialLayout;
+        _defaultTextureId = _textureManager.GetOrLoad("Assets/Textures/default_white.png");
     }
 
     protected override unsafe VulkanMaterialAsset LoadAsset(MaterialKey key)
     {
         // 1. Get/Load underlying GPU textures
-        uint albedoId = _textureManager.GetOrLoad(key.AlbedoPath);
-        uint normalId = _textureManager.GetOrLoad(key.NormalPath);
+        uint albedoId = string.IsNullOrEmpty(key.AlbedoPath)
+            ? _defaultTextureId
+            : _textureManager.GetOrLoad(key.AlbedoPath);
+
+        uint normalId = string.IsNullOrEmpty(key.NormalPath)
+            ? _defaultTextureId
+            : _textureManager.GetOrLoad(key.NormalPath);
 
         VulkanTextureAsset albedoTex = _textureManager.Get(albedoId)!;
         VulkanTextureAsset normalTex = _textureManager.Get(normalId)!;

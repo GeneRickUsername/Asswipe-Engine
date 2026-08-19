@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Engine.Components;
+﻿namespace Asswipe.Engine.Components.Graphics;
 
 public struct MeshComponent : IComponent
 {

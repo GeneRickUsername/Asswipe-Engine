@@ -19,7 +19,11 @@ public unsafe class VulkanContext : IDisposable
     public Queue PresentQueue { get; private set; }
     public uint GraphicsQueueFamilyIndex { get; private set; }
     public uint PresentQueueFamilyIndex { get; private set; }
-    
+
+    // Expose CommandPool and DescriptorPool
+    public CommandPool CommandPool { get; private set; }
+    public DescriptorPool DescriptorPool { get; private set; }
+
     private readonly List<WindowTarget> _targets = new();
     public IReadOnlyList<WindowTarget> Targets => _targets;
     private ExtDebugUtils? _debugUtils;
@@ -37,6 +41,7 @@ public unsafe class VulkanContext : IDisposable
         _targets.Add(target);
         return target;
     }
+
     private unsafe void InitializeVulkan(string appName, IWindow window)
     {
         // -------------------------------------------------------------
@@ -52,7 +57,6 @@ public unsafe class VulkanContext : IDisposable
 
         string[] layers = enableValidation ? [validationLayer] : [];
 
-        // Retrieve surface extensions from Silk.NET window and append DebugUtils
         byte** windowExtensions = window.VkSurface!.GetRequiredExtensions(out uint windowExtCount);
         string[] extensions = new string[windowExtCount + 1];
         for (int i = 0; i < windowExtCount; i++)
@@ -61,7 +65,6 @@ public unsafe class VulkanContext : IDisposable
         }
         extensions[windowExtCount] = ExtDebugUtils.ExtensionName;
 
-        // Configure Debug Messenger Create Info (Attached to instance PNext to catch creation errors)
         DebugUtilsMessengerCreateInfoEXT debugCreateInfo = new()
         {
             SType = StructureType.DebugUtilsMessengerCreateInfoExt,
@@ -110,7 +113,6 @@ public unsafe class VulkanContext : IDisposable
         }
         Instance = instance;
 
-        // Free temporary string pointers used during creation
         SilkMarshal.Free((nint)pLayers);
         SilkMarshal.Free((nint)pExtensions);
         Marshal.FreeHGlobal(appNamePtr);
@@ -171,7 +173,7 @@ public unsafe class VulkanContext : IDisposable
         }
 
         // -------------------------------------------------------------
-        // 4. Create Logical Device (with Swapchain & Dynamic Rendering)
+        // 4. Create Logical Device
         // -------------------------------------------------------------
         HashSet<uint> uniqueQueueFamilies = [GraphicsQueueFamilyIndex, PresentQueueFamilyIndex];
         DeviceQueueCreateInfo* queueCreateInfos = stackalloc DeviceQueueCreateInfo[uniqueQueueFamilies.Count];
@@ -189,23 +191,29 @@ public unsafe class VulkanContext : IDisposable
             };
         }
 
-        // Enable Vulkan 1.3 Dynamic Rendering Feature on Logical Device
-        PhysicalDeviceDynamicRenderingFeatures dynamicRenderingFeatures = new()
+        PhysicalDeviceVulkan13Features features13 = new()
         {
-            SType = StructureType.PhysicalDeviceDynamicRenderingFeatures,
-            DynamicRendering = true
+            SType = StructureType.PhysicalDeviceVulkan13Features,
+            DynamicRendering = true,
+            ShaderDemoteToHelperInvocation = true
         };
 
         byte* swapchainExtensionName = (byte*)Marshal.StringToHGlobalAnsi(KhrSwapchain.ExtensionName);
 
+        PhysicalDeviceFeatures deviceFeatures = new()
+        {
+            SamplerAnisotropy = true,
+        };
+
         DeviceCreateInfo deviceCreateInfo = new()
         {
             SType = StructureType.DeviceCreateInfo,
-            PNext = &dynamicRenderingFeatures,
+            PNext = &features13,
             QueueCreateInfoCount = (uint)uniqueQueueFamilies.Count,
             PQueueCreateInfos = queueCreateInfos,
             EnabledExtensionCount = 1,
-            PpEnabledExtensionNames = &swapchainExtensionName
+            PpEnabledExtensionNames = &swapchainExtensionName,
+            PEnabledFeatures = &deviceFeatures,
         };
 
         if (Vk.CreateDevice(PhysicalDevice, &deviceCreateInfo, null, out var device) != Result.Success)
@@ -217,12 +225,86 @@ public unsafe class VulkanContext : IDisposable
         Device = device;
         Marshal.FreeHGlobal((nint)swapchainExtensionName);
 
-        // Fetch Queue Handles
         Vk.GetDeviceQueue(Device, GraphicsQueueFamilyIndex, 0, out var gQueue);
         GraphicsQueue = gQueue;
 
         Vk.GetDeviceQueue(Device, PresentQueueFamilyIndex, 0, out var pQueue);
         PresentQueue = pQueue;
+
+        // -------------------------------------------------------------
+        // 5. Create Command Pool & Descriptor Pool
+        // -------------------------------------------------------------
+        CommandPoolCreateInfo poolInfo = new()
+        {
+            SType = StructureType.CommandPoolCreateInfo,
+            QueueFamilyIndex = GraphicsQueueFamilyIndex,
+            Flags = CommandPoolCreateFlags.ResetCommandBufferBit
+        };
+
+        if (Vk.CreateCommandPool(Device, &poolInfo, null, out var cmdPool) != Result.Success)
+        {
+            throw new Exception("[Vulkan Context] Failed to create Command Pool.");
+        }
+        CommandPool = cmdPool;
+
+        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[2]
+        {
+            new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1000 },
+            new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 1000 }
+        };
+
+        DescriptorPoolCreateInfo descriptorPoolInfo = new()
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            PoolSizeCount = 2,
+            PPoolSizes = poolSizes,
+            MaxSets = 1000,
+            Flags = DescriptorPoolCreateFlags.FreeDescriptorSetBit
+        };
+
+        if (Vk.CreateDescriptorPool(Device, &descriptorPoolInfo, null, out var descPool) != Result.Success)
+        {
+            throw new Exception("[Vulkan Context] Failed to create Descriptor Pool.");
+        }
+        DescriptorPool = descPool;
+    }
+
+    /// <summary>
+    /// Executes a single-time command buffer for operations like staging memory copy to textures.
+    /// </summary>
+    public void ExecuteSingleTimeCommands(Action<CommandBuffer> action)
+    {
+        CommandBufferAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.CommandBufferAllocateInfo,
+            Level = CommandBufferLevel.Primary,
+            CommandPool = CommandPool,
+            CommandBufferCount = 1
+        };
+
+        Vk.AllocateCommandBuffers(Device, &allocInfo, out CommandBuffer cmdBuffer);
+
+        CommandBufferBeginInfo beginInfo = new()
+        {
+            SType = StructureType.CommandBufferBeginInfo,
+            Flags = CommandBufferUsageFlags.OneTimeSubmitBit
+        };
+
+        Vk.BeginCommandBuffer(cmdBuffer, &beginInfo);
+        action(cmdBuffer);
+        Vk.EndCommandBuffer(cmdBuffer);
+
+        SubmitInfo submitInfo = new()
+        {
+            SType = StructureType.SubmitInfo,
+            CommandBufferCount = 1,
+            PCommandBuffers = &cmdBuffer
+        };
+
+        Vk.QueueSubmit(GraphicsQueue, 1, &submitInfo, default);
+        Vk.QueueWaitIdle(GraphicsQueue);
+
+        Vk.FreeCommandBuffers(Device, CommandPool, 1, &cmdBuffer);
     }
 
     private unsafe PhysicalDevice SelectGPU(Instance instance)
@@ -276,6 +358,8 @@ public unsafe class VulkanContext : IDisposable
         }
         unsafe
         {
+            if (DescriptorPool.Handle != 0) Vk.DestroyDescriptorPool(Device, DescriptorPool, null);
+            if (CommandPool.Handle != 0) Vk.DestroyCommandPool(Device, CommandPool, null);
             if (Device.Handle != 0) Vk.DestroyDevice(Device, null);
             if (Surface.Handle != 0 && khrSurface != null)
             {
@@ -320,7 +404,6 @@ public unsafe class VulkanContext : IDisposable
         {
             Vk.GetPhysicalDeviceFormatProperties(PhysicalDevice, format, out FormatProperties props);
 
-            // Check if optimal tiling supports depth-stencil attachment
             if ((props.OptimalTilingFeatures & FormatFeatureFlags.DepthStencilAttachmentBit) != 0)
             {
                 return format;

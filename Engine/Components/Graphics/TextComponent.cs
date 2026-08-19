@@ -1,6 +1,6 @@
 ﻿using System.Numerics;
 
-namespace Asswipe.Engine.Components;
+namespace Asswipe.Engine.Components.Graphics;
 
 public struct TextComponent : IComponent
 {

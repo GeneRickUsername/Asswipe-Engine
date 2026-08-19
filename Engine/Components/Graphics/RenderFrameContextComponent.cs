@@ -2,7 +2,7 @@
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Engine.Components;
+namespace Asswipe.Engine.Components.Graphics;
 
 public struct RenderFrameContextComponent : IComponent
 {
