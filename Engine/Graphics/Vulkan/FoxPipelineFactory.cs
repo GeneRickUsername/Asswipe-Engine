@@ -88,9 +88,9 @@ public static class FoxPipelineFactory
     /// Standard Forward 3D Pass (Solid Opaque Meshes, Single Target)
     /// </summary>
     public static VulkanPipelineBuilder CreateStandard3DPipeline(
-        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat)
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat, DescriptorSetLayout[]? layouts = null)
     {
-        return new VulkanPipelineBuilder(vk, device)
+        var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
             .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
             .SetInputTopology(PrimitiveTopology.TriangleList)
@@ -99,16 +99,27 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetColorBlending(blendEnable: false)
             .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat)
-            .Build();
+            // Fix: Include both VERTEX and FRAGMENT stage flags and 128-byte range
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
+
+        if (layouts != null)
+        {
+            foreach (var layout in layouts)
+            {
+                builder.AddDescriptorSetLayout(layout);
+            }
+        }
+
+        return builder.Build();
     }
 
     /// <summary>
     /// 3D Text / UI Pass (Alpha Blended Transparency)
     /// </summary>
     public static VulkanPipelineBuilder Create3DTextPipeline(
-        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat)
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat, DescriptorSetLayout[]? layouts = null)
     {
-        return new VulkanPipelineBuilder(vk, device)
+        var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
             .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
             .SetInputTopology(PrimitiveTopology.TriangleList)
@@ -117,7 +128,18 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.LessOrEqual)
             .SetColorBlending(blendEnable: true) // SrcAlpha / OneMinusSrcAlpha
             .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat)
-            .Build();
+            // Fix: Include both VERTEX and FRAGMENT stage flags and 128-byte range
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
+
+        if (layouts != null)
+        {
+            foreach (var layout in layouts)
+            {
+                builder.AddDescriptorSetLayout(layout);
+            }
+        }
+
+        return builder.Build();
     }
 
     /// <summary>
@@ -135,7 +157,8 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetMultiColorBlending(gBufferFormats.Length, blendEnable: false)
             .SetDynamicRenderingFormats(gBufferFormats, depthFormat)
-            .AddPushConstantRange(ShaderStageFlags.VertexBit, 0, (uint)sizeof(Matrix4x4));
+            // Fix: Expanded Push Constant Range from 64 -> 128 bytes and included FRAGMENT stage
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
         foreach (var layout in layouts)
         {
@@ -189,7 +212,7 @@ public static class FoxPipelineFactory
         {
             builder.AddDescriptorSetLayout(layout);
         }
-        
+
         builder.Build();
         return builder;
     }
@@ -198,10 +221,10 @@ public static class FoxPipelineFactory
     /// Fox Engine Deferred Lighting Resolve Pass (Processes G-Buffer + Light Data -> Swapchain)
     /// </summary>
     public static VulkanPipelineBuilder CreateDeferredLightingPipeline(
-        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat)
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
     {
         // Light accumulation blending (Additive blending: One, One)
-        return new VulkanPipelineBuilder(vk, device)
+        var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
             .SetEmptyVertexInput() // Fullscreen quad / procedural vertex generation via gl_VertexIndex
             .SetInputTopology(PrimitiveTopology.TriangleList)
@@ -209,8 +232,17 @@ public static class FoxPipelineFactory
             .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
             .SetAdditiveBlending() // Combines ambient and light volume contributions
-            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined)
-            .Build();
+            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined);
+
+        if (layouts != null)
+        {
+            foreach (var layout in layouts)
+            {
+                builder.AddDescriptorSetLayout(layout);
+            }
+        }
+
+        return builder.Build();
     }
 
     public static bool HasStencilComponent(Format format)

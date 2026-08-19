@@ -5,6 +5,7 @@ using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Silk.NET.OpenAL;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
@@ -121,7 +122,8 @@ public abstract class EngineApp : IDisposable
         );
 
         DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
-            Vulkan.Vk, Vulkan.Device, deferredVertSpirv, deferredFragSpirv, colorFormat
+            Vulkan.Vk, Vulkan.Device, deferredVertSpirv, deferredFragSpirv, colorFormat,
+            new[] { DeferredSet0Layout }
         );
 
         RecreateGBufferTargets(PrimaryTarget.Swapchain.Extent);

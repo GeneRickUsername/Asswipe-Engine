@@ -68,6 +68,19 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             );
                         }
                     }
+                    else
+                    {
+                        vk.CmdBindDescriptorSets(
+                            cmd,
+                            PipelineBindPoint.Graphics,
+                            ctx.MeshPipelineLayout,
+                            1, // Set index 1 (Material Set)
+                            1,
+                            &materialManager.DefaultMaterialDescriptorSet,
+                            0,
+                            null
+                        );
+                    }
 
                     // Bind Vertex Buffer
                     Buffer vBuffer = mesh.VertexBuffer;
