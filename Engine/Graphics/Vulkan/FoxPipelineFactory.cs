@@ -2,7 +2,7 @@
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
-public static class VulkanPipelineFactory
+public static class FoxPipelineFactory
 {
     // Set 0: G-Buffer Samplers + Light Uniform Data + Material ID Specular LUT
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
