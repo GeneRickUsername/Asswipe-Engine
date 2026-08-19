@@ -1,4 +1,5 @@
-﻿using Silk.NET.Vulkan;
+﻿using System.Numerics;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
@@ -22,7 +23,7 @@ public static class FoxPipelineFactory
         // 3: Native Depth
         bindings[3] = new DescriptorSetLayoutBinding { Binding = 3, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         // 4: Light Data UBO
-        bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
         // 5: Material Specular LUT UBO/SSBO (256 Entries for 8-bit Material IDs)
         bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
 
@@ -97,7 +98,8 @@ public static class FoxPipelineFactory
             .SetCullMode(CullModeFlags.BackBit, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetColorBlending(blendEnable: false)
-            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat);
+            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat)
+            .Build();
     }
 
     /// <summary>
@@ -114,13 +116,14 @@ public static class FoxPipelineFactory
             .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.LessOrEqual)
             .SetColorBlending(blendEnable: true) // SrcAlpha / OneMinusSrcAlpha
-            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat);
+            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat)
+            .Build();
     }
 
     /// <summary>
     /// Fox Engine G-Buffer Base Pass Pipeline (3 Offscreen Color Attachments: RT0, RT1, RT2)
     /// </summary>
-    public static VulkanPipelineBuilder CreateGBufferPipeline(
+    public unsafe static VulkanPipelineBuilder CreateGBufferPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[] layouts)
     {
         var builder = new VulkanPipelineBuilder(vk, device)
@@ -131,13 +134,15 @@ public static class FoxPipelineFactory
             .SetCullMode(CullModeFlags.BackBit, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetMultiColorBlending(gBufferFormats.Length, blendEnable: false)
-            .SetDynamicRenderingFormats(gBufferFormats, depthFormat);
+            .SetDynamicRenderingFormats(gBufferFormats, depthFormat)
+            .AddPushConstantRange(ShaderStageFlags.VertexBit, 0, (uint)sizeof(Matrix4x4));
 
         foreach (var layout in layouts)
         {
             builder.AddDescriptorSetLayout(layout);
         }
 
+        builder.Build();
         return builder;
     }
 
@@ -184,7 +189,8 @@ public static class FoxPipelineFactory
         {
             builder.AddDescriptorSetLayout(layout);
         }
-
+        
+        builder.Build();
         return builder;
     }
 
@@ -203,6 +209,24 @@ public static class FoxPipelineFactory
             .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
             .SetAdditiveBlending() // Combines ambient and light volume contributions
-            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined);
+            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined)
+            .Build();
+    }
+
+    public static bool HasStencilComponent(Format format)
+    {
+        return format == Format.D32SfloatS8Uint ||
+               format == Format.D24UnormS8Uint ||
+               format == Format.D16UnormS8Uint;
+    }
+
+    public static ImageAspectFlags GetDepthAspectFlags(Format depthFormat)
+    {
+        ImageAspectFlags flags = ImageAspectFlags.DepthBit;
+        if (HasStencilComponent(depthFormat))
+        {
+            flags |= ImageAspectFlags.StencilBit;
+        }
+        return flags;
     }
 }

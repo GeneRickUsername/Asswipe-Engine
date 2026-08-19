@@ -29,6 +29,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                 unsafe
                 {
+                    if (ctx.MeshPipeline.Handle == 0 || ctx.MeshPipelineLayout.Handle == 0)
+                    {
+                        return;
+                    }
                     // Pass MVP Matrix to Shader via Push Constants
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
                     vk.CmdPushConstants(

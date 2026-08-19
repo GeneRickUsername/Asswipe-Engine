@@ -146,10 +146,16 @@ public abstract class EngineApp : IDisposable
         // =========================================================================
         // PASS 1: G-BUFFER BASE PASS (Opaque Geometry -> RT0, RT1, RT2, Depth/Stencil)
         // =========================================================================
+        // Determine accurate aspect mask and stencil support for the current depth format
+        Format depthFormat = DepthTarget.Format; // Ensure VulkanDepthTarget exposes its Format
+        ImageAspectFlags depthAspectFlags = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
+        bool hasStencil = FoxPipelineFactory.HasStencilComponent(depthFormat);
+
+        // Correct transition with proper aspect flags
         TransitionImageLayout(cmd, GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
         TransitionImageLayout(cmd, GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
         TransitionImageLayout(cmd, GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, ImageAspectFlags.DepthBit | ImageAspectFlags.StencilBit);
+        TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, depthAspectFlags);
 
         RenderingAttachmentInfo* gBufferAttachments = stackalloc RenderingAttachmentInfo[3];
         ClearValue colorClear = new ClearValue { Color = new ClearColorValue(0.0f, 0.0f, 0.0f, 0.0f) };
@@ -176,7 +182,7 @@ public abstract class EngineApp : IDisposable
             ColorAttachmentCount = 3,
             PColorAttachments = gBufferAttachments,
             PDepthAttachment = &depthStencilAttachment,
-            PStencilAttachment = &depthStencilAttachment
+            PStencilAttachment = hasStencil ? &depthStencilAttachment : null // Pass null if format lacks stencil
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &gBufferPassInfo);

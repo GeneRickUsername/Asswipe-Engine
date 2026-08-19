@@ -13,6 +13,7 @@ public unsafe class VulkanPipelineBuilder
     private readonly List<PipelineShaderStageCreateInfo> _shaderStages = new();
     private readonly List<DescriptorSetLayout> _descriptorSetLayouts = new();
     private readonly List<nint> _allocatedStrings = new(); // For Marshalling "main" strings
+    private readonly List<PushConstantRange> _pushConstantRanges = new();
 
     private PipelineVertexInputStateCreateInfo _vertexInputInfo;
     private PipelineInputAssemblyStateCreateInfo _inputAssembly;
@@ -240,28 +241,50 @@ public unsafe class VulkanPipelineBuilder
     }
 
     // =========================================================================
+    // PUSH CONSTANTS
+    // =========================================================================
+
+    public VulkanPipelineBuilder AddPushConstantRange(ShaderStageFlags stageFlags, uint offset, uint size)
+    {
+        _pushConstantRanges.Add(new PushConstantRange
+        {
+            StageFlags = stageFlags,
+            Offset = offset,
+            Size = size
+        });
+        return this;
+    }
+
+    // =========================================================================
     // BUILD PIPELINE
     // =========================================================================
 
     public VulkanPipelineBuilder Build()
     {
         // 1. Pipeline Layout Creation
-        fixed (DescriptorSetLayout* pLayouts = _descriptorSetLayouts.ToArray())
+        var layoutsArray = _descriptorSetLayouts.ToArray();
+        var pushConstantsArray = _pushConstantRanges.ToArray();
+
+        fixed (DescriptorSetLayout* pLayouts = layoutsArray)
+        fixed (PushConstantRange* pPushConstants = pushConstantsArray)
         {
             PipelineLayoutCreateInfo layoutInfo = new()
             {
                 SType = StructureType.PipelineLayoutCreateInfo,
-                SetLayoutCount = (uint)_descriptorSetLayouts.Count,
-                PSetLayouts = pLayouts
+                SetLayoutCount = (uint)layoutsArray.Length,
+                PSetLayouts = pLayouts,
+                PushConstantRangeCount = (uint)pushConstantsArray.Length,
+                PPushConstantRanges = pPushConstants
             };
 
-            if (_vk.CreatePipelineLayout(_device, &layoutInfo, null, out var pipelineLayout) != Result.Success)
-                throw new Exception("[VulkanPipelineBuilder] Failed to create Pipeline Layout!");
+            Result layoutResult = _vk.CreatePipelineLayout(_device, &layoutInfo, null, out var pipelineLayout);
+            if (layoutResult != Result.Success)
+                throw new Exception($"[VulkanPipelineBuilder] Failed to create Pipeline Layout! Result: {layoutResult}");
 
             PipelineLayout = pipelineLayout;
         }
 
-        // 2. Dynamic States (Viewport & Scissor)
+        // 2. Dynamic States
         DynamicState* dynamicStates = stackalloc DynamicState[2] { DynamicState.Viewport, DynamicState.Scissor };
         PipelineDynamicStateCreateInfo dynamicState = new()
         {
@@ -277,8 +300,16 @@ public unsafe class VulkanPipelineBuilder
             ScissorCount = 1
         };
 
-        // 3. Color Blend State
+        // 3. Build Graphics Pipeline safely
+        var stagesArray = _shaderStages.ToArray();
+        fixed (PipelineShaderStageCreateInfo* pStages = stagesArray)
         fixed (PipelineColorBlendAttachmentState* pAttachments = _colorBlendAttachments)
+        fixed (PipelineVertexInputStateCreateInfo* pVertexInput = &_vertexInputInfo)
+        fixed (PipelineInputAssemblyStateCreateInfo* pInputAssembly = &_inputAssembly)
+        fixed (PipelineRasterizationStateCreateInfo* pRasterizer = &_rasterizer)
+        fixed (PipelineMultisampleStateCreateInfo* pMultisampling = &_multisampling)
+        fixed (PipelineDepthStencilStateCreateInfo* pDepthStencil = &_depthStencil)
+        fixed (PipelineRenderingCreateInfo* pRenderingInfo = &_pipelineRenderingInfo)
         {
             PipelineColorBlendStateCreateInfo colorBlending = new()
             {
@@ -288,34 +319,31 @@ public unsafe class VulkanPipelineBuilder
                 PAttachments = pAttachments
             };
 
-            // 4. Attach Dynamic Rendering info to pNext chain
-            fixed (PipelineRenderingCreateInfo* pRenderingInfo = &_pipelineRenderingInfo)
-            fixed (PipelineShaderStageCreateInfo* pStages = _shaderStages.ToArray())
+            GraphicsPipelineCreateInfo pipelineInfo = new()
             {
-                GraphicsPipelineCreateInfo pipelineInfo = new()
-                {
-                    SType = StructureType.GraphicsPipelineCreateInfo,
-                    PNext = pRenderingInfo,
-                    StageCount = (uint)_shaderStages.Count,
-                    PStages = pStages,
-                    PVertexInputState = (PipelineVertexInputStateCreateInfo*)Unsafe.AsPointer(ref _vertexInputInfo),
-                    PInputAssemblyState = (PipelineInputAssemblyStateCreateInfo*)Unsafe.AsPointer(ref _inputAssembly),
-                    PViewportState = &viewportState,
-                    PRasterizationState = (PipelineRasterizationStateCreateInfo*)Unsafe.AsPointer(ref _rasterizer),
-                    PMultisampleState = (PipelineMultisampleStateCreateInfo*)Unsafe.AsPointer(ref _multisampling),
-                    PDepthStencilState = (PipelineDepthStencilStateCreateInfo*)Unsafe.AsPointer(ref _depthStencil),
-                    PColorBlendState = &colorBlending,
-                    PDynamicState = &dynamicState,
-                    Layout = PipelineLayout,
-                    RenderPass = default, // Zero renderpass handle due to Dynamic Rendering
-                    Subpass = 0
-                };
+                SType = StructureType.GraphicsPipelineCreateInfo,
+                PNext = pRenderingInfo,
+                StageCount = (uint)stagesArray.Length,
+                PStages = pStages,
+                PVertexInputState = pVertexInput,
+                PInputAssemblyState = pInputAssembly,
+                PViewportState = &viewportState,
+                PRasterizationState = pRasterizer,
+                PMultisampleState = pMultisampling,
+                PDepthStencilState = pDepthStencil,
+                PColorBlendState = &colorBlending,
+                PDynamicState = &dynamicState,
+                Layout = PipelineLayout,
+                RenderPass = default,
+                Subpass = 0
+            };
 
-                if (_vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, out var pipeline) != Result.Success)
-                    throw new Exception("[VulkanPipelineBuilder] Failed to build Graphics Pipeline!");
+            Pipeline pipeline;
+            Result result = _vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, &pipeline);
+            if (result != Result.Success)
+                throw new Exception($"[VulkanPipelineBuilder] Failed to build Graphics Pipeline! Result: {result}");
 
-                Pipeline = pipeline;
-            }
+            Pipeline = pipeline;
         }
 
         CleanupShaderModules();
