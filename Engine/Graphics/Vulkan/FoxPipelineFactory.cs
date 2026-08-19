@@ -4,6 +4,10 @@ namespace Asswipe.Engine.Graphics.Vulkan;
 
 public static class FoxPipelineFactory
 {
+    // =========================================================================
+    // DESCRIPTOR SET LAYOUT CREATORS
+    // =========================================================================
+
     // Set 0: G-Buffer Samplers + Light Uniform Data + Material ID Specular LUT
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
     {
@@ -73,5 +77,132 @@ public static class FoxPipelineFactory
             throw new Exception("[FoxPipelineFactory] Failed to create empty SetLayout.");
 
         return layout;
+    }
+
+    // =========================================================================
+    // PIPELINE CREATION METHODS
+    // =========================================================================
+
+    /// <summary>
+    /// Standard Forward 3D Pass (Solid Opaque Meshes, Single Target)
+    /// </summary>
+    public static VulkanPipelineBuilder CreateStandard3DPipeline(
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat)
+    {
+        return new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertSpirv, fragSpirv)
+            .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            .SetCullMode(CullModeFlags.BackBit, FrontFace.CounterClockwise)
+            .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
+            .SetColorBlending(blendEnable: false)
+            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat);
+    }
+
+    /// <summary>
+    /// 3D Text / UI Pass (Alpha Blended Transparency)
+    /// </summary>
+    public static VulkanPipelineBuilder Create3DTextPipeline(
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat)
+    {
+        return new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertSpirv, fragSpirv)
+            .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
+            .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.LessOrEqual)
+            .SetColorBlending(blendEnable: true) // SrcAlpha / OneMinusSrcAlpha
+            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat);
+    }
+
+    /// <summary>
+    /// Fox Engine G-Buffer Base Pass Pipeline (3 Offscreen Color Attachments: RT0, RT1, RT2)
+    /// </summary>
+    public static VulkanPipelineBuilder CreateGBufferPipeline(
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[] layouts)
+    {
+        var builder = new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertSpirv, fragSpirv)
+            .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            .SetCullMode(CullModeFlags.BackBit, FrontFace.CounterClockwise)
+            .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
+            .SetMultiColorBlending(gBufferFormats.Length, blendEnable: false)
+            .SetDynamicRenderingFormats(gBufferFormats, depthFormat);
+
+        foreach (var layout in layouts)
+        {
+            builder.AddDescriptorSetLayout(layout);
+        }
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Fox Engine Stencil Light Volume Pass (Masks pixels intersecting light bounding spheres/cones)
+    /// </summary>
+    public static VulkanPipelineBuilder CreateStencilLightVolumePipeline(
+        Vk vk, Device device, byte[] vertSpirv, Format depthFormat, DescriptorSetLayout[] layouts)
+    {
+        // Stencil state setup for double-sided light volume rendering
+        StencilOpState frontStencil = new()
+        {
+            FailOp = StencilOp.Keep,
+            PassOp = StencilOp.DecrementAndWrap,
+            DepthFailOp = StencilOp.Keep,
+            CompareOp = CompareOp.Always,
+            CompareMask = 0xFF,
+            WriteMask = 0xFF,
+            Reference = 0
+        };
+
+        StencilOpState backStencil = new()
+        {
+            FailOp = StencilOp.Keep,
+            PassOp = StencilOp.IncrementAndWrap,
+            DepthFailOp = StencilOp.Keep,
+            CompareOp = CompareOp.Always,
+            CompareMask = 0xFF,
+            WriteMask = 0xFF,
+            Reference = 0
+        };
+
+        var builder = new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertSpirv, null) // No fragment shader required for stencil-only write pass
+            .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise) // Render both front & back faces for light volumes
+            .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.Less)
+            .SetStencilTest(stencilTest: true, frontStencil, backStencil)
+            .SetDynamicRenderingFormats(Array.Empty<Format>(), depthFormat); // No color attachments written
+
+        foreach (var layout in layouts)
+        {
+            builder.AddDescriptorSetLayout(layout);
+        }
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Fox Engine Deferred Lighting Resolve Pass (Processes G-Buffer + Light Data -> Swapchain)
+    /// </summary>
+    public static VulkanPipelineBuilder CreateDeferredLightingPipeline(
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat)
+    {
+        // Light accumulation blending (Additive blending: One, One)
+        return new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertSpirv, fragSpirv)
+            .SetEmptyVertexInput() // Fullscreen quad / procedural vertex generation via gl_VertexIndex
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
+            .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
+            .SetAdditiveBlending() // Combines ambient and light volume contributions
+            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined);
     }
 }

@@ -1,9 +1,7 @@
 ﻿using System.Numerics;
-using Asswipe.Engine;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
-using Asswipe.Engine.Systems;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Shaderc;
@@ -19,10 +17,24 @@ public abstract class EngineApp : IDisposable
     protected WindowTarget PrimaryTarget { get; private set; } = null!;
     protected VulkanDepthTarget DepthTarget { get; private set; } = null!;
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
+
+    // Pipelines
     protected VulkanPipelineBuilder StandardPipelineBuilder { get; private set; } = null!;
     protected VulkanPipelineBuilder TextPipelineBuilder { get; private set; } = null!;
     protected VulkanPipelineBuilder GBufferPipelineBuilder { get; private set; } = null!;
+    protected VulkanPipelineBuilder StencilLightVolumePipelineBuilder { get; private set; } = null!;
     protected VulkanPipelineBuilder DeferredLightingPipelineBuilder { get; private set; } = null!;
+
+    // G-Buffer Render Targets (Fox Engine 3-RT Layout)
+    protected VulkanRenderTarget GBufferRT0 { get; private set; } = null!; // Albedo + Decal Mask
+    protected VulkanRenderTarget GBufferRT1 { get; private set; } = null!; // Normals + Cubemap Mask
+    protected VulkanRenderTarget GBufferRT2 { get; private set; } = null!; // Roughness, Opacity, Material ID, Specular Intensity
+
+    // Descriptor Layouts
+    protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
+    protected DescriptorSetLayout GBufferMaterialSet1Layout { get; private set; }
+    protected DescriptorSetLayout EmptySet0Layout { get; private set; }
+
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
 
@@ -50,11 +62,16 @@ public abstract class EngineApp : IDisposable
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
-        PrimaryTarget.Swapchain.OnSwapchainResized += RecreateDepthTarget;
+        PrimaryTarget.Swapchain.OnSwapchainResized += RecreateGBufferTargets;
         Window.FramebufferResize += OnFramebufferResize;
 
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         Core = new Core(Vulkan.Vk, MeshManager, "Assets/Prototypes");
+
+        // --- Descriptor Layout Initialization ---
+        DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+        GBufferMaterialSet1Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+        EmptySet0Layout = FoxPipelineFactory.CreateEmptyDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
 
         using var compiler = new RuntimeShaderCompiler();
 
@@ -67,35 +84,39 @@ public abstract class EngineApp : IDisposable
         byte[] gbufferVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.vert", ShaderKind.VertexShader);
         byte[] gbufferFragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.frag", ShaderKind.FragmentShader);
 
+        byte[] lightVolVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/light_volume.vert", ShaderKind.VertexShader);
         byte[] deferredVertSpirv = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.vert", ShaderKind.VertexShader);
         byte[] deferredFragSpirv = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.frag", ShaderKind.FragmentShader);
 
         Format colorFormat = PrimaryTarget.Swapchain.ImageFormat;
         Format depthFormat = Vulkan.FindDepthFormat();
+        Format[] gBufferFormats = new[] { Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm };
 
-        StandardPipelineBuilder = PipelineFactory.CreateStandard3DPipeline(
+        // --- Pipeline Instantiation ---
+        StandardPipelineBuilder = FoxPipelineFactory.CreateStandard3DPipeline(
             Vulkan.Vk, Vulkan.Device, vertSpirv, fragSpirv, colorFormat, depthFormat
         );
 
-        TextPipelineBuilder = PipelineFactory.Create3DTextPipeline(
+        TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
             Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv, colorFormat, depthFormat
         );
 
-        GBufferPipelineBuilder = PipelineFactory.CreateGBufferPipeline(
-            Vulkan.Vk, Vulkan.Device, gbufferVertSpirv, gbufferFragSpirv, depthFormat
+        GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(
+            Vulkan.Vk, Vulkan.Device, gbufferVertSpirv, gbufferFragSpirv, depthFormat, gBufferFormats,
+            new[] { EmptySet0Layout, GBufferMaterialSet1Layout }
         );
 
-        DeferredLightingPipelineBuilder = PipelineFactory.CreateDeferredLightingPipeline(
+        StencilLightVolumePipelineBuilder = FoxPipelineFactory.CreateStencilLightVolumePipeline(
+            Vulkan.Vk, Vulkan.Device, lightVolVertSpirv, depthFormat,
+            new[] { DeferredSet0Layout }
+        );
+
+        DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
             Vulkan.Vk, Vulkan.Device, deferredVertSpirv, deferredFragSpirv, colorFormat
         );
 
-        DepthTarget = new VulkanDepthTarget(
-            Vulkan.Vk,
-            Vulkan.Device,
-            Vulkan.PhysicalDevice,
-            PrimaryTarget.Swapchain.Extent,
-            depthFormat
-        );
+        // Allocate Depth and G-Buffer targets
+        RecreateGBufferTargets(PrimaryTarget.Swapchain.Extent);
 
         OnStartup();
     }
@@ -115,80 +136,124 @@ public abstract class EngineApp : IDisposable
 
         if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
-        // 1. Transition to ColorAttachment
-        TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthAttachmentOptimal, ImageAspectFlags.DepthBit);
-
-        // 2. Set Dynamic States
+        // Viewport and Scissor setup
         Viewport viewport = new Viewport { X = 0, Y = 0, Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
         Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
 
         Rect2D scissor = new Rect2D { Extent = swapchain.Extent };
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
-        // 3. Begin Dynamic Rendering
-        RenderingAttachmentInfo colorAttachment = new RenderingAttachmentInfo
-        {
-            SType = StructureType.RenderingAttachmentInfo,
-            ImageView = swapchain.SwapchainImageViews[swapchain.ImageIndex],
-            ImageLayout = ImageLayout.ColorAttachmentOptimal,
-            LoadOp = AttachmentLoadOp.Clear,
-            StoreOp = AttachmentStoreOp.Store,
-            ClearValue = new ClearValue { Color = new ClearColorValue(0.1f, 0.1f, 0.12f, 1.0f) }
-        };
+        // =========================================================================
+        // PASS 1: G-BUFFER BASE PASS (Opaque Geometry -> RT0, RT1, RT2, Depth/Stencil)
+        // =========================================================================
+        TransitionImageLayout(cmd, GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+        TransitionImageLayout(cmd, GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+        TransitionImageLayout(cmd, GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+        TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, ImageAspectFlags.DepthBit | ImageAspectFlags.StencilBit);
 
-        RenderingAttachmentInfo depthAttachment = new()
+        RenderingAttachmentInfo* gBufferAttachments = stackalloc RenderingAttachmentInfo[3];
+        ClearValue colorClear = new ClearValue { Color = new ClearColorValue(0.0f, 0.0f, 0.0f, 0.0f) };
+
+        gBufferAttachments[0] = CreateAttachmentInfo(GBufferRT0.ImageView, ImageLayout.ColorAttachmentOptimal, colorClear);
+        gBufferAttachments[1] = CreateAttachmentInfo(GBufferRT1.ImageView, ImageLayout.ColorAttachmentOptimal, colorClear);
+        gBufferAttachments[2] = CreateAttachmentInfo(GBufferRT2.ImageView, ImageLayout.ColorAttachmentOptimal, colorClear);
+
+        RenderingAttachmentInfo depthStencilAttachment = new()
         {
             SType = StructureType.RenderingAttachmentInfo,
             ImageView = DepthTarget.ImageView,
-            ImageLayout = ImageLayout.DepthAttachmentOptimal,
-            LoadOp = AttachmentLoadOp.Clear,      // Clear depth at the start of frame
-            StoreOp = AttachmentStoreOp.DontCare,  // We don't need to read depth after rendering
-            ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) } // 1.0 = Far plane in Vulkan
+            ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.Store,
+            ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) }
         };
 
-        RenderingInfo renderingInfo = new RenderingInfo
+        RenderingInfo gBufferPassInfo = new()
+        {
+            SType = StructureType.RenderingInfo,
+            RenderArea = new Rect2D { Extent = swapchain.Extent },
+            LayerCount = 1,
+            ColorAttachmentCount = 3,
+            PColorAttachments = gBufferAttachments,
+            PDepthAttachment = &depthStencilAttachment,
+            PStencilAttachment = &depthStencilAttachment
+        };
+
+        Vulkan.Vk.CmdBeginRendering(cmd, &gBufferPassInfo);
+
+        // Compute Matrices
+        float aspectRatio = (float)swapchain.Extent.Width / swapchain.Extent.Height;
+        Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
+        Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
+        proj.M22 *= -1; // Vulkan Y-flip correction
+
+        Core.World.Set(new RenderFrameContextComponent
+        {
+            CommandBuffer = cmd,
+            MeshPipeline = GBufferPipelineBuilder.Pipeline,
+            MeshPipelineLayout = GBufferPipelineBuilder.PipelineLayout,
+            TextPipeline = TextPipelineBuilder.Pipeline,
+            TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
+            ViewProjectionMatrix = view * proj,
+            ViewportHeight = (int)swapchain.Extent.Height,
+            ViewportWidth = (int)swapchain.Extent.Width,
+        });
+
+        // Run ECS Draw Calls for G-Buffer Base Pass
+        Core.Tick((float)deltaTime);
+
+        Vulkan.Vk.CmdEndRendering(cmd);
+
+        // =========================================================================
+        // PASS 2: DEFERRED LIGHTING RESOLVE (Light Volumes & Stencil Mask -> Swapchain)
+        // =========================================================================
+        TransitionImageLayout(cmd, GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        TransitionImageLayout(cmd, GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        TransitionImageLayout(cmd, GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+
+        RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
+            swapchain.SwapchainImageViews[swapchain.ImageIndex],
+            ImageLayout.ColorAttachmentOptimal,
+            new ClearValue { Color = new ClearColorValue(0.05f, 0.05f, 0.07f, 1.0f) }
+        );
+
+        RenderingInfo deferredLightingPassInfo = new()
         {
             SType = StructureType.RenderingInfo,
             RenderArea = new Rect2D { Extent = swapchain.Extent },
             LayerCount = 1,
             ColorAttachmentCount = 1,
-            PColorAttachments = &colorAttachment,
-            PDepthAttachment = &depthAttachment
+            PColorAttachments = &lightingAttachment,
+            PDepthAttachment = &depthStencilAttachment,
+            PStencilAttachment = &depthStencilAttachment
         };
 
-        Vulkan.Vk.CmdBeginRendering(cmd, &renderingInfo);
+        Vulkan.Vk.CmdBeginRendering(cmd, &deferredLightingPassInfo);
 
-        // 5. Calculate Projection with Vulkan Y-flip
-        float viewportWidth = swapchain.Extent.Width;
-        float viewportHeight = swapchain.Extent.Height;
-
-        float aspectRatio = viewportWidth / viewportHeight;
-        Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
-        Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
-        proj.M22 *= -1; // Correct Vulkan clip space Y orientation
-
-        Core.World.Set(new RenderFrameContextComponent
-        {
-            CommandBuffer = cmd,
-            MeshPipeline = StandardPipelineBuilder.Pipeline,
-            MeshPipelineLayout = StandardPipelineBuilder.PipelineLayout,
-            TextPipeline = TextPipelineBuilder.Pipeline,
-            TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
-            ViewProjectionMatrix = view * proj,
-            ViewportHeight = (int)viewportHeight,
-            ViewportWidth = (int)viewportWidth,
-        });
-
-        // 6. Execute Flecs Systems (VulkanRenderSystem draws meshes here)
-        Core.Tick((float)deltaTime);
+        // Render stencil-masked light volumes and deferred lighting passes here...
 
         Vulkan.Vk.CmdEndRendering(cmd);
 
-        // 7. Transition to Present
+        // =========================================================================
+        // PRESENTATION
+        // =========================================================================
         TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
 
         swapchain.EndFrame(cmd);
+    }
+
+    private RenderingAttachmentInfo CreateAttachmentInfo(ImageView imageView, ImageLayout layout, ClearValue clearValue)
+    {
+        return new RenderingAttachmentInfo
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = imageView,
+            ImageLayout = layout,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.Store,
+            ClearValue = clearValue
+        };
     }
 
     private unsafe void TransitionImageLayout(CommandBuffer cmd, Image image, ImageLayout oldLayout, ImageLayout newLayout, ImageAspectFlags aspectMask = ImageAspectFlags.ColorBit)
@@ -214,7 +279,6 @@ public abstract class EngineApp : IDisposable
         PipelineStageFlags sourceStage;
         PipelineStageFlags destinationStage;
 
-        // Undefined -> Color Attachment
         if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ColorAttachmentOptimal)
         {
             barrier.SrcAccessMask = AccessFlags.None;
@@ -222,7 +286,13 @@ public abstract class EngineApp : IDisposable
             sourceStage = PipelineStageFlags.TopOfPipeBit;
             destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
         }
-        // Color Attachment -> Swapchain Present
+        else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+            sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit;
+        }
         else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.PresentSrcKhr)
         {
             barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
@@ -230,30 +300,12 @@ public abstract class EngineApp : IDisposable
             sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.BottomOfPipeBit;
         }
-        // Undefined/Any -> Depth Attachment
         else if (newLayout == ImageLayout.DepthAttachmentOptimal || newLayout == ImageLayout.DepthStencilAttachmentOptimal)
         {
-            barrier.SrcAccessMask = oldLayout switch
-            {
-                ImageLayout.DepthAttachmentOptimal => AccessFlags.DepthStencilAttachmentWriteBit,
-                _ => AccessFlags.None
-            };
-
+            barrier.SrcAccessMask = oldLayout == ImageLayout.DepthStencilAttachmentOptimal ? AccessFlags.DepthStencilAttachmentWriteBit : AccessFlags.None;
             barrier.DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit;
-
-            sourceStage = oldLayout switch
-            {
-                ImageLayout.Undefined => PipelineStageFlags.TopOfPipeBit,
-                _ => PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit
-            };
-
+            sourceStage = oldLayout == ImageLayout.Undefined ? PipelineStageFlags.TopOfPipeBit : PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
             destinationStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
-
-            // Auto-fix aspect mask if caller omitted DepthBit
-            if (!aspectMask.HasFlag(ImageAspectFlags.DepthBit))
-            {
-                barrier.SubresourceRange.AspectMask = ImageAspectFlags.DepthBit;
-            }
         }
         else
         {
@@ -263,18 +315,19 @@ public abstract class EngineApp : IDisposable
         Vulkan.Vk.CmdPipelineBarrier(cmd, sourceStage, destinationStage, 0, 0, null, 0, null, 1, &barrier);
     }
 
-    private void RecreateDepthTarget(Extent2D extent)
+    private void RecreateGBufferTargets(Extent2D extent)
     {
-        // Clean up existing depth target before creating a new one matching the swapchain extent
         DepthTarget?.Dispose();
+        GBufferRT0?.Dispose();
+        GBufferRT1?.Dispose();
+        GBufferRT2?.Dispose();
 
-        DepthTarget = new VulkanDepthTarget(
-            Vulkan.Vk,
-            Vulkan.Device,
-            Vulkan.PhysicalDevice,
-            extent,
-            Vulkan.FindDepthFormat()
-        );
+        Format depthFormat = Vulkan.FindDepthFormat();
+
+        DepthTarget = new VulkanDepthTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, depthFormat);
+        GBufferRT0 = new VulkanRenderTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, Format.R8G8B8A8Unorm);
+        GBufferRT1 = new VulkanRenderTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, Format.R8G8B8A8Unorm);
+        GBufferRT2 = new VulkanRenderTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, Format.R8G8B8A8Unorm);
     }
 
     private void OnFramebufferResize(Vector2D<int> newSize)
@@ -291,16 +344,21 @@ public abstract class EngineApp : IDisposable
 
         OnShutdown();
 
-        // Unsubscribe from resize events
-        StandardPipelineBuilder?.Dispose();
-        TextPipelineBuilder?.Dispose();
-        GBufferPipelineBuilder?.Dispose();
-        DeferredLightingPipelineBuilder?.Dispose();
+        unsafe
+        {
+            Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, DeferredSet0Layout, null);
+            Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet1Layout, null);
+            Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, EmptySet0Layout, null);
+        }
 
-        PrimaryTarget.Swapchain.OnSwapchainResized -= RecreateDepthTarget;
+        PrimaryTarget.Swapchain.OnSwapchainResized -= RecreateGBufferTargets;
         Window.FramebufferResize -= OnFramebufferResize;
 
+        GBufferRT0?.Dispose();
+        GBufferRT1?.Dispose();
+        GBufferRT2?.Dispose();
         DepthTarget?.Dispose();
+
         InputContext.Dispose();
         MeshManager.Dispose();
         Core.Dispose();
