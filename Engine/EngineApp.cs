@@ -2,6 +2,7 @@
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Shaderc;
@@ -232,7 +233,7 @@ public abstract class EngineApp : IDisposable
             ColorAttachmentCount = 1,
             PColorAttachments = &lightingAttachment,
             PDepthAttachment = &depthStencilAttachment,
-            PStencilAttachment = &depthStencilAttachment
+            PStencilAttachment = hasStencil ? &depthStencilAttachment : null
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &deferredLightingPassInfo);

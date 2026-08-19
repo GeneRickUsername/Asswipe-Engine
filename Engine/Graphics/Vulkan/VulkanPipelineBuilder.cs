@@ -12,7 +12,7 @@ public unsafe class VulkanPipelineBuilder
 
     private readonly List<PipelineShaderStageCreateInfo> _shaderStages = new();
     private readonly List<DescriptorSetLayout> _descriptorSetLayouts = new();
-    private readonly List<nint> _allocatedStrings = new(); // For Marshalling "main" strings
+    private readonly List<nint> _allocatedStrings = new();
     private readonly List<PushConstantRange> _pushConstantRanges = new();
 
     private PipelineVertexInputStateCreateInfo _vertexInputInfo;
@@ -43,6 +43,29 @@ public unsafe class VulkanPipelineBuilder
             SampleShadingEnable = false,
             RasterizationSamples = SampleCountFlags.Count1Bit
         };
+    }
+
+    // =========================================================================
+    // PIPELINE VALIDATION SAFEGUARD
+    // =========================================================================
+
+    /// <summary>
+    /// Ensures that both the Pipeline and PipelineLayout handles are valid and non-zero.
+    /// Throws an InvalidOperationException if either handle failed to build.
+    /// </summary>
+    public VulkanPipelineBuilder ThrowIfInvalidPipeline()
+    {
+        if (PipelineLayout.Handle == 0)
+        {
+            throw new InvalidOperationException("[VulkanPipelineBuilder] PipelineLayout handle is VK_NULL_HANDLE (0x0). Layout creation failed.");
+        }
+
+        if (Pipeline.Handle == 0)
+        {
+            throw new InvalidOperationException("[VulkanPipelineBuilder] Graphics Pipeline handle is VK_NULL_HANDLE (0x0). Pipeline compilation failed.");
+        }
+
+        return this;
     }
 
     // =========================================================================
@@ -222,13 +245,17 @@ public unsafe class VulkanPipelineBuilder
             }
         }
 
+        bool hasStencil = depthFormat == Format.D32SfloatS8Uint ||
+                           depthFormat == Format.D24UnormS8Uint ||
+                           depthFormat == Format.D16UnormS8Uint;
+
         _pipelineRenderingInfo = new PipelineRenderingCreateInfo
         {
             SType = StructureType.PipelineRenderingCreateInfo,
             ColorAttachmentCount = (uint)colorFormats.Length,
             PColorAttachmentFormats = pFormats,
             DepthAttachmentFormat = depthFormat,
-            StencilAttachmentFormat = depthFormat // For stencil light volumes
+            StencilAttachmentFormat = hasStencil ? depthFormat : Format.Undefined
         };
 
         return this;
@@ -304,49 +331,55 @@ public unsafe class VulkanPipelineBuilder
         var stagesArray = _shaderStages.ToArray();
         fixed (PipelineShaderStageCreateInfo* pStages = stagesArray)
         fixed (PipelineColorBlendAttachmentState* pAttachments = _colorBlendAttachments)
-        fixed (PipelineVertexInputStateCreateInfo* pVertexInput = &_vertexInputInfo)
-        fixed (PipelineInputAssemblyStateCreateInfo* pInputAssembly = &_inputAssembly)
-        fixed (PipelineRasterizationStateCreateInfo* pRasterizer = &_rasterizer)
-        fixed (PipelineMultisampleStateCreateInfo* pMultisampling = &_multisampling)
-        fixed (PipelineDepthStencilStateCreateInfo* pDepthStencil = &_depthStencil)
-        fixed (PipelineRenderingCreateInfo* pRenderingInfo = &_pipelineRenderingInfo)
         {
-            PipelineColorBlendStateCreateInfo colorBlending = new()
+            fixed (PipelineVertexInputStateCreateInfo* pVertexInput = &_vertexInputInfo)
+            fixed (PipelineInputAssemblyStateCreateInfo* pInputAssembly = &_inputAssembly)
+            fixed (PipelineRasterizationStateCreateInfo* pRasterizer = &_rasterizer)
+            fixed (PipelineMultisampleStateCreateInfo* pMultisampling = &_multisampling)
+            fixed (PipelineDepthStencilStateCreateInfo* pDepthStencil = &_depthStencil)
+            fixed (PipelineRenderingCreateInfo* pRenderingInfo = &_pipelineRenderingInfo)
             {
-                SType = StructureType.PipelineColorBlendStateCreateInfo,
-                LogicOpEnable = false,
-                AttachmentCount = (uint)_colorBlendAttachments.Length,
-                PAttachments = pAttachments
-            };
+                PipelineColorBlendStateCreateInfo colorBlending = new()
+                {
+                    SType = StructureType.PipelineColorBlendStateCreateInfo,
+                    LogicOpEnable = false,
+                    AttachmentCount = (uint)_colorBlendAttachments.Length,
+                    PAttachments = pAttachments
+                };
 
-            GraphicsPipelineCreateInfo pipelineInfo = new()
-            {
-                SType = StructureType.GraphicsPipelineCreateInfo,
-                PNext = pRenderingInfo,
-                StageCount = (uint)stagesArray.Length,
-                PStages = pStages,
-                PVertexInputState = pVertexInput,
-                PInputAssemblyState = pInputAssembly,
-                PViewportState = &viewportState,
-                PRasterizationState = pRasterizer,
-                PMultisampleState = pMultisampling,
-                PDepthStencilState = pDepthStencil,
-                PColorBlendState = &colorBlending,
-                PDynamicState = &dynamicState,
-                Layout = PipelineLayout,
-                RenderPass = default,
-                Subpass = 0
-            };
+                GraphicsPipelineCreateInfo pipelineInfo = new()
+                {
+                    SType = StructureType.GraphicsPipelineCreateInfo,
+                    PNext = pRenderingInfo,
+                    StageCount = (uint)stagesArray.Length,
+                    PStages = pStages,
+                    PVertexInputState = pVertexInput,
+                    PInputAssemblyState = pInputAssembly,
+                    PViewportState = &viewportState,
+                    PRasterizationState = pRasterizer,
+                    PMultisampleState = pMultisampling,
+                    PDepthStencilState = pDepthStencil,
+                    PColorBlendState = &colorBlending,
+                    PDynamicState = &dynamicState,
+                    Layout = PipelineLayout,
+                    RenderPass = default,
+                    Subpass = 0
+                };
 
-            Pipeline pipeline;
-            Result result = _vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, &pipeline);
-            if (result != Result.Success)
-                throw new Exception($"[VulkanPipelineBuilder] Failed to build Graphics Pipeline! Result: {result}");
+                Pipeline pipeline;
+                Result result = _vk.CreateGraphicsPipelines(_device, default, 1, &pipelineInfo, null, &pipeline);
+                if (result != Result.Success)
+                    throw new Exception($"[VulkanPipelineBuilder] Failed to build Graphics Pipeline! Result: {result}");
 
-            Pipeline = pipeline;
+                Pipeline = pipeline;
+            }
         }
 
         CleanupShaderModules();
+
+        // Enforce immediate verification of pipeline handles
+        ThrowIfInvalidPipeline();
+
         return this;
     }
 

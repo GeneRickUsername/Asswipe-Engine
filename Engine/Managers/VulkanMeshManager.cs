@@ -1,12 +1,14 @@
 ﻿using System.Numerics;
 using System.Runtime.CompilerServices;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 using File = System.IO.File;
 
-namespace Asswipe.Engine.Graphics.Vulkan;
+namespace Asswipe.Engine.Managers;
 
 public class VulkanMeshManager : EngineClass, IDisposable
 {
@@ -93,9 +95,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
         {
             Vertex v = new Vertex
             {
-                Position = new System.Numerics.Vector3(mesh->MVertices[i].X, mesh->MVertices[i].Y, mesh->MVertices[i].Z),
-                Normal = mesh->MNormals != null ? new System.Numerics.Vector3(mesh->MNormals[i].X, mesh->MNormals[i].Y, mesh->MNormals[i].Z) : System.Numerics.Vector3.Zero,
-                UV = mesh->MTextureCoords[0] != null ? new System.Numerics.Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : System.Numerics.Vector2.Zero
+                Position = new Vector3(mesh->MVertices[i].X, mesh->MVertices[i].Y, mesh->MVertices[i].Z),
+                Normal = mesh->MNormals != null ? new Vector3(mesh->MNormals[i].X, mesh->MNormals[i].Y, mesh->MNormals[i].Z) : Vector3.Zero,
+                UV = mesh->MTextureCoords[0] != null ? new Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : Vector2.Zero
             };
             vertices.Add(v);
         }

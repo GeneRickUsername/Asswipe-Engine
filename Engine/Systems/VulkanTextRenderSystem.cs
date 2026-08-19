@@ -32,9 +32,8 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                 unsafe
                 {
                     if (ctx.MeshPipeline.Handle == 0 || ctx.MeshPipelineLayout.Handle == 0)
-                    {
                         return;
-                    }
+                    
                     // 2. Bind the 3D Text Pipeline
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.TextPipeline);
 
