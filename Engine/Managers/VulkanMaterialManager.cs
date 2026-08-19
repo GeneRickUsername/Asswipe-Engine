@@ -32,11 +32,11 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
 
         // Load default textures required for fallback/unbound states
         _defaultAlbedoId = _textureManager.GetOrLoad("Assets/Textures/default_white.png");
-        _defaultNormalId = _textureManager.GetOrLoad("Assets/Textures/default_normal.png");
-        _defaultDitherId = _textureManager.GetOrLoad("Assets/Textures/bayer_8x8.png");
+        _defaultNormalId = _textureManager.GetOrLoad("Assets/Textures/default_normal.jpg");
+        _defaultDitherId = _textureManager.GetOrLoad("Assets/Textures/bayer_8x8.jpg");
 
         // Create the default fallback material asset & expose its descriptor set
-        VulkanMaterialAsset defaultMaterial = LoadAsset(new MaterialKey("Assets/Textures/default_white.png", "Assets/Textures/default_normal.png"));
+        VulkanMaterialAsset defaultMaterial = LoadAsset(new MaterialKey("Assets/Textures/default_white.png", "Assets/Textures/default_normal.jpg"));
         DefaultMaterialDescriptorSet = defaultMaterial.MaterialDescriptorSet;
     }
 

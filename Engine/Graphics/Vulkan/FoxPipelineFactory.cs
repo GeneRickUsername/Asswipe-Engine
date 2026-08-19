@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using Silk.NET.Vulkan;
+﻿using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
@@ -114,10 +113,11 @@ public static class FoxPipelineFactory
     }
 
     /// <summary>
-    /// 3D Text / UI Pass (Alpha Blended Transparency)
+    /// 3D Text / UI Pass (Alpha Blended Transparency - G-Buffer Compatible)
     /// </summary>
     public static VulkanPipelineBuilder Create3DTextPipeline(
-        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat, DescriptorSetLayout[]? layouts = null)
+        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[]? layouts = null)
+    /// <summary>
     {
         var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
@@ -126,9 +126,10 @@ public static class FoxPipelineFactory
             .SetPolygonMode(PolygonMode.Fill)
             .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.LessOrEqual)
-            .SetColorBlending(blendEnable: true) // SrcAlpha / OneMinusSrcAlpha
-            .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat)
-            // Fix: Include both VERTEX and FRAGMENT stage flags and 128-byte range
+            // Enable blending across all 3 G-Buffer attachments
+            .SetMultiColorBlending(gBufferFormats.Length, blendEnable: true)
+            // Match the 3 G-Buffer target formats (R8G8B8A8Unorm) instead of single swapchain format
+            .SetDynamicRenderingFormats(gBufferFormats, depthFormat)
             .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
         if (layouts != null)
@@ -139,7 +140,8 @@ public static class FoxPipelineFactory
             }
         }
 
-        return builder.Build();
+        builder.Build();
+        return builder;
     }
 
     /// <summary>

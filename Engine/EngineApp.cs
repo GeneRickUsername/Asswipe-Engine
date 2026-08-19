@@ -108,7 +108,7 @@ public abstract class EngineApp : IDisposable
         );
 
         TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
-            Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv, colorFormat, depthFormat
+            Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv,  depthFormat, gBufferFormats
         );
 
         GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(

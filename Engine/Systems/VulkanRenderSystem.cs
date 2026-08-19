@@ -28,6 +28,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                 CommandBuffer cmd = ctx.CommandBuffer;
                 Matrix4x4 mvp = transform.WorldMatrix * ctx.ViewProjectionMatrix;
+                Matrix4x4[] pushData = new Matrix4x4[]
+                    {
+                        transform.WorldMatrix,      // Offset 0   - Matches pc.model
+                        ctx.ViewProjectionMatrix    // Offset 64  - Matches pc.viewProj
+                    };
 
                 unsafe
                 {
@@ -35,6 +40,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         return;
 
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
+
 
                     // --- Push Constants Fix ---
                     // Ensures size matching sizeof(Matrix4x4) (64 bytes)
@@ -70,13 +76,14 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     }
                     else
                     {
+                        var defaultMatAsset = materialManager.DefaultMaterialDescriptorSet;
                         vk.CmdBindDescriptorSets(
                             cmd,
                             PipelineBindPoint.Graphics,
                             ctx.MeshPipelineLayout,
                             1, // Set index 1 (Material Set)
                             1,
-                            &materialManager.DefaultMaterialDescriptorSet,
+                            &defaultMatAsset,
                             0,
                             null
                         );
