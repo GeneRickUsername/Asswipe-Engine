@@ -13,10 +13,11 @@ void main() {
     
     // Fetch encoded normal [0, 1] range from RT1
     vec4 rt1 = texelFetch(u_RT1, pixelCoord, 0);
+    vec4 rt0 = texelFetch(u_RT0, pixelCoord, 0);
 
     // Decode [0, 1] normal map data back to [-1, 1] unit vectors
     vec3 N = rt1.rgb * 2.0 - 1.0;
 
     // Output mapped normal vector directly as RGB color (visualizes directions)
-    out_Color = vec4(N * 0.5 + 0.5, 1.0);
+    out_Color = vec4(rt0.xyz, 1.0);
 }

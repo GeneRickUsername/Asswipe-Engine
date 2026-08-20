@@ -42,7 +42,7 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                     vk.CmdPushConstants(
                         cmd,
                         ctx.TextPipelineLayout,
-                        ShaderStageFlags.VertexBit,
+                        ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                         0,
                         (uint)sizeof(Matrix4x4),
                         &mvp
