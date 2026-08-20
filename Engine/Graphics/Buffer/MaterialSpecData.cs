@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
 
-namespace Asswipe.Engine.Graphics.Vulkan;
+namespace Asswipe.Engine.Graphics.Buffer;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct MaterialSpecData

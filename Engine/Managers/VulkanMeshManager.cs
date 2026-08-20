@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Graphics.Buffer;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
