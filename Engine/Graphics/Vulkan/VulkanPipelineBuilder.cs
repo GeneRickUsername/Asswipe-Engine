@@ -148,7 +148,7 @@ public unsafe class VulkanPipelineBuilder
     public VulkanPipelineBuilder SetCullMode(CullModeFlags cullMode, FrontFace frontFace)
     {
         _rasterizer.SType = StructureType.PipelineRasterizationStateCreateInfo;
-        _rasterizer.CullMode = CullModeFlags.None;
+        _rasterizer.CullMode = cullMode;
         _rasterizer.FrontFace = frontFace;
         _rasterizer.DepthClampEnable = false;
         _rasterizer.RasterizerDiscardEnable = false;

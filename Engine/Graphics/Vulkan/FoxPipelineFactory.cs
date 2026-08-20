@@ -1,4 +1,5 @@
-﻿using Asswipe.Engine.Graphics.Buffer;
+﻿using System;
+using Asswipe.Engine.Graphics.Buffer;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
@@ -9,10 +10,12 @@ public static class FoxPipelineFactory
     // DESCRIPTOR SET LAYOUT CREATORS
     // =========================================================================
 
-    // Set 0: G-Buffer Samplers + Light Uniform Data + Material ID Specular LUT
+    /// <summary>
+    /// Set 0: G-Buffer Samplers + Shadow Map + Dynamic Light SSBO + Material LUT
+    /// </summary>
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[6];
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[7];
 
         // 0: RT0 (Albedo + Decal Mask)
         bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
@@ -22,15 +25,17 @@ public static class FoxPipelineFactory
         bindings[2] = new DescriptorSetLayoutBinding { Binding = 2, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         // 3: Native Depth
         bindings[3] = new DescriptorSetLayoutBinding { Binding = 3, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 4: Light Data UBO
-        bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
-        // 5: Material Specular LUT UBO/SSBO (256 Entries for 8-bit Material IDs)
-        bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 4: Directional Light Shadow Map
+        bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 5: Dynamic Light Storage Buffer (SSBO - Point, Spot, Probe Lights)
+        bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 6: Material Specular LUT UBO/SSBO (256 Entries for 8-bit Material IDs)
+        bindings[6] = new DescriptorSetLayoutBinding { Binding = 6, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
 
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 6,
+            BindingCount = 7,
             PBindings = bindings
         };
 
@@ -40,7 +45,9 @@ public static class FoxPipelineFactory
         return layout;
     }
 
-    // Set 1: G-Buffer Base Pass Textures (Bayer Matrix, Material Textures)
+    /// <summary>
+    /// Set 1: G-Buffer Base Pass Textures (Bayer Matrix, Material Textures)
+    /// </summary>
     public static unsafe DescriptorSetLayout CreateGBufferMaterialDescriptorSetLayout(Vk vk, Device device)
     {
         DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[3];
@@ -99,7 +106,6 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetColorBlending(blendEnable: false)
             .SetDynamicRenderingFormats(new[] { colorFormat }, depthFormat)
-            // Fix: Include both VERTEX and FRAGMENT stage flags and 128-byte range
             .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
         if (layouts != null)
@@ -118,7 +124,6 @@ public static class FoxPipelineFactory
     /// </summary>
     public static VulkanPipelineBuilder Create3DTextPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[]? layouts = null)
-    /// <summary>
     {
         var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
@@ -127,9 +132,7 @@ public static class FoxPipelineFactory
             .SetPolygonMode(PolygonMode.Fill)
             .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.LessOrEqual)
-            // Enable blending across all 3 G-Buffer attachments
             .SetMultiColorBlending(gBufferFormats.Length, blendEnable: true)
-            // Match the 3 G-Buffer target formats (R8G8B8A8Unorm) instead of single swapchain format
             .SetDynamicRenderingFormats(gBufferFormats, depthFormat)
             .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
@@ -141,8 +144,7 @@ public static class FoxPipelineFactory
             }
         }
 
-        builder.Build();
-        return builder;
+        return builder.Build();
     }
 
     /// <summary>
@@ -160,7 +162,6 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetMultiColorBlending(gBufferFormats.Length, blendEnable: false)
             .SetDynamicRenderingFormats(gBufferFormats, depthFormat)
-            // Fix: Expanded Push Constant Range from 64 -> 128 bytes and included FRAGMENT stage
             .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
         foreach (var layout in layouts)
@@ -168,8 +169,7 @@ public static class FoxPipelineFactory
             builder.AddDescriptorSetLayout(layout);
         }
 
-        builder.Build();
-        return builder;
+        return builder.Build();
     }
 
     /// <summary>
@@ -178,7 +178,6 @@ public static class FoxPipelineFactory
     public static VulkanPipelineBuilder CreateStencilLightVolumePipeline(
         Vk vk, Device device, byte[] vertSpirv, Format depthFormat, DescriptorSetLayout[] layouts)
     {
-        // Stencil state setup for double-sided light volume rendering
         StencilOpState frontStencil = new()
         {
             FailOp = StencilOp.Keep,
@@ -202,40 +201,41 @@ public static class FoxPipelineFactory
         };
 
         var builder = new VulkanPipelineBuilder(vk, device)
-            .SetShaderStages(vertSpirv, null) // No fragment shader required for stencil-only write pass
+            .SetShaderStages(vertSpirv, null)
             .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
             .SetInputTopology(PrimitiveTopology.TriangleList)
             .SetPolygonMode(PolygonMode.Fill)
-            .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise) // Render both front & back faces for light volumes
+            .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: true, depthWrite: false, CompareOp.Less)
             .SetStencilTest(stencilTest: true, frontStencil, backStencil)
-            .SetDynamicRenderingFormats(Array.Empty<Format>(), depthFormat); // No color attachments written
+            .SetDynamicRenderingFormats(Array.Empty<Format>(), depthFormat);
 
         foreach (var layout in layouts)
         {
             builder.AddDescriptorSetLayout(layout);
         }
 
-        builder.Build();
-        return builder;
+        return builder.Build();
     }
 
     /// <summary>
     /// Fox Engine Deferred Lighting Resolve Pass (Processes G-Buffer + Light Data -> Swapchain)
+    /// Supports L2 SH Probes (9 Vector4s) via Push Constants (320 Bytes total)
     /// </summary>
     public static VulkanPipelineBuilder CreateDeferredLightingPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
     {
-        // Light accumulation blending (Additive blending: One, One)
         var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
-            .SetEmptyVertexInput() // Fullscreen quad / procedural vertex generation via gl_VertexIndex
+            .SetEmptyVertexInput()
             .SetInputTopology(PrimitiveTopology.TriangleList)
             .SetPolygonMode(PolygonMode.Fill)
             .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
             .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
-            .SetAdditiveBlending() // Combines ambient and light volume contributions
-            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined);
+            .SetAdditiveBlending()
+            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined)
+            // Push constant expanded to 320 bytes to hold SH coefficients, InvViewProj, LightSpaceMatrix, etc.
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 320);
 
         if (layouts != null)
         {
