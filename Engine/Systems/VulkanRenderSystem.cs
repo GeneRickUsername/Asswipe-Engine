@@ -15,7 +15,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         var meshManager = world.Get<EngineContext>().MeshManager;
         var materialManager = world.Get<EngineContext>().MaterialManager;
 
-        // Render pass matches entities with Transform, Mesh, and optional Material
         world.System<TransformComponent, MeshComponent>("VulkanRenderPass")
             .Kind(Ecs.OnStore)
             .Each((Entity e, ref TransformComponent transform, ref MeshComponent meshComp) =>
@@ -27,12 +26,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 if (mesh == null) return;
 
                 CommandBuffer cmd = ctx.CommandBuffer;
-                Matrix4x4 mvp = transform.WorldMatrix * ctx.ViewProjectionMatrix;
-                Matrix4x4[] pushData = new Matrix4x4[]
-                    {
-                        transform.WorldMatrix,      // Offset 0   - Matches pc.model
-                        ctx.ViewProjectionMatrix    // Offset 64  - Matches pc.viewProj
-                    };
 
                 unsafe
                 {
@@ -41,60 +34,65 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
 
+                    // =========================================================================
+                    // 1. PUSH CONSTANTS FIX (128 Bytes: 64B Model + 64B ViewProj)
+                    // =========================================================================
+                    Matrix4x4[] pushData = new Matrix4x4[]
+                    {
+                        transform.WorldMatrix,      // Offset 0   - Matches pc.model
+                        ctx.ViewProjectionMatrix    // Offset 64  - Matches pc.viewProj
+                    };
 
-                    // --- Push Constants Fix ---
-                    // Ensures size matching sizeof(Matrix4x4) (64 bytes)
-                    vk.CmdPushConstants(
-                        cmd,
-                        ctx.MeshPipelineLayout,
-                        ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                        0,
-                        (uint)sizeof(Matrix4x4),
-                        &mvp
-                    );
+                    fixed (Matrix4x4* pData = pushData)
+                    {
+                        vk.CmdPushConstants(
+                            cmd,
+                            ctx.MeshPipelineLayout,
+                            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                            0,
+                            (uint)(sizeof(Matrix4x4) * 2), // 128
+                            pData
+                        );
+                    }
 
-                    // --- Descriptor Set 1 Bind Fix ---
+                    // =========================================================================
+                    // 2. DESCRIPTOR SET BINDINGS (Set 0 Global/Empty + Set 1 Material)
+                    // =========================================================================
+
+                    // Bind Set 1 (Material Descriptor Set)
+                    DescriptorSet set1 = materialManager.DefaultMaterialDescriptorSet;
                     if (e.Has<MaterialComponent>())
                     {
                         ref var matComp = ref e.GetMut<MaterialComponent>();
                         VulkanMaterialAsset? matAsset = materialManager.Get(matComp.MaterialId);
-
                         if (matAsset != null)
                         {
-                            DescriptorSet set1 = matAsset.MaterialDescriptorSet;
-                            vk.CmdBindDescriptorSets(
-                                cmd,
-                                PipelineBindPoint.Graphics,
-                                ctx.MeshPipelineLayout,
-                                1, // Set index 1 (Material Set)
-                                1,
-                                &set1,
-                                0,
-                                null
-                            );
+                            set1 = matAsset.MaterialDescriptorSet;
                         }
                     }
                     else
                     {
-                        var defaultMatAsset = materialManager.DefaultMaterialDescriptorSet;
-                        vk.CmdBindDescriptorSets(
-                            cmd,
-                            PipelineBindPoint.Graphics,
-                            ctx.MeshPipelineLayout,
-                            1, // Set index 1 (Material Set)
-                            1,
-                            &defaultMatAsset,
-                            0,
-                            null
-                        );
+                        set1 = materialManager.DefaultMaterialDescriptorSet;
                     }
 
-                    // Bind Vertex Buffer
+                    vk.CmdBindDescriptorSets(
+                        cmd,
+                        PipelineBindPoint.Graphics,
+                        ctx.MeshPipelineLayout,
+                        1, // Set Index 1
+                        1,
+                        &set1,
+                        0,
+                        null
+                    );
+
+                    // =========================================================================
+                    // 3. VERTEX & INDEX BUFFERS / DRAW
+                    // =========================================================================
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;
                     vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
 
-                    // Bind Index Buffer & Draw
                     vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
                     vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
                 }

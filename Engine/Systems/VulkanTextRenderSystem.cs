@@ -24,25 +24,25 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                 VulkanMeshAsset? mesh = meshManager.GetMesh(textMeshComp.MeshId);
 
                 if (mesh == null) return;
-                
+
                 CommandBuffer cmd = ctx.CommandBuffer;
 
-                // 1. Calculate 3D MVP Matrix using World Matrix and Camera ViewProjection
+                // 1. Compute Model-View-Projection Matrix
                 Matrix4x4 mvp = transformComp.WorldMatrix * ctx.ViewProjectionMatrix;
-                
+
                 unsafe
                 {
-                    if (ctx.MeshPipeline.Handle == 0 || ctx.MeshPipelineLayout.Handle == 0)
+                    if (ctx.TextPipeline.Handle == 0 || ctx.TextPipelineLayout.Handle == 0)
                         return;
-                    
+
                     // 2. Bind the 3D Text Pipeline
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.TextPipeline);
 
-                    // 3. Push MVP matrix to vertex shader
+                    // 3. Push MVP matrix strictly to Vertex Shader stage
                     vk.CmdPushConstants(
                         cmd,
                         ctx.TextPipelineLayout,
-                        ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                        ShaderStageFlags.VertexBit,
                         0,
                         (uint)sizeof(Matrix4x4),
                         &mvp

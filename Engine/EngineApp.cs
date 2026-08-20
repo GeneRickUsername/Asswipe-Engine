@@ -34,10 +34,14 @@ public abstract class EngineApp : IDisposable
     protected VulkanRenderTarget GBufferRT1 { get; private set; } = null!; // Normals + Cubemap Mask
     protected VulkanRenderTarget GBufferRT2 { get; private set; } = null!; // Roughness, Opacity, Material ID, Specular Intensity
 
-    // Descriptor Layouts
+    // Descriptor Layouts & Sets
     protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
     protected DescriptorSetLayout GBufferMaterialSet1Layout { get; private set; }
     protected DescriptorSetLayout EmptySet0Layout { get; private set; }
+
+    protected DescriptorPool DeferredDescriptorPool { get; private set; }
+    protected DescriptorSet DeferredDescriptorSet { get; private set; }
+    protected Sampler GBufferSampler { get; private set; }
 
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
@@ -58,7 +62,7 @@ public abstract class EngineApp : IDisposable
 
     public void Run() => Window.Run();
 
-    private void InternalLoad()
+    private unsafe void InternalLoad()
     {
         Vulkan = new VulkanContext(Window.Title, Window);
         PrimaryTarget = Vulkan.Targets[0];
@@ -69,16 +73,62 @@ public abstract class EngineApp : IDisposable
         PrimaryTarget.Swapchain.OnSwapchainResized += RecreateGBufferTargets;
         Window.FramebufferResize += OnFramebufferResize;
 
-        // 1. Create Descriptor Set Layouts first (needed by MaterialManager)
+        // 1. Create Descriptor Set Layouts first
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet1Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         EmptySet0Layout = FoxPipelineFactory.CreateEmptyDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
 
+        // Create Sampler for reading G-Buffer attachments
+        SamplerCreateInfo samplerInfo = new SamplerCreateInfo
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Nearest,
+            MinFilter = Filter.Nearest,
+            AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            MipmapMode = SamplerMipmapMode.Nearest
+        };
+
+        Sampler sampler;
+        Vulkan.Vk.CreateSampler(Vulkan.Device, &samplerInfo, null, &sampler);
+        GBufferSampler = sampler;
+
+        // Allocate Descriptor Pool and Descriptor Set for Deferred Lighting
+        DescriptorPoolSize poolSize = new DescriptorPoolSize
+        {
+            Type = DescriptorType.CombinedImageSampler,
+            DescriptorCount = 4
+        };
+
+        DescriptorPoolCreateInfo poolCreateInfo = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = 1,
+            PPoolSizes = &poolSize
+        };
+
+        DescriptorPool pool;
+        Vulkan.Vk.CreateDescriptorPool(Vulkan.Device, &poolCreateInfo, null, &pool);
+        DeferredDescriptorPool = pool;
+
+        DescriptorSetLayout layout = DeferredSet0Layout;
+        DescriptorSetAllocateInfo allocInfo = new DescriptorSetAllocateInfo
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = DeferredDescriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout
+        };
+
+        DescriptorSet set;
+        Vulkan.Vk.AllocateDescriptorSets(Vulkan.Device, &allocInfo, &set);
+        DeferredDescriptorSet = set;
+
         // 2. Instantiate Managers with Vulkan Context parameters
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
-
         TextureManager = new VulkanTextureManager(Vulkan);
-
         MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet1Layout);
 
         // 3. Instantiate Core with all managers
@@ -108,7 +158,7 @@ public abstract class EngineApp : IDisposable
         );
 
         TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
-            Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv,  depthFormat, gBufferFormats
+            Vulkan.Vk, Vulkan.Device, textVertSpirv, textFragSpirv, depthFormat, gBufferFormats
         );
 
         GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(
@@ -156,12 +206,10 @@ public abstract class EngineApp : IDisposable
         // =========================================================================
         // PASS 1: G-BUFFER BASE PASS (Opaque Geometry -> RT0, RT1, RT2, Depth/Stencil)
         // =========================================================================
-        // Determine accurate aspect mask and stencil support for the current depth format
-        Format depthFormat = DepthTarget.Format; // Ensure VulkanDepthTarget exposes its Format
+        Format depthFormat = DepthTarget.Format;
         ImageAspectFlags depthAspectFlags = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
         bool hasStencil = FoxPipelineFactory.HasStencilComponent(depthFormat);
 
-        // Correct transition with proper aspect flags
         TransitionImageLayout(cmd, GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
         TransitionImageLayout(cmd, GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
         TransitionImageLayout(cmd, GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
@@ -192,7 +240,7 @@ public abstract class EngineApp : IDisposable
             ColorAttachmentCount = 3,
             PColorAttachments = gBufferAttachments,
             PDepthAttachment = &depthStencilAttachment,
-            PStencilAttachment = hasStencil ? &depthStencilAttachment : null // Pass null if format lacks stencil
+            PStencilAttachment = hasStencil ? &depthStencilAttachment : null
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &gBufferPassInfo);
@@ -221,11 +269,12 @@ public abstract class EngineApp : IDisposable
         Vulkan.Vk.CmdEndRendering(cmd);
 
         // =========================================================================
-        // PASS 2: DEFERRED LIGHTING RESOLVE (Light Volumes & Stencil Mask -> Swapchain)
+        // PASS 2: DEFERRED LIGHTING RESOLVE (Swapchain Output)
         // =========================================================================
         TransitionImageLayout(cmd, GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
         TransitionImageLayout(cmd, GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
         TransitionImageLayout(cmd, GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        TransitionImageLayout(cmd, DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, depthAspectFlags);
         TransitionImageLayout(cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
         RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
@@ -241,13 +290,30 @@ public abstract class EngineApp : IDisposable
             LayerCount = 1,
             ColorAttachmentCount = 1,
             PColorAttachments = &lightingAttachment,
-            PDepthAttachment = &depthStencilAttachment,
-            PStencilAttachment = hasStencil ? &depthStencilAttachment : null
+            PDepthAttachment = null,
+            PStencilAttachment = null
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &deferredLightingPassInfo);
 
-        // Render stencil-masked light volumes and deferred lighting passes here...
+        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, DeferredLightingPipelineBuilder.Pipeline);
+
+        if (DeferredDescriptorSet.Handle != 0)
+        {
+            DescriptorSet set0 = DeferredDescriptorSet;
+            Vulkan.Vk.CmdBindDescriptorSets(
+                cmd,
+                PipelineBindPoint.Graphics,
+                DeferredLightingPipelineBuilder.PipelineLayout,
+                0,
+                1,
+                &set0,
+                0,
+                null
+            );
+
+            Vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
+        }
 
         Vulkan.Vk.CmdEndRendering(cmd);
 
@@ -309,6 +375,13 @@ public abstract class EngineApp : IDisposable
             sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.FragmentShaderBit;
         }
+        else if (oldLayout == ImageLayout.DepthStencilAttachmentOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.DepthStencilAttachmentWriteBit;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+            sourceStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit;
+        }
         else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.PresentSrcKhr)
         {
             barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
@@ -331,7 +404,7 @@ public abstract class EngineApp : IDisposable
         Vulkan.Vk.CmdPipelineBarrier(cmd, sourceStage, destinationStage, 0, 0, null, 0, null, 1, &barrier);
     }
 
-    private void RecreateGBufferTargets(Extent2D extent)
+    private unsafe void RecreateGBufferTargets(Extent2D extent)
     {
         DepthTarget?.Dispose();
         GBufferRT0?.Dispose();
@@ -344,6 +417,53 @@ public abstract class EngineApp : IDisposable
         GBufferRT0 = new VulkanRenderTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, Format.R8G8B8A8Unorm);
         GBufferRT1 = new VulkanRenderTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, Format.R8G8B8A8Unorm);
         GBufferRT2 = new VulkanRenderTarget(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, extent, Format.R8G8B8A8Unorm);
+
+        if (DeferredDescriptorSet.Handle != 0)
+        {
+            DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[4];
+
+            imageInfos[0] = new DescriptorImageInfo
+            {
+                Sampler = GBufferSampler,
+                ImageView = GBufferRT0.ImageView,
+                ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+            };
+            imageInfos[1] = new DescriptorImageInfo
+            {
+                Sampler = GBufferSampler,
+                ImageView = GBufferRT1.ImageView,
+                ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+            };
+            imageInfos[2] = new DescriptorImageInfo
+            {
+                Sampler = GBufferSampler,
+                ImageView = GBufferRT2.ImageView,
+                ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+            };
+            imageInfos[3] = new DescriptorImageInfo
+            {
+                Sampler = GBufferSampler,
+                ImageView = DepthTarget.ImageView,
+                ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+            };
+
+            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4];
+            for (uint i = 0; i < 4; i++)
+            {
+                writes[i] = new WriteDescriptorSet
+                {
+                    SType = StructureType.WriteDescriptorSet,
+                    DstSet = DeferredDescriptorSet,
+                    DstBinding = i,
+                    DstArrayElement = 0,
+                    DescriptorCount = 1,
+                    DescriptorType = DescriptorType.CombinedImageSampler,
+                    PImageInfo = &imageInfos[i]
+                };
+            }
+
+            Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, 4, writes, 0, null);
+        }
     }
 
     private void OnFramebufferResize(Vector2D<int> newSize)
@@ -362,6 +482,9 @@ public abstract class EngineApp : IDisposable
 
         unsafe
         {
+            if (GBufferSampler.Handle != 0) Vulkan.Vk.DestroySampler(Vulkan.Device, GBufferSampler, null);
+            if (DeferredDescriptorPool.Handle != 0) Vulkan.Vk.DestroyDescriptorPool(Vulkan.Device, DeferredDescriptorPool, null);
+
             Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, DeferredSet0Layout, null);
             Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet1Layout, null);
             Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, EmptySet0Layout, null);

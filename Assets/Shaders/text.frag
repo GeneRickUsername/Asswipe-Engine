@@ -3,31 +3,36 @@
 layout(location = 0) in vec2 fragUV;
 layout(location = 1) in vec4 fragColor;
 
-layout(location = 0) out vec4 outColor;
+// G-Buffer Render Target Outputs (Matching Pass 1 Setup)
+layout(location = 0) out vec4 out_RT0; // Albedo / Color
+layout(location = 1) out vec4 out_RT1; // Normals
+layout(location = 2) out vec4 out_RT2; // Material Parameters
 
 void main() {
+    float alpha = 1.0;
+
     // Solid interior triangles pass UV = vec2(-1.0)
-    if (fragUV.x < 0.0) {
-        outColor = fragColor;
-        return;
+    if (fragUV.x >= 0.0) {
+        // Evaluate quadratic curve: f(u,v) = u^2 - v
+        float f = fragUV.x * fragUV.x - fragUV.y;
+
+        // Screen-space derivatives for anti-aliasing
+        vec2 px = dFdx(fragUV);
+        vec2 py = dFdy(fragUV);
+        float fx = 2.0 * fragUV.x * px.x - px.y;
+        float fy = 2.0 * fragUV.x * py.x - py.y;
+        float sd = f / sqrt(fx * fx + fy * fy); // Signed distance
+
+        // Subpixel alpha coverage
+        alpha = clamp(0.5 - sd, 0.0, 1.0);
+
+        if (alpha <= 0.0) {
+            discard;
+        }
     }
 
-    // Evaluate quadratic curve: f(u,v) = u^2 - v
-    float f = fragUV.x * fragUV.x - fragUV.y;
-
-    // Calculate screen-space derivatives for anti-aliasing
-    vec2 px = dFdx(fragUV);
-    vec2 py = dFdy(fragUV);
-    float fx = 2.0 * fragUV.x * px.x - px.y;
-    float fy = 2.0 * fragUV.x * py.x - py.y;
-    float sd = f / sqrt(fx * fx + fy * fy); // Signed distance
-
-    // Subpixel alpha coverage
-    float alpha = clamp(0.5 - sd, 0.0, 1.0);
-
-    if (alpha <= 0.0) {
-        discard;
-    }
-
-    outColor = vec4(fragColor.rgb, 1);
+    // Write to G-Buffer targets
+    out_RT0 = vec4(fragColor.rgb, alpha);
+    out_RT1 = vec4(0.5, 0.5, 1.0, 1.0); // Flat camera-facing normal (0, 0, 1) encoded
+    out_RT2 = vec4(0.0, 1.0, 0.0, 1.0); // Roughness 0, Opacity 1
 }
