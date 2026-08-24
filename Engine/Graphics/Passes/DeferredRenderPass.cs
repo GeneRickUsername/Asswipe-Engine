@@ -1,0 +1,164 @@
+﻿using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Graphics.Vulkan;
+using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace Asswipe.Engine.Graphics.Passes;
+
+public sealed class DeferredRenderPass : IDisposable
+{
+    private readonly Vk _vk;
+    private readonly Device _device;
+    private readonly PhysicalDevice _physicalDevice;
+
+    public VulkanRenderTarget GBufferRT0 { get; private set; } = null!;
+    public VulkanRenderTarget GBufferRT1 { get; private set; } = null!;
+    public VulkanRenderTarget GBufferRT2 { get; private set; } = null!;
+    public VulkanDepthTarget DepthTarget { get; private set; } = null!;
+
+    public DescriptorPool DescriptorPool { get; private set; }
+    public DescriptorSet DescriptorSet { get; private set; }
+    public Sampler GBufferSampler { get; private set; }
+
+    public DeferredRenderPass(Vk vk, Device device, PhysicalDevice physicalDevice)
+    {
+        _vk = vk;
+        _device = device;
+        _physicalDevice = physicalDevice;
+
+        CreateSampler();
+    }
+
+    private unsafe void CreateSampler()
+    {
+        SamplerCreateInfo samplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Nearest,
+            MinFilter = Filter.Nearest,
+            AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            MipmapMode = SamplerMipmapMode.Nearest
+        };
+
+        Sampler sampler;
+        if (_vk.CreateSampler(_device, &samplerInfo, null, &sampler) != Result.Success)
+            throw new Exception("Failed to create G-Buffer Sampler!");
+
+        GBufferSampler = sampler;
+    }
+
+    public unsafe void InitializeDescriptors(DescriptorSetLayout layout)
+    {
+        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[2];
+        poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
+        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 };
+        poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 };
+
+        DescriptorPoolCreateInfo poolInfo = new()
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = 3,
+            PPoolSizes = poolSizes
+        };
+
+        DescriptorPool pool;
+        _vk.CreateDescriptorPool(_device, &poolInfo, null, &pool);
+        DescriptorPool = pool;
+
+        DescriptorSetAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = DescriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout
+        };
+
+        DescriptorSet set;
+        _vk.AllocateDescriptorSets(_device, &allocInfo, &set);
+        DescriptorSet = set;
+    }
+
+    public unsafe void ResizeTargets(Extent2D extent, Format depthFormat, Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize)
+    {
+        GBufferRT0?.Dispose();
+        GBufferRT1?.Dispose();
+        GBufferRT2?.Dispose();
+        DepthTarget?.Dispose();
+
+        DepthTarget = new VulkanDepthTarget(_vk, _device, _physicalDevice, extent, depthFormat);
+        GBufferRT0 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
+        GBufferRT1 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
+        GBufferRT2 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
+
+        UpdateDescriptors(probeBuffer, lightBuffer, lightBufferSize);
+    }
+
+    public unsafe void UpdateDescriptors(Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize = 0)
+    {
+        if (DescriptorSet.Handle == 0) return;
+
+        if (probeBuffer.Handle == 0 || lightBuffer.Handle == 0 || lightBufferSize == 0)
+            return;
+
+        DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[4];
+        imageInfos[0] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT0.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        imageInfos[1] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT1.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        imageInfos[2] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT2.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        imageInfos[3] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = DepthTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+
+        DescriptorBufferInfo probeBufferInfo = new() { Buffer = probeBuffer, Offset = 0, Range = Vk.WholeSize };
+        DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
+        DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
+
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[7];
+
+        for (uint i = 0; i < 4; i++)
+        {
+            writes[i] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DescriptorSet,
+                DstBinding = i,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                PImageInfo = &imageInfos[i]
+            };
+        }
+
+        writes[4] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 4,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &probeBufferInfo
+        };
+
+        writes[5] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 5,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &lightBufferInfo
+        };
+
+        _vk.UpdateDescriptorSets(_device, 6, writes, 0, null);
+    }
+
+    public unsafe void Dispose()
+    {
+        if (GBufferSampler.Handle != 0) _vk.DestroySampler(_device, GBufferSampler, null);
+        if (DescriptorPool.Handle != 0) _vk.DestroyDescriptorPool(_device, DescriptorPool, null);
+
+        GBufferRT0?.Dispose();
+        GBufferRT1?.Dispose();
+        GBufferRT2?.Dispose();
+        DepthTarget?.Dispose();
+    }
+}
