@@ -564,14 +564,21 @@ public abstract class EngineApp : IDisposable
                 ImageLayout = ImageLayout.ShaderReadOnlyOptimal
             };
 
-            DescriptorBufferInfo bufferInfo = new DescriptorBufferInfo
+            DescriptorBufferInfo probeBufferInfo = new()
             {
                 Buffer = ShBuffer,
                 Offset = 0,
                 Range = Vk.WholeSize
             };
 
-            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[5];
+            DescriptorBufferInfo lightBufferInfo = new()
+            {
+                Buffer = lightBufferHandle,
+                Offset = 0,
+                Range = lightBufferSize
+            };
+
+            WriteDescriptorSet[] writes = new WriteDescriptorSet[6];
 
             for (uint i = 0; i < 4; i++)
             {
@@ -594,11 +601,25 @@ public abstract class EngineApp : IDisposable
                 DstBinding = 4,
                 DstArrayElement = 0,
                 DescriptorCount = 1,
-                DescriptorType = DescriptorType.UniformBuffer,
-                PBufferInfo = &bufferInfo
+                DescriptorType = DescriptorType.StorageBuffer,
+                PBufferInfo = &probeBufferInfo
             };
 
-            Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, 5, writes, 0, null);
+            writes[5] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DeferredDescriptorSet,
+                DstBinding = 5,
+                DstArrayElement = 0,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.StorageBuffer,
+                PBufferInfo = &lightBufferInfo
+            };
+
+            fixed (WriteDescriptorSet* pWrites = writes)
+            {
+                Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, (uint)writes.Length, pWrites, 0, null);
+            }
         }
     }
 
