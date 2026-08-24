@@ -15,6 +15,7 @@ public unsafe class VulkanContext : IDisposable
     public SurfaceKHR Surface { get; private set; }
     public PhysicalDevice PhysicalDevice { get; private set; }
     public Device Device { get; private set; }
+    public Sampler LinearSampler { get; private set; }
     public Queue GraphicsQueue { get; private set; }
     public Queue PresentQueue { get; private set; }
     public uint GraphicsQueueFamilyIndex { get; private set; }

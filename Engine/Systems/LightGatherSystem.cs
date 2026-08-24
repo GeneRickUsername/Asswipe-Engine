@@ -1,7 +1,8 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
-using Asswipe.Engine.Graphics.Buffer;
+using Asswipe.Engine.Graphics.Buffers;
 
 namespace Asswipe.Engine.Systems;
 
@@ -26,25 +27,23 @@ public sealed partial class LightGatherSystem : EntitySystem
                     if (lightCtx.HostProbesPtr == null || lightCtx.ActiveProbeCount >= lightCtx.MaxProbes)
                         return;
 
-                    // Extract exact World Position from WorldMatrix (Translation column/row offset)
                     Vector3 worldPos = transform.WorldMatrix.Translation;
 
-                    // Write probe into mapped memory
-                    GpuLightProbeData gpuProbe = new()
-                    {
-                        Position = new Vector4(worldPos, 1.0f),
-                        L0_0 = probe.L0_0,
-                        L1_m1 = probe.L1_m1,
-                        L1_0 = probe.L1_0,
-                        L1_p1 = probe.L1_p1,
-                        L2_m2 = probe.L2_m2,
-                        L2_m1 = probe.L2_m1,
-                        L2_0 = probe.L2_0,
-                        L2_p1 = probe.L2_p1,
-                        L2_p2 = probe.L2_p2,
-                    };
-                    
-                    lightCtx.HostProbesPtr[lightCtx.ActiveProbeCount] = gpuProbe;
+                    // Obtain a managed reference directly to the host-mapped GPU buffer memory location
+                    ref GpuLightProbeData dst = ref *(lightCtx.HostProbesPtr + lightCtx.ActiveProbeCount);
+
+                    // Assign fields directly into mapped memory
+                    dst.Position = new Vector4(worldPos, 1.0f);
+                    dst.L0_0 = probe.L0_0;
+                    dst.L1_m1 = probe.L1_m1;
+                    dst.L1_0 = probe.L1_0;
+                    dst.L1_p1 = probe.L1_p1;
+                    dst.L2_m2 = probe.L2_m2;
+                    dst.L2_m1 = probe.L2_m1;
+                    dst.L2_0 = probe.L2_0;
+                    dst.L2_p1 = probe.L2_p1;
+                    dst.L2_p2 = probe.L2_p2;
+
                     lightCtx.ActiveProbeCount++;
                 }
             });
@@ -66,19 +65,17 @@ public sealed partial class LightGatherSystem : EntitySystem
                     if (lightCtx.HostLightsPtr == null || lightCtx.ActiveLightCount >= lightCtx.MaxLights)
                         return;
 
-                    // Calculate world position & forward direction vector from WorldMatrix
                     Vector3 worldPos = transform.WorldMatrix.Translation;
                     Vector3 worldDir = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, transform.WorldMatrix));
 
-                    GpuLightData gpuLight = new()
-                    {
-                        PositionWS = new Vector4(worldPos, lightComp.Range),
-                        Color = new Vector4(lightComp.Color * lightComp.Intensity, (float)lightComp.Type),
-                        DirectionWS = new Vector4(worldDir, MathF.Cos(lightComp.InnerConeAngle)),
-                        SpotParams = new Vector4(MathF.Cos(lightComp.OuterConeAngle), lightComp.ShadowIndex, 0f, 0f)
-                    };
+                    // Direct reference to destination in mapped memory
+                    ref GpuLightData dst = ref *(lightCtx.HostLightsPtr + lightCtx.ActiveLightCount);
 
-                    lightCtx.HostLightsPtr[lightCtx.ActiveLightCount] = gpuLight;
+                    dst.PositionWS = new Vector4(worldPos, lightComp.Range);
+                    dst.Color = new Vector4(lightComp.Color * lightComp.Intensity, (float)lightComp.Type);
+                    dst.DirectionWS = new Vector4(worldDir, MathF.Cos(lightComp.InnerConeAngle));
+                    dst.SpotParams = new Vector4(MathF.Cos(lightComp.OuterConeAngle), lightComp.ShadowIndex, 0f, 0f);
+
                     lightCtx.ActiveLightCount++;
                 }
             });

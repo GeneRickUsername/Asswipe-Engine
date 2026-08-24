@@ -1,5 +1,4 @@
-﻿using System;
-using Asswipe.Engine.Graphics.Buffer;
+﻿using Asswipe.Engine.Graphics.Buffers;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
@@ -15,7 +14,7 @@ public static class FoxPipelineFactory
     /// </summary>
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[7];
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[5];
 
         // 0: RT0 (Albedo + Decal Mask)
         bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
@@ -25,17 +24,20 @@ public static class FoxPipelineFactory
         bindings[2] = new DescriptorSetLayoutBinding { Binding = 2, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         // 3: Native Depth
         bindings[3] = new DescriptorSetLayoutBinding { Binding = 3, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 4: Directional Light Shadow Map
-        bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 5: Dynamic Light Storage Buffer (SSBO - Point, Spot, Probe Lights)
-        bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 6: Material Specular LUT UBO/SSBO (256 Entries for 8-bit Material IDs)
-        bindings[6] = new DescriptorSetLayoutBinding { Binding = 6, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-
+        // 4: SH Coefficients UBO
+        bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
+        // 4: Shadow Map (Fragment Stage Only)
+        // bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 5: Light SSBO
+        // bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 6: Material Specular LUT UBO
+        // bindings[6] = new DescriptorSetLayoutBinding { Binding = 6, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 7: Global Lighting Uniforrms
+        // bindings[7] = new DescriptorSetLayoutBinding { Binding = 7, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 7,
+            BindingCount = 5,
             PBindings = bindings
         };
 
@@ -223,7 +225,7 @@ public static class FoxPipelineFactory
     /// Supports L2 SH Probes (9 Vector4s) via Push Constants (320 Bytes total)
     /// </summary>
     public static VulkanPipelineBuilder CreateDeferredLightingPipeline(
-        Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
+         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
     {
         var builder = new VulkanPipelineBuilder(vk, device)
             .SetShaderStages(vertSpirv, fragSpirv)
@@ -234,8 +236,8 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
             .SetAdditiveBlending()
             .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined)
-            // Push constant expanded to 320 bytes to hold SH coefficients, InvViewProj, LightSpaceMatrix, etc.
-            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 320);
+            // Kept at 128 bytes to comply with all Vulkan hardware implementation limits
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
         if (layouts != null)
         {

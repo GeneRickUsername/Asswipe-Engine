@@ -1,7 +1,7 @@
 ﻿using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace Asswipe.Engine.Graphics.Buffer;
+namespace Asswipe.Engine.Graphics.Buffers;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuLightData

@@ -1,6 +1,6 @@
 ﻿using System.Globalization;
 using System.Text;
-using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Graphics.Buffers;
 
 namespace Asswipe.Engine;
 

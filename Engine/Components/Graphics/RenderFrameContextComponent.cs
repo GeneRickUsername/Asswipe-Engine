@@ -14,4 +14,5 @@ public struct RenderFrameContextComponent : IComponent
     public Matrix4x4 ViewProjectionMatrix;
     public int ViewportHeight;
     public int ViewportWidth;
+    public LightBufferContext LightBufferContext;
 }

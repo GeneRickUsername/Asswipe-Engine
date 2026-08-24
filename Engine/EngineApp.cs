@@ -43,6 +43,10 @@ public abstract class EngineApp : IDisposable
     protected DescriptorSet DeferredDescriptorSet { get; private set; }
     protected Sampler GBufferSampler { get; private set; }
 
+    // Dummy Buffer for SH Coefficients UBO (Binding 4)
+    protected Silk.NET.Vulkan.Buffer ShBuffer { get; private set; }
+    protected DeviceMemory ShBufferMemory { get; private set; }
+
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
 
@@ -62,6 +66,103 @@ public abstract class EngineApp : IDisposable
 
     public void Run() => Window.Run();
 
+    private Sampler _linearSampler;
+
+    public unsafe void InitSamplers(Vk vk, Silk.NET.Vulkan.Device device)
+    {
+        SamplerCreateInfo samplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Linear,
+            AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            MipLodBias = 0.0f,
+            AnisotropyEnable = false,
+            MaxAnisotropy = 1.0f,
+            CompareEnable = false,
+            CompareOp = CompareOp.Always,
+            MinLod = 0.0f,
+            MaxLod = 1.0f,
+            BorderColor = BorderColor.FloatOpaqueBlack,
+            UnnormalizedCoordinates = false
+        };
+
+        fixed (Sampler* pSampler = &_linearSampler)
+        {
+            if (vk.CreateSampler(device, &samplerInfo, null, pSampler) != Result.Success)
+            {
+                throw new Exception("Failed to create Vulkan linear sampler!");
+            }
+        }
+    }
+
+    public unsafe void CleanupSamplers(Vk vk, Silk.NET.Vulkan.Device device)
+    {
+        if (_linearSampler.Handle != 0)
+        {
+            vk.DestroySampler(device, _linearSampler, null);
+            _linearSampler = default;
+        }
+    }
+
+    private unsafe uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
+    {
+        PhysicalDeviceMemoryProperties memProperties;
+        Vulkan.Vk.GetPhysicalDeviceMemoryProperties(Vulkan.PhysicalDevice, &memProperties);
+
+        for (int i = 0; i < memProperties.MemoryTypeCount; i++)
+        {
+            if ((typeFilter & (1 << i)) != 0 && (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties)
+            {
+                return (uint)i;
+            }
+        }
+
+        throw new Exception("Failed to find suitable memory type!");
+    }
+
+    private unsafe void CreateShBuffer()
+    {
+        ulong bufferSize = 256; // Allocate dummy space for SH UBO
+
+        BufferCreateInfo bufferInfo = new()
+        {
+            SType = StructureType.BufferCreateInfo,
+            Size = bufferSize,
+            Usage = BufferUsageFlags.UniformBufferBit,
+            SharingMode = SharingMode.Exclusive
+        };
+
+        Silk.NET.Vulkan.Buffer buffer;
+        if (Vulkan.Vk.CreateBuffer(Vulkan.Device, &bufferInfo, null, &buffer) != Result.Success)
+        {
+            throw new Exception("Failed to create SH buffer!");
+        }
+        ShBuffer = buffer;
+
+        MemoryRequirements memRequirements;
+        Vulkan.Vk.GetBufferMemoryRequirements(Vulkan.Device, ShBuffer, &memRequirements);
+
+        MemoryAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = memRequirements.Size,
+            MemoryTypeIndex = FindMemoryType(memRequirements.MemoryTypeBits, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit)
+        };
+
+        DeviceMemory memory;
+        if (Vulkan.Vk.AllocateMemory(Vulkan.Device, &allocInfo, null, &memory) != Result.Success)
+        {
+            throw new Exception("Failed to allocate SH buffer memory!");
+        }
+        ShBufferMemory = memory;
+
+        Vulkan.Vk.BindBufferMemory(Vulkan.Device, ShBuffer, ShBufferMemory, 0);
+    }
+
     private unsafe void InternalLoad()
     {
         Vulkan = new VulkanContext(Window.Title, Window);
@@ -77,6 +178,9 @@ public abstract class EngineApp : IDisposable
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet1Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         EmptySet0Layout = FoxPipelineFactory.CreateEmptyDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+
+        // Create dummy SH Uniform Buffer for binding 4
+        CreateShBuffer();
 
         // Create Sampler for reading G-Buffer attachments
         SamplerCreateInfo samplerInfo = new SamplerCreateInfo
@@ -94,19 +198,25 @@ public abstract class EngineApp : IDisposable
         Vulkan.Vk.CreateSampler(Vulkan.Device, &samplerInfo, null, &sampler);
         GBufferSampler = sampler;
 
-        // Allocate Descriptor Pool and Descriptor Set for Deferred Lighting
-        DescriptorPoolSize poolSize = new DescriptorPoolSize
+        // Allocate Descriptor Pool and Descriptor Set for Deferred Lighting (4 Samplers + 1 UBO)
+        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[2];
+        poolSizes[0] = new DescriptorPoolSize
         {
             Type = DescriptorType.CombinedImageSampler,
             DescriptorCount = 4
+        };
+        poolSizes[1] = new DescriptorPoolSize
+        {
+            Type = DescriptorType.UniformBuffer,
+            DescriptorCount = 1
         };
 
         DescriptorPoolCreateInfo poolCreateInfo = new DescriptorPoolCreateInfo
         {
             SType = StructureType.DescriptorPoolCreateInfo,
             MaxSets = 1,
-            PoolSizeCount = 1,
-            PPoolSizes = &poolSize
+            PoolSizeCount = 2,
+            PPoolSizes = poolSizes
         };
 
         DescriptorPool pool;
@@ -261,6 +371,13 @@ public abstract class EngineApp : IDisposable
             ViewProjectionMatrix = view * proj,
             ViewportHeight = (int)swapchain.Extent.Height,
             ViewportWidth = (int)swapchain.Extent.Width,
+            LightBufferContext = new()
+            {
+                ActiveLightCount = 0,
+                ActiveProbeCount = 0,
+                MaxLights = 10,
+                MaxProbes = 500,
+            }
         });
 
         // Run ECS Draw Calls for G-Buffer Base Pass
@@ -280,7 +397,7 @@ public abstract class EngineApp : IDisposable
         RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
             swapchain.SwapchainImageViews[swapchain.ImageIndex],
             ImageLayout.ColorAttachmentOptimal,
-            new ClearValue { Color = new ClearColorValue(0.05f, 0.05f, 0.07f, 1.0f) }
+            new ClearValue { Color = new ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f) }
         );
 
         RenderingInfo deferredLightingPassInfo = new()
@@ -447,7 +564,15 @@ public abstract class EngineApp : IDisposable
                 ImageLayout = ImageLayout.ShaderReadOnlyOptimal
             };
 
-            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4];
+            DescriptorBufferInfo bufferInfo = new DescriptorBufferInfo
+            {
+                Buffer = ShBuffer,
+                Offset = 0,
+                Range = Vk.WholeSize
+            };
+
+            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[5];
+
             for (uint i = 0; i < 4; i++)
             {
                 writes[i] = new WriteDescriptorSet
@@ -462,7 +587,18 @@ public abstract class EngineApp : IDisposable
                 };
             }
 
-            Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, 4, writes, 0, null);
+            writes[4] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DeferredDescriptorSet,
+                DstBinding = 4,
+                DstArrayElement = 0,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.UniformBuffer,
+                PBufferInfo = &bufferInfo
+            };
+
+            Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, 5, writes, 0, null);
         }
     }
 
@@ -482,6 +618,9 @@ public abstract class EngineApp : IDisposable
 
         unsafe
         {
+            if (ShBuffer.Handle != 0) Vulkan.Vk.DestroyBuffer(Vulkan.Device, ShBuffer, null);
+            if (ShBufferMemory.Handle != 0) Vulkan.Vk.FreeMemory(Vulkan.Device, ShBufferMemory, null);
+
             if (GBufferSampler.Handle != 0) Vulkan.Vk.DestroySampler(Vulkan.Device, GBufferSampler, null);
             if (DeferredDescriptorPool.Handle != 0) Vulkan.Vk.DestroyDescriptorPool(Vulkan.Device, DeferredDescriptorPool, null);
 

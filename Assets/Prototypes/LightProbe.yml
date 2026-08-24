@@ -1,0 +1,21 @@
+- type: entity
+  id: LightProbe
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LightProbe
+    # L0_0: Total average hemispherical irradiance (Bright daylight/ambient)
+    L0_0: [0.85, 0.90, 1.15, 1.0]
+    
+    # L1: Directional terms (Positive Y = Blue sky, Negative Y = Ground bounce, Positive X/Z = Sun vector)
+    L1_m1: [-0.05, -0.08, 0.12, 1.0]  # Green-blue tint on Y axis
+    L1_0:  [0.65, 0.60, 0.45, 1.0]   # Strong vertical sunlight gradient
+    L1_p1: [0.35, 0.30, 0.15, 1.0]   # Directional sun contribution on X
+    
+    # L2: Higher frequency directional details (Sun highlight sharpness and horizon gradient)
+    L2_m2: [0.02, 0.01, -0.02, 1.0]
+    L2_m1: [0.15, 0.12, 0.08, 1.0]
+    L2_0:  [0.25, 0.20, 0.10, 1.0]
+    L2_p1: [0.10, 0.08, 0.05, 1.0]
+    L2_p2: [0.05, 0.04, -0.03, 1.0]
