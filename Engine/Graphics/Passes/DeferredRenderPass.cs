@@ -81,7 +81,7 @@ public sealed class DeferredRenderPass : IDisposable
         DescriptorSet = set;
     }
 
-    public unsafe void ResizeTargets(Extent2D extent, Format depthFormat, Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize)
+    public unsafe void ResizeTargets(Extent2D extent, Format depthFormat, Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize)
     {
         GBufferRT0?.Dispose();
         GBufferRT1?.Dispose();
@@ -93,7 +93,7 @@ public sealed class DeferredRenderPass : IDisposable
         GBufferRT1 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
         GBufferRT2 = new VulkanRenderTarget(_vk, _device, _physicalDevice, extent, Format.R8G8B8A8Unorm);
 
-        UpdateDescriptors(probeBuffer, lightBuffer, lightBufferSize);
+        UpdateDescriptors(probeBuffer, lightBuffer, lightBufferSize, countsBuffer, countsBufferSize);
     }
 
     public unsafe void UpdateDescriptors(Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize = 0)
@@ -148,7 +148,17 @@ public sealed class DeferredRenderPass : IDisposable
             PBufferInfo = &lightBufferInfo
         };
 
-        _vk.UpdateDescriptorSets(_device, 6, writes, 0, null);
+        writes[6] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 6,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.UniformBuffer,
+            PBufferInfo = &countsBufferInfo
+        };
+
+        _vk.UpdateDescriptorSets(_device, 7, writes, 0, null);
     }
 
     public unsafe void Dispose()

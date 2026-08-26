@@ -8,6 +8,6 @@ public struct LightBufferContext
     public unsafe GpuLightData* HostLightsPtr;
     public int MaxProbes;
     public int MaxLights;
-    public int ActiveProbeCount;
-    public int ActiveLightCount;
+    public uint ActiveProbeCount;
+    public uint ActiveLightCount;
 }

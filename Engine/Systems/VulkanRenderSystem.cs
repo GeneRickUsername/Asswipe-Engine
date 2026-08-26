@@ -70,10 +70,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             set1 = matAsset.MaterialDescriptorSet;
                         }
                     }
-                    else
-                    {
-                        set1 = materialManager.DefaultMaterialDescriptorSet;
-                    }
 
                     vk.CmdBindDescriptorSets(
                         cmd,

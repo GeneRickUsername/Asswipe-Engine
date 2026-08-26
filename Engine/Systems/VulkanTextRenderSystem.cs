@@ -13,6 +13,7 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
     {
         var vk = world.Get<EngineContext>().Vk;
         var meshManager = world.Get<EngineContext>().MeshManager;
+        var materialManager = world.Get<EngineContext>().MaterialManager;
 
         world.System<RenderableTextMeshComponent, TransformComponent>("VulkanTextRenderPass")
             .Kind(Ecs.OnStore)
@@ -35,26 +36,45 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                     if (ctx.TextPipeline.Handle == 0 || ctx.TextPipelineLayout.Handle == 0)
                         return;
 
-                    // 2. Bind the 3D Text Pipeline
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.TextPipeline);
 
-                    // 3. Push MVP matrix strictly to Vertex Shader stage
-                    vk.CmdPushConstants(
+                    Matrix4x4[] pushData = new Matrix4x4[]
+                    {
+                        transformComp.WorldMatrix,      // Offset 0   - Matches pc.model
+                        ctx.ViewProjectionMatrix    // Offset 64  - Matches pc.viewProj
+                    };
+
+                    fixed (Matrix4x4* pData = pushData)
+                    {
+                        vk.CmdPushConstants(
+                            cmd,
+                            ctx.TextPipelineLayout,
+                            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                            0,
+                            (uint)(sizeof(Matrix4x4) * 2), // 128
+                            pData
+                        );
+                    }
+
+                    DescriptorSet set1 = materialManager.DefaultMaterialDescriptorSet;
+
+                    vk.CmdBindDescriptorSets(
                         cmd,
+                        PipelineBindPoint.Graphics,
                         ctx.TextPipelineLayout,
-                        ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                        1, // Set Index 1
+                        1,
+                        &set1,
                         0,
-                        (uint)sizeof(Matrix4x4),
-                        &mvp
+                        null
                     );
 
                     // 4. Bind Vertices & Indices
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;
                     vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                    vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
 
-                    // 5. Draw Text Mesh
+                    vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
                     vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
                 }
             });

@@ -13,7 +13,7 @@ using Silk.NET.Windowing;
 
 namespace Asswipe.Engine;
 
-public abstract class EngineApp : IDisposable
+public abstract class EngineApp : EngineClass, IDisposable
 {
     protected IWindow Window { get; }
     protected VulkanContext Vulkan { get; private set; } = null!;
@@ -21,6 +21,7 @@ public abstract class EngineApp : IDisposable
     protected VulkanMeshManager MeshManager { get; private set; } = null!;
     protected VulkanMaterialManager MaterialManager { get; private set; } = null!;
     protected VulkanTextureManager TextureManager { get; private set; } = null!;
+    protected VulkanBufferManager BufferManager { get; private set; } = null!;
 
     // Render Pass
     protected DeferredRenderPass DeferredPass { get; private set; } = null!;
@@ -61,6 +62,8 @@ public abstract class EngineApp : IDisposable
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
+        BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
+
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet1Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         EmptySet0Layout = FoxPipelineFactory.CreateEmptyDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
@@ -98,6 +101,8 @@ public abstract class EngineApp : IDisposable
             Vulkan.Vk, Vulkan.Device, gbufferVert, gbufferFrag, depthFormat, gBufferFormats,
             new[] { EmptySet0Layout, GBufferMaterialSet1Layout }
         );
+
+        TextPipelineBuilder = GBufferPipelineBuilder;
 
         DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
             Vulkan.Vk, Vulkan.Device, deferredVert, deferredFrag, colorFormat,
@@ -169,6 +174,7 @@ public abstract class EngineApp : IDisposable
         Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
         proj.M22 *= -1;
 
+        BufferManager.UpdateCounts(0, 0);
         Core.World.Set(new RenderFrameContextComponent
         {
             CommandBuffer = cmd,
@@ -176,10 +182,21 @@ public abstract class EngineApp : IDisposable
             MeshPipelineLayout = GBufferPipelineBuilder.PipelineLayout,
             ViewProjectionMatrix = view * proj,
             ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height,
-            ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width
+            ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width,
+            LightBufferContext = new LightBufferContext
+            {
+                HostProbesPtr = BufferManager.HostProbesPtr,
+                HostLightsPtr = BufferManager.HostLightsPtr,
+                MaxProbes = BufferManager.MaxProbes,
+                MaxLights = BufferManager.MaxLights,
+                ActiveProbeCount = 0,
+                ActiveLightCount = 0
+            }
         });
 
         Core.Tick(deltaTime);
+        ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
+        BufferManager.UpdateCounts(frameCtx.LightBufferContext.ActiveProbeCount, frameCtx.LightBufferContext.ActiveLightCount);
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
@@ -222,8 +239,7 @@ public abstract class EngineApp : IDisposable
     private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
 
-    private void OnSwapchainResized(Extent2D extent)
-        => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), default, default, 0);
+    private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
     private void OnFramebufferResize(Vector2D<int> size) => PrimaryTarget.Swapchain.IsSizeDirty = true;
     private void InternalUpdate(double deltaTime) { OnUpdate((float)deltaTime); Input.Update(); }

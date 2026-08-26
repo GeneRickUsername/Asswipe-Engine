@@ -66,7 +66,7 @@ void main() {
 
     if (depth >= 1.0) {
         vec4 albedoData = texelFetch(u_RT0, pixelCoord, 0);
-        out_Color = vec4(albedoData.rgb, 1.0);
+        out_Color = albedoData;
         return;
     }
 

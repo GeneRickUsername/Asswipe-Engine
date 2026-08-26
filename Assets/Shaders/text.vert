@@ -9,12 +9,14 @@ layout(location = 0) out vec2 fragUV;
 layout(location = 1) out vec4 fragColor;
 layout(location = 2) out vec3 fragNormal;
 
+// Uniforms (Push Constants or Uniform Buffer)
 layout(push_constant) uniform PushConstants {
-    mat4 mvp;
+    mat4 model;
+    mat4 viewProj;
 } pc;
 
 void main() {
-    gl_Position = pc.mvp * vec4(inPosition, 1.0);
+    gl_Position = pc.viewProj * (pc.model * vec4(inPosition, 1.0));
     fragUV = inUV;
     fragColor = inColor;
     fragNormal = inNormal;

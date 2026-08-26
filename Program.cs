@@ -29,6 +29,7 @@ public class GameApp : EngineApp
             //playerEntity.InspectEntity($"Spawned Cube {i}", Core.Instance.ComponentRegistry);
             //playerEntity.Set(new MeshComponent { MeshId = loadedMeshId, MaterialId = 1 });
         }
+        Core.SpawnFromPrototype("LightProbe");
     }
 }
 
