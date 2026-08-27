@@ -1,5 +1,4 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Passes;
@@ -90,6 +89,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         using var compiler = new RuntimeShaderCompiler();
         byte[] gbufferVert = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.vert", ShaderKind.VertexShader);
         byte[] gbufferFrag = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.frag", ShaderKind.FragmentShader);
+        byte[] textVert = compiler.LoadShaderFromFile("Assets/Shaders/text.vert", ShaderKind.VertexShader);
+        byte[] textFrag = compiler.LoadShaderFromFile("Assets/Shaders/text.frag", ShaderKind.FragmentShader);
         byte[] deferredVert = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.vert", ShaderKind.VertexShader);
         byte[] deferredFrag = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.frag", ShaderKind.FragmentShader);
 
@@ -102,7 +103,10 @@ public abstract class EngineApp : EngineClass, IDisposable
             new[] { EmptySet0Layout, GBufferMaterialSet1Layout }
         );
 
-        TextPipelineBuilder = GBufferPipelineBuilder;
+        TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
+            Vulkan.Vk, Vulkan.Device, textVert, textFrag, depthFormat, gBufferFormats,
+            new[] { EmptySet0Layout, GBufferMaterialSet1Layout }
+        );
 
         DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
             Vulkan.Vk, Vulkan.Device, deferredVert, deferredFrag, colorFormat,
@@ -124,6 +128,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
         ExecuteGBufferPass(cmd, (float)deltaTime);
+        ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
 
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
@@ -180,6 +185,8 @@ public abstract class EngineApp : EngineClass, IDisposable
             CommandBuffer = cmd,
             MeshPipeline = GBufferPipelineBuilder.Pipeline,
             MeshPipelineLayout = GBufferPipelineBuilder.PipelineLayout,
+            TextPipeline = TextPipelineBuilder.Pipeline,
+            TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
             ViewProjectionMatrix = view * proj,
             ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height,
             ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width,
@@ -197,6 +204,39 @@ public abstract class EngineApp : EngineClass, IDisposable
         Core.Tick(deltaTime);
         ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
         BufferManager.UpdateCounts(frameCtx.LightBufferContext.ActiveProbeCount, frameCtx.LightBufferContext.ActiveLightCount);
+        Vulkan.Vk.CmdEndRendering(cmd);
+    }
+
+    private unsafe void ExecuteTextPass(CommandBuffer cmd, float deltaTime)
+    {
+        // Configure color attachments to LOAD existing G-Buffer content
+        RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
+        attachments[0] = CreateAttachmentInfo(DeferredPass.GBufferRT0.ImageView, ImageLayout.ColorAttachmentOptimal, AttachmentLoadOp.Load);
+        attachments[1] = CreateAttachmentInfo(DeferredPass.GBufferRT1.ImageView, ImageLayout.ColorAttachmentOptimal, AttachmentLoadOp.Load);
+        attachments[2] = CreateAttachmentInfo(DeferredPass.GBufferRT2.ImageView, ImageLayout.ColorAttachmentOptimal, AttachmentLoadOp.Load);
+
+        // Read depth to test occlusions, but do not write depth (depthWrite: false in pipeline)
+        RenderingAttachmentInfo depthAttachment = new()
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = DeferredPass.DepthTarget.ImageView,
+            ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Load,
+            StoreOp = AttachmentStoreOp.Store
+        };
+
+        RenderingInfo passInfo = new()
+        {
+            SType = StructureType.RenderingInfo,
+            RenderArea = new Rect2D { Extent = PrimaryTarget.Swapchain.Extent },
+            LayerCount = 1,
+            ColorAttachmentCount = 3,
+            PColorAttachments = attachments,
+            PDepthAttachment = &depthAttachment
+        };
+
+        Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
+        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, TextPipelineBuilder.Pipeline);
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
@@ -238,6 +278,9 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
+
+    private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, AttachmentLoadOp loadOp)
+        => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = loadOp, StoreOp = AttachmentStoreOp.Store};
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 

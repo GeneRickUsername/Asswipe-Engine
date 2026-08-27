@@ -20,6 +20,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
     private readonly Dictionary<string, uint> _pathToId = new();
     private readonly Dictionary<uint, VulkanMeshAsset> _loadedMeshes = new();
+    private readonly HashSet<uint> _freeMeshIds = new();
     private uint _nextMeshId = 1;
 
     public VulkanMeshManager(Vk vk, Device device, PhysicalDevice physicalDevice)
@@ -28,6 +29,18 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _device = device;
         _physicalDevice = physicalDevice;
         _assimp = Assimp.GetApi();
+    }
+
+    private uint GetNextMeshId()
+    {
+        if (_freeMeshIds.Count > 0)
+        {
+            uint reusedId = _freeMeshIds.First();
+            _freeMeshIds.Remove(reusedId);
+            return reusedId;
+        }
+
+        return _nextMeshId++;
     }
 
     public uint GetOrLoadMesh(string path)
@@ -39,7 +52,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
 
         VulkanMeshAsset meshAsset = LoadMeshFromFile(path);
-        uint newId = _nextMeshId++;
+        uint newId = GetNextMeshId();
 
         _loadedMeshes[newId] = meshAsset;
         _pathToId[path] = newId;
@@ -69,7 +82,10 @@ public class VulkanMeshManager : EngineClass, IDisposable
             }
             if (targetPath != null) _pathToId.Remove(targetPath);
 
-            LogInfo($"Unloaded Mesh ID {meshId} from GPU memory.");
+            // Recycle Mesh ID
+            _freeMeshIds.Add(meshId);
+
+            LogInfo($"Unloaded Mesh ID {meshId} from GPU memory and recycled ID.");
         }
     }
 
@@ -164,8 +180,6 @@ public class VulkanMeshManager : EngineClass, IDisposable
         throw new Exception("Failed to find suitable Vulkan memory type.");
     }
 
-    // In VulkanMeshManager.cs
-
     private unsafe void ProcessBones(Mesh* mesh, List<SkinnedVertex> vertices, Dictionary<string, BoneInfo> boneMapping)
     {
         for (int i = 0; i < mesh->MNumBones; i++)
@@ -218,11 +232,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
         // 2. Wrap into VulkanMeshAsset
         VulkanMeshAsset meshAsset = new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length);
 
-        // 3. Register asset with a unique mesh ID
-        uint newId = _nextMeshId++;
+        // 3. Register asset with a recycled or new unique mesh ID
+        uint newId = GetNextMeshId();
         _loadedMeshes[newId] = meshAsset;
         LogInfo($"Added unique mesh at ID: {newId}");
-        
+
         return newId;
     }
 
@@ -248,5 +262,6 @@ public class VulkanMeshManager : EngineClass, IDisposable
         foreach (var mesh in _loadedMeshes.Values) mesh.Dispose();
         _loadedMeshes.Clear();
         _pathToId.Clear();
+        _freeMeshIds.Clear();
     }
 }

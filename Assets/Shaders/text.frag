@@ -2,8 +2,9 @@
 
 layout(location = 0) in vec2 fragUV;
 layout(location = 1) in vec4 fragColor;
+layout(location = 2) in vec3 fragNormal; // Match location 2 from text.vert
 
-// G-Buffer Render Target Outputs (Matching Pass 1 Setup)
+// G-Buffer Render Target Outputs
 layout(location = 0) out vec4 out_RT0; // Albedo / Color
 layout(location = 1) out vec4 out_RT1; // Normals
 layout(location = 2) out vec4 out_RT2; // Material Parameters

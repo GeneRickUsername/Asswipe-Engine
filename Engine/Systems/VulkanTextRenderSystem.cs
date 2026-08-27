@@ -73,7 +73,6 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;
                     vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-
                     vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
                     vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
                 }

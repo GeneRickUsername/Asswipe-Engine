@@ -7,8 +7,8 @@ namespace Asswipe.Engine.YAML;
 
 public class PrototypeManager : EngineClass
 {
+    public readonly IComponentRegistry ComponentRegistry;
     private readonly World _world;
-    private readonly IComponentRegistry _componentRegistry;
     private readonly Dictionary<string, Entity> _prototypes = new();
     private readonly Dictionary<Type, Dictionary<string, IPrototype>> _dataPrototypes = new();
     private readonly Dictionary<string, Type> _prototypeTypes = new();
@@ -16,7 +16,7 @@ public class PrototypeManager : EngineClass
     public PrototypeManager(World world, IComponentRegistry componentRegistry)
     {
         _world = world;
-        _componentRegistry = componentRegistry;
+        ComponentRegistry = componentRegistry;
         RegisterPrototypeTypes();
     }
 
@@ -171,7 +171,7 @@ public class PrototypeManager : EngineClass
         if (hasGenericDef == null || getGenericDef == null || setGenericDef == null)
             return newEntity;
 
-        foreach (var pair in _componentRegistry.ComponentTypes)
+        foreach (var pair in ComponentRegistry.ComponentTypes)
         {
             Type compType = pair.Value;
             FieldInfo[] fields = compType.GetFields(BindingFlags.Public | BindingFlags.Instance);
@@ -269,7 +269,7 @@ public class PrototypeManager : EngineClass
 
         foreach (var pair in bp.Components)
         {
-            if (!_componentRegistry.TryGetType(pair.Key, out Type type))
+            if (!ComponentRegistry.TryGetType(pair.Key, out Type type))
             {
                 LogError($"Could not map shorthand name '{pair.Key}' to any project component struct.");
                 continue;
@@ -519,6 +519,19 @@ public class PrototypeManager : EngineClass
         {
             return Convert.ChangeType(rawVal, targetType);
         }
+    }
+
+    public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
+    {
+        if (!File.Exists(mapFilePath))
+        {
+            LogError($"Map file path not found: '{mapFilePath}'");
+            return new Dictionary<int, Entity>();
+        }
+
+        string rawYaml = File.ReadAllText(mapFilePath);
+        var mapLoader = new MapLoader(_world, this);
+        return mapLoader.LoadMapFromYaml(rawYaml);
     }
 
     private static string FormatValue(object? item)

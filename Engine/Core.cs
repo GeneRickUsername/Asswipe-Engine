@@ -53,6 +53,8 @@ public sealed class Core : IDisposable
         return PrototypeManager.SpawnFromPrototype(protoName, fieldOverrides);
     }
 
+    public Dictionary<int, Entity> SpawnMapFromFilePath(string filePath) => PrototypeManager.SpawnMapFromFilePath(filePath);
+
     public void Tick(float deltaTime)
     {
         World.Progress(deltaTime);

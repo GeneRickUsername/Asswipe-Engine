@@ -1,0 +1,45 @@
+meta:
+  format: 1
+  entityCount: 7
+
+tilemap:
+  0: Plating
+
+entities:
+- proto: ""
+  entities:
+  - uid: 1
+    components:
+    - type: Map
+    - type: Transform
+      pos: "0,0,-5"
+
+- proto: PlayerEntity
+  entities:
+  - uid: 2
+    components:
+    - type: Transform
+      pos: "0,3,-6"
+  - uid: 3
+    components:
+    - type: Transform
+      pos: "-5,0,-7"
+  - uid: 4
+    components:
+    - type: Transform
+      pos: "-2,2,-8"
+  - uid: 5
+    components:
+    - type: Transform
+      pos: "1,4,-9"
+  - uid: 6
+    components:
+    - type: Transform
+      pos: "4,6,-10"
+
+- proto: LightProbe
+  entities:
+  - uid: 7
+    components:
+    - type: Transform
+      pos: "0,0"
