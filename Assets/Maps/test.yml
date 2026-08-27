@@ -12,34 +12,34 @@ entities:
     components:
     - type: Map
     - type: Transform
-      pos: "0,0,-5"
+      position: [0, 0, -5]
 
 - proto: PlayerEntity
   entities:
   - uid: 2
     components:
     - type: Transform
-      pos: "0,3,-6"
+      position: [0, 3, -6]
   - uid: 3
     components:
     - type: Transform
-      pos: "-5,0,-7"
+      position: [-5, 0, -7]
   - uid: 4
     components:
     - type: Transform
-      pos: "-2,2,-8"
+      position: [-2, 2, -8]
   - uid: 5
     components:
     - type: Transform
-      pos: "1,4,-9"
+      position: [1, 4, -9]
   - uid: 6
     components:
     - type: Transform
-      pos: "4,6,-10"
+      position: [4, 6, -10]
 
 - proto: LightProbe
   entities:
   - uid: 7
     components:
     - type: Transform
-      pos: "0,0"
+      position: [0, 0, 0]

@@ -48,7 +48,7 @@ public sealed class Core : IDisposable
         World.Set<EcsRest>(default);
     }
 
-    public Entity SpawnFromPrototype(string protoName, Dictionary<string, object>? fieldOverrides = null)
+    public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)
     {
         return PrototypeManager.SpawnFromPrototype(protoName, fieldOverrides);
     }

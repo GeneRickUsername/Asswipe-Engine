@@ -112,124 +112,16 @@ public class MapLoader : EngineClass
 
                 string keyLower = rawKey.ToLowerInvariant();
 
-                // Special case handling for SS14 short-hand Transform fields if necessary
-                if (typeName.Equals("Transform", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (keyLower == "pos" && rawVal is string posStr)
-                    {
-                        string[] coords = posStr.Split(',');
-                        if (coords.Length == 3 &&
-                            float.TryParse(coords[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x) &&
-                            float.TryParse(coords[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) &&
-                            float.TryParse(coords[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float z))
-                        {
-                            if (fieldMap.TryGetValue("position", out var posField) || fieldMap.TryGetValue("pos", out posField))
-                            {
-                                posField.SetValue(compInstance, new Vector3(x, y, z));
-                            }
-                        }
-                        continue;
-                    }
-
-                    if (keyLower == "rot" && rawVal is string rotStr)
-                    {
-                        if (float.TryParse(rotStr.Replace(" rad", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out float rotRad))
-                        {
-                            if (fieldMap.TryGetValue("rotation", out var rotField) || fieldMap.TryGetValue("rot", out rotField))
-                            {
-                                rotField.SetValue(compInstance, rotRad);
-                            }
-                        }
-                        continue;
-                    }
-                }
-
                 if (!fieldMap.TryGetValue(keyLower, out var field))
                 {
-                    LogWarning($"Unknown field '{rawKey}' for component '{compType.Name}' in map entity. Skipping.");
+                    LogError($"Unknown field '{rawKey}' for component '{compType.Name}' in map entity. Skipping.");
                     continue;
                 }
 
-                try
-                {
-                    bool isListType = typeof(System.Collections.IList).IsAssignableFrom(field.FieldType);
-
-                    if (rawVal is List<object> arrayData)
-                    {
-                        if (isListType)
-                        {
-                            // Handle Lists (e.g., List<string>, List<CustomData>)
-                            Type elementType = field.FieldType.IsGenericType
-                                ? field.FieldType.GetGenericArguments()[0]
-                                : typeof(object);
-
-                            var listInstance = (System.Collections.IList)Activator.CreateInstance(field.FieldType)!;
-
-                            foreach (var elementRaw in arrayData)
-                            {
-                                if (elementRaw is Dictionary<object, object> elemDict)
-                                {
-                                    object elemInstance = Activator.CreateInstance(elementType)!;
-                                    var elemFieldMap = elementType.GetFields(BindingFlags.Public | BindingFlags.Instance)
-                                        .ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
-
-                                    foreach (var (k, v) in elemDict)
-                                    {
-                                        string kLower = k.ToString()!.ToLowerInvariant();
-                                        if (elemFieldMap.TryGetValue(kLower, out var elemField) && v != null)
-                                        {
-                                            object convertedElemVal = ConvertValue(v, elemField.FieldType);
-                                            elemField.SetValue(elemInstance, convertedElemVal);
-                                        }
-                                    }
-                                    listInstance.Add(elemInstance);
-                                }
-                                else
-                                {
-                                    object convertedElemVal = ConvertValue(elementRaw, elementType);
-                                    listInstance.Add(convertedElemVal);
-                                }
-                            }
-
-                            field.SetValue(compInstance, listInstance);
-                        }
-                        else if (!field.FieldType.IsPrimitive && field.FieldType != typeof(string))
-                        {
-                            // Handle custom structs / constructors (e.g., Vector3 array format [x, y, z])
-                            var constructor = field.FieldType.GetConstructors()
-                                .FirstOrDefault(c => c.GetParameters().Length == arrayData.Count);
-
-                            if (constructor != null)
-                            {
-                                var ctorParams = constructor.GetParameters();
-                                object[] convertedArgs = new object[arrayData.Count];
-
-                                for (int i = 0; i < arrayData.Count; i++)
-                                {
-                                    convertedArgs[i] = Convert.ChangeType(arrayData[i], ctorParams[i].ParameterType);
-                                }
-
-                                object complexObject = constructor.Invoke(convertedArgs);
-                                field.SetValue(compInstance, complexObject);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Primitive/Direct value conversions
-                        object convertedVal = ConvertValue(rawVal, field.FieldType);
-                        field.SetValue(compInstance, convertedVal);
-                    }
-
-
-                }
-                catch (Exception ex)
-                {
-                    LogError($"Failed to parse field '{field.Name}' on '{compType.Name}' during map entity override: {ex.Message}");
-                }
+                compOverride[rawKey] = rawVal;
             }
 
-            overrides[compType] = compInstance;
+            overrides[compType] = compOverride;
         }
 
         return overrides;

@@ -134,7 +134,7 @@ public class PrototypeManager : EngineClass
         }
     }
 
-    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<string, object>? fieldOverrides = null)
+    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<Type, Dictionary<string, object>>? componentOverrides = null)
     {
         if (!_prototypes.TryGetValue(protoName, out Entity prefab))
         {
@@ -144,17 +144,10 @@ public class PrototypeManager : EngineClass
 
         Entity newEntity = _world.Entity().IsA(prefab);
 
-        // If no overrides were provided, Flecs handles component inheritance automatically via IsA()
-        if (fieldOverrides == null || fieldOverrides.Count == 0)
+        if (componentOverrides == null || componentOverrides.Count == 0)
         {
             return newEntity;
         }
-
-        MethodInfo? hasGenericDef = typeof(Entity).GetMethods()
-            .FirstOrDefault(m => m.Name == "Has"
-                              && m.IsGenericMethod
-                              && m.GetGenericArguments().Length == 1
-                              && m.GetParameters().Length == 0);
 
         MethodInfo? getGenericDef = typeof(Entity).GetMethods()
             .FirstOrDefault(m => m.Name == "Get"
@@ -168,59 +161,77 @@ public class PrototypeManager : EngineClass
                               && m.GetGenericArguments().Length == 1
                               && m.GetParameters().Length == 1);
 
-        if (hasGenericDef == null || getGenericDef == null || setGenericDef == null)
+        if (getGenericDef == null || setGenericDef == null)
             return newEntity;
 
-        foreach (var pair in ComponentRegistry.ComponentTypes)
+        foreach (var (compType, fieldOverrides) in componentOverrides)
         {
-            Type compType = pair.Value;
-            FieldInfo[] fields = compType.GetFields(BindingFlags.Public | BindingFlags.Instance);
+            if (fieldOverrides == null || fieldOverrides.Count == 0) continue;
 
-            // 1. SKIP TAGS / EMPTY COMPONENTS IMMEDIATELY
-            // Tags have no fields, so field overrides can never apply to them.
-            if (fields.Length == 0) continue;
-
-            // 2. Check if the entity has the component (inherited via IsA or direct)
-            MethodInfo hasMethod = hasGenericDef.MakeGenericMethod(compType);
-            bool hasComponent = (bool)hasMethod.Invoke(newEntity, null)!;
-
-            if (!hasComponent) continue;
-
-            // 3. Safely call Get<T>() now that we know fields.Length > 0
-            object? componentInstance = getGenericDef.MakeGenericMethod(compType).Invoke(newEntity, null);
-            if (componentInstance == null) continue;
-
-            bool componentWasMutated = false;
-
-            foreach (FieldInfo field in fields)
+            try
             {
-                string fieldNameLower = field.Name.ToLowerInvariant();
+                // 1. Get current component instance from entity, or construct a new default one
+                object componentInstance = getGenericDef.MakeGenericMethod(compType).Invoke(newEntity, null)
+                                           ?? Activator.CreateInstance(compType)!;
 
-                if (fieldOverrides.TryGetValue(fieldNameLower, out object? overrideValue) && overrideValue != null)
+                var fieldMap = compType.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+                bool mutated = false;
+
+                // 2. Apply each field override to the component instance
+                foreach (var (rawFieldName, overrideVal) in fieldOverrides)
                 {
-                    try
+                    if (overrideVal == null) continue;
+
+                    if (fieldMap.TryGetValue(rawFieldName.ToLowerInvariant(), out FieldInfo? field))
                     {
-                        if (field.FieldType == typeof(System.Numerics.Vector3) && overrideValue is System.Numerics.Vector3 vec)
+                        object convertedVal;
+
+                        // 1. Direct assignment if types match or field is assignable
+                        if (field.FieldType.IsInstanceOfType(overrideVal))
                         {
-                            field.SetValue(componentInstance, vec);
+                            convertedVal = overrideVal;
                         }
+                        // 2. Handle array/list conversions to Vector3/Vector2 constructors
+                        else if (overrideVal is System.Collections.IList listData)
+                        {
+                            var constructor = field.FieldType.GetConstructors()
+                                .FirstOrDefault(c => c.GetParameters().Length == listData.Count);
+
+                            if (constructor != null)
+                            {
+                                var ctorParams = constructor.GetParameters();
+                                object[] ctorArgs = new object[listData.Count];
+                                for (int i = 0; i < listData.Count; i++)
+                                {
+                                    ctorArgs[i] = Convert.ChangeType(listData[i], ctorParams[i].ParameterType);
+                                }
+                                convertedVal = constructor.Invoke(ctorArgs);
+                            }
+                            else
+                            {
+                                throw new InvalidCastException($"Cannot convert IList to {field.FieldType.Name}");
+                            }
+                        }
+                        // 3. Fallback to Convert.ChangeType for primitives / simple types
                         else
                         {
-                            field.SetValue(componentInstance, Convert.ChangeType(overrideValue, field.FieldType));
+                            convertedVal = Convert.ChangeType(overrideVal, field.FieldType);
                         }
-                        componentWasMutated = true;
-                    }
-                    catch (Exception ex)
-                    {
-                        LogError($"Failed to override field '{field.Name}' on '{compType.Name}': {ex.Message}");
+
+                        field.SetValue(componentInstance, convertedVal);
+                        mutated = true;
                     }
                 }
-            }
 
-            // 4. Write back the overridden struct to the entity instance
-            if (componentWasMutated)
+                // 3. Write mutated struct/class back to Flecs
+                if (mutated)
+                {
+                    setGenericDef.MakeGenericMethod(compType).Invoke(newEntity, new[] { componentInstance });
+                }
+            }
+            catch (Exception ex)
             {
-                setGenericDef.MakeGenericMethod(compType).Invoke(newEntity, new[] { componentInstance });
+                LogError($"Failed to apply override for component '{compType.Name}': {ex.Message}");
             }
         }
 
