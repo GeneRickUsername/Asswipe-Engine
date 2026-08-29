@@ -7,5 +7,5 @@
   - type: Light
     lightType: Point
     color: [1,1,1]
-    intensity: 1
+    intensity: 50
     range: 100

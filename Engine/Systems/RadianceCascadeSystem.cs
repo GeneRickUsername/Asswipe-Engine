@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
@@ -74,12 +75,14 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
                     for (int i = 0; i < sampleLength; i++)
                     {
                         float theta = 2.0f * MathF.PI * i / GOLDEN_RATIO;
-                        float phi = MathF.Acos(1.0f - 2.0f * (i + 0.5f) / sampleLength);
+                        float cosPhi = Math.Clamp(1.0f - 2.0f * (i + 0.5f) / sampleLength, -1.0f, 1.0f);
+                        float phi = MathF.Acos(cosPhi);
 
+                        float sinPhi = MathF.Sin(phi);
                         Vector3 rayDir = new Vector3(
-                            MathF.Cos(theta) * MathF.Sin(phi),
-                            MathF.Sin(theta) * MathF.Sin(phi),
-                            MathF.Cos(phi)
+                            MathF.Cos(theta) * sinPhi,
+                            MathF.Sin(theta) * sinPhi,
+                            cosPhi // MathF.Cos(Acos(cosPhi)) simplifies directly to cosPhi
                         );
 
                         Vector3 accumulatedRadiance = GatherRayRadianceCached(probePos, rayDir, _cachedLightCount);
@@ -153,18 +156,6 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
                         probe.L2_p1 = new Vector4(shCoefficients[7], 0f);
                         probe.L2_p2 = new Vector4(shCoefficients[8], 0f);
 
-                        // Direct native pointer write
-                        GpuLightProbeData* dstPtr = (GpuLightProbeData*)lightCtx.HostProbesPtr + flatProbeIdx;
-                        dstPtr->Position = new Vector4(transform.WorldMatrix.Translation, 1.0f);
-                        dstPtr->L0_0 = probe.L0_0;
-                        dstPtr->L1_m1 = probe.L1_m1;
-                        dstPtr->L1_0 = probe.L1_0;
-                        dstPtr->L1_p1 = probe.L1_p1;
-                        dstPtr->L2_m2 = probe.L2_m2;
-                        dstPtr->L2_m1 = probe.L2_m1;
-                        dstPtr->L2_0 = probe.L2_0;
-                        dstPtr->L2_p1 = probe.L2_p1;
-                        dstPtr->L2_p2 = probe.L2_p2;
                     }
                 }
             });
@@ -185,6 +176,9 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
             ref readonly var light = ref LightCache[i];
             Vector3 lightToProbe = origin - light.Position;
             float dist = lightToProbe.Length();
+
+            if (dist < 0.0001f && light.LightType != LightType.Directional)
+                continue; // Avoid division by zero when probe is inside light center
 
             if (dist > light.Range && light.LightType != LightType.Directional)
                 continue;
