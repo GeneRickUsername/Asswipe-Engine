@@ -1,71 +1,104 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Graphics.Buffers;
 
 namespace Asswipe.Engine.Systems;
 
 public sealed partial class RadianceCascadeSystem : EntitySystem
 {
-    private const int DEFAULT_SAMPLE_COUNT = 64; // Rays traced per probe
-    private static readonly Vector3 SKY_RADIANCE = new Vector3(0.2f, 0.45f, 0.8f) * 0.5f; // Ambient sky falloff
+    private const int DEFAULT_SAMPLE_COUNT = 64;
+    private const float GOLDEN_RATIO = 1.61803398875f;
+    private static readonly Vector3 SKY_RADIANCE = new Vector3(0.2f, 0.45f, 0.8f) * 0.5f;
+
+    private struct CachedLight
+    {
+        public Vector3 Position;
+        public Vector3 Color;
+        public Vector3 Forward;
+        public float Range;
+        public float Intensity;
+        public float InnerConeAngle;
+        public float OuterConeAngle;
+        public LightType LightType;
+    }
+
+    private static readonly CachedLight[] LightCache = new CachedLight[256];
+    private static int _cachedLightCount = 0;
 
     public override void RegisterSystem(World world)
     {
         // =========================================================================
-        // 1. RADIANCE CASCADE GATHER SYSTEM
+        // 1. RADIANCE CASCADE GATHER SYSTEM (Zero Allocations via .Iter)
         // =========================================================================
-        // Traces ray samples around each probe to accumulate incident radiance
-        world.System<TransformComponent, LightProbeComponent>("CascadeSystem")
+        world.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent>("CascadeSystem")
             .Kind(Ecs.OnUpdate)
-            .Each((Entity entity, ref TransformComponent transform, ref LightProbeComponent probe) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;
 
-                // Ensure temporary gathering buffer component exists on the probe entity
-                if (!entity.Has<RadianceProbeGatherComponent>())
+                // Pre-cache scene lights ONCE per system iteration batch rather than per-probe
+                _cachedLightCount = 0;
+                world.Query<TransformComponent, LightComponent>().Iter((Iter lightIt, Span<TransformComponent> lightTransforms, Span<LightComponent> lights) =>
                 {
-                    entity.Add<RadianceProbeGatherComponent>();
-                    return;
-                }
-
-                ref var gatherComp = ref entity.GetMut<RadianceProbeGatherComponent>();
-                if (gatherComp.Samples is not { } || gatherComp.Samples.Count() <= 0)
-                    gatherComp.Samples = new RadianceSample[DEFAULT_SAMPLE_COUNT];
-
-                Vector3 probePos = transform.WorldMatrix.Translation;
-
-                // Fibonacci sphere ray distribution for uniform directional sampling
-                float goldenRatio = (1.0f + MathF.Sqrt(5.0f)) / 2.0f;
-
-                for (int i = 0; i < gatherComp.Samples.Length; i++)
-                {
-                    float theta = 2.0f * MathF.PI * i / goldenRatio;
-                    float phi = MathF.Acos(1.0f - 2.0f * (i + 0.5f) / gatherComp.Samples.Length);
-
-                    Vector3 rayDir = new Vector3(
-                        MathF.Cos(theta) * MathF.Sin(phi),
-                        MathF.Sin(theta) * MathF.Sin(phi),
-                        MathF.Cos(phi)
-                    );
-
-                    // Trace light sources in scene against current ray direction
-                    Vector3 accumulatedRadiance = GatherRayRadiance(world, probePos, rayDir);
-
-                    gatherComp.Samples[i] = new RadianceSample
+                    for (int i = 0; i < lightIt.Count(); i++)
                     {
-                        Direction = rayDir,
-                        Radiance = accumulatedRadiance
-                    };
+                        if (_cachedLightCount >= LightCache.Length) break;
+
+                        ref var cached = ref LightCache[_cachedLightCount++];
+                        ref readonly var lightTransform = ref lightTransforms[i];
+                        ref readonly var light = ref lights[i];
+
+                        cached.Position = lightTransform.WorldMatrix.Translation;
+                        cached.Color = light.Color;
+                        cached.Intensity = light.Intensity;
+                        cached.Range = light.Range;
+                        cached.LightType = light.LightType;
+                        cached.InnerConeAngle = light.InnerConeAngle;
+                        cached.OuterConeAngle = light.OuterConeAngle;
+                        cached.Forward = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, lightTransform.WorldMatrix));
+                    }
+                });
+
+                // Iterate all probe components directly via Spans
+                for (int p = 0; p < it.Count(); p++)
+                {
+                    ref readonly var transform = ref transforms[p];
+                    ref var gatherComp = ref gathers[p];
+
+                    Vector3 probePos = transform.WorldMatrix.Translation;
+                    int sampleLength = gatherComp.Samples.Length;
+
+                    for (int i = 0; i < sampleLength; i++)
+                    {
+                        float theta = 2.0f * MathF.PI * i / GOLDEN_RATIO;
+                        float phi = MathF.Acos(1.0f - 2.0f * (i + 0.5f) / sampleLength);
+
+                        Vector3 rayDir = new Vector3(
+                            MathF.Cos(theta) * MathF.Sin(phi),
+                            MathF.Sin(theta) * MathF.Sin(phi),
+                            MathF.Cos(phi)
+                        );
+
+                        Vector3 accumulatedRadiance = GatherRayRadianceCached(probePos, rayDir, _cachedLightCount);
+
+                        gatherComp.Samples[i] = new RadianceSample
+                        {
+                            Direction = rayDir,
+                            Radiance = accumulatedRadiance
+                        };
+                    }
                 }
             });
 
         // =========================================================================
-        // 2. SPHERICAL HARMONICS ENCODING SYSTEM
+        // 2. SPHERICAL HARMONICS ENCODING & GPU STREAMING (Zero Allocations via .Iter)
         // =========================================================================
-        // Projects ray samples to L2 SH and streams them into host-mapped GPU memory
-        world.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent>("SphericalHarmonicsEncodingSystem")
+        world.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent, CascadeProbeTagComponent>("SphericalHarmonicsEncodingSystem")
             .Kind(Ecs.OnStore)
-            .Each((Entity entity, ref TransformComponent transform, ref LightProbeComponent probe, ref RadianceProbeGatherComponent gatherComp) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers, Span<CascadeProbeTagComponent> tags) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;
 
@@ -74,42 +107,65 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
 
                 unsafe
                 {
-                    if (lightCtx.HostProbesPtr == null || lightCtx.ActiveProbeCount >= lightCtx.MaxProbes)
-                        return;
+                    if (lightCtx.HostProbesPtr == null) return;
 
-                    Vector3 worldPos = transform.WorldMatrix.Translation;
+                    int dim = 8;
+                    int gridVolume = dim * dim * dim;
 
-                    // Evaluate L2 SH Coefficients via Monte Carlo Integration over ray samples
                     Span<Vector3> shCoefficients = stackalloc Vector3[9];
-                    shCoefficients.Clear();
-
                     Span<float> Y = stackalloc float[9];
-                    int sampleCount = gatherComp.Samples.Length;
 
-                    // Differential solid angle weight (4 * pi / N)
-                    float weight = (4.0f * MathF.PI) / sampleCount;
-
-                    for (int i = 0; i < sampleCount; i++)
+                    for (int p = 0; p < it.Count(); p++)
                     {
-                        ref readonly var sample = ref gatherComp.Samples[i];
-                        EvaluateL2Basis(sample.Direction, Y);
+                        ref readonly var transform = ref transforms[p];
+                        ref var probe = ref probes[p];
+                        ref readonly var gatherComp = ref gathers[p];
+                        ref readonly var tag = ref tags[p];
 
-                        for (int j = 0; j < 9; j++)
+                        int flatProbeIdx = (int)((tag.CascadeIndex * gridVolume) + (tag.GridIndex.Z * dim * dim + tag.GridIndex.Y * dim + tag.GridIndex.X));
+
+                        if (flatProbeIdx >= lightCtx.MaxProbes) continue;
+
+                        shCoefficients.Clear();
+
+                        int sampleCount = gatherComp.Samples.Length;
+                        float weight = (4.0f * MathF.PI) / sampleCount;
+
+                        for (int i = 0; i < sampleCount; i++)
                         {
-                            shCoefficients[j] += sample.Radiance * Y[j] * weight;
-                        }
-                    }
+                            ref readonly var sample = ref gatherComp.Samples[i];
+                            EvaluateL2Basis(sample.Direction, Y);
 
-                    // Directly update the ECS component's internal coefficients
-                    probe.L0_0 = new Vector4(shCoefficients[0], 0f);
-                    probe.L1_m1 = new Vector4(shCoefficients[1], 0f);
-                    probe.L1_0 = new Vector4(shCoefficients[2], 0f);
-                    probe.L1_p1 = new Vector4(shCoefficients[3], 0f);
-                    probe.L2_m2 = new Vector4(shCoefficients[4], 0f);
-                    probe.L2_m1 = new Vector4(shCoefficients[5], 0f);
-                    probe.L2_0 = new Vector4(shCoefficients[6], 0f);
-                    probe.L2_p1 = new Vector4(shCoefficients[7], 0f);
-                    probe.L2_p2 = new Vector4(shCoefficients[8], 0f);
+                            for (int j = 0; j < 9; j++)
+                            {
+                                shCoefficients[j] += sample.Radiance * Y[j] * weight;
+                            }
+                        }
+
+                        // Update local components
+                        probe.L0_0 = new Vector4(shCoefficients[0], 0f);
+                        probe.L1_m1 = new Vector4(shCoefficients[1], 0f);
+                        probe.L1_0 = new Vector4(shCoefficients[2], 0f);
+                        probe.L1_p1 = new Vector4(shCoefficients[3], 0f);
+                        probe.L2_m2 = new Vector4(shCoefficients[4], 0f);
+                        probe.L2_m1 = new Vector4(shCoefficients[5], 0f);
+                        probe.L2_0 = new Vector4(shCoefficients[6], 0f);
+                        probe.L2_p1 = new Vector4(shCoefficients[7], 0f);
+                        probe.L2_p2 = new Vector4(shCoefficients[8], 0f);
+
+                        // Direct native pointer write
+                        GpuLightProbeData* dstPtr = (GpuLightProbeData*)lightCtx.HostProbesPtr + flatProbeIdx;
+                        dstPtr->Position = new Vector4(transform.WorldMatrix.Translation, 1.0f);
+                        dstPtr->L0_0 = probe.L0_0;
+                        dstPtr->L1_m1 = probe.L1_m1;
+                        dstPtr->L1_0 = probe.L1_0;
+                        dstPtr->L1_p1 = probe.L1_p1;
+                        dstPtr->L2_m2 = probe.L2_m2;
+                        dstPtr->L2_m1 = probe.L2_m1;
+                        dstPtr->L2_0 = probe.L2_0;
+                        dstPtr->L2_p1 = probe.L2_p1;
+                        dstPtr->L2_p2 = probe.L2_p2;
+                    }
                 }
             });
     }
@@ -117,36 +173,33 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
     /// <summary>
     /// Calculates incoming incident radiance along a direction ray by evaluating active lights and environment.
     /// </summary>
-    private static Vector3 GatherRayRadiance(World world, Vector3 origin, Vector3 rayDir)
+    private static Vector3 GatherRayRadianceCached(Vector3 origin, Vector3 rayDir, int lightCount)
     {
         Vector3 incidentLight = Vector3.Zero;
 
-        // Add Sky Hemisphere contribution
         float skyFactor = MathF.Max(0.0f, Vector3.Dot(rayDir, Vector3.UnitY));
         incidentLight += SKY_RADIANCE * skyFactor;
 
-        // Iterate scene lights and evaluate direct contribution into probe location
-        world.Query<TransformComponent, LightComponent>().Each((ref TransformComponent lightTransform, ref LightComponent light) =>
+        for (int i = 0; i < lightCount; i++)
         {
-            Vector3 lightPos = lightTransform.WorldMatrix.Translation;
-            Vector3 lightToProbe = origin - lightPos;
+            ref readonly var light = ref LightCache[i];
+            Vector3 lightToProbe = origin - light.Position;
             float dist = lightToProbe.Length();
 
             if (dist > light.Range && light.LightType != LightType.Directional)
-                return;
+                continue;
 
             Vector3 lightDir = Vector3.Normalize(-lightToProbe);
             float cosTheta = MathF.Max(0.0f, Vector3.Dot(rayDir, lightDir));
 
-            if (cosTheta <= 0.0f) return;
+            if (cosTheta <= 0.0f) continue;
 
             Vector3 lightColor = light.Color * light.Intensity;
 
             switch (light.LightType)
             {
                 case LightType.Directional:
-                    Vector3 dirForward = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, lightTransform.WorldMatrix));
-                    float dirMatch = MathF.Max(0.0f, Vector3.Dot(rayDir, -dirForward));
+                    float dirMatch = MathF.Max(0.0f, Vector3.Dot(rayDir, -light.Forward));
                     incidentLight += lightColor * dirMatch;
                     break;
 
@@ -156,8 +209,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
                     break;
 
                 case LightType.Spot:
-                    Vector3 spotForward = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, lightTransform.WorldMatrix));
-                    float spotCos = Vector3.Dot(-lightDir, spotForward);
+                    float spotCos = Vector3.Dot(-lightDir, light.Forward);
                     float innerCos = MathF.Cos(light.InnerConeAngle);
                     float outerCos = MathF.Cos(light.OuterConeAngle);
 
@@ -169,7 +221,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
                     }
                     break;
             }
-        });
+        }
 
         return incidentLight;
     }
@@ -177,17 +229,15 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
     /// <summary>
     /// Evaluates the 9 Real Spherical Harmonic basis functions (L0 and L1 and L2) for unit vector N.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void EvaluateL2Basis(Vector3 N, Span<float> Y)
     {
-        // Band 0
         Y[0] = 0.282095f;
 
-        // Band 1
         Y[1] = -0.488603f * N.Y;
         Y[2] = 0.488603f * N.Z;
         Y[3] = -0.488603f * N.X;
 
-        // Band 2
         Y[4] = 1.092548f * N.X * N.Y;
         Y[5] = -1.092548f * N.Y * N.Z;
         Y[6] = 0.315392f * (3.0f * N.Z * N.Z - 1.0f);

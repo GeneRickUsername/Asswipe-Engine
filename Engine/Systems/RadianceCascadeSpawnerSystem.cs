@@ -37,6 +37,8 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
                                     Scale = Vector3.One
                                 });
 
+                                probeEntity.Set(new RadianceProbeGatherComponent());
+
                                 probeEntity.Set(new LightProbeComponent());
 
                                 probeEntity.Set(new CascadeProbeTagComponent
