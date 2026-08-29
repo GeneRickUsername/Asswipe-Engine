@@ -1,0 +1,11 @@
+- type: entity
+  id: Light
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Light
+    lightType: Point
+    color: [1,1,1]
+    intensity: 1
+    range: 100

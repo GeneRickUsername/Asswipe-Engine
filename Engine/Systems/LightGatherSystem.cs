@@ -72,7 +72,7 @@ public sealed partial class LightGatherSystem : EntitySystem
                     ref GpuLightData dst = ref *(lightCtx.HostLightsPtr + lightCtx.ActiveLightCount);
 
                     dst.PositionWS = new Vector4(worldPos, lightComp.Range);
-                    dst.Color = new Vector4(lightComp.Color * lightComp.Intensity, (float)lightComp.Type);
+                    dst.Color = new Vector4(lightComp.Color * lightComp.Intensity, (float)lightComp.LightType);
                     dst.DirectionWS = new Vector4(worldDir, MathF.Cos(lightComp.InnerConeAngle));
                     dst.SpotParams = new Vector4(MathF.Cos(lightComp.OuterConeAngle), lightComp.ShadowIndex, 0f, 0f);
 

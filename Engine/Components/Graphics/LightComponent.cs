@@ -11,7 +11,7 @@ public enum LightType : byte
 
 public struct LightComponent : IComponent
 {
-    public LightType Type;
+    public LightType LightType;
     public Vector3 Color;
     public float Intensity;
     public float Range;

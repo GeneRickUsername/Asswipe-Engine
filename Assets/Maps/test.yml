@@ -1,6 +1,6 @@
 meta:
   format: 1
-  entityCount: 7
+  entityCount: 8
 
 tilemap:
   0: Plating
@@ -37,9 +37,16 @@ entities:
     - type: Transform
       position: [4, 6, -10]
 
-- proto: LightProbe
+- proto: Camera
   entities:
   - uid: 7
+    components:
+    - type: Transform
+      position: [0, 0, 0]
+
+- proto: Light
+  entities:
+  - uid: 8
     components:
     - type: Transform
       position: [0, 0, 0]
