@@ -14,7 +14,7 @@ public static class FoxPipelineFactory
     /// </summary>
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[7];
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[8];
 
         // 0: RT0 (Albedo + Decal Mask)
         bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
@@ -30,19 +30,42 @@ public static class FoxPipelineFactory
          bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         // 6: Light Counts
         bindings[6] = new DescriptorSetLayoutBinding { Binding = 6, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 6: Material Specular LUT UBO
-        // bindings[6] = new DescriptorSetLayoutBinding { Binding = 6, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 7: Global Lighting Uniforrms
-        // bindings[7] = new DescriptorSetLayoutBinding { Binding = 7, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 7: Shadow Map
+        bindings[7] = new DescriptorSetLayoutBinding { Binding = 7, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 7,
+            BindingCount = 8,
             PBindings = bindings
         };
 
         if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
             throw new Exception("[FoxPipelineFactory] Failed to create Deferred SetLayout.");
+
+        return layout;
+    }
+
+    /// <summary>
+    /// Set 2: Shadow Map
+    /// </summary>
+    public static unsafe DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
+    {
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
+
+        // Set 1 Bindings
+        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit }; // 2D Shadow Map
+        bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit }; // Cube Shadow Map
+
+        DescriptorSetLayoutCreateInfo createInfo = new()
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 2,
+            PBindings = bindings
+        };
+
+        if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
+            throw new Exception("[FoxPipelineFactory] Failed to create Shadow SetLayout.");
 
         return layout;
     }
