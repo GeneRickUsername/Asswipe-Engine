@@ -1,8 +1,8 @@
 #version 450
 
-layout(set = 1, binding = 0) uniform sampler2D u_AlbedoMap;
-layout(set = 1, binding = 1) uniform sampler2D u_NormalMap;
-layout(set = 1, binding = 2) uniform sampler2D u_BayerMatrixMap; // 8x8 Bayer Matrix
+layout(set = 0, binding = 0) uniform sampler2D u_AlbedoMap;
+layout(set = 0, binding = 1) uniform sampler2D u_NormalMap;
+layout(set = 0, binding = 2) uniform sampler2D u_BayerMatrixMap; // 8x8 Bayer Matrix
 
 layout(location = 0) in vec3 v_WorldPos;
 layout(location = 1) in vec3 v_Normal;

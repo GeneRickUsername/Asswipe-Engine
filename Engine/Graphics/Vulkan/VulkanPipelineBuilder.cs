@@ -31,10 +31,20 @@ public unsafe class VulkanPipelineBuilder
         _vk = vk;
         _device = device;
 
-        // Default Configurations
+        // Default Rasterizer Setup
+        _rasterizer = new PipelineRasterizationStateCreateInfo
+        {
+            SType = StructureType.PipelineRasterizationStateCreateInfo,
+            LineWidth = 1.0f,
+            PolygonMode = PolygonMode.Fill,
+            CullMode = CullModeFlags.BackBit,
+            FrontFace = FrontFace.CounterClockwise,
+            DepthClampEnable = false,
+            RasterizerDiscardEnable = false,
+            DepthBiasEnable = false
+        };
+
         SetInputTopology(PrimitiveTopology.TriangleList);
-        SetPolygonMode(PolygonMode.Fill);
-        SetCullMode(CullModeFlags.BackBit, FrontFace.CounterClockwise);
         SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less);
 
         _multisampling = new PipelineMultisampleStateCreateInfo
@@ -45,14 +55,6 @@ public unsafe class VulkanPipelineBuilder
         };
     }
 
-    // =========================================================================
-    // PIPELINE VALIDATION SAFEGUARD
-    // =========================================================================
-
-    /// <summary>
-    /// Ensures that both the Pipeline and PipelineLayout handles are valid and non-zero.
-    /// Throws an InvalidOperationException if either handle failed to build.
-    /// </summary>
     public VulkanPipelineBuilder ThrowIfInvalidPipeline()
     {
         if (PipelineLayout.Handle == 0)
@@ -67,10 +69,6 @@ public unsafe class VulkanPipelineBuilder
 
         return this;
     }
-
-    // =========================================================================
-    // SHADER & VERTEX INPUT STAGES
-    // =========================================================================
 
     public VulkanPipelineBuilder SetShaderStages(byte[] vertSpirv, byte[]? fragSpirv)
     {
@@ -87,6 +85,8 @@ public unsafe class VulkanPipelineBuilder
         VertexInputBindingDescription bindingDescription,
         VertexInputAttributeDescription[] attributeDescriptions)
     {
+        FreeVertexInputMemory();
+
         var pBinding = (VertexInputBindingDescription*)NativeMemory.Alloc((nuint)sizeof(VertexInputBindingDescription));
         *pBinding = bindingDescription;
 
@@ -110,6 +110,8 @@ public unsafe class VulkanPipelineBuilder
 
     public VulkanPipelineBuilder SetEmptyVertexInput()
     {
+        FreeVertexInputMemory();
+
         _vertexInputInfo = new PipelineVertexInputStateCreateInfo
         {
             SType = StructureType.PipelineVertexInputStateCreateInfo,
@@ -121,10 +123,6 @@ public unsafe class VulkanPipelineBuilder
 
         return this;
     }
-
-    // =========================================================================
-    // RASTERIZATION & INPUT ASSEMBLY
-    // =========================================================================
 
     public VulkanPipelineBuilder SetInputTopology(PrimitiveTopology topology)
     {
@@ -139,26 +137,16 @@ public unsafe class VulkanPipelineBuilder
 
     public VulkanPipelineBuilder SetPolygonMode(PolygonMode polygonMode)
     {
-        _rasterizer.SType = StructureType.PipelineRasterizationStateCreateInfo;
         _rasterizer.PolygonMode = polygonMode;
-        _rasterizer.LineWidth = 1.0f;
         return this;
     }
 
     public VulkanPipelineBuilder SetCullMode(CullModeFlags cullMode, FrontFace frontFace)
     {
-        _rasterizer.SType = StructureType.PipelineRasterizationStateCreateInfo;
         _rasterizer.CullMode = cullMode;
         _rasterizer.FrontFace = frontFace;
-        _rasterizer.DepthClampEnable = false;
-        _rasterizer.RasterizerDiscardEnable = false;
-        _rasterizer.DepthBiasEnable = false;
         return this;
     }
-
-    // =========================================================================
-    // DEPTH & STENCIL STATES
-    // =========================================================================
 
     public VulkanPipelineBuilder SetDepthTest(bool depthTest, bool depthWrite, CompareOp compareOp)
     {
@@ -180,10 +168,6 @@ public unsafe class VulkanPipelineBuilder
         _depthStencil.Back = back;
         return this;
     }
-
-    // =========================================================================
-    // COLOR BLENDING & MULTI-ATTACHMENT
-    // =========================================================================
 
     public VulkanPipelineBuilder SetColorBlending(bool blendEnable)
     {
@@ -229,12 +213,14 @@ public unsafe class VulkanPipelineBuilder
         return this;
     }
 
-    // =========================================================================
-    // DYNAMIC RENDERING & LAYOUTS
-    // =========================================================================
-
     public VulkanPipelineBuilder SetDynamicRenderingFormats(Format[] colorFormats, Format depthFormat)
     {
+        if (_pipelineRenderingInfo.PColorAttachmentFormats != null)
+        {
+            NativeMemory.Free(_pipelineRenderingInfo.PColorAttachmentFormats);
+            _pipelineRenderingInfo.PColorAttachmentFormats = null;
+        }
+
         Format* pFormats = null;
         if (colorFormats.Length > 0)
         {
@@ -246,8 +232,8 @@ public unsafe class VulkanPipelineBuilder
         }
 
         bool hasStencil = depthFormat == Format.D32SfloatS8Uint ||
-                           depthFormat == Format.D24UnormS8Uint ||
-                           depthFormat == Format.D16UnormS8Uint;
+                          depthFormat == Format.D24UnormS8Uint ||
+                          depthFormat == Format.D16UnormS8Uint;
 
         _pipelineRenderingInfo = new PipelineRenderingCreateInfo
         {
@@ -267,10 +253,6 @@ public unsafe class VulkanPipelineBuilder
         return this;
     }
 
-    // =========================================================================
-    // PUSH CONSTANTS
-    // =========================================================================
-
     public VulkanPipelineBuilder AddPushConstantRange(ShaderStageFlags stageFlags, uint offset, uint size)
     {
         _pushConstantRanges.Add(new PushConstantRange
@@ -281,10 +263,6 @@ public unsafe class VulkanPipelineBuilder
         });
         return this;
     }
-
-    // =========================================================================
-    // BUILD PIPELINE
-    // =========================================================================
 
     public VulkanPipelineBuilder Build()
     {
@@ -376,8 +354,6 @@ public unsafe class VulkanPipelineBuilder
         }
 
         CleanupShaderModules();
-
-        // Enforce immediate verification of pipeline handles
         ThrowIfInvalidPipeline();
 
         return this;
@@ -385,28 +361,54 @@ public unsafe class VulkanPipelineBuilder
 
     private PipelineShaderStageCreateInfo CreateShaderStage(byte[] spirv, ShaderStageFlags stage)
     {
-        fixed (byte* pCode = spirv)
+        // Allocate unmanaged buffer for SPIR-V bytes to guarantee longevity during shader module creation
+        nuint codeSize = (nuint)spirv.Length;
+        void* pUnmanagedCode = NativeMemory.Alloc(codeSize);
+
+        fixed (byte* pSource = spirv)
         {
-            ShaderModuleCreateInfo createInfo = new()
-            {
-                SType = StructureType.ShaderModuleCreateInfo,
-                CodeSize = (nuint)spirv.Length,
-                PCode = (uint*)pCode
-            };
+            Unsafe.CopyBlock(pUnmanagedCode, pSource, (uint)codeSize);
+        }
 
-            if (_vk.CreateShaderModule(_device, &createInfo, null, out var shaderModule) != Result.Success)
-                throw new Exception($"[VulkanPipelineBuilder] Failed to create shader module for stage: {stage}");
+        ShaderModuleCreateInfo createInfo = new()
+        {
+            SType = StructureType.ShaderModuleCreateInfo,
+            CodeSize = codeSize,
+            PCode = (uint*)pUnmanagedCode
+        };
 
-            nint pMain = Marshal.StringToHGlobalAnsi("main");
-            _allocatedStrings.Add(pMain);
+        Result result = _vk.CreateShaderModule(_device, &createInfo, null, out var shaderModule);
 
-            return new PipelineShaderStageCreateInfo
-            {
-                SType = StructureType.PipelineShaderStageCreateInfo,
-                Stage = stage,
-                Module = shaderModule,
-                PName = (byte*)pMain
-            };
+        // Free the unmanaged memory immediately after VkCreateShaderModule finishes
+        NativeMemory.Free(pUnmanagedCode);
+
+        if (result != Result.Success)
+            throw new Exception($"[VulkanPipelineBuilder] Failed to create shader module for stage: {stage}. Result: {result}");
+
+        nint pMain = Marshal.StringToHGlobalAnsi("main");
+        _allocatedStrings.Add(pMain);
+
+        return new PipelineShaderStageCreateInfo
+        {
+            SType = StructureType.PipelineShaderStageCreateInfo,
+            Stage = stage,
+            Module = shaderModule,
+            PName = (byte*)pMain
+        };
+    }
+
+    private void FreeVertexInputMemory()
+    {
+        if (_vertexInputInfo.PVertexBindingDescriptions != null)
+        {
+            NativeMemory.Free(_vertexInputInfo.PVertexBindingDescriptions);
+            _vertexInputInfo.PVertexBindingDescriptions = null;
+        }
+
+        if (_vertexInputInfo.PVertexAttributeDescriptions != null)
+        {
+            NativeMemory.Free(_vertexInputInfo.PVertexAttributeDescriptions);
+            _vertexInputInfo.PVertexAttributeDescriptions = null;
         }
     }
 
@@ -423,13 +425,12 @@ public unsafe class VulkanPipelineBuilder
             Marshal.FreeHGlobal(ptr);
         }
 
-        if (_vertexInputInfo.PVertexBindingDescriptions != null)
-            NativeMemory.Free(_vertexInputInfo.PVertexBindingDescriptions);
-
-        if (_vertexInputInfo.PVertexAttributeDescriptions != null)
-            NativeMemory.Free(_vertexInputInfo.PVertexAttributeDescriptions);
+        FreeVertexInputMemory();
 
         if (_pipelineRenderingInfo.PColorAttachmentFormats != null)
+        {
             NativeMemory.Free(_pipelineRenderingInfo.PColorAttachmentFormats);
+            _pipelineRenderingInfo.PColorAttachmentFormats = null;
+        }
     }
 }

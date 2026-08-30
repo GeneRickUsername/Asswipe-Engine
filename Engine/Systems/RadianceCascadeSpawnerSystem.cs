@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 
@@ -20,7 +21,6 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
                 int dim = cascadeMgr.GridDimension;
                 int cascades = cascadeMgr.CascadeCount;
 
-                // Instantiate entities for each cascade level grid cell
                 for (int c = 0; c < cascades; c++)
                 {
                     for (int z = 0; z < dim; z++)
@@ -36,8 +36,6 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
                                     Position = Vector3.Zero,
                                     Scale = Vector3.One
                                 });
-
-                                probeEntity.Set(new RadianceProbeGatherComponent());
 
                                 probeEntity.Set(new LightProbeComponent());
 
@@ -59,12 +57,12 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
         // =========================================================================
         world.System<TransformComponent, CascadeProbeTagComponent, LightProbeComponent>()
             .Kind(Ecs.OnUpdate)
-            .Each((Entity probeEntity, ref TransformComponent probeTransform, ref CascadeProbeTagComponent tag, ref LightProbeComponent probeComp) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<CascadeProbeTagComponent> tags, Span<LightProbeComponent> probes) =>
             {
                 if (!world.Has<RadianceCascadeManagerComponent>()) return;
-                ref var cascadeMgr = ref world.GetMut<RadianceCascadeManagerComponent>();
+                ref readonly var cascadeMgr = ref world.Get<RadianceCascadeManagerComponent>();
 
-                // Find active camera position
+                // Cache active camera position once outside probe loop
                 Vector3 cameraPos = Vector3.Zero;
                 bool cameraFound = false;
 
@@ -79,29 +77,35 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
 
                 if (!cameraFound) return;
 
-                int cIdx = tag.CascadeIndex;
-                float spacing = cascadeMgr.CascadeSpacings[cIdx];
                 int dim = cascadeMgr.GridDimension;
-
-                // Snap cascade grid origin in discrete steps matching probe spacing
-                Vector3 snappedCenter = new Vector3(
-                    MathF.Floor(cameraPos.X / spacing) * spacing,
-                    MathF.Floor(cameraPos.Y / spacing) * spacing,
-                    MathF.Floor(cameraPos.Z / spacing) * spacing
-                );
-
-                // Offset cell index so grid center sits at camera snapped origin
                 float halfExtent = (dim - 1) * 0.5f;
-                Vector3 localOffset = new Vector3(
-                    (tag.GridIndex.X - halfExtent) * spacing,
-                    (tag.GridIndex.Y - halfExtent) * spacing,
-                    (tag.GridIndex.Z - halfExtent) * spacing
-                );
 
-                // Update world position of probe entity
-                Vector3 targetWorldPos = snappedCenter + localOffset;
-                probeTransform.Position = targetWorldPos;
-                probeTransform.WorldMatrix = Matrix4x4.CreateTranslation(targetWorldPos);
+                for (int i = 0; i < it.Count(); i++)
+                {
+                    ref var probeTransform = ref transforms[i];
+                    ref readonly var tag = ref tags[i];
+
+                    int cIdx = tag.CascadeIndex;
+                    if (cIdx >= cascadeMgr.CascadeSpacings.Length) continue;
+
+                    float spacing = cascadeMgr.CascadeSpacings[cIdx];
+
+                    Vector3 snappedCenter = new Vector3(
+                        MathF.Floor(cameraPos.X / spacing) * spacing,
+                        MathF.Floor(cameraPos.Y / spacing) * spacing,
+                        MathF.Floor(cameraPos.Z / spacing) * spacing
+                    );
+
+                    Vector3 localOffset = new Vector3(
+                        (tag.GridIndex.X - halfExtent) * spacing,
+                        (tag.GridIndex.Y - halfExtent) * spacing,
+                        (tag.GridIndex.Z - halfExtent) * spacing
+                    );
+
+                    Vector3 targetWorldPos = snappedCenter + localOffset;
+                    probeTransform.Position = targetWorldPos;
+                    probeTransform.WorldMatrix = Matrix4x4.CreateTranslation(targetWorldPos);
+                }
             });
     }
 }

@@ -12,7 +12,7 @@
     - 4.0
     - 16.0 
   - type: Camera
-    fieldOfView: 60.0
+    fieldOfView: 260.0
     nearClip: 0.1
     farClip: 1000
     isActive: true

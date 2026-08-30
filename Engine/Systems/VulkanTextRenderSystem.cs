@@ -28,9 +28,6 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
 
                 CommandBuffer cmd = ctx.CommandBuffer;
 
-                // 1. Compute Model-View-Projection Matrix
-                Matrix4x4 mvp = transformComp.WorldMatrix * ctx.ViewProjectionMatrix;
-
                 unsafe
                 {
                     if (ctx.TextPipeline.Handle == 0 || ctx.TextPipelineLayout.Handle == 0)
@@ -38,10 +35,11 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
 
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.TextPipeline);
 
+                    // 1. Push Model and ViewProjection matrices
                     Matrix4x4[] pushData = new Matrix4x4[]
                     {
                         transformComp.WorldMatrix,      // Offset 0   - Matches pc.model
-                        ctx.ViewProjectionMatrix    // Offset 64  - Matches pc.viewProj
+                        ctx.ViewProjectionMatrix        // Offset 64  - Matches pc.viewProj
                     };
 
                     fixed (Matrix4x4* pData = pushData)
@@ -51,25 +49,26 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                             ctx.TextPipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                             0,
-                            (uint)(sizeof(Matrix4x4) * 2), // 128
+                            (uint)(sizeof(Matrix4x4) * 2), // 128 bytes
                             pData
                         );
                     }
 
-                    DescriptorSet set1 = materialManager.DefaultMaterialDescriptorSet;
+                    // 2. Bind Material Descriptor Set to Set 0
+                    DescriptorSet set0 = materialManager.DefaultMaterialDescriptorSet;
 
                     vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
                         ctx.TextPipelineLayout,
-                        1, // Set Index 1
+                        0, // FIXED: Set Index 0 matches layout[0]
                         1,
-                        &set1,
+                        &set0,
                         0,
                         null
                     );
 
-                    // 4. Bind Vertices & Indices
+                    // 3. Bind Vertices & Indices and Draw
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;
                     vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);

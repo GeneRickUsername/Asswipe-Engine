@@ -69,29 +69,31 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
 
         _vk.AllocateDescriptorSets(_device, &allocInfo, out DescriptorSet descriptorSet);
 
-        // 3. Write Texture Info to Descriptor Set for all 3 layout bindings
-        DescriptorImageInfo albedoInfo = new()
+        // 3. Write Texture Info safely using contiguous stack memory via stackalloc or fixed buffers
+        DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[3];
+
+        imageInfos[0] = new DescriptorImageInfo
         {
             ImageView = albedoTex.ImageView,
             Sampler = albedoTex.Sampler,
             ImageLayout = ImageLayout.ShaderReadOnlyOptimal
         };
 
-        DescriptorImageInfo normalInfo = new()
+        imageInfos[1] = new DescriptorImageInfo
         {
             ImageView = normalTex.ImageView,
             Sampler = normalTex.Sampler,
             ImageLayout = ImageLayout.ShaderReadOnlyOptimal
         };
 
-        DescriptorImageInfo ditherInfo = new()
+        imageInfos[2] = new DescriptorImageInfo
         {
             ImageView = ditherTex.ImageView,
             Sampler = ditherTex.Sampler,
             ImageLayout = ImageLayout.ShaderReadOnlyOptimal
         };
 
-        WriteDescriptorSet[] writes = new WriteDescriptorSet[3];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
 
         // Binding 0: Albedo Texture
         writes[0] = new WriteDescriptorSet
@@ -101,7 +103,7 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
             DstBinding = 0,
             DescriptorCount = 1,
             DescriptorType = DescriptorType.CombinedImageSampler,
-            PImageInfo = &albedoInfo
+            PImageInfo = &imageInfos[0]
         };
 
         // Binding 1: Normal Map Texture
@@ -112,10 +114,10 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
             DstBinding = 1,
             DescriptorCount = 1,
             DescriptorType = DescriptorType.CombinedImageSampler,
-            PImageInfo = &normalInfo
+            PImageInfo = &imageInfos[1]
         };
 
-        // Binding 2: Bayer Dither Texture (Satisfies SetLayout Binding 2)
+        // Binding 2: Bayer Dither Texture
         writes[2] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -123,13 +125,10 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
             DstBinding = 2,
             DescriptorCount = 1,
             DescriptorType = DescriptorType.CombinedImageSampler,
-            PImageInfo = &ditherInfo
+            PImageInfo = &imageInfos[2]
         };
 
-        fixed (WriteDescriptorSet* pWrites = writes)
-        {
-            _vk.UpdateDescriptorSets(_device, 3, pWrites, 0, null);
-        }
+        _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
 
         return new VulkanMaterialAsset(descriptorSet, albedoId, normalId);
     }

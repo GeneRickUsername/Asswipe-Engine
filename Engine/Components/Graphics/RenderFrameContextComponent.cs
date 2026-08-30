@@ -11,7 +11,9 @@ public struct RenderFrameContextComponent : IComponent
     public PipelineLayout MeshPipelineLayout;
     public Pipeline TextPipeline;
     public PipelineLayout TextPipelineLayout;
+    public DescriptorSet ShadowSet;
     public Matrix4x4 ViewProjectionMatrix;
+    public Matrix4x4 LightSpaceMatrix;
     public int ViewportHeight;
     public int ViewportWidth;
     public LightBufferContext LightBufferContext;

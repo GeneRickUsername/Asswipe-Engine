@@ -24,6 +24,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     // Render Pass
     protected DeferredRenderPass DeferredPass { get; private set; } = null!;
+    protected ShadowRenderPass ShadowPass { get; private set; } = null!;
 
     // Pipelines
     protected VulkanPipelineBuilder GBufferPipelineBuilder { get; private set; } = null!;
@@ -32,8 +33,8 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     // Descriptor Layouts
     protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
-    protected DescriptorSetLayout GBufferMaterialSet1Layout { get; private set; }
-    protected DescriptorSetLayout EmptySet0Layout { get; private set; }
+    protected DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
+    protected DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
@@ -64,15 +65,18 @@ public abstract class EngineApp : EngineClass, IDisposable
         BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
 
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
-        GBufferMaterialSet1Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
-        EmptySet0Layout = FoxPipelineFactory.CreateEmptyDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+        GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+        ShadowSet1Layout = FoxPipelineFactory.CreateShadowMapDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
 
         DeferredPass = new DeferredRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         DeferredPass.InitializeDescriptors(DeferredSet0Layout);
 
+        ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.DescriptorPool);
+        ShadowPass.InitializeDescriptors(ShadowSet1Layout);
+
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         TextureManager = new VulkanTextureManager(Vulkan);
-        MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet1Layout);
+        MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet0Layout);
         Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
 
         CompilePipelines();
@@ -100,17 +104,17 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(
             Vulkan.Vk, Vulkan.Device, gbufferVert, gbufferFrag, depthFormat, gBufferFormats,
-            new[] { EmptySet0Layout, GBufferMaterialSet1Layout }
+            new[] { GBufferMaterialSet0Layout}
         );
 
         TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
             Vulkan.Vk, Vulkan.Device, textVert, textFrag, depthFormat, gBufferFormats,
-            new[] { EmptySet0Layout, GBufferMaterialSet1Layout }
+            new[] { GBufferMaterialSet0Layout}
         );
 
         DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
             Vulkan.Vk, Vulkan.Device, deferredVert, deferredFrag, colorFormat,
-            new[] { DeferredSet0Layout }
+            new[] { DeferredSet0Layout, ShadowSet1Layout }
         );
     }
 
@@ -173,12 +177,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-
-        float aspectRatio = (float)PrimaryTarget.Swapchain.Extent.Width / PrimaryTarget.Swapchain.Extent.Height;
-        Matrix4x4 view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 5), Vector3.Zero, Vector3.UnitY);
-        Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(MathF.PI / 4f, aspectRatio, 0.1f, 100f);
-        proj.M22 *= -1;
-
         BufferManager.UpdateCounts(0, 0);
         Core.World.Set(new RenderFrameContextComponent
         {
@@ -187,7 +185,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             MeshPipelineLayout = GBufferPipelineBuilder.PipelineLayout,
             TextPipeline = TextPipelineBuilder.Pipeline,
             TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
-            ViewProjectionMatrix = view * proj,
+            ShadowSet = ShadowPass.ShadowDescriptorSet,
             ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height,
             ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width,
             LightBufferContext = new LightBufferContext
@@ -245,6 +243,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         var swapchain = PrimaryTarget.Swapchain;
         ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(DeferredPass.DepthTarget.Format);
 
+        // Transition G-Buffer RTs & Depth to ShaderReadOnlyOptimal
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
@@ -269,10 +268,23 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
         Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, DeferredLightingPipelineBuilder.Pipeline);
 
-        DescriptorSet set0 = DeferredPass.DescriptorSet;
-        Vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, DeferredLightingPipelineBuilder.PipelineLayout, 0, 1, &set0, 0, null);
-        Vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
+        // Bind Set 0 (Deferred / GBuffer / Light Buffers) and Set 1 (Shadow Maps) together
+        DescriptorSet* sets = stackalloc DescriptorSet[2];
+        sets[0] = DeferredPass.DescriptorSet;
+        sets[1] = ShadowPass.ShadowDescriptorSet;
 
+        Vulkan.Vk.CmdBindDescriptorSets(
+            cmd,
+            PipelineBindPoint.Graphics,
+            DeferredLightingPipelineBuilder.PipelineLayout,
+            0, // First Set index
+            2, // Set count
+            sets,
+            0,
+            null
+        );
+
+        Vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
@@ -295,8 +307,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         DeferredPass.Dispose();
 
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, DeferredSet0Layout, null);
-        Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet1Layout, null);
-        Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, EmptySet0Layout, null);
+        Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet0Layout, null);
+        Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, ShadowSet1Layout, null);
 
         InputContext.Dispose();
         MeshManager.Dispose();

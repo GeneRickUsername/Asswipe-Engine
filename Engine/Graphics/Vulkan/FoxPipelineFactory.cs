@@ -10,11 +10,11 @@ public static class FoxPipelineFactory
     // =========================================================================
 
     /// <summary>
-    /// Set 0: G-Buffer Samplers + Shadow Map + Dynamic Light SSBO + Material LUT
+    /// Set 0 (Deferred Lighting Pass): G-Buffer Samplers + SSBOs + Light Buffers
     /// </summary>
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[8];
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[7];
 
         // 0: RT0 (Albedo + Decal Mask)
         bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
@@ -22,40 +22,39 @@ public static class FoxPipelineFactory
         bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         // 2: RT2 (Roughness, Opacity, Material ID, Specular Intensity)
         bindings[2] = new DescriptorSetLayoutBinding { Binding = 2, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 3: Native Depth
+        // 3: Depth Target
         bindings[3] = new DescriptorSetLayoutBinding { Binding = 3, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 4: Light Probes
+        // 4: Light Probes SSBO
         bindings[4] = new DescriptorSetLayoutBinding { Binding = 4, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 5: Lights
-         bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 6: Light Counts
+        // 5: Lights SSBO
+        bindings[5] = new DescriptorSetLayoutBinding { Binding = 5, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 6: Light Counts Uniform Buffer
         bindings[6] = new DescriptorSetLayoutBinding { Binding = 6, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        // 7: Shadow Map
-        bindings[7] = new DescriptorSetLayoutBinding { Binding = 7, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
-        
+
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 8,
+            BindingCount = 7,
             PBindings = bindings
         };
 
         if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
-            throw new Exception("[FoxPipelineFactory] Failed to create Deferred SetLayout.");
+            throw new Exception("[FoxPipelineFactory] Failed to create Deferred Lighting SetLayout.");
 
         return layout;
     }
 
     /// <summary>
-    /// Set 2: Shadow Map
+    /// Set 1 (Deferred Lighting Pass): Shadow Maps (2D Spot/Dir + Cubemap)
     /// </summary>
     public static unsafe DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
     {
         DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
 
-        // Set 1 Bindings
-        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit }; // 2D Shadow Map
-        bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit }; // Cube Shadow Map
+        // 0: 2D Spot / Directional Shadow Map
+        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        // 1: Point Light Shadow Cubemap
+        bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
 
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
@@ -71,7 +70,7 @@ public static class FoxPipelineFactory
     }
 
     /// <summary>
-    /// Set 1: G-Buffer Base Pass Textures (Bayer Matrix, Material Textures)
+    /// Set 0 (GBuffer Base Pass): Material Textures (Albedo, Normal, Bayer Dither Matrix)
     /// </summary>
     public static unsafe DescriptorSetLayout CreateGBufferMaterialDescriptorSetLayout(Vk vk, Device device)
     {
@@ -245,7 +244,7 @@ public static class FoxPipelineFactory
 
     /// <summary>
     /// Fox Engine Deferred Lighting Resolve Pass (Processes G-Buffer + Light Data -> Swapchain)
-    /// Supports L2 SH Probes (9 Vector4s) via Push Constants (320 Bytes total)
+    /// Expected Layout Vector: [DeferredLightingSetLayout (Set 0), ShadowSetLayout (Set 1)]
     /// </summary>
     public static VulkanPipelineBuilder CreateDeferredLightingPipeline(
          Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
@@ -259,7 +258,6 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
             .SetAdditiveBlending()
             .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined)
-            // Kept at 128 bytes to comply with all Vulkan hardware implementation limits
             .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
 
         if (layouts != null)

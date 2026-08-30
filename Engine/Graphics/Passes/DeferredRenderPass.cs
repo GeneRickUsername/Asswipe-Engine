@@ -42,8 +42,7 @@ public sealed class DeferredRenderPass : IDisposable
             MipmapMode = SamplerMipmapMode.Nearest
         };
 
-        Sampler sampler;
-        if (_vk.CreateSampler(_device, &samplerInfo, null, &sampler) != Result.Success)
+        if (_vk.CreateSampler(_device, &samplerInfo, null, out var sampler) != Result.Success)
             throw new Exception("Failed to create G-Buffer Sampler!");
 
         GBufferSampler = sampler;
@@ -51,7 +50,7 @@ public sealed class DeferredRenderPass : IDisposable
 
     public unsafe void InitializeDescriptors(DescriptorSetLayout layout)
     {
-        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[2];
+        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
         poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 };
         poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 };
@@ -64,8 +63,7 @@ public sealed class DeferredRenderPass : IDisposable
             PPoolSizes = poolSizes
         };
 
-        DescriptorPool pool;
-        _vk.CreateDescriptorPool(_device, &poolInfo, null, &pool);
+        _vk.CreateDescriptorPool(_device, &poolInfo, null, out var pool);
         DescriptorPool = pool;
 
         DescriptorSetAllocateInfo allocInfo = new()
@@ -76,8 +74,7 @@ public sealed class DeferredRenderPass : IDisposable
             PSetLayouts = &layout
         };
 
-        DescriptorSet set;
-        _vk.AllocateDescriptorSets(_device, &allocInfo, &set);
+        _vk.AllocateDescriptorSets(_device, &allocInfo, out var set);
         DescriptorSet = set;
     }
 
@@ -98,23 +95,24 @@ public sealed class DeferredRenderPass : IDisposable
 
     public unsafe void UpdateDescriptors(Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize = 0)
     {
-        if (DescriptorSet.Handle == 0) return;
-
-        if (probeBuffer.Handle == 0 || lightBuffer.Handle == 0 || lightBufferSize == 0)
+        if (DescriptorSet.Handle == 0 || probeBuffer.Handle == 0 || lightBuffer.Handle == 0 || lightBufferSize == 0)
             return;
 
+        // 4 G-Buffer Image Samplers
         DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[4];
         imageInfos[0] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT0.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         imageInfos[1] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT1.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         imageInfos[2] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = GBufferRT2.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         imageInfos[3] = new DescriptorImageInfo { Sampler = GBufferSampler, ImageView = DepthTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
 
+        // Buffer Information
         DescriptorBufferInfo probeBufferInfo = new() { Buffer = probeBuffer, Offset = 0, Range = Vk.WholeSize };
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
         WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[7];
 
+        // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
         {
             writes[i] = new WriteDescriptorSet
@@ -128,6 +126,7 @@ public sealed class DeferredRenderPass : IDisposable
             };
         }
 
+        // Binding 4: Probe Storage Buffer
         writes[4] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -138,6 +137,7 @@ public sealed class DeferredRenderPass : IDisposable
             PBufferInfo = &probeBufferInfo
         };
 
+        // Binding 5: Light Storage Buffer
         writes[5] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -148,6 +148,7 @@ public sealed class DeferredRenderPass : IDisposable
             PBufferInfo = &lightBufferInfo
         };
 
+        // Binding 6: Uniform Counts Buffer
         writes[6] = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,

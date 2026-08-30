@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "Asswipe Engine": {
+      "commandName": "Project",
+      "nativeDebugging": false
+    }
+  }
+}

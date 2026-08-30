@@ -1,4 +1,5 @@
-﻿using Silk.NET.Vulkan;
+﻿using System;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
@@ -30,6 +31,7 @@ public static class VulkanBarrierHelper
         PipelineStageFlags sourceStage;
         PipelineStageFlags destinationStage;
 
+        // 1. Undefined -> Color Attachment
         if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ColorAttachmentOptimal)
         {
             barrier.SrcAccessMask = AccessFlags.None;
@@ -37,6 +39,7 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.TopOfPipeBit;
             destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
         }
+        // 2. Color Attachment -> Shader Read
         else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
         {
             barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
@@ -44,6 +47,7 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.FragmentShaderBit;
         }
+        // 3. Depth/Stencil Attachment -> Shader Read
         else if (oldLayout == ImageLayout.DepthStencilAttachmentOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
         {
             barrier.SrcAccessMask = AccessFlags.DepthStencilAttachmentWriteBit;
@@ -51,6 +55,24 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
             destinationStage = PipelineStageFlags.FragmentShaderBit;
         }
+        // 4. Undefined -> Shader Read (Fixes Depth Buffer or Texture Initialization Error)
+        else if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit;
+        }
+        // 5. Undefined -> Depth/Stencil Attachment
+        else if (oldLayout == ImageLayout.Undefined &&
+                (newLayout == ImageLayout.DepthAttachmentOptimal || newLayout == ImageLayout.DepthStencilAttachmentOptimal))
+        {
+            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit;
+            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            destinationStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+        }
+        // 6. Color Attachment -> Present
         else if (oldLayout == ImageLayout.ColorAttachmentOptimal && newLayout == ImageLayout.PresentSrcKhr)
         {
             barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
@@ -58,11 +80,12 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
             destinationStage = PipelineStageFlags.BottomOfPipeBit;
         }
+        // 7. General Depth/Stencil Transitions
         else if (newLayout == ImageLayout.DepthAttachmentOptimal || newLayout == ImageLayout.DepthStencilAttachmentOptimal)
         {
-            barrier.SrcAccessMask = oldLayout == ImageLayout.DepthStencilAttachmentOptimal ? AccessFlags.DepthStencilAttachmentWriteBit : AccessFlags.None;
+            barrier.SrcAccessMask = AccessFlags.DepthStencilAttachmentWriteBit;
             barrier.DstAccessMask = AccessFlags.DepthStencilAttachmentReadBit | AccessFlags.DepthStencilAttachmentWriteBit;
-            sourceStage = oldLayout == ImageLayout.Undefined ? PipelineStageFlags.TopOfPipeBit : PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+            sourceStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
             destinationStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
         }
         else

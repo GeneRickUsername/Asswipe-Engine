@@ -32,15 +32,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     if (ctx.MeshPipeline.Handle == 0 || ctx.MeshPipelineLayout.Handle == 0)
                         return;
 
+                    // 1. Bind G-Buffer Geometry Pipeline
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
 
                     // =========================================================================
-                    // 1. PUSH CONSTANTS FIX (128 Bytes: 64B Model + 64B ViewProj)
+                    // 2. PUSH CONSTANTS (128 Bytes: 64B Model + 64B ViewProj)
                     // =========================================================================
                     Matrix4x4[] pushData = new Matrix4x4[]
                     {
-                        transform.WorldMatrix,      // Offset 0   - Matches pc.model
-                        ctx.ViewProjectionMatrix    // Offset 64  - Matches pc.viewProj
+                        transform.WorldMatrix,      // Offset 0   - Model Matrix
+                        ctx.ViewProjectionMatrix    // Offset 64  - ViewProjection Matrix
                     };
 
                     fixed (Matrix4x4* pData = pushData)
@@ -50,40 +51,40 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             ctx.MeshPipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                             0,
-                            (uint)(sizeof(Matrix4x4) * 2), // 128
+                            (uint)(sizeof(Matrix4x4) * 2), // 128 bytes
                             pData
                         );
                     }
 
                     // =========================================================================
-                    // 2. DESCRIPTOR SET BINDINGS (Set 0 Global/Empty + Set 1 Material)
+                    // 3. DESCRIPTOR SET BINDING (Set 0: Material Textures ONLY)
                     // =========================================================================
+                    DescriptorSet set0 = materialManager.DefaultMaterialDescriptorSet;
 
-                    // Bind Set 1 (Material Descriptor Set)
-                    DescriptorSet set1 = materialManager.DefaultMaterialDescriptorSet;
                     if (e.Has<MaterialComponent>())
                     {
                         ref var matComp = ref e.GetMut<MaterialComponent>();
                         VulkanMaterialAsset? matAsset = materialManager.Get(matComp.MaterialId);
                         if (matAsset != null)
                         {
-                            set1 = matAsset.MaterialDescriptorSet;
+                            set0 = matAsset.MaterialDescriptorSet;
                         }
                     }
 
+                    // Bind only Set 0 for the material pass
                     vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
                         ctx.MeshPipelineLayout,
-                        1, // Set Index 1
-                        1,
-                        &set1,
+                        0,                  // firstSet = 0
+                        1,                  // descriptorSetCount = 1
+                        &set0,
                         0,
                         null
                     );
 
                     // =========================================================================
-                    // 3. VERTEX & INDEX BUFFERS / DRAW
+                    // 4. VERTEX & INDEX BUFFERS / DRAW
                     // =========================================================================
                     Buffer vBuffer = mesh.VertexBuffer;
                     ulong offset = 0;
