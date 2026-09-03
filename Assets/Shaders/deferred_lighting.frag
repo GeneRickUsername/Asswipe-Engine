@@ -1,4 +1,7 @@
-#version 450
+#version 460
+
+// Enable Ray Query extension for inline hardware raytracing
+#extension GL_EXT_ray_query : require
 
 // =============================================================================
 // SET 0: G-BUFFER SAMPLERS & SHADING DATA
@@ -23,8 +26,8 @@ struct DirectLight {
     vec4 position;      // xyz: position, w: type (0=Dir, 1=Point, 2=Spot)
     vec4 direction;     // xyz: forward direction, w: range
     vec4 color;         // rgb: color, a: intensity
-    mat4 lightViewProj; // Matrix for Spot/Directional light space projection
-    vec4 params;        // x: innerCone, y: outerCone, z: shadowBias, w: shadowMapIndex
+    mat4 lightViewProj; // Kept for layout compatibility (unused by RT)
+    vec4 params;        // x: innerCone, y: outerCone, z: shadowBias, w: unused
 };
 
 layout(std430, set = 0, binding = 5) readonly buffer LightBuffer {
@@ -37,10 +40,10 @@ layout(set = 0, binding = 6) uniform LightCounts {
 } u_Counts;
 
 // =============================================================================
-// SET 1: SHADOW MAPS
+// SET 1: RAY TRACING ACCELERATION STRUCTURE
 // =============================================================================
-layout(set = 1, binding = 0) uniform sampler2DShadow u_SpotShadowMap;
-layout(set = 1, binding = 1) uniform samplerCubeShadow u_PointShadowMap;
+// Replaces u_SpotShadowMapArray and u_PointShadowMapArray
+layout(set = 1, binding = 0) uniform accelerationStructureEXT u_TopLevelAS;
 
 // =============================================================================
 // PUSH CONSTANTS & OUTPUTS
@@ -121,43 +124,33 @@ vec3 SampleCascadeTrilinear(vec3 worldPos, vec3 N, uint cascadeIdx) {
 }
 
 // =============================================================================
-// DIRECT SHADOWS & LIGHTING
+// HARDWARE RAY TRACED SHADOWS
 // =============================================================================
-float ComputeShadow2D(vec3 worldPos, vec3 N, DirectLight light) {
-    vec4 lightSpacePos = light.lightViewProj * vec4(worldPos, 1.0);
-    vec3 projCoords = lightSpacePos.xyz / lightSpacePos.w;
-    
-    projCoords.xy = projCoords.xy * 0.5 + 0.5;
+float TraceShadowRay(vec3 worldPos, vec3 N, vec3 rayDir, float maxDistance) {
+    // Offset ray origin along normal to eliminate ray self-intersection (shadow acne)
+    vec3 rayOrigin = worldPos + N * 0.001;
 
-    if (projCoords.z < 0.0 || projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
-        return 1.0;
+    rayQueryEXT rayQuery;
+    rayQueryInitializeEXT(
+        rayQuery, 
+        u_TopLevelAS, 
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, // Stop on first hit for maximum performance
+        0xFF,               // Instance cull mask
+        rayOrigin, 
+        0.001,              // Min ray distance (tMin)
+        rayDir, 
+        maxDistance - 0.002 // Max ray distance (tMax)
+    );
+
+    // Run acceleration structure traversal in hardware
+    while (rayQueryProceedEXT(rayQuery)) {}
+
+    // If an intersection is found, the surface point is shadowed
+    if (rayQueryGetIntersectionTypeEXT(rayQuery, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+        return 0.0; // Shadowed
     }
 
-    vec3 L = normalize(light.position.xyz - worldPos);
-    float bias = max(light.params.z * (1.0 - dot(N, L)), light.params.z * 0.1);
-    float currentDepth = projCoords.z - bias;
-
-    float shadow = 0.0;
-    vec2 texelSize = 1.0 / textureSize(u_SpotShadowMap, 0);
-    for (int x = -1; x <= 1; ++x) {
-        for (int y = -1; y <= 1; ++y) {
-            vec2 offset = vec2(x, y) * texelSize;
-            shadow += texture(u_SpotShadowMap, vec3(projCoords.xy + offset, currentDepth));
-        }
-    }
-    return shadow / 9.0;
-}
-
-float ComputePointShadow(vec3 worldPos, vec3 N, DirectLight light) {
-    vec3 lightToWorld = worldPos - light.position.xyz;
-    float currentDepth = length(lightToWorld);
-    
-    if (currentDepth >= light.direction.w) return 1.0;
-
-    float normalizedDepth = currentDepth / light.direction.w;
-    float bias = max(light.params.z * 2.0 * (1.0 - dot(N, normalize(-lightToWorld))), light.params.z);
-    
-    return texture(u_PointShadowMap, vec4(lightToWorld, normalizedDepth - bias));
+    return 1.0; // Fully Lit
 }
 
 // =============================================================================
@@ -174,7 +167,6 @@ void main() {
         return;
     }
 
-    vec3 debugColor = vec3(0.0);
     vec3 albedo   = texelFetch(u_RT0, pixelCoord, 0).rgb;
     vec3 N        = normalize(texelFetch(u_RT1, pixelCoord, 0).rgb * 2.0 - 1.0);
     vec3 worldPos = ReconstructWorldPos(uv, depth);
@@ -187,44 +179,48 @@ void main() {
 
         vec3 L;
         float attenuation = 1.0;
-        float shadowFactor = 1.0;
+        float maxDistance = 10000.0; // Arbitrary high distance for directional rays
 
-        if (lightType == 0) { // Directional
+        if (lightType == 0) { // Directional Light
             L = normalize(-light.direction.xyz);
-            shadowFactor = ComputeShadow2D(worldPos, N, light);
         } 
-        else if (lightType == 1) { // Point
+        else if (lightType == 1) { // Point Light
             vec3 lightVec = light.position.xyz - worldPos;
             float dist = length(lightVec);
             if (dist > light.direction.w) continue;
 
             L = lightVec / dist;
+            maxDistance = dist;
             attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
-            shadowFactor = ComputePointShadow(worldPos, N, light);
         } 
-        else if (lightType == 2) { // Spot
+        else if (lightType == 2) { // Spot Light
             vec3 lightVec = light.position.xyz - worldPos;
             float dist = length(lightVec);
             if (dist > light.direction.w) continue;
 
             L = lightVec / dist;
+            maxDistance = dist;
             attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
 
             float theta = dot(-L, normalize(light.direction.xyz));
             float epsilon = light.params.x - light.params.y;
             float spotIntensity = clamp((theta - light.params.y) / epsilon, 0.0, 1.0);
             attenuation *= spotIntensity;
-
-            shadowFactor = ComputeShadow2D(worldPos, N, light);
         }
 
+        // Early backface culling: skip raytracing if the surface faces away from the light
         float NdotL = max(dot(N, L), 0.0);
+        float shadowFactor = 0.0;
+
+        if (NdotL > 0.0) {
+            shadowFactor = TraceShadowRay(worldPos, N, L, maxDistance);
+        }
+
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
         directAccumulation += albedo * radiance * NdotL * shadowFactor;
-        debugColor = vec3(shadowFactor);
     }
 
-    // 2. EVALUATE INDIRECT LIGHTING (SH CASCAEDS)
+    // 2. EVALUATE INDIRECT LIGHTING (SH CASCADES)
     float distToCam = length(worldPos - pc.cameraPos.xyz);
     uint cascadeIdx = 0;
     if (distToCam > 32.0) {
@@ -241,6 +237,5 @@ void main() {
     }
 
     // 3. COMPOSITE DIRECT + INDIRECT
-    //out_Color = vec4(directAccumulation + indirectLighting, 1.0);
-    out_Color = vec4(directAccumulation, 1.0); 
+    out_Color = vec4(directAccumulation + indirectLighting, 1.0);
 }

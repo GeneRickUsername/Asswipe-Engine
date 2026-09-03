@@ -199,32 +199,50 @@ public unsafe class VulkanContext : IDisposable
             ShaderDemoteToHelperInvocation = true
         };
 
-        byte* swapchainExtensionName = (byte*)Marshal.StringToHGlobalAnsi(KhrSwapchain.ExtensionName);
+        byte** deviceExtensions = stackalloc byte*[4];
+        deviceExtensions[0] = (byte*)Marshal.StringToHGlobalAnsi(KhrSwapchain.ExtensionName);
+        deviceExtensions[1] = (byte*)Marshal.StringToHGlobalAnsi("VK_KHR_ray_query");
+        deviceExtensions[2] = (byte*)Marshal.StringToHGlobalAnsi("VK_KHR_acceleration_structure");
+        deviceExtensions[3] = (byte*)Marshal.StringToHGlobalAnsi("VK_KHR_deferred_host_operations"); //
 
         PhysicalDeviceFeatures deviceFeatures = new()
         {
             SamplerAnisotropy = true,
         };
 
+        PhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures = new()
+        {
+            SType = StructureType.PhysicalDeviceRayQueryFeaturesKhr,
+            RayQuery = true,
+            PNext = &features13,
+        };
+
+        PhysicalDeviceAccelerationStructureFeaturesKHR asFeatures = new()
+        {
+            SType = StructureType.PhysicalDeviceAccelerationStructureFeaturesKhr,
+            AccelerationStructure = true,
+            PNext = &rayQueryFeatures
+        };
+
         DeviceCreateInfo deviceCreateInfo = new()
         {
             SType = StructureType.DeviceCreateInfo,
-            PNext = &features13,
+            PNext = &asFeatures,
             QueueCreateInfoCount = (uint)uniqueQueueFamilies.Count,
             PQueueCreateInfos = queueCreateInfos,
-            EnabledExtensionCount = 1,
-            PpEnabledExtensionNames = &swapchainExtensionName,
+            EnabledExtensionCount = 4,
+            PpEnabledExtensionNames = deviceExtensions,
             PEnabledFeatures = &deviceFeatures,
         };
 
         if (Vk.CreateDevice(PhysicalDevice, &deviceCreateInfo, null, out var device) != Result.Success)
         {
-            Marshal.FreeHGlobal((nint)swapchainExtensionName);
+            for (int i = 0; i < 4; i++) Marshal.FreeHGlobal((nint)deviceExtensions[i]);
             throw new Exception("[Vulkan Context] Failed to create Vulkan Logical Device.");
         }
 
         Device = device;
-        Marshal.FreeHGlobal((nint)swapchainExtensionName);
+        for (int i = 0; i < 4; i++) Marshal.FreeHGlobal((nint)deviceExtensions[i]);
 
         Vk.GetDeviceQueue(Device, GraphicsQueueFamilyIndex, 0, out var gQueue);
         GraphicsQueue = gQueue;

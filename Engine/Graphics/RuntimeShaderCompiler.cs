@@ -18,6 +18,7 @@ public class RuntimeShaderCompiler : IDisposable
         // Optional: Set optimization level and target Vulkan environment
         _shaderc.CompileOptionsSetOptimizationLevel(_options, OptimizationLevel.Performance);
         _shaderc.CompileOptionsSetTargetEnv(_options, TargetEnv.Vulkan, (uint)EnvVersion.Vulkan13);
+        _shaderc.CompileOptionsSetTargetSpirv(_options, SpirvVersion.Shaderc15);
     }
 
     /// <summary>

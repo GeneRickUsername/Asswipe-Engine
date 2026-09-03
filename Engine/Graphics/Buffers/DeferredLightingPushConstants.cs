@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using System.Runtime.InteropServices;
-using Asswipe.Engine.Components.Graphics;
 
 namespace Asswipe.Engine.Graphics.Buffers;
 

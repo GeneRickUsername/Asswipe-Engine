@@ -45,21 +45,19 @@ public static class FoxPipelineFactory
     }
 
     /// <summary>
-    /// Set 1 (Deferred Lighting Pass): Shadow Maps (2D Spot/Dir + Cubemap)
+    /// Set 1 (Deferred Lighting Pass): Raycast
     /// </summary>
     public static unsafe DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[1];
 
-        // 0: 2D Spot / Directional Shadow Map
-        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
-        // 1: Point Light Shadow Cubemap
-        bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
+        // 0: Raycaster
+        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.AccelerationStructureKhr, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
 
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 2,
+            BindingCount = 1,
             PBindings = bindings
         };
 
@@ -289,7 +287,7 @@ public static class FoxPipelineFactory
             // No color targets (Depth attachment only)
             .SetDynamicRenderingFormats(Array.Empty<Format>(), depthFormat)
             // Matrix model push constant (64 bytes for Matrix4x4)
-            .AddPushConstantRange(ShaderStageFlags.VertexBit, 0, 64);
+            .AddPushConstantRange(ShaderStageFlags.VertexBit, 0, (uint)sizeof(ShadowPushConstants));
 
         if (layouts != null)
         {

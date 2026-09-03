@@ -121,8 +121,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         );
 
         ShadowPipelineBuilder = FoxPipelineFactory.CreateShadowPipeline(
-            Vulkan.Vk, Vulkan.Device, shadowVert, null, ShadowPass.SpotShadowTarget.Format,
-            new[] { ShadowSet1Layout }
+            Vulkan.Vk, Vulkan.Device, shadowVert, null, ShadowPass.SpotShadowTarget.Format
         );
     }
 
@@ -140,7 +139,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
         ExecuteGBufferPass(cmd, (float)deltaTime);
-        ExecuteShadowPass(cmd, (float)deltaTime);
+        //ExecuteShadowPass(cmd, (float)deltaTime);
         ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
 
@@ -315,7 +314,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        ShadowPass.TransitionFallbackCubeMap(cmd);
 
         RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
             swapchain.SwapchainImageViews[swapchain.ImageIndex],
