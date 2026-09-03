@@ -40,15 +40,13 @@ public class ShadowRenderPass : IDisposable
         }
 
         ShadowDescriptorSet = descriptorSet;
-        UpdateDescriptorSet();
     }
 
-    public unsafe void UpdateDescriptorSet(AccelerationStructureKHR accelStruct)
+    public unsafe void UpdateDescriptorSet(VulkanTLAS tlas)
     {
-        if (ShadowDescriptorSet.Handle == 0 || accelStruct.Handle == 0) return;
+        if (ShadowDescriptorSet.Handle == 0 || tlas == null || tlas.Handle.Handle == 0) return;
 
-        // 1. Point to the Acceleration Structure handle
-        AccelerationStructureKHR accelStructHandle = accelStruct;
+        AccelerationStructureKHR accelStructHandle = tlas.Handle;
 
         WriteDescriptorSetAccelerationStructureKHR accelInfo = new()
         {

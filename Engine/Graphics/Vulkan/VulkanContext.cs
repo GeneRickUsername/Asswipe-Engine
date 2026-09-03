@@ -224,10 +224,24 @@ public unsafe class VulkanContext : IDisposable
             PNext = &rayQueryFeatures
         };
 
+        PhysicalDeviceBufferDeviceAddressFeatures bufferDeviceAddressFeatures = new()
+        {
+            SType = StructureType.PhysicalDeviceBufferDeviceAddressFeatures,
+            BufferDeviceAddress = true,
+            PNext = &asFeatures,
+        };
+
+        PhysicalDeviceRayTracingPipelineFeaturesKHR rayTracingFeatures = new()
+        {
+            SType = StructureType.PhysicalDeviceRayTracingPipelineFeaturesKhr,
+            RayTracingPipeline = true,
+            PNext = &bufferDeviceAddressFeatures
+        };
+
         DeviceCreateInfo deviceCreateInfo = new()
         {
             SType = StructureType.DeviceCreateInfo,
-            PNext = &asFeatures,
+            PNext = &rayTracingFeatures,
             QueueCreateInfoCount = (uint)uniqueQueueFamilies.Count,
             PQueueCreateInfos = queueCreateInfos,
             EnabledExtensionCount = 4,

@@ -49,20 +49,23 @@ public static class FoxPipelineFactory
     /// </summary>
     public static unsafe DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[1];
-
-        // 0: Raycaster
-        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.AccelerationStructureKhr, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
+        DescriptorSetLayoutBinding binding = new()
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.AccelerationStructureKhr,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.FragmentBit | ShaderStageFlags.RaygenBitKhr
+        };
 
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
             BindingCount = 1,
-            PBindings = bindings
+            PBindings = &binding
         };
 
         if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
-            throw new Exception("[FoxPipelineFactory] Failed to create Shadow SetLayout.");
+            throw new Exception("Failed to create Shadow Map / Acceleration Structure descriptor layout.");
 
         return layout;
     }
