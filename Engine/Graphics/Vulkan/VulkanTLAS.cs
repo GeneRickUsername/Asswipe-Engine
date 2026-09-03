@@ -15,7 +15,7 @@ public class VulkanTLAS : IDisposable
     public AccelerationStructureKHR Handle { get; private set; }
     public VulkanBuffer StructureBuffer { get; private set; } = null!;
     public VulkanBuffer InstanceBuffer { get; private set; } = null!;
-    public ulong DeviceAddress { get; private set; }
+    public VulkanBuffer ScratchBuffer { get; private set; } = null!;
 
     public VulkanTLAS(Vk vk, Device device, PhysicalDevice physicalDevice, KhrAccelerationStructure khrAccel)
     {
@@ -32,28 +32,29 @@ public class VulkanTLAS : IDisposable
     {
         uint instanceCount = (uint)instances.Length;
 
-        // If no instances, build a dummy empty instance to keep the TLAS valid
         if (instanceCount == 0)
         {
             var dummyInstance = new AccelerationStructureInstanceKHR();
             instances = new ReadOnlySpan<AccelerationStructureInstanceKHR>(ref dummyInstance);
             instanceCount = 1;
-        }
+        }   
 
-        // 1. Create and upload Instance Buffer
         ulong instanceBufferSize = (ulong)(sizeof(AccelerationStructureInstanceKHR) * instanceCount);
 
-        InstanceBuffer?.Dispose();
-        InstanceBuffer = bufferManager.CreateBuffer(
-            instanceBufferSize,
-            BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr | BufferUsageFlags.ShaderDeviceAddressBit,
-            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
-        );
+        // Reuse InstanceBuffer instead of reallocating every frame
+        if (InstanceBuffer == null || InstanceBuffer.Size < instanceBufferSize)
+        {
+            InstanceBuffer?.Dispose();
+            InstanceBuffer = bufferManager.CreateBuffer(
+                instanceBufferSize,
+                BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr | BufferUsageFlags.ShaderDeviceAddressBit,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+            );
+        }
 
         InstanceBuffer.MapAndCopy(instances);
         ulong instanceDataAddress = bufferManager.GetBufferDeviceAddress(InstanceBuffer.Handle);
 
-        // 2. Wrap instance buffer address into geometry data
         AccelerationStructureGeometryInstancesDataKHR geometryInstances = new()
         {
             SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
@@ -69,7 +70,6 @@ public class VulkanTLAS : IDisposable
             Flags = GeometryFlagsKHR.OpaqueBitKhr
         };
 
-        // 3. Define Build Geometry Info
         AccelerationStructureBuildGeometryInfoKHR buildInfo = new()
         {
             SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
@@ -80,7 +80,6 @@ public class VulkanTLAS : IDisposable
             PGeometries = &geometry
         };
 
-        // 4. Query Size Requirements
         AccelerationStructureBuildSizesInfoKHR sizeInfo = new()
         {
             SType = StructureType.AccelerationStructureBuildSizesInfoKhr
@@ -94,7 +93,7 @@ public class VulkanTLAS : IDisposable
             &sizeInfo
         );
 
-        // 5. Allocate TLAS Output Buffer (Reallocate if needed)
+        // Resize TLAS Structure Buffer if needed
         if (StructureBuffer == null || StructureBuffer.Size < sizeInfo.AccelerationStructureSize)
         {
             if (Handle.Handle != 0)
@@ -110,7 +109,6 @@ public class VulkanTLAS : IDisposable
                 MemoryPropertyFlags.DeviceLocalBit
             );
 
-            // 6. Create TLAS Handle
             AccelerationStructureCreateInfoKHR createInfo = new()
             {
                 SType = StructureType.AccelerationStructureCreateInfoKhr,
@@ -127,19 +125,22 @@ public class VulkanTLAS : IDisposable
 
         buildInfo.DstAccelerationStructure = Handle;
 
-        // 7. Allocate Temporary Scratch Buffer
-        using var scratchBuffer = bufferManager.CreateBuffer(
-            sizeInfo.BuildScratchSize,
-            BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
-            MemoryPropertyFlags.DeviceLocalBit
-        );
+        // Resize persistent Scratch Buffer if needed (Do not use auto-dispose using blocks on active GPU memory!)
+        if (ScratchBuffer == null || ScratchBuffer.Size < sizeInfo.BuildScratchSize)
+        {
+            ScratchBuffer?.Dispose();
+            ScratchBuffer = bufferManager.CreateBuffer(
+                sizeInfo.BuildScratchSize,
+                BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+                MemoryPropertyFlags.DeviceLocalBit
+            );
+        }
 
         buildInfo.ScratchData = new DeviceOrHostAddressKHR
         {
-            DeviceAddress = bufferManager.GetBufferDeviceAddress(scratchBuffer.Handle)
+            DeviceAddress = bufferManager.GetBufferDeviceAddress(ScratchBuffer.Handle)
         };
 
-        // 8. Record Build Command
         AccelerationStructureBuildRangeInfoKHR rangeInfo = new()
         {
             PrimitiveCount = instanceCount,
@@ -151,7 +152,7 @@ public class VulkanTLAS : IDisposable
         AccelerationStructureBuildRangeInfoKHR* pRangeInfo = &rangeInfo;
         _khrAccel.CmdBuildAccelerationStructures(cmd, 1, &buildInfo, &pRangeInfo);
 
-        // 9. Memory Barrier
+        // Fixed Pipeline Stage Barriers (Removed RayTracingShaderBitKhr)
         MemoryBarrier barrier = new()
         {
             SType = StructureType.MemoryBarrier,
@@ -162,20 +163,12 @@ public class VulkanTLAS : IDisposable
         _vk.CmdPipelineBarrier(
             cmd,
             PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.RayTracingShaderBitKhr,
+            PipelineStageFlags.FragmentShaderBit,
             0,
             1, &barrier,
             0, null,
             0, null
         );
-
-        // 10. Query Device Address
-        AccelerationStructureDeviceAddressInfoKHR addressInfo = new()
-        {
-            SType = StructureType.AccelerationStructureDeviceAddressInfoKhr,
-            AccelerationStructure = Handle
-        };
-        DeviceAddress = _khrAccel.GetAccelerationStructureDeviceAddress(_device, &addressInfo);
     }
 
     public unsafe void Dispose()
@@ -183,5 +176,6 @@ public class VulkanTLAS : IDisposable
         if (Handle.Handle != 0) _khrAccel.DestroyAccelerationStructure(_device, Handle, null);
         StructureBuffer?.Dispose();
         InstanceBuffer?.Dispose();
+        ScratchBuffer?.Dispose();
     }
 }

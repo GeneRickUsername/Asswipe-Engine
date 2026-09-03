@@ -1,74 +1,17 @@
 ﻿using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Managers;
-
-public unsafe struct HostMappedBuffer
-{
-    public Buffer Buffer;
-    public DeviceMemory Memory;
-    public void* MappedPtr;
-}
-
-public unsafe class VulkanBuffer : IDisposable
-{
-    private readonly Vk _vk;
-    private readonly Device _device;
-
-    public Buffer Handle { get; }
-    public DeviceMemory Memory { get; }
-    public ulong Size { get; }
-    public void* MappedPtr { get; private set; }
-
-    public VulkanBuffer(Vk vk, Device device, Buffer handle, DeviceMemory memory, ulong size, void* mappedPtr = null)
-    {
-        _vk = vk;
-        _device = device;
-        Handle = handle;
-        Memory = memory;
-        Size = size;
-        MappedPtr = mappedPtr;
-    }
-
-    public void MapAndCopy<T>(ReadOnlySpan<T> data) where T : unmanaged
-    {
-        fixed (T* srcPtr = data)
-        {
-            ulong dataSize = (ulong)(sizeof(T) * data.Length);
-
-            if (MappedPtr != null)
-            {
-                System.Buffer.MemoryCopy(srcPtr, MappedPtr, Size, dataSize);
-            }
-            else
-            {
-                void* mapPtr;
-                _vk.MapMemory(_device, Memory, 0, dataSize, 0, &mapPtr);
-                System.Buffer.MemoryCopy(srcPtr, mapPtr, Size, dataSize);
-                _vk.UnmapMemory(_device, Memory);
-            }
-        }
-    }
-
-    public void Dispose()
-    {
-        if (MappedPtr != null)
-        {
-            _vk.UnmapMemory(_device, Memory);
-            MappedPtr = null;
-        }
-
-        if (Handle.Handle != 0) _vk.DestroyBuffer(_device, Handle, null);
-        if (Memory.Handle != 0) _vk.FreeMemory(_device, Memory, null);
-    }
-}
 
 public unsafe class VulkanBufferManager : IDisposable
 {
     private readonly Vk _vk;
     private readonly Device _device;
     private readonly PhysicalDevice _physicalDevice;
+    private readonly CommandPool _commandPool;
+    private readonly Queue _queue;
 
     // Fixed Engine Buffers
     public Buffer ProbeBuffer { get; private set; }
@@ -89,11 +32,20 @@ public unsafe class VulkanBufferManager : IDisposable
     public int MaxProbes { get; }
     public int MaxLights { get; }
 
-    public VulkanBufferManager(Vk vk, Device device, PhysicalDevice physicalDevice, int maxProbes = 256, int maxLights = 1024)
+    public VulkanBufferManager(
+        Vk vk,
+        Device device,
+        PhysicalDevice physicalDevice,
+        CommandPool commandPool,
+        Queue queue,
+        int maxProbes = 256,
+        int maxLights = 1024)
     {
         _vk = vk;
         _device = device;
         _physicalDevice = physicalDevice;
+        _commandPool = commandPool;
+        _queue = queue;
         MaxProbes = maxProbes;
         MaxLights = maxLights;
 
@@ -133,19 +85,8 @@ public unsafe class VulkanBufferManager : IDisposable
         }
     }
 
-    public VulkanBuffer CreateBuffer(ulong size, BufferUsageFlags usage, MemoryPropertyFlags properties)
+    public DeviceMemory AllocateBufferMemory(Buffer buffer, MemoryPropertyFlags properties)
     {
-        BufferCreateInfo bufferInfo = new()
-        {
-            SType = StructureType.BufferCreateInfo,
-            Size = size,
-            Usage = usage,
-            SharingMode = SharingMode.Exclusive
-        };
-
-        if (_vk.CreateBuffer(_device, &bufferInfo, null, out Buffer buffer) != Result.Success)
-            throw new Exception("[VulkanBufferManager] Failed to create buffer.");
-
         _vk.GetBufferMemoryRequirements(_device, buffer, out MemoryRequirements memReqs);
 
         uint memoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, properties);
@@ -159,7 +100,7 @@ public unsafe class VulkanBufferManager : IDisposable
         MemoryAllocateInfo allocInfo = new()
         {
             SType = StructureType.MemoryAllocateInfo,
-            PNext = usage.HasFlag(BufferUsageFlags.ShaderDeviceAddressBit) ? &flagsInfo : null,
+            PNext = &flagsInfo,
             AllocationSize = memReqs.Size,
             MemoryTypeIndex = memoryTypeIndex
         };
@@ -168,6 +109,85 @@ public unsafe class VulkanBufferManager : IDisposable
             throw new Exception("[VulkanBufferManager] Failed to allocate buffer memory.");
 
         _vk.BindBufferMemory(_device, buffer, memory, 0);
+        return memory;
+    }
+
+    public ulong CreateScratchBuffer(ulong size, out Buffer scratchBuffer, out DeviceMemory scratchMemory)
+    {
+        BufferCreateInfo bufferInfo = new()
+        {
+            SType = StructureType.BufferCreateInfo,
+            Size = size,
+            Usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            SharingMode = SharingMode.Exclusive
+        };
+
+        if (_vk.CreateBuffer(_device, &bufferInfo, null, out scratchBuffer) != Result.Success)
+            throw new Exception("[VulkanBufferManager] Failed to create scratch buffer.");
+
+        scratchMemory = AllocateBufferMemory(scratchBuffer, MemoryPropertyFlags.DeviceLocalBit);
+        return GetBufferDeviceAddress(scratchBuffer);
+    }
+
+    public void FreeScratchBuffer(Buffer scratchBuffer, DeviceMemory scratchMemory)
+    {
+        if (scratchBuffer.Handle != 0) _vk.DestroyBuffer(_device, scratchBuffer, null);
+        if (scratchMemory.Handle != 0) _vk.FreeMemory(_device, scratchMemory, null);
+    }
+
+    public CommandBuffer BeginSingleTimeCommands()
+    {
+        CommandBufferAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.CommandBufferAllocateInfo,
+            Level = CommandBufferLevel.Primary,
+            CommandPool = _commandPool,
+            CommandBufferCount = 1
+        };
+
+        _vk.AllocateCommandBuffers(_device, &allocInfo, out CommandBuffer commandBuffer);
+
+        CommandBufferBeginInfo beginInfo = new()
+        {
+            SType = StructureType.CommandBufferBeginInfo,
+            Flags = CommandBufferUsageFlags.OneTimeSubmitBit
+        };
+
+        _vk.BeginCommandBuffer(commandBuffer, &beginInfo);
+        return commandBuffer;
+    }
+
+    public void EndSingleTimeCommands(CommandBuffer commandBuffer)
+    {
+        _vk.EndCommandBuffer(commandBuffer);
+
+        SubmitInfo submitInfo = new()
+        {
+            SType = StructureType.SubmitInfo,
+            CommandBufferCount = 1,
+            PCommandBuffers = &commandBuffer
+        };
+
+        _vk.QueueSubmit(_queue, 1, &submitInfo, default);
+        _vk.QueueWaitIdle(_queue);
+
+        _vk.FreeCommandBuffers(_device, _commandPool, 1, &commandBuffer);
+    }
+
+    public VulkanBuffer CreateBuffer(ulong size, BufferUsageFlags usage, MemoryPropertyFlags properties)
+    {
+        BufferCreateInfo bufferInfo = new()
+        {
+            SType = StructureType.BufferCreateInfo,
+            Size = size,
+            Usage = usage,
+            SharingMode = SharingMode.Exclusive
+        };
+
+        if (_vk.CreateBuffer(_device, &bufferInfo, null, out Buffer buffer) != Result.Success)
+            throw new Exception("[VulkanBufferManager] Failed to create buffer.");
+
+        DeviceMemory memory = AllocateBufferMemory(buffer, properties);
 
         void* mappedPtr = null;
         if (properties.HasFlag(MemoryPropertyFlags.HostVisibleBit))
@@ -200,22 +220,7 @@ public unsafe class VulkanBufferManager : IDisposable
         };
 
         _vk.CreateBuffer(_device, &bufferInfo, null, out Buffer buffer);
-        _vk.GetBufferMemoryRequirements(_device, buffer, out MemoryRequirements memReqs);
-
-        uint memoryTypeIndex = FindMemoryType(
-            memReqs.MemoryTypeBits,
-            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
-        );
-
-        MemoryAllocateInfo allocInfo = new()
-        {
-            SType = StructureType.MemoryAllocateInfo,
-            AllocationSize = memReqs.Size,
-            MemoryTypeIndex = memoryTypeIndex
-        };
-
-        _vk.AllocateMemory(_device, &allocInfo, null, out DeviceMemory memory);
-        _vk.BindBufferMemory(_device, buffer, memory, 0);
+        DeviceMemory memory = AllocateBufferMemory(buffer, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         void* mappedPtr;
         _vk.MapMemory(_device, memory, 0, size, 0, &mappedPtr);

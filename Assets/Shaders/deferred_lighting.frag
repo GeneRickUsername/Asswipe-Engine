@@ -167,6 +167,7 @@ void main() {
         return;
     }
 
+    vec3 debugColor = vec3(0.0);
     vec3 albedo   = texelFetch(u_RT0, pixelCoord, 0).rgb;
     vec3 N        = normalize(texelFetch(u_RT1, pixelCoord, 0).rgb * 2.0 - 1.0);
     vec3 worldPos = ReconstructWorldPos(uv, depth);
@@ -237,5 +238,7 @@ void main() {
     }
 
     // 3. COMPOSITE DIRECT + INDIRECT
-    out_Color = vec4(directAccumulation + indirectLighting, 1.0);
+    //out_Color = vec4(directAccumulation + indirectLighting, 1.0);
+    debugColor = directAccumulation;
+    out_Color = vec4(debugColor, 1.0);
 }

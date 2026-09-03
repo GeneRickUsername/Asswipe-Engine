@@ -1,4 +1,5 @@
-﻿using Silk.NET.Vulkan;
+﻿using System;
+using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Graphics.Vulkan
@@ -14,9 +15,13 @@ namespace Asswipe.Engine.Graphics.Vulkan
         public DeviceMemory IndexMemory { get; private set; }
         public uint IndexCount { get; private set; }
 
+        // BLAS properties for Ray Tracing
+        public VulkanBLAS? Blas { get; set; }
+        public ulong BlasDeviceAddress { get; set; }
+
         public int RefCount { get; private set; } = 1;
 
-        public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount)
+        public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount, VulkanBLAS? blas = null, ulong blasDeviceAddress = 0)
         {
             _vk = vk;
             _device = device;
@@ -25,6 +30,8 @@ namespace Asswipe.Engine.Graphics.Vulkan
             IndexBuffer = iBuffer;
             IndexMemory = iMem;
             IndexCount = indexCount;
+            Blas = blas;
+            BlasDeviceAddress = blasDeviceAddress;
         }
 
         public void AddRef() => RefCount++;
@@ -34,6 +41,7 @@ namespace Asswipe.Engine.Graphics.Vulkan
         {
             unsafe
             {
+                Blas?.Dispose();
                 if (VertexBuffer.Handle != 0) _vk.DestroyBuffer(_device, VertexBuffer, null);
                 if (VertexMemory.Handle != 0) _vk.FreeMemory(_device, VertexMemory, null);
                 if (IndexBuffer.Handle != 0) _vk.DestroyBuffer(_device, IndexBuffer, null);

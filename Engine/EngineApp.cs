@@ -1,4 +1,5 @@
 ﻿using System;
+using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
@@ -70,7 +71,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
-        BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
+        BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue);
 
         // Initialize Acceleration Structure Extension
         if (!Vulkan.Vk.TryGetDeviceExtension(Vulkan.Instance, Vulkan.Device, out KhrAccelerationStructure khrAccel))
@@ -88,8 +89,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         DeferredPass = new DeferredRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         DeferredPass.InitializeDescriptors(DeferredSet0Layout);
 
-        ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.DescriptorPool);
-        ShadowPass.InitializeDescriptors(ShadowSet1Layout);
+        ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.DescriptorPool);
+        ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
 
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         TextureManager = new VulkanTextureManager(Vulkan);
@@ -134,10 +135,6 @@ public abstract class EngineApp : EngineClass, IDisposable
             Vulkan.Vk, Vulkan.Device, deferredVert, deferredFrag, colorFormat,
             new[] { DeferredSet0Layout, ShadowSet1Layout }
         );
-
-        ShadowPipelineBuilder = FoxPipelineFactory.CreateShadowPipeline(
-            Vulkan.Vk, Vulkan.Device, shadowVert, null, ShadowPass.SpotShadowTarget.Format
-        );
     }
 
     private unsafe void InternalRender(double deltaTime)
@@ -157,7 +154,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         BuildAccelerationStructure(cmd);
 
         // 2. Update Descriptor Set with current TLAS
-        ShadowPass.UpdateDescriptorSet(Tlas);
+        ShadowPass.UpdateDescriptorSet(Tlas, swapchain.CurrentFrame);
 
         // 3. Execute Render Passes
         ExecuteGBufferPass(cmd, (float)deltaTime);
@@ -168,18 +165,84 @@ public abstract class EngineApp : EngineClass, IDisposable
         swapchain.EndFrame(cmd);
     }
 
-    private void BuildAccelerationStructure(CommandBuffer cmd)
+    private unsafe void BuildAccelerationStructure(CommandBuffer cmd)
     {
-        // Example dynamic instances retrieved from scene/ECS
-        // Replace this with your actual BLAS instances collected from entities/meshes
         Span<AccelerationStructureInstanceKHR> instances = GetSceneInstances();
+        if (instances.IsEmpty) return;
+
+        // 1. Upload instances and trigger TLAS build commands into the command buffer
         Tlas.Build(cmd, instances, BufferManager);
+
+        // 2. Insert execution barrier to guarantee TLAS construction finishes before ray queries run
+        MemoryBarrier barrier = new()
+        {
+            SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.AccelerationStructureWriteBitKhr,
+            DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr
+        };
+
+        Vulkan.Vk.CmdPipelineBarrier(
+            cmd,
+            PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.RayTracingShaderBitKhr,
+            0,
+            1, &barrier,
+            0, null,
+            0, null
+        );
     }
 
-    protected virtual AccelerationStructureInstanceKHR[] GetSceneInstances()
+    protected unsafe AccelerationStructureInstanceKHR[] GetSceneInstances()
     {
-        // Override or retrieve BLAS instance descriptors from scene components
-        return Array.Empty<AccelerationStructureInstanceKHR>();
+        var meshManager = Core.World.Get<EngineContext>().MeshManager;
+        var instances = new List<AccelerationStructureInstanceKHR>();
+
+        // Use .Each() to iterate matching ECS entities
+        Core.World.Query<TransformComponent, MeshComponent>()
+            .Each((e, ref transform, ref meshComp) =>
+            {
+                VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
+                if (mesh == null || mesh.BlasDeviceAddress == 0) return;
+
+                // Convert System.Numerics.Matrix4x4 to Vulkan 3x4 TransformMatrixKHR
+                var m = transform.WorldMatrix;
+                TransformMatrixKHR vulkanTransform = new()
+                {
+                    Matrix = new float[]
+                    {
+                    m.M11, m.M21, m.M31, m.M41,
+                    m.M12, m.M22, m.M32, m.M42,
+                    m.M13, m.M23, m.M33, m.M43
+                    }
+                };
+
+                instances.Add(new AccelerationStructureInstanceKHR
+                {
+                    Transform = vulkanTransform,
+                    InstanceCustomIndex = (uint)e.Id, // Pass Entity ID for hit shading / material lookups
+                    Mask = 0xFF, // Matches rayQuery mask in GLSL
+                    InstanceShaderBindingTableRecordOffset = 0,
+                    Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                    AccelerationStructureReference = mesh.BlasDeviceAddress
+                });
+            });
+
+        return instances.ToArray();
+    }
+
+    // Convert System.Numerics.Matrix4x4 (Row-Major or Column-Major) to Vulkan TransformMatrixKHR (3x4 Row-Major Matrix)
+    private TransformMatrixKHR ConvertToVulkanMatrix(System.Numerics.Matrix4x4 m)
+    {
+        // Transpose to Row-Major for Vulkan RT hardware matrix format
+        return new TransformMatrixKHR
+        {
+            Matrix = new float[]
+            {
+            m.M11, m.M21, m.M31, m.M41,
+            m.M12, m.M22, m.M32, m.M42,
+            m.M13, m.M23, m.M33, m.M43
+            }
+        };
     }
 
     private unsafe void ExecuteGBufferPass(CommandBuffer cmd, float deltaTime)
@@ -310,7 +373,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         DescriptorSet* sets = stackalloc DescriptorSet[2];
         sets[0] = DeferredPass.DescriptorSet;
-        sets[1] = ShadowPass.ShadowDescriptorSet;
+        sets[1] = ShadowPass.ShadowDescriptorSets[swapchain.CurrentFrame];
 
         Vulkan.Vk.CmdBindDescriptorSets(
             cmd,

@@ -8,4 +8,4 @@
     lightType: Point
     color: [1,1,1]
     intensity: 1
-    range: 5
+    range: 50

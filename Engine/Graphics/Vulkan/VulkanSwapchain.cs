@@ -31,7 +31,7 @@ public class VulkanSwapchain : IDisposable
 
     public uint CurrentFrame { get; private set; }
     public uint ImageIndex { get; private set; }
-    public const int MaxFramesInFlight = 2;
+    public uint MaxFramesInFlight = 2;
 
     public bool IsSizeDirty { get; set; } = false;
 
