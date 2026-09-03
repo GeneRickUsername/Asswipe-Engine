@@ -129,7 +129,7 @@ float ComputeShadow2D(vec3 worldPos, vec3 N, DirectLight light) {
     
     projCoords.xy = projCoords.xy * 0.5 + 0.5;
 
-    if (projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
+    if (projCoords.z < 0.0 || projCoords.z > 1.0 || projCoords.x < 0.0 || projCoords.x > 1.0 || projCoords.y < 0.0 || projCoords.y > 1.0) {
         return 1.0;
     }
 
@@ -174,6 +174,7 @@ void main() {
         return;
     }
 
+    vec3 debugColor = vec3(0.0);
     vec3 albedo   = texelFetch(u_RT0, pixelCoord, 0).rgb;
     vec3 N        = normalize(texelFetch(u_RT1, pixelCoord, 0).rgb * 2.0 - 1.0);
     vec3 worldPos = ReconstructWorldPos(uv, depth);
@@ -220,6 +221,7 @@ void main() {
         float NdotL = max(dot(N, L), 0.0);
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
         directAccumulation += albedo * radiance * NdotL * shadowFactor;
+        debugColor = vec3(shadowFactor);
     }
 
     // 2. EVALUATE INDIRECT LIGHTING (SH CASCAEDS)
@@ -240,5 +242,5 @@ void main() {
 
     // 3. COMPOSITE DIRECT + INDIRECT
     //out_Color = vec4(directAccumulation + indirectLighting, 1.0);
-    out_Color = vec4(albedo, 1.0);
+    out_Color = vec4(directAccumulation, 1.0); 
 }

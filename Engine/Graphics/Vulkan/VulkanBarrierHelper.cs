@@ -8,7 +8,8 @@ public static class VulkanBarrierHelper
     public static unsafe void TransitionImageLayout(
         Vk vk, CommandBuffer cmd, Image image,
         ImageLayout oldLayout, ImageLayout newLayout,
-        ImageAspectFlags aspectMask = ImageAspectFlags.ColorBit)
+        ImageAspectFlags aspectMask = ImageAspectFlags.ColorBit,
+        uint layerCount = 1)
     {
         ImageMemoryBarrier barrier = new()
         {
@@ -24,7 +25,7 @@ public static class VulkanBarrierHelper
                 BaseMipLevel = 0,
                 LevelCount = 1,
                 BaseArrayLayer = 0,
-                LayerCount = 1
+                LayerCount = layerCount
             }
         };
 

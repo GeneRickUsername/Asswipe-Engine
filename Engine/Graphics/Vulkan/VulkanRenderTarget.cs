@@ -12,6 +12,8 @@ public unsafe class VulkanRenderTarget : IDisposable
     public ImageView ImageView { get; protected set; }
     public Format Format { get; protected set; }
     public Extent2D Extent { get; protected set; }
+    public uint Width => Extent.Width;
+    public uint Height => Extent.Height;
 
     /// <summary>
     /// Constructs a general-purpose color render target (e.g., G-Buffer RTs or Offscreen Color Buffers)

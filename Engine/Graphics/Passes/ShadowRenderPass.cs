@@ -1,6 +1,5 @@
-﻿using Silk.NET.Vulkan;
-using Asswipe.Engine.Graphics.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
+﻿using Asswipe.Engine.Graphics.Vulkan;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Passes;
 
@@ -86,6 +85,19 @@ public class ShadowRenderPass : IDisposable
 
         if (_vk.CreateImageView(_device, &viewInfo, null, out _fallbackCubeImageView) != Result.Success)
             throw new Exception("[ShadowRenderPass] Failed to create fallback cube image view.");
+    }
+
+    public unsafe void TransitionFallbackCubeMap(CommandBuffer cmd)
+    {
+        VulkanBarrierHelper.TransitionImageLayout(
+            _vk,
+            cmd,
+            _fallbackCubeImage,
+            ImageLayout.Undefined,
+            ImageLayout.ShaderReadOnlyOptimal,
+            ImageAspectFlags.DepthBit,
+            layerCount: 6
+        );
     }
 
     public unsafe void InitializeDescriptors(DescriptorSetLayout shadowSet1Layout)

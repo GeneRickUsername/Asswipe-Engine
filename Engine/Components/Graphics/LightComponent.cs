@@ -4,9 +4,9 @@ namespace Asswipe.Engine.Components.Graphics;
 
 public enum LightType : byte
 {
-    Point = 0,
-    Spot = 1,
-    Directional = 2
+    Directional = 0,
+    Point = 1,
+    Spot = 2,
 }
 
 public struct LightComponent : IComponent

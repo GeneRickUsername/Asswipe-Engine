@@ -6,7 +6,7 @@
     <RootNamespace>Asswipe</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,14 +24,5 @@
 	<Content Include="Assets\**\*.*">
 	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	</Content>
-	<Content Include="Assets\Prototypes\**\*.*">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</Content>
   </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Assets\Fonts\" />
-    <Folder Include="Assets\Maps\" />
-  </ItemGroup>
-
 </Project>

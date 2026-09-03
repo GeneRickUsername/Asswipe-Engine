@@ -42,11 +42,11 @@ entities:
   - uid: 7
     components:
     - type: Transform
-      position: [0, 0, 0]
+      position: [0, 0, 15]
 
 - proto: Light
   entities:
   - uid: 8
     components:
     - type: Transform
-      position: [0, 0, 0]
+      position: [0, 0, -8]

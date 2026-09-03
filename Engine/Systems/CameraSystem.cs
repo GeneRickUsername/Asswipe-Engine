@@ -31,7 +31,7 @@ public sealed class CameraSystem : EntitySystem
 
                 Matrix4x4 view = Matrix4x4.CreateLookAt(position, position + forward, up);
 
-                float fov = (float)(Math.Clamp(camera.FieldOfView / (Math.PI * 180), 0.001f, MathF.PI - 0.001f));
+                float fov = (float)(Math.Clamp(camera.FieldOfView * Math.PI / 180, 0.001f, MathF.PI - 0.001f));
                 // Compute Projection Matrix
                 Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(
                     fov,
@@ -45,6 +45,10 @@ public sealed class CameraSystem : EntitySystem
 
                 // Pass computed matrix to the frame context for rendering systems
                 frameCtx.ViewProjectionMatrix = view * proj;
+
+                if (!Matrix4x4.Invert(frameCtx.ViewProjectionMatrix, out frameCtx.DeferredLightingPushConstants.InvViewProj))
+                    LogWarning($"Failed to invert matrix {frameCtx.ViewProjectionMatrix}");
+                frameCtx.DeferredLightingPushConstants.CameraView = new Vector4(position, 1);
             });
     }
 }

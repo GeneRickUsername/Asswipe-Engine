@@ -71,10 +71,28 @@ public sealed partial class LightGatherSystem : EntitySystem
                     // Direct reference to destination in mapped memory
                     ref GpuLightData dst = ref *(lightCtx.HostLightsPtr + lightCtx.ActiveLightCount);
 
-                    dst.PositionWS = new Vector4(worldPos, lightComp.Range);
-                    dst.Color = new Vector4(lightComp.Color * lightComp.Intensity, (float)lightComp.LightType);
-                    dst.DirectionWS = new Vector4(worldDir, MathF.Cos(lightComp.InnerConeAngle));
-                    dst.SpotParams = new Vector4(MathF.Cos(lightComp.OuterConeAngle), lightComp.ShadowIndex, 0f, 0f);
+                    dst.PositionWS = new Vector4(worldPos, (float)lightComp.LightType);
+                    dst.Color = new Vector4(lightComp.Color, lightComp.Intensity);
+                    dst.DirectionWS = new Vector4(worldDir, lightComp.Range);
+                    dst.SpotParams = new Vector4(MathF.Cos(lightComp.InnerConeAngle), MathF.Cos(lightComp.OuterConeAngle), 0.005f, lightComp.ShadowIndex);
+
+                    Matrix4x4 lightView = Matrix4x4.CreateLookAt(worldPos, worldPos + worldDir, Vector3.UnitY);
+                    Matrix4x4 lightProj = Matrix4x4.Identity;
+
+                    if (lightComp.LightType == LightType.Spot)
+                    {
+                        // Spot lights use perspective projection based on outer cone angle
+                        float fov = lightComp.OuterConeAngle * 2.0f;
+                        lightProj = Matrix4x4.CreatePerspectiveFieldOfView(fov, 1.0f, 0.1f, lightComp.Range);
+                    }
+                    else if (lightComp.LightType == LightType.Directional)
+                    {
+                        // Directional lights use orthographic projection
+                        float orthoSize = 20.0f; // Adjust based on scene scale / shadow map coverage
+                        lightProj = Matrix4x4.CreateOrthographic(orthoSize, orthoSize, 0.1f, lightComp.Range);
+                    }
+
+                    dst.LightViewProj = lightView * lightProj;
 
                     lightCtx.ActiveLightCount++;
                 }

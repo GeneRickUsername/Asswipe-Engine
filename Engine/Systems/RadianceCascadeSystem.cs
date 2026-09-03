@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Systems;
 
@@ -107,6 +108,10 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
 
                 ref var frameCtx = ref world.GetMut<RenderFrameContextComponent>();
                 ref var lightCtx = ref frameCtx.LightBufferContext;
+
+                frameCtx.DeferredLightingPushConstants.CascadeGridParams0 = new Vector4(2.0f, 8.0f, 0.0f, 0.0f);
+                frameCtx.DeferredLightingPushConstants.CascadeGridParams1 = new Vector4(8.0f, 8.0f, 0.0f, 0.0f);
+                frameCtx.DeferredLightingPushConstants.CascadeGridParams2 = new Vector4(32.0f, 8.0f, 0.0f, 0.0f);
 
                 unsafe
                 {

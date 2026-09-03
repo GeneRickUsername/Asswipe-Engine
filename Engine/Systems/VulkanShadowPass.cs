@@ -42,7 +42,7 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                             cmd,
                             PipelineBindPoint.Graphics,
                             ctx.ShadowPipelineLayout,
-                            1, // set 1
+                            0   , // set 1
                             1,
                             &set1,
                             0,

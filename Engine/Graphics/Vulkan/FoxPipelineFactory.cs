@@ -52,9 +52,9 @@ public static class FoxPipelineFactory
         DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
 
         // 0: 2D Spot / Directional Shadow Map
-        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        bindings[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
         // 1: Point Light Shadow Cubemap
-        bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
+        bindings[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
 
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
@@ -246,7 +246,7 @@ public static class FoxPipelineFactory
     /// Fox Engine Deferred Lighting Resolve Pass (Processes G-Buffer + Light Data -> Swapchain)
     /// Expected Layout Vector: [DeferredLightingSetLayout (Set 0), ShadowSetLayout (Set 1)]
     /// </summary>
-    public static VulkanPipelineBuilder CreateDeferredLightingPipeline(
+    public unsafe static VulkanPipelineBuilder CreateDeferredLightingPipeline(
          Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
     {
         var builder = new VulkanPipelineBuilder(vk, device)
@@ -258,7 +258,38 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
             .SetAdditiveBlending()
             .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined)
-            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(DeferredLightingPushConstants));
+
+        if (layouts != null)
+        {
+            foreach (var layout in layouts)
+            {
+                builder.AddDescriptorSetLayout(layout);
+            }
+        }
+
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// Fox Engine Depth-Only Shadow Mapping Pass Pipeline (Spot / Directional Lights)
+    /// </summary>
+    public unsafe static VulkanPipelineBuilder CreateShadowPipeline(
+        Vk vk, Device device, byte[] vertSpirv, byte[]? fragSpirv, Format depthFormat, DescriptorSetLayout[]? layouts = null)
+    {
+        var builder = new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertSpirv, fragSpirv)
+            .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            // Cull front faces for shadow passes to help prevent Peter Panning artifacts
+            .SetCullMode(CullModeFlags.FrontBit, FrontFace.CounterClockwise)
+            // Depth write is required to produce shadow map depth values
+            .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.LessOrEqual)
+            // No color targets (Depth attachment only)
+            .SetDynamicRenderingFormats(Array.Empty<Format>(), depthFormat)
+            // Matrix model push constant (64 bytes for Matrix4x4)
+            .AddPushConstantRange(ShaderStageFlags.VertexBit, 0, 64);
 
         if (layouts != null)
         {
