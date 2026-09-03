@@ -13,8 +13,6 @@ public struct RenderFrameContextComponent : IComponent
     public Pipeline TextPipeline;
     public PipelineLayout TextPipelineLayout;
     public DescriptorSet ShadowSet;
-    public Pipeline ShadowPipeline;
-    public PipelineLayout ShadowPipelineLayout;
     public Matrix4x4 ViewProjectionMatrix;
     public Matrix4x4 LightSpaceMatrix;
     public int ViewportHeight;

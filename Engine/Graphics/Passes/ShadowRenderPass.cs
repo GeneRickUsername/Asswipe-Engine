@@ -71,7 +71,7 @@ public class ShadowRenderPass : IDisposable
         {
             SType = StructureType.ImageViewCreateInfo,
             Image = _fallbackCubeImage,
-            ViewType = ImageViewType.TypeCube, // Satisfies samplerCube SPIR-V type requirement
+            ViewType = ImageViewType.TypeCube,
             Format = Format.D32Sfloat,
             SubresourceRange = new ImageSubresourceRange
             {
@@ -132,7 +132,7 @@ public class ShadowRenderPass : IDisposable
             ImageLayout = ImageLayout.ShaderReadOnlyOptimal
         };
 
-        // Binding 1: Cubemap Point Shadow Map (using valid TypeCube ImageView)
+        // Binding 1: Cubemap Point Shadow Map
         DescriptorImageInfo pointShadowInfo = new()
         {
             Sampler = SpotShadowTarget.ShadowSampler,

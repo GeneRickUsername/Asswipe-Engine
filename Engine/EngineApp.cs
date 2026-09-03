@@ -1,10 +1,10 @@
-﻿using System.Numerics;
-using Asswipe.Engine.Components.Graphics;
+﻿using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
+using Asswipe.Engine.Pipelines;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Shaderc;
@@ -140,7 +140,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
         ExecuteGBufferPass(cmd, (float)deltaTime);
-        ExecuteShadowPass(cmd);
+        ExecuteShadowPass(cmd, (float)deltaTime);
         ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
 
@@ -194,9 +194,6 @@ public abstract class EngineApp : EngineClass, IDisposable
             MeshPipelineLayout = GBufferPipelineBuilder.PipelineLayout,
             TextPipeline = TextPipelineBuilder.Pipeline,
             TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
-            ShadowPipeline = ShadowPipelineBuilder.Pipeline,
-            ShadowPipelineLayout = ShadowPipelineBuilder.PipelineLayout,
-            ShadowSet = ShadowPass.ShadowDescriptorSet,
             ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height,
             ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width,
             LightBufferContext = new LightBufferContext
@@ -217,7 +214,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
-    private unsafe void ExecuteShadowPass(CommandBuffer cmd)
+    private unsafe void ExecuteShadowPass(CommandBuffer cmd, float deltaTime)
     {
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, ShadowPass.SpotShadowTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, ImageAspectFlags.DepthBit);
 
@@ -252,7 +249,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
         Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ShadowPipelineBuilder.Pipeline);
 
-        // TODO: Bind Mesh Vertex/Index buffers & Call CmdDrawIndexed for shadow-casting entities
+        Core.World.Set(new ShadowFrameContextComponent
+        {
+            CommandBuffer = cmd,
+            ShadowPipeline = ShadowPipelineBuilder.Pipeline,
+            ShadowPipelineLayout = ShadowPipelineBuilder.PipelineLayout,
+            ShadowSet = ShadowPass.ShadowDescriptorSet
+        });
+
+        Core.RunShadowPass(deltaTime);
 
         Vulkan.Vk.CmdEndRendering(cmd);
 

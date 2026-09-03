@@ -1,11 +1,12 @@
 ﻿using Asswipe.Engine.Managers;
+using Asswipe.Engine.Pipelines;
 using Asswipe.Engine.YAML;
 using Silk.NET.Vulkan;
 using static Flecs.NET.Bindings.flecs;
 
 namespace Asswipe.Engine;
 
-public sealed class Core : IDisposable
+public sealed class Core : EngineClass, IDisposable
 {
     public static Core Instance { get; private set; } = null!;
 
@@ -13,6 +14,7 @@ public sealed class Core : IDisposable
     public IComponentRegistry ComponentRegistry { get; }
     public PrototypeManager PrototypeManager { get; }
     public SystemRegistry SystemRegistry { get; }
+    public Entity ShadowPipeline { get; }
 
     public Core(
         Vk vk,
@@ -46,6 +48,7 @@ public sealed class Core : IDisposable
         SystemRegistry.AutoRegisterAllSystems(World);
 
         World.Set<EcsRest>(default);
+        ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)
@@ -58,6 +61,11 @@ public sealed class Core : IDisposable
     public void Tick(float deltaTime)
     {
         World.Progress(deltaTime);
+    }
+
+    public void RunShadowPass(float deltaTime)
+    {
+        World.RunPipeline(ShadowPipeline, deltaTime);
     }
 
     public void Dispose()

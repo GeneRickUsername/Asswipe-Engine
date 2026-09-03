@@ -2,10 +2,11 @@
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.Graphics;
 
 public sealed partial class VulkanShadowRenderSystem : EntitySystem
 {
@@ -15,12 +16,12 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
         var meshManager = world.Get<EngineContext>().MeshManager;
 
         world.System<TransformComponent, MeshComponent>("VulkanShadowPass")
-            .Kind(Ecs.OnStore)
-            .Each((Entity e, ref TransformComponent transform, ref MeshComponent meshComp) =>
+            .Kind<ShadowPipeline>()
+            .Each((e, ref transform, ref meshComp) =>
             {
-                if (!world.Has<RenderFrameContextComponent>()) return;
+                if (!world.Has<ShadowFrameContextComponent>()) return;
 
-                RenderFrameContextComponent ctx = world.Get<RenderFrameContextComponent>();
+                ShadowFrameContextComponent ctx = world.Get<ShadowFrameContextComponent>();
                 VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
                 if (mesh == null) return;
 
