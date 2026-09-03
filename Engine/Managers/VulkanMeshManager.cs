@@ -6,6 +6,7 @@ using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Assimp;
 using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
 using Buffer = Silk.NET.Vulkan.Buffer;
 using File = System.IO.File;
 
@@ -16,6 +17,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private readonly Vk _vk;
     private readonly Device _device;
     private readonly PhysicalDevice _physicalDevice;
+    private readonly KhrAccelerationStructure _khrAccel;
+    private readonly VulkanBufferManager _bufferManager;
     private readonly Assimp _assimp;
 
     private readonly Dictionary<string, uint> _pathToId = new();
@@ -23,11 +26,18 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private readonly HashSet<uint> _freeMeshIds = new();
     private uint _nextMeshId = 1;
 
-    public VulkanMeshManager(Vk vk, Device device, PhysicalDevice physicalDevice)
+    public VulkanMeshManager(
+        Vk vk,
+        Device device,
+        PhysicalDevice physicalDevice,
+        KhrAccelerationStructure khrAccel,
+        VulkanBufferManager bufferManager)
     {
         _vk = vk;
         _device = device;
         _physicalDevice = physicalDevice;
+        _khrAccel = khrAccel;
+        _bufferManager = bufferManager;
         _assimp = Assimp.GetApi();
     }
 
@@ -74,7 +84,6 @@ public class VulkanMeshManager : EngineClass, IDisposable
             meshAsset.Dispose();
             _loadedMeshes.Remove(meshId);
 
-            // Clear path mapping
             string? targetPath = null;
             foreach (var pair in _pathToId)
             {
@@ -82,7 +91,6 @@ public class VulkanMeshManager : EngineClass, IDisposable
             }
             if (targetPath != null) _pathToId.Remove(targetPath);
 
-            // Recycle Mesh ID
             _freeMeshIds.Add(meshId);
 
             LogInfo($"Unloaded Mesh ID {meshId} from GPU memory and recycled ID.");
@@ -104,7 +112,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
             throw new Exception($"[Assimp Error] Failed to parse mesh file '{filePath}': {assimpError}");
         }
 
-        Mesh* mesh = scene->MMeshes[0]; // Load first mesh primitive
+        Mesh* mesh = scene->MMeshes[0];
         List<Vertex> vertices = new();
         List<uint> indices = new();
 
@@ -128,11 +136,31 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         _assimp.FreeScene(scene);
 
-        // Create Vulkan Vertex & Index Buffers
-        CreateGpuBuffer(vertices.ToArray(), BufferUsageFlags.VertexBufferBit, out Buffer vBuffer, out DeviceMemory vMemory);
-        CreateGpuBuffer(indices.ToArray(), BufferUsageFlags.IndexBufferBit, out Buffer iBuffer, out DeviceMemory iMemory);
+        // Usage flags configured for Ray Tracing BLAS support
+        BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit
+                                    | BufferUsageFlags.ShaderDeviceAddressBit
+                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
-        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count);
+        BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit
+                                   | BufferUsageFlags.ShaderDeviceAddressBit
+                                   | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+
+        CreateGpuBuffer(vertices.ToArray(), vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
+        CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
+
+        // Build Acceleration Structure (BLAS)
+        var blas = new VulkanBLAS(_vk, _device, _khrAccel);
+        blas.Build(
+            _physicalDevice,
+            vBuffer,
+            (uint)vertices.Count,
+            (uint)sizeof(Vertex),
+            iBuffer,
+            (uint)indices.Count,
+            _bufferManager
+        );
+
+        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress);
     }
 
     private unsafe void CreateGpuBuffer<T>(T[] data, BufferUsageFlags usage, out Buffer buffer, out DeviceMemory memory) where T : unmanaged
@@ -147,18 +175,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         _vk.CreateBuffer(_device, &bufferInfo, null, out buffer);
 
-        MemoryRequirements memReqs;
-        _vk.GetBufferMemoryRequirements(_device, buffer, &memReqs);
-
-        MemoryAllocateInfo allocInfo = new MemoryAllocateInfo
-        {
-            SType = StructureType.MemoryAllocateInfo,
-            AllocationSize = memReqs.Size,
-            MemoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit)
-        };
-
-        _vk.AllocateMemory(_device, &allocInfo, null, out memory);
-        _vk.BindBufferMemory(_device, buffer, memory, 0);
+        memory = _bufferManager.AllocateBufferMemory(buffer, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         void* mappedPtr;
         _vk.MapMemory(_device, memory, 0, bufferSize, 0, &mappedPtr);
@@ -169,70 +186,38 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _vk.UnmapMemory(_device, memory);
     }
 
-    private uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
-    {
-        _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memProperties);
-        for (int i = 0; i < memProperties.MemoryTypeCount; i++)
-        {
-            if ((typeFilter & 1 << i) != 0 && (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties)
-                return (uint)i;
-        }
-        throw new Exception("Failed to find suitable Vulkan memory type.");
-    }
-
-    private unsafe void ProcessBones(Mesh* mesh, List<SkinnedVertex> vertices, Dictionary<string, BoneInfo> boneMapping)
-    {
-        for (int i = 0; i < mesh->MNumBones; i++)
-        {
-            Bone* bone = mesh->MBones[i];
-            string boneName = bone->MName.AsString;
-            int boneId;
-
-            if (!boneMapping.TryGetValue(boneName, out BoneInfo? info))
-            {
-                boneId = boneMapping.Count;
-                info = new BoneInfo
-                {
-                    Id = boneId,
-                    OffsetMatrix = Matrix4x4.Transpose(Unsafe.Read<Matrix4x4>(&bone->MOffsetMatrix))
-                };
-                boneMapping[boneName] = info;
-            }
-            else
-            {
-                boneId = info.Id;
-            }
-
-            // Attach weights to vertices
-            for (int j = 0; j < bone->MNumWeights; j++)
-            {
-                VertexWeight weight = bone->MWeights[j];
-                uint vertexId = weight.MVertexId;
-                float weightVal = weight.MWeight;
-
-                var vertArray = vertices.ToArray();
-                // Insert bone ID & Weight into vertex slot (0..3)
-                AddBoneData(ref vertArray[(int)vertexId], boneId, weightVal);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Uploads dynamic geometry (e.g., UI text, procedural meshes) directly to GPU memory and returns a Mesh ID handle.
-    /// </summary>
     public uint UploadDynamicMesh<T>(T[] vertices, uint[] indices) where T : unmanaged
     {
         if (vertices == null || vertices.Length == 0 || indices == null || indices.Length == 0)
             return 0;
 
-        // 1. Allocate GPU buffers for vertices and indices
-        CreateGpuBuffer(vertices, BufferUsageFlags.VertexBufferBit, out Buffer vBuffer, out DeviceMemory vMemory);
-        CreateGpuBuffer(indices, BufferUsageFlags.IndexBufferBit, out Buffer iBuffer, out DeviceMemory iMemory);
+        BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit
+                                    | BufferUsageFlags.ShaderDeviceAddressBit
+                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
-        // 2. Wrap into VulkanMeshAsset
-        VulkanMeshAsset meshAsset = new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length);
+        BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit
+                                   | BufferUsageFlags.ShaderDeviceAddressBit
+                                   | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
-        // 3. Register asset with a recycled or new unique mesh ID
+        CreateGpuBuffer(vertices, vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
+        CreateGpuBuffer(indices, indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
+
+        var blas = new VulkanBLAS(_vk, _device, _khrAccel);
+        unsafe
+        {
+            blas.Build(
+                _physicalDevice,
+                vBuffer,
+                (uint)vertices.Length,
+                (uint)sizeof(T),
+                iBuffer,
+                (uint)indices.Length,
+                _bufferManager
+            );
+        }
+
+        VulkanMeshAsset meshAsset = new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Length, blas, blas.DeviceAddress);
+
         uint newId = GetNextMeshId();
         _loadedMeshes[newId] = meshAsset;
         LogInfo($"Added unique mesh at ID: {newId}");
@@ -240,21 +225,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
         return newId;
     }
 
-    /// <summary>
-    /// Convenient overload specifically for TextCurveVertex output from GlyphTriangulator.
-    /// </summary>
     public uint UploadDynamicMesh(TextCurveVertex[] vertices, uint[] indices)
     {
         return UploadDynamicMesh<TextCurveVertex>(vertices, indices);
-    }
-
-    private void AddBoneData(ref SkinnedVertex vertex, int boneId, float weight)
-    {
-        // Find empty slot in BoneWeights (where weight == 0) and assign boneId + weight
-        if (vertex.BoneWeights.X == 0.0f) { vertex.BoneIndices.X = boneId; vertex.BoneWeights.X = weight; }
-        else if (vertex.BoneWeights.Y == 0.0f) { vertex.BoneIndices.Y = boneId; vertex.BoneWeights.Y = weight; }
-        else if (vertex.BoneWeights.Z == 0.0f) { vertex.BoneIndices.Z = boneId; vertex.BoneWeights.Z = weight; }
-        else if (vertex.BoneWeights.W == 0.0f) { vertex.BoneIndices.W = boneId; vertex.BoneWeights.W = weight; }
     }
 
     public void Dispose()

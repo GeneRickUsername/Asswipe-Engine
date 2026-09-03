@@ -71,7 +71,14 @@ public abstract class EngineApp : EngineClass, IDisposable
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
-        BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue);
+        // Fix Line 74: Pass CommandPool and GraphicsQueue to VulkanBufferManager
+        BufferManager = new VulkanBufferManager(
+            Vulkan.Vk,
+            Vulkan.Device,
+            Vulkan.PhysicalDevice,
+            Vulkan.CommandPool,
+            Vulkan.GraphicsQueue
+        );
 
         // Initialize Acceleration Structure Extension
         if (!Vulkan.Vk.TryGetDeviceExtension(Vulkan.Instance, Vulkan.Device, out KhrAccelerationStructure khrAccel))
@@ -92,7 +99,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.DescriptorPool);
         ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
 
-        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
+        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, KhrAccel, BufferManager);
         TextureManager = new VulkanTextureManager(Vulkan);
         MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet0Layout);
         Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
@@ -184,7 +191,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdPipelineBarrier(
             cmd,
             PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.RayTracingShaderBitKhr,
+            PipelineStageFlags.FragmentShaderBit,
             0,
             1, &barrier,
             0, null,
@@ -197,30 +204,20 @@ public abstract class EngineApp : EngineClass, IDisposable
         var meshManager = Core.World.Get<EngineContext>().MeshManager;
         var instances = new List<AccelerationStructureInstanceKHR>();
 
-        // Use .Each() to iterate matching ECS entities
         Core.World.Query<TransformComponent, MeshComponent>()
             .Each((e, ref transform, ref meshComp) =>
             {
                 VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
                 if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
-                // Convert System.Numerics.Matrix4x4 to Vulkan 3x4 TransformMatrixKHR
-                var m = transform.WorldMatrix;
-                TransformMatrixKHR vulkanTransform = new()
-                {
-                    Matrix = new float[]
-                    {
-                    m.M11, m.M21, m.M31, m.M41,
-                    m.M12, m.M22, m.M32, m.M42,
-                    m.M13, m.M23, m.M33, m.M43
-                    }
-                };
+                // Fix Line 211: Use ConvertToVulkanMatrix helper with fixed pin for fixed buffer field
+                TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix);
 
                 instances.Add(new AccelerationStructureInstanceKHR
                 {
                     Transform = vulkanTransform,
-                    InstanceCustomIndex = (uint)e.Id, // Pass Entity ID for hit shading / material lookups
-                    Mask = 0xFF, // Matches rayQuery mask in GLSL
+                    InstanceCustomIndex = (uint)e.Id,
+                    Mask = 0xFF,
                     InstanceShaderBindingTableRecordOffset = 0,
                     Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                     AccelerationStructureReference = mesh.BlasDeviceAddress
@@ -230,19 +227,17 @@ public abstract class EngineApp : EngineClass, IDisposable
         return instances.ToArray();
     }
 
-    // Convert System.Numerics.Matrix4x4 (Row-Major or Column-Major) to Vulkan TransformMatrixKHR (3x4 Row-Major Matrix)
-    private TransformMatrixKHR ConvertToVulkanMatrix(System.Numerics.Matrix4x4 m)
+    // Fix Line 211: Copies System.Numerics.Matrix4x4 safely into fixed buffer field using fixed pointer
+    private unsafe TransformMatrixKHR ConvertToVulkanMatrix(System.Numerics.Matrix4x4 m)
     {
-        // Transpose to Row-Major for Vulkan RT hardware matrix format
-        return new TransformMatrixKHR
-        {
-            Matrix = new float[]
-            {
-            m.M11, m.M21, m.M31, m.M41,
-            m.M12, m.M22, m.M32, m.M42,
-            m.M13, m.M23, m.M33, m.M43
-            }
-        };
+        TransformMatrixKHR vulkanTransform = default;
+        float* dst = vulkanTransform.Matrix;
+
+        dst[0] = m.M11; dst[1] = m.M21; dst[2] = m.M31; dst[3] = m.M41;
+        dst[4] = m.M12; dst[5] = m.M22; dst[6] = m.M32; dst[7] = m.M42;
+        dst[8] = m.M13; dst[9] = m.M23; dst[10] = m.M33; dst[11] = m.M43;
+
+        return vulkanTransform;
     }
 
     private unsafe void ExecuteGBufferPass(CommandBuffer cmd, float deltaTime)
