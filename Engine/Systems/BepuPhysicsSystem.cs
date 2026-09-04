@@ -1,6 +1,6 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Numerics;
 using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Pipelines;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 
@@ -46,7 +46,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 
         // 2. Step simulation and sync transforms back to ECS
         world.System<TransformComponent, RigidBodyComponent>("PhysicsUpdateSystem")
-            .Kind(Ecs.OnUpdate)
+            .Kind<PhysicsPipeline>()
             .Each((Entity entity, ref TransformComponent transform, ref RigidBodyComponent body) =>
             {
                 if (!body.IsCreated) return;
@@ -58,10 +58,33 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                 // Retrieve updated pose from Bepu
                 BodyReference bodyRef = ctx.PhysicsContext.Simulation.Bodies[body.Handle];
 
-                transform.Position = bodyRef.Pose.Position;
-                transform.Rotation = bodyRef.Pose.Orientation;
 
-                // Flag transform as dirty so TransformRecursionSystem updates WorldMatrix
+                bodyRef.Awake = true;
+
+                // --- Gravitational Attraction ---
+                Vector3 origin = Vector3.Zero;
+                Vector3 position = bodyRef.Pose.Position;
+                Vector3 directionToOrigin = origin - position;
+                float distance = directionToOrigin.Length();
+
+                if (distance > 0.001f)
+                {
+                    Vector3 normalizedDir = directionToOrigin / distance;
+
+                    // Standard gravity magnitude (adjust strength factor as needed)
+                    float attractionStrength = 9.81f * 0.0001f;
+                    float deltaTime = world.DeltaTime();
+
+                    // Apply acceleration directly to linear velocity: v = v + a * dt
+                    ref Vector3 linearVelocity = ref bodyRef.Velocity.Linear;
+                    linearVelocity += normalizedDir * attractionStrength * deltaTime;
+                }
+
+                ctx.PhysicsContext.Update(world.DeltaTime());
+                LogInfo($"1: {transform.Position}");
+                transform.Position = bodyRef.Pose.Position;
+                LogInfo($"2: {transform.Position}");
+                transform.Rotation = bodyRef.Pose.Orientation;
                 entity.Add<TransformDirtyComponent>();
             });
     }

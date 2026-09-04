@@ -8,6 +8,7 @@
     meshPath: "Assets/Models/character.obj"
     materialId: 1
   - type: Player
+  - type: RigidBody
   - type: ChildSpawner
     children:
     - childProto
