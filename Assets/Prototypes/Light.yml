@@ -7,5 +7,10 @@
   - type: Light
     lightType: Point
     color: [1,1,1]
-    intensity: 1
-    range: 50
+    intensity: 5
+    range: 100
+  - type: Text
+    text: "Light"
+    fontSize: 0.1
+    fontPath: "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf"
+    color: [1.0, 1.0, 1.0, 1.0]

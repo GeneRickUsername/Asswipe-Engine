@@ -1,0 +1,34 @@
+﻿using BepuPhysics;
+using BepuPhysics.Collidables;
+using BepuPhysics.CollisionDetection;
+using BepuPhysics.Constraints;
+
+namespace Asswipe.Engine.Physics;
+
+public struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
+{
+    public void Initialize(Simulation simulation) { }
+
+    public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin) => true;
+
+    public readonly bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB) => true;
+
+    public readonly bool ConfigureContactManifold<TManifold>(
+        int workerIndex,
+        CollidablePair pair,
+        ref TManifold manifold,
+        out PairMaterialProperties pairMaterial) where TManifold : unmanaged, IContactManifold<TManifold>
+    {
+        pairMaterial.FrictionCoefficient = 1f;
+        pairMaterial.MaximumRecoveryVelocity = 2f;
+        pairMaterial.SpringSettings = new SpringSettings(30, 1);
+        return true;
+    }
+
+    public readonly bool ConfigureContactManifold(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB, ref ConvexContactManifold manifold)
+    {
+        return true;
+    }
+
+    public void Dispose() { }
+}

@@ -16,3 +16,4 @@
     nearClip: 0.1
     farClip: 1000
     isActive: true
+  - type: Player

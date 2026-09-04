@@ -10,21 +10,16 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 {
     public override void RegisterSystem(World world)
     {
-
-
-
-        // 1. Create Bepu bodies for new entities containing Transform + RigidBody
+        // 1. Initialization System (OnLoad)
         world.System<TransformComponent, RigidBodyComponent>("PhysicsInitSystem")
             .Kind(Ecs.OnLoad)
-            .Each((Entity entity, ref TransformComponent transform, ref RigidBodyComponent body) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<RigidBodyComponent> bodies) =>
             {
-                if (body.IsCreated) return;
-
                 if (!world.Has<PhysicsContextComponent>())
                     return;
+
                 ref var ctx = ref world.GetMut<PhysicsContextComponent>();
 
-                // Create a standard unit box collider shape
                 var boxShape = new Box(1f, 1f, 1f);
                 var shapeIndex = ctx.PhysicsContext.Simulation.Shapes.Add(boxShape);
 
@@ -33,59 +28,51 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                 var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
                 var activity = BodyDescription.GetDefaultActivity(boxShape);
 
-                var bodyDescription = BodyDescription.CreateDynamic(
-                    new RigidPose(transform.Position, transform.Rotation),
-                    inertia,
-                    collidable,
-                    activity
-                );
+                for (int i = 0; i < it.Count(); i++)
+                {
+                    ref var body = ref bodies[i];
+                    if (body.IsCreated) continue;
 
-                body.Handle = ctx.PhysicsContext.Simulation.Bodies.Add(bodyDescription);
-                body.IsCreated = true;
+                    ref var transform = ref transforms[i];
+
+                    var bodyDescription = BodyDescription.CreateDynamic(
+                        new RigidPose(transform.Position, transform.Rotation),
+                        inertia,
+                        collidable,
+                        activity
+                    );
+
+                    body.Handle = ctx.PhysicsContext.Simulation.Bodies.Add(bodyDescription);
+                    body.IsCreated = true;
+                }
             });
 
-        // 2. Step simulation and sync transforms back to ECS
+        // 2. Physics Execution System (Iter-based)
         world.System<TransformComponent, RigidBodyComponent>("PhysicsUpdateSystem")
             .Kind<PhysicsPipeline>()
-            .Each((Entity entity, ref TransformComponent transform, ref RigidBodyComponent body) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<RigidBodyComponent> bodies) =>
             {
-                if (!body.IsCreated) return;
-
                 if (!world.Has<PhysicsContextComponent>())
                     return;
+
                 ref var ctx = ref world.GetMut<PhysicsContextComponent>();
+                float deltaTime = world.DeltaTime();
 
-                // Retrieve updated pose from Bepu
-                BodyReference bodyRef = ctx.PhysicsContext.Simulation.Bodies[body.Handle];
+                ctx.PhysicsContext.Update(deltaTime);
 
-
-                bodyRef.Awake = true;
-
-                // --- Gravitational Attraction ---
-                Vector3 origin = Vector3.Zero;
-                Vector3 position = bodyRef.Pose.Position;
-                Vector3 directionToOrigin = origin - position;
-                float distance = directionToOrigin.Length();
-
-                if (distance > 0.001f)
+                for (int i = 0; i < it.Count(); i++)
                 {
-                    Vector3 normalizedDir = directionToOrigin / distance;
+                    ref var body = ref bodies[i];
+                    if (!body.IsCreated) continue;
 
-                    // Standard gravity magnitude (adjust strength factor as needed)
-                    float attractionStrength = 9.81f * 0.0001f;
-                    float deltaTime = world.DeltaTime();
+                    BodyReference bodyRef = ctx.PhysicsContext.Simulation.Bodies[body.Handle];
+                    ref var transform = ref transforms[i];
 
-                    // Apply acceleration directly to linear velocity: v = v + a * dt
-                    ref Vector3 linearVelocity = ref bodyRef.Velocity.Linear;
-                    linearVelocity += normalizedDir * attractionStrength * deltaTime;
+                    transform.Position = bodyRef.Pose.Position;
+                    transform.Rotation = bodyRef.Pose.Orientation;
+
+                    it.Entity(i).Add<TransformDirtyComponent>();
                 }
-
-                ctx.PhysicsContext.Update(world.DeltaTime());
-                LogInfo($"1: {transform.Position}");
-                transform.Position = bodyRef.Pose.Position;
-                LogInfo($"2: {transform.Position}");
-                transform.Rotation = bodyRef.Pose.Orientation;
-                entity.Add<TransformDirtyComponent>();
             });
     }
 }
