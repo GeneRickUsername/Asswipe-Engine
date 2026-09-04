@@ -6,6 +6,7 @@ using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
+using Asswipe.Engine.Physics;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -45,6 +46,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     protected DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
     protected DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
+    protected PhysicsContext PhysicsContext { get; private set; }
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
 
@@ -103,6 +105,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         TextureManager = new VulkanTextureManager(Vulkan);
         MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet0Layout);
         Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
+        PhysicsContext = new PhysicsContext();
 
         CompilePipelines();
 
@@ -298,6 +301,10 @@ public abstract class EngineApp : EngineClass, IDisposable
                 ActiveLightCount = 0
             },
             DeferredLightingPushConstants = new()
+        });
+        Core.World.Set(new PhysicsContextComponent
+        {
+            PhysicsContext = PhysicsContext,
         });
 
         Core.Tick(deltaTime);

@@ -1,11 +1,10 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuPhysics.CollisionDetection;
-using BepuPhysics.Collisions;
 using BepuPhysics.Constraints;
 using BepuUtilities;
+using BepuUtilities.Memory;
 
 namespace Asswipe.Engine.Physics;
 
@@ -30,7 +29,7 @@ public struct SimplePoseIntegratorCallbacks : IPoseIntegratorCallbacks
         _angularDampingDt = default;
     }
 
-    public readonly AngularIntegrationMode AngularIntegrationMode => AngularIntegrationMode.Nonorientational;
+    public readonly AngularIntegrationMode AngularIntegrationMode => AngularIntegrationMode.Nonconserving;
 
     // Required interface member for substeps
     public readonly bool AllowSubstepsForUnconstrainedBodies => false;
@@ -48,7 +47,6 @@ public struct SimplePoseIntegratorCallbacks : IPoseIntegratorCallbacks
         _angularDampingDt = new Vector<float>(MathF.Pow(MathF.Max(0, 1 - AngularDamping), dt));
     }
 
-    // SIMD Vectorized IntegrateVelocity overload matching Bepu v2 interface signature
     public void IntegrateVelocity(Vector<int> bodyIndices, Vector3Wide position, QuaternionWide orientation, BodyInertiaWide localInertia, Vector<int> integrationMask, int workerIndex, Vector<float> dt, ref BodyVelocityWide velocity)
     {
         // Apply linear damping and gravity acceleration
@@ -66,7 +64,6 @@ public struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
 
     public readonly bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB) => true;
 
-    // Single manifold configuration overload required by Bepu v2
     public readonly bool ConfigureContactManifold<TManifold>(
         int workerIndex,
         CollidablePair pair,
@@ -79,20 +76,42 @@ public struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
         return true;
     }
 
-    // Explicit implementation satisfying the non-generic overload constraint
-    public readonly bool ConfigureContactManifold(
-        int workerIndex,
-        CollidablePair pair,
-        int childIndexA,
-        int childIndexB,
-        ref ConvexContactManifold manifold,
-        out PairMaterialProperties pairMaterial)
+    public readonly bool ConfigureContactManifold(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB, ref ConvexContactManifold manifold)
     {
-        pairMaterial.FrictionCoefficient = 1f;
-        pairMaterial.MaximumRecoveryVelocity = 2f;
-        pairMaterial.SpringSettings = new SpringSettings(30, 1);
         return true;
     }
 
     public void Dispose() { }
+}
+
+public sealed class PhysicsContext : IDisposable
+{
+    public BufferPool BufferPool { get; }
+    public ThreadDispatcher ThreadDispatcher { get; }
+    public Simulation Simulation { get; }
+
+    public PhysicsContext()
+    {
+        BufferPool = new BufferPool();
+        ThreadDispatcher = new ThreadDispatcher(Environment.ProcessorCount);
+
+        Simulation = Simulation.Create(
+            BufferPool,
+            new SimpleNarrowPhaseCallbacks(),
+            new SimplePoseIntegratorCallbacks(new Vector3(0, -9.81f, 0)),
+            new SolveDescription(8, 1)
+        );
+    }
+
+    public void Update(float dt)
+    {
+        Simulation.Timestep(dt, ThreadDispatcher);
+    }
+
+    public void Dispose()
+    {
+        Simulation.Dispose();
+        ThreadDispatcher.Dispose();
+        BufferPool.Clear();
+    }
 }
