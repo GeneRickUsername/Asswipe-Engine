@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Pipelines;
 
 namespace Asswipe.Engine.Systems;
 
@@ -9,7 +10,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     {
         // Runs during OnUpdate before final TransformRecursionSystem
         world.System<TransformComponent, IKChainComponent>("FABRIKSolverSystem")
-            .Kind(Ecs.OnUpdate)
+            .Kind<PostPhysicsPipeline>()
             .Each((Entity endEffector, ref TransformComponent _, ref IKChainComponent ik) =>
             {
                 SolveChain(endEffector, ref ik);

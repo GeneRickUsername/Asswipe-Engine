@@ -3,6 +3,7 @@ using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Pipelines;
 
 namespace Asswipe.Engine.Systems;
 
@@ -14,7 +15,7 @@ public sealed partial class LightGatherSystem : EntitySystem
         // 1. LIGHT PROBE SYSTEM
         // =========================================================================
         world.System<TransformComponent, LightProbeComponent>("GatherLightProbesSystem")
-            .Kind(Ecs.OnStore)
+            .Kind<PostPhysicsPipeline>()
             .Each((Entity entity, ref TransformComponent transform, ref LightProbeComponent probe) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;
@@ -52,7 +53,7 @@ public sealed partial class LightGatherSystem : EntitySystem
         // 2. GPU LIGHT DATA SYSTEM
         // =========================================================================
         world.System<TransformComponent, LightComponent>("GatherGpuLightsSystem")
-            .Kind(Ecs.OnStore)
+            .Kind<PostPhysicsPipeline>()
             .Each((Entity entity, ref TransformComponent transform, ref LightComponent lightComp) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;

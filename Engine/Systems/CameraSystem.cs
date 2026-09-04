@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Pipelines;
 
 namespace Asswipe.Engine.Systems;
 
@@ -9,7 +10,7 @@ public sealed class CameraSystem : EntitySystem
     public override void RegisterSystem(World world)
     {
         world.System<TransformComponent, CameraComponent>()
-            .Kind(Ecs.OnUpdate)
+            .Kind<PostPhysicsPipeline>()
             .Each((ref TransformComponent transform, ref CameraComponent camera) =>
             {
                 if (!camera.IsActive) return;

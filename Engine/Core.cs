@@ -14,6 +14,10 @@ public sealed class Core : EngineClass, IDisposable
     public IComponentRegistry ComponentRegistry { get; }
     public PrototypeManager PrototypeManager { get; }
     public SystemRegistry SystemRegistry { get; }
+    public Entity PrePhysicsPipeline { get; }
+    public Entity PhysicsPipeline { get; }
+    public Entity PostPhysicsPipeline { get; }
+    public Entity RenderPipeline { get; }
     public Entity ShadowPipeline { get; }
 
     public Core(
@@ -48,6 +52,10 @@ public sealed class Core : EngineClass, IDisposable
         SystemRegistry.AutoRegisterAllSystems(World);
 
         World.Set<EcsRest>(default);
+        PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();
+        PhysicsPipeline = World.Pipeline().With<PhysicsPipeline>().Build();
+        PostPhysicsPipeline = World.Pipeline().With<PostPhysicsPipeline>().Build();
+        RenderPipeline = World.Pipeline().With<RenderPipeline>().Build();
         ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
     }
 
@@ -60,7 +68,11 @@ public sealed class Core : EngineClass, IDisposable
 
     public void Tick(float deltaTime)
     {
+        World.RunPipeline(PrePhysicsPipeline, deltaTime);
         World.Progress(deltaTime);
+        World.RunPipeline(PhysicsPipeline, deltaTime);
+        World.RunPipeline(PostPhysicsPipeline, deltaTime);
+        World.RunPipeline(RenderPipeline, deltaTime);
     }
 
     public void RunShadowPass(float deltaTime)

@@ -2,6 +2,7 @@
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -16,7 +17,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         var materialManager = world.Get<EngineContext>().MaterialManager;
 
         world.System<TransformComponent, MeshComponent>("VulkanRenderPass")
-            .Kind(Ecs.OnStore)
+            .Kind<RenderPipeline>()
             .Each((e, ref transform, ref meshComp) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;

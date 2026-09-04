@@ -1,0 +1,13 @@
+- type: entity
+  id: FrameReader
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Text
+    text: "FPS: Unknown"
+    fontSize: 0.1
+    fontPath: "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf"
+    color: [0.5, 1.0, 0.5, 1.0]
+  - type: CanvasAnchor
+  - type: FrameReader
