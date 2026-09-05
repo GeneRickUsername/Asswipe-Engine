@@ -44,7 +44,6 @@ public sealed class TerrainRenderSystem : EntitySystem
                     });
 
                     chunk.IsDirty = false;
-                    LogInfo($"{entity} {meshId} {vertices.Count()} {node.PlanetRadius} {node.Size} {vertices}");
                 }
             });
     }

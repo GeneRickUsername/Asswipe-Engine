@@ -1,35 +1,21 @@
-﻿using System;
-using System.Collections.Generic;
+﻿namespace Asswipe.Engine.Graphics;
 
-namespace Asswipe.Engine.Graphics;
-
-public sealed class DeferredDeletionQueue
+public sealed class DeferredDeletionQueue : EngineClass
 {
     private struct PendingResource
     {
         public IDisposable Resource;
-        public ulong TargetFrame;
+        public int TargetFrame;
     }
 
     private readonly Queue<PendingResource> _queue = new();
-    private readonly uint _framesInFlight;
-    private ulong _currentFrameIndex;
-
-    /// <summary>
-    /// Constructs a deferred deletion queue.
-    /// </summary>
-    /// <param name="framesInFlight">Number of frames to retain resources before disposal. Hard capped at 3.</param>
-    public DeferredDeletionQueue(uint framesInFlight = 2)
-    {
-        // Enforce maximum frames-in-flight threshold of 3
-        _framesInFlight = Math.Min(framesInFlight, 3u);
-        _currentFrameIndex = 0;
-    }
+    private readonly int _framesInFlight = 3;
+    private int _currentFrameIndex;
 
     /// <summary>
     /// Gets the current frame tick index tracked by the queue.
     /// </summary>
-    public ulong CurrentFrameIndex => _currentFrameIndex;
+    public int CurrentFrameIndex => _currentFrameIndex;
 
     /// <summary>
     /// Enqueues a GPU resource to be disposed after the current frames-in-flight complete.
@@ -41,7 +27,7 @@ public sealed class DeferredDeletionQueue
         _queue.Enqueue(new PendingResource
         {
             Resource = resource,
-            TargetFrame = _currentFrameIndex + _framesInFlight
+            TargetFrame = (_currentFrameIndex + _framesInFlight - 1) % _framesInFlight
         });
     }
 
@@ -51,15 +37,16 @@ public sealed class DeferredDeletionQueue
     /// </summary>
     public void ProcessQueue()
     {
-        // Advance frame counter on tick
-        _currentFrameIndex++;
 
         // Process all expired resources up to current completed frame index
-        while (_queue.Count > 0 && _queue.Peek().TargetFrame <= _currentFrameIndex)
+        while (_queue.Count > 0 && _queue.Peek().TargetFrame == _currentFrameIndex)
         {
             var pending = _queue.Dequeue();
             pending.Resource?.Dispose();
         }
+
+        // Advance frame counter on tick
+        _currentFrameIndex = (_currentFrameIndex + 1) % _framesInFlight;
     }
 
     /// <summary>

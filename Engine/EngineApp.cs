@@ -156,20 +156,21 @@ public abstract class EngineApp : EngineClass, IDisposable
         var swapchain = PrimaryTarget.Swapchain;
         if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
+        MeshManager.Tick();
         Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
         Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
 
         Rect2D scissor = new() { Extent = swapchain.Extent };
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
-        // 1. Build or Update TLAS for current frame
-        BuildAccelerationStructure(cmd);
 
         // 2. Update Descriptor Set with current TLAS
         ShadowPass.UpdateDescriptorSet(Tlas, swapchain.CurrentFrame);
 
         // 3. Execute Render Passes
         ExecuteGBufferPass(cmd, (float)deltaTime);
+        // 1. Build or Update TLAS for current frame
+        BuildAccelerationStructure(cmd);
         ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
 

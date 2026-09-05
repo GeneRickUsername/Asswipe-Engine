@@ -26,7 +26,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private readonly HashSet<uint> _freeMeshIds = new();
     private uint _nextMeshId = 1;
 
-    private readonly DeferredDeletionQueue _deletionQueue = new(framesInFlight: 2);
+    private readonly DeferredDeletionQueue _deletionQueue = new();
 
     public VulkanMeshManager(
         Vk vk,
@@ -45,11 +45,24 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
     public void Tick()
     {
-        _deletionQueue.ProcessQueue(currentFrameTick);
+        _deletionQueue.ProcessQueue();
+    }
+
+    private void TrimFreeIds()
+    {
+        // Shrink _nextMeshId downwards as long as the ID immediately preceding it is marked free
+        while (_nextMeshId > 1 && _freeMeshIds.Contains(_nextMeshId - 1))
+        {
+            _nextMeshId--;
+            _freeMeshIds.Remove(_nextMeshId);
+        }
     }
 
     private uint GetNextMeshId()
     {
+        // Clean up any trailing free IDs that sit at the end of the range
+        TrimFreeIds();
+
         if (_freeMeshIds.Count > 0)
         {
             uint reusedId = _freeMeshIds.First();
@@ -89,7 +102,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
         if (meshAsset.ReleaseRef() > 0)
             return;
 
-        meshAsset.Dispose();
+        // Instead of meshAsset.Dispose() directly:
+        _deletionQueue.Enqueue(meshAsset);
+
         _loadedMeshes.Remove(meshId);
 
         string? targetPath = null;
@@ -100,8 +115,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
         if (targetPath != null) _pathToId.Remove(targetPath);
 
         _freeMeshIds.Add(meshId);
+        TrimFreeIds();
 
-        LogInfo($"Unloaded Mesh ID {meshId} from GPU memory and recycled ID.");
+        LogInfo($"Queued Mesh ID {meshId} for deferred disposal on tick {_deletionQueue.CurrentFrameIndex}.");
     }
 
     private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath)
@@ -145,12 +161,12 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         // Usage flags configured for Ray Tracing BLAS support
         BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit
-                                    | BufferUsageFlags.ShaderDeviceAddressBit
-                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+                                     | BufferUsageFlags.ShaderDeviceAddressBit
+                                     | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit
-                                   | BufferUsageFlags.ShaderDeviceAddressBit
-                                   | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+                                    | BufferUsageFlags.ShaderDeviceAddressBit
+                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         CreateGpuBuffer(vertices.ToArray(), vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
         CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
@@ -199,12 +215,12 @@ public class VulkanMeshManager : EngineClass, IDisposable
             return 0;
 
         BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit
-                                    | BufferUsageFlags.ShaderDeviceAddressBit
-                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+                                     | BufferUsageFlags.ShaderDeviceAddressBit
+                                     | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit
-                                   | BufferUsageFlags.ShaderDeviceAddressBit
-                                   | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+                                    | BufferUsageFlags.ShaderDeviceAddressBit
+                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         CreateGpuBuffer(vertices, vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
         CreateGpuBuffer(indices, indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
@@ -239,6 +255,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
     public void Dispose()
     {
+        _deletionQueue.DisposeAll();
         foreach (var mesh in _loadedMeshes.Values) mesh.Dispose();
         _loadedMeshes.Clear();
         _pathToId.Clear();

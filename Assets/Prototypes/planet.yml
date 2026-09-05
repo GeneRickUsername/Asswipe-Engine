@@ -5,6 +5,6 @@
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: Planet
-    radius: 2
-    chunkResolution: 32
+    radius: 3
+    chunkResolution: 16
     

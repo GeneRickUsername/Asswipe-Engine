@@ -1,6 +1,6 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
@@ -16,6 +16,7 @@ public sealed class TerrainLODSystem : EntitySystem
     {
         var cameraQuery = world.Query<TransformComponent, CameraComponent>();
         var planetQuery = world.Query<PlanetComponent>();
+        var meshManager = world.Get<EngineContext>().MeshManager;
 
         world.System<QuadtreeComponent, TerrainChunkComponent>("TerrainLODSystem")
             .Kind(Ecs.OnUpdate)
