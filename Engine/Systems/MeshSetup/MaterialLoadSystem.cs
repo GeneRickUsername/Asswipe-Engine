@@ -1,7 +1,7 @@
 ﻿using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Managers;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class MaterialLoadSystem : EntitySystem
 {
@@ -11,7 +11,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
 
         world.Observer<MaterialComponent>("OnMaterialAddedOrChanged")
             .Event(Ecs.OnSet)
-            .Each((Entity entity, ref MaterialComponent matComp) =>
+            .Each((entity, ref matComp) =>
             {
                 if (string.IsNullOrEmpty(matComp.AlbedoPath))
                 {

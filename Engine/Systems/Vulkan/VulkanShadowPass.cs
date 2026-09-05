@@ -8,7 +8,7 @@ using Silk.NET.Vulkan;
 using Flecs.NET.Core;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Engine.Systems.Graphics;
+namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanShadowRenderSystem : EntitySystem
 {

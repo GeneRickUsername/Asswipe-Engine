@@ -2,7 +2,7 @@
 using Asswipe.Engine.Graphics;
 using OpenFontSharp;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.MeshSetup;
 
 public class TextRenderSystem : EntitySystem
 {
@@ -13,7 +13,7 @@ public class TextRenderSystem : EntitySystem
         var meshManager = world.Get<EngineContext>().MeshManager;
 
         world.System<TextComponent>()
-            .Each((Entity entity, ref TextComponent textComp) =>
+            .Each((entity, ref textComp) =>
             {
                 if (!textComp.IsDirty && textComp.MeshCreated) return;
 
@@ -73,7 +73,7 @@ public class TextRenderSystem : EntitySystem
 
         world.Observer<RenderableTextMeshComponent>()
             .Event(Ecs.OnRemove)
-            .Each((ref RenderableTextMeshComponent renderMesh) =>
+            .Each((ref renderMesh) =>
             {
                 if (renderMesh.MeshId != 0)
                 {

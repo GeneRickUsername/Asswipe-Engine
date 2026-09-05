@@ -24,7 +24,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                 var shapeIndex = ctx.PhysicsContext.Simulation.Shapes.Add(boxShape);
 
                 BodyInertia inertia = boxShape.ComputeInertia(1f);
-                float speculativeMargin = 0.01f;
+                float speculativeMargin = 0.05f;
                 var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
                 var activity = BodyDescription.GetDefaultActivity(boxShape);
 

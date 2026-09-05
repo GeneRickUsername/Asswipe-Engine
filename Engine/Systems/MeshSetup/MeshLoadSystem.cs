@@ -1,7 +1,6 @@
 ﻿using Asswipe.Engine.Components.Graphics;
-using Asswipe.Engine.Graphics;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class MeshLoadSystem : EntitySystem
 {
@@ -12,7 +11,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
         // Observer triggers whenever MeshComponent is set on an entity
         world.Observer<MeshComponent>("OnMeshAddedOrChanged")
             .Event(Ecs.OnSet)
-            .Each((Entity entity, ref MeshComponent meshComp) =>
+            .Each((entity, ref meshComp) =>
             {
                 // If MeshId is already loaded and path hasn't changed, skip
                 if (string.IsNullOrEmpty(meshComp.MeshPath))

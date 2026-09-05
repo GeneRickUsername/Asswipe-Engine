@@ -1,6 +1,6 @@
 ﻿using Asswipe.Engine.Components.Graphics;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class TextureLoadSystem : EntitySystem
 {
@@ -10,7 +10,7 @@ public sealed partial class TextureLoadSystem : EntitySystem
 
         world.Observer<TextureComponent>("OnTextureAddedOrChanged")
             .Event(Ecs.OnSet)
-            .Each((Entity entity, ref TextureComponent texComp) =>
+            .Each((entity, ref texComp) =>
             {
                 if (string.IsNullOrEmpty(texComp.TexturePath))
                 {
