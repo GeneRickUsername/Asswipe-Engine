@@ -3,6 +3,7 @@ using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
+using Asswipe.Engine.Pipelines;
 
 namespace Asswipe.Engine.Systems.Terrain;
 
@@ -13,7 +14,7 @@ public sealed class TerrainRenderSystem : EntitySystem
         var meshManager = world.Get<EngineContext>().MeshManager;
 
         world.System<QuadtreeComponent, TerrainChunkComponent>("TerrainRenderSystem")
-            .Kind(Ecs.OnUpdate)
+            .Kind<RenderPipeline>()
             .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks) =>
             {
                 for (int i = 0; i < it.Count(); i++)

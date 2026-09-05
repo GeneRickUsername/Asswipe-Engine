@@ -39,7 +39,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
                     // 2. Allocate Bepu triangles
                     int triangleCount = indices.Length / 3;
                     pool.Take<Triangle>(triangleCount, out var triangles);
-
+                        
                     for (int t = 0; t < triangleCount; t++)
                     {
                         triangles[t] = new Triangle(
