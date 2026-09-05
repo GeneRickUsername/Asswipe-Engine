@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
 using BepuPhysics;
@@ -60,7 +61,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
                     StaticHandle staticHandle = simulation.Statics.Add(staticDescription);
 
                     // 4. Attach handle to component for eventual cleanup
-                    entity.Add(new TerrainColliderComponent
+                    entity.Set(new TerrainColliderComponent
                     {
                         ShapeIndex = shapeIndex,
                         StaticHandle = staticHandle,

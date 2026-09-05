@@ -20,6 +20,7 @@ public struct QuadtreeComponent : IComponent
         Size = size;
         Level = level;
 
+        // Compute 3D Center
         var (normal, up, right) = CubeFaceUtils.GetFaceVectors(face);
         Vector3 cubePoint = normal + right * position.X + up * position.Y;
         Vector3 spherePoint = CubeFaceUtils.CubeToSphere(cubePoint);

@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components.Context;
+using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
 
@@ -30,10 +31,9 @@ public sealed class TerrainRenderSystem : EntitySystem
 
                     // 3. Attach RenderMeshComponent to entity
                     var entity = it.Entity(i);
-                    entity.Add(new RenderMeshComponent
+                    entity.Set(new RenderMeshComponent
                     {
                         MeshId = meshId,
-                        IsVisible = true
                     });
 
                     chunk.IsDirty = false;
