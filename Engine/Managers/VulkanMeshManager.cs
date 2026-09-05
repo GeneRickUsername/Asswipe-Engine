@@ -26,6 +26,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private readonly HashSet<uint> _freeMeshIds = new();
     private uint _nextMeshId = 1;
 
+    private readonly DeferredDeletionQueue _deletionQueue = new(framesInFlight: 2);
+
     public VulkanMeshManager(
         Vk vk,
         Device device,
@@ -39,6 +41,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
         _khrAccel = khrAccel;
         _bufferManager = bufferManager;
         _assimp = Assimp.GetApi();
+    }
+
+    public void Tick()
+    {
+        _deletionQueue.ProcessQueue(currentFrameTick);
     }
 
     private uint GetNextMeshId()

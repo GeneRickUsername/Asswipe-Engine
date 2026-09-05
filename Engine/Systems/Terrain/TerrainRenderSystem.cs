@@ -32,12 +32,19 @@ public sealed class TerrainRenderSystem : EntitySystem
 
                     // 3. Attach RenderMeshComponent to entity
                     var entity = it.Entity(i);
+                    
+                    if (entity.Has<RenderMeshComponent>())
+                    {
+                        var oldComponent = entity.Get<RenderMeshComponent>();
+                        meshManager.UnloadMesh(oldComponent.MeshId); // Safely queued for deferred disposal
+                    }
                     entity.Set(new RenderMeshComponent
                     {
                         MeshId = meshId,
                     });
 
                     chunk.IsDirty = false;
+                    LogInfo($"{entity} {meshId} {vertices.Count()} {node.PlanetRadius} {node.Size} {vertices}");
                 }
             });
     }
