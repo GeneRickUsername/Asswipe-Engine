@@ -9,6 +9,7 @@ public struct QuadtreeComponent : IComponent
     public int Level { get; }
     public Vector2 Position { get; } // UV Center offset in range [-1, 1]
     public float Size { get; }       // Extents in face space
+    public float PlanetRadius;     // Dynamic radius in meters
 
     public Vector3 CenterWorldPos { get; }
     public float BoundingRadius { get; }
@@ -19,13 +20,14 @@ public struct QuadtreeComponent : IComponent
         Position = position;
         Size = size;
         Level = level;
+        PlanetRadius = planetRadius;
 
         // Compute 3D Center
         var (normal, up, right) = CubeFaceUtils.GetFaceVectors(face);
-        Vector3 cubePoint = normal + right * position.X + up * position.Y;
-        Vector3 spherePoint = CubeFaceUtils.CubeToSphere(cubePoint);
+        Vector3 cubePoint = CubeFaceUtils.MapFaceToUnitCube(face, position);
+        Vector3 spherePoint = CubeFaceUtils.CubeToSphere(cubePoint) * planetRadius;
 
-        CenterWorldPos = spherePoint * planetRadius;
-        BoundingRadius = MathF.Sqrt(2.0f) * size * planetRadius;
+        CenterWorldPos = spherePoint;
+        BoundingRadius = (size * 0.5f) * planetRadius;
     }
 }

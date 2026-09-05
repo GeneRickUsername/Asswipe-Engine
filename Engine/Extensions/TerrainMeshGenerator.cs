@@ -5,7 +5,7 @@ namespace Asswipe.Engine.Extensions;
 
 public static class TerrainMeshGenerator
 {
-    public static (Vector3[] Vertices, uint[] Indices) GenerateChunkMeshData(QuadtreeComponent node, int res, float planetRadius = 6371000f)
+    public static (Vector3[] Vertices, uint[] Indices) GenerateChunkMeshData(QuadtreeComponent node, int res)
     {
         Vector3[] vertices = new Vector3[res * res];
         uint[] indices = new uint[(res - 1) * (res - 1) * 6];
@@ -23,7 +23,7 @@ public static class TerrainMeshGenerator
                 Vector3 cubePoint = normal + (right * uv.X) + (up * uv.Y);
                 Vector3 spherePoint = CubeFaceUtils.CubeToSphere(cubePoint);
 
-                vertices[vIndex++] = spherePoint * planetRadius;
+                vertices[vIndex++] = spherePoint * node.PlanetRadius;
             }
         }
 

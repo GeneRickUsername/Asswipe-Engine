@@ -4,13 +4,13 @@
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
-  - type: RadianceCascadeManager
-    gridDimension: 8
-    cascadeCount: 3
-    cascadeSpacings: 
-    - 1.0
-    - 4.0
-    - 16.0 
+  # - type: RadianceCascadeManager
+  #   gridDimension: 8
+  #   cascadeCount: 3
+  #   cascadeSpacings: 
+  #   - 1.0
+  #   - 4.0
+  #   - 16.0 
   - type: Camera
     fieldOfView: 60.0
     nearClip: 0.1

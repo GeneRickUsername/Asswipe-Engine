@@ -1,10 +1,10 @@
 - type: entity
-  id: Light
+  id: Planet
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: Planet
     radius: 1
-    resolution: 16
+    resolution: 32
     

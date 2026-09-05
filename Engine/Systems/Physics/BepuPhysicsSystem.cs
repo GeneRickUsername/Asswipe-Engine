@@ -1,10 +1,9 @@
-﻿using System.Numerics;
-using Asswipe.Engine.Components;
+﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Pipelines;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.Physics;
 
 public sealed partial class BepuPhysicsSystem : EntitySystem
 {

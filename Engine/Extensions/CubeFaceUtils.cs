@@ -29,4 +29,18 @@ public static class CubeFaceUtils
             pointOnCube.Z * MathF.Sqrt(1.0f - x2 / 2.0f - y2 / 2.0f + x2 * y2 / 3.0f)
         );
     }
+
+    public static Vector3 MapFaceToUnitCube(CubeFace face, Vector2 pos)
+    {
+        return face switch
+        {
+            CubeFace.PositiveX => new Vector3(1.0f, pos.Y, -pos.X),
+            CubeFace.NegativeX => new Vector3(-1.0f, pos.Y, pos.X),
+            CubeFace.PositiveY => new Vector3(pos.X, 1.0f, -pos.Y),
+            CubeFace.NegativeY => new Vector3(pos.X, -1.0f, pos.Y),
+            CubeFace.PositiveZ => new Vector3(pos.X, pos.Y, 1.0f),
+            CubeFace.NegativeZ => new Vector3(-pos.X, pos.Y, -1.0f),
+            _ => Vector3.Zero
+        };
+    }
 }

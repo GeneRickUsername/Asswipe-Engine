@@ -40,7 +40,18 @@ entities:
   - uid: 8
     components:
     - type: Transform
-      position: [0, 0, -8]
+      position: [-16, 0, 0]
+  - uid: 9
+    components:
+    - type: Transform
+      position: [16, 0, 0]
+
+- proto: Planet
+  entities:
+  - uid: 10
+    components:
+    - type: Transform
+      position: [0, 0, 0]
 
 # - proto: FrameReader
 #   entities:
