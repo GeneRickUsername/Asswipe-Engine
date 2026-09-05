@@ -1,4 +1,5 @@
-﻿using Asswipe.Engine.Managers;
+﻿using Asswipe.Engine.Components.Context;
+using Asswipe.Engine.Managers;
 using Asswipe.Engine.Pipelines;
 using Asswipe.Engine.YAML;
 using Silk.NET.Vulkan;
@@ -42,10 +43,10 @@ public sealed class Core : EngineClass, IDisposable
         World.Set(new EngineContext
         {
             Vk = vk,
+            PrototypeManager = PrototypeManager,
             MeshManager = meshManager,
             TextureManager = textureManager,
             MaterialManager = materialManager,
-            PrototypeManager = PrototypeManager,
         });
 
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);

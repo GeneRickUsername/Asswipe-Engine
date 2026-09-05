@@ -1,6 +1,6 @@
 ﻿using System.Numerics;
 
-namespace Asswipe.Engine.Components.Graphics;
+namespace Asswipe.Engine.Components.Mesh;
 
 public struct RenderableTextMeshComponent : IComponent
 {

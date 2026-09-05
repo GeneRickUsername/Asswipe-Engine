@@ -1,4 +1,5 @@
-﻿using Asswipe.Engine.Components.Graphics;
+﻿using Asswipe.Engine.Components.Context;
+using Asswipe.Engine.Components.Mesh;
 
 namespace Asswipe.Engine.Systems.MeshSetup;
 
@@ -9,10 +10,13 @@ public sealed partial class MeshLoadSystem : EntitySystem
         var meshManager = world.Get<EngineContext>().MeshManager;
 
         // Observer triggers whenever MeshComponent is set on an entity
-        world.Observer<MeshComponent>("OnMeshAddedOrChanged")
+        world.Observer<LoadMeshComponent>("OnMeshAddedOrChanged")
             .Event(Ecs.OnSet)
             .Each((entity, ref meshComp) =>
             {
+                if (!world.Has<RenderMeshComponent>())
+                    return;
+
                 // If MeshId is already loaded and path hasn't changed, skip
                 if (string.IsNullOrEmpty(meshComp.MeshPath))
                 {
@@ -25,11 +29,13 @@ public sealed partial class MeshLoadSystem : EntitySystem
 
                 // If the Mesh ID changed, update memory directly via GetMut 
                 // (Using GetMut prevents triggering OnSet recursively)
-                if (meshComp.MeshId != loadedId)
+                ref var mesh = ref entity.GetMut<RenderMeshComponent>();
+                if (mesh.MeshId != loadedId)
                 {
-                    ref var mutMesh = ref entity.GetMut<MeshComponent>();
-                    mutMesh.MeshId = loadedId;
+                    meshManager.UnloadMesh(mesh.MeshId);
+                    mesh.MeshId = loadedId;
                 }
+
                 LogInfo($"Loaded Mesh ID {loadedId} for entity {entity.Id}");
             });
     }

@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Planet;
+using Asswipe.Engine.Extensions;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 
@@ -32,7 +33,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
                     var chunk = chunks[i];
 
                     // 1. Regenerate vertex buffer for Bepu physics allocation
-                    (Vector3[] vertices, uint[] indices) = GenerateChunkMeshData(node, chunk.Resolution);
+                    (Vector3[] vertices, uint[] indices) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
 
                     // 2. Allocate Bepu triangles
                     int triangleCount = indices.Length / 3;

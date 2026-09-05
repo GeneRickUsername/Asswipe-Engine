@@ -79,22 +79,22 @@ public class VulkanMeshManager : EngineClass, IDisposable
     {
         if (!_loadedMeshes.TryGetValue(meshId, out var meshAsset)) return;
 
-        if (meshAsset.ReleaseRef() <= 0)
+        if (meshAsset.ReleaseRef() > 0)
+            return;
+
+        meshAsset.Dispose();
+        _loadedMeshes.Remove(meshId);
+
+        string? targetPath = null;
+        foreach (var pair in _pathToId)
         {
-            meshAsset.Dispose();
-            _loadedMeshes.Remove(meshId);
-
-            string? targetPath = null;
-            foreach (var pair in _pathToId)
-            {
-                if (pair.Value == meshId) { targetPath = pair.Key; break; }
-            }
-            if (targetPath != null) _pathToId.Remove(targetPath);
-
-            _freeMeshIds.Add(meshId);
-
-            LogInfo($"Unloaded Mesh ID {meshId} from GPU memory and recycled ID.");
+            if (pair.Value == meshId) { targetPath = pair.Key; break; }
         }
+        if (targetPath != null) _pathToId.Remove(targetPath);
+
+        _freeMeshIds.Add(meshId);
+
+        LogInfo($"Unloaded Mesh ID {meshId} from GPU memory and recycled ID.");
     }
 
     private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath)

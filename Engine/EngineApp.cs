@@ -1,6 +1,8 @@
 ﻿using System;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
@@ -207,7 +209,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         var meshManager = Core.World.Get<EngineContext>().MeshManager;
         var instances = new List<AccelerationStructureInstanceKHR>();
 
-        Core.World.Query<TransformComponent, MeshComponent>()
+        Core.World.Query<TransformComponent, RenderMeshComponent>()
             .Each((e, ref transform, ref meshComp) =>
             {
                 VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);

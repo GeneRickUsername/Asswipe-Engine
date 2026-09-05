@@ -2,7 +2,8 @@
 using Asswipe.Engine.YAML;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Engine;
+namespace Asswipe.Engine.Components.Context;
+
 public class EngineContext
 {
     public Vk Vk { get; init; } = null!;

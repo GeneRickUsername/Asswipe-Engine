@@ -1,12 +1,14 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Engine.Systems.Graphics;
+namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
@@ -16,7 +18,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         var meshManager = world.Get<EngineContext>().MeshManager;
         var materialManager = world.Get<EngineContext>().MaterialManager;
 
-        world.System<TransformComponent, MeshComponent>("VulkanRenderPass")
+        world.System<TransformComponent, RenderMeshComponent>("VulkanRenderPass")
             .Kind<RenderPipeline>()
             .Each((e, ref transform, ref meshComp) =>
             {

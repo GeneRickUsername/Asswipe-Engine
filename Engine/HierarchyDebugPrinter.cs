@@ -1,6 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Components.Mesh;
 
 namespace Asswipe.Engine;
 
@@ -51,7 +51,7 @@ public static class HierarchyDebugPrinter
             Vector3 pos = transform.WorldMatrix.Translation; ;
             posStr = $"Pos: ({pos.X:F2}, {pos.Y:F2}, {pos.Z:F2})";
         }
-        if (entity.Has<MeshComponent>())
+        if (entity.Has<RenderMeshComponent>())
         {
             posStr += " [Mesh]";
         }

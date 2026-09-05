@@ -1,7 +1,7 @@
 ﻿using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Engine.Components.Graphics;
+namespace Asswipe.Engine.Components.Context;
 
 public struct ShadowFrameContextComponent
 {

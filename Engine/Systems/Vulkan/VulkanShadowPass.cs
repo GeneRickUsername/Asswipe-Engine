@@ -1,12 +1,13 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
 using Flecs.NET.Core;
 using Buffer = Silk.NET.Vulkan.Buffer;
+using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Components.Context;
 
 namespace Asswipe.Engine.Systems.Vulkan;
 
@@ -17,7 +18,7 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
         var vk = world.Get<EngineContext>().Vk;
         var meshManager = world.Get<EngineContext>().MeshManager;
 
-        world.System<TransformComponent, MeshComponent>("VulkanShadowPass")
+        world.System<TransformComponent, RenderMeshComponent>("VulkanShadowPass")
             .Kind<ShadowPipeline>()
             .Run((Iter it) =>
             {
@@ -42,7 +43,7 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
 
                 // Extract entity component field spans for the matched archetype chunk
                 var transforms = it.Field<TransformComponent>(0);
-                var meshComps = it.Field<MeshComponent>(1);
+                var meshComps = it.Field<RenderMeshComponent>(1);
 
                     // 2. Bind Shadow Pipeline ONCE per batch
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, shadowCtx.ShadowPipeline);
