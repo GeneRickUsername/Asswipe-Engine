@@ -14,8 +14,6 @@ public sealed partial class MeshLoadSystem : EntitySystem
             .Event(Ecs.OnSet)
             .Each((entity, ref meshComp) =>
             {
-                if (!world.Has<RenderMeshComponent>())
-                    return;
 
                 // If MeshId is already loaded and path hasn't changed, skip
                 if (string.IsNullOrEmpty(meshComp.MeshPath))
@@ -30,10 +28,18 @@ public sealed partial class MeshLoadSystem : EntitySystem
                 // If the Mesh ID changed, update memory directly via GetMut 
                 // (Using GetMut prevents triggering OnSet recursively)
                 ref var mesh = ref entity.GetMut<RenderMeshComponent>();
-                if (mesh.MeshId != loadedId)
+
+                if (!entity.Has<RenderMeshComponent>())
                 {
-                    meshManager.UnloadMesh(mesh.MeshId);
-                    mesh.MeshId = loadedId;
+                    entity.Set(new RenderMeshComponent { MeshId = loadedId} );
+                }
+                else
+                {
+                    if (mesh.MeshId != loadedId)
+                    {
+                        meshManager.UnloadMesh(mesh.MeshId);
+                        mesh.MeshId = loadedId;
+                    }
                 }
 
                 LogInfo($"Loaded Mesh ID {loadedId} for entity {entity.Id}");

@@ -4,9 +4,8 @@
   - type: Transform
     position: [0.0, 1.0, 0.0]
     scale: [1.0, 1.0, 1.0]
-  - type: Mesh
+  - type: LoadMesh
     meshPath: "Assets/Models/character.obj"
-    materialId: 1
   - type: RigidBody
   - type: ChildSpawner
     children:

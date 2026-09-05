@@ -215,7 +215,6 @@ public abstract class EngineApp : EngineClass, IDisposable
                 VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
                 if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
-                // Fix Line 211: Use ConvertToVulkanMatrix helper with fixed pin for fixed buffer field
                 TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix);
 
                 instances.Add(new AccelerationStructureInstanceKHR
