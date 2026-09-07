@@ -35,12 +35,16 @@ public abstract class EngineApp : EngineClass, IDisposable
     protected VulkanPipelineBuilder TextPipelineBuilder { get; private set; } = null!;
     protected VulkanPipelineBuilder ShadowPipelineBuilder { get; private set; } = null!;
     protected VulkanPipelineBuilder DeferredLightingPipelineBuilder { get; private set; } = null!;
+    protected VulkanSplashFontRenderer SplashFontRenderer { get; private set; } = null!;
+    protected VulkanPipelineBuilder SplashPipelineBuilder { get; private set; } = null!;
 
     // Descriptor Layouts
     protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
     protected DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
     protected DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
     protected DescriptorSetLayout ShadowSet1Layout { get; private set; }
+    protected DescriptorSetLayout SplashDescriptorSetLayout { get; private set; }
+    protected DescriptorSet SplashDescriptorSet { get; private set; }
 
     protected PhysicsContext PhysicsContext { get; private set; }
     protected Core Core { get; private set; } = null!;
@@ -72,6 +76,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         BufferManager = new VulkanBufferManager(
             Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue
         );
+
+        InitSplashSystem();
 
         // --- DISPLAY LOADING STEP 1 ---
         DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
@@ -394,6 +400,77 @@ public abstract class EngineApp : EngineClass, IDisposable
         );
 
         swapchain.EndFrame(cmd);
+    }
+
+    private unsafe void InitSplashSystem()
+    {
+        // 1. Initialize Font Atlas Engine
+        SplashFontRenderer = new VulkanSplashFontRenderer(
+            Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, BufferManager, "Assets/Fonts/Consolas.ttf", 28.0f
+        );
+
+        // 2. Create Descriptor Layout (Binding 0: Combined Image Sampler)
+        DescriptorSetLayoutBinding binding = new()
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.CombinedImageSampler,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.FragmentBit
+        };
+
+        DescriptorSetLayoutCreateInfo layoutInfo = new()
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 1,
+            PBindings = &binding
+        };
+
+        Vulkan.Vk.CreateDescriptorSetLayout(Vulkan.Device, &layoutInfo, null, out var setLayout);
+        SplashDescriptorSetLayout = setLayout;
+
+        // 3. Allocate and Write Descriptor Set
+        DescriptorSetAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = Vulkan.DescriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &setLayout
+        };
+
+        fixed (DescriptorSet* setPtr = &SplashDescriptorSet)
+        {
+            Vulkan.Vk.AllocateDescriptorSets(Vulkan.Device, &allocInfo, SplashDescriptorSet);
+        }
+
+        DescriptorImageInfo imageInfo = new()
+        {
+            Sampler = SplashFontRenderer.FontSampler,
+            ImageView = SplashFontRenderer.FontImageView,
+            ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+        };
+
+        WriteDescriptorSet write = new()
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = SplashDescriptorSet,
+            DstBinding = 0,
+            DstArrayElement = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.CombinedImageSampler,
+            PImageInfo = &imageInfo
+        };
+
+        Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, 1, &write, 0, null);
+
+        // 4. Compile Splash Pipeline
+        using var compiler = new RuntimeShaderCompiler();
+        byte[] vertShader = compiler.LoadShaderFromFile("Assets/Shaders/splash_text.vert", ShaderKind.VertexShader);
+        byte[] fragShader = compiler.LoadShaderFromFile("Assets/Shaders/splash_text.frag", ShaderKind.FragmentShader);
+
+        SplashPipelineBuilder = FoxPipelineFactory.CreateSplashTextPipeline(
+            Vulkan.Vk, Vulkan.Device, vertShader, fragShader, PrimaryTarget.Swapchain.ImageFormat,
+            new[] { SplashDescriptorSetLayout }
+        );
     }
 
     private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)

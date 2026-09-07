@@ -233,6 +233,75 @@ public unsafe class VulkanBufferManager : IDisposable
         };
     }
 
+
+    public void CopyBufferToImage(Buffer buffer, Image image, uint width, uint height)
+    {
+        CommandBuffer cmd = BeginSingleTimeCommands();
+
+        // 1. Transition Image Layout: Undefined -> TransferDstOptimal
+        ImageMemoryBarrier barrierToTransfer = new()
+        {
+            SType = StructureType.ImageMemoryBarrier,
+            OldLayout = ImageLayout.Undefined,
+            NewLayout = ImageLayout.TransferDstOptimal,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = image,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+            SrcAccessMask = AccessFlags.None,
+            DstAccessMask = AccessFlags.TransferWriteBit
+        };
+
+        _vk.CmdPipelineBarrier(
+            cmd,
+            PipelineStageFlags.TopOfPipeBit,
+            PipelineStageFlags.TransferBit,
+            0,
+            0, null,
+            0, null,
+            1, &barrierToTransfer
+        );
+
+        // 2. Define the Buffer-to-Image Copy Region
+        BufferImageCopy region = new()
+        {
+            BufferOffset = 0,
+            BufferRowLength = 0,
+            BufferImageHeight = 0,
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageOffset = new Offset3D(0, 0, 0),
+            ImageExtent = new Extent3D(width, height, 1)
+        };
+
+        _vk.CmdCopyBufferToImage(cmd, buffer, image, ImageLayout.TransferDstOptimal, 1, &region);
+
+        // 3. Transition Image Layout: TransferDstOptimal -> ShaderReadOnlyOptimal
+        ImageMemoryBarrier barrierToShader = new()
+        {
+            SType = StructureType.ImageMemoryBarrier,
+            OldLayout = ImageLayout.TransferDstOptimal,
+            NewLayout = ImageLayout.ShaderReadOnlyOptimal,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = image,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+            SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = AccessFlags.ShaderReadBit
+        };
+
+        _vk.CmdPipelineBarrier(
+            cmd,
+            PipelineStageFlags.TransferBit,
+            PipelineStageFlags.FragmentShaderBit,
+            0,
+            0, null,
+            0, null,
+            1, &barrierToShader
+        );
+
+        EndSingleTimeCommands(cmd);
+    }
+
     public uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
     {
         _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memProperties);

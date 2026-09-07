@@ -40,7 +40,7 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
 
         BakeFontAtlas(ttfPath, pixelHeight, out byte[] atlasPixels, out int atlasWidth, out int atlasHeight);
         UploadFontTexture(bufferManager, atlasPixels, (uint)atlasWidth, (uint)atlasHeight);
-        CreateDynamicVertexBuffer((ulong)(1024 * sizeof(TextVertex))); // Allocate max ~170 chars per splash line
+        CreateDynamicVertexBuffer(bufferManager, (ulong)(1024 * sizeof(TextVertex))); // Allocate max ~170 chars per splash line
     }
 
     private void BakeFontAtlas(string ttfPath, float pixelHeight, out byte[] pixels, out int width, out int height)
@@ -60,16 +60,20 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
 
     private void UploadFontTexture(VulkanBufferManager bufferManager, byte[] pixels, uint width, uint height)
     {
-        // Allocate Host Staging Buffer
+        // 1. Allocate Host Staging Buffer
         ulong imageSize = width * height;
-        var vulkanBuffer = bufferManager.CreateBuffer(imageSize, BufferUsageFlags.TransferSrcBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        using var vulkanBuffer = bufferManager.CreateBuffer(
+            imageSize,
+            BufferUsageFlags.TransferSrcBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
 
         void* data;
         _vk.MapMemory(_device, vulkanBuffer.Memory, 0, imageSize, 0, &data);
         Marshal.Copy(pixels, 0, (IntPtr)data, (int)imageSize);
         _vk.UnmapMemory(_device, vulkanBuffer.Memory);
 
-        // Create Optimal GPU R8_UNORM Image
+        // 2. Create Optimal GPU R8_UNORM Image
         ImageCreateInfo imageInfo = new()
         {
             SType = StructureType.ImageCreateInfo,
@@ -99,13 +103,10 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
         FontImageMemory = fontImageMem;
         _vk.BindImageMemory(_device, FontImage, FontImageMemory, 0);
 
-        // Copy Buffer to Image via Instant Command Execution
-        bufferManager.CopyBufferToImage(stagingBuffer, FontImage, width, height);
+        // 3. Copy Buffer to Image and Transition to ShaderReadOnlyOptimal Layout
+        bufferManager.CopyBufferToImage(vulkanBuffer.Handle, FontImage, width, height);
 
-        _vk.DestroyBuffer(_device, stagingBuffer, null);
-        _vk.FreeMemory(_device, stagingMemory, null);
-
-        // Create Image View
+        // 4. Create Image View
         ImageViewCreateInfo viewInfo = new()
         {
             SType = StructureType.ImageViewCreateInfo,
@@ -117,7 +118,7 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
         _vk.CreateImageView(_device, &viewInfo, null, out var fontImageView);
         FontImageView = fontImageView;
 
-        // Create Texture Sampler
+        // 5. Create Texture Sampler
         SamplerCreateInfo samplerInfo = new()
         {
             SType = StructureType.SamplerCreateInfo,
@@ -132,30 +133,20 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
         FontSampler = fontSampler;
     }
 
-    private void CreateDynamicVertexBuffer(ulong size)
+    private void CreateDynamicVertexBuffer(VulkanBufferManager bufferManager, ulong size)
     {
         _bufferSize = size;
-        BufferCreateInfo bufferInfo = new()
-        {
-            SType = StructureType.BufferCreateInfo,
-            Size = size,
-            Usage = BufferUsageFlags.VertexBufferBit,
-            SharingMode = SharingMode.Exclusive
-        };
 
-        _vk.CreateBuffer(_device, &bufferInfo, null, out _vertexBuffer);
-        _vk.GetBufferMemoryRequirements(_device, _vertexBuffer, out var memReqs);
+        // CreateBuffer automatically maps memory if HostVisibleBit is set
+        var vertexBufferObj = bufferManager.CreateBuffer(
+            size,
+            BufferUsageFlags.VertexBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
 
-        MemoryAllocateInfo allocInfo = new()
-        {
-            SType = StructureType.MemoryAllocateInfo,
-            AllocationSize = memReqs.Size,
-            MemoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit)
-        };
-
-        _vk.AllocateMemory(_device, &allocInfo, null, out _vertexMemory);
-        _vk.BindBufferMemory(_device, _vertexBuffer, _vertexMemory, 0);
-        _vk.MapMemory(_device, _vertexMemory, 0, size, 0, &_mappedPtr);
+        _vertexBuffer = vertexBufferObj.Handle;
+        _vertexMemory = vertexBufferObj.Memory;
+        _mappedPtr = vertexBufferObj.MappedPtr;
     }
 
     public uint BuildTextMesh(string text, float screenWidth, float screenHeight, float x, float y)
