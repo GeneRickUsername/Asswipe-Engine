@@ -69,22 +69,22 @@ public abstract class EngineApp : EngineClass, IDisposable
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
-        // Fix Line 74: Pass CommandPool and GraphicsQueue to VulkanBufferManager
         BufferManager = new VulkanBufferManager(
-            Vulkan.Vk,
-            Vulkan.Device,
-            Vulkan.PhysicalDevice,
-            Vulkan.CommandPool,
-            Vulkan.GraphicsQueue
+            Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue
         );
 
-        // Initialize Acceleration Structure Extension
+        // --- DISPLAY LOADING STEP 1 ---
+        DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
+
         SceneRayTracingManager = new SceneRayTracingManager(Vulkan);
 
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferSkinningSet1Layout = FoxPipelineFactory.CreateSkinningDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         ShadowSet1Layout = FoxPipelineFactory.CreateShadowMapDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+
+        // --- DISPLAY LOADING STEP 2 ---
+        DrawSplashText("Allocating Render Passes & Buffers...", 0.4f);
 
         DeferredPass = new DeferredRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
         DeferredPass.InitializeDescriptors(DeferredSet0Layout);
@@ -95,6 +95,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, SceneRayTracingManager.KhrAccel, BufferManager);
         TextureManager = new VulkanTextureManager(Vulkan);
         MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet0Layout);
+
+        // --- DISPLAY LOADING STEP 3 ---
+        DrawSplashText("Loading Engine Prototypes & Compiling Shaders...", 0.7f);
+
         Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
         PhysicsContext = new PhysicsContext();
 
@@ -104,6 +108,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         Window.FramebufferResize += OnFramebufferResize;
 
         OnSwapchainResized(PrimaryTarget.Swapchain.Extent);
+
+        // --- DISPLAY FINAL STEP ---
+        DrawSplashText("Starting Engine...", 1.0f);
+
         OnStartup();
     }
 

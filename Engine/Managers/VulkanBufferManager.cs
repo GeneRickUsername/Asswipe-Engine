@@ -233,7 +233,7 @@ public unsafe class VulkanBufferManager : IDisposable
         };
     }
 
-    private uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
+    public uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
     {
         _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memProperties);
 
