@@ -2,10 +2,18 @@
 
 namespace Asswipe.Engine.Components.Bones;
 
-public struct BoneComponent : IComponent
+/// <summary>
+/// Attached to individual Bone Entities.
+/// </summary>
+public struct BoneComponent
 {
-    public int BoneIndex;             // Index into SkeletonComponent.BoneEntities
-    public Entity SkeletonRoot;       // Reference to owner skeleton entity
-    public Vector3 MinAngularConstraint; // e.g., Euler angle constraints for FABRIK
-    public Vector3 MaxAngularConstraint;
+    /// <summary>
+    /// Index corresponding to 'inBoneIndices' in the vertex shader (0 to MaxBones - 1).
+    /// </summary>
+    public int BoneIndex;
+
+    /// <summary>
+    /// Inverse Bind Pose Matrix loaded from model asset (Mesh-to-Bone local space offset).
+    /// </summary>
+    public Matrix4x4 InverseBindMatrix;
 }

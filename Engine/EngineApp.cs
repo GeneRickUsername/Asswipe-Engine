@@ -1,20 +1,16 @@
-﻿using System;
-using Asswipe.Engine.Components;
+﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
-using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
 using Asswipe.Engine.Physics;
-using Asswipe.Engine.Pipelines;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
-using Silk.NET.Vulkan.Extensions.KHR;
 using Silk.NET.Windowing;
 
 namespace Asswipe.Engine;
@@ -28,10 +24,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     protected VulkanMaterialManager MaterialManager { get; private set; } = null!;
     protected VulkanTextureManager TextureManager { get; private set; } = null!;
     protected VulkanBufferManager BufferManager { get; private set; } = null!;
-
-    // Ray Tracing / TLAS
-    protected KhrAccelerationStructure KhrAccel { get; private set; } = null!;
-    protected VulkanTLAS Tlas { get; private set; } = null!;
+    protected SceneRayTracingManager SceneRayTracingManager { get; private set; } = null!;
 
     // Render Pass
     protected DeferredRenderPass DeferredPass { get; private set; } = null!;
@@ -46,6 +39,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     // Descriptor Layouts
     protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
     protected DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
+    protected DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
     protected DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
     protected PhysicsContext PhysicsContext { get; private set; }
@@ -85,16 +79,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         );
 
         // Initialize Acceleration Structure Extension
-        if (!Vulkan.Vk.TryGetDeviceExtension(Vulkan.Instance, Vulkan.Device, out KhrAccelerationStructure khrAccel))
-        {
-            throw new Exception("[EngineApp] VK_KHR_acceleration_structure extension is not supported or enabled.");
-        }
-        KhrAccel = khrAccel;
-
-        Tlas = new VulkanTLAS(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, KhrAccel);
+        SceneRayTracingManager = new SceneRayTracingManager(Vulkan);
 
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+        GBufferSkinningSet1Layout = FoxPipelineFactory.CreateSkinningDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         ShadowSet1Layout = FoxPipelineFactory.CreateShadowMapDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
 
         DeferredPass = new DeferredRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
@@ -103,7 +92,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.DescriptorPool);
         ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
 
-        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, KhrAccel, BufferManager);
+        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, SceneRayTracingManager.KhrAccel, BufferManager);
         TextureManager = new VulkanTextureManager(Vulkan);
         MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet0Layout);
         Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
@@ -135,7 +124,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(
             Vulkan.Vk, Vulkan.Device, gbufferVert, gbufferFrag, depthFormat, gBufferFormats,
-            new[] { GBufferMaterialSet0Layout }
+            new[] { GBufferMaterialSet0Layout, GBufferSkinningSet1Layout }
         );
 
         TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
@@ -165,84 +154,17 @@ public abstract class EngineApp : EngineClass, IDisposable
 
 
         // 2. Update Descriptor Set with current TLAS
-        ShadowPass.UpdateDescriptorSet(Tlas, swapchain.CurrentFrame);
+        ShadowPass.UpdateDescriptorSet(SceneRayTracingManager.Tlas, swapchain.CurrentFrame);
 
         // 3. Execute Render Passes
         ExecuteGBufferPass(cmd, (float)deltaTime);
         // 1. Build or Update TLAS for current frame
-        BuildAccelerationStructure(cmd);
+        SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
 
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
         swapchain.EndFrame(cmd);
-    }
-
-    private unsafe void BuildAccelerationStructure(CommandBuffer cmd)
-    {
-        Span<AccelerationStructureInstanceKHR> instances = GetSceneInstances();
-        if (instances.IsEmpty) return;
-
-        // 1. Upload instances and trigger TLAS build commands into the command buffer
-        Tlas.Build(cmd, instances, BufferManager);
-
-        // 2. Insert execution barrier to guarantee TLAS construction finishes before ray queries run
-        MemoryBarrier barrier = new()
-        {
-            SType = StructureType.MemoryBarrier,
-            SrcAccessMask = AccessFlags.AccelerationStructureWriteBitKhr,
-            DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr
-        };
-
-        Vulkan.Vk.CmdPipelineBarrier(
-            cmd,
-            PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.FragmentShaderBit,
-            0,
-            1, &barrier,
-            0, null,
-            0, null
-        );
-    }
-
-    protected unsafe AccelerationStructureInstanceKHR[] GetSceneInstances()
-    {
-        var meshManager = Core.World.Get<EngineContext>().MeshManager;
-        var instances = new List<AccelerationStructureInstanceKHR>();
-
-        Core.World.Query<TransformComponent, RenderMeshComponent>()
-            .Each((e, ref transform, ref meshComp) =>
-            {
-                VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
-                if (mesh == null || mesh.BlasDeviceAddress == 0) return;
-
-                TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix);
-
-                instances.Add(new AccelerationStructureInstanceKHR
-                {
-                    Transform = vulkanTransform,
-                    InstanceCustomIndex = (uint)e.Id,
-                    Mask = 0xFF,
-                    InstanceShaderBindingTableRecordOffset = 0,
-                    Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
-                    AccelerationStructureReference = mesh.BlasDeviceAddress
-                });
-            });
-
-        return instances.ToArray();
-    }
-
-    // Fix Line 211: Copies System.Numerics.Matrix4x4 safely into fixed buffer field using fixed pointer
-    private unsafe TransformMatrixKHR ConvertToVulkanMatrix(System.Numerics.Matrix4x4 m)
-    {
-        TransformMatrixKHR vulkanTransform = default;
-        float* dst = vulkanTransform.Matrix;
-
-        dst[0] = m.M11; dst[1] = m.M21; dst[2] = m.M31; dst[3] = m.M41;
-        dst[4] = m.M12; dst[5] = m.M22; dst[6] = m.M32; dst[7] = m.M42;
-        dst[8] = m.M13; dst[9] = m.M23; dst[10] = m.M33; dst[11] = m.M43;
-
-        return vulkanTransform;
     }
 
     private unsafe void ExecuteGBufferPass(CommandBuffer cmd, float deltaTime)
@@ -309,7 +231,7 @@ public abstract class EngineApp : EngineClass, IDisposable
             PhysicsContext = PhysicsContext,
         });
 
-        Core.Tick(deltaTime);
+        Core.TickRender(deltaTime);
         ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
         BufferManager.UpdateCounts(frameCtx.LightBufferContext.ActiveProbeCount, frameCtx.LightBufferContext.ActiveLightCount);
         Vulkan.Vk.CmdEndRendering(cmd);
@@ -408,6 +330,64 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
+    public unsafe void DrawSplashText(string message, float progressPercent = 0.0f)
+    {
+        var swapchain = PrimaryTarget.Swapchain;
+        if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
+
+        // Set Viewport & Scissor to Swapchain Extent
+        Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
+        Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
+
+        Rect2D scissor = new() { Extent = swapchain.Extent };
+        Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
+
+        // 1. Transition swapchain image for color attachment write
+        VulkanBarrierHelper.TransitionImageLayout(
+            Vulkan.Vk, cmd,
+            swapchain.SwapchainImages[swapchain.ImageIndex],
+            ImageLayout.Undefined,
+            ImageLayout.ColorAttachmentOptimal
+        );
+
+        // 2. Begin rendering directly to Swapchain (No G-Buffer involved)
+        RenderingAttachmentInfo colorAttachment = new()
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = swapchain.SwapchainImageViews[swapchain.ImageIndex],
+            ImageLayout = ImageLayout.ColorAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.Store,
+            ClearValue = new ClearValue { Color = new ClearColorValue(0.05f, 0.05f, 0.08f, 1.0f) } // Dark slate background
+        };
+
+        RenderingInfo passInfo = new()
+        {
+            SType = StructureType.RenderingInfo,
+            RenderArea = new Rect2D { Extent = swapchain.Extent },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            PColorAttachments = &colorAttachment
+        };
+
+        Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
+
+        // 3. Render dynamic text geometry here using your font renderer/vertex buffer
+        // Example: RenderTextBuffer(cmd, message);
+
+        Vulkan.Vk.CmdEndRendering(cmd);
+
+        // 4. Transition image for presentation and submit frame
+        VulkanBarrierHelper.TransitionImageLayout(
+            Vulkan.Vk, cmd,
+            swapchain.SwapchainImages[swapchain.ImageIndex],
+            ImageLayout.ColorAttachmentOptimal,
+            ImageLayout.PresentSrcKhr
+        );
+
+        swapchain.EndFrame(cmd);
+    }
+
     private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
 
@@ -417,15 +397,22 @@ public abstract class EngineApp : EngineClass, IDisposable
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
     private void OnFramebufferResize(Vector2D<int> size) => PrimaryTarget.Swapchain.IsSizeDirty = true;
-    private void InternalUpdate(double deltaTime) { OnUpdate((float)deltaTime); Input.Update(); }
+    private void InternalUpdate(double deltaTime)
+    {
+        float dt = (float)deltaTime;
+
+        Core.World.Set(new PhysicsContextComponent { PhysicsContext = PhysicsContext });
+        Core.TickUpdate(dt);
+
+        OnUpdate(dt);
+        Input.Update();
+    }
 
     private unsafe void InternalClosing()
     {
         Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
         OnShutdown();
 
-        Tlas?.Dispose();
-        KhrAccel?.Dispose();
         DeferredPass.Dispose();
         ShadowPass.Dispose();
 
@@ -433,6 +420,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet0Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, ShadowSet1Layout, null);
 
+        SceneRayTracingManager.Dispose();
         InputContext.Dispose();
         MeshManager.Dispose();
         MaterialManager.Dispose();

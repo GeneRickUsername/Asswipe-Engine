@@ -60,10 +60,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     }
 
                     // =========================================================================
-                    // 3. DESCRIPTOR SET BINDING (Set 0: Material Textures ONLY)
+                    // 3. DESCRIPTOR SET BINDING
                     // =========================================================================
-                    DescriptorSet set0 = materialManager.DefaultMaterialDescriptorSet;
 
+                    // Set 0: Material Textures
+                    DescriptorSet set0 = materialManager.DefaultMaterialDescriptorSet;
                     if (e.Has<MaterialComponent>())
                     {
                         ref var matComp = ref e.GetMut<MaterialComponent>();
@@ -74,14 +75,27 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         }
                     }
 
-                    // Bind only Set 0 for the material pass
+                    // Set 1: Bone SSBO (Skinning)
+                    bool isSkinned = e.Has<SkinnedMeshComponent>();
+                    uint setBindingCount = isSkinned ? 2u : 1u;
+
+                    DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
+                    descriptorSets[0] = set0;
+
+                    if (isSkinned)
+                    {
+                        ref var skinnedComp = ref e.GetMut<SkinnedMeshComponent>();
+                        descriptorSets[1] = skinnedComp.SkinningDescriptorSet;
+                    }
+
+                    // Bind Set 0 and optionally Set 1
                     vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
                         ctx.MeshPipelineLayout,
                         0,                  // firstSet = 0
-                        1,                  // descriptorSetCount = 1
-                        &set0,
+                        setBindingCount,    // descriptorSetCount = 1 or 2
+                        descriptorSets,
                         0,
                         null
                     );

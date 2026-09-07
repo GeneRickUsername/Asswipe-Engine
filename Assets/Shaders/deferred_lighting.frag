@@ -240,5 +240,6 @@ void main() {
     // 3. COMPOSITE DIRECT + INDIRECT
     //out_Color = vec4(directAccumulation + indirectLighting, 1.0);
     debugColor = N * 0.5 + 0.5;
+    debugColor = directAccumulation;
     out_Color = vec4(debugColor, 1.0);
 }

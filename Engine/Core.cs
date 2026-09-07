@@ -67,12 +67,16 @@ public sealed class Core : EngineClass, IDisposable
 
     public Dictionary<int, Entity> SpawnMapFromFilePath(string filePath) => PrototypeManager.SpawnMapFromFilePath(filePath);
 
-    public void Tick(float deltaTime)
+    public void TickUpdate(float deltaTime)
     {
         World.RunPipeline(PrePhysicsPipeline, deltaTime);
         World.Progress(deltaTime);
         World.RunPipeline(PhysicsPipeline, deltaTime);
         World.RunPipeline(PostPhysicsPipeline, deltaTime);
+    }
+
+    public void TickRender(float deltaTime)
+    {
         World.RunPipeline(RenderPipeline, deltaTime);
     }
 

@@ -10,6 +10,32 @@ public static class FoxPipelineFactory
     // =========================================================================
 
     /// <summary>
+    /// Set 1 (GBuffer Skinning Pass): Bone Matrices Storage Buffer (SSBO)
+    /// </summary>
+    public static unsafe DescriptorSetLayout CreateSkinningDescriptorSetLayout(Vk vk, Device device)
+    {
+        DescriptorSetLayoutBinding binding = new()
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.StorageBuffer,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.VertexBit
+        };
+
+        DescriptorSetLayoutCreateInfo createInfo = new()
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 1,
+            PBindings = &binding
+        };
+
+        if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
+            throw new Exception("[FoxPipelineFactory] Failed to create Skinning Bone SSBO SetLayout.");
+
+        return layout;
+    }
+
+    /// <summary>
     /// Set 0 (Deferred Lighting Pass): G-Buffer Samplers + SSBOs + Light Buffers
     /// </summary>
     public static unsafe DescriptorSetLayout CreateDeferredLightingDescriptorSetLayout(Vk vk, Device device)
@@ -116,9 +142,6 @@ public static class FoxPipelineFactory
     // PIPELINE CREATION METHODS
     // =========================================================================
 
-    /// <summary>
-    /// Standard Forward 3D Pass (Solid Opaque Meshes, Single Target)
-    /// </summary>
     public static VulkanPipelineBuilder CreateStandard3DPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, Format depthFormat, DescriptorSetLayout[]? layouts = null)
     {
@@ -144,9 +167,6 @@ public static class FoxPipelineFactory
         return builder.Build();
     }
 
-    /// <summary>
-    /// 3D Text / UI Pass (Alpha Blended Transparency - G-Buffer Compatible)
-    /// </summary>
     public static VulkanPipelineBuilder Create3DTextPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[]? layouts = null)
     {
@@ -172,9 +192,6 @@ public static class FoxPipelineFactory
         return builder.Build();
     }
 
-    /// <summary>
-    /// Fox Engine G-Buffer Base Pass Pipeline (3 Offscreen Color Attachments: RT0, RT1, RT2)
-    /// </summary>
     public unsafe static VulkanPipelineBuilder CreateGBufferPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[] layouts)
     {
@@ -197,9 +214,6 @@ public static class FoxPipelineFactory
         return builder.Build();
     }
 
-    /// <summary>
-    /// Fox Engine Stencil Light Volume Pass (Masks pixels intersecting light bounding spheres/cones)
-    /// </summary>
     public static VulkanPipelineBuilder CreateStencilLightVolumePipeline(
         Vk vk, Device device, byte[] vertSpirv, Format depthFormat, DescriptorSetLayout[] layouts)
     {
@@ -243,10 +257,6 @@ public static class FoxPipelineFactory
         return builder.Build();
     }
 
-    /// <summary>
-    /// Fox Engine Deferred Lighting Resolve Pass (Processes G-Buffer + Light Data -> Swapchain)
-    /// Expected Layout Vector: [DeferredLightingSetLayout (Set 0), ShadowSetLayout (Set 1)]
-    /// </summary>
     public unsafe static VulkanPipelineBuilder CreateDeferredLightingPipeline(
          Vk vk, Device device, byte[] vertSpirv, byte[] fragSpirv, Format colorFormat, DescriptorSetLayout[]? layouts = null)
     {
@@ -272,9 +282,6 @@ public static class FoxPipelineFactory
         return builder.Build();
     }
 
-    /// <summary>
-    /// Fox Engine Depth-Only Shadow Mapping Pass Pipeline (Spot / Directional Lights)
-    /// </summary>
     public unsafe static VulkanPipelineBuilder CreateShadowPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[]? fragSpirv, Format depthFormat, DescriptorSetLayout[]? layouts = null)
     {
@@ -283,13 +290,9 @@ public static class FoxPipelineFactory
             .SetVertexInputDescription(Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
             .SetInputTopology(PrimitiveTopology.TriangleList)
             .SetPolygonMode(PolygonMode.Fill)
-            // Cull front faces for shadow passes to help prevent Peter Panning artifacts
             .SetCullMode(CullModeFlags.FrontBit, FrontFace.CounterClockwise)
-            // Depth write is required to produce shadow map depth values
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.LessOrEqual)
-            // No color targets (Depth attachment only)
             .SetDynamicRenderingFormats(Array.Empty<Format>(), depthFormat)
-            // Matrix model push constant (64 bytes for Matrix4x4)
             .AddPushConstantRange(ShaderStageFlags.VertexBit, 0, (uint)sizeof(ShadowPushConstants));
 
         if (layouts != null)

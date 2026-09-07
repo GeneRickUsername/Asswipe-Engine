@@ -1,0 +1,95 @@
+﻿using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Context;
+using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Graphics.Vulkan;
+using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+
+namespace Asswipe.Engine.Managers;
+
+public unsafe class SceneRayTracingManager : IDisposable
+{
+    public KhrAccelerationStructure KhrAccel { get; }
+    public VulkanTLAS Tlas { get; }
+
+    public SceneRayTracingManager(VulkanContext Vulkan)
+    {
+        if (!Vulkan.Vk.TryGetDeviceExtension(Vulkan.Instance, Vulkan.Device, out KhrAccelerationStructure khrAccel))
+            throw new Exception("[EngineApp] VK_KHR_acceleration_structure extension is not supported or enabled.");
+
+        KhrAccel = khrAccel;
+        Tlas = new VulkanTLAS(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, KhrAccel);
+    }
+
+    public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
+    {
+        Span<AccelerationStructureInstanceKHR> instances = GetSceneInstances(world);
+        if (instances.IsEmpty) return;
+
+        // 1. Upload instances and trigger TLAS build commands into the command buffer
+        Tlas.Build(cmd, instances, bufferManager);
+
+        // 2. Insert execution barrier to guarantee TLAS construction finishes before ray queries run
+        MemoryBarrier barrier = new()
+        {
+            SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.AccelerationStructureWriteBitKhr,
+            DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr
+        };
+
+        Vulkan.Vk.CmdPipelineBarrier(
+            cmd,
+            PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            PipelineStageFlags.FragmentShaderBit,
+            0,
+            1, &barrier,
+            0, null,
+            0, null
+        );
+    }
+
+    protected AccelerationStructureInstanceKHR[] GetSceneInstances(World world)
+    {
+        var meshManager = world.Get<EngineContext>().MeshManager;
+        var instances = new List<AccelerationStructureInstanceKHR>();
+
+        world.Query<TransformComponent, RenderMeshComponent>()
+            .Each((e, ref transform, ref meshComp) =>
+            {
+                VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
+                if (mesh == null || mesh.BlasDeviceAddress == 0) return;
+
+                TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix);
+
+                instances.Add(new AccelerationStructureInstanceKHR
+                {
+                    Transform = vulkanTransform,
+                    InstanceCustomIndex = (uint)e.Id,
+                    Mask = 0xFF,
+                    InstanceShaderBindingTableRecordOffset = 0,
+                    Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                    AccelerationStructureReference = mesh.BlasDeviceAddress
+                });
+            });
+
+        return instances.ToArray();
+    }
+
+    private unsafe TransformMatrixKHR ConvertToVulkanMatrix(System.Numerics.Matrix4x4 m)
+    {
+        TransformMatrixKHR vulkanTransform = default;
+        float* dst = vulkanTransform.Matrix;
+
+        dst[0] = m.M11; dst[1] = m.M21; dst[2] = m.M31; dst[3] = m.M41;
+        dst[4] = m.M12; dst[5] = m.M22; dst[6] = m.M32; dst[7] = m.M42;
+        dst[8] = m.M13; dst[9] = m.M23; dst[10] = m.M33; dst[11] = m.M43;
+
+        return vulkanTransform;
+    }
+
+    public void Dispose()
+    {
+        KhrAccel?.Dispose();
+        Tlas?.Dispose();
+    }
+}
