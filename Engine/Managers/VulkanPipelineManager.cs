@@ -1,5 +1,4 @@
-﻿using System;
-using Asswipe.Engine.Graphics;
+﻿using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
