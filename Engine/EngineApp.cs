@@ -9,7 +9,6 @@ using Asswipe.Engine.Managers;
 using Asswipe.Engine.Physics;
 using Silk.NET.Input;
 using Silk.NET.Maths;
-using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 
@@ -25,28 +24,20 @@ public abstract class EngineApp : EngineClass, IDisposable
     protected VulkanTextureManager TextureManager { get; private set; } = null!;
     protected VulkanBufferManager BufferManager { get; private set; } = null!;
     protected SceneRayTracingManager SceneRayTracingManager { get; private set; } = null!;
+    protected VulkanPipelineManager PipelineManager { get; private set; } = null!;
 
-    // Render Pass
+    // Render Passes
     protected DeferredRenderPass DeferredPass { get; private set; } = null!;
     protected ShadowRenderPass ShadowPass { get; private set; } = null!;
-
-    // Pipelines
-    protected VulkanPipelineBuilder GBufferPipelineBuilder { get; private set; } = null!;
-    protected VulkanPipelineBuilder TextPipelineBuilder { get; private set; } = null!;
-    protected VulkanPipelineBuilder ShadowPipelineBuilder { get; private set; } = null!;
-    protected VulkanPipelineBuilder DeferredLightingPipelineBuilder { get; private set; } = null!;
-    protected VulkanSplashFontRenderer SplashFontRenderer { get; private set; } = null!;
-    protected VulkanPipelineBuilder SplashPipelineBuilder { get; private set; } = null!;
+    protected SplashRenderPass SplashPass { get; private set; } = null!;
 
     // Descriptor Layouts
     protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
     protected DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
     protected DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
     protected DescriptorSetLayout ShadowSet1Layout { get; private set; }
-    protected DescriptorSetLayout SplashDescriptorSetLayout { get; private set; }
-    protected DescriptorSet SplashDescriptorSet { get; private set; }
 
-    protected PhysicsContext PhysicsContext { get; private set; }
+    protected PhysicsContext PhysicsContext { get; private set; } = null!;
     protected Core Core { get; private set; } = null!;
     protected IInputContext InputContext { get; private set; } = null!;
 
@@ -77,7 +68,9 @@ public abstract class EngineApp : EngineClass, IDisposable
             Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue
         );
 
-        InitSplashSystem();
+        // Initialize Splash system early so splash calls work during loading
+        SplashPass = new SplashRenderPass(Vulkan, BufferManager);
+        SplashPass.Initialize(PrimaryTarget.Swapchain.ImageFormat, "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf", 28.0f);
 
         // --- DISPLAY LOADING STEP 1 ---
         DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
@@ -108,7 +101,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
         PhysicsContext = new PhysicsContext();
 
-        CompilePipelines();
+        PipelineManager = new VulkanPipelineManager(Vulkan);
+        PipelineManager.CompilePipelines(
+            PrimaryTarget.Swapchain.ImageFormat,
+            Vulkan.FindDepthFormat(),
+            GBufferMaterialSet0Layout,
+            GBufferSkinningSet1Layout,
+            DeferredSet0Layout,
+            ShadowSet1Layout
+        );
 
         PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         Window.FramebufferResize += OnFramebufferResize;
@@ -121,35 +122,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         OnStartup();
     }
 
-    private void CompilePipelines()
+    public void DrawSplashText(string message, float progressPercent = 0.0f)
     {
-        using var compiler = new RuntimeShaderCompiler();
-        byte[] gbufferVert = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.vert", ShaderKind.VertexShader);
-        byte[] gbufferFrag = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.frag", ShaderKind.FragmentShader);
-        byte[] textVert = compiler.LoadShaderFromFile("Assets/Shaders/text.vert", ShaderKind.VertexShader);
-        byte[] textFrag = compiler.LoadShaderFromFile("Assets/Shaders/text.frag", ShaderKind.FragmentShader);
-        byte[] deferredVert = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.vert", ShaderKind.VertexShader);
-        byte[] deferredFrag = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.frag", ShaderKind.FragmentShader);
-        byte[] shadowVert = compiler.LoadShaderFromFile("Assets/Shaders/shadow.vert", ShaderKind.VertexShader);
-
-        Format colorFormat = PrimaryTarget.Swapchain.ImageFormat;
-        Format depthFormat = Vulkan.FindDepthFormat();
-        Format[] gBufferFormats = { Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm };
-
-        GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(
-            Vulkan.Vk, Vulkan.Device, gbufferVert, gbufferFrag, depthFormat, gBufferFormats,
-            new[] { GBufferMaterialSet0Layout, GBufferSkinningSet1Layout }
-        );
-
-        TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
-            Vulkan.Vk, Vulkan.Device, textVert, textFrag, depthFormat, gBufferFormats,
-            new[] { GBufferMaterialSet0Layout }
-        );
-
-        DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
-            Vulkan.Vk, Vulkan.Device, deferredVert, deferredFrag, colorFormat,
-            new[] { DeferredSet0Layout, ShadowSet1Layout }
-        );
+        SplashPass.Draw(PrimaryTarget, message, progressPercent);
     }
 
     private unsafe void InternalRender(double deltaTime)
@@ -166,13 +141,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         Rect2D scissor = new() { Extent = swapchain.Extent };
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
-
-        // 2. Update Descriptor Set with current TLAS
         ShadowPass.UpdateDescriptorSet(SceneRayTracingManager.Tlas, swapchain.CurrentFrame);
 
-        // 3. Execute Render Passes
         ExecuteGBufferPass(cmd, (float)deltaTime);
-        // 1. Build or Update TLAS for current frame
         SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
@@ -223,10 +194,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         Core.World.Set(new RenderFrameContextComponent
         {
             CommandBuffer = cmd,
-            MeshPipeline = GBufferPipelineBuilder.Pipeline,
-            MeshPipelineLayout = GBufferPipelineBuilder.PipelineLayout,
-            TextPipeline = TextPipelineBuilder.Pipeline,
-            TextPipelineLayout = TextPipelineBuilder.PipelineLayout,
+            MeshPipeline = PipelineManager.GBufferPipelineBuilder.Pipeline,
+            MeshPipelineLayout = PipelineManager.GBufferPipelineBuilder.PipelineLayout,
+            TextPipeline = PipelineManager.TextPipelineBuilder.Pipeline,
+            TextPipelineLayout = PipelineManager.TextPipelineBuilder.PipelineLayout,
             ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height,
             ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width,
             LightBufferContext = new LightBufferContext
@@ -278,7 +249,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, TextPipelineBuilder.Pipeline);
+        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, PipelineManager.TextPipelineBuilder.Pipeline);
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
@@ -309,7 +280,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         };
 
         Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, DeferredLightingPipelineBuilder.Pipeline);
+        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, PipelineManager.DeferredLightingPipelineBuilder.Pipeline);
 
         DescriptorSet* sets = stackalloc DescriptorSet[2];
         sets[0] = DeferredPass.DescriptorSet;
@@ -318,7 +289,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdBindDescriptorSets(
             cmd,
             PipelineBindPoint.Graphics,
-            DeferredLightingPipelineBuilder.PipelineLayout,
+            PipelineManager.DeferredLightingPipelineBuilder.PipelineLayout,
             0,
             2,
             sets,
@@ -332,7 +303,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         {
             Vulkan.Vk.CmdPushConstants(
                 cmd,
-                DeferredLightingPipelineBuilder.PipelineLayout,
+                PipelineManager.DeferredLightingPipelineBuilder.PipelineLayout,
                 ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                 0,
                 (uint)sizeof(DeferredLightingPushConstants),
@@ -344,135 +315,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdEndRendering(cmd);
     }
 
-    public unsafe void DrawSplashText(string message, float progressPercent = 0.0f)
-    {
-        var swapchain = PrimaryTarget.Swapchain;
-        if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
-
-        // Set Viewport & Scissor to Swapchain Extent
-        Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
-        Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
-
-        Rect2D scissor = new() { Extent = swapchain.Extent };
-        Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
-
-        // 1. Transition swapchain image for color attachment write
-        VulkanBarrierHelper.TransitionImageLayout(
-            Vulkan.Vk, cmd,
-            swapchain.SwapchainImages[swapchain.ImageIndex],
-            ImageLayout.Undefined,
-            ImageLayout.ColorAttachmentOptimal
-        );
-
-        // 2. Begin rendering directly to Swapchain (No G-Buffer involved)
-        RenderingAttachmentInfo colorAttachment = new()
-        {
-            SType = StructureType.RenderingAttachmentInfo,
-            ImageView = swapchain.SwapchainImageViews[swapchain.ImageIndex],
-            ImageLayout = ImageLayout.ColorAttachmentOptimal,
-            LoadOp = AttachmentLoadOp.Clear,
-            StoreOp = AttachmentStoreOp.Store,
-            ClearValue = new ClearValue { Color = new ClearColorValue(0.05f, 0.05f, 0.08f, 1.0f) } // Dark slate background
-        };
-
-        RenderingInfo passInfo = new()
-        {
-            SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D { Extent = swapchain.Extent },
-            LayerCount = 1,
-            ColorAttachmentCount = 1,
-            PColorAttachments = &colorAttachment
-        };
-
-        Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-
-        // 3. Render dynamic text geometry here using your font renderer/vertex buffer
-        // Example: RenderTextBuffer(cmd, message);
-
-        Vulkan.Vk.CmdEndRendering(cmd);
-
-        // 4. Transition image for presentation and submit frame
-        VulkanBarrierHelper.TransitionImageLayout(
-            Vulkan.Vk, cmd,
-            swapchain.SwapchainImages[swapchain.ImageIndex],
-            ImageLayout.ColorAttachmentOptimal,
-            ImageLayout.PresentSrcKhr
-        );
-
-        swapchain.EndFrame(cmd);
-    }
-
-    private unsafe void InitSplashSystem()
-    {
-        // 1. Initialize Font Atlas Engine
-        SplashFontRenderer = new VulkanSplashFontRenderer(
-            Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, BufferManager, "Assets/Fonts/Consolas.ttf", 28.0f
-        );
-
-        // 2. Create Descriptor Layout (Binding 0: Combined Image Sampler)
-        DescriptorSetLayoutBinding binding = new()
-        {
-            Binding = 0,
-            DescriptorType = DescriptorType.CombinedImageSampler,
-            DescriptorCount = 1,
-            StageFlags = ShaderStageFlags.FragmentBit
-        };
-
-        DescriptorSetLayoutCreateInfo layoutInfo = new()
-        {
-            SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 1,
-            PBindings = &binding
-        };
-
-        Vulkan.Vk.CreateDescriptorSetLayout(Vulkan.Device, &layoutInfo, null, out var setLayout);
-        SplashDescriptorSetLayout = setLayout;
-
-        // 3. Allocate and Write Descriptor Set
-        DescriptorSetAllocateInfo allocInfo = new()
-        {
-            SType = StructureType.DescriptorSetAllocateInfo,
-            DescriptorPool = Vulkan.DescriptorPool,
-            DescriptorSetCount = 1,
-            PSetLayouts = &setLayout
-        };
-
-        fixed (DescriptorSet* setPtr = &SplashDescriptorSet)
-        {
-            Vulkan.Vk.AllocateDescriptorSets(Vulkan.Device, &allocInfo, SplashDescriptorSet);
-        }
-
-        DescriptorImageInfo imageInfo = new()
-        {
-            Sampler = SplashFontRenderer.FontSampler,
-            ImageView = SplashFontRenderer.FontImageView,
-            ImageLayout = ImageLayout.ShaderReadOnlyOptimal
-        };
-
-        WriteDescriptorSet write = new()
-        {
-            SType = StructureType.WriteDescriptorSet,
-            DstSet = SplashDescriptorSet,
-            DstBinding = 0,
-            DstArrayElement = 0,
-            DescriptorCount = 1,
-            DescriptorType = DescriptorType.CombinedImageSampler,
-            PImageInfo = &imageInfo
-        };
-
-        Vulkan.Vk.UpdateDescriptorSets(Vulkan.Device, 1, &write, 0, null);
-
-        // 4. Compile Splash Pipeline
-        using var compiler = new RuntimeShaderCompiler();
-        byte[] vertShader = compiler.LoadShaderFromFile("Assets/Shaders/splash_text.vert", ShaderKind.VertexShader);
-        byte[] fragShader = compiler.LoadShaderFromFile("Assets/Shaders/splash_text.frag", ShaderKind.FragmentShader);
-
-        SplashPipelineBuilder = FoxPipelineFactory.CreateSplashTextPipeline(
-            Vulkan.Vk, Vulkan.Device, vertShader, fragShader, PrimaryTarget.Swapchain.ImageFormat,
-            new[] { SplashDescriptorSetLayout }
-        );
-    }
-
     private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
 
@@ -482,6 +324,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
     private void OnFramebufferResize(Vector2D<int> size) => PrimaryTarget.Swapchain.IsSizeDirty = true;
+
     private void InternalUpdate(double deltaTime)
     {
         float dt = (float)deltaTime;
@@ -498,13 +341,16 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
         OnShutdown();
 
+        SplashPass.Dispose();
         DeferredPass.Dispose();
         ShadowPass.Dispose();
 
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, DeferredSet0Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet0Layout, null);
+        Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferSkinningSet1Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, ShadowSet1Layout, null);
 
+        PipelineManager.Dispose();
         SceneRayTracingManager.Dispose();
         InputContext.Dispose();
         MeshManager.Dispose();
