@@ -37,7 +37,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     // 1. Bind G-Buffer Geometry Pipeline
                     vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
-
                     // =========================================================================
                     // 2. PUSH CONSTANTS (128 Bytes: 64B Model + 64B ViewProj)
                     // =========================================================================
@@ -70,9 +69,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         ref var matComp = ref e.GetMut<MaterialComponent>();
                         VulkanMaterialAsset? matAsset = materialManager.Get(matComp.MaterialId);
                         if (matAsset != null)
-                        {
                             set0 = matAsset.MaterialDescriptorSet;
-                        }
                     }
 
                     // Set 1: Bone SSBO (Skinning)

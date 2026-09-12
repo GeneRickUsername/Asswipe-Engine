@@ -9,7 +9,7 @@ using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Systems.Vulkan;
-/*
+
 public sealed partial class VulkanTextRenderSystem : EntitySystem
 {
     public override void RegisterSystem(World world)
@@ -70,24 +70,15 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                         }
                     }
 
-                    bool isSkinned = e.Has<SkinnedMeshComponent>();
-                    uint setBindingCount = isSkinned ? 2u : 1u;
-
-                    DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
+                    DescriptorSet* descriptorSets = stackalloc DescriptorSet[1];
                     descriptorSets[0] = set0;
-
-                    if (isSkinned)
-                    {
-                        ref var skinnedComp = ref e.GetMut<SkinnedMeshComponent>();
-                        descriptorSets[1] = skinnedComp.SkinningDescriptorSet;
-                    }
 
                     vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
                         ctx.TextPipelineLayout,
                         0,
-                        setBindingCount,
+                        1, // Always bind 1 valid descriptor set
                         descriptorSets,
                         0,
                         null
@@ -103,4 +94,3 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
             });
     }
 }
-*/

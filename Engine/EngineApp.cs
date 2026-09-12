@@ -60,13 +60,10 @@ public abstract class EngineApp : EngineClass, IDisposable
     {
         Vulkan = new VulkanContext(Window.Title, Window);
         PrimaryTarget = Vulkan.Targets[0];
-
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
-        BufferManager = new VulkanBufferManager(
-            Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue
-        );
+        BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue);
 
         // Initialize Splash system early so splash calls work during loading
         SplashPass = new SplashRenderPass(Vulkan, BufferManager);
@@ -127,8 +124,21 @@ public abstract class EngineApp : EngineClass, IDisposable
         SplashPass.Draw(PrimaryTarget, message, progressPercent);
     }
 
+    private void InternalUpdate(double deltaTime)
+    {
+        //LogInfo($"Frame Time: {deltaTime * 1000.0} ms");
+        float dt = (float)deltaTime;
+
+        Core.World.Set(new PhysicsContextComponent { PhysicsContext = PhysicsContext });
+        Core.TickUpdate(dt);
+
+        OnUpdate(dt);
+        Input.Update();
+    }
+
     private unsafe void InternalRender(double deltaTime)
     {
+        //LogInfo($"Render Time: {deltaTime * 1000.0} ms");
         if (Window.FramebufferSize.X == 0 || Window.FramebufferSize.Y == 0) return;
 
         var swapchain = PrimaryTarget.Swapchain;
@@ -141,10 +151,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         Rect2D scissor = new() { Extent = swapchain.Extent };
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
+        SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ShadowPass.UpdateDescriptorSet(SceneRayTracingManager.Tlas, swapchain.CurrentFrame);
 
         ExecuteGBufferPass(cmd, (float)deltaTime);
-        SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ExecuteTextPass(cmd, (float)deltaTime);
         ExecuteDeferredLightingPass(cmd);
 
@@ -191,33 +201,34 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
         BufferManager.UpdateCounts(0, 0);
-        Core.World.Set(new RenderFrameContextComponent
+        if (!Core.World.Has<RenderFrameContextComponent>())
+            Core.World.Set(new RenderFrameContextComponent());
+
+        ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
+        frameCtx.CommandBuffer = cmd;
+        frameCtx.MeshPipeline = PipelineManager.GBufferPipelineBuilder.Pipeline;
+        frameCtx.MeshPipelineLayout = PipelineManager.GBufferPipelineBuilder.PipelineLayout;
+        frameCtx.TextPipeline = PipelineManager.TextPipelineBuilder.Pipeline;
+        frameCtx.TextPipelineLayout = PipelineManager.TextPipelineBuilder.PipelineLayout;
+        frameCtx.ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height;
+        frameCtx.ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width;
+        frameCtx.LightBufferContext = new LightBufferContext
         {
-            CommandBuffer = cmd,
-            MeshPipeline = PipelineManager.GBufferPipelineBuilder.Pipeline,
-            MeshPipelineLayout = PipelineManager.GBufferPipelineBuilder.PipelineLayout,
-            TextPipeline = PipelineManager.TextPipelineBuilder.Pipeline,
-            TextPipelineLayout = PipelineManager.TextPipelineBuilder.PipelineLayout,
-            ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height,
-            ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width,
-            LightBufferContext = new LightBufferContext
-            {
-                HostProbesPtr = BufferManager.HostProbesPtr,
-                HostLightsPtr = BufferManager.HostLightsPtr,
-                MaxProbes = BufferManager.MaxProbes,
-                MaxLights = BufferManager.MaxLights,
-                ActiveProbeCount = 0,
-                ActiveLightCount = 0
-            },
-            DeferredLightingPushConstants = new()
-        });
+            HostProbesPtr = BufferManager.HostProbesPtr,
+            HostLightsPtr = BufferManager.HostLightsPtr,
+            MaxProbes = BufferManager.MaxProbes,
+            MaxLights = BufferManager.MaxLights,
+            ActiveProbeCount = 0,
+            ActiveLightCount = 0
+        };
+        frameCtx.DeferredLightingPushConstants = new();
+
         Core.World.Set(new PhysicsContextComponent
         {
             PhysicsContext = PhysicsContext,
         });
 
         Core.TickRender(deltaTime);
-        ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
         BufferManager.UpdateCounts(frameCtx.LightBufferContext.ActiveProbeCount, frameCtx.LightBufferContext.ActiveLightCount);
         Vulkan.Vk.CmdEndRendering(cmd);
     }
@@ -324,17 +335,6 @@ public abstract class EngineApp : EngineClass, IDisposable
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
     private void OnFramebufferResize(Vector2D<int> size) => PrimaryTarget.Swapchain.IsSizeDirty = true;
-
-    private void InternalUpdate(double deltaTime)
-    {
-        float dt = (float)deltaTime;
-
-        Core.World.Set(new PhysicsContextComponent { PhysicsContext = PhysicsContext });
-        Core.TickUpdate(dt);
-
-        OnUpdate(dt);
-        Input.Update();
-    }
 
     private unsafe void InternalClosing()
     {

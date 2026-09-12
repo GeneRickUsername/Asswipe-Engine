@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
 using Silk.NET.Vulkan;
 using StbTrueTypeSharp;
@@ -20,14 +21,14 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
     private readonly Vk _vk;
     private readonly Device _device;
     private readonly PhysicalDevice _physicalDevice;
+    private readonly VulkanBufferManager _bufferManager;
 
     private readonly StbTrueType.stbtt_bakedchar[] _cdata = new StbTrueType.stbtt_bakedchar[96]; // ASCII 32..126
-    private Buffer _vertexBuffer;
-    private DeviceMemory _vertexMemory;
+    private VulkanBuffer _vertexBufferObj;
     private ulong _bufferSize;
     private void* _mappedPtr;
 
-    public Buffer VertexBuffer => _vertexBuffer;
+    public Buffer VertexBuffer => _vertexBufferObj.Handle;
     public Image FontImage { get; private set; }
     public ImageView FontImageView { get; private set; }
     public DeviceMemory FontImageMemory { get; private set; }
@@ -38,6 +39,7 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
         _vk = vk;
         _device = device;
         _physicalDevice = physicalDevice;
+        _bufferManager = bufferManager;
 
         BakeFontAtlas(ttfPath, pixelHeight, out byte[] atlasPixels, out int atlasWidth, out int atlasHeight);
         UploadFontTexture(bufferManager, atlasPixels, (uint)atlasWidth, (uint)atlasHeight);
@@ -61,18 +63,16 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
 
     private void UploadFontTexture(VulkanBufferManager bufferManager, byte[] pixels, uint width, uint height)
     {
-        // 1. Allocate Host Staging Buffer
-        ulong imageSize = width * height;
+        // 1. Allocate Host Staging Buffer (CreateBuffer automatically maps HostVisible memory)
+        ulong imageSize = (ulong)(width * height);
         using var vulkanBuffer = bufferManager.CreateBuffer(
             imageSize,
             BufferUsageFlags.TransferSrcBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
-        void* data;
-        _vk.MapMemory(_device, vulkanBuffer.Memory, 0, imageSize, 0, &data);
-        Marshal.Copy(pixels, 0, (IntPtr)data, (int)imageSize);
-        _vk.UnmapMemory(_device, vulkanBuffer.Memory);
+        // Copy directly into the already mapped pointer (do NOT call MapMemory or UnmapMemory)
+        Marshal.Copy(pixels, 0, (IntPtr)vulkanBuffer.MappedPtr, (int)imageSize);
 
         // 2. Create Optimal GPU R8_UNORM Image
         ImageCreateInfo imageInfo = new()
@@ -138,16 +138,14 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
     {
         _bufferSize = size;
 
-        // CreateBuffer automatically maps memory if HostVisibleBit is set
-        var vertexBufferObj = bufferManager.CreateBuffer(
+        // CreateBuffer maps HostVisible memory internally
+        _vertexBufferObj = bufferManager.CreateBuffer(
             size,
             BufferUsageFlags.VertexBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
-        _vertexBuffer = vertexBufferObj.Handle;
-        _vertexMemory = vertexBufferObj.Memory;
-        _mappedPtr = vertexBufferObj.MappedPtr;
+        _mappedPtr = _vertexBufferObj.MappedPtr;
     }
 
     public uint BuildTextMesh(string text, float screenWidth, float screenHeight, float x, float y)
@@ -168,7 +166,6 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
                 StbTrueType.stbtt_GetBakedQuad(cdataPtr, 512, 512, c - 32, &cursorX, &cursorY, &q, 1);
             }
 
-            // Convert Screen space to Normalized Device Coordinates (-1.0 to 1.0)
             float x0 = (q.x0 / screenWidth) * 2.0f - 1.0f;
             float y0 = (q.y0 / screenHeight) * 2.0f - 1.0f;
             float x1 = (q.x1 / screenWidth) * 2.0f - 1.0f;
@@ -185,7 +182,7 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
             vertices[vertCount++] = new TextVertex { Position = new Vector2(x0, y1), TexCoord = new Vector2(q.s0, q.t1) };
         }
 
-        // Copy mapped CPU data to dynamic Vulkan vertex buffer
+        // Copy mapped CPU data directly to dynamic Vulkan vertex buffer
         fixed (TextVertex* src = vertices)
         {
             Unsafe.CopyBlock(_mappedPtr, src, (uint)(vertCount * sizeof(TextVertex)));
@@ -197,26 +194,14 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
     public void BindVertexBuffer(CommandBuffer cmd)
     {
         ulong offset = 0;
-        var buf = _vertexBuffer;
+        var buf = _vertexBufferObj.Handle;
         _vk.CmdBindVertexBuffers(cmd, 0, 1, &buf, &offset);
-    }
-
-    private uint FindMemoryType(uint typeFilter, MemoryPropertyFlags properties)
-    {
-        _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out var memProperties);
-        for (int i = 0; i < memProperties.MemoryTypeCount; i++)
-        {
-            if ((typeFilter & (1 << i)) != 0 && (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties)
-                return (uint)i;
-        }
-        throw new Exception("Failed to find suitable Vulkan memory type for font renderer!");
     }
 
     public void Dispose()
     {
-        _vk.UnmapMemory(_device, _vertexMemory);
-        _vk.DestroyBuffer(_device, _vertexBuffer, null);
-        _vk.FreeMemory(_device, _vertexMemory, null);
+        // Rely on VulkanBufferManager / IDisposable buffer cleanup to unmap and free vertex buffer memory
+        _vertexBufferObj?.Dispose();
 
         _vk.DestroySampler(_device, FontSampler, null);
         _vk.DestroyImageView(_device, FontImageView, null);

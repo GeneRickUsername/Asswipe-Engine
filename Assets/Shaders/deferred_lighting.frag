@@ -219,6 +219,7 @@ void main() {
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
         directAccumulation += albedo * radiance * NdotL * shadowFactor;
+        debugColor = radiance; // For debugging shadow
     }
 
     // 2. EVALUATE INDIRECT LIGHTING (SH CASCADES)
@@ -239,7 +240,8 @@ void main() {
 
     // 3. COMPOSITE DIRECT + INDIRECT
     //out_Color = vec4(directAccumulation + indirectLighting, 1.0);
-    debugColor = N * 0.5 + 0.5;
-    //debugColor = directAccumulation;
+    // debugColor = N * 0.5 + 0.5;
+    // debugColor = albedo;
+    // debugColor = directAccumulation;
     out_Color = vec4(debugColor, 1.0);
 }

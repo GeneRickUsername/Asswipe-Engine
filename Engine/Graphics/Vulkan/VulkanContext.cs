@@ -280,16 +280,18 @@ public unsafe class VulkanContext : IDisposable
         }
         CommandPool = cmdPool;
 
-        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[2]
+        DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[4]
         {
             new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1000 },
-            new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 1000 }
+            new() { Type = DescriptorType.StorageBuffer, DescriptorCount = 1000 },
+            new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 1000 },
+            new DescriptorPoolSize { Type = DescriptorType.AccelerationStructureKhr, DescriptorCount = 1000 }
         };
 
         DescriptorPoolCreateInfo descriptorPoolInfo = new()
         {
             SType = StructureType.DescriptorPoolCreateInfo,
-            PoolSizeCount = 2,
+            PoolSizeCount = 4,
             PPoolSizes = poolSizes,
             MaxSets = 1000,
             Flags = DescriptorPoolCreateFlags.FreeDescriptorSetBit
