@@ -6,7 +6,7 @@
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/character.obj"
-  - type: RigidBody
+  # - type: RigidBody
   - type: ChildSpawner
     children:
     - childProto

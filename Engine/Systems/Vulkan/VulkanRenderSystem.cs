@@ -77,24 +77,19 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     // Set 1: Bone SSBO (Skinning)
                     bool isSkinned = e.Has<SkinnedMeshComponent>();
-                    uint setBindingCount = isSkinned ? 2u : 1u;
 
                     DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
                     descriptorSets[0] = set0;
+                    descriptorSets[1] = isSkinned
+                        ? e.GetMut<SkinnedMeshComponent>().SkinningDescriptorSet
+                        : materialManager.DefaultBoneDescriptorSet;
 
-                    if (isSkinned)
-                    {
-                        ref var skinnedComp = ref e.GetMut<SkinnedMeshComponent>();
-                        descriptorSets[1] = skinnedComp.SkinningDescriptorSet;
-                    }
-
-                    // Bind Set 0 and optionally Set 1
                     vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
                         ctx.MeshPipelineLayout,
-                        0,                  // firstSet = 0
-                        setBindingCount,    // descriptorSetCount = 1 or 2
+                        0,
+                        2, // Always bind 2 valid descriptor sets
                         descriptorSets,
                         0,
                         null

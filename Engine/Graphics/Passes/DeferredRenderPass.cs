@@ -1,4 +1,5 @@
-﻿using Asswipe.Engine.Graphics.Buffers;
+﻿using System;
+using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -50,6 +51,15 @@ public sealed class DeferredRenderPass : IDisposable
 
     public unsafe void InitializeDescriptors(DescriptorSetLayout layout)
     {
+        // Cleanup existing pool if re-initializing
+        if (DescriptorPool.Handle != 0)
+        {
+            _vk.DestroyDescriptorPool(_device, DescriptorPool, null);
+            DescriptorPool = default;
+            DescriptorSet = default;
+        }
+
+        // 4 CombinedImageSamplers, 2 StorageBuffers, 1 UniformBuffer
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
         poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 };
@@ -58,12 +68,15 @@ public sealed class DeferredRenderPass : IDisposable
         DescriptorPoolCreateInfo poolInfo = new()
         {
             SType = StructureType.DescriptorPoolCreateInfo,
+            Flags = DescriptorPoolCreateFlags.FreeDescriptorSetBit, // Allow reset/freeing if needed
             MaxSets = 1,
             PoolSizeCount = 3,
             PPoolSizes = poolSizes
         };
 
-        _vk.CreateDescriptorPool(_device, &poolInfo, null, out var pool);
+        if (_vk.CreateDescriptorPool(_device, &poolInfo, null, out var pool) != Result.Success)
+            throw new Exception("Failed to create Deferred Pass Descriptor Pool!");
+
         DescriptorPool = pool;
 
         DescriptorSetAllocateInfo allocInfo = new()
@@ -74,7 +87,9 @@ public sealed class DeferredRenderPass : IDisposable
             PSetLayouts = &layout
         };
 
-        _vk.AllocateDescriptorSets(_device, &allocInfo, out var set);
+        if (_vk.AllocateDescriptorSets(_device, &allocInfo, out var set) != Result.Success)
+            throw new Exception("Failed to allocate Deferred Pass Descriptor Set!");
+
         DescriptorSet = set;
     }
 

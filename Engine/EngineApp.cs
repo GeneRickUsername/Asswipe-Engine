@@ -93,7 +93,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, SceneRayTracingManager.KhrAccel, BufferManager);
         TextureManager = new VulkanTextureManager(Vulkan);
-        MaterialManager = new VulkanMaterialManager(Vulkan, TextureManager, GBufferMaterialSet0Layout);
+        MaterialManager = new VulkanMaterialManager(Vulkan, BufferManager, TextureManager, GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
 
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes & Compiling Shaders...", 0.7f);

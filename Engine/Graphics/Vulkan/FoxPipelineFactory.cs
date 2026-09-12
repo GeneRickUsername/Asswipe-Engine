@@ -306,6 +306,49 @@ public static class FoxPipelineFactory
         return builder.Build();
     }
 
+    public static unsafe VulkanPipelineBuilder CreateSplashTextPipeline(
+    Vk vk,
+    Device device,
+    byte[] vertShaderCode,
+    byte[] fragShaderCode,
+    Format colorFormat,
+    DescriptorSetLayout[] setLayouts)
+    {
+        VertexInputBindingDescription bindingDescription = new()
+        {
+            Binding = 0,
+            Stride = (uint)sizeof(VulkanSplashFontRenderer.TextVertex),
+            InputRate = VertexInputRate.Vertex
+        };
+
+        VertexInputAttributeDescription[] attributeDescriptions = new VertexInputAttributeDescription[]
+        {
+        new() { Binding = 0, Location = 0, Format = Format.R32G32Sfloat, Offset = 0 },
+        new() { Binding = 0, Location = 1, Format = Format.R32G32Sfloat, Offset = sizeof(float) * 2 },
+        new() { Binding = 0, Location = 2, Format = Format.R32G32B32A32Sfloat, Offset = sizeof(float) * 4 }
+        };
+
+        var builder = new VulkanPipelineBuilder(vk, device)
+            .SetShaderStages(vertShaderCode, fragShaderCode)
+            .SetVertexInputDescription(bindingDescription, attributeDescriptions)
+            .SetInputTopology(PrimitiveTopology.TriangleList)
+            .SetPolygonMode(PolygonMode.Fill)
+            .SetCullMode(CullModeFlags.None, FrontFace.CounterClockwise)
+            .SetDepthTest(depthTest: false, depthWrite: false, CompareOp.Always)
+            .SetColorBlending(blendEnable: true)
+            .SetDynamicRenderingFormats(new[] { colorFormat }, Format.Undefined);
+
+        if (setLayouts != null)
+        {
+            foreach (var layout in setLayouts)
+            {
+                builder.AddDescriptorSetLayout(layout);
+            }
+        }
+
+        return builder.Build();
+    }
+
     public static bool HasStencilComponent(Format format)
     {
         return format == Format.D32SfloatS8Uint ||

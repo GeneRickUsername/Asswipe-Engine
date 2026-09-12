@@ -145,7 +145,7 @@ public class SplashRenderPass : IDisposable
             null
         );
 
-        uint indexCount = FontRenderer.BuildTextGeometry(message, swapchain.Extent.Width, swapchain.Extent.Height, progressPercent);
+        uint indexCount = FontRenderer.BuildTextMesh(message, swapchain.Extent.Width, swapchain.Extent.Height, 10, 40);
         if (indexCount > 0)
         {
             var vertexBuffer = FontRenderer.VertexBuffer;

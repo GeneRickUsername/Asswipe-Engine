@@ -27,6 +27,7 @@ public unsafe class VulkanSplashFontRenderer : IDisposable
     private ulong _bufferSize;
     private void* _mappedPtr;
 
+    public Buffer VertexBuffer => _vertexBuffer;
     public Image FontImage { get; private set; }
     public ImageView FontImageView { get; private set; }
     public DeviceMemory FontImageMemory { get; private set; }
