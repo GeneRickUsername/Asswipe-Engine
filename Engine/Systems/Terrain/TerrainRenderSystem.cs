@@ -1,8 +1,8 @@
-﻿using System.Numerics;
-using Asswipe.Engine.Components.Context;
+﻿using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
+using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Pipelines;
 
 namespace Asswipe.Engine.Systems.Terrain;
@@ -25,7 +25,7 @@ public sealed class TerrainRenderSystem : EntitySystem
                     var node = quadtrees[i];
 
                     // 1. Generate procedural vertex positions on the sphere
-                    (Vector3[] vertices, uint[] indices) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
+                    (Vertex[] vertices, uint[] indices) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
 
                     // 2. Upload mesh to Vulkan / GPU Mesh Manager
                     uint meshId = meshManager.UploadDynamicMesh(vertices, indices);

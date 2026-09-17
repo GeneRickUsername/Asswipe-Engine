@@ -6,5 +6,5 @@
     scale: [1.0, 1.0, 1.0]
   - type: Planet
     radius: 3
-    chunkResolution: 16
+    chunkResolution: 4
     

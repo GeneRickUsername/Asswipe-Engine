@@ -4,6 +4,7 @@ using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
+using Asswipe.Engine.Graphics.Buffers;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuUtilities.Memory;
@@ -41,7 +42,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
                     var chunk = chunks[i];
 
                     // 1. Generate vertex positions on the sphere surface (radius included)
-                    (Vector3[] vertices, uint[] indices) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
+                    (Vertex[] vertices, uint[] indices) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
 
                     if (vertices == null || indices == null || indices.Length < 3 || vertices.Length == 0)
                         continue;
@@ -61,9 +62,9 @@ public sealed class TerrainPhysicsSystem : EntitySystem
                             continue;
 
                         triangles[validTriangles++] = new Triangle(
-                            vertices[i0],
-                            vertices[i1],
-                            vertices[i2]
+                            vertices[i0].Position,
+                            vertices[i1].Position,
+                            vertices[i2].Position
                         );
                     }
 

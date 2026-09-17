@@ -8,10 +8,10 @@ public sealed partial class TransformObserverSystem : EntitySystem
     {
         // Triggers instantly whenever Set<TransformComponent>() or Modified<TransformComponent>() is called
         world.Observer<TransformComponent>("OnTransformChanged")
+            .Event(Ecs.OnAdd)
             .Event(Ecs.OnSet)
             .Each((Entity entity, ref TransformComponent transform) =>
             {
-                // Mark entity as dirty for TransformSystem processing
                 entity.Add<TransformDirtyComponent>();
             });
     }

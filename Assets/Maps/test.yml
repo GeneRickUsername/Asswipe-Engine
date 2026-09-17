@@ -27,31 +27,35 @@ entities:
     components:
     - type: Transform
       position: [4, 6, -10]
+  - uid: 7
+    components:
+    - type: Transform
+      position: [4, 6, 20]
 
 - proto: Camera
   entities:
-  - uid: 7
+  - uid: 8
     components:
     - type: Transform
       position: [0, 0, 15]
 
 - proto: Light
   entities:
-  - uid: 8
+  - uid: 9
     components:
     - type: Transform
       position: [-16, 0, 0]
-  - uid: 9
+  - uid: 10
     components:
     - type: Transform
       position: [16, 0, 0]
 
 - proto: Planet
   entities:
-  - uid: 10
+  - uid: 11
     components:
     - type: Transform
-      position: [0, 0, 0]
+      position: [0, -10, 0]
 
 # - proto: FrameReader
 #   entities:

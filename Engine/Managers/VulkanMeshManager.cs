@@ -216,11 +216,13 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit
                                      | BufferUsageFlags.ShaderDeviceAddressBit
-                                     | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+                                     | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr
+                                     | BufferUsageFlags.TransferDstBit;
 
         BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit
                                     | BufferUsageFlags.ShaderDeviceAddressBit
-                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr
+                                    | BufferUsageFlags.TransferDstBit;
 
         CreateGpuBuffer(vertices, vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
         CreateGpuBuffer(indices, indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);

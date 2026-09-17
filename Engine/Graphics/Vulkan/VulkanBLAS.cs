@@ -53,7 +53,8 @@ public class VulkanBLAS : IDisposable
                     VertexStride = vertexStride,
                     MaxVertex = vertexCount,
                     IndexType = IndexType.Uint32,
-                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = indexAddress }
+                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = indexAddress },
+                    TransformData = new DeviceOrHostAddressConstKHR { DeviceAddress = 0 }
                 }
             }
         };
