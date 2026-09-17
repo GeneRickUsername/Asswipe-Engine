@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
 
@@ -18,19 +19,23 @@ public sealed class PlanetInitObserver : EntitySystem
                 {
                     CubeFace face = faces[i];
 
-                    // Root face quadtree node setup
                     var rootNode = new QuadtreeComponent(
                         face: face,
-                        position: Vector2.Zero, // UV center [0,0]
-                        size: 2.0f,            // Full extent from [-1,1]
+                        position: Vector2.Zero,
+                        size: 2.0f,
                         level: 0,
                         planetRadius: planet.Radius
                     );
 
-                    // Create root face chunk entity as a child of the planet entity
                     world.Entity()
                         .ChildOf(planetEntity)
                         .Set(rootNode)
+                        .Set(new TransformComponent
+                        {
+                            Position = Vector3.Zero,
+                            Rotation = Quaternion.Identity,
+                            Scale = Vector3.One
+                        })
                         .Set(new TerrainChunkComponent
                         {
                             Resolution = planet.ChunkResolution,
