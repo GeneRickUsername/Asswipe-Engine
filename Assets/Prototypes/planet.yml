@@ -7,4 +7,6 @@
   - type: Planet
     radius: 10
     chunkResolution: 4
+    tectonicPointCount: 3
+    textureResolution: 1024
     

@@ -6,7 +6,7 @@ using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Engine.Components.Context;
 
-public struct RenderFrameContextComponent : IComponent
+public struct RenderFrameContextComponent
 {
     public CommandBuffer CommandBuffer;
     public Pipeline MeshPipeline;

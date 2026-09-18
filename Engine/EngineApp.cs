@@ -16,30 +16,30 @@ namespace Asswipe.Engine;
 
 public abstract class EngineApp : EngineClass, IDisposable
 {
-    protected IWindow Window { get; }
-    protected VulkanContext Vulkan { get; private set; } = null!;
-    protected WindowTarget PrimaryTarget { get; private set; } = null!;
-    protected VulkanMeshManager MeshManager { get; private set; } = null!;
-    protected VulkanMaterialManager MaterialManager { get; private set; } = null!;
-    protected VulkanTextureManager TextureManager { get; private set; } = null!;
-    protected VulkanBufferManager BufferManager { get; private set; } = null!;
-    protected SceneRayTracingManager SceneRayTracingManager { get; private set; } = null!;
-    protected VulkanPipelineManager PipelineManager { get; private set; } = null!;
+    public IWindow Window { get; }
+    public VulkanContext Vulkan { get; private set; } = null!;
+    public WindowTarget PrimaryTarget { get; private set; } = null!;
+    public VulkanMeshManager MeshManager { get; private set; } = null!;
+    public VulkanMaterialManager MaterialManager { get; private set; } = null!;
+    public VulkanTextureManager TextureManager { get; private set; } = null!;
+    public VulkanBufferManager BufferManager { get; private set; } = null!;
+    public SceneRayTracingManager SceneRayTracingManager { get; private set; } = null!;
+    public VulkanPipelineManager PipelineManager { get; private set; } = null!;
 
     // Render Passes
-    protected DeferredRenderPass DeferredPass { get; private set; } = null!;
-    protected ShadowRenderPass ShadowPass { get; private set; } = null!;
-    protected SplashRenderPass SplashPass { get; private set; } = null!;
+    public DeferredRenderPass DeferredPass { get; private set; } = null!;
+    public ShadowRenderPass ShadowPass { get; private set; } = null!;
+    public SplashRenderPass SplashPass { get; private set; } = null!;
 
     // Descriptor Layouts
-    protected DescriptorSetLayout DeferredSet0Layout { get; private set; }
-    protected DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
-    protected DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
-    protected DescriptorSetLayout ShadowSet1Layout { get; private set; }
+    public DescriptorSetLayout DeferredSet0Layout { get; private set; }
+    public DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
+    public DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
+    public DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
-    protected PhysicsContext PhysicsContext { get; private set; } = null!;
-    protected Core Core { get; private set; } = null!;
-    protected IInputContext InputContext { get; private set; } = null!;
+    public PhysicsContext PhysicsContext { get; private set; } = null!;
+    public Core Core { get; private set; } = null!;
+    public IInputContext InputContext { get; private set; } = null!;
 
     public EngineApp(string title = "Asswipe Engine", int width = 1280, int height = 720)
     {
@@ -95,7 +95,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes & Compiling Shaders...", 0.7f);
 
-        Core = new Core(Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
+        Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
         PhysicsContext = new PhysicsContext();
 
         PipelineManager = new VulkanPipelineManager(Vulkan);

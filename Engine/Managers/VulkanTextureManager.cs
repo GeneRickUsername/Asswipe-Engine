@@ -172,6 +172,68 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>
         });
     }
 
+    public unsafe VulkanTextureAsset CreateStorageTexture(uint width, uint height, Format format = Format.R16G16B16A16Sfloat)
+    {
+        // 1. Create Storage Image
+        ImageCreateInfo imageInfo = new()
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = 1,
+            ArrayLayers = 1,
+            Format = format,
+            Tiling = ImageTiling.Optimal,
+            InitialLayout = ImageLayout.Undefined,
+            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit,
+            SharingMode = SharingMode.Exclusive,
+            Samples = SampleCountFlags.Count1Bit
+        };
+
+        _vk.CreateImage(_device, &imageInfo, null, out Image textureImage);
+        _vk.GetImageMemoryRequirements(_device, textureImage, out MemoryRequirements memReqs);
+
+        // 2. Allocate Device Local Memory
+        MemoryAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = memReqs.Size,
+            MemoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit)
+        };
+
+        _vk.AllocateMemory(_device, &allocInfo, null, out DeviceMemory textureMemory);
+        _vk.BindImageMemory(_device, textureImage, textureMemory, 0);
+
+        // 3. Create Image View
+        ImageViewCreateInfo viewInfo = new()
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = textureImage,
+            ViewType = ImageViewType.Type2D,
+            Format = format,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
+        };
+
+        _vk.CreateImageView(_device, &viewInfo, null, out ImageView imageView);
+
+        // 4. Create Linear Sampler for Smooth Interpolation
+        SamplerCreateInfo samplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            AnisotropyEnable = false,
+            MaxAnisotropy = 1.0f
+        };
+
+        _vk.CreateSampler(_device, &samplerInfo, null, out Sampler sampler);
+
+        return new VulkanTextureAsset(_vk, _device, textureImage, textureMemory, imageView, sampler);
+    }
+
     private unsafe void CreateBuffer(ulong size, BufferUsageFlags usage, MemoryPropertyFlags properties, out Buffer buffer, out DeviceMemory memory)
     {
         BufferCreateInfo bufferInfo = new() { SType = StructureType.BufferCreateInfo, Size = size, Usage = usage, SharingMode = SharingMode.Exclusive };

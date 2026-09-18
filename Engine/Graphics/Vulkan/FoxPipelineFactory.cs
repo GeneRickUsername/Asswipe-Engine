@@ -1,5 +1,7 @@
 ﻿using Asswipe.Engine.Graphics.Buffers;
+using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
@@ -134,6 +136,53 @@ public static class FoxPipelineFactory
 
         if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
             throw new Exception("[FoxPipelineFactory] Failed to create empty SetLayout.");
+
+        return layout;
+    }
+
+    /// <summary>
+    /// Set 0 (Compute Pass): Standard layout for 1 Storage Buffer (SSBO) and 2 Storage Images.
+    /// </summary>
+    public static unsafe DescriptorSetLayout CreateComputeDescriptorSetLayout(Vk vk, Device device)
+    {
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[3];
+
+        // 0: Input/Output SSBO (e.g., Tectonic Points / Grid Data)
+        bindings[0] = new DescriptorSetLayoutBinding
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.StorageBuffer,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.ComputeBit
+        };
+
+        // 1: Output Storage Image (e.g., Raw Heightmap)
+        bindings[1] = new DescriptorSetLayoutBinding
+        {
+            Binding = 1,
+            DescriptorType = DescriptorType.StorageImage,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.ComputeBit
+        };
+
+        // 2: Output Storage Image (e.g., Eroded/Filtered Heightmap)
+        bindings[2] = new DescriptorSetLayoutBinding
+        {
+            Binding = 2,
+            DescriptorType = DescriptorType.StorageImage,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.ComputeBit
+        };
+
+        DescriptorSetLayoutCreateInfo createInfo = new()
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 3,
+            PBindings = bindings
+        };
+
+        if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
+            throw new Exception("[FoxPipelineFactory] Failed to create Compute DescriptorSetLayout.");
 
         return layout;
     }
@@ -347,6 +396,69 @@ public static class FoxPipelineFactory
         }
 
         return builder.Build();
+    }
+
+    /// <summary>
+    /// Compiles a SPIR-V compute shader into a Vulkan Compute Pipeline.
+    /// </summary>
+    public static unsafe Pipeline CreateComputePipeline(
+        Vk vk,
+        Device device,
+        PipelineLayout pipelineLayout,
+        byte[] computeShaderSpirv)
+    {
+        fixed (byte* codePtr = computeShaderSpirv)
+        {
+            ShaderModuleCreateInfo moduleCreateInfo = new()
+            {
+                SType = StructureType.ShaderModuleCreateInfo,
+                CodeSize = (nuint)computeShaderSpirv.Length,
+                PCode = (uint*)codePtr
+            };
+
+            if (vk.CreateShaderModule(device, &moduleCreateInfo, null, out var shaderModule) != Result.Success)
+                throw new Exception("[FoxPipelineFactory] Failed to create compute shader module.");
+
+            try
+            {
+                // Convert entry point string to byte pointer
+                byte* mainSymbol = (byte*)SilkMarshal.StringToMemory("main");
+
+                ComputePipelineCreateInfo pipelineCreateInfo = new()
+                {
+                    SType = StructureType.ComputePipelineCreateInfo,
+                    Stage = new PipelineShaderStageCreateInfo
+                    {
+                        SType = StructureType.PipelineShaderStageCreateInfo,
+                        Stage = ShaderStageFlags.ComputeBit,
+                        Module = shaderModule,
+                        PName = mainSymbol
+                    },
+                    Layout = pipelineLayout
+                };
+
+                Pipeline pipeline;
+                Result result = vk.CreateComputePipelines(
+                    device,
+                    default, // PipelineCache
+                    1,
+                    &pipelineCreateInfo,
+                    null,
+                    &pipeline
+                );
+
+                SilkMarshal.Free((nint)mainSymbol);
+
+                if (result != Result.Success)
+                    throw new Exception($"[FoxPipelineFactory] Failed to create compute pipeline. Result: {result}");
+
+                return pipeline;
+            }
+            finally
+            {
+                vk.DestroyShaderModule(device, shaderModule, null);
+            }
+        }
     }
 
     public static bool HasStencilComponent(Format format)

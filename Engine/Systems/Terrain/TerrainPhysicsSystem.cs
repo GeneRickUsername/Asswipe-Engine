@@ -85,8 +85,8 @@ public sealed class TerrainPhysicsSystem : EntitySystem
 
                         rawBuffer[validTriangles++] = new Triangle(
                             vertices[i0].Position,
-                            vertices[i1].Position,
-                            vertices[i2].Position
+                            vertices[i2].Position,
+                            vertices[i1].Position
                         );
                     }
 

@@ -22,6 +22,7 @@ public sealed class Core : EngineClass, IDisposable
     public Entity ShadowPipeline { get; }
 
     public Core(
+        EngineApp engine,
         Vk vk,
         VulkanMeshManager meshManager,
         VulkanTextureManager textureManager,
@@ -42,6 +43,7 @@ public sealed class Core : EngineClass, IDisposable
         // Register all managers into ECS context
         World.Set(new EngineContext
         {
+            Engine = engine,
             Vk = vk,
             PrototypeManager = PrototypeManager,
             MeshManager = meshManager,

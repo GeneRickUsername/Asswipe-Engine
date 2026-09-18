@@ -4,14 +4,15 @@ using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Components.Context;
 
-public class EngineContext
+public struct EngineContext
 {
-    public Vk Vk { get; init; } = null!;
-    public PrototypeManager PrototypeManager { get; init; } = null!;
-    public ComponentRegistry ComponentRegistry { get; init; } = null!;
-    public VulkanMeshManager MeshManager { get; init; } = null!;
-    public VulkanMaterialManager MaterialManager { get; init; } = null!;
-    public VulkanTextureManager TextureManager { get; init; } = null!;
-    public DescriptorSetLayout MaterialSetLayout { get; set; }
-    public uint DefaultMaterialId { get; set; }
+    public EngineApp Engine;
+    public Vk Vk;
+    public PrototypeManager PrototypeManager;
+    public ComponentRegistry ComponentRegistry;
+    public VulkanMeshManager MeshManager;
+    public VulkanMaterialManager MaterialManager;
+    public VulkanTextureManager TextureManager;
+    public DescriptorSetLayout MaterialSetLayout;
+    public uint DefaultMaterialId;
 };

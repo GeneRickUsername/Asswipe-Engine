@@ -89,6 +89,22 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
             destinationStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
         }
+        // 8. Undefined -> General (For Storage Images / Compute Shaders)
+        else if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.General)
+        {
+            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit;
+            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            destinationStage = PipelineStageFlags.ComputeShaderBit;
+        }
+        // 9. General -> Shader Read (For sampling compute output in fragment/graphics pipeline)
+        else if (oldLayout == ImageLayout.General && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.ShaderWriteBit;
+            barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+            sourceStage = PipelineStageFlags.ComputeShaderBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit;
+        }
         else
         {
             throw new InvalidOperationException($"[Vulkan] Unsupported layout transition: {oldLayout} -> {newLayout}");

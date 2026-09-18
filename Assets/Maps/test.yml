@@ -31,6 +31,7 @@ entities:
     components:
     - type: Transform
       position: [4, 6, 20]
+      scale: [3, 5, 2]
 
 - proto: Camera
   entities:
@@ -55,7 +56,9 @@ entities:
   - uid: 11
     components:
     - type: Transform
-      position: [0, 0, -20]
+      position: [0, 0, -80]
+    - type: Planet
+      radius: 40
 
 # - proto: FrameReader
 #   entities:
