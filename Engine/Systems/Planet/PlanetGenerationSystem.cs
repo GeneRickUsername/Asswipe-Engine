@@ -3,35 +3,53 @@ using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Pipelines.Shaders;
+using Flecs.NET.Core;
 
 namespace Asswipe.Engine.Systems.Planet;
 
 public sealed class PlanetGenerationSystem : EntitySystem
 {
+    private PlanetComputePipeline? _planetPipeline;
+
     public override void RegisterSystem(World world)
     {
         var ctx = world.Get<EngineContext>();
 
-        // Triggers instantly when PlanetComponent is added or updated on an entity
+        // Reuse a single pipeline instance rather than instantiating on every observer invocation
+        _planetPipeline ??= new PlanetComputePipeline(
+            ctx.Engine.Vulkan,
+            ctx.Engine.BufferManager,
+            ctx.Engine.TextureManager
+        );
+
         world.Observer<PlanetComponent>("OnPlanetConfigured")
             .Event(Ecs.OnSet)
             .Each((Entity entity, ref PlanetComponent config) =>
             {
+                // Prevent infinite loop re-entry if already generated
+                if (config.IsGenerated) return;
+
                 // 1. Generate Tectonic Point history on CPU using Golden Spiral / Random
                 TectonicPoint[] points = GenerateTectonicPoints(config.TectonicPointCount);
 
-                // 2. Instantiate compute pipeline using context dependencies & dispatch execution
+                // 2. Dispatch compute execution
                 int width = config.TextureResolution;
                 int height = config.TextureResolution / 2;
 
-                //var planetPipeline = new PlanetComputePipeline(ctx.Engine.Vulkan, ctx.Engine.BufferManager, ctx.Engine.TextureManager);
+                var (rawTex, erodedTex) = _planetPipeline.ExecutePipeline(
+                    points,
+                    config.WaterLevelRatio,
+                    (uint)width,
+                    (uint)height
+                );
 
-                //var (rawTex, erodedTex) = planetPipeline.ExecutePipeline(points, config.WaterLevelRatio, (uint)width, (uint)height);
-
-                // 3. Attach output textures to the Planet Entity
-                //config.RawHeightTextureHandle = rawTex;
-                //config.ErodedHeightTextureHandle = erodedTex;
+                // 3. Update the component values
+                config.RawHeightTextureHandle = rawTex.ImageView;
+                config.ErodedHeightTextureHandle = erodedTex.ImageView;
                 config.IsGenerated = true;
+
+                // 4. CRITICAL: Commit mutations back to Flecs entity storage
+                entity.Set(config);
             });
     }
 

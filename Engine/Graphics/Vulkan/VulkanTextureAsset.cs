@@ -1,4 +1,5 @@
-﻿using Silk.NET.Vulkan;
+﻿using System;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
@@ -12,34 +13,26 @@ public sealed class VulkanTextureAsset : IDisposable
     public ImageView ImageView { get; }
     public Sampler Sampler { get; }
 
+    public int RefCount { get; private set; } = 1;
+
     public VulkanTextureAsset(Vk vk, Device device, Image image, DeviceMemory memory, ImageView imageView, Sampler sampler)
     {
-        _vk = vk; _device = device;
-        Image = image; Memory = memory; ImageView = imageView; Sampler = sampler;
+        _vk = vk;
+        _device = device;
+        Image = image;
+        Memory = memory;
+        ImageView = imageView;
+        Sampler = sampler;
     }
+
+    public void AddRef() => RefCount++;
+    public int ReleaseRef() => --RefCount;
 
     public unsafe void Dispose()
     {
-        _vk.DestroySampler(_device, Sampler, null);
-        _vk.DestroyImageView(_device, ImageView, null);
-        _vk.DestroyImage(_device, Image, null);
-        _vk.FreeMemory(_device, Memory, null);
+        if (Sampler.Handle != 0) _vk.DestroySampler(_device, Sampler, null);
+        if (ImageView.Handle != 0) _vk.DestroyImageView(_device, ImageView, null);
+        if (Image.Handle != 0) _vk.DestroyImage(_device, Image, null);
+        if (Memory.Handle != 0) _vk.FreeMemory(_device, Memory, null);
     }
-}
-
-// --- VulkanMaterialAsset.cs ---
-public sealed class VulkanMaterialAsset : IDisposable
-{
-    public DescriptorSet MaterialDescriptorSet { get; }
-    public uint AlbedoTextureId { get; }
-    public uint NormalTextureId { get; }
-
-    public VulkanMaterialAsset(DescriptorSet descriptorSet, uint albedoId, uint normalId)
-    {
-        MaterialDescriptorSet = descriptorSet;
-        AlbedoTextureId = albedoId;
-        NormalTextureId = normalId;
-    }
-
-    public void Dispose() { /* Descriptor sets are freed via pool reset */ }
 }

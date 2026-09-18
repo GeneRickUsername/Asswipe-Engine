@@ -1,4 +1,5 @@
 ﻿using Asswipe.Engine.Graphics.Vulkan;
+using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Components.Planet;
 
@@ -9,8 +10,8 @@ public struct PlanetComponent : IComponent
     public float WaterLevelRatio;
     public int TectonicPointCount;
     public int TextureResolution;
-    public VulkanTextureAsset RawHeightTextureHandle;   // Output from TectonicBake
-    public VulkanTextureAsset ErodedHeightTextureHandle; // Output from Erosion Filter
+    public int RawHeightTextureId;
+    public int ErodedHeightTextureId; 
     public bool IsGenerated;
 
     public PlanetComponent(float radius = 6371000f, int chunkResolution = 32)
