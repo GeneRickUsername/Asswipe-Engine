@@ -214,6 +214,6 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
 
         _vk.UpdateDescriptorSets(_device, 3, writes, 0, null);
 
-        return new VulkanMaterialAsset(descriptorSet, albedoId, normalId);
+        return new VulkanMaterialAsset(_vk, _device, _descriptorPool, descriptorSet, albedoId, normalId);
     }
 }

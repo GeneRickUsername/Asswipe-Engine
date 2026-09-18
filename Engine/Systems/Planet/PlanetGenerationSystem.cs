@@ -44,12 +44,13 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 );
 
                 // 3. Update the component values
-                config.RawHeightTextureHandle = rawTex.ImageView;
-                config.ErodedHeightTextureHandle = erodedTex.ImageView;
+                config.RawHeightTextureId = ctx.Engine.TextureManager.RegisterTexture(rawTex);
+                config.ErodedHeightTextureId = ctx.Engine.TextureManager.RegisterTexture(erodedTex);
                 config.IsGenerated = true;
 
                 // 4. CRITICAL: Commit mutations back to Flecs entity storage
                 entity.Set(config);
+                LogInfo($"Planet generation completed for entity {entity.Id}. RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");
             });
     }
 

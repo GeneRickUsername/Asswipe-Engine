@@ -58,7 +58,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         return _nextTextureId++;
     }
 
-    /// <p>Gets or loads a texture from a file path using reference counting.</p>
+    /// <summary>Gets or loads a texture from a file path using reference counting.</summary>
     public uint GetOrLoadTexture(string path)
     {
         if (_pathToId.TryGetValue(path, out uint id))
@@ -81,15 +81,33 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         return _loadedTextures.TryGetValue(textureId, out var texture) ? texture : null;
     }
 
-    /// <p>Registers an already-created programmatic texture (e.g., from compute pipelines like planet generation) and returns an ID.</p>
+    /// <summary>
+    /// Registers an already-created programmatic texture and returns its assigned ID.
+    /// </summary>
+    public uint RegisterTexture(VulkanTextureAsset textureAsset)
+    {
+        uint newId = GetNextTextureId();
+        string generatedKey = $"__registered_texture_{newId}";
+
+        _loadedTextures[newId] = textureAsset;
+        _pathToId[generatedKey] = newId;
+
+        return newId;
+    }
+
+    /// <summary>
+    /// Registers an already-created programmatic texture with a custom name key and returns its assigned ID.
+    /// </summary>
     public uint RegisterTexture(string nameKey, VulkanTextureAsset textureAsset)
     {
         uint newId = GetNextTextureId();
         _loadedTextures[newId] = textureAsset;
+
         if (!string.IsNullOrEmpty(nameKey))
         {
             _pathToId[nameKey] = newId;
         }
+
         return newId;
     }
 

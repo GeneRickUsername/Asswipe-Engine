@@ -41,6 +41,8 @@ public abstract class EngineApp : EngineClass, IDisposable
     public Core Core { get; private set; } = null!;
     public IInputContext InputContext { get; private set; } = null!;
 
+    private bool _isClosing = false;
+
     public EngineApp(string title = "Asswipe Engine", int width = 1280, int height = 720)
     {
         var options = WindowOptions.DefaultVulkan;
@@ -54,7 +56,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         Window.Closing += InternalClosing;
     }
 
-    public void Run() => Window.Run();
+    public void Run()
+    {
+        Window.Run();
+        Shutdown();
+    }
 
     private unsafe void InternalLoad()
     {
@@ -126,6 +132,12 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private void InternalUpdate(double deltaTime)
     {
+        if (_isClosing)
+        {
+            Window.Close();
+            return;
+        }
+
         //LogInfo($"Frame Time: {deltaTime * 1000.0} ms");
         float dt = (float)deltaTime;
 
@@ -336,7 +348,13 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private void OnFramebufferResize(Vector2D<int> size) => PrimaryTarget.Swapchain.IsSizeDirty = true;
 
-    private unsafe void InternalClosing()
+    private void InternalClosing()
+    {
+        _isClosing = true;
+        Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
+    }
+
+    private unsafe void Shutdown()
     {
         Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
         OnShutdown();
