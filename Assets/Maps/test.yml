@@ -55,7 +55,7 @@ entities:
   - uid: 11
     components:
     - type: Transform
-      position: [0, -10, 0]
+      position: [0, 0, -20]
 
 # - proto: FrameReader
 #   entities:
