@@ -1,9 +1,10 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems.Terrain;
 
@@ -21,14 +22,14 @@ public sealed class TerrainLODSystem : EntitySystem
             .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks) =>
             {
                 // 1. Get Active Camera World Position
-                Vector3 cameraPosition = Vector3.Zero;
+                Vector3D<double> cameraPosition = Vector3D<double>.Zero;
                 bool cameraFound = false;
 
                 cameraQuery.Each((ref TransformComponent camTransform, ref CameraComponent cam) =>
                 {
                     if (cam.IsActive && !cameraFound)
                     {
-                        cameraPosition = camTransform.WorldMatrix.Translation;
+                        cameraPosition = camTransform.WorldMatrix.GetTranslation();
                         cameraFound = true;
                     }
                 });
@@ -43,7 +44,7 @@ public sealed class TerrainLODSystem : EntitySystem
                     ref var chunk = ref chunks[i];
 
                     // Fetch the parent planet's WorldMatrix to transform node bounds to world space
-                    Matrix4x4 planetWorldMatrix = Matrix4x4.Identity;
+                    Matrix4X4<double> planetWorldMatrix = Matrix4X4<double>.Identity;
                     if (entity.Has(Ecs.ChildOf, Ecs.Wildcard))
                     {
                         Entity parent = entity.Target(Ecs.ChildOf);
@@ -60,13 +61,13 @@ public sealed class TerrainLODSystem : EntitySystem
                     }
 
                     // Transform local node center position to true world position
-                    Vector3 nodeWorldPos = Vector3.Transform(node.CenterWorldPos, planetWorldMatrix);
+                    Vector3D<double> nodeWorldPos = Vector3D.Transform(node.CenterWorldPos, planetWorldMatrix);
 
                     var childCount = 0;
                     entity.Children((Entity child) => { childCount++; });
                     bool isLeaf = childCount == 0;
 
-                    float distanceToCam = Vector3.Distance(cameraPosition, nodeWorldPos);
+                    double distanceToCam = Vector3D.Distance(cameraPosition, nodeWorldPos);
                     bool shouldSplit = distanceToCam < (node.BoundingRadius * SplitThreshold) && node.Level < MaxLODLevel;
 
                     if (shouldSplit && isLeaf)
@@ -74,32 +75,42 @@ public sealed class TerrainLODSystem : EntitySystem
                         float halfSize = node.Size * 0.5f;
                         float quarterSize = node.Size * 0.25f;
 
-                        Vector2[] offsets = new Vector2[4]
+                        // Parent node surface center (in planet space)
+                        Vector3D<double> parentSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
+
+                        // Clockwise layout: 0 (Top-Left), 1 (Top-Right), 2 (Bottom-Right), 3 (Bottom-Left)
+                        Vector2[] offsets2D =
                         {
-                            new(-quarterSize,  quarterSize),
-                            new( quarterSize,  quarterSize),
-                            new(-quarterSize, -quarterSize),
-                            new( quarterSize, -quarterSize)
+                            new(-quarterSize,  quarterSize), // 0: Top-Left
+                            new( quarterSize,  quarterSize), // 1: Top-Right
+                            new( quarterSize, -quarterSize), // 2: Bottom-Right
+                            new(-quarterSize, -quarterSize)  // 3: Bottom-Left
                         };
 
-                        for (int c = 0; c < 4; c++)
+                        for (int cornerIndex = 0; cornerIndex < 4; cornerIndex++)
                         {
-                            Vector2 childPos = node.Position + offsets[c];
+                            Vector2 childPos2D = node.Position + offsets2D[cornerIndex];
 
                             var childNode = new QuadtreeComponent(
                                 node.Face,
-                                childPos,
+                                childPos2D,
                                 halfSize,
                                 node.Level + 1,
                                 node.PlanetRadius
                             );
+
+                            // Compute exact surface center for child node
+                            Vector3D<double> childSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(childNode);
+
+                            // Local displacement vector relative to the parent's surface center
+                            Vector3D<double> localOffset = childSurfaceCenter - parentSurfaceCenter;
 
                             world.Entity()
                                 .ChildOf(entity)
                                 .Set(childNode)
                                 .Set(new TransformComponent
                                 {
-                                    Position = Vector3.Zero,
+                                    Position = localOffset,
                                     Rotation = Quaternion.Identity,
                                     Scale = Vector3.One
                                 })
@@ -112,11 +123,7 @@ public sealed class TerrainLODSystem : EntitySystem
 
                         entity.Remove<RenderMeshComponent>();
                         entity.Remove<TerrainColliderComponent>();
-                    }
-                    else if (!shouldSplit && !isLeaf)
-                    {
-                        entity.Children((Entity child) => child.Destruct());
-                        chunk.IsDirty = true;
+                        LogInfo($"Split node at Level {node.Level}, Position {node.Position}, Size {node.Size}");
                     }
                 }
             });
