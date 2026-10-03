@@ -123,17 +123,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
     private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath)
     {
         if (!File.Exists(filePath))
-        {
-            throw new FileNotFoundException($"[Mesh Error] Could not find mesh file at path: '{filePath}'", Path.GetFullPath(filePath));
-        }
+            throw new FileNotFoundException($"Mesh not found: '{filePath}'");
 
         Scene* scene = _assimp.ImportFile(filePath, (uint)(PostProcessSteps.Triangulate | PostProcessSteps.GenerateNormals | PostProcessSteps.FlipUVs));
-
         if (scene == null || (scene->MFlags & (uint)SceneFlags.Incomplete) != 0 || scene->MRootNode == null)
-        {
-            string assimpError = _assimp.GetErrorStringS();
-            throw new Exception($"[Assimp Error] Failed to parse mesh file '{filePath}': {assimpError}");
-        }
+            throw new Exception($"[Assimp Error] Failed to parse: {_assimp.GetErrorStringS()}");
 
         Mesh* mesh = scene->MMeshes[0];
         List<Vertex> vertices = new();
@@ -141,13 +135,12 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         for (uint i = 0; i < mesh->MNumVertices; i++)
         {
-            Vertex v = new Vertex
+            vertices.Add(new Vertex
             {
                 Position = new Vector3(mesh->MVertices[i].X, mesh->MVertices[i].Y, mesh->MVertices[i].Z),
                 Normal = mesh->MNormals != null ? new Vector3(mesh->MNormals[i].X, mesh->MNormals[i].Y, mesh->MNormals[i].Z) : Vector3.Zero,
                 UV = mesh->MTextureCoords[0] != null ? new Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : Vector2.Zero
-            };
-            vertices.Add(v);
+            });
         }
 
         for (uint i = 0; i < mesh->MNumFaces; i++)
@@ -157,33 +150,60 @@ public class VulkanMeshManager : EngineClass, IDisposable
                 indices.Add(face.MIndices[j]);
         }
 
+        // Extract skeletal hierarchy before releasing the unmanaged scene pointer
+        AssimpSkeletonData? skeletonData = null;
+        if (mesh->MNumBones > 0)
+        {
+            skeletonData = new AssimpSkeletonData
+            {
+                BoneCount = mesh->MNumBones,
+                RootNode = ReadNodeHierarchy(scene->MRootNode)
+            };
+
+            for (uint i = 0; i < mesh->MNumBones; i++)
+            {
+                Bone* bone = mesh->MBones[i];
+                string boneName = bone->MName.AsString;
+
+                Matrix4x4 invBindPose = Unsafe.As<Matrix4x4, Matrix4x4>(ref Unsafe.AsRef<Matrix4x4>(&bone->MOffsetMatrix));
+                invBindPose = Matrix4x4.Transpose(invBindPose);
+
+                skeletonData.BoneInfo[boneName] = (i, invBindPose);
+            }
+        }
+
         _assimp.FreeScene(scene);
 
-        // Usage flags configured for Ray Tracing BLAS support
-        BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit
-                                     | BufferUsageFlags.ShaderDeviceAddressBit
-                                     | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
-
-        BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit
-                                    | BufferUsageFlags.ShaderDeviceAddressBit
-                                    | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+        // Buffer allocation logic...
+        BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
+        BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
         CreateGpuBuffer(vertices.ToArray(), vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
         CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
 
-        // Build Acceleration Structure (BLAS)
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
-        blas.Build(
-            _physicalDevice,
-            vBuffer,
-            (uint)vertices.Count,
-            (uint)sizeof(Vertex),
-            iBuffer,
-            (uint)indices.Count,
-            _bufferManager
-        );
+        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Count, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _bufferManager);
 
-        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress);
+        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData);
+    }
+
+    private static unsafe AssimpNodeData ReadNodeHierarchy(Node* node)
+    {
+        Matrix4x4 transform = Unsafe.As<Matrix4x4, Matrix4x4>(ref Unsafe.AsRef<Matrix4x4>(&node->MTransformation));
+        transform = Matrix4x4.Transpose(transform);
+
+        var nodeData = new AssimpNodeData
+        {
+            Name = node->MName.AsString,
+            Transformation = transform
+        };
+
+        for (uint i = 0; i < node->MNumChildren; i++)
+        {
+            nodeData.Children.Add(ReadNodeHierarchy(node->MChildren[i]));
+        }
+
+        return nodeData;
     }
 
     private unsafe void CreateGpuBuffer<T>(T[] data, BufferUsageFlags usage, out Buffer buffer, out DeviceMemory memory) where T : unmanaged

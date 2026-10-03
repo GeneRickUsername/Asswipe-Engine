@@ -1,76 +1,27 @@
 ﻿using System.Numerics;
-using System.Runtime.CompilerServices;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Bones;
-using Silk.NET.Assimp;
 
 namespace Asswipe.Engine.Extensions;
 
 public static class SkeletonExtensions
 {
-    public static Entity CreateProceduralSkeleton(World world, Entity parentMesh, int boneCount)
-    {
-        Entity[] boneEntities = new Entity[boneCount];
-
-        Entity previousBone = parentMesh;
-
-        for (int i = 0; i < boneCount; i++)
-        {
-            // Create Bone Entity and child it to the previous bone (Hierarchy)
-            Entity boneEntity = world.Entity($"Bone_{i}")
-                .ChildOf(previousBone)
-                .Set(new TransformComponent
-                {
-                    Position = new Vector3(0, 1.5f, 0), // Procedural offset along spine/limb
-                    Rotation = Quaternion.Identity,
-                    Scale = Vector3.One,
-                    WorldMatrix = Matrix4x4.Identity
-                })
-                .Set(new BoneComponent
-                {
-                    BoneIndex = (uint) i,
-                    // For a straight procedural chain, inverse bind matrix is inverse of initial local pose product
-                    InverseBindMatrix = Matrix4x4.Identity
-                });
-
-            boneEntities[i] = boneEntity;
-            previousBone = boneEntity;
-        }
-
-        // Attach SkinnedMeshComponent to main entity
-        parentMesh.Set(new SkinnedMeshComponent
-        {
-            //BoneEntities = boneEntities,
-            // Initialize SSBO and Descriptor Set 1 here via Vulkan Buffer Manager...
-        });
-
-        return parentMesh;
-    }
-
-    public static unsafe SkeletonComponent SpawnSkeletonHierarchy(
+    public static SkeletonComponent? SpawnSkeletonHierarchy(
         World world,
-        Scene* scene,
-        Mesh* mesh,
+        AssimpSkeletonData skeletonData,
         Entity rootEntity)
     {
-        uint numBones = mesh->MNumBones;
-        var boneEntities = new Entity[numBones];
-        var boneIndexMap = new Dictionary<string, (uint Index, Matrix4x4 InvBindPose)>();
+        if (skeletonData.BoneCount == 0) return null;
 
-        // 1. Map bone names to indices and inverse bind pose matrices
-        for (uint i = 0; i < numBones; i++)
-        {
-            Bone* bone = mesh->MBones[i];
-            string boneName = bone->MName.AsString;
+        var boneEntities = new Entity[skeletonData.BoneCount];
 
-            Matrix4x4 invBindPose = Unsafe.As<Matrix4x4, Matrix4x4>(ref Unsafe.AsRef<Matrix4x4>(&bone->MOffsetMatrix));
-            invBindPose = Matrix4x4.Transpose(invBindPose); // Transpose for shader alignment if needed
-
-            boneIndexMap[boneName] = (i, invBindPose);
-        }
-
-        // 2. Build bone tree under root entity using Flecs Ecs.ChildOf
-        Entity rootBoneEntity = BuildBoneEntityTree(world, scene->MRootNode, boneIndexMap, boneEntities, rootEntity);
+        Entity rootBoneEntity = BuildBoneEntityTree(
+            world,
+            skeletonData.RootNode,
+            skeletonData.BoneInfo,
+            boneEntities,
+            rootEntity
+        );
 
         return new SkeletonComponent
         {
@@ -79,26 +30,27 @@ public static class SkeletonExtensions
         };
     }
 
-    private static unsafe Entity BuildBoneEntityTree(
+    private static Entity BuildBoneEntityTree(
         World world,
-        Node* node,
+        AssimpNodeData node,
         Dictionary<string, (uint Index, Matrix4x4 InvBindPose)> boneIndexMap,
         Entity[] boneEntities,
         Entity parentEntity)
     {
-        string nodeName = node->MName.AsString;
+        Entity boneEntity = world.Entity(node.Name).ChildOf(parentEntity);
 
-        // Create bone entity directly scoped under parent using Flecs relationship
-        Entity boneEntity = world.Entity(nodeName).ChildOf(parentEntity);
+        // Decompose local transformation matrix into TRs parameters
+        Matrix4x4.Decompose(node.Transformation, out Vector3 scale, out Quaternion rotation, out Vector3 translation);
 
-        // Local transform relative to parent
-        Matrix4x4 localTransform = Unsafe.As<Matrix4x4, Matrix4x4>(ref Unsafe.AsRef<Matrix4x4>(&node->MTransformation));
-        localTransform = Matrix4x4.Transpose(localTransform);
+        boneEntity.Set(new TransformComponent
+        {
+            Position = translation,
+            Rotation = rotation,
+            Scale = scale,
+            WorldMatrix = Matrix4x4.Identity
+        });
 
-        boneEntity.Set(new TransformComponent { LocalMatrix = localTransform });
-
-        // If node corresponds to a bound bone in vertex weights
-        if (boneIndexMap.TryGetValue(nodeName, out var boneData))
+        if (boneIndexMap.TryGetValue(node.Name, out var boneData))
         {
             boneEntity.Set(new BoneComponent
             {
@@ -109,10 +61,9 @@ public static class SkeletonExtensions
             boneEntities[boneData.Index] = boneEntity;
         }
 
-        // Recursively create children
-        for (uint i = 0; i < node->MNumChildren; i++)
+        foreach (var childNode in node.Children)
         {
-            BuildBoneEntityTree(world, node->MChildren[i], boneIndexMap, boneEntities, boneEntity);
+            BuildBoneEntityTree(world, childNode, boneIndexMap, boneEntities, boneEntity);
         }
 
         return boneEntity;

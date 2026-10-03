@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Numerics;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -20,8 +21,8 @@ namespace Asswipe.Engine.Graphics.Vulkan
         public ulong BlasDeviceAddress { get; set; }
 
         public int RefCount { get; private set; } = 1;
-
-        public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount, VulkanBLAS? blas = null, ulong blasDeviceAddress = 0)
+        public AssimpSkeletonData? SkeletonData { get; }
+        public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount, VulkanBLAS? blas = null, ulong blasDeviceAddress = 0, AssimpSkeletonData? skeletonData = null)
         {
             _vk = vk;
             _device = device;
@@ -32,6 +33,7 @@ namespace Asswipe.Engine.Graphics.Vulkan
             IndexCount = indexCount;
             Blas = blas;
             BlasDeviceAddress = blasDeviceAddress;
+            SkeletonData = skeletonData;
         }
 
         public void AddRef() => RefCount++;
@@ -49,4 +51,18 @@ namespace Asswipe.Engine.Graphics.Vulkan
             }
         }
     }
+}
+
+public sealed class AssimpNodeData
+{
+    public string Name = string.Empty;
+    public Matrix4x4 Transformation;
+    public List<AssimpNodeData> Children = new();
+}
+
+public sealed class AssimpSkeletonData
+{
+    public AssimpNodeData RootNode = null!;
+    public Dictionary<string, (uint Index, Matrix4x4 InvBindPose)> BoneInfo = new();
+    public uint BoneCount;
 }

@@ -1,6 +1,6 @@
 #version 450
 
-// Vertex Attributes (Matching C# Vertex Struct)
+// Vertex Attributes
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUV;
@@ -16,17 +16,17 @@ struct InstanceData {
     uint padding2;
 };
 
-// Set 0, Binding 0: Dynamic SSBO for Instanced Draw Call
+// Set 1, Binding 0: Dynamic SSBO for Instanced Draw Call
 layout(std430, set = 1, binding = 0) readonly buffer InstanceBuffer {
     InstanceData instances[];
 };
 
-// Set 1, Binding 0: Global Bone Matrix SSBO
+// Set 1, Binding 1: Global Bone Matrix SSBO
 layout(std430, set = 1, binding = 1) readonly buffer GlobalBoneBuffer {
     mat4 globalBones[];
 };
 
-// Push Constants (64 Bytes total)
+// Push Constants
 layout(push_constant) uniform PushConstants {
     mat4 viewProjection;
 } pc;
@@ -46,7 +46,6 @@ void main() {
     if (instance.boneBufferOffset > 0) {
         uint baseOffset = instance.boneBufferOffset;
 
-        // Compute skeletal transform matrix for this specific instance
         mat4 skinMatrix = 
             globalBones[baseOffset + inBoneIndices.x] * inBoneWeights.x +
             globalBones[baseOffset + inBoneIndices.y] * inBoneWeights.y +

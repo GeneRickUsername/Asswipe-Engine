@@ -27,6 +27,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public VulkanPipelineManager PipelineManager { get; private set; } = null!;
 
     // Render Passes
+    public GBufferRenderPass GBufferPass { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
     public SplashRenderPass SplashPass { get; private set; } = null!;
@@ -97,6 +98,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, SceneRayTracingManager.KhrAccel, BufferManager);
         TextureManager = new VulkanTextureManager(Vulkan);
         MaterialManager = new VulkanMaterialManager(Vulkan, BufferManager, TextureManager, GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
+
+        GBufferPass = new GBufferRenderPass(Vulkan.Vk, Vulkan.Device, BufferManager, GBufferSkinningSet1Layout);
 
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes & Compiling Shaders...", 0.7f);

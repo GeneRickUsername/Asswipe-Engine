@@ -44,6 +44,20 @@ public unsafe class VulkanBuffer : IDisposable
         }
     }
 
+    public unsafe Span<T> GetMappedSpan<T>() where T : unmanaged
+    {
+        if (MappedPtr == null)
+        {
+            void* mapPtr;
+            _vk.MapMemory(_device, Memory, 0, Size, 0, &mapPtr);
+            MappedPtr = mapPtr;
+        }
+
+        int elementSize = sizeof(T);
+        int count = (int)(Size / (ulong)elementSize);
+        return new Span<T>(MappedPtr, count);
+    }
+
     public void Dispose()
     {
         if (MappedPtr != null)

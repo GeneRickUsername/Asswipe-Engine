@@ -16,13 +16,12 @@ namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
-    private const int MaxInstancesPerBatch = 128; // Push constant alignment safety limit
-    private const int BoneTextureWidth = 1024;    // Must match GBufferRenderPass texture size
+    private const int MaxInstancesPerBatch = 512; // SSBOs can handle much larger batches than push constants!
 
     public override void RegisterSystem(World world)
     {
-        var engine = world.Get<EngineContext>();
-        var vk = engine.Vk;
+        var engine = world.Get<EngineContext>().Engine;
+        var vk = engine.Vulkan.Vk;
         var meshManager = engine.MeshManager;
         var materialManager = engine.MaterialManager;
 
@@ -42,14 +41,13 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 unsafe
                 {
                     // =========================================================================
-                    // 1. UPDATE BONE PALETTE TEXTURE (CPU/COMPUTE -> STAGING BUFFER)
+                    // 1. UPDATE GLOBAL BONE SSBO (SET 1, BINDING 0)
                     // =========================================================================
-                    uint currentTexelOffset = 0;
-
-                    // Allocate CPU pixel buffer formatted as RGBA32F (Vector4 per texel)
-                    // 1024x1024 texels max room per frame
-                    Span<Vector4> boneTextureData = stackalloc Vector4[BoneTextureWidth * 32];
+                    uint currentBoneMatrixOffset = 0;
                     bool hasSkinnedMeshes = false;
+
+                    // Fetch mapped SSBO memory for bone matrices from pass/frame context
+                    Span<Matrix4x4> mappedBoneSsbo = engine.GBufferPass.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
 
                     for (int i = 0; i < count; i++)
                     {
@@ -61,27 +59,17 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                             if (boneMatrices.Length > 0)
                             {
-                                // Store starting offset for shader texelFetch
-                                skinned.BoneTexelOffset = currentTexelOffset;
+                                // Store starting INDEX inside globalBones[] (not texel offset)
+                                skinned.BoneTexelOffset = currentBoneMatrixOffset;
 
-                                // Pack matrix data into RGBA32F texels (4 texels per matrix)
-                                BoneTextureUploader.PackBoneMatrices(
-                                    boneTextureData,
-                                    currentTexelOffset,
-                                    boneMatrices
-                                );
+                                // Direct memory copy into SSBO
+                                boneMatrices.CopyTo(mappedBoneSsbo.Slice((int)currentBoneMatrixOffset));
 
-                                // Advance linear offset: Each bone matrix consumes 4 texels
-                                currentTexelOffset += (uint)(boneMatrices.Length * 4);
+                                // Advance linear index offset by matrix count
+                                currentBoneMatrixOffset += (uint)boneMatrices.Length;
                                 hasSkinnedMeshes = true;
                             }
                         }
-                    }
-
-                    // Optional: If bone data was updated, flush memory/staging buffer to GPU Bone Texture here
-                    if (hasSkinnedMeshes && engine.Engine.GBufferPass != null)
-                    {
-                         //engine.Engine.GBufferPass.BoneTexture.UpdateData(boneTextureData);
                     }
 
                     // =========================================================================
@@ -101,7 +89,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         items[i] = new RenderBatchItem(e, meshId, materialId, i);
                     }
 
-                    // Sort by MeshId then MaterialId to form contiguous instanced draws
+                    // Sort by MeshId then MaterialId
                     items.Sort((a, b) =>
                     {
                         int meshCompare = a.MeshId.CompareTo(b.MeshId);
@@ -109,10 +97,12 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     });
 
                     // =========================================================================
-                    // 3. PROCESS INSTANCED BATCHES
+                    // 3. PROCESS INSTANCED BATCHES USING SSBOs
                     // =========================================================================
                     int batchStart = 0;
-                    Span<InstanceData> instanceDataBuffer = stackalloc InstanceData[MaxInstancesPerBatch];
+
+                    // Fetch mapped SSBO memory for instance batch data
+                    Span<InstanceData> mappedInstanceSsbo = engine.GBufferPass.InstanceSsbo.GetMappedSpan<InstanceData>();
 
                     while (batchStart < count)
                     {
@@ -135,12 +125,12 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             Entity e = nextItem.Entity;
                             ref readonly var transform = ref transforms[nextItem.Index];
 
-                            // Extract skeletal bone texel offset if component exists
                             uint boneOffset = 0;
                             if (e.Has<SkinnedMeshComponent>())
                                 boneOffset = e.Get<SkinnedMeshComponent>().BoneTexelOffset;
 
-                            instanceDataBuffer[batchSize] = new InstanceData
+                            // Write directly to mapped SSBO memory for gl_InstanceIndex indexing
+                            mappedInstanceSsbo[batchSize] = new InstanceData
                             {
                                 WorldMatrix = transform.WorldMatrix,
                                 BoneBufferOffset = boneOffset
@@ -149,28 +139,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             batchSize++;
                         }
 
-                        // A. Bind Vertex and Index Buffers
+                        // A. Bind Vertex (Mesh Geometry) and Index Buffers
                         Buffer vBuffer = mesh.VertexBuffer;
                         ulong offset = 0;
                         vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
                         vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
 
-                        // B. Bind Material Set (Set 0) & Bone Texture Set (Set 1)
-                        DescriptorSet currentMaterialSet = materialManager.DefaultMaterialDescriptorSet;
-                        if (firstItem.MaterialId != 0)
-                        {
-                            VulkanMaterialAsset? matAsset = materialManager.Get(firstItem.MaterialId);
-                            if (matAsset != null)
-                                currentMaterialSet = matAsset.MaterialDescriptorSet;
-                        }
-
-                        DescriptorSet boneDescriptorSet = engine.Engine.GBufferPass != null
-                            ? engine.Engine.GBufferPass.BoneDescriptorSet
-                            : materialManager.DefaultBoneDescriptorSet;
-
+                        // B. Bind SSBO Descriptor Sets
                         DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
-                        descriptorSets[0] = currentMaterialSet;   // Set 0: Material Textures
-                        descriptorSets[1] = boneDescriptorSet;    // Set 1: Bone Sampler2D
+                        descriptorSets[0] = engine.MaterialManager.DefaultMaterialDescriptorSet;
+                        descriptorSets[1] = engine.GBufferPass.SkinningDescriptorSet;
 
                         vk.CmdBindDescriptorSets(
                             cmd,
@@ -183,28 +161,26 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             pDynamicOffsets: null
                         );
 
-                        // C. Push Instance Data & Record Draw Command
-                        fixed (InstanceData* instancePtr = instanceDataBuffer)
-                        {
-                            uint pushSize = (uint)(sizeof(InstanceData) * batchSize);
-                            vk.CmdPushConstants(
-                                cmd,
-                                ctx.MeshPipelineLayout,
-                                ShaderStageFlags.VertexBit,
-                                0,
-                                pushSize,
-                                instancePtr
-                            );
+                        // C. Push View-Projection Matrix (64 bytes matching PushConstants struct in GLSL)
+                        Matrix4x4 viewProj = ctx.ViewProjectionMatrix;
+                        vk.CmdPushConstants(
+                            cmd,
+                            ctx.MeshPipelineLayout,
+                            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                            0,
+                            (uint)sizeof(Matrix4x4),
+                            &viewProj
+                        );
 
-                            vk.CmdDrawIndexed(
-                                cmd,
-                                indexCount: mesh.IndexCount,
-                                instanceCount: (uint)batchSize,
-                                firstIndex: 0,
-                                vertexOffset: 0,
-                                firstInstance: 0
-                            );
-                        }
+                        // D. Record Instanced Draw Call
+                        vk.CmdDrawIndexed(
+                            cmd,
+                            indexCount: mesh.IndexCount,
+                            instanceCount: (uint)batchSize,
+                            firstIndex: 0,
+                            vertexOffset: 0,
+                            firstInstance: 0
+                        );
 
                         batchStart += batchSize;
                     }
@@ -213,12 +189,15 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     }
 }
 
+// Matches layout(std430) struct InstanceData in GLSL exactly (80 bytes)
 [StructLayout(LayoutKind.Sequential)]
 public struct InstanceData
 {
-    public Matrix4x4 WorldMatrix;
-    public uint BoneBufferOffset;       // Texel offset inside u_BoneTexture
-    private readonly Vector3 _padding;  // 16-byte std140/GLSL alignment
+    public Matrix4x4 WorldMatrix;     // 64 bytes
+    public uint BoneBufferOffset;      // 4 bytes
+    private readonly uint _padding0;  // 4 bytes
+    private readonly uint _padding1;  // 4 bytes
+    private readonly uint _padding2;  // 4 bytes
 }
 
 public readonly struct RenderBatchItem

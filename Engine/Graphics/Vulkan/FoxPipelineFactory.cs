@@ -12,27 +12,37 @@ public static class FoxPipelineFactory
     // =========================================================================
 
     /// <summary>
-    /// Set 1 (GBuffer Skinning Pass): Bone Matrices Storage Buffer (SSBO)
+    /// Set 1 (GBuffer Skinning Pass): Bone Matrices Texture Sampler
     /// </summary>
     public static unsafe DescriptorSetLayout CreateSkinningDescriptorSetLayout(Vk vk, Device device)
     {
-        DescriptorSetLayoutBinding binding = new()
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
+
+        bindings[0] = new()
         {
             Binding = 0,
             DescriptorType = DescriptorType.StorageBuffer,
             DescriptorCount = 1,
-            StageFlags = ShaderStageFlags.VertexBit
+            StageFlags = ShaderStageFlags.VertexBit // Or VertexBit | ComputeBit depending on usage
+        };
+
+        bindings[1] = new()
+        {
+            Binding = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.VertexBit // Or VertexBit | ComputeBit depending on usage
         };
 
         DescriptorSetLayoutCreateInfo createInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 1,
-            PBindings = &binding
+            BindingCount = 2,
+            PBindings = bindings
         };
 
         if (vk.CreateDescriptorSetLayout(device, &createInfo, null, out var layout) != Result.Success)
-            throw new Exception("[FoxPipelineFactory] Failed to create Skinning Bone SSBO SetLayout.");
+            throw new Exception("[FoxPipelineFactory] Failed to create Skinning/Instance SSBO SetLayout.");
 
         return layout;
     }
@@ -253,7 +263,7 @@ public static class FoxPipelineFactory
             .SetDepthTest(depthTest: true, depthWrite: true, CompareOp.Less)
             .SetMultiColorBlending(gBufferFormats.Length, blendEnable: false)
             .SetDynamicRenderingFormats(gBufferFormats, depthFormat)
-            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 128);
+            .AddPushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, 64);
 
         foreach (var layout in layouts)
         {

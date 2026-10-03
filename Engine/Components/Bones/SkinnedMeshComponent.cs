@@ -1,21 +1,12 @@
-﻿using Silk.NET.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
+﻿using System.Numerics;
+
+namespace Asswipe.Engine.Components.Bones;
 
 /// <summary>
 /// Attached to the Mesh Entity (the root object with RenderMeshComponent).
 /// </summary>
-public struct SkinnedMeshComponent
+public struct SkinnedMeshComponent : IComponent
 {
-    /// <summary>
-    /// References to bone entities forming the skeleton palette.
-    /// Array ordering MUST match BoneIndex in the shader.
-    /// </summary>
-    public Entity[] BoneEntities;
-
-    /// <summary>
-    /// Vulkan SSBO containing mat4 bones[] for Descriptor Set 1.
-    /// </summary>
-    public Buffer BoneBuffer;
-    public DeviceMemory BoneBufferMemory;
-    public DescriptorSet SkinningDescriptorSet; // Descriptor Set 1
+    public uint BoneTexelOffset;
+    public Matrix4x4[] FinalBoneMatrices; // Uploaded per frame to Vulkan texture
 }

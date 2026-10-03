@@ -290,7 +290,17 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         });
     }
 
-    public unsafe VulkanTextureAsset CreateStorageTexture(uint width, uint height, Format format = Format.R16G16B16A16Sfloat)
+    /// <summary>
+    /// Creates a flexible storage or data-palette texture on the GPU.
+    /// </summary>
+    public unsafe VulkanTextureAsset CreateStorageTexture(
+        uint width,
+        uint height,
+        Format format = Format.R16G16B16A16Sfloat,
+        Filter magFilter = Filter.Linear,
+        Filter minFilter = Filter.Linear,
+        SamplerMipmapMode mipmapMode = SamplerMipmapMode.Linear,
+        SamplerAddressMode addressMode = SamplerAddressMode.ClampToEdge)
     {
         ImageCreateInfo imageInfo = new()
         {
@@ -334,12 +344,12 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         SamplerCreateInfo samplerInfo = new()
         {
             SType = StructureType.SamplerCreateInfo,
-            MagFilter = Filter.Linear,
-            MinFilter = Filter.Linear,
-            MipmapMode = SamplerMipmapMode.Linear,
-            AddressModeU = SamplerAddressMode.ClampToEdge,
-            AddressModeV = SamplerAddressMode.ClampToEdge,
-            AddressModeW = SamplerAddressMode.ClampToEdge,
+            MagFilter = magFilter,
+            MinFilter = minFilter,
+            MipmapMode = mipmapMode,
+            AddressModeU = addressMode,
+            AddressModeV = addressMode,
+            AddressModeW = addressMode,
             MipLodBias = 0.0f,
             AnisotropyEnable = false,
             MaxAnisotropy = 1.0f,
@@ -352,6 +362,51 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         _vk.CreateSampler(_device, &samplerInfo, null, out Sampler sampler);
 
         return new VulkanTextureAsset(_vk, _device, textureImage, textureMemory, imageView, sampler);
+    }
+
+    /// <summary>
+    /// Uploads an array/span of bone matrices to the bone texture.
+    /// Each Matrix4x4 takes 4 consecutive R32G32B32A32 texels.
+    /// </summary>
+    public unsafe void UpdateBoneMatrixTexture(
+        VulkanTextureAsset boneTexture,
+        ReadOnlySpan<System.Numerics.Matrix4x4> matrices,
+        uint width = 1024,
+        uint height = 1024)
+    {
+        if (matrices.IsEmpty) return;
+
+        // Each matrix requires 4 Vector4 texels = 64 bytes
+        ulong dataSize = (ulong)(matrices.Length * sizeof(System.Numerics.Matrix4x4));
+
+        // 1. Create a temporary Staging Buffer for the matrix data
+        CreateBuffer(
+            dataSize,
+            BufferUsageFlags.TransferSrcBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit,
+            out Buffer stagingBuffer,
+            out DeviceMemory stagingMemory
+        );
+
+        // 2. Map and copy matrices into staging memory in row-major layout
+        void* mappedPtr;
+        _vk.MapMemory(_device, stagingMemory, 0, dataSize, 0, &mappedPtr);
+
+        fixed (System.Numerics.Matrix4x4* srcPtr = matrices)
+        {
+            System.Buffer.MemoryCopy(srcPtr, mappedPtr, dataSize, dataSize);
+        }
+
+        _vk.UnmapMemory(_device, stagingMemory);
+
+        // 3. Perform image layout transitions and GPU buffer-to-image copy
+        TransitionImageLayout(boneTexture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferDstOptimal);
+        CopyBufferToImage(stagingBuffer, boneTexture.Image, width, height);
+        TransitionImageLayout(boneTexture.Image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+
+        // 4. Free the CPU staging resources
+        _vk.DestroyBuffer(_device, stagingBuffer, null);
+        _vk.FreeMemory(_device, stagingMemory, null);
     }
 
     private unsafe void CreateBuffer(ulong size, BufferUsageFlags usage, MemoryPropertyFlags properties, out Buffer buffer, out DeviceMemory memory)

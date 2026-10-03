@@ -10,7 +10,7 @@ public struct BoneComponent
     /// <summary>
     /// Index corresponding to 'inBoneIndices' in the vertex shader (0 to MaxBones - 1).
     /// </summary>
-    public int BoneIndex;
+    public uint BoneIndex;
 
     /// <summary>
     /// Inverse Bind Pose Matrix loaded from model asset (Mesh-to-Bone local space offset).

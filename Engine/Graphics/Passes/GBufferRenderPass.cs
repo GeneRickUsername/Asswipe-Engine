@@ -14,50 +14,71 @@ public sealed class GBufferRenderPass : IDisposable
 
     public VulkanBuffer InstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
-    public DescriptorSet InstanceDescriptionSet { get; private set; }
-    public DescriptorSet BoneDescriptorSet { get; private set; }
 
+    public DescriptorPool SsboDescriptorPool { get; private set; }
+    public DescriptorSet SkinningDescriptorSet { get; private set; }
 
     public unsafe GBufferRenderPass(
         Vk vk,
         Device device,
         VulkanBufferManager vulkanBufferManager,
-        DescriptorSetLayout skinningLayout)
+        DescriptorSetLayout skinningLayout) // Accept a single combined layout
     {
         _vk = vk;
         _device = device;
 
-        // 1. Create the Storage/Palette Texture for bone matrices
+        // 1. Create SSBO Buffers
         InstanceSsbo = vulkanBufferManager.CreateBuffer(
             size: 4096 * (ulong)Marshal.SizeOf<InstanceData>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
+
         GlobalBoneSsbo = vulkanBufferManager.CreateBuffer(
             size: 10000 * (ulong)Marshal.SizeOf<Matrix4x4>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
-        // 2. Create Descriptor Pool for the Bone Texture Sampler
+        // 2. Create Descriptor Pool for SSBOs (1 Set containing 2 Storage Buffers)
         DescriptorPoolSize poolSize = new()
         {
-            Type = DescriptorType.CombinedImageSampler,
-            DescriptorCount = 1
+            Type = DescriptorType.StorageBuffer,
+            DescriptorCount = 2 // 2 descriptors in total within 1 set
         };
 
         DescriptorPoolCreateInfo poolInfo = new()
         {
             SType = StructureType.DescriptorPoolCreateInfo,
             Flags = DescriptorPoolCreateFlags.FreeDescriptorSetBit,
-            MaxSets = 1,
+            MaxSets = 1, // Only 1 descriptor set needed now
             PoolSizeCount = 1,
             PPoolSizes = &poolSize
         };
 
         if (_vk.CreateDescriptorPool(_device, &poolInfo, null, out var pool) != Result.Success)
-            throw new Exception("[GBufferRenderPass] Failed to create bone descriptor pool.");
+            throw new Exception("[GBufferRenderPass] Failed to create SSBO descriptor pool.");
 
+        SsboDescriptorPool = pool;
+
+        // 3. Allocate 1 Combined Descriptor Set
+        DescriptorSetLayout layout = skinningLayout;
+
+        DescriptorSetAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = SsboDescriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout
+        };
+
+        DescriptorSet allocatedSet;
+        if (_vk.AllocateDescriptorSets(_device, &allocInfo, &allocatedSet) != Result.Success)
+            throw new Exception("[GBufferRenderPass] Failed to allocate skinning descriptor set.");
+
+        SkinningDescriptorSet = allocatedSet;
+
+        // 4. Update Descriptor Set (Binding 0: Instance SSBO, Binding 1: Global Bone SSBO)
         DescriptorBufferInfo instanceBufferInfo = new()
         {
             Buffer = InstanceSsbo.Handle,
@@ -68,14 +89,13 @@ public sealed class GBufferRenderPass : IDisposable
         WriteDescriptorSet instanceWrite = new()
         {
             SType = StructureType.WriteDescriptorSet,
-            DstSet = InstanceDescriptionSet,
-            DstBinding = 0, // Binding 0 in Set 0
+            DstSet = SkinningDescriptorSet,
+            DstBinding = 0, // Binding 0
             DescriptorCount = 1,
             DescriptorType = DescriptorType.StorageBuffer,
             PBufferInfo = &instanceBufferInfo
         };
 
-        // 2. Global Bone SSBO Write Info
         DescriptorBufferInfo boneBufferInfo = new()
         {
             Buffer = GlobalBoneSsbo.Handle,
@@ -86,8 +106,8 @@ public sealed class GBufferRenderPass : IDisposable
         WriteDescriptorSet boneWrite = new()
         {
             SType = StructureType.WriteDescriptorSet,
-            DstSet = BoneDescriptorSet,
-            DstBinding = 0, // Binding 0 in Set 1
+            DstSet = SkinningDescriptorSet,
+            DstBinding = 1, // Binding 1
             DescriptorCount = 1,
             DescriptorType = DescriptorType.StorageBuffer,
             PBufferInfo = &boneBufferInfo
@@ -99,7 +119,10 @@ public sealed class GBufferRenderPass : IDisposable
 
     public unsafe void Dispose()
     {
-        InstanceSsbo.Dispose();
-        GlobalBoneSsbo.Dispose();
+        if (SsboDescriptorPool.Handle != 0)
+            _vk.DestroyDescriptorPool(_device, SsboDescriptorPool, null);
+
+        InstanceSsbo?.Dispose();
+        GlobalBoneSsbo?.Dispose();
     }
 }
