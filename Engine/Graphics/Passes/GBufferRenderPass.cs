@@ -1,0 +1,105 @@
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
+using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
+using Silk.NET.Vulkan;
+
+namespace Asswipe.Engine.Graphics.Passes;
+
+public sealed class GBufferRenderPass : IDisposable
+{
+    private readonly Vk _vk;
+    private readonly Device _device;
+
+    public VulkanBuffer InstanceSsbo { get; private set; }
+    public VulkanBuffer GlobalBoneSsbo { get; private set; }
+    public DescriptorSet InstanceDescriptionSet { get; private set; }
+    public DescriptorSet BoneDescriptorSet { get; private set; }
+
+
+    public unsafe GBufferRenderPass(
+        Vk vk,
+        Device device,
+        VulkanBufferManager vulkanBufferManager,
+        DescriptorSetLayout skinningLayout)
+    {
+        _vk = vk;
+        _device = device;
+
+        // 1. Create the Storage/Palette Texture for bone matrices
+        InstanceSsbo = vulkanBufferManager.CreateBuffer(
+            size: 4096 * (ulong)Marshal.SizeOf<InstanceData>(),
+            usage: BufferUsageFlags.StorageBufferBit,
+            properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
+        GlobalBoneSsbo = vulkanBufferManager.CreateBuffer(
+            size: 10000 * (ulong)Marshal.SizeOf<Matrix4x4>(),
+            usage: BufferUsageFlags.StorageBufferBit,
+            properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
+
+        // 2. Create Descriptor Pool for the Bone Texture Sampler
+        DescriptorPoolSize poolSize = new()
+        {
+            Type = DescriptorType.CombinedImageSampler,
+            DescriptorCount = 1
+        };
+
+        DescriptorPoolCreateInfo poolInfo = new()
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            Flags = DescriptorPoolCreateFlags.FreeDescriptorSetBit,
+            MaxSets = 1,
+            PoolSizeCount = 1,
+            PPoolSizes = &poolSize
+        };
+
+        if (_vk.CreateDescriptorPool(_device, &poolInfo, null, out var pool) != Result.Success)
+            throw new Exception("[GBufferRenderPass] Failed to create bone descriptor pool.");
+
+        DescriptorBufferInfo instanceBufferInfo = new()
+        {
+            Buffer = InstanceSsbo.Handle,
+            Offset = 0,
+            Range = Vk.WholeSize
+        };
+
+        WriteDescriptorSet instanceWrite = new()
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = InstanceDescriptionSet,
+            DstBinding = 0, // Binding 0 in Set 0
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &instanceBufferInfo
+        };
+
+        // 2. Global Bone SSBO Write Info
+        DescriptorBufferInfo boneBufferInfo = new()
+        {
+            Buffer = GlobalBoneSsbo.Handle,
+            Offset = 0,
+            Range = Vk.WholeSize
+        };
+
+        WriteDescriptorSet boneWrite = new()
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = BoneDescriptorSet,
+            DstBinding = 0, // Binding 0 in Set 1
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &boneBufferInfo
+        };
+
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[2] { instanceWrite, boneWrite };
+        _vk.UpdateDescriptorSets(_device, 2, writes, 0, null);
+    }
+
+    public unsafe void Dispose()
+    {
+        InstanceSsbo.Dispose();
+        GlobalBoneSsbo.Dispose();
+    }
+}
