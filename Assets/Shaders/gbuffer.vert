@@ -1,54 +1,76 @@
 #version 450
 
-// Vertex Attributes matching C# Vertex struct
+// Vertex Attributes (Matching C# Vertex Struct)
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUV;
-layout(location = 3) in vec4 inColor;       // Location 3: Color (R32G32B32A32_SFLOAT)
-layout(location = 4) in uvec4 inBoneIndices; // Location 4: BoneIndices (R32G32B32A32_UINT)
-layout(location = 5) in vec4 inBoneWeights; // Location 5: BoneWeights (R32G32B32A32_SFLOAT)
+layout(location = 3) in vec4 inColor;
+layout(location = 4) in uvec4 inBoneIndices;
+layout(location = 5) in vec4 inBoneWeights;
 
-// Push Constants
+struct InstanceData {
+    mat4 worldMatrix;
+    uint boneBufferOffset;
+    uint padding0;
+    uint padding1;
+    uint padding2;
+};
+
+// Set 0, Binding 0: Dynamic SSBO for Instanced Draw Call
+layout(std430, set = 1, binding = 0) readonly buffer InstanceBuffer {
+    InstanceData instances[];
+};
+
+// Set 1, Binding 0: Global Bone Matrix SSBO
+layout(std430, set = 1, binding = 1) readonly buffer GlobalBoneBuffer {
+    mat4 globalBones[];
+};
+
+// Push Constants (64 Bytes total)
 layout(push_constant) uniform PushConstants {
-    mat4 model;
-    mat4 viewProj;
+    mat4 viewProjection;
 } pc;
 
-// Set 1: Bone SSBO
-layout(set = 1, binding = 0) readonly buffer BoneBuffer {
-    mat4 boneMatrices[];
-} bones;
-
-// Outputs to Fragment Pass
+// Stage Outputs to Fragment Shader
 layout(location = 0) out vec3 outWorldPos;
 layout(location = 1) out vec3 outNormal;
 layout(location = 2) out vec2 outUV;
 layout(location = 3) out vec4 outColor;
 
 void main() {
-    // 1. Calculate skinning matrix
-    mat4 skinMatrix = 
-        inBoneWeights.x * bones.boneMatrices[inBoneIndices.x] +
-        inBoneWeights.y * bones.boneMatrices[inBoneIndices.y] +
-        inBoneWeights.z * bones.boneMatrices[inBoneIndices.z] +
-        inBoneWeights.w * bones.boneMatrices[inBoneIndices.w];
+    InstanceData instance = instances[gl_InstanceIndex];
 
-    float totalWeight = inBoneWeights.x + inBoneWeights.y + inBoneWeights.z + inBoneWeights.w;
-    if (totalWeight < 0.001) {
-        skinMatrix = mat4(1.0);
+    mat4 modelMatrix;
+
+    // Check if instance uses skinning (non-zero bone offset)
+    if (instance.boneBufferOffset > 0) {
+        uint baseOffset = instance.boneBufferOffset;
+
+        // Compute skeletal transform matrix for this specific instance
+        mat4 skinMatrix = 
+            globalBones[baseOffset + inBoneIndices.x] * inBoneWeights.x +
+            globalBones[baseOffset + inBoneIndices.y] * inBoneWeights.y +
+            globalBones[baseOffset + inBoneIndices.z] * inBoneWeights.z +
+            globalBones[baseOffset + inBoneIndices.w] * inBoneWeights.w;
+
+        float totalWeight = inBoneWeights.x + inBoneWeights.y + inBoneWeights.z + inBoneWeights.w;
+        if (totalWeight < 0.001) {
+            skinMatrix = mat4(1.0);
+        }
+
+        modelMatrix = instance.worldMatrix * skinMatrix;
+    } else {
+        modelMatrix = instance.worldMatrix;
     }
 
-    // 2. Apply skinning + model transformation
-    mat4 skinModel = pc.model * skinMatrix;
-    vec4 worldPosition = skinModel * vec4(inPosition, 1.0);
-
+    vec4 worldPosition = modelMatrix * vec4(inPosition, 1.0);
     outWorldPos = worldPosition.xyz;
 
-    mat3 normalMatrix = transpose(inverse(mat3(skinModel)));
+    mat3 normalMatrix = transpose(inverse(mat3(modelMatrix)));
     outNormal = normalize(normalMatrix * inNormal);
 
     outUV = inUV;
     outColor = inColor;
 
-    gl_Position = pc.viewProj * worldPosition;
+    gl_Position = pc.viewProjection * worldPosition;
 }
