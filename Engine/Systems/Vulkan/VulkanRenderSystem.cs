@@ -29,8 +29,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;
 
-                LogInfo("Test");
-
                 ref var ctx = ref world.GetMut<RenderFrameContextComponent>();
                 if (pipeline.Pipeline.Handle == 0 || pipeline.PipelineLayout.Handle == 0) return;
 
