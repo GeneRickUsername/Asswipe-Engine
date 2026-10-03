@@ -18,7 +18,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
     // Maximum distance from player/camera to instantiate Bepu static mesh colliders
     private const float ProximityDistanceThreshold = 1500.0f;
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         var cameraQuery = world.Query<TransformComponent, CameraComponent>();
 
@@ -26,11 +26,8 @@ public sealed class TerrainPhysicsSystem : EntitySystem
             .Kind(Ecs.OnUpdate)
             .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks) =>
             {
-                if (!world.Has<PhysicsContextComponent>()) return;
-
-                ref var ctx = ref world.GetMut<PhysicsContextComponent>();
-                var simulation = ctx.PhysicsContext.Simulation;
-                var pool = ctx.PhysicsContext.BufferPool;
+                var simulation = core.PhysicsContext.Simulation;
+                var pool = core.PhysicsContext.BufferPool;
 
                 // Obtain primary camera or player position for distance-based physics filtering
                 Vector3 cameraPosition = Vector3.Zero;

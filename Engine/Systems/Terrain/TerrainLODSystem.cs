@@ -12,7 +12,7 @@ public sealed class TerrainLODSystem : EntitySystem
     private const int MaxLODLevel = 8;
     private const float SplitThreshold = 2.5f;
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         var cameraQuery = world.Query<TransformComponent, CameraComponent>();
 

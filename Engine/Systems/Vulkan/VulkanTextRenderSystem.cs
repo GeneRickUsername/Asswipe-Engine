@@ -12,11 +12,12 @@ namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanTextRenderSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var vk = world.Get<EngineContext>().Vk;
-        var meshManager = world.Get<EngineContext>().MeshManager;
-        var materialManager = world.Get<EngineContext>().MaterialManager;
+        var meshManager = engine.MeshManager;
+        var vk = engine.Vulkan.Vk;
+        var materialManager = engine.MaterialManager;
+        var pipeline = engine.PipelineManager.TextPipelineBuilder;
 
         world.System<RenderableTextMeshComponent, TransformComponent>("VulkanTextRenderPass")
             .Kind<RenderPipeline>()
@@ -33,10 +34,10 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
 
                 unsafe
                 {
-                    if (ctx.TextPipeline.Handle == 0 || ctx.TextPipelineLayout.Handle == 0)
+                    if (pipeline.Pipeline.Handle == 0 || pipeline.PipelineLayout.Handle == 0)
                         return;
 
-                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.TextPipeline);
+                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
 
                     // 1. Push Model and ViewProjection matrices
                     Matrix4x4[] pushData = new Matrix4x4[]
@@ -49,7 +50,7 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                     {
                         vk.CmdPushConstants(
                             cmd,
-                            ctx.TextPipelineLayout,
+                            pipeline.PipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                             0,
                             (uint)(sizeof(Matrix4x4) * 2), // 128 bytes
@@ -76,7 +77,7 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                     vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
-                        ctx.TextPipelineLayout,
+                        pipeline.PipelineLayout,
                         0,
                         1, // Always bind 1 valid descriptor set
                         descriptorSets,

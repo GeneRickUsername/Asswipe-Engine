@@ -9,15 +9,11 @@ namespace Asswipe.Engine.Components.Context;
 public struct RenderFrameContextComponent
 {
     public CommandBuffer CommandBuffer;
-    public Pipeline MeshPipeline;
-    public PipelineLayout MeshPipelineLayout;
-    public Pipeline TextPipeline;
-    public PipelineLayout TextPipelineLayout;
-    public DescriptorSet ShadowSet;
     public Matrix4x4 ViewProjectionMatrix;
     public Matrix4x4 LightSpaceMatrix;
     public int ViewportHeight;
     public int ViewportWidth;
     public LightBufferContext LightBufferContext;
     public DeferredLightingPushConstants DeferredLightingPushConstants;
+    public uint GlobalInstanceOffset;
 }

@@ -11,15 +11,13 @@ public sealed class PlanetGenerationSystem : EntitySystem
 {
     private PlanetComputePipeline? _planetPipeline;
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var ctx = world.Get<EngineContext>();
-
         // Reuse a single pipeline instance rather than instantiating on every observer invocation
         _planetPipeline ??= new PlanetComputePipeline(
-            ctx.Engine.Vulkan,
-            ctx.Engine.BufferManager,
-            ctx.Engine.TextureManager
+            engine.Vulkan,
+            engine.BufferManager,
+            engine.TextureManager
         );
 
         world.Observer<PlanetComponent>("OnPlanetConfigured")
@@ -44,8 +42,8 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 );
 
                 // 3. Update the component values
-                config.RawHeightTextureId = ctx.Engine.TextureManager.RegisterTexture(rawTex);
-                config.ErodedHeightTextureId = ctx.Engine.TextureManager.RegisterTexture(erodedTex);
+                config.RawHeightTextureId = engine.TextureManager.RegisterTexture(rawTex);
+                config.ErodedHeightTextureId = engine.TextureManager.RegisterTexture(erodedTex);
                 config.IsGenerated = true;
 
                 // 4. CRITICAL: Commit mutations back to Flecs entity storage

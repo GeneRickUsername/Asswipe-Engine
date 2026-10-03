@@ -7,20 +7,15 @@ namespace Asswipe.Engine.Systems.Physics;
 
 public sealed partial class BepuPhysicsSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         // 1. Initialization System (OnLoad)
-        world.System<TransformComponent, RigidBodyComponent>("PhysicsInitSystem")
+        world.System<RigidBodyComponent, TransformComponent>("PhysicsInitSystem")
             .Kind(Ecs.OnLoad)
-            .Iter((Iter it, Span<TransformComponent> transforms, Span<RigidBodyComponent> bodies) =>
+            .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
             {
-                if (!world.Has<PhysicsContextComponent>())
-                    return;
-
-                ref var ctx = ref world.GetMut<PhysicsContextComponent>();
-
                 var boxShape = new Box(1f, 1f, 1f);
-                var shapeIndex = ctx.PhysicsContext.Simulation.Shapes.Add(boxShape);
+                var shapeIndex = core.PhysicsContext.Simulation.Shapes.Add(boxShape);
 
                 BodyInertia inertia = boxShape.ComputeInertia(1f);
                 float speculativeMargin = 0.05f;
@@ -41,30 +36,26 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                         activity
                     );
 
-                    body.Handle = ctx.PhysicsContext.Simulation.Bodies.Add(bodyDescription);
+                    body.Handle = core.PhysicsContext.Simulation.Bodies.Add(bodyDescription);
                     body.IsCreated = true;
                 }
             });
 
         // 2. Physics Execution System (Iter-based)
-        world.System<TransformComponent, RigidBodyComponent>("PhysicsUpdateSystem")
+        world.System<RigidBodyComponent, TransformComponent>("PhysicsUpdateSystem")
             .Kind<PhysicsPipeline>()
-            .Iter((Iter it, Span<TransformComponent> transforms, Span<RigidBodyComponent> bodies) =>
+            .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
             {
-                if (!world.Has<PhysicsContextComponent>())
-                    return;
-
-                ref var ctx = ref world.GetMut<PhysicsContextComponent>();
                 float deltaTime = world.DeltaTime();
 
-                ctx.PhysicsContext.Update(deltaTime);
+                core.PhysicsContext.Update(deltaTime);
 
                 for (int i = 0; i < it.Count(); i++)
                 {
                     ref var body = ref bodies[i];
                     if (!body.IsCreated) continue;
 
-                    BodyReference bodyRef = ctx.PhysicsContext.Simulation.Bodies[body.Handle];
+                    BodyReference bodyRef = core.PhysicsContext.Simulation.Bodies[body.Handle];
                     ref var transform = ref transforms[i];
 
                     transform.Position = bodyRef.Pose.Position;

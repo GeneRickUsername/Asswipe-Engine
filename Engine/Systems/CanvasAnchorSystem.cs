@@ -8,7 +8,7 @@ namespace Asswipe.Engine.Systems;
 
 public class CanvasAnchorSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.System<CanvasAnchorComponent, TransformComponent>()
             .Each((ref CanvasAnchorComponent anchor, ref TransformComponent transform) =>

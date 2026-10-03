@@ -10,7 +10,7 @@ namespace Asswipe.Engine.Systems;
 
 public sealed partial class LightGatherSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         // =========================================================================
         // 1. LIGHT PROBE SYSTEM

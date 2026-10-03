@@ -8,7 +8,7 @@ namespace Asswipe.Engine.Systems;
 
 public sealed class FrameReaderSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.System<TextComponent, FrameReaderComponent>()
             .Kind<PostPhysicsPipeline>()

@@ -11,16 +11,13 @@ public sealed class PlanetGravitySystem : EntitySystem
 {
     private readonly List<PlanetGravityData> _planetCache = new();
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        world.System<TransformComponent, PlanetComponent>("PlanetGravitySystem")
+        world.System<PlanetComponent, TransformComponent>("PlanetGravitySystem")
             .Kind(Ecs.OnUpdate)
-            .Iter((Iter it, Span<TransformComponent> transforms, Span<PlanetComponent> planets) =>
+            .Iter((Iter it, Span<PlanetComponent> planets, Span<TransformComponent> transforms) =>
             {
-                if (!world.Has<PhysicsContextComponent>()) return;
-
-                ref var physCtx = ref world.GetMut<PhysicsContextComponent>();
-                var physicsContext = physCtx.PhysicsContext;
+                var physicsContext = core.PhysicsContext;
 
                 // Option A: Obtain typed ref directly from your custom wrapper
                 ref var callbacks = ref physicsContext.GravityCallbacks;

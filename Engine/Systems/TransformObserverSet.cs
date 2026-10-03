@@ -4,7 +4,7 @@ namespace Asswipe.Engine.Systems;
 
 public sealed partial class TransformObserverSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         // Triggers instantly whenever Set<TransformComponent>() or Modified<TransformComponent>() is called
         world.Observer<TransformComponent>("OnTransformChanged")

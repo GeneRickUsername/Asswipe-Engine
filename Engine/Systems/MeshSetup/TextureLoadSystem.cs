@@ -5,9 +5,9 @@ namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class TextureLoadSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var textureManager = world.Get<EngineContext>().TextureManager;
+        var textureManager = engine.TextureManager;
 
         world.Observer<TextureComponent>("OnTextureAddedOrChanged")
             .Event(Ecs.OnSet)

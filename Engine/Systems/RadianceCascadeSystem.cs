@@ -31,7 +31,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
     private static readonly CachedLight[] LightCache = new CachedLight[256];
     private static int _cachedLightCount = 0;
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         // =========================================================================
         // 1. RADIANCE CASCADE GATHER SYSTEM (Zero Allocations via .Iter)

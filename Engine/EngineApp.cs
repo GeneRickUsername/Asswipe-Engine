@@ -38,7 +38,6 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
     public DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
-    public PhysicsContext PhysicsContext { get; private set; } = null!;
     public Core Core { get; private set; } = null!;
     public IInputContext InputContext { get; private set; } = null!;
 
@@ -79,7 +78,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         // --- DISPLAY LOADING STEP 1 ---
         DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
 
-        SceneRayTracingManager = new SceneRayTracingManager(Vulkan);
 
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
@@ -95,17 +93,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.DescriptorPool);
         ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
 
+        SceneRayTracingManager = new SceneRayTracingManager(Vulkan);
         MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, SceneRayTracingManager.KhrAccel, BufferManager);
+        SceneRayTracingManager.Initialize(MeshManager);
         TextureManager = new VulkanTextureManager(Vulkan);
         MaterialManager = new VulkanMaterialManager(Vulkan, BufferManager, TextureManager, GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
 
         GBufferPass = new GBufferRenderPass(Vulkan.Vk, Vulkan.Device, BufferManager, GBufferSkinningSet1Layout);
 
-        // --- DISPLAY LOADING STEP 3 ---
-        DrawSplashText("Loading Engine Prototypes & Compiling Shaders...", 0.7f);
-
-        Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
-        PhysicsContext = new PhysicsContext();
+        DrawSplashText("Compiling Shaders...", 0.7f);
 
         PipelineManager = new VulkanPipelineManager(Vulkan);
         PipelineManager.CompilePipelines(
@@ -116,6 +112,11 @@ public abstract class EngineApp : EngineClass, IDisposable
             DeferredSet0Layout,
             ShadowSet1Layout
         );
+
+        // --- DISPLAY LOADING STEP 3 ---
+        DrawSplashText("Loading Engine Prototypes...", 0.7f);
+
+        Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
 
         PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         Window.FramebufferResize += OnFramebufferResize;
@@ -144,7 +145,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         //LogInfo($"Frame Time: {deltaTime * 1000.0} ms");
         float dt = (float)deltaTime;
 
-        Core.World.Set(new PhysicsContextComponent { PhysicsContext = PhysicsContext });
         Core.TickUpdate(dt);
 
         OnUpdate(dt);
@@ -221,10 +221,6 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
         frameCtx.CommandBuffer = cmd;
-        frameCtx.MeshPipeline = PipelineManager.GBufferPipelineBuilder.Pipeline;
-        frameCtx.MeshPipelineLayout = PipelineManager.GBufferPipelineBuilder.PipelineLayout;
-        frameCtx.TextPipeline = PipelineManager.TextPipelineBuilder.Pipeline;
-        frameCtx.TextPipelineLayout = PipelineManager.TextPipelineBuilder.PipelineLayout;
         frameCtx.ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height;
         frameCtx.ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width;
         frameCtx.LightBufferContext = new LightBufferContext
@@ -237,12 +233,8 @@ public abstract class EngineApp : EngineClass, IDisposable
             ActiveLightCount = 0
         };
         frameCtx.DeferredLightingPushConstants = new();
-
-        Core.World.Set(new PhysicsContextComponent
-        {
-            PhysicsContext = PhysicsContext,
-        });
-
+        frameCtx.GlobalInstanceOffset = 0;
+        
         Core.TickRender(deltaTime);
         BufferManager.UpdateCounts(frameCtx.LightBufferContext.ActiveProbeCount, frameCtx.LightBufferContext.ActiveLightCount);
         Vulkan.Vk.CmdEndRendering(cmd);

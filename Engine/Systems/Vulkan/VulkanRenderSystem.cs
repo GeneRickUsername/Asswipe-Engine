@@ -1,14 +1,12 @@
 ﻿using System.Numerics;
-using System.Runtime.InteropServices;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Bones;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
-using Asswipe.Engine.Extensions;
+using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Pipelines;
-
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -16,23 +14,25 @@ namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
-    private const int MaxInstancesPerBatch = 512; // SSBOs can handle much larger batches than push constants!
+    private const int MaxInstancesPerBatch = 512;
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var engine = world.Get<EngineContext>().Engine;
         var vk = engine.Vulkan.Vk;
         var meshManager = engine.MeshManager;
         var materialManager = engine.MaterialManager;
+        var pipeline = engine.PipelineManager.GBufferPipelineBuilder;
 
-        world.System<TransformComponent, RenderMeshComponent>("VulkanRenderPass")
+        world.System<RenderMeshComponent, TransformComponent>("VulkanRenderPass")
             .Kind<RenderPipeline>()
-            .Iter((Iter it, Span<TransformComponent> transforms, Span<RenderMeshComponent> meshComps) =>
+            .Iter((Iter it, Span<RenderMeshComponent> meshComps, Span<TransformComponent> transforms) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;
 
-                RenderFrameContextComponent ctx = world.Get<RenderFrameContextComponent>();
-                if (ctx.MeshPipeline.Handle == 0 || ctx.MeshPipelineLayout.Handle == 0) return;
+                LogInfo("Test");
+
+                ref var ctx = ref world.GetMut<RenderFrameContextComponent>();
+                if (pipeline.Pipeline.Handle == 0 || pipeline.PipelineLayout.Handle == 0) return;
 
                 CommandBuffer cmd = ctx.CommandBuffer;
                 int count = it.Count();
@@ -44,9 +44,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     // 1. UPDATE GLOBAL BONE SSBO (SET 1, BINDING 0)
                     // =========================================================================
                     uint currentBoneMatrixOffset = 0;
-                    bool hasSkinnedMeshes = false;
-
-                    // Fetch mapped SSBO memory for bone matrices from pass/frame context
                     Span<Matrix4x4> mappedBoneSsbo = engine.GBufferPass.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
 
                     for (int i = 0; i < count; i++)
@@ -59,15 +56,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                             if (boneMatrices.Length > 0)
                             {
-                                // Store starting INDEX inside globalBones[] (not texel offset)
                                 skinned.BoneTexelOffset = currentBoneMatrixOffset;
-
-                                // Direct memory copy into SSBO
                                 boneMatrices.CopyTo(mappedBoneSsbo.Slice((int)currentBoneMatrixOffset));
-
-                                // Advance linear index offset by matrix count
                                 currentBoneMatrixOffset += (uint)boneMatrices.Length;
-                                hasSkinnedMeshes = true;
                             }
                         }
                     }
@@ -75,22 +66,30 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     // =========================================================================
                     // 2. EXTRACT & SORT BATCH ITEMS
                     // =========================================================================
-                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, ctx.MeshPipeline);
+                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
 
                     Span<RenderBatchItem> items = count <= 256
                         ? stackalloc RenderBatchItem[count]
                         : new RenderBatchItem[count];
 
+                    int validItemCount = 0;
                     for (int i = 0; i < count; i++)
                     {
                         Entity e = it.Entity(i);
                         uint meshId = meshComps[i].MeshId;
+
+                        // Verify mesh exists before adding to render list
+                        if (meshManager.GetMesh(meshId) == null) continue;
+
                         uint materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().MaterialId : 0;
-                        items[i] = new RenderBatchItem(e, meshId, materialId, i);
+                        items[validItemCount++] = new RenderBatchItem(e, meshId, materialId, i);
                     }
 
-                    // Sort by MeshId then MaterialId
-                    items.Sort((a, b) =>
+                    if (validItemCount == 0) return;
+
+                    // Sort valid items by MeshId then MaterialId
+                    Span<RenderBatchItem> validItems = items.Slice(0, validItemCount);
+                    validItems.Sort((a, b) =>
                     {
                         int meshCompare = a.MeshId.CompareTo(b.MeshId);
                         return meshCompare != 0 ? meshCompare : a.MaterialId.CompareTo(b.MaterialId);
@@ -100,52 +99,45 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     // 3. PROCESS INSTANCED BATCHES USING SSBOs
                     // =========================================================================
                     int batchStart = 0;
-
-                    // Fetch mapped SSBO memory for instance batch data
                     Span<InstanceData> mappedInstanceSsbo = engine.GBufferPass.InstanceSsbo.GetMappedSpan<InstanceData>();
 
-                    while (batchStart < count)
+                    while (batchStart < validItemCount)
                     {
-                        ref readonly var firstItem = ref items[batchStart];
-                        VulkanMeshAsset? mesh = meshManager.GetMesh(firstItem.MeshId);
-
-                        if (mesh == null)
-                        {
-                            batchStart++;
-                            continue;
-                        }
+                        ref readonly var firstItem = ref validItems[batchStart];
+                        VulkanMeshAsset mesh = meshManager.GetMesh(firstItem.MeshId)!;
 
                         int batchSize = 0;
-                        while (batchStart + batchSize < count && batchSize < MaxInstancesPerBatch)
+                        while (batchStart + batchSize < validItemCount && batchSize < MaxInstancesPerBatch)
                         {
-                            ref readonly var nextItem = ref items[batchStart + batchSize];
+                            ref readonly var nextItem = ref validItems[batchStart + batchSize];
                             if (nextItem.MeshId != firstItem.MeshId || nextItem.MaterialId != firstItem.MaterialId)
                                 break;
 
                             Entity e = nextItem.Entity;
-                            ref readonly var transform = ref transforms[nextItem.Index];
+
+                            // Safe transform retrieval directly from entity context
+                            ref readonly var transform = ref e.Get<TransformComponent>();
 
                             uint boneOffset = 0;
                             if (e.Has<SkinnedMeshComponent>())
                                 boneOffset = e.Get<SkinnedMeshComponent>().BoneTexelOffset;
 
-                            // Write directly to mapped SSBO memory for gl_InstanceIndex indexing
-                            mappedInstanceSsbo[batchSize] = new InstanceData
+                            // Write to global instance SSBO offset
+                            mappedInstanceSsbo[(int)(ctx.GlobalInstanceOffset + batchSize)] = new InstanceData
                             {
                                 WorldMatrix = transform.WorldMatrix,
                                 BoneBufferOffset = boneOffset
                             };
-
                             batchSize++;
                         }
 
-                        // A. Bind Vertex (Mesh Geometry) and Index Buffers
+                        // A. Bind Vertex and Index Buffers
                         Buffer vBuffer = mesh.VertexBuffer;
                         ulong offset = 0;
                         vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
                         vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
 
-                        // B. Bind SSBO Descriptor Sets
+                        // B. Bind Descriptor Sets
                         DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
                         descriptorSets[0] = engine.MaterialManager.DefaultMaterialDescriptorSet;
                         descriptorSets[1] = engine.GBufferPass.SkinningDescriptorSet;
@@ -153,7 +145,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         vk.CmdBindDescriptorSets(
                             cmd,
                             PipelineBindPoint.Graphics,
-                            ctx.MeshPipelineLayout,
+                            pipeline.PipelineLayout,
                             firstSet: 0,
                             descriptorSetCount: 2,
                             pDescriptorSets: descriptorSets,
@@ -161,11 +153,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             pDynamicOffsets: null
                         );
 
-                        // C. Push View-Projection Matrix (64 bytes matching PushConstants struct in GLSL)
+                        // C. Push View-Projection Matrix
                         Matrix4x4 viewProj = ctx.ViewProjectionMatrix;
                         vk.CmdPushConstants(
                             cmd,
-                            ctx.MeshPipelineLayout,
+                            pipeline.PipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                             0,
                             (uint)sizeof(Matrix4x4),
@@ -179,25 +171,15 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             instanceCount: (uint)batchSize,
                             firstIndex: 0,
                             vertexOffset: 0,
-                            firstInstance: 0
+                            firstInstance: ctx.GlobalInstanceOffset
                         );
 
+                        ctx.GlobalInstanceOffset += (uint)batchSize;
                         batchStart += batchSize;
                     }
                 }
             });
     }
-}
-
-// Matches layout(std430) struct InstanceData in GLSL exactly (80 bytes)
-[StructLayout(LayoutKind.Sequential)]
-public struct InstanceData
-{
-    public Matrix4x4 WorldMatrix;     // 64 bytes
-    public uint BoneBufferOffset;      // 4 bytes
-    private readonly uint _padding0;  // 4 bytes
-    private readonly uint _padding1;  // 4 bytes
-    private readonly uint _padding2;  // 4 bytes
 }
 
 public readonly struct RenderBatchItem

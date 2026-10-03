@@ -11,10 +11,10 @@ namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanShadowRenderSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var vk = world.Get<EngineContext>().Vk;
-        var meshManager = world.Get<EngineContext>().MeshManager;
+        var vk = engine.Vulkan.Vk;
+        var meshManager = engine.MeshManager;
 
         world.System<TransformComponent, RenderMeshComponent>("VulkanShadowPass")
             .Kind<ShadowPipeline>()

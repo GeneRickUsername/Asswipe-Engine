@@ -6,9 +6,9 @@ namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class MaterialLoadSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var materialManager = world.Get<EngineContext>().MaterialManager;
+        var materialManager = engine.MaterialManager;
 
         world.Observer<MaterialComponent>("OnMaterialAddedOrChanged")
             .Event(Ecs.OnSet)

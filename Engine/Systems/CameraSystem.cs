@@ -8,7 +8,7 @@ namespace Asswipe.Engine.Systems;
 
 public sealed class CameraSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.System<TransformComponent, CameraComponent>()
             .Kind<PostPhysicsPipeline>()

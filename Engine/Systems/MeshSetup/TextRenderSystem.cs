@@ -10,9 +10,9 @@ public class TextRenderSystem : EntitySystem
 {
     private readonly Dictionary<string, Typeface> FontCache = new();
 
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var meshManager = world.Get<EngineContext>().MeshManager;
+        var meshManager = engine.MeshManager;
 
         world.System<TextComponent>()
             .Each((entity, ref textComp) =>

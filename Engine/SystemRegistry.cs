@@ -4,7 +4,7 @@ namespace Asswipe.Engine;
 
 public class SystemRegistry : EngineClass
 {
-    public void AutoRegisterAllSystems(World world, Assembly? targetAssembly = null)
+    public void AutoRegisterAllSystems(EngineApp engine, Core core, World world, Assembly? targetAssembly = null)
     {
         Assembly assembly = targetAssembly ?? Assembly.GetExecutingAssembly();
 
@@ -17,7 +17,7 @@ public class SystemRegistry : EngineClass
             {
                 IEntitySystem? systemInstance = null;
                 systemInstance = (IEntitySystem)Activator.CreateInstance(type)!;
-                systemInstance.RegisterSystem(world);
+                systemInstance.RegisterSystem(engine, core, world);
 
                 LogInfo($"Successfully auto-registered system: '{type.Name}'");
             }

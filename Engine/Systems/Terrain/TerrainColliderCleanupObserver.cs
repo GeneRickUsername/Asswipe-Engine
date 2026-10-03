@@ -6,17 +6,14 @@ namespace Asswipe.Engine.Systems;
 
 public sealed class TerrainColliderCleanupObserver : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
             .Event(Ecs.OnRemove)
             .Each((Entity entity, ref TerrainColliderComponent collider) =>
             {
-                if (!collider.IsCreated || !world.Has<PhysicsContextComponent>()) return;
-
-                ref var ctx = ref world.GetMut<PhysicsContextComponent>();
-                var simulation = ctx.PhysicsContext.Simulation;
-                var pool = ctx.PhysicsContext.BufferPool;
+                var simulation = core.PhysicsContext.Simulation;
+                var pool = core.PhysicsContext.BufferPool;
 
                 // 1. Remove the static body handle from the simulation
                 simulation.Statics.Remove(collider.StaticHandle);

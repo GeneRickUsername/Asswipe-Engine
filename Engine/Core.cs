@@ -1,5 +1,6 @@
 ﻿using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Managers;
+using Asswipe.Engine.Physics;
 using Asswipe.Engine.Pipelines;
 using Asswipe.Engine.YAML;
 using Silk.NET.Vulkan;
@@ -10,6 +11,7 @@ namespace Asswipe.Engine;
 public sealed class Core : EngineClass, IDisposable
 {
     public static Core Instance { get; private set; } = null!;
+    public PhysicsContext PhysicsContext { get; private set; } = null!;
 
     public World World { get; }
     public IComponentRegistry ComponentRegistry { get; }
@@ -39,20 +41,11 @@ public sealed class Core : EngineClass, IDisposable
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         SystemRegistry = new SystemRegistry();
+        PhysicsContext = new PhysicsContext();
 
         // Register all managers into ECS context
-        World.Set(new EngineContext
-        {
-            Engine = engine,
-            Vk = vk,
-            PrototypeManager = PrototypeManager,
-            MeshManager = meshManager,
-            TextureManager = textureManager,
-            MaterialManager = materialManager,
-        });
-
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
-        SystemRegistry.AutoRegisterAllSystems(World);
+        SystemRegistry.AutoRegisterAllSystems(engine, this, World);
 
         World.Set<EcsRest>(default);
         PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();

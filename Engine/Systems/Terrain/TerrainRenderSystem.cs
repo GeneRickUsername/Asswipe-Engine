@@ -9,9 +9,9 @@ namespace Asswipe.Engine.Systems.Terrain;
 
 public sealed class TerrainRenderSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var meshManager = world.Get<EngineContext>().MeshManager;
+        var meshManager = engine.MeshManager;
 
         world.System<QuadtreeComponent, TerrainChunkComponent>("TerrainRenderSystem")
             .Kind<RenderPipeline>()

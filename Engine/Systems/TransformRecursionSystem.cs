@@ -5,7 +5,7 @@ namespace Asswipe.Engine.Systems;
 
 public sealed partial class TransformRecursionSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.System<TransformComponent>("TransformRecursionSystem")
             .Kind(Ecs.OnUpdate)

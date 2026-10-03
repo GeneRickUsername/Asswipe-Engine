@@ -11,6 +11,7 @@ public unsafe class SceneRayTracingManager : IDisposable
 {
     public KhrAccelerationStructure KhrAccel { get; }
     public VulkanTLAS Tlas { get; }
+    public VulkanMeshManager MeshManager;
 
     public SceneRayTracingManager(VulkanContext Vulkan)
     {
@@ -19,6 +20,11 @@ public unsafe class SceneRayTracingManager : IDisposable
 
         KhrAccel = khrAccel;
         Tlas = new VulkanTLAS(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, KhrAccel);
+    }
+
+    public void Initialize(VulkanMeshManager meshManager)
+    {
+        MeshManager = meshManager;
     }
 
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
@@ -50,13 +56,12 @@ public unsafe class SceneRayTracingManager : IDisposable
 
     protected AccelerationStructureInstanceKHR[] GetSceneInstances(World world)
     {
-        var meshManager = world.Get<EngineContext>().MeshManager;
         var instances = new List<AccelerationStructureInstanceKHR>();
 
-        world.Query<TransformComponent, RenderMeshComponent>()
-            .Each((e, ref transform, ref meshComp) =>
+        world.Query<RenderMeshComponent, TransformComponent>()
+            .Each((e, ref meshComp, ref transform) =>
             {
-                VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
+                VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
                 if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
                 TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix);
@@ -89,7 +94,7 @@ public unsafe class SceneRayTracingManager : IDisposable
 
     public void Dispose()
     {
-        KhrAccel?.Dispose();
         Tlas?.Dispose();
+        KhrAccel?.Dispose();
     }
 }

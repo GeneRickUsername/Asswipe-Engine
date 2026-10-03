@@ -11,9 +11,9 @@ namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class MeshLoadSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var meshManager = world.Get<EngineContext>().MeshManager;
+        var meshManager = engine.MeshManager;
 
         world.Observer<LoadMeshComponent>("OnMeshAddedOrChanged")
             .Event(Ecs.OnSet)

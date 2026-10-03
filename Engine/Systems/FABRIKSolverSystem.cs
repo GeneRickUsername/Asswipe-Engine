@@ -6,7 +6,7 @@ namespace Asswipe.Engine.Systems;
 
 public sealed partial class FABRIKSolverSystem : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         // Runs during OnUpdate before final TransformRecursionSystem
         world.System<TransformComponent, IKChainComponent>("FABRIKSolverSystem")

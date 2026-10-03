@@ -7,7 +7,7 @@ namespace Asswipe.Engine.Systems.Planet;
 
 public sealed class PlanetInitObserver : EntitySystem
 {
-    public override void RegisterSystem(World world)
+    public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.Observer<PlanetComponent>("OnPlanetAdded")
             .Event(Ecs.OnAdd)
