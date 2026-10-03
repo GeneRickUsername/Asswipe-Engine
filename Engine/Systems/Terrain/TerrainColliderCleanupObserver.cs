@@ -1,5 +1,4 @@
-﻿using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Planet;
+﻿using Asswipe.Engine.Components.Planet;
 using BepuPhysics.Collidables;
 
 namespace Asswipe.Engine.Systems;
