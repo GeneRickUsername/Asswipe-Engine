@@ -1,6 +1,8 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
@@ -10,8 +12,19 @@ namespace Asswipe.Engine.Systems.Terrain;
 
 public sealed class TerrainLODSystem : EntitySystem
 {
-    private const int MaxLODLevel = 8;
     private const float SplitThreshold = 2.5f;
+    private const float MergeThreshold = 2.8f; // Hysteresis padding to prevent flickering
+
+    public static int CalculateMaxLODLevel(float planetRadius, int targetChunkSize)
+    {
+        if (targetChunkSize <= 0) return 8;
+
+        double rootFaceSizeMeters = planetRadius * 2.0;
+        if (targetChunkSize >= rootFaceSizeMeters) return 0;
+
+        double exactLevel = Math.Log2(rootFaceSizeMeters / targetChunkSize);
+        return (int)Math.Ceiling(exactLevel);
+    }
 
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
@@ -42,6 +55,8 @@ public sealed class TerrainLODSystem : EntitySystem
                     ref var chunk = ref chunks[i];
                     ref var nodeTransform = ref transforms[i];
 
+                    int maxLODLevel = CalculateMaxLODLevel((float)node.PlanetRadius, 128);
+
                     if (node.Level == 0)
                     {
                         Vector3D<double> surfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
@@ -58,10 +73,12 @@ public sealed class TerrainLODSystem : EntitySystem
                     bool isLeaf = childCount == 0;
 
                     double distanceToCam = Vector3D.Distance(cameraPosition, nodeWorldPos);
-                    bool shouldSplit = distanceToCam < (node.BoundingRadius * SplitThreshold) && node.Level < MaxLODLevel;
+
+                    bool satisfiesSplitDist = distanceToCam < (node.BoundingRadius * SplitThreshold);
+                    bool satisfiesMergeDist = distanceToCam > (node.BoundingRadius * MergeThreshold);
 
                     // --- SPLIT LOGIC ---
-                    if (shouldSplit && isLeaf)
+                    if (isLeaf && satisfiesSplitDist && node.Level < maxLODLevel)
                     {
                         float halfSize = node.Size * 0.5f;
                         float quarterSize = node.Size * 0.25f;
@@ -107,14 +124,12 @@ public sealed class TerrainLODSystem : EntitySystem
                                 });
                         }
 
-                        // SS14 style: Emit local split event to notify subscribers (TerrainRenderSystem, etc.)
-                        world.Event<QuadtreeSplitEvent>().Entity(entity).Emit();
-
-                        entity.Remove<TerrainColliderComponent>();
+                        // Notify listeners that parent has split so its render mesh can be removed
+                        world.Event<QuadtreeSplitEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
                         LogInfo($"Split node at Level {node.Level}, Position {node.Position}");
                     }
                     // --- MERGE LOGIC ---
-                    else if (!shouldSplit && !isLeaf)
+                    else if (!isLeaf && satisfiesMergeDist)
                     {
                         bool allChildrenAreLeaves = true;
                         entity.Children((Entity child) =>
@@ -129,15 +144,16 @@ public sealed class TerrainLODSystem : EntitySystem
 
                         if (allChildrenAreLeaves)
                         {
+                            chunk.IsDirty = true;
+
+                            // 1. Emit merge event so RenderSystem can clean up child GPU meshes & generate parent mesh
+                            world.Event<QuadtreeMergeEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
+
+                            // 2. Safely destroy leaf children
                             entity.Children((Entity child) =>
                             {
                                 child.Destruct();
                             });
-
-                            chunk.IsDirty = true;
-
-                            // SS14 style: Emit local merge event on the parent entity
-                            world.Event<QuadtreeMergeEvent>().Entity(entity).Emit();
 
                             LogInfo($"Merged node at Level {node.Level}, Position {node.Position}");
                         }
