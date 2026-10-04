@@ -1,0 +1,11 @@
+﻿- type: entity
+  id: LightSun
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Light
+    lightType: Directional
+    color: [1,1,1]
+    intensity: 0.2
+    range: 100

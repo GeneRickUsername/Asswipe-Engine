@@ -51,9 +51,16 @@ entities:
     - type: Transform
       position: [16, 0, 10]
 
-- proto: Planet
+- proto: LightSun
   entities:
   - uid: 11
+    components:
+    - type: Transform
+      position: [0, 0, 10]
+
+- proto: Planet
+  entities:
+  - uid: 12
 
 # - proto: FrameReader
 #   entities:
