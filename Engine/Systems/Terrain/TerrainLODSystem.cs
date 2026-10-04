@@ -1,8 +1,8 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
-using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
+using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
 using Silk.NET.Maths;
 
@@ -17,11 +17,10 @@ public sealed class TerrainLODSystem : EntitySystem
     {
         var cameraQuery = world.Query<TransformComponent, CameraComponent>();
 
-        world.System<QuadtreeComponent, TerrainChunkComponent>("TerrainLODSystem")
+        world.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainLODSystem")
             .Kind(Ecs.OnUpdate)
-            .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks) =>
+            .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks, Span<TransformComponent> transforms) =>
             {
-                // 1. Get Active Camera World Position
                 Vector3D<double> cameraPosition = Vector3D<double>.Zero;
                 bool cameraFound = false;
 
@@ -36,55 +35,45 @@ public sealed class TerrainLODSystem : EntitySystem
 
                 if (!cameraFound) return;
 
-                // 2. Evaluate LOD Splits & Merges
                 for (int i = 0; i < it.Count(); i++)
                 {
                     Entity entity = it.Entity(i);
                     ref readonly var node = ref quadtrees[i];
                     ref var chunk = ref chunks[i];
+                    ref var nodeTransform = ref transforms[i];
 
-                    // Fetch the parent planet's WorldMatrix to transform node bounds to world space
-                    Matrix4X4<double> planetWorldMatrix = Matrix4X4<double>.Identity;
-                    if (entity.Has(Ecs.ChildOf, Ecs.Wildcard))
+                    if (node.Level == 0)
                     {
-                        Entity parent = entity.Target(Ecs.ChildOf);
-                        while (parent.IsValid())
+                        Vector3D<double> surfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
+                        if (nodeTransform.Position != surfaceCenter)
                         {
-                            if (parent.Has<PlanetComponent>() && parent.Has<TransformComponent>())
-                            {
-                                planetWorldMatrix = parent.Get<TransformComponent>().WorldMatrix;
-                                break;
-                            }
-                            if (!parent.Has(Ecs.ChildOf, Ecs.Wildcard)) break;
-                            parent = parent.Target(Ecs.ChildOf);
+                            nodeTransform.Position = surfaceCenter;
                         }
                     }
 
-                    // Transform local node center position to true world position
-                    Vector3D<double> nodeWorldPos = Vector3D.Transform(node.CenterWorldPos, planetWorldMatrix);
+                    Vector3D<double> nodeWorldPos = nodeTransform.WorldMatrix.GetTranslation();
 
-                    var childCount = 0;
+                    int childCount = 0;
                     entity.Children((Entity child) => { childCount++; });
                     bool isLeaf = childCount == 0;
 
                     double distanceToCam = Vector3D.Distance(cameraPosition, nodeWorldPos);
                     bool shouldSplit = distanceToCam < (node.BoundingRadius * SplitThreshold) && node.Level < MaxLODLevel;
 
+                    // --- SPLIT LOGIC ---
                     if (shouldSplit && isLeaf)
                     {
                         float halfSize = node.Size * 0.5f;
                         float quarterSize = node.Size * 0.25f;
 
-                        // Parent node surface center (in planet space)
                         Vector3D<double> parentSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
 
-                        // Clockwise layout: 0 (Top-Left), 1 (Top-Right), 2 (Bottom-Right), 3 (Bottom-Left)
                         Vector2[] offsets2D =
                         {
-                            new(-quarterSize,  quarterSize), // 0: Top-Left
-                            new( quarterSize,  quarterSize), // 1: Top-Right
-                            new( quarterSize, -quarterSize), // 2: Bottom-Right
-                            new(-quarterSize, -quarterSize)  // 3: Bottom-Left
+                            new(-quarterSize,  quarterSize),
+                            new( quarterSize,  quarterSize),
+                            new( quarterSize, -quarterSize),
+                            new(-quarterSize, -quarterSize)
                         };
 
                         for (int cornerIndex = 0; cornerIndex < 4; cornerIndex++)
@@ -99,10 +88,7 @@ public sealed class TerrainLODSystem : EntitySystem
                                 node.PlanetRadius
                             );
 
-                            // Compute exact surface center for child node
                             Vector3D<double> childSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(childNode);
-
-                            // Local displacement vector relative to the parent's surface center
                             Vector3D<double> localOffset = childSurfaceCenter - parentSurfaceCenter;
 
                             world.Entity()
@@ -121,9 +107,40 @@ public sealed class TerrainLODSystem : EntitySystem
                                 });
                         }
 
-                        entity.Remove<RenderMeshComponent>();
+                        // SS14 style: Emit local split event to notify subscribers (TerrainRenderSystem, etc.)
+                        world.Event<QuadtreeSplitEvent>().Entity(entity).Emit();
+
                         entity.Remove<TerrainColliderComponent>();
-                        LogInfo($"Split node at Level {node.Level}, Position {node.Position}, Size {node.Size}");
+                        LogInfo($"Split node at Level {node.Level}, Position {node.Position}");
+                    }
+                    // --- MERGE LOGIC ---
+                    else if (!shouldSplit && !isLeaf)
+                    {
+                        bool allChildrenAreLeaves = true;
+                        entity.Children((Entity child) =>
+                        {
+                            int grandChildCount = 0;
+                            child.Children((Entity _) => { grandChildCount++; });
+                            if (grandChildCount > 0)
+                            {
+                                allChildrenAreLeaves = false;
+                            }
+                        });
+
+                        if (allChildrenAreLeaves)
+                        {
+                            entity.Children((Entity child) =>
+                            {
+                                child.Destruct();
+                            });
+
+                            chunk.IsDirty = true;
+
+                            // SS14 style: Emit local merge event on the parent entity
+                            world.Event<QuadtreeMergeEvent>().Entity(entity).Emit();
+
+                            LogInfo($"Merged node at Level {node.Level}, Position {node.Position}");
+                        }
                     }
                 }
             });
