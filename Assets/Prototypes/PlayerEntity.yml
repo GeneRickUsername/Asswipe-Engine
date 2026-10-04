@@ -5,7 +5,7 @@
     position: [0.0, 1.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/character.obj"
+    meshPath: "Assets/Models/character.fbx"
   - type: RigidBody
   - type: ChildSpawner
     children:

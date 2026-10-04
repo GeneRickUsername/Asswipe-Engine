@@ -1,5 +1,4 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
@@ -115,9 +114,24 @@ public sealed class TerrainLODSystem : EntitySystem
 
                         if (dot <= -0.1)
                         {
-                            entity.Remove<RenderMeshComponent>();
-                            entity.Remove<TerrainColliderComponent>();
-                            continue;
+                            if (!entity.Has<CulledByHorizonComponent>())
+                            {
+                                entity.Add<CulledByHorizonComponent>();
+                                entity.Remove<RenderMeshComponent>(); // Hide mesh rendering
+                            }
+                            continue; // Skip LOD split/merge processing while culled behind horizon
+                        }
+                        else if (entity.Has<CulledByHorizonComponent>())
+                        {
+                            entity.Remove<CulledByHorizonComponent>();
+
+                            // Flag chunk dirty so mesh generator restores render component
+                            int leafCheckCount = 0;
+                            entity.Children((Entity child) => { leafCheckCount++; });
+                            if (leafCheckCount == 0)
+                            {
+                                chunk.IsDirty = true;
+                            }
                         }
                     }
 

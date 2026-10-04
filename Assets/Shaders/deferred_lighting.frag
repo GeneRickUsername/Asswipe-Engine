@@ -127,30 +127,25 @@ vec3 SampleCascadeTrilinear(vec3 worldPos, vec3 N, uint cascadeIdx) {
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
 float TraceShadowRay(vec3 worldPos, vec3 N, vec3 rayDir, float maxDistance) {
-    // Offset ray origin along normal to eliminate ray self-intersection (shadow acne)
-    vec3 rayOrigin = worldPos + N * 0.001;
+    // 1. Calculate normal and light direction offset
+    // Pushing along L prevents self-intersection when surfaces are flat relative to camera view
+    vec3 rayOrigin = worldPos + (N * 0.5) + (rayDir * 0.02);
 
     rayQueryEXT rayQuery;
     rayQueryInitializeEXT(
         rayQuery, 
         u_TopLevelAS, 
-        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, // Stop on first hit for maximum performance
-        0xFF,               // Instance cull mask
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT | gl_RayFlagsSkipClosestHitShaderEXT,
+        0xFF,
         rayOrigin, 
-        0.001,              // Min ray distance (tMin)
+        0.01,               // Start tMin outside the immediate local geometry boundary
         rayDir, 
-        maxDistance - 0.002 // Max ray distance (tMax)
+        maxDistance - 0.04  // Shorten tMax proportionally
     );
 
-    // Run acceleration structure traversal in hardware
     while (rayQueryProceedEXT(rayQuery)) {}
 
-    // If an intersection is found, the surface point is shadowed
-    if (rayQueryGetIntersectionTypeEXT(rayQuery, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
-        return 0.0; // Shadowed
-    }
-
-    return 1.0; // Fully Lit
+    return (rayQueryGetIntersectionTypeEXT(rayQuery, true) == gl_RayQueryCommittedIntersectionNoneEXT) ? 1.0 : 0.0;
 }
 
 // =============================================================================
