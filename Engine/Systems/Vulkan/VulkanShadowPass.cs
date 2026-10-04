@@ -1,6 +1,7 @@
 ﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Pipelines;
@@ -71,7 +72,7 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                             if (mesh == null) continue;
 
                             // Push Model Matrix at Offset 64 (Bytes 64–127)
-                            pushData.ModelMatrix = transform.WorldMatrix;
+                            pushData.ModelMatrix = transform.WorldMatrix.ToFloat();
                             vk.CmdPushConstants(
                                 cmd,
                                 shadowCtx.ShadowPipelineLayout,

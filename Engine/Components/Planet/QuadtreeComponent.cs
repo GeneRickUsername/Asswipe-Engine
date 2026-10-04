@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Components.Planet;
 
@@ -9,12 +10,12 @@ public struct QuadtreeComponent : IComponent
     public int Level { get; }
     public Vector2 Position { get; } // UV Center offset in range [-1, 1]
     public float Size { get; }       // Extents in face space
-    public float PlanetRadius;     // Dynamic radius in meters
+    public double PlanetRadius;     // Dynamic radius in meters
 
-    public Vector3 CenterWorldPos { get; }
+    public Vector3D<double> CenterWorldPos { get; }
     public float BoundingRadius { get; }
 
-    public QuadtreeComponent(CubeFace face, Vector2 position, float size, int level, float planetRadius)
+    public QuadtreeComponent(CubeFace face, Vector2 position, float size, int level, double planetRadius)
     {
         Face = face;
         Position = position;
@@ -24,10 +25,10 @@ public struct QuadtreeComponent : IComponent
 
         // Compute 3D Center
         var (normal, up, right) = CubeFaceUtils.GetFaceVectors(face);
-        Vector3 cubePoint = CubeFaceUtils.MapFaceToUnitCube(face, position);
-        Vector3 spherePoint = CubeFaceUtils.CubeToSphere(cubePoint) * planetRadius;
+        Vector3D<double> cubePoint = CubeFaceUtils.MapFaceToUnitCubeD(face, position);
+        Vector3D<double> spherePoint = CubeFaceUtils.CubeToSphereD(cubePoint) * (float) planetRadius;
 
         CenterWorldPos = spherePoint;
-        BoundingRadius = (size * 0.5f) * planetRadius;
+        BoundingRadius = (size * 0.5f) * (float) planetRadius;
     }
 }

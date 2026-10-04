@@ -26,6 +26,37 @@ public sealed class TerrainLODSystem : EntitySystem
         return (int)Math.Ceiling(exactLevel);
     }
 
+    /// <summary>
+    /// Traverses up the Flecs entity parent hierarchy until it reaches an entity 
+    /// containing a PlanetComponent or reaches the root entity, then returns its world position.
+    /// </summary>
+    private static Vector3D<double> GetPlanetWorldPosition(Entity entity)
+    {
+        Entity current = entity;
+
+        while (current.IsValid())
+        {
+            if (current.Has<PlanetComponent>())
+            {
+                if (current.Has<TransformComponent>())
+                {
+                    ref readonly var planetTransform = ref current.Get<TransformComponent>();
+                    return planetTransform.WorldMatrix.GetTranslation();
+                }
+                break;
+            }
+
+            Entity parent = current.Parent();
+            if (!parent.IsValid() || parent == current)
+                break;
+
+            current = parent;
+        }
+
+        // Fallback to origin if no parent PlanetComponent transform was found
+        return Vector3D<double>.Zero;
+    }
+
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         var cameraQuery = world.Query<TransformComponent, CameraComponent>();
@@ -55,7 +86,7 @@ public sealed class TerrainLODSystem : EntitySystem
                     ref var chunk = ref chunks[i];
                     ref var nodeTransform = ref transforms[i];
 
-                    int maxLODLevel = CalculateMaxLODLevel((float)node.PlanetRadius, 128);
+                    int maxLODLevel = CalculateMaxLODLevel((float)node.PlanetRadius, 1024);
 
                     if (node.Level == 0)
                     {
@@ -67,6 +98,28 @@ public sealed class TerrainLODSystem : EntitySystem
                     }
 
                     Vector3D<double> nodeWorldPos = nodeTransform.WorldMatrix.GetTranslation();
+
+                    // --- GET DYNAMIC PLANET WORLD POSITION ---
+                    Vector3D<double> planetCenter = GetPlanetWorldPosition(entity);
+
+                    // --- HORIZON CULLING CHECK ---
+                    Vector3D<double> camToPlanet = cameraPosition - planetCenter;
+                    double camDistToPlanetCenter = camToPlanet.Length;
+
+                    if (camDistToPlanetCenter > 1e-5)
+                    {
+                        Vector3D<double> camDir = Vector3D.Normalize(camToPlanet);
+                        Vector3D<double> chunkDir = Vector3D.Normalize(nodeWorldPos - planetCenter);
+
+                        double dot = Vector3D.Dot(camDir, chunkDir);
+
+                        if (dot <= -0.1)
+                        {
+                            entity.Remove<RenderMeshComponent>();
+                            entity.Remove<TerrainColliderComponent>();
+                            continue;
+                        }
+                    }
 
                     int childCount = 0;
                     entity.Children((Entity child) => { childCount++; });

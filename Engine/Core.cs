@@ -23,6 +23,8 @@ public sealed class Core : EngineClass, IDisposable
     public Entity RenderPipeline { get; }
     public Entity ShadowPipeline { get; }
 
+    private double _elapsedTime;
+    private const double PhysicsStartDelay = 10.0;
     public Core(
         EngineApp engine,
         Vk vk,
@@ -64,9 +66,11 @@ public sealed class Core : EngineClass, IDisposable
 
     public void TickUpdate(float deltaTime)
     {
+        _elapsedTime += deltaTime;
         World.RunPipeline(PrePhysicsPipeline, deltaTime);
         World.Progress(deltaTime);
-        World.RunPipeline(PhysicsPipeline, deltaTime);
+        if (_elapsedTime >= PhysicsStartDelay)
+            World.RunPipeline(PhysicsPipeline, deltaTime);
         World.RunPipeline(PostPhysicsPipeline, deltaTime);
     }
 

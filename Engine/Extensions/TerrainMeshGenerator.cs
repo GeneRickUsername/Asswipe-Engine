@@ -1,43 +1,53 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Graphics.Buffers;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Extensions;
 
 public static class TerrainMeshGenerator
 {
-    public static (Vertex[] Vertices, uint[] Indices) GenerateChunkMeshData(QuadtreeComponent node, int res)
+    /// <summary>
+    /// Generates mesh data centered around the node's local surface origin.
+    /// </summary>
+    public static (Vertex[] Vertices, uint[] Indices, Vector3D<double> ChunkCenter) GenerateChunkMeshData(
+        QuadtreeComponent node,
+        int res)
     {
         Vertex[] vertices = new Vertex[res * res];
         uint[] indices = new uint[(res - 1) * (res - 1) * 6];
 
-        var (normal, up, right) = CubeFaceUtils.GetFaceVectors(node.Face);
+        var (normalD, upD, rightD) = CubeFaceUtils.GetFaceVectorsD(node.Face);
 
-        float halfSize = node.Size * 0.5f;
-        float step = node.Size / (res - 1);
+        double halfSize = node.Size * 0.5;
+        double step = node.Size / (res - 1);
+        double planetRadius = node.PlanetRadius;
+
+        // 1. Calculate the exact 3D surface center of THIS chunk
+        Vector3D<double> chunkCenterWorldD = GetChunkCenter(node);
 
         int vIndex = 0;
         for (int y = 0; y < res; y++)
         {
             for (int x = 0; x < res; x++)
             {
-                float localX = (node.Position.X - halfSize) + (x * step);
-                float localY = (node.Position.Y - halfSize) + (y * step);
+                double localX = (node.Position.X - halfSize) + (x * step);
+                double localY = (node.Position.Y - halfSize) + (y * step);
 
-                Vector3 cubePoint = normal + (right * localX) + (up * localY);
-                Vector3 spherePoint = CubeFaceUtils.CubeToSphere(cubePoint);
-                Vector3 finalPos = spherePoint * node.PlanetRadius;
+                // 2. Compute 3D position on spherical surface
+                Vector3D<double> cubePoint = normalD + (rightD * localX) + (upD * localY);
+                Vector3D<double> spherePoint = CubeFaceUtils.CubeToSphereD(cubePoint);
+                Vector3D<double> finalPosD = spherePoint * planetRadius;
 
-                // Calculate exact smooth sphere normal
-                Vector3 norm = Vector3.Normalize(finalPos);
+                // 3. Offset vertex position relative to this chunk's entity origin
+                Vector3D<double> localPosD = finalPosD - chunkCenterWorldD;
 
-                // Compute UV coordinates [0.0 to 1.0] across the quad chunk
+                Vector3 norm = Vector3.Normalize(spherePoint.ToFloat());
                 Vector2 uv = new Vector2((float)x / (res - 1), (float)y / (res - 1));
 
-                // Pack into the full engine Vertex layout
                 vertices[vIndex++] = new Vertex
                 {
-                    Position = finalPos,
+                    Position = localPosD.ToFloat(),
                     Normal = norm,
                     UV = uv
                 };
@@ -62,6 +72,17 @@ public static class TerrainMeshGenerator
             }
         }
 
-        return (vertices, indices);
+        return (vertices, indices, chunkCenterWorldD);
+    }
+
+    /// <summary>
+    /// Computes the exact double-precision world surface position for a Quadtree node center.
+    /// </summary>
+    public static Vector3D<double> GetChunkCenter(QuadtreeComponent node)
+    {
+        var (normalD, upD, rightD) = CubeFaceUtils.GetFaceVectorsD(node.Face);
+        Vector3D<double> cubePoint = normalD + (rightD * node.Position.X) + (upD * node.Position.Y);
+        Vector3D<double> spherePoint = CubeFaceUtils.CubeToSphereD(cubePoint);
+        return spherePoint * node.PlanetRadius;
     }
 }

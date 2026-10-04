@@ -3,6 +3,7 @@ using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
@@ -42,7 +43,7 @@ public sealed partial class VulkanTextRenderSystem : EntitySystem
                     // 1. Push Model and ViewProjection matrices
                     Matrix4x4[] pushData = new Matrix4x4[]
                     {
-                        transformComp.WorldMatrix,      // Offset 0   - Matches pc.model
+                        transformComp.WorldMatrix.ToFloat(),      // Offset 0   - Matches pc.model
                         ctx.ViewProjectionMatrix        // Offset 64  - Matches pc.viewProj
                     };
 

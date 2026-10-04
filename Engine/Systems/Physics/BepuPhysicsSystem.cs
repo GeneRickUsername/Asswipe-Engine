@@ -1,4 +1,5 @@
 ﻿using Asswipe.Engine.Components;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Pipelines;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -30,7 +31,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                     ref var transform = ref transforms[i];
 
                     var bodyDescription = BodyDescription.CreateDynamic(
-                        new RigidPose(transform.Position, transform.Rotation),
+                        new RigidPose(transform.Position.ToFloat(), transform.Rotation),
                         inertia,
                         collidable,
                         activity
@@ -58,7 +59,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                     BodyReference bodyRef = core.PhysicsContext.Simulation.Bodies[body.Handle];
                     ref var transform = ref transforms[i];
 
-                    transform.Position = bodyRef.Pose.Position;
+                    transform.Position = bodyRef.Pose.Position.ToDouble();
                     transform.Rotation = bodyRef.Pose.Orientation;
 
                     it.Entity(i).Add<TransformDirtyComponent>();

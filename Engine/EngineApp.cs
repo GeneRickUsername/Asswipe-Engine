@@ -1,12 +1,10 @@
-﻿using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Context;
+﻿using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
-using Asswipe.Engine.Physics;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
@@ -232,7 +230,6 @@ public abstract class EngineApp : EngineClass, IDisposable
             ActiveProbeCount = 0,
             ActiveLightCount = 0
         };
-        frameCtx.DeferredLightingPushConstants = new();
         frameCtx.GlobalInstanceOffset = 0;
         
         Core.TickRender(deltaTime);

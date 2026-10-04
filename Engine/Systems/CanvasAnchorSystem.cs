@@ -3,6 +3,7 @@ using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Extensions;
 
 namespace Asswipe.Engine.Systems;
 
@@ -53,13 +54,13 @@ public class CanvasAnchorSystem : EntitySystem
                 Vector3 viewSpacePos = new Vector3(viewX, viewY, viewZ);
 
                 // 5. Transform View-Space position into World-Space
-                Vector3 camPos = cameraTransform.Position;
+                Vector3 camPos = cameraTransform.Position.ToFloat();
                 Quaternion camRot = cameraTransform.Rotation;
 
                 Vector3 worldPos = camPos + Vector3.Transform(viewSpacePos, camRot);
 
                 // 6. Update target entity transform
-                transform.Position = worldPos;
+                transform.Position = worldPos.ToDouble();
                 transform.Scale = anchor.Scale;
 
                 if (anchor.FaceCamera)

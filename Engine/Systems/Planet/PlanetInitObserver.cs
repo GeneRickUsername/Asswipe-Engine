@@ -2,6 +2,7 @@
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems.Planet;
 
@@ -18,7 +19,7 @@ public sealed class PlanetInitObserver : EntitySystem
                 for (int i = 0; i < faces.Length; i++)
                 {
                     CubeFace face = faces[i];
-
+                    
                     var rootNode = new QuadtreeComponent(
                         face: face,
                         position: Vector2.Zero,
@@ -27,12 +28,14 @@ public sealed class PlanetInitObserver : EntitySystem
                         planetRadius: planet.Radius
                     );
 
+                    Vector3D<double> rootSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(rootNode);
+
                     world.Entity()
                         .ChildOf(planetEntity)
                         .Set(rootNode)
                         .Set(new TransformComponent
                         {
-                            Position = Vector3.Zero,
+                            Position = rootSurfaceCenter,
                             Rotation = Quaternion.Identity,
                             Scale = Vector3.One
                         })

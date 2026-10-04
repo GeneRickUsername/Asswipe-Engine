@@ -2,7 +2,6 @@
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Silk.NET.Vulkan;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Engine.Components.Context;
 

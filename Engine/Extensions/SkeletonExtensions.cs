@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Bones;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Extensions;
 
@@ -44,10 +45,10 @@ public static class SkeletonExtensions
 
         boneEntity.Set(new TransformComponent
         {
-            Position = translation,
+            Position = translation.ToDouble(),
             Rotation = rotation,
             Scale = scale,
-            WorldMatrix = Matrix4x4.Identity
+            WorldMatrix = Matrix4X4<double>.Identity
         });
 
         if (boneIndexMap.TryGetValue(node.Name, out var boneData))

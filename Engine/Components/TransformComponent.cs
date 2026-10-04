@@ -1,25 +1,33 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Components;
 
 public struct TransformComponent : IComponent
 {
-    public Vector3 Position;
+    public Vector3D<double> Position;
     public Quaternion Rotation;
     public Vector3 Scale;
 
-    public Matrix4x4 WorldMatrix;
+    public Matrix4X4<double> WorldMatrix;
 
     public TransformComponent()
     {
-        Position = Vector3.Zero;
+        Position = Vector3D<double>.Zero;
         Rotation = Quaternion.Identity;
         Scale = Vector3.One;
-        WorldMatrix = Matrix4x4.Identity;
+        WorldMatrix = Matrix4X4<double>.Identity;
     }
 
-    public readonly Matrix4x4 LocalMatrix =>
-        Matrix4x4.CreateScale(Scale) *
-        Matrix4x4.CreateFromQuaternion(Rotation) *
-        Matrix4x4.CreateTranslation(Position);
+    public readonly Matrix4X4<double> LocalMatrix
+    {
+        get
+        {
+            // Convert float Scale to Vector3D<double>
+            Vector3D<double> scaleD = new(Scale.X, Scale.Y, Scale.Z);
+            // Create rotation matrix directly from Quaternion using Silk.NET's Matrix4X4.CreateFromQuaternion
+            Matrix4X4<double> rotationMatrix = Matrix4X4.CreateFromQuaternion(new Quaternion<double>(Rotation.X, Rotation.Y, Rotation.Z, Rotation.W));
+            return Matrix4X4.CreateScale(scaleD) * rotationMatrix * Matrix4X4.CreateTranslation(Position);
+        }
+    }
 }

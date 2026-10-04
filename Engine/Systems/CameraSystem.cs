@@ -2,7 +2,9 @@
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Pipelines;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems;
 
@@ -27,17 +29,17 @@ public sealed class CameraSystem : EntitySystem
                 float aspectRatio = width / height;
 
                 // Compute View Matrix from Camera Transform
-                Vector3 position = transform.WorldMatrix.Translation;
-                Vector3 forward = Vector3.TransformNormal(-Vector3.UnitZ, transform.WorldMatrix);
-                Vector3 up = Vector3.TransformNormal(Vector3.UnitY, transform.WorldMatrix);
+                var position = transform.WorldMatrix.GetTranslation();
+                var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, transform.WorldMatrix);
+                var up = Vector3D.TransformNormal(Vector3D<double>.UnitY, transform.WorldMatrix);
 
-                Matrix4x4 view = Matrix4x4.CreateLookAt(position, position + forward, up);
+                var view = Matrix4X4.CreateLookAt(position, position + forward, up);
 
                 float fov = (float)(Math.Clamp(camera.FieldOfView * Math.PI / 180, 0.001f, MathF.PI - 0.001f));
                 // Compute Projection Matrix
-                Matrix4x4 proj = Matrix4x4.CreatePerspectiveFieldOfView(
-                    fov,
-                    aspectRatio,
+                var proj = Matrix4X4.CreatePerspectiveFieldOfView(
+                    (double)fov,
+                    (double)aspectRatio,
                     camera.NearClip,
                     camera.FarClip
                 );
@@ -46,11 +48,11 @@ public sealed class CameraSystem : EntitySystem
                 proj.M22 *= -1;
 
                 // Pass computed matrix to the frame context for rendering systems
-                frameCtx.ViewProjectionMatrix = view * proj;
+                frameCtx.ViewProjectionMatrix = (view * proj).ToFloat();
 
                 if (!Matrix4x4.Invert(frameCtx.ViewProjectionMatrix, out frameCtx.DeferredLightingPushConstants.InvViewProj))
                     LogWarning($"Failed to invert matrix {frameCtx.ViewProjectionMatrix}");
-                frameCtx.DeferredLightingPushConstants.CameraView = new Vector4(position, 1);
+                frameCtx.DeferredLightingPushConstants.CameraView = new Vector4(position.ToFloat(), 1);
             });
     }
 }

@@ -1,6 +1,7 @@
 ﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -64,7 +65,7 @@ public unsafe class SceneRayTracingManager : IDisposable
                 VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
                 if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
-                TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix);
+                TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat());
 
                 instances.Add(new AccelerationStructureInstanceKHR
                 {

@@ -1,6 +1,8 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Pipelines;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems;
 
@@ -44,7 +46,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         for (int i = 0; i < boneCount; i++)
         {
-            positions[i] = chain[i].Get<TransformComponent>().WorldMatrix.Translation;
+            positions[i] = chain[i].Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
             if (i > 0)
             {
                 lengths[i - 1] = Vector3.Distance(positions[i - 1], positions[i]);
@@ -54,7 +56,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         // Determine Target Position
         Vector3 targetPos = ik.TargetEntity.IsAlive() && ik.TargetEntity.Has<TransformComponent>()
-            ? ik.TargetEntity.Get<TransformComponent>().WorldMatrix.Translation
+            ? ik.TargetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat()
             : ik.TargetPosition;
 
         Vector3 rootPos = positions[0];
@@ -148,24 +150,24 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                 // Root keeps its world position, or local relative to parent if it has one
                 if (entity.Parent().IsAlive() && entity.Parent().Has<TransformComponent>())
                 {
-                    Matrix4x4 parentWorld = entity.Parent().Get<TransformComponent>().WorldMatrix;
-                    Matrix4x4.Invert(parentWorld, out Matrix4x4 invParent);
-                    transform.Position = Vector3.Transform(worldPositions[i], invParent);
+                    Matrix4X4<double> parentWorld = entity.Parent().Get<TransformComponent>().WorldMatrix;
+                    Matrix4X4.Invert(parentWorld, out Matrix4X4<double> invParent);
+                    transform.Position = Vector3D.Transform(worldPositions[i].ToDouble(), invParent);
                 }
                 else
                 {
-                    transform.Position = worldPositions[i];
+                    transform.Position = worldPositions[i].ToDouble();
                 }
             }
             else
             {
                 // Convert solved world position into local offset relative to parent bone
-                Matrix4x4 parentWorld = chain[i - 1].Get<TransformComponent>().WorldMatrix;
-                Matrix4x4.Invert(parentWorld, out Matrix4x4 invParent);
-                transform.Position = Vector3.Transform(worldPositions[i], invParent);
+                Matrix4X4<double> parentWorld = chain[i - 1].Get<TransformComponent>().WorldMatrix;
+                Matrix4X4.Invert(parentWorld, out Matrix4X4<double> invParent);
+                transform.Position = Vector3D.Transform(worldPositions[i].ToDouble(), invParent);
 
                 // Compute local rotation facing child position
-                Vector3 localTargetDir = Vector3.Normalize(transform.Position);
+                Vector3 localTargetDir = Vector3.Normalize(transform.Position.ToFloat());
                 if (localTargetDir.LengthSquared() > 1e-6f)
                 {
                     transform.Rotation = Quaternion.Normalize(

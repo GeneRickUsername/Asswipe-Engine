@@ -1,4 +1,5 @@
 ﻿using Asswipe.Engine.Components;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Prototypes;
 
 namespace Asswipe.Engine.Systems;
@@ -31,7 +32,7 @@ public sealed partial class ChildSpawnerSystem : EntitySystem
 
                     childEntity.Set(new TransformComponent
                     {
-                        Position = proto.LocalPosition,
+                        Position = proto.LocalPosition.ToDouble(),
                         Rotation = proto.LocalRotation,
                         Scale = proto.LocalScale
                     });

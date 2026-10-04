@@ -2,10 +2,12 @@
   id: Planet
   components:
   - type: Transform
-    position: [0.0, 0.0, -20.0]
+    position: [0.0, 0.0, -6731000]
+    # position: [0.0, 0.0, -5000]
     scale: [1.0, 1.0, 1.0]
   - type: Planet
-    radius: 10
+    radius: 6731000
+    # radius: 3000
     chunkResolution: 8
     tectonicPointCount: 3
     textureResolution: 1024

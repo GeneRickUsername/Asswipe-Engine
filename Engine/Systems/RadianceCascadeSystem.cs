@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Silk.NET.Vulkan;
 
@@ -54,14 +55,14 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
                         ref readonly var lightTransform = ref lightTransforms[i];
                         ref readonly var light = ref lights[i];
 
-                        cached.Position = lightTransform.WorldMatrix.Translation;
+                        cached.Position = lightTransform.WorldMatrix.GetTranslation().ToFloat();
                         cached.Color = light.Color;
                         cached.Intensity = light.Intensity;
                         cached.Range = light.Range;
                         cached.LightType = light.LightType;
                         cached.InnerConeAngle = light.InnerConeAngle;
                         cached.OuterConeAngle = light.OuterConeAngle;
-                        cached.Forward = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, lightTransform.WorldMatrix));
+                        cached.Forward = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, lightTransform.WorldMatrix.ToFloat()));
                     }
                 });
 
@@ -71,7 +72,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
                     ref readonly var transform = ref transforms[p];
                     ref var gatherComp = ref gathers[p];
 
-                    Vector3 probePos = transform.WorldMatrix.Translation;
+                    Vector3 probePos = transform.WorldMatrix.GetTranslation().ToFloat();
                     int sampleLength = gatherComp.Samples.Length;
 
                     for (int i = 0; i < sampleLength; i++)

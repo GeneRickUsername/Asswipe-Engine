@@ -1,9 +1,9 @@
-﻿using Asswipe.Engine.Components.Context;
-using Asswipe.Engine.Components.Mesh;
+﻿using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
+using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
-using Asswipe.Engine.Pipelines;
+using Asswipe.Engine.Managers;
 
 namespace Asswipe.Engine.Systems.Terrain;
 
@@ -13,38 +13,55 @@ public sealed class TerrainRenderSystem : EntitySystem
     {
         var meshManager = engine.MeshManager;
 
+        // -------------------------------------------------------------------------
+        // 1. UPDATE SYSTEM: Generate meshes for dirty leaf chunks safely
+        // -------------------------------------------------------------------------
         world.System<QuadtreeComponent, TerrainChunkComponent>("TerrainRenderSystem")
-            .Kind<RenderPipeline>()
-            .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks) =>
+            .Kind(Ecs.OnUpdate)
+            .Each((Entity entity, ref QuadtreeComponent node, ref TerrainChunkComponent chunk) =>
             {
-                for (int i = 0; i < it.Count(); i++)
-                {
-                    ref var chunk = ref chunks[i];
-                    if (!chunk.IsDirty) continue;
+                if (!chunk.IsDirty) return;
 
-                    var node = quadtrees[i];
-
-                    // 1. Generate procedural vertex positions on the sphere
-                    (Vertex[] vertices, uint[] indices) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
-
-                    // 2. Upload mesh to Vulkan / GPU Mesh Manager
-                    uint meshId = meshManager.UploadDynamicMesh(vertices, indices);
-
-                    // 3. Attach RenderMeshComponent to entity
-                    var entity = it.Entity(i);
-                    
-                    if (entity.Has<RenderMeshComponent>())
-                    {
-                        var oldComponent = entity.Get<RenderMeshComponent>();
-                        meshManager.UnloadMesh(oldComponent.MeshId); // Safely queued for deferred disposal
-                    }
-                    entity.Set(new RenderMeshComponent
-                    {
-                        MeshId = meshId,
-                    });
-
-                    chunk.IsDirty = false;
-                }
+                GenerateAndUploadMesh(meshManager, entity, node, ref chunk);
             });
+
+        // -------------------------------------------------------------------------
+        // 2. OBSERVERS: Handle split/merge cleanup events without recursion
+        // -------------------------------------------------------------------------
+        world.Observer<TerrainChunkComponent>("OnQuadtreeSplit")
+            .Event<QuadtreeSplitEvent>()
+            .With(Ecs.Wildcard)
+            .Each((Entity entity, ref TerrainChunkComponent chunk) =>
+            {
+                chunk.IsDirty = false;
+                entity.Remove<RenderMeshComponent>();
+            });
+
+        world.Observer<TerrainChunkComponent>("OnQuadtreeMerge")
+            .Event<QuadtreeMergeEvent>()
+            .With(Ecs.Wildcard)
+            .Each((Entity entity, ref TerrainChunkComponent chunk) =>
+            {
+                // Mark parent chunk as dirty so the update system regenerates its mesh
+                chunk.IsDirty = true;
+            });
+    }
+
+    private static void GenerateAndUploadMesh(VulkanMeshManager meshManager, Entity entity, in QuadtreeComponent node, ref TerrainChunkComponent chunk)
+    {
+        // Generate mesh centered around node's local origin
+        (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
+
+        uint meshId = meshManager.UploadDynamicMesh(vertices, indices);
+
+        // Unload old mesh if present
+        if (entity.Has<RenderMeshComponent>())
+        {
+            var oldComponent = entity.Get<RenderMeshComponent>();
+            meshManager.UnloadMesh(oldComponent.MeshId);
+        }
+
+        entity.Set(new RenderMeshComponent { MeshId = meshId });
+        chunk.IsDirty = false;
     }
 }

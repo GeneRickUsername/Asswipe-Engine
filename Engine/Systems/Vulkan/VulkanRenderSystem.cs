@@ -4,6 +4,7 @@ using Asswipe.Engine.Components.Bones;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Pipelines;
@@ -123,7 +124,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             // Write to global instance SSBO offset
                             mappedInstanceSsbo[(int)(ctx.GlobalInstanceOffset + batchSize)] = new InstanceData
                             {
-                                WorldMatrix = transform.WorldMatrix,
+                                WorldMatrix = transform.WorldMatrix.ToFloat(),
                                 BoneBufferOffset = boneOffset
                             };
                             batchSize++;

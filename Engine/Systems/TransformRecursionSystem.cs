@@ -1,5 +1,5 @@
-﻿using System.Numerics;
-using Asswipe.Engine.Components;
+﻿using Asswipe.Engine.Components;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems;
 
@@ -18,7 +18,7 @@ public sealed partial class TransformRecursionSystem : EntitySystem
                     return;
 
                 // 1. Fetch parent world matrix (if parent exists)
-                Matrix4x4 parentWorldMatrix = Matrix4x4.Identity;
+                Matrix4X4<double> parentWorldMatrix = Matrix4X4<double>.Identity;
                 if (entity.Has(Ecs.ChildOf, Ecs.Wildcard))
                 {
                     Entity parent = entity.Target(Ecs.ChildOf);
@@ -46,7 +46,7 @@ public sealed partial class TransformRecursionSystem : EntitySystem
         return false;
     }
 
-    private void UpdateSubtree(Entity entity, ref TransformComponent transform, Matrix4x4 parentWorldMatrix)
+    private void UpdateSubtree(Entity entity, ref TransformComponent transform, Matrix4X4<double> parentWorldMatrix)
     {
         // Calculate new World Matrix using parent's World Matrix
         transform.WorldMatrix = transform.LocalMatrix * parentWorldMatrix;
@@ -55,7 +55,7 @@ public sealed partial class TransformRecursionSystem : EntitySystem
         entity.Remove<TransformDirtyComponent>();
 
         // Propagate to all direct children recursively
-        Matrix4x4 currentWorldMatrix = transform.WorldMatrix;
+        Matrix4X4<double> currentWorldMatrix = transform.WorldMatrix;
         entity.Children((Entity child) =>
         {
             if (!child.Has<TransformComponent>()) return;

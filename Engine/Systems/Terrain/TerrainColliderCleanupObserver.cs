@@ -11,22 +11,32 @@ public sealed class TerrainColliderCleanupObserver : EntitySystem
             .Event(Ecs.OnRemove)
             .Each((Entity entity, ref TerrainColliderComponent collider) =>
             {
+                // Guard 1: Ignore colliders that were never fully created/initialized
+                if (!collider.IsCreated)
+                {
+                    return;
+                }
+
                 var simulation = core.PhysicsContext.Simulation;
                 var pool = core.PhysicsContext.BufferPool;
 
-                // 1. Remove the static body handle from the simulation
-                simulation.Statics.Remove(collider.StaticHandle);
+                // Guard 2: Verify the static body exists in Bepu before removing
+                if (simulation.Statics.StaticExists(collider.StaticHandle))
+                {
+                    // Remove static body from simulation (and broad-phase tree)
+                    simulation.Statics.Remove(collider.StaticHandle);
+                }
 
-                // 2. Safely retrieve and dispose the mesh shape
-                //    (meshShape.Dispose automatically returns the internal triangle buffer to the pool!)
-                ref var meshShape = ref simulation.Shapes.GetShape<Mesh>(collider.ShapeIndex.Index);
-                meshShape.Dispose(pool);
+                // Guard 3: Verify ShapeIndex validity before retrieving and disposing shape
+                if (collider.ShapeIndex.Exists)
+                {
+                    // Retrieve and dispose the mesh shape (returns triangle buffer to pool)
+                    ref var meshShape = ref simulation.Shapes.GetShape<Mesh>(collider.ShapeIndex.Index);
+                    meshShape.Dispose(pool);
 
-                // 3. Remove shape from simulation shape set
-                simulation.Shapes.Remove(collider.ShapeIndex);
-
-                // DO NOT call pool.Return(ref collider.TriangleBuffer) here! 
-                // meshShape.Dispose(pool) already returned it.
+                    // Remove shape from simulation shape set
+                    simulation.Shapes.Remove(collider.ShapeIndex);
+                }
 
                 collider.IsCreated = false;
             });

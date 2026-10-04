@@ -38,18 +38,18 @@ entities:
   - uid: 8
     components:
     - type: Transform
-      position: [0, 0, 15]
+      position: [0, 0, 5]
 
 - proto: Light
   entities:
   - uid: 9
     components:
     - type: Transform
-      position: [-16, 0, 0]
+      position: [-16, 0, 10]
   - uid: 10
     components:
     - type: Transform
-      position: [16, 0, 0]
+      position: [16, 0, 10]
 
 - proto: Planet
   entities:

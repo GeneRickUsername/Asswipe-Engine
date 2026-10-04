@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Planet;
+using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Physics;
 using BepuPhysics;
 
@@ -32,7 +33,7 @@ public sealed class PlanetGravitySystem : EntitySystem
 
                     _planetCache.Add(new PlanetGravityData
                     {
-                        Center = transform.Position,
+                        Center = transform.Position.ToFloat(),
                         GravitationalParameter = 9.81f, // Surface gravity acceleration (m/s^2)
                         MaxRadius = planet.Radius * 3f   // Cutoff sphere of influence
                     });

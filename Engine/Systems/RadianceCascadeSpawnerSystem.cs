@@ -2,6 +2,8 @@
 using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems;
 
@@ -33,7 +35,7 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
 
                                 probeEntity.Set(new TransformComponent
                                 {
-                                    Position = Vector3.Zero,
+                                    Position = Vector3D<double>.Zero,
                                     Scale = Vector3.One
                                 });
 
@@ -70,7 +72,7 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
                 {
                     if (cam.IsActive && !cameraFound)
                     {
-                        cameraPos = camTransform.WorldMatrix.Translation;
+                        cameraPos = camTransform.WorldMatrix.GetTranslation().ToFloat();
                         cameraFound = true;
                     }
                 });
@@ -103,8 +105,8 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
                     );
 
                     Vector3 targetWorldPos = snappedCenter + localOffset;
-                    probeTransform.Position = targetWorldPos;
-                    probeTransform.WorldMatrix = Matrix4x4.CreateTranslation(targetWorldPos);
+                    probeTransform.Position = targetWorldPos.ToDouble();
+                    probeTransform.WorldMatrix = Matrix4X4.CreateTranslation(targetWorldPos.ToDouble());
                 }
             });
     }
