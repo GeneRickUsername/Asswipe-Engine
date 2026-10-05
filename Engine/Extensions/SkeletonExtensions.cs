@@ -38,7 +38,7 @@ public static class SkeletonExtensions
         Entity[] boneEntities,
         Entity parentEntity)
     {
-        Entity boneEntity = world.Entity(node.Name).ChildOf(parentEntity);
+        Entity boneEntity = world.Entity().SetName(node.Name).ChildOf(parentEntity);
 
         // Decompose local transformation matrix into TRs parameters
         Matrix4x4.Decompose(node.Transformation, out Vector3 scale, out Quaternion rotation, out Vector3 translation);

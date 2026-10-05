@@ -6,7 +6,24 @@
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
-  - type: RigidBody
+  # - type: RigidBody
   - type: ChildSpawner
     children:
     - childProto
+  - type: IKSetup
+    chains:
+    - endEffectorBone: "hand_L"
+      chainLength: 3
+      targetEntityName: "LeftHandTarget"
+    - endEffectorBone: "foot_R"
+      chainLength: 3
+      targetEntityName: "RightFootTarget"
+    constraints:
+    - boneName: "elbow_L"
+      type: "Hinge"
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngle: 0.0
+      maxAngle: 140.0
+    - boneName: "shoulder_L"
+      type: "Cone"
+      maxAngle: 60.0

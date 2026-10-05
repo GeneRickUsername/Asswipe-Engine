@@ -1,10 +1,11 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
+using Asswipe.Engine.Components.Bones;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Maths;
 
-namespace Asswipe.Engine.Systems;
+namespace Asswipe.Engine.Systems.IK;
 
 public sealed partial class FABRIKSolverSystem : EntitySystem
 {
@@ -13,7 +14,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         // Runs during OnUpdate before final TransformRecursionSystem
         world.System<TransformComponent, IKChainComponent>("FABRIKSolverSystem")
             .Kind<PostPhysicsPipeline>()
-            .Each((Entity endEffector, ref TransformComponent _, ref IKChainComponent ik) =>
+            .Each((endEffector, ref _, ref ik) =>
             {
                 SolveChain(endEffector, ref ik);
             });

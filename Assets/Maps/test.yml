@@ -10,19 +10,19 @@ entities:
   - uid: 2
     components:
     - type: Transform
-      position: [0, 3, 6]
+      position: [0, 3, 60]
   - uid: 3
     components:
     - type: Transform
-      position: [-5, 0, 7]
+      position: [-5, 0, 70]
   - uid: 4
     components:
     - type: Transform
-      position: [-2, 2, 8]
+      position: [-2, 2, 80]
   - uid: 5
     components:
     - type: Transform
-      position: [1, 4, 9]
+      position: [1, 4, 90]
   - uid: 6
     components:
     - type: Transform
