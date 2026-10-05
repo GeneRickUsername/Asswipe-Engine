@@ -31,14 +31,14 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 TectonicPoint[] points = GenerateTectonicPoints(config.TectonicPointCount);
 
                 // 2. Dispatch compute execution
-                int width = config.TextureResolution;
-                int height = config.TextureResolution / 2;
+                var width = config.TextureResolution;
+                var height = config.TextureResolution / 2;
 
                 var (rawTex, erodedTex) = _planetPipeline.ExecutePipeline(
                     points,
                     config.WaterLevelRatio,
-                    (uint)width,
-                    (uint)height
+                    width,
+                    height
                 );
 
                 // 3. Update the component values
@@ -46,6 +46,8 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 config.ErodedHeightTextureId = engine.TextureManager.RegisterTexture(erodedTex);
                 config.IsGenerated = true;
 
+                //engine.TextureManager.SaveTextureToDisk(config.RawHeightTextureId, $"Planet_{entity.Id}_RawHeight.png", width, height);
+                //engine.TextureManager.SaveTextureToDisk(config.ErodedHeightTextureId, $"Planet_{entity.Id}_ErodedHeight.png", width, height);
                 // 4. CRITICAL: Commit mutations back to Flecs entity storage
                 entity.Set(config);
                 LogInfo($"Planet generation completed for entity {entity.Id}. RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");

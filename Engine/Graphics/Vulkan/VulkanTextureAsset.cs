@@ -13,8 +13,9 @@ public sealed class VulkanTextureAsset : IDisposable
     public Sampler Sampler { get; }
 
     public int RefCount { get; private set; } = 1;
+    public Format Format { get; }
 
-    public VulkanTextureAsset(Vk vk, Device device, Image image, DeviceMemory memory, ImageView imageView, Sampler sampler)
+    public VulkanTextureAsset(Vk vk, Device device, Image image, DeviceMemory memory, ImageView imageView, Sampler sampler, Format format)
     {
         _vk = vk;
         _device = device;
@@ -22,6 +23,7 @@ public sealed class VulkanTextureAsset : IDisposable
         Memory = memory;
         ImageView = imageView;
         Sampler = sampler;
+        Format = format;
     }
 
     public void AddRef() => RefCount++;

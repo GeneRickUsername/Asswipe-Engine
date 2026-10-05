@@ -6,6 +6,7 @@ using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Managers;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuUtilities.Memory;
@@ -110,20 +111,34 @@ public sealed class TerrainPhysicsSystem : EntitySystem
 
                     // Build low-res physics mesh & add to Bepu simulation
                     ref readonly var node = ref quadtrees[i];
-                    CreateColliderForEntity(entity, node, nodeWorldPosition, nodeWorldRotation, simulation, pool);
+                    CreateColliderForEntity(entity, engine.TextureManager, node, nodeWorldPosition, nodeWorldRotation, simulation, pool);
                 }
             });
     }
 
     private static void CreateColliderForEntity(
         Entity entity,
+        in VulkanTextureManager textureManager,
         in QuadtreeComponent node,
         Vector3D<double> worldPos,
         Quaternion<double> worldRot,
         Simulation simulation,
         BufferPool pool)
     {
-        (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(node, PhysicsGridResolution);
+        Entity planetEntity = node.PlanetEntity;
+        ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
+
+        uint textureWidth = planetConfig.TextureResolution;
+        uint textureHeight = planetConfig.TextureResolution / 2;
+        float[] heightmapData = textureManager.GetTextureData(planetConfig.RawHeightTextureId, textureWidth, textureHeight);
+        (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
+            node,
+            PhysicsGridResolution,
+            heightmapData,
+            textureWidth,
+            textureHeight,
+            planetConfig.MaxElevationInMeters
+        );
 
         if (vertices == null || indices == null || indices.Length < 3 || vertices.Length == 0)
             return;

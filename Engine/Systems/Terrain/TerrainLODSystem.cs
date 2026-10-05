@@ -29,27 +29,14 @@ public sealed class TerrainLODSystem : EntitySystem
     /// Traverses up the Flecs entity parent hierarchy until it reaches an entity 
     /// containing a PlanetComponent or reaches the root entity, then returns its world position.
     /// </summary>
-    private static Vector3D<double> GetPlanetWorldPosition(Entity entity)
+    private static Vector3D<double> GetPlanetWorldPosition(Entity entity, QuadtreeComponent node)
     {
-        Entity current = entity;
+        Entity current = node.PlanetEntity;
 
-        while (current.IsValid())
+        if (current.Has<PlanetComponent>() && current.Has<TransformComponent>())
         {
-            if (current.Has<PlanetComponent>())
-            {
-                if (current.Has<TransformComponent>())
-                {
-                    ref readonly var planetTransform = ref current.Get<TransformComponent>();
-                    return planetTransform.WorldMatrix.GetTranslation();
-                }
-                break;
-            }
-
-            Entity parent = current.Parent();
-            if (!parent.IsValid() || parent == current)
-                break;
-
-            current = parent;
+            ref readonly var planetTransform = ref current.Get<TransformComponent>();
+            return planetTransform.WorldMatrix.GetTranslation();
         }
 
         // Fallback to origin if no parent PlanetComponent transform was found
@@ -99,7 +86,7 @@ public sealed class TerrainLODSystem : EntitySystem
                     Vector3D<double> nodeWorldPos = nodeTransform.WorldMatrix.GetTranslation();
 
                     // --- GET DYNAMIC PLANET WORLD POSITION ---
-                    Vector3D<double> planetCenter = GetPlanetWorldPosition(entity);
+                    Vector3D<double> planetCenter = GetPlanetWorldPosition(entity, node);
 
                     // --- HORIZON CULLING CHECK ---
                     Vector3D<double> camToPlanet = cameraPosition - planetCenter;
@@ -169,7 +156,8 @@ public sealed class TerrainLODSystem : EntitySystem
                                 childPos2D,
                                 halfSize,
                                 node.Level + 1,
-                                node.PlanetRadius
+                                node.PlanetRadius,
+                                node.PlanetEntity
                             );
 
                             Vector3D<double> childSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(childNode);

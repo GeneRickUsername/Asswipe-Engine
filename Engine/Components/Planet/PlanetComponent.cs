@@ -6,14 +6,16 @@ public struct PlanetComponent : IComponent
     public int ChunkResolution;
     public float WaterLevelRatio;
     public int TectonicPointCount;
-    public int TextureResolution;
+    public uint TextureResolution;
     public uint RawHeightTextureId;
     public uint ErodedHeightTextureId; 
     public bool IsGenerated;
+    public float MaxElevationInMeters;
 
     public PlanetComponent(float radius = 6371000f, int chunkResolution = 32)
     {
         Radius = radius;
         ChunkResolution = chunkResolution;
+        MaxElevationInMeters = 1000;
     }
 }

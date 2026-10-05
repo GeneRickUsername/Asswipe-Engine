@@ -12,18 +12,18 @@
     - childProto
   - type: IKSetup
     chains:
-    - endEffectorBone: "hand_L"
+    - endEffectorBone: "hand.L"
       chainLength: 3
       targetEntityName: "LeftHandTarget"
-    - endEffectorBone: "foot_R"
+    - endEffectorBone: "foot.R"
       chainLength: 3
       targetEntityName: "RightFootTarget"
     constraints:
-    - boneName: "elbow_L"
+    - boneName: "upper_arm.L"
       type: "Hinge"
       hingeAxis: [1.0, 0.0, 0.0]
       minAngle: 0.0
       maxAngle: 140.0
-    - boneName: "shoulder_L"
+    - boneName: "shoulder.L"
       type: "Cone"
       maxAngle: 60.0

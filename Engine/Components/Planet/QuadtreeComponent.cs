@@ -14,8 +14,8 @@ public struct QuadtreeComponent : IComponent
 
     public Vector3D<double> CenterWorldPos { get; }
     public float BoundingRadius { get; }
-
-    public QuadtreeComponent(CubeFace face, Vector2 position, float size, int level, double planetRadius)
+    public Entity PlanetEntity;
+    public QuadtreeComponent(CubeFace face, Vector2 position, float size, int level, double planetRadius, Entity planetEntity)
     {
         Face = face;
         Position = position;
@@ -30,5 +30,6 @@ public struct QuadtreeComponent : IComponent
 
         CenterWorldPos = spherePoint;
         BoundingRadius = (size * 0.5f) * (float) planetRadius;
+        PlanetEntity = planetEntity;
     }
 }

@@ -22,7 +22,7 @@ public sealed class TerrainRenderSystem : EntitySystem
             {
                 if (!chunk.IsDirty) return;
 
-                GenerateAndUploadMesh(meshManager, entity, node, ref chunk);
+                GenerateAndUploadMesh(meshManager, entity, node, engine.TextureManager, ref chunk);
             });
 
         // -------------------------------------------------------------------------
@@ -47,14 +47,32 @@ public sealed class TerrainRenderSystem : EntitySystem
             });
     }
 
-    private static void GenerateAndUploadMesh(VulkanMeshManager meshManager, Entity entity, in QuadtreeComponent node, ref TerrainChunkComponent chunk)
+    private static void GenerateAndUploadMesh(
+    VulkanMeshManager meshManager,
+    Entity entity,
+    in QuadtreeComponent node,
+    in VulkanTextureManager textureManager,
+    ref TerrainChunkComponent chunk)
     {
-        // Generate mesh centered around node's local origin
-        (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(node, chunk.Resolution);
+        Entity planetEntity = node.PlanetEntity;
+        ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
+
+        uint textureWidth = planetConfig.TextureResolution;
+        uint textureHeight = planetConfig.TextureResolution / 2;
+        float[] heightmapData = textureManager.GetTextureData(planetConfig.RawHeightTextureId, textureWidth, textureHeight);
+        double maxDisplacementHeight = planetConfig.MaxElevationInMeters;
+
+        (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
+            node,
+            chunk.Resolution,
+            heightmapData,
+            textureWidth,
+            textureHeight,
+            maxDisplacementHeight
+        );
 
         uint meshId = meshManager.UploadDynamicMesh(vertices, indices);
 
-        // Unload old mesh if present
         if (entity.Has<RenderMeshComponent>())
         {
             var oldComponent = entity.Get<RenderMeshComponent>();

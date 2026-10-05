@@ -25,7 +25,8 @@ public sealed class PlanetInitObserver : EntitySystem
                         position: Vector2.Zero,
                         size: 2.0f,
                         level: 0,
-                        planetRadius: planet.Radius
+                        planetRadius: planet.Radius,
+                        planetEntity: planetEntity
                     );
 
                     Vector3D<double> rootSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(rootNode);

@@ -1,8 +1,9 @@
-﻿using Asswipe.Engine.Graphics;
+﻿using System.Runtime.InteropServices;
+using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Vulkan;
-using Asswipe.Engine.Managers;
 using Silk.NET.Vulkan;
 using StbImageSharp;
+using StbImageWriteSharp;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Managers;
@@ -138,7 +139,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         if (!File.Exists(path)) throw new FileNotFoundException($"Texture not found: {path}");
 
         using var stream = File.OpenRead(path);
-        ImageResult image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+        ImageResult image = ImageResult.FromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
 
         ulong imageSize = (ulong)(image.Width * image.Height * 4);
 
@@ -188,13 +189,14 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         _vk.DestroyBuffer(_device, stagingBuffer, null);
         _vk.FreeMemory(_device, stagingMemory, null);
 
+        var format = Format.R8G8B8A8Srgb;
         // 4. Create Image View & Sampler
         ImageViewCreateInfo viewInfo = new()
         {
             SType = StructureType.ImageViewCreateInfo,
             Image = textureImage,
             ViewType = ImageViewType.Type2D,
-            Format = Format.R8G8B8A8Srgb,
+            Format = format,
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
         };
         _vk.CreateImageView(_device, &viewInfo, null, out ImageView imageView);
@@ -218,7 +220,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         };
         _vk.CreateSampler(_device, &samplerInfo, null, out Sampler sampler);
 
-        return new VulkanTextureAsset(_vk, _device, textureImage, textureMemory, imageView, sampler);
+        return new VulkanTextureAsset(_vk, _device, textureImage, textureMemory, imageView, sampler, format);
     }
 
     private unsafe void TransitionImageLayout(Image image, ImageLayout oldLayout, ImageLayout newLayout)
@@ -361,7 +363,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
         _vk.CreateSampler(_device, &samplerInfo, null, out Sampler sampler);
 
-        return new VulkanTextureAsset(_vk, _device, textureImage, textureMemory, imageView, sampler);
+        return new VulkanTextureAsset(_vk, _device, textureImage, textureMemory, imageView, sampler, format);
     }
 
     /// <summary>
@@ -427,6 +429,236 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
             if ((typeFilter & 1 << i) != 0 && (memProperties.MemoryTypes[i].PropertyFlags & properties) == properties) return (uint)i;
         throw new Exception("Suitable Vulkan memory type not found.");
     }
+
+    public unsafe void SaveTextureToDisk(
+    uint textureId,
+    string filePath,
+    uint width,
+    uint height,
+    Format format = Format.R16G16B16A16Sfloat)
+    {
+        VulkanTextureAsset? texture = GetTexture(textureId);
+        if (texture == null)
+            throw new ArgumentException($"Texture ID {textureId} not found.", nameof(textureId));
+
+        // Determine bytes per pixel based on VkFormat
+        uint bytesPerPixel = format switch
+        {
+            Format.R8G8B8A8Srgb or Format.R8G8B8A8Unorm => 4,
+            Format.R16G16B16A16Sfloat or Format.R16G16B16A16Unorm => 8,
+            Format.R32G32B32A32Sfloat => 16,
+            _ => throw new NotSupportedException($"Format {format} is not supported for disk export.")
+        };
+
+        ulong imageSizeBytes = (ulong)(width * height * bytesPerPixel);
+
+        // 1. Create Staging Buffer with correct size
+        CreateBuffer(
+            imageSizeBytes,
+            BufferUsageFlags.TransferDstBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit,
+            out Buffer stagingBuffer,
+            out DeviceMemory stagingMemory
+        );
+
+        // 2. Layout Transition & GPU Copy
+        TransitionImageLayout(texture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferSrcOptimal);
+        CopyImageToBuffer(texture.Image, stagingBuffer, width, height);
+        TransitionImageLayout(texture.Image, ImageLayout.TransferSrcOptimal, ImageLayout.ShaderReadOnlyOptimal);
+
+        // 3. Map Staging Buffer
+        void* mappedPtr;
+        _vk.MapMemory(_device, stagingMemory, 0, imageSizeBytes, 0, &mappedPtr);
+
+        // 4. Convert format to 8-bit RGBA for STB image saver
+        byte[] rgba8Data = new byte[width * height * 4];
+
+        if (format == Format.R16G16B16A16Sfloat)
+        {
+            ReadOnlySpan<Half> srcHalf = new(mappedPtr, (int)(width * height * 4));
+            for (int i = 0; i < srcHalf.Length; i++)
+            {
+                float floatVal = (float)srcHalf[i];
+                rgba8Data[i] = (byte)Math.Clamp(floatVal * 255.0f, 0.0f, 255.0f);
+            }
+        }
+        else if (format == Format.R8G8B8A8Srgb || format == Format.R8G8B8A8Unorm)
+        {
+            fixed (byte* dstPtr = rgba8Data)
+            {
+                System.Buffer.MemoryCopy(mappedPtr, dstPtr, imageSizeBytes, imageSizeBytes);
+            }
+        }
+
+        _vk.UnmapMemory(_device, stagingMemory);
+
+        // 5. Cleanup Staging Resources
+        _vk.DestroyBuffer(_device, stagingBuffer, null);
+        _vk.FreeMemory(_device, stagingMemory, null);
+
+        // 6. Write image to PNG
+        using var stream = File.OpenWrite(filePath);
+        var writer = new ImageWriter();
+        writer.WritePng(rgba8Data, (int)width, (int)height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, stream);
+    }
+
+    private unsafe void CopyImageToBuffer(Image image, Buffer buffer, uint width, uint height)
+    {
+        _vulkanContext.ExecuteSingleTimeCommands(cmdBuffer =>
+        {
+            BufferImageCopy region = new()
+            {
+                BufferOffset = 0,
+                BufferRowLength = 0,
+                BufferImageHeight = 0,
+                ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+                ImageOffset = new Offset3D(0, 0, 0),
+                ImageExtent = new Extent3D(width, height, 1)
+            };
+
+            _vk.CmdCopyImageToBuffer(cmdBuffer, image, ImageLayout.TransferSrcOptimal, buffer, 1, &region);
+        });
+    }
+
+    public unsafe float[] GetTextureData(uint textureId, uint width, uint height)
+    {
+        VulkanTextureAsset? texture = GetTexture(textureId);
+        if (texture == null)
+            throw new ArgumentException($"Texture ID {textureId} not found.", nameof(textureId));
+
+        // 1. Determine Bytes per Pixel and Channel Layout from Image Format
+        uint bytesPerPixel = GetFormatBytesPerPixel(texture.Format);
+        uint channelsPerPixel = GetFormatChannelCount(texture.Format);
+        ulong bufferSize = (ulong)(width * height * bytesPerPixel);
+
+        // 2. Allocate Host-Visible CPU Staging Buffer
+        CreateBuffer(
+            bufferSize,
+            BufferUsageFlags.TransferDstBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit,
+            out Buffer stagingBuffer,
+            out DeviceMemory stagingMemory
+        );
+
+        TransitionImageLayout(texture.Image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferSrcOptimal);
+        CopyImageToBuffer(texture.Image, stagingBuffer, width, height);
+        TransitionImageLayout(texture.Image, ImageLayout.TransferSrcOptimal, ImageLayout.ShaderReadOnlyOptimal);
+
+        // Transition from current layout to TransferSrcOptimal
+
+        // 4. Read raw GPU memory bytes
+        byte[] rawBytes = new byte[bufferSize];
+        void* mappedPtr;
+        _vk.MapMemory(_device, stagingMemory, 0, bufferSize, 0, &mappedPtr);
+
+        fixed (byte* dstPtr = rawBytes)
+        {
+            System.Buffer.MemoryCopy(mappedPtr, dstPtr, bufferSize, bufferSize);
+        }
+
+        _vk.UnmapMemory(_device, stagingMemory);
+
+        // Free Staging Buffer
+        _vk.DestroyBuffer(_device, stagingBuffer, null);
+        _vk.FreeMemory(_device, stagingMemory, null);
+
+        // 5. Unpack/Decode Any Format into Normalized Float Array (4 floats RGBA per pixel)
+        return DecodeBytesToFloatArray(rawBytes, texture.Format, width, height);
+    }
+
+    private static float[] DecodeBytesToFloatArray(byte[] rawBytes, Format format, uint width, uint height)
+    {
+        uint totalPixels = width * height;
+        float[] floats = new float[totalPixels * 4]; // Output normalized RGBA float array
+
+        switch (format)
+        {
+            // 128-bit 32-bit Floating Point Formats
+            case Format.R32G32B32A32Sfloat:
+                MemoryMarshal.Cast<byte, float>(rawBytes).CopyTo(floats);
+                break;
+
+            case Format.R32Sfloat:
+                var r32Span = MemoryMarshal.Cast<byte, float>(rawBytes);
+                for (int i = 0; i < totalPixels; i++)
+                {
+                    floats[i * 4] = r32Span[i]; // Red channel
+                }
+                break;
+
+            // 64-bit 16-bit Floating Point Formats (Half-Precision)
+            case Format.R16G16B16A16Sfloat:
+                var halfSpan4 = MemoryMarshal.Cast<byte, Half>(rawBytes);
+                for (int i = 0; i < totalPixels * 4; i++)
+                {
+                    floats[i] = (float)halfSpan4[i];
+                }
+                break;
+
+            case Format.R16Sfloat:
+                var halfSpan1 = MemoryMarshal.Cast<byte, Half>(rawBytes);
+                for (int i = 0; i < totalPixels; i++)
+                {
+                    floats[i * 4] = (float)halfSpan1[i];
+                }
+                break;
+
+            // 32-bit 8-bit Normalized Formats (UNORM / SRGB)
+            case Format.R8G8B8A8Unorm:
+            case Format.R8G8B8A8Srgb:
+                for (int i = 0; i < totalPixels; i++)
+                {
+                    floats[i * 4 + 0] = rawBytes[i * 4 + 0] / 255.0f;
+                    floats[i * 4 + 1] = rawBytes[i * 4 + 1] / 255.0f;
+                    floats[i * 4 + 2] = rawBytes[i * 4 + 2] / 255.0f;
+                    floats[i * 4 + 3] = rawBytes[i * 4 + 3] / 255.0f;
+                }
+                break;
+
+            case Format.B8G8R8A8Unorm:
+            case Format.B8G8R8A8Srgb:
+                for (int i = 0; i < totalPixels; i++)
+                {
+                    floats[i * 4 + 0] = rawBytes[i * 4 + 2] / 255.0f; // BGR -> R
+                    floats[i * 4 + 1] = rawBytes[i * 4 + 1] / 255.0f; // G
+                    floats[i * 4 + 2] = rawBytes[i * 4 + 0] / 255.0f; // B
+                    floats[i * 4 + 3] = rawBytes[i * 4 + 3] / 255.0f; // A
+                }
+                break;
+
+            case Format.R8Unorm:
+                for (int i = 0; i < totalPixels; i++)
+                {
+                    floats[i * 4] = rawBytes[i] / 255.0f;
+                }
+                break;
+
+            default:
+                throw new NotSupportedException($"Vulkan format {format} decoder is not implemented yet.");
+        }
+
+        return floats;
+    }
+
+    private static uint GetFormatBytesPerPixel(Format format) => format switch
+    {
+        Format.R8Unorm or Format.R8SNorm or Format.R8Uint or Format.R8Sint => 1,
+        Format.R8G8Unorm or Format.R16Sfloat or Format.R16Unorm or Format.R16Uint => 2,
+        Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb or Format.B8G8R8A8Unorm or Format.R32Sfloat or Format.R16G16Sfloat => 4,
+        Format.R16G16B16A16Sfloat or Format.R16G16B16A16Unorm or Format.R32G32Sfloat => 8,
+        Format.R32G32B32Sfloat => 12,
+        Format.R32G32B32A32Sfloat or Format.R32G32B32A32Uint => 16,
+        _ => throw new ArgumentOutOfRangeException(nameof(format), $"Unsupported format {format}")
+    };
+
+    private static uint GetFormatChannelCount(Format format) => format switch
+    {
+        Format.R8Unorm or Format.R16Sfloat or Format.R32Sfloat => 1,
+        Format.R8G8Unorm or Format.R16G16Sfloat or Format.R32G32Sfloat => 2,
+        Format.R32G32B32Sfloat => 3,
+        Format.R8G8B8A8Unorm or Format.B8G8R8A8Unorm or Format.R16G16B16A16Sfloat or Format.R32G32B32A32Sfloat => 4,
+        _ => 4
+    };
 
     public void Dispose()
     {
