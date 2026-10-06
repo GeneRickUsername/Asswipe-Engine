@@ -15,7 +15,8 @@ public struct ComputePushConstants
     public uint Width;
     public uint Height;
     public float WaterLevelRatio;
-    public uint NumTectonicPoints;
+    public uint NumPlates;
+    public uint NumCells;
 }
 
 public unsafe class PlanetComputePipeline : EngineClass, IDisposable
@@ -26,7 +27,10 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
 
     public DescriptorSetLayout ComputeSetLayout { get; private set; }
     public PipelineLayout PipelineLayout { get; private set; }
-    public Pipeline TectonicPipeline { get; private set; }
+
+    // Pipelines for the multi-stage compute process
+    public Pipeline PlateAssignmentPipeline { get; private set; }
+    public Pipeline TectonicBakePipeline { get; private set; }
     public Pipeline ErosionPipeline { get; private set; }
 
     public PlanetComputePipeline(
@@ -46,16 +50,21 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
         var vk = _vulkan.Vk;
         var device = _vulkan.Device;
 
-        // 1. Descriptor Set Layout (Binding 0: SSBO, Binding 1: Raw Image, Binding 2: Eroded Image)
-        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[3];
+        // 1. Descriptor Set Layout:
+        // Binding 0: StorageBuffer (TectonicPoint[])
+        // Binding 1: StorageBuffer (PlateCell[])
+        // Binding 2: StorageImage  (Raw Height Output)
+        // Binding 3: StorageImage  (Eroded Height Output)
+        DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[4];
         bindings[0] = new DescriptorSetLayoutBinding(0, DescriptorType.StorageBuffer, 1, ShaderStageFlags.ComputeBit, null);
-        bindings[1] = new DescriptorSetLayoutBinding(1, DescriptorType.StorageImage, 1, ShaderStageFlags.ComputeBit, null);
+        bindings[1] = new DescriptorSetLayoutBinding(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.ComputeBit, null);
         bindings[2] = new DescriptorSetLayoutBinding(2, DescriptorType.StorageImage, 1, ShaderStageFlags.ComputeBit, null);
+        bindings[3] = new DescriptorSetLayoutBinding(3, DescriptorType.StorageImage, 1, ShaderStageFlags.ComputeBit, null);
 
         DescriptorSetLayoutCreateInfo layoutInfo = new()
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 3,
+            BindingCount = 4,
             PBindings = bindings
         };
 
@@ -90,12 +99,14 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
 
         PipelineLayout = pipelineLayout;
 
-        // 3. Runtime Compile Shaders & Create Pipelines
+        // 3. Runtime Shader Compilation & Pipeline Creation
         using var compiler = new RuntimeShaderCompiler();
+        byte[] assignmentComp = compiler.LoadShaderFromFile("Assets/Shaders/PlateAssignment.glsl", ShaderKind.ComputeShader);
         byte[] tectonicBakeComp = compiler.LoadShaderFromFile("Assets/Shaders/TectonicBake.glsl", ShaderKind.ComputeShader);
         byte[] erosionFilterComp = compiler.LoadShaderFromFile("Assets/Shaders/ErosionFilter.glsl", ShaderKind.ComputeShader);
 
-        TectonicPipeline = CreateComputePipeline(tectonicBakeComp);
+        PlateAssignmentPipeline = CreateComputePipeline(assignmentComp);
+        TectonicBakePipeline = CreateComputePipeline(tectonicBakeComp);
         ErosionPipeline = CreateComputePipeline(erosionFilterComp);
     }
 
@@ -143,29 +154,47 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
         }
     }
 
-    public unsafe (VulkanTextureAsset RawHeightTex, VulkanTextureAsset ErodedHeightTex) ExecutePipeline(TectonicPoint[] points, float waterLevel, uint width, uint height)
+    public unsafe (VulkanTextureAsset RawHeightTex, VulkanTextureAsset ErodedHeightTex) ExecutePipeline(
+        TectonicPoint[] plates,
+        PlateCell[] cells,
+        float waterLevel,
+        uint width,
+        uint height)
     {
         var vk = _vulkan.Vk;
         var device = _vulkan.Device;
 
-        // 1. Allocate GPU Buffer for TectonicPoints
-        ulong bufferSize = (ulong)(sizeof(TectonicPoint) * points.Length);
-        VulkanBuffer pointBuffer = _bufferManager.CreateBuffer(
-            bufferSize,
+        // 1. Allocate GPU Buffer for Major Tectonic Points
+        ulong platesBufferSize = (ulong)(sizeof(TectonicPoint) * plates.Length);
+        VulkanBuffer platesBuffer = _bufferManager.CreateBuffer(
+            platesBufferSize,
             BufferUsageFlags.StorageBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
-        fixed (TectonicPoint* pPoints = points)
+        fixed (TectonicPoint* pPlates = plates)
         {
-            System.Buffer.MemoryCopy(pPoints, pointBuffer.MappedPtr, bufferSize, bufferSize);
+            System.Buffer.MemoryCopy(pPlates, platesBuffer.MappedPtr, platesBufferSize, platesBufferSize);
         }
 
-        // 2. Allocate Output Equirectangular Textures
+        // 2. Allocate GPU Buffer for Sub-sampled Plate Cells
+        ulong cellsBufferSize = (ulong)(sizeof(PlateCell) * cells.Length);
+        VulkanBuffer cellsBuffer = _bufferManager.CreateBuffer(
+            cellsBufferSize,
+            BufferUsageFlags.StorageBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
+
+        fixed (PlateCell* pCells = cells)
+        {
+            System.Buffer.MemoryCopy(pCells, cellsBuffer.MappedPtr, cellsBufferSize, cellsBufferSize);
+        }
+
+        // 3. Allocate Output Storage Textures
         VulkanTextureAsset rawHeightTex = _textureManager.CreateStorageTexture(width, height, Format.R16G16B16A16Sfloat);
         VulkanTextureAsset erodedHeightTex = _textureManager.CreateStorageTexture(width, height, Format.R16G16B16A16Sfloat);
 
-        // 3. Allocate Descriptor Set
+        // 4. Descriptor Set Allocation
         DescriptorSet descriptorSet;
         DescriptorSetLayout setLayout = ComputeSetLayout;
         DescriptorSetAllocateInfo allocInfo = new()
@@ -177,68 +206,28 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
         };
 
         if (vk.AllocateDescriptorSets(device, &allocInfo, &descriptorSet) != Result.Success)
-        {
             throw new Exception("Failed to allocate compute descriptor set!");
-        }
 
-        // Update Descriptor Set Buffers/Images
-        DescriptorBufferInfo bufferInfo = new()
-        {
-            Buffer = pointBuffer.Handle,
-            Offset = 0,
-            Range = bufferSize
-        };
+        // Set up descriptor infos
+        DescriptorBufferInfo platesBufferInfo = new() { Buffer = platesBuffer.Handle, Offset = 0, Range = platesBufferSize };
+        DescriptorBufferInfo cellsBufferInfo = new() { Buffer = cellsBuffer.Handle, Offset = 0, Range = cellsBufferSize };
+        DescriptorImageInfo rawImageInfo = new() { ImageView = rawHeightTex.ImageView, ImageLayout = ImageLayout.General };
+        DescriptorImageInfo erodedImageInfo = new() { ImageView = erodedHeightTex.ImageView, ImageLayout = ImageLayout.General };
 
-        DescriptorImageInfo rawImageInfo = new()
-        {
-            ImageView = rawHeightTex.ImageView,
-            ImageLayout = ImageLayout.General
-        };
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4];
+        writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = descriptorSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &platesBufferInfo };
+        writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = descriptorSet, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &cellsBufferInfo };
+        writes[2] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = descriptorSet, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.StorageImage, PImageInfo = &rawImageInfo };
+        writes[3] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = descriptorSet, DstBinding = 3, DescriptorCount = 1, DescriptorType = DescriptorType.StorageImage, PImageInfo = &erodedImageInfo };
 
-        DescriptorImageInfo erodedImageInfo = new()
-        {
-            ImageView = erodedHeightTex.ImageView,
-            ImageLayout = ImageLayout.General
-        };
+        vk.UpdateDescriptorSets(device, 4, writes, 0, null);
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[3];
-        writes[0] = new WriteDescriptorSet
-        {
-            SType = StructureType.WriteDescriptorSet,
-            DstSet = descriptorSet,
-            DstBinding = 0,
-            DescriptorCount = 1,
-            DescriptorType = DescriptorType.StorageBuffer,
-            PBufferInfo = &bufferInfo
-        };
-        writes[1] = new WriteDescriptorSet
-        {
-            SType = StructureType.WriteDescriptorSet,
-            DstSet = descriptorSet,
-            DstBinding = 1,
-            DescriptorCount = 1,
-            DescriptorType = DescriptorType.StorageImage,
-            PImageInfo = &rawImageInfo
-        };
-        writes[2] = new WriteDescriptorSet
-        {
-            SType = StructureType.WriteDescriptorSet,
-            DstSet = descriptorSet,
-            DstBinding = 2,
-            DescriptorCount = 1,
-            DescriptorType = DescriptorType.StorageImage,
-            PImageInfo = &erodedImageInfo
-        };
-
-        vk.UpdateDescriptorSets(device, 3, writes, 0, null);
-
-        // 4. Begin Command Buffer Dispatch
+        // 5. Begin Command Buffer Dispatch
         CommandBuffer cmd = _bufferManager.BeginSingleTimeCommands();
 
         TransitionStorageImage(cmd, rawHeightTex.Image, ImageLayout.Undefined, ImageLayout.General);
         TransitionStorageImage(cmd, erodedHeightTex.Image, ImageLayout.Undefined, ImageLayout.General);
-        // --- Pass 1: Tectonic Bake ---
-        vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, TectonicPipeline);
+
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, PipelineLayout, 0, 1, &descriptorSet, 0, null);
 
         ComputePushConstants pushConstants = new()
@@ -246,14 +235,46 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
             Width = width,
             Height = height,
             WaterLevelRatio = waterLevel,
-            NumTectonicPoints = (uint)points.Length
+            NumPlates = (uint)plates.Length,
+            NumCells = (uint)cells.Length
+        };
+        vk.CmdPushConstants(cmd, PipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(ComputePushConstants), &pushConstants);
+
+        // --- Pass 1: Plate Cell Assignment ---
+        // Runs per cell (e.g., 1000 items with local size 64)
+        vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, PlateAssignmentPipeline);
+        vk.CmdDispatch(cmd, ((uint)cells.Length + 63) / 64, 1, 1);
+
+        // Barrier: Wait for Pass 1 to finish writing to the Cell SSBO before Pass 2 reads it
+        BufferMemoryBarrier cellBufferBarrier = new()
+        {
+            SType = StructureType.BufferMemoryBarrier,
+            SrcAccessMask = AccessFlags.ShaderWriteBit,
+            DstAccessMask = AccessFlags.ShaderReadBit,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Buffer = cellsBuffer.Handle,
+            Offset = 0,
+            Size = cellsBufferSize
         };
 
-        vk.CmdPushConstants(cmd, PipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(ComputePushConstants), &pushConstants);
+        vk.CmdPipelineBarrier(
+            cmd,
+            PipelineStageFlags.ComputeShaderBit,
+            PipelineStageFlags.ComputeShaderBit,
+            0,
+            0, null,
+            1, &cellBufferBarrier,
+            0, null
+        );
+
+        // --- Pass 2: Tectonic Heightmap Bake ---
+        // Runs per heightmap pixel
+        vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, TectonicBakePipeline);
         vk.CmdDispatch(cmd, (width + 15) / 16, (height + 15) / 16, 1);
 
-        // Image Barrier between Pass 1 (Write to Raw) and Pass 2 (Read from Raw)
-        ImageMemoryBarrier passBarrier = new()
+        // Barrier: Wait for Pass 2 to write to Raw Heightmap Image before Pass 3 reads it
+        ImageMemoryBarrier rawImageBarrier = new()
         {
             SType = StructureType.ImageMemoryBarrier,
             SrcAccessMask = AccessFlags.ShaderWriteBit,
@@ -273,20 +294,22 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
             0,
             0, null,
             0, null,
-            1, &passBarrier
+            1, &rawImageBarrier
         );
 
-        // --- Pass 2: Erosion Filter ---
+        // --- Pass 3: Erosion Filter ---
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, ErosionPipeline);
         vk.CmdDispatch(cmd, (width + 15) / 16, (height + 15) / 16, 1);
 
-        // Transition images to ShaderReadOnlyOptimal for sampling in main graphics pipeline
+        // Transition outputs to ShaderReadOnlyOptimal for graphics rendering
         TransitionStorageImage(cmd, rawHeightTex.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
         TransitionStorageImage(cmd, erodedHeightTex.Image, ImageLayout.General, ImageLayout.ShaderReadOnlyOptimal);
+
         _bufferManager.EndSingleTimeCommands(cmd);
 
-        // Clean up temporary GPU buffer
-        pointBuffer.Dispose();
+        // Dispose temporary staging SSBOs
+        platesBuffer.Dispose();
+        cellsBuffer.Dispose();
 
         return (rawHeightTex, erodedHeightTex);
     }
@@ -308,7 +331,8 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
         var vk = _vulkan.Vk;
         var device = _vulkan.Device;
 
-        vk.DestroyPipeline(device, TectonicPipeline, null);
+        vk.DestroyPipeline(device, PlateAssignmentPipeline, null);
+        vk.DestroyPipeline(device, TectonicBakePipeline, null);
         vk.DestroyPipeline(device, ErosionPipeline, null);
         vk.DestroyPipelineLayout(device, PipelineLayout, null);
         vk.DestroyDescriptorSetLayout(device, ComputeSetLayout, null);

@@ -2,24 +2,20 @@
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
-// --- Bindings ---
-// Binding 0: Tectonic Points SSBO (unused in this pass, kept for layout uniformity)
-layout(std430, set = 0, binding = 0) readonly buffer TectonicBuffer {
-    vec4 unusedData[];
-};
 
-// Binding 1: Input Raw Heightmap from TectonicBake (R32_SFLOAT)
-layout(set = 0, binding = 1, r32f) readonly uniform image2D u_RawHeightmap;
+// Binding 2: Raw Heightmap input (Storage Image or Texture)
+layout(set = 0, binding = 2, rgba16f) readonly uniform image2D u_RawHeightmap;
 
-// Binding 2: Output Eroded Heightmap (RGBA32F: R = Eroded Height, G = RidgeMap, B = Erosion Delta, A = Debug)
-layout(set = 0, binding = 2, rgba32f) writeonly uniform image2D u_ErodedHeightmap;
+// Binding 3: Eroded Heightmap output
+layout(set = 0, binding = 3, rgba16f) writeonly uniform image2D u_ErodedHeightmap;
 
 // --- Push Constants ---
 layout(push_constant) uniform ComputePushConstants {
     uint width;
     uint height;
     float waterLevelRatio;
-    float unused;
+    uint numPlates;
+    uint numCells;
 } u_Params;
 
 #define TAU 6.28318530717959
@@ -186,8 +182,8 @@ void main() {
     vec3 heightAndSlope = vec3(rawHeight, slope);
 
     // 2. Default Erosion Tuning Parameters
-    float scale            = 0.15;
-    float strength         = 0.22;
+    float scale            = 0.55;
+    float strength         = 0.32;
     float gullyWeight      = 0.5;
     float detail           = 1.5;
     vec4 rounding          = vec4(0.1, 0.0, 0.1, 2.0);

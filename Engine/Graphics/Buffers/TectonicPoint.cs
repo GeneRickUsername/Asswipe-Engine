@@ -3,11 +3,23 @@ using System.Runtime.InteropServices;
 
 namespace Asswipe.Engine.Graphics.Buffers;
 
-[StructLayout(LayoutKind.Sequential, Size = 32)]
+[StructLayout(LayoutKind.Sequential)]
 public struct TectonicPoint
 {
-    public Vector3 Position;   // 12 bytes
-    public float BaseHeight;   // 4 bytes  -> Total 16 bytes (vec4 boundary)
-    public Vector3 Velocity;   // 12 bytes
-    public float CrustType;    // 4 bytes  -> Total 16 bytes (vec4 boundary)
-}
+    public Vector3 Position;
+    float _pad0;      // Dummy pad to force velocity to byte 16
+    public Vector3 Velocity;
+    public float BaseHeight;
+};
+
+[StructLayout(LayoutKind.Sequential)]
+public struct PlateCell
+{
+    public Vector3 Position;
+    float _pad0;      // Dummy pad to force velocity to byte 16
+    public Vector3 Velocity;
+    public float BaseHeight;
+    public int PlateId;
+    public float BoundaryDist;
+    public Vector2 _pad1;       // Dummy pad to round total struct size up to 48 bytes
+};

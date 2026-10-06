@@ -6,6 +6,7 @@ public struct PlanetComponent : IComponent
     public int ChunkResolution;
     public float WaterLevelRatio;
     public int TectonicPointCount;
+    public int PlateCellCount;
     public uint TextureResolution;
     public uint RawHeightTextureId;
     public uint ErodedHeightTextureId; 
@@ -17,5 +18,7 @@ public struct PlanetComponent : IComponent
         Radius = radius;
         ChunkResolution = chunkResolution;
         MaxElevationInMeters = 1000;
+        TectonicPointCount = 0;
+        PlateCellCount = 0;
     }
 }

@@ -4,11 +4,14 @@ using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Managers;
+using Asswipe.Engine.Systems.Planet;
 
 namespace Asswipe.Engine.Systems.Terrain;
 
 public sealed class TerrainRenderSystem : EntitySystem
 {
+    [Dependency] private PlanetGenerationSystem Planet = default!;
+
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         var meshManager = engine.MeshManager;
@@ -22,7 +25,7 @@ public sealed class TerrainRenderSystem : EntitySystem
             {
                 if (!chunk.IsDirty) return;
 
-                GenerateAndUploadMesh(meshManager, entity, node, engine.TextureManager, ref chunk);
+                GenerateAndUploadMesh(meshManager, entity, node, ref chunk);
             });
 
         // -------------------------------------------------------------------------
@@ -47,11 +50,10 @@ public sealed class TerrainRenderSystem : EntitySystem
             });
     }
 
-    private static void GenerateAndUploadMesh(
+    private void GenerateAndUploadMesh(
     VulkanMeshManager meshManager,
     Entity entity,
     in QuadtreeComponent node,
-    in VulkanTextureManager textureManager,
     ref TerrainChunkComponent chunk)
     {
         Entity planetEntity = node.PlanetEntity;
@@ -59,13 +61,12 @@ public sealed class TerrainRenderSystem : EntitySystem
 
         uint textureWidth = planetConfig.TextureResolution;
         uint textureHeight = planetConfig.TextureResolution / 2;
-        float[] heightmapData = textureManager.GetTextureData(planetConfig.RawHeightTextureId, textureWidth, textureHeight);
         double maxDisplacementHeight = planetConfig.MaxElevationInMeters;
 
         (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
             node,
             chunk.Resolution,
-            heightmapData,
+            Planet.PlanetData[node.PlanetEntity],
             textureWidth,
             textureHeight,
             maxDisplacementHeight

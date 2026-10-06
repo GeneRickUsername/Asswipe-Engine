@@ -1,12 +1,11 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
-using Asswipe.Engine.Managers;
+using Asswipe.Engine.Systems.Planet;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuUtilities.Memory;
@@ -16,6 +15,8 @@ namespace Asswipe.Engine.Systems.Terrain;
 
 public sealed class TerrainPhysicsSystem : EntitySystem
 {
+    [Dependency] private PlanetGenerationSystem Planet = default!;
+
     private const int PhysicsGridResolution = 8;
     private const float ProximityDistanceThreshold = 1500.0f;
 
@@ -111,14 +112,13 @@ public sealed class TerrainPhysicsSystem : EntitySystem
 
                     // Build low-res physics mesh & add to Bepu simulation
                     ref readonly var node = ref quadtrees[i];
-                    CreateColliderForEntity(entity, engine.TextureManager, node, nodeWorldPosition, nodeWorldRotation, simulation, pool);
+                    CreateColliderForEntity(entity, node, nodeWorldPosition, nodeWorldRotation, simulation, pool);
                 }
             });
     }
 
-    private static void CreateColliderForEntity(
+    private void CreateColliderForEntity(
         Entity entity,
-        in VulkanTextureManager textureManager,
         in QuadtreeComponent node,
         Vector3D<double> worldPos,
         Quaternion<double> worldRot,
@@ -130,11 +130,10 @@ public sealed class TerrainPhysicsSystem : EntitySystem
 
         uint textureWidth = planetConfig.TextureResolution;
         uint textureHeight = planetConfig.TextureResolution / 2;
-        float[] heightmapData = textureManager.GetTextureData(planetConfig.RawHeightTextureId, textureWidth, textureHeight);
         (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
             node,
             PhysicsGridResolution,
-            heightmapData,
+            Planet.PlanetData[node.PlanetEntity],
             textureWidth,
             textureHeight,
             planetConfig.MaxElevationInMeters

@@ -2,13 +2,15 @@
   id: Planet
   components:
   - type: Transform
-    position: [0.0, 0.0, -6731000]
+    position: [0.0, 0.0, -6732000]
     # position: [0.0, 0.0, -500]
     scale: [1.0, 1.0, 1.0]
   - type: Planet
     radius: 6731000
     # radius: 300
+    waterLevelRatio: 0.3
     chunkResolution: 8
-    tectonicPointCount: 3
+    tectonicPointCount: 12
+    plateCellCount: 1000
     textureResolution: 1024
     maxElevationInMeters: 10000
