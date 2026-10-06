@@ -11,6 +11,6 @@
     waterLevelRatio: 0.3
     chunkResolution: 8
     tectonicPointCount: 12
-    plateCellCount: 1000
+    plateCellCount: 500
     textureResolution: 1024
-    maxElevationInMeters: 10000
+    maxElevationInMeters: 1000

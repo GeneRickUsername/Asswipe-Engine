@@ -7,7 +7,7 @@ namespace Asswipe.Engine.Graphics.Buffers;
 public struct TectonicPoint
 {
     public Vector3 Position;
-    float _pad0;      // Dummy pad to force velocity to byte 16
+    public float _pad0;      // Dummy pad to force velocity to byte 16
     public Vector3 Velocity;
     public float BaseHeight;
 };
@@ -16,7 +16,7 @@ public struct TectonicPoint
 public struct PlateCell
 {
     public Vector3 Position;
-    float _pad0;      // Dummy pad to force velocity to byte 16
+    public float _pad0;      // Dummy pad to force velocity to byte 16
     public Vector3 Velocity;
     public float BaseHeight;
     public int PlateId;

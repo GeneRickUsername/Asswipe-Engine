@@ -76,7 +76,7 @@ public sealed class PlanetGenerationSystem : EntitySystem
             // Axis-aligned check to prevent zero cross product
             Vector3 axis = MathF.Abs(pos.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY;
             Vector3 velDir = Vector3.Cross(pos, axis);
-            Vector3 vel = velDir != Vector3.Zero ? Vector3.Normalize(velDir) * rand.NextSingle() : Vector3.Zero;
+            Vector3 vel = velDir != Vector3.Zero ? Vector3.Normalize(velDir) * rand.NextSingle() * 3.0f : Vector3.Zero;
 
             plates[i] = new TectonicPoint
             {
@@ -98,21 +98,6 @@ public sealed class PlanetGenerationSystem : EntitySystem
             int bestPlateIdx = 0;
             float minDist1 = float.MaxValue;
             float minDist2 = float.MaxValue;
-
-            for (int p = 0; p < plateCount; p++)
-            {
-                float dist = Vector3.Distance(cellPos, plates[p].Position);
-                if (dist < minDist1)
-                {
-                    minDist2 = minDist1;
-                    minDist1 = dist;
-                    bestPlateIdx = p;
-                }
-                else if (dist < minDist2)
-                {
-                    minDist2 = dist;
-                }
-            }
 
             var assignedPlate = plates[bestPlateIdx];
 

@@ -17,7 +17,7 @@ public struct PlanetComponent : IComponent
     {
         Radius = radius;
         ChunkResolution = chunkResolution;
-        MaxElevationInMeters = 1000;
+        MaxElevationInMeters = 50;
         TectonicPointCount = 0;
         PlateCellCount = 0;
     }

@@ -183,7 +183,7 @@ void main() {
 
     // 2. Default Erosion Tuning Parameters
     float scale            = 0.55;
-    float strength         = 0.32;
+    float strength         = 0.52;
     float gullyWeight      = 0.5;
     float detail           = 1.5;
     vec4 rounding          = vec4(0.1, 0.0, 0.1, 2.0);
