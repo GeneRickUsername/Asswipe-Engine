@@ -41,7 +41,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
                 if (!_isCursorLocked) return;
 
                 float deltaTime = world.DeltaTime();
-                float moveSpeed = 5.0f * deltaTime;
+                float moveSpeed = 500.0f * deltaTime;
                 bool modified = false;
 
                 Vector3D<double> playerPos = transform.WorldMatrix.GetTranslation();

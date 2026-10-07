@@ -49,8 +49,8 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 config.IsGenerated = true;
 
                 PlanetData[entity] = engine.TextureManager.GetTextureData(config.RawHeightTextureId, width, height);
-                engine.TextureManager.SaveTextureToDisk(config.RawHeightTextureId, $"Planet_{entity.Id}_RawHeight.png", width, height);
-                engine.TextureManager.SaveTextureToDisk(config.ErodedHeightTextureId, $"Planet_{entity.Id}_ErodedHeight.png", width, height);
+                engine.TextureManager.SaveTextureToDisk(config.RawHeightTextureId, $"Planet_{entity.Id}_RawHeight.hdr", width, height);
+                engine.TextureManager.SaveTextureToDisk(config.ErodedHeightTextureId, $"Planet_{entity.Id}_ErodedHeight.hdr", width, height);
                 
                 entity.Set(config);
                 LogInfo($"Planet generation completed for entity {entity.Id}. RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");
@@ -82,7 +82,7 @@ public sealed class PlanetGenerationSystem : EntitySystem
             {
                 Position = pos,
                 Velocity = vel,
-                BaseHeight = rand.NextSingle() * 0.8f + 0.1f, // Height range [0.1, 0.5]
+                BaseHeight = rand.NextSingle() * 0.6f + 0.2f, // Height range [0.2, 0.8]
             };
         }
 

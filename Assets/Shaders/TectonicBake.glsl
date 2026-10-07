@@ -4,15 +4,14 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 struct PlateCell {
     vec3 position;
-    float _pad0;      // Dummy pad to force velocity to byte 16
+    float _pad0;      // Pad to 16-byte boundary
     vec3 velocity;
     float baseHeight;
     int plateId;
     float boundaryDist;
-    vec2 _pad1;       // Dummy pad to round total struct size up to 48 bytes
+    vec2 _pad1;       // Pad total struct size to 48 bytes
 };
 
-// Bindings
 layout(std430, set = 0, binding = 1) readonly buffer CellBuffer {
     PlateCell u_PlateCells[];
 };
@@ -27,7 +26,7 @@ layout(push_constant) uniform ComputePushConstants {
     uint numCells;
 } u_Params;
 
-const int K = 4; // Track 4 nearest cells
+const int K = 3;
 
 void main() {
     ivec2 pixelCoord = ivec2(gl_GlobalInvocationID.xy);
@@ -46,7 +45,7 @@ void main() {
         cos(phi) * sin(theta)
     );
 
-    // 2. K-Nearest Neighbor Search (Insertion Sort)
+    // 2. Find K Closest Plate Cells (Arc Distances)
     float kDists[K];
     uint kIndices[K];
 
@@ -56,13 +55,13 @@ void main() {
     }
 
     for (uint i = 0u; i < u_Params.numCells; i++) {
-        float dist = distance(spherePos, u_PlateCells[i].position);
+        float cosAngle = clamp(dot(spherePos, u_PlateCells[i].position), -1.0, 1.0);
+        float dist = acos(cosAngle);
 
         if (dist < kDists[K - 1]) {
             kDists[K - 1] = dist;
             kIndices[K - 1] = i;
 
-            // Sort new distance into the top-K list
             for (int j = K - 1; j > 0; j--) {
                 if (kDists[j] < kDists[j - 1]) {
                     float tempD = kDists[j - 1];
@@ -77,59 +76,92 @@ void main() {
         }
     }
 
-    // Closest cell defines primary ownership
-    PlateCell primaryCell = u_PlateCells[kIndices[0]];
-
-    // 3. Inverse Distance Weighting (IDW) for Base Terrain & Crust Type
+    // 3. BASELINE BLENDING (Continuous terrain interpolation across cell borders)
+    float kWeights[K];
     float totalWeight = 0.0;
-    float smoothBase = 0.0;
-
     for (int k = 0; k < K; k++) {
-        // Soft IDW falloff curve
-        float w = 1.0 / (pow(kDists[k], 2.0) + 0.001);
-        smoothBase += u_PlateCells[kIndices[k]].baseHeight * w;
-        totalWeight += w;
+        // IDW weighting curve for smooth continental transition
+        kWeights[k] = 1.0 / (pow(kDists[k], 2.5) + 0.0001);
+        totalWeight += kWeights[k];
     }
-    smoothBase /= totalWeight;
+
+    float smoothBase = 0.0;
+    for (int k = 0; k < K; k++) {
+        kWeights[k] /= totalWeight; // Normalize
+        smoothBase += u_PlateCells[kIndices[k]].baseHeight * kWeights[k];
+    }
 
     float baseSeaLevel = u_Params.waterLevelRatio;
     float dynamicCrustType = smoothstep(baseSeaLevel - 0.05, baseSeaLevel + 0.05, smoothBase);
     float crustElevation = smoothBase;
 
-    // 4. K-Nearest Boundary Physics
-    // Allows neighbor plate influences to bleed deep across primary cell boundaries
-    float influenceRadius = 0.5; // Radius past cell centers (in spherical arc distance)
+    // 4. STRUCTURAL FAULT LINE DEFORMATION (Additions / Subtractions)
     float deformationSum = 0.0;
+    
+    // Control width of mountain ranges and trenches along fault line (e.g. 0.12 radians arc dist)
+    float faultHalfWidth = 0.12; 
 
-    for (int k = 1; k < K; k++) {
-        PlateCell neighborCell = u_PlateCells[kIndices[k]];
+    for (int i = 0; i < K - 1; i++) {
+        for (int j = i + 1; j < K; j++) {
+            uint idxA = kIndices[i];
+            uint idxB = kIndices[j];
 
-        // Only calculate forces across different tectonic plates
-        if (primaryCell.plateId != neighborCell.plateId) {
-            float distToNeighbor = kDists[k];
-            float boundaryMask = smoothstep(influenceRadius, 0.0, distToNeighbor);
+            // Deterministic ordering prevents sign flipping across cell boundaries
+            if (idxA > idxB) {
+                uint temp = idxA;
+                idxA = idxB;
+                idxB = temp;
+            }
 
-            if (boundaryMask > 0.0) {
-                vec3 boundaryDir = normalize(neighborCell.position - primaryCell.position);
-                vec3 relVelocity = primaryCell.velocity - neighborCell.velocity;
-                float convergence = dot(relVelocity, boundaryDir);
+            PlateCell cellA = u_PlateCells[idxA];
+            PlateCell cellB = u_PlateCells[idxB];
 
-                if (convergence > 0.0) {
-                    // Convergent Boundaries (Uplift vs Trench)
-                    float continentalFactor = smoothstep(0.3, 0.7, dynamicCrustType);
-                    float uplift = convergence * 0.45 * boundaryMask * continentalFactor;
-                    float arc = sin(boundaryMask * 3.14159265);
-                    float trench = (convergence * 0.35 * arc - (1.0 - dynamicCrustType) * 0.15 * boundaryMask) * (1.0 - continentalFactor);
+            if (cellA.plateId != cellB.plateId) {
+                vec3 cellVector = cellB.position - cellA.position;
+                float dist12 = length(cellVector);
+                if (dist12 < 0.0001) continue;
 
-                    deformationSum += (uplift + trench);
-                } else {
-                    // Divergent Boundaries (Ridge vs Rift)
-                    float divergence = abs(convergence);
-                    float ridgeFactor = 1.0 - smoothstep(0.3, 0.7, dynamicCrustType);
-                    float ridge = divergence * 0.20 * boundaryMask * ridgeFactor;
-                    float rift = -divergence * 0.30 * boundaryMask * (1.0 - ridgeFactor);
+                vec3 boundaryDir = cellVector / dist12;
 
-                    deformationSum += (ridge + rift);
+                // Perpendicular distance to the midplane fault line separating cellA and cellB
+                vec3 midPoint = (cellA.position + cellB.position) * 0.5;
+                float distFromFault = abs(dot(spherePos - midPoint, boundaryDir));
+
+                // Localized fault mask: 1.0 directly on the seam, zero past faultHalfWidth
+                float faultMask = smoothstep(faultHalfWidth, 0.0, distFromFault);
+
+                if (faultMask > 0.0) {
+                    // Combine fault mask with pair participation weight to prevent seams at 3-way corners
+                    float blendWeight = faultMask * (kWeights[i] + kWeights[j]);
+
+                    vec3 relVel = cellA.velocity - cellB.velocity;
+                    float convergence = dot(relVel, boundaryDir);
+
+                    if (convergence > 0.0) {
+                        // CONVERGENT: ADDITION (Uplift) or SUBTRACTION (Trench)
+                        float continentalFactor = smoothstep(0.3, 0.7, dynamicCrustType);
+
+                        // Orogeny mountain uplift (Additive)
+                        float uplift = convergence * 0.50 * continentalFactor;
+
+                        // Subduction ocean trench (Subtractive)
+                        float arcProfile = sin(faultMask * 3.14159265);
+                        float trench = -(convergence * 0.35 * arcProfile + (1.0 - dynamicCrustType) * 0.15) * (1.0 - continentalFactor);
+
+                        deformationSum += (uplift + trench) * blendWeight;
+                    } else {
+                        // DIVERGENT: ADDITION (Mid-Ocean Ridge) or SUBTRACTION (Rift Valley)
+                        float divergence = abs(convergence);
+                        float ridgeFactor = 1.0 - smoothstep(0.3, 0.7, dynamicCrustType);
+
+                        // Oceanic spreading ridge (Additive)
+                        float ridge = divergence * 0.30 * ridgeFactor;
+
+                        // Continental rift valley (Subtractive)
+                        float rift = -divergence * 0.40 * (1.0 - ridgeFactor);
+
+                        deformationSum += (ridge + rift) * blendWeight;
+                    }
                 }
             }
         }
@@ -143,5 +175,5 @@ void main() {
     float humidity = clamp(sin(latitude * 3.14159265) * (1.0 - abs(crustElevation - baseSeaLevel)), 0.0, 1.0);
 
     // 6. Output to Storage Image
-    imageStore(u_OutRawHeightMap, pixelCoord, vec4(crustElevation, temperature, humidity, float(primaryCell.plateId)));
+    imageStore(u_OutRawHeightMap, pixelCoord, vec4(crustElevation, temperature, humidity, float(u_PlateCells[kIndices[0]].plateId) / float(u_Params.numPlates)));
 }

@@ -499,7 +499,12 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         // 6. Write image to PNG
         using var stream = File.OpenWrite(filePath);
         var writer = new ImageWriter();
-        writer.WritePng(rgba8Data, (int)width, (int)height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, stream);
+        if (filePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            writer.WritePng(rgba8Data, (int)width, (int)height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, stream);
+        else if (filePath.EndsWith(".hdr", StringComparison.OrdinalIgnoreCase))
+            writer.WriteHdr(rgba8Data, (int)width, (int)height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, stream);
+        else
+            throw new NotSupportedException($"File extension not supported for saving: {filePath}");
     }
 
     private unsafe void CopyImageToBuffer(Image image, Buffer buffer, uint width, uint height)

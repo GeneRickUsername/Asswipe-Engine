@@ -126,10 +126,18 @@ vec3 SampleCascadeTrilinear(vec3 worldPos, vec3 N, uint cascadeIdx) {
 // =============================================================================
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
-float TraceShadowRay(vec3 worldPos, vec3 N, vec3 rayDir, float maxDistance) {
-    // 1. Calculate normal and light direction offset
-    // Pushing along L prevents self-intersection when surfaces are flat relative to camera view
-    vec3 rayOrigin = worldPos + (N * 0.5) + (rayDir * 0.02);
+float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
+    // Surface normal facing relative to camera view
+    float NdotV = max(dot(N, V), 0.0);
+    
+    // Scale bias linearly with distance, plus an extra push for surfaces facing away/grazing camera view
+    float distBias = max(1.0, distToCam * 0.05); // Base multiplier grows with camera distance
+    float angleBias = 1.0 + (1.0 - NdotV) * 2.0;  // Up to 3x push for grazing angles
+    
+    float normalCoeff = 0.05 * distBias * angleBias;
+    float dirCoeff    = 0.02 * distBias;
+
+    vec3 rayOrigin = worldPos + (N * normalCoeff) + (rayDir * dirCoeff);
 
     rayQueryEXT rayQuery;
     rayQueryInitializeEXT(
@@ -138,9 +146,9 @@ float TraceShadowRay(vec3 worldPos, vec3 N, vec3 rayDir, float maxDistance) {
         gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT | gl_RayFlagsSkipClosestHitShaderEXT,
         0xFF,
         rayOrigin, 
-        0.01,               // Start tMin outside the immediate local geometry boundary
+        0.001,                             // Keep tMin small since rayOrigin was already moved
         rayDir, 
-        maxDistance - 0.04  // Shorten tMax proportionally
+        maxDistance - (dirCoeff * 2.0)     // Adjust maxDistance proportionally
     );
 
     while (rayQueryProceedEXT(rayQuery)) {}
@@ -166,6 +174,8 @@ void main() {
     vec3 albedo   = texelFetch(u_RT0, pixelCoord, 0).rgb;
     vec3 N        = normalize(texelFetch(u_RT1, pixelCoord, 0).rgb * 2.0 - 1.0);
     vec3 worldPos = ReconstructWorldPos(uv, depth);
+    vec3 V = normalize(pc.cameraPos.xyz - worldPos);
+    float distToCam = length(worldPos - pc.cameraPos.xyz);
 
     // 1. EVALUATE DIRECT LIGHTING
     vec3 directAccumulation = vec3(0.0);
@@ -209,7 +219,7 @@ void main() {
         float shadowFactor = 0.0;
 
         if (NdotL > 0.0) {
-            shadowFactor = TraceShadowRay(worldPos, N, L, maxDistance);
+            shadowFactor = TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam);
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
@@ -217,7 +227,6 @@ void main() {
     }
 
     // 2. EVALUATE INDIRECT LIGHTING (SH CASCADES)
-    float distToCam = length(worldPos - pc.cameraPos.xyz);
     uint cascadeIdx = 0;
     if (distToCam > 32.0) {
         cascadeIdx = 2;
