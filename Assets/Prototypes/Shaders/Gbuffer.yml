@@ -1,0 +1,12 @@
+- type: shader
+  id: "gbuffer"
+  VertexShaderPath: "Assets/Shaders/gbuffer.vert"
+  FragmentShaderPath: "Assets/Shaders/gbuffer.frag"
+  CullMode: "Back"
+  DepthTest: true
+  DepthWrite: true
+  DepthCompareOp: "Less"
+  BlendEnable: false
+  AdditiveBlend: false
+  PushConstantSize: 64
+  PushConstantStages: "VertexFragment"

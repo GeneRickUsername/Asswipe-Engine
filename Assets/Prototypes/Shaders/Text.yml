@@ -1,0 +1,12 @@
+- type: shader
+  id: "text"
+  VertexShaderPath: "Assets/Shaders/text.vert"
+  FragmentShaderPath: "Assets/Shaders/text.frag"
+  CullMode: "None"
+  DepthTest: true
+  DepthWrite: false
+  DepthCompareOp: "LessOrEqual"
+  BlendEnable: true
+  AdditiveBlend: false
+  PushConstantSize: 128
+  PushConstantStages: "VertexFragment"

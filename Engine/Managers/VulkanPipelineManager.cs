@@ -1,23 +1,87 @@
 ﻿using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Engine.Managers;
 
 public class VulkanPipelineManager : IDisposable
 {
     private readonly VulkanContext _vulkan;
+    private readonly Dictionary<string, (VulkanPipelineBuilder Builder, Pipeline Pipeline, PipelineLayout Layout)> _pipelines = new();
 
-    public VulkanPipelineBuilder GBufferPipelineBuilder { get; private set; }
-    public VulkanPipelineBuilder TextPipelineBuilder { get; private set; }
-    public VulkanPipelineBuilder DeferredLightingPipelineBuilder { get; private set; }
+    // Keep legacy properties if needed elsewhere, or fetch from dictionary
+    public VulkanPipelineBuilder GBufferPipelineBuilder => _pipelines["gbuffer"].Builder;
+    public VulkanPipelineBuilder TextPipelineBuilder => _pipelines["text"].Builder;
+    public VulkanPipelineBuilder DeferredLightingPipelineBuilder => _pipelines["deferred_lighting"].Builder;
 
     public VulkanPipelineManager(VulkanContext vulkan)
     {
         _vulkan = vulkan;
     }
 
+    /// <summary>
+    /// Register an already-built VulkanPipelineBuilder under a unique name/ID.
+    /// </summary>
+    public void RegisterPipeline(string name, VulkanPipelineBuilder builder)
+    {
+        _pipelines[name] = (builder, builder.Pipeline, builder.PipelineLayout);
+    }
+
+    /// <summary>
+    /// Procedurally compile and register a graphics pipeline.
+    /// </summary>
+    public VulkanPipelineBuilder RegisterPipeline(
+        string name,
+        string vertShaderPath,
+        string? fragShaderPath,
+        Format[] colorFormats,
+        Format depthFormat,
+        FoxPipelineFactory.PipelineConfig config,
+        DescriptorSetLayout[]? layouts = null,
+        VertexInputBindingDescription? vertexBinding = null,
+        VertexInputAttributeDescription[]? vertexAttributes = null)
+    {
+        using var compiler = new RuntimeShaderCompiler();
+
+        byte[] vertBytes = compiler.LoadShaderFromFile(vertShaderPath, ShaderKind.VertexShader);
+        byte[]? fragBytes = !string.IsNullOrEmpty(fragShaderPath)
+            ? compiler.LoadShaderFromFile(fragShaderPath, ShaderKind.FragmentShader)
+            : null;
+
+        var builder = FoxPipelineFactory.BuildGraphicsPipeline(
+            _vulkan.Vk,
+            _vulkan.Device,
+            vertBytes,
+            fragBytes,
+            colorFormats,
+            depthFormat,
+            config,
+            layouts,
+            vertexBinding,
+            vertexAttributes
+        );
+
+        _pipelines[name] = (builder, builder.Pipeline, builder.PipelineLayout);
+        return builder;
+    }
+
+    /// <summary>
+    /// Retrieve a registered procedural pipeline builder by name.
+    /// </summary>
+    public VulkanPipelineBuilder GetPipeline(string name)
+    {
+        if (_pipelines.TryGetValue(name, out var entry))
+            return entry.Builder;
+
+        throw new KeyNotFoundException($"[VulkanPipelineManager] Pipeline with name '{name}' was not found.");
+    }
+
+    /// <summary>
+    /// Initial procedural batch compilation matching your engine setup.
+    /// </summary>
     public void CompilePipelines(
         Format colorFormat,
         Format depthFormat,
@@ -26,34 +90,63 @@ public class VulkanPipelineManager : IDisposable
         DescriptorSetLayout deferredSet0Layout,
         DescriptorSetLayout shadowSet1Layout)
     {
-        using var compiler = new RuntimeShaderCompiler();
-        byte[] gbufferVert = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.vert", ShaderKind.VertexShader);
-        byte[] gbufferFrag = compiler.LoadShaderFromFile("Assets/Shaders/gbuffer.frag", ShaderKind.FragmentShader);
-        byte[] textVert = compiler.LoadShaderFromFile("Assets/Shaders/text.vert", ShaderKind.VertexShader);
-        byte[] textFrag = compiler.LoadShaderFromFile("Assets/Shaders/text.frag", ShaderKind.FragmentShader);
-        byte[] deferredVert = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.vert", ShaderKind.VertexShader);
-        byte[] deferredFrag = compiler.LoadShaderFromFile("Assets/Shaders/deferred_lighting.frag", ShaderKind.FragmentShader);
-
         Format[] gBufferFormats = { Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm, Format.R8G8B8A8Unorm };
 
-        GBufferPipelineBuilder = FoxPipelineFactory.CreateGBufferPipeline(
-            _vulkan.Vk, _vulkan.Device, gbufferVert, gbufferFrag, depthFormat, gBufferFormats,
-            new[] { gBufferMaterialLayout, gBufferSkinningLayout }
+        // 1. Standard G-Buffer Pipeline
+        RegisterPipeline(
+            "gbuffer",
+            "Assets/Shaders/gbuffer.vert",
+            "Assets/Shaders/gbuffer.frag",
+            gBufferFormats,
+            depthFormat,
+            new FoxPipelineFactory.PipelineConfig(PushConstantSize: 64),
+            new[] { gBufferMaterialLayout, gBufferSkinningLayout },
+            Vertex.GetBindingDescription(),
+            Vertex.GetAttributeDescriptions()
         );
 
-        TextPipelineBuilder = FoxPipelineFactory.Create3DTextPipeline(
-            _vulkan.Vk, _vulkan.Device, textVert, textFrag, depthFormat, gBufferFormats,
-            new[] { gBufferMaterialLayout }
+        // 2. 3D Text Pipeline
+        RegisterPipeline(
+            "text",
+            "Assets/Shaders/text.vert",
+            "Assets/Shaders/text.frag",
+            gBufferFormats,
+            depthFormat,
+            new FoxPipelineFactory.PipelineConfig(
+                CullMode: CullModeFlags.None,
+                DepthTest: true,
+                DepthWrite: false,
+                DepthOp: CompareOp.LessOrEqual,
+                BlendEnable: true
+            ),
+            new[] { gBufferMaterialLayout },
+            Vertex.GetBindingDescription(),
+            Vertex.GetAttributeDescriptions()
         );
 
-        DeferredLightingPipelineBuilder = FoxPipelineFactory.CreateDeferredLightingPipeline(
-            _vulkan.Vk, _vulkan.Device, deferredVert, deferredFrag, colorFormat,
+        // 3. Deferred Lighting Pipeline
+        RegisterPipeline(
+            "deferred_lighting",
+            "Assets/Shaders/deferred_lighting.vert",
+            "Assets/Shaders/deferred_lighting.frag",
+            new[] { colorFormat },
+            Format.Undefined,
+            new FoxPipelineFactory.PipelineConfig(
+                CullMode: CullModeFlags.None,
+                DepthTest: false,
+                DepthWrite: false,
+                DepthOp: CompareOp.Always,
+                AdditiveBlend: true,
+                PushConstantSize: 128 // Or sizeof(DeferredLightingPushConstants)
+            ),
             new[] { deferredSet0Layout, shadowSet1Layout }
         );
     }
 
     public void Dispose()
     {
-        _vulkan?.Dispose();
+        // Pipeline handles are typically managed/destroyed inside your builders or pass classes,
+        // but you can clear the dictionary mappings here safely.
+        _pipelines.Clear();
     }
 }

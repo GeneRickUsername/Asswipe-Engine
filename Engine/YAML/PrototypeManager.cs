@@ -1,5 +1,10 @@
 ﻿using System.Reflection;
+using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Graphics.Pipelines;
+using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
 using Asswipe.Engine.Prototypes;
+using Silk.NET.Vulkan;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -94,24 +99,23 @@ public class PrototypeManager : EngineClass
                         continue;
                     }
 
-                    // 1. DATA PROTOTYPE ROUTE (e.g. "MartialArts", "Recipe", "Tile")
-                    if (_prototypeTypes.TryGetValue(typeName, out Type? targetType))
-                    {
-                        // Convert raw dictionary back to YAML text, then deserialize directly into target class
-                        string yamlText = serializer.Serialize(rawDoc);
-                        if (deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
-                        {
-                            _dataPrototypes[targetType][dataProto.ID] = dataProto;
-                            LogInfo($"Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
-                        }
-                    }
-                    // 2. FLECS ENTITY BLUEPRINT ROUTE
-                    else if (typeName.Equals("Entity", StringComparison.OrdinalIgnoreCase))
+                    // 1. FLECS ENTITY BLUEPRINT ROUTE (Check this FIRST so entities aren't treated as flat data prototypes)
+                    if (typeName.Equals("entity", StringComparison.OrdinalIgnoreCase))
                     {
                         var bp = ParseBlueprintFromYamlData(rawDoc);
                         if (bp != null)
                         {
                             deferredEntityBlueprints.Add(bp);
+                        }
+                    }
+                    // 2. DATA PROTOTYPE ROUTE (e.g. "ShaderPrototype", "ChildPrototype")
+                    else if (_prototypeTypes.TryGetValue(char.ToUpperInvariant(typeName[0]) + typeName.Substring(1), out Type? targetType))
+                    {
+                        string yamlText = serializer.Serialize(rawDoc);
+                        if (deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
+                        {
+                            _dataPrototypes[targetType][dataProto.ID] = dataProto;
+                            LogInfo($"Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
                         }
                     }
                     else
@@ -476,6 +480,65 @@ public class PrototypeManager : EngineClass
 
         _prototypes[bp.ID] = prefab;
         LogInfo($"Cached Entity Prototype: '{bp.ID}'");
+    }
+
+    /// <summary>
+    /// Finds all loaded ShaderPrototypes and compiles them into active Vulkan Pipelines.
+    /// </summary>
+    public void CompileShaderPrototypes(
+        Vk vk,
+        Device device,
+        Format colorFormat,
+        Format depthFormat,
+        VulkanPipelineManager pipelineManager,
+        params DescriptorSetLayout[] defaultDescriptorSetLayouts)
+    {
+        if (!_dataPrototypes.TryGetValue(typeof(ShaderPrototype), out var shaderDict))
+        {
+            LogInfo("[PrototypeManager] No ShaderPrototypes registered to compile.");
+            return;
+        }
+
+        foreach (var (id, protoObj) in shaderDict)
+        {
+            var proto = (ShaderPrototype)protoObj;
+
+            // Load SPIR-V Bytes from Disk
+            byte[] vertSpirv = File.ReadAllBytes(proto.VertexShaderPath);
+            byte[]? fragSpirv = !string.IsNullOrEmpty(proto.FragmentShaderPath)
+                ? File.ReadAllBytes(proto.FragmentShaderPath)
+                : null;
+
+            // Pack Configuration
+            var config = new FoxPipelineFactory.PipelineConfig(
+                CullMode: proto.CullMode,
+                DepthTest: proto.DepthTest,
+                DepthWrite: proto.DepthWrite,
+                DepthOp: proto.DepthCompareOp,
+                BlendEnable: proto.BlendEnable,
+                AdditiveBlend: proto.AdditiveBlend,
+                PushConstantSize: proto.PushConstantSize,
+                PushStages: proto.PushConstantStages
+            );
+
+            // Build Graphics Pipeline via FoxPipelineFactory
+            var builder = FoxPipelineFactory.BuildGraphicsPipeline(
+                vk,
+                device,
+                vertSpirv,
+                fragSpirv,
+                new[] { colorFormat },
+                depthFormat,
+                config,
+                defaultDescriptorSetLayouts,
+                Vertex.GetBindingDescription(),
+                Vertex.GetAttributeDescriptions()
+            );
+
+            // Register compiled pipeline into PipelineManager under prototype ID
+            pipelineManager.RegisterPipeline(id, builder);
+            LogInfo($"[PrototypeManager] Successfully compiled procedural shader pipeline: '{id}'");
+        }
     }
 
     /// <summary>

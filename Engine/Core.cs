@@ -48,6 +48,7 @@ public sealed class Core : EngineClass, IDisposable
         // Register all managers into ECS context
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
         SystemRegistry.AutoRegisterAllSystems(engine, this, World);
+        PrototypeManager.CompileShaderPrototypes(vk, materialManager);
 
         World.Set<EcsRest>(default);
         PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();
