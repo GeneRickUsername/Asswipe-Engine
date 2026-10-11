@@ -10,10 +10,10 @@ namespace Asswipe.Engine.Managers;
 
 public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>, IDisposable
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
-    private readonly PhysicalDevice _physicalDevice;
-    private readonly VulkanContext _vulkanContext;
+    [Dependency] private VulkanContext _vulkan = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
+    private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
 
     // ID tracking infrastructure identical to VulkanMeshManager
     private readonly Dictionary<string, uint> _pathToId = new();
@@ -23,13 +23,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
     private readonly DeferredDeletionQueue _deletionQueue = new();
 
-    public VulkanTextureManager(VulkanContext vulkanContext)
-    {
-        _vulkanContext = vulkanContext;
-        _vk = vulkanContext.Vk;
-        _device = vulkanContext.Device;
-        _physicalDevice = vulkanContext.PhysicalDevice;
-    }
+    public VulkanTextureManager() { }
 
     public void Tick()
     {
@@ -225,7 +219,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
     private unsafe void TransitionImageLayout(Image image, ImageLayout oldLayout, ImageLayout newLayout)
     {
-        _vulkanContext.ExecuteSingleTimeCommands(cmdBuffer =>
+        _vulkan.ExecuteSingleTimeCommands(cmdBuffer =>
         {
             ImageMemoryBarrier barrier = new()
             {
@@ -276,7 +270,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
     private unsafe void CopyBufferToImage(Buffer buffer, Image image, uint width, uint height)
     {
-        _vulkanContext.ExecuteSingleTimeCommands(cmdBuffer =>
+        _vulkan.ExecuteSingleTimeCommands(cmdBuffer =>
         {
             BufferImageCopy region = new()
             {
@@ -509,7 +503,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
     private unsafe void CopyImageToBuffer(Image image, Buffer buffer, uint width, uint height)
     {
-        _vulkanContext.ExecuteSingleTimeCommands(cmdBuffer =>
+        _vulkan.ExecuteSingleTimeCommands(cmdBuffer =>
         {
             BufferImageCopy region = new()
             {

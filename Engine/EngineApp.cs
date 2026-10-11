@@ -66,7 +66,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
-        BufferManager = new VulkanBufferManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, Vulkan.CommandPool, Vulkan.GraphicsQueue);
+        BufferManager = new VulkanBufferManager();
 
         // Initialize Splash system early so splash calls work during loading
         SplashPass = new SplashRenderPass(Vulkan, BufferManager);
@@ -89,45 +89,28 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.DescriptorPool);
         ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
 
-        SceneRayTracingManager = new SceneRayTracingManager(Vulkan);
-        MeshManager = new VulkanMeshManager(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, SceneRayTracingManager.KhrAccel, BufferManager);
+        SceneRayTracingManager = new SceneRayTracingManager();
+        MeshManager = new VulkanMeshManager();
         SceneRayTracingManager.Initialize(MeshManager);
-        TextureManager = new VulkanTextureManager(Vulkan);
-        MaterialManager = new VulkanMaterialManager(Vulkan, BufferManager, TextureManager, GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
+        TextureManager = new VulkanTextureManager();
+        MaterialManager = new VulkanMaterialManager(GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
 
         GBufferPass = new GBufferRenderPass(Vulkan.Vk, Vulkan.Device, BufferManager, GBufferSkinningSet1Layout);
-
-        DrawSplashText("Compiling Shaders...", 0.7f);
-
-        PipelineManager = new VulkanPipelineManager(Vulkan);
 
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes...", 0.7f);
 
-        Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager, "Assets/Prototypes");
+        Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager);
+        PipelineManager = new VulkanPipelineManager();
+        Core.Initialize(this, "Assets/Prototypes");
+        PipelineManager.CompileShaderPrototypes(this, PipelineManager);
+
+        DrawSplashText("Compiling Shaders...", 0.7f);
 
         PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         Window.FramebufferResize += OnFramebufferResize;
 
         OnSwapchainResized(PrimaryTarget.Swapchain.Extent);
-
-        // =========================================================================
-        // REGISTER ALL CORE INSTANCES INTO IOCMANAGER
-        // =========================================================================
-        IoCManager.Register(this);
-        IoCManager.Register(Vulkan);
-        IoCManager.Register(BufferManager);
-        IoCManager.Register(MeshManager);
-        IoCManager.Register(MaterialManager);
-        IoCManager.Register(TextureManager);
-        IoCManager.Register(SceneRayTracingManager);
-        IoCManager.Register(PipelineManager);
-        IoCManager.Register(GBufferPass);
-        IoCManager.Register(DeferredPass);
-        IoCManager.Register(ShadowPass);
-        IoCManager.Register(SplashPass);
-        IoCManager.Register(Core);
-
         // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
 
@@ -164,7 +147,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         var swapchain = PrimaryTarget.Swapchain;
         if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
-        MeshManager.Tick();
         Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
         Vulkan.Vk.CmdSetViewport(cmd, 0, 1, &viewport);
 
@@ -199,6 +181,8 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
         swapchain.EndFrame(cmd);
+        MeshManager.Tick();
+        TextureManager.Tick();
     }
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
@@ -234,6 +218,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         BufferManager.Dispose();
         Core.Dispose();
         Vulkan.Dispose();
+        IoCManager.DisposeAll();
     }
 
     protected virtual void OnStartup() { }

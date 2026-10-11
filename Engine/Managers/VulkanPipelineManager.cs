@@ -11,18 +11,14 @@ namespace Asswipe.Engine.Managers;
 
 public class VulkanPipelineManager : EngineClass, IDisposable
 {
-    private readonly VulkanContext _vulkan;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private PrototypeManager _proto = default!;
     private readonly Dictionary<string, (VulkanPipelineBuilder Builder, Pipeline Pipeline, PipelineLayout Layout)> _pipelines = new();
 
     // Keep legacy properties if needed elsewhere, or fetch from dictionary
     public VulkanPipelineBuilder GBufferPipelineBuilder => _pipelines["gbuffer"].Builder;
     public VulkanPipelineBuilder TextPipelineBuilder => _pipelines["text"].Builder;
     public VulkanPipelineBuilder DeferredLightingPipelineBuilder => _pipelines["deferred_lighting"].Builder;
-
-    public VulkanPipelineManager(VulkanContext vulkan)
-    {
-        _vulkan = vulkan;
-    }
 
     /// <summary>
     /// Register an already-built VulkanPipelineBuilder under a unique name/ID.
@@ -153,9 +149,9 @@ public class VulkanPipelineManager : EngineClass, IDisposable
     {
         var layoutMap = new Dictionary<ProtoId<DescriptorSetPrototype>, DescriptorSetLayout>();
 
-        if (!_dataPrototypes.TryGetValue(typeof(DescriptorSetPrototype), out var dict))
+        if (!_proto._dataPrototypes.TryGetValue(typeof(DescriptorSetPrototype), out var dict))
         {
-            LogInfo("[PrototypeManager] No DescriptorSetPrototypes registered to compile.");
+            LogInfo("No DescriptorSetPrototypes registered to compile.");
             return layoutMap;
         }
 
@@ -184,19 +180,19 @@ public class VulkanPipelineManager : EngineClass, IDisposable
     /// </summary>
     public void CompileShaderPrototypes(EngineApp engine, VulkanPipelineManager pipelineManager)
     {
-        if (!_dataPrototypes.TryGetValue(typeof(ShaderPrototype), out var shaderDict))
+        if (!_proto._dataPrototypes.TryGetValue(typeof(ShaderPrototype), out var shaderDict))
         {
             LogInfo("[PrototypeManager] No ShaderPrototypes registered to compile.");
             return;
         }
 
-        var vk = engine.Vulkan.Vk;
-        var device = engine.Vulkan.Device;
-        Format defaultDepthFormat = engine.Vulkan.FindDepthFormat();
+        var vk = _vulkan.Vk;
+        var device = _vulkan.Device;
+        Format defaultDepthFormat = _vulkan.FindDepthFormat();
         Format swapchainFormat = engine.PrimaryTarget.Swapchain.ImageFormat;
 
         // Layout mapping dictionary to link prototype names to engine descriptor layouts
-        var layoutMap = CompileDescriptorSetPrototypes(engine.Vulkan.Vk, engine.Vulkan.Device);
+        var layoutMap = CompileDescriptorSetPrototypes(_vulkan.Vk, _vulkan.Device);
         using var compiler = new RuntimeShaderCompiler();
 
         foreach (var (id, protoObj) in shaderDict)

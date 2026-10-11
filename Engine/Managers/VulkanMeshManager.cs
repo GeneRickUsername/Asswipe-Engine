@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using System.Runtime.CompilerServices;
-using Asswipe.Engine.Components;
 using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
@@ -14,11 +13,13 @@ namespace Asswipe.Engine.Managers;
 
 public class VulkanMeshManager : EngineClass, IDisposable
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
-    private readonly PhysicalDevice _physicalDevice;
-    private readonly KhrAccelerationStructure _khrAccel;
-    private readonly VulkanBufferManager _bufferManager;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private SceneRayTracingManager _ray = default!;
+    [Dependency] private VulkanBufferManager _buffer = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
+    private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
+    private KhrAccelerationStructure _khrAccel => _ray.KhrAccel;
     private readonly Assimp _assimp;
 
     private readonly Dictionary<string, uint> _pathToId = new();
@@ -28,18 +29,8 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
     private readonly DeferredDeletionQueue _deletionQueue = new();
 
-    public VulkanMeshManager(
-        Vk vk,
-        Device device,
-        PhysicalDevice physicalDevice,
-        KhrAccelerationStructure khrAccel,
-        VulkanBufferManager bufferManager)
+    public VulkanMeshManager()
     {
-        _vk = vk;
-        _device = device;
-        _physicalDevice = physicalDevice;
-        _khrAccel = khrAccel;
-        _bufferManager = bufferManager;
         _assimp = Assimp.GetApi();
     }
 
@@ -182,7 +173,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
 
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
-        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Count, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _bufferManager);
+        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Count, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
 
         return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData);
     }
@@ -218,7 +209,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         _vk.CreateBuffer(_device, &bufferInfo, null, out buffer);
 
-        memory = _bufferManager.AllocateBufferMemory(buffer, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        memory = _buffer.AllocateBufferMemory(buffer, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         void* mappedPtr;
         _vk.MapMemory(_device, memory, 0, bufferSize, 0, &mappedPtr);
@@ -257,7 +248,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
                 (uint)sizeof(T),
                 iBuffer,
                 (uint)indices.Length,
-                _bufferManager
+                _buffer
             );
         }
 

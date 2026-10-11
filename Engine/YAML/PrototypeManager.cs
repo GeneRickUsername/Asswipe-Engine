@@ -1,11 +1,5 @@
 ﻿using System.Reflection;
-using Asswipe.Engine.Graphics;
-using Asswipe.Engine.Graphics.Buffers;
-using Asswipe.Engine.Graphics.Vulkan;
-using Asswipe.Engine.Managers;
 using Asswipe.Engine.Prototypes;
-using Silk.NET.Shaderc;
-using Silk.NET.Vulkan;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -16,7 +10,7 @@ public class PrototypeManager : EngineClass
     public readonly IComponentRegistry ComponentRegistry;
     private readonly World _world;
     private readonly Dictionary<string, Entity> _prototypes = new();
-    private readonly Dictionary<Type, Dictionary<string, IPrototype>> _dataPrototypes = new();
+    public readonly Dictionary<Type, Dictionary<string, IPrototype>> _dataPrototypes = new();
     private readonly Dictionary<string, Type> _prototypeTypes = new();
 
     public PrototypeManager(World world, IComponentRegistry componentRegistry)

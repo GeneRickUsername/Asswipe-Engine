@@ -1,5 +1,4 @@
 ﻿using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Vulkan;
@@ -8,19 +7,20 @@ using Silk.NET.Vulkan.Extensions.KHR;
 
 namespace Asswipe.Engine.Managers;
 
-public unsafe class SceneRayTracingManager : IDisposable
+public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 {
+    [Dependency] private VulkanContext _vulkan = default!;
     public KhrAccelerationStructure KhrAccel { get; }
     public VulkanTLAS Tlas { get; }
     public VulkanMeshManager MeshManager;
 
-    public SceneRayTracingManager(VulkanContext Vulkan)
+    public SceneRayTracingManager()
     {
-        if (!Vulkan.Vk.TryGetDeviceExtension(Vulkan.Instance, Vulkan.Device, out KhrAccelerationStructure khrAccel))
+        if (!_vulkan.Vk.TryGetDeviceExtension(_vulkan.Instance, _vulkan.Device, out KhrAccelerationStructure khrAccel))
             throw new Exception("[EngineApp] VK_KHR_acceleration_structure extension is not supported or enabled.");
 
         KhrAccel = khrAccel;
-        Tlas = new VulkanTLAS(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice, KhrAccel);
+        Tlas = new VulkanTLAS(_vulkan.Vk, _vulkan.Device, _vulkan.PhysicalDevice, KhrAccel);
     }
 
     public void Initialize(VulkanMeshManager meshManager)

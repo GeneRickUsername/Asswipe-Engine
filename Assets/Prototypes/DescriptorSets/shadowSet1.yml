@@ -1,0 +1,7 @@
+- type: descriptorSet
+  id: shadowSet1
+  bindings:
+    - binding: 0
+      descriptorType: AccelerationStructureKhr
+      count: 1
+      stageFlags: FragmentBit | RaygenBitKhr

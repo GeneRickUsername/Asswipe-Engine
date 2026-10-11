@@ -1,0 +1,31 @@
+- type: descriptorSet
+  id: deferredSet0
+  bindings:
+    - binding: 0
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 1
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 2
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 3
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 4
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 5
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 6
+      descriptorType: UniformBuffer
+      count: 1
+      stageFlags: FragmentBit

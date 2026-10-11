@@ -15,7 +15,7 @@ namespace Asswipe.Engine.Systems.Terrain;
 
 public sealed class TerrainPhysicsSystem : EntitySystem
 {
-    [Dependency] private PlanetGenerationSystem Planet = default!;
+    [Dependency] private PlanetGenerationSystem _planet = default!;
 
     private const int PhysicsGridResolution = 8;
     private const float ProximityDistanceThreshold = 1500.0f;
@@ -133,7 +133,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
         (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
             node,
             PhysicsGridResolution,
-            Planet.PlanetData[node.PlanetEntity],
+            _planet.PlanetData[node.PlanetEntity],
             textureWidth,
             textureHeight,
             planetConfig.MaxElevationInMeters

@@ -2,7 +2,6 @@
 using System.Runtime.CompilerServices;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Managers;
 
@@ -10,10 +9,12 @@ public record MaterialKey(string AlbedoPath, string NormalPath);
 
 public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterialAsset>
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
-    private readonly VulkanTextureManager _textureManager;
-    private readonly DescriptorPool _descriptorPool;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanTextureManager _texture = default!;
+    [Dependency] private VulkanBufferManager _buffer = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
+    private DescriptorPool _descriptorPool => _vulkan.DescriptorPool;
     private readonly DescriptorSetLayout _materialLayout;
     private readonly DescriptorSetLayout _boneLayout;
 
@@ -35,30 +36,23 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     public DescriptorSet DefaultBoneDescriptorSet { get; private set; }
 
     public VulkanMaterialManager(
-        VulkanContext vulkanContext,
-        VulkanBufferManager bufferManager,
-        VulkanTextureManager textureManager,
         DescriptorSetLayout materialLayout,
         DescriptorSetLayout boneLayout)
     {
-        _vk = vulkanContext.Vk;
-        _device = vulkanContext.Device;
-        _textureManager = textureManager;
-        _descriptorPool = vulkanContext.DescriptorPool;
         _materialLayout = materialLayout;
         _boneLayout = boneLayout;
 
         // Load default textures required for fallback/unbound states
-        _defaultAlbedoId = _textureManager.GetOrLoad("Assets/Textures/default_white.png");
-        _defaultNormalId = _textureManager.GetOrLoad("Assets/Textures/default_normal.jpg");
-        _defaultDitherId = _textureManager.GetOrLoad("Assets/Textures/bayer_8x8.jpg");
+        _defaultAlbedoId = _texture.GetOrLoad("Assets/Textures/default_white.png");
+        _defaultNormalId = _texture.GetOrLoad("Assets/Textures/default_normal.jpg");
+        _defaultDitherId = _texture.GetOrLoad("Assets/Textures/bayer_8x8.jpg");
 
         // Create the default fallback material asset & expose its descriptor set
         VulkanMaterialAsset defaultMaterial = LoadAsset(new MaterialKey("Assets/Textures/default_white.png", "Assets/Textures/default_normal.jpg"));
         DefaultMaterialDescriptorSet = defaultMaterial.MaterialDescriptorSet;
 
         // Create default dummy bone SSBO and Descriptor Set 1
-        InitializeDefaultBoneDescriptorSet(bufferManager);
+        InitializeDefaultBoneDescriptorSet(_buffer);
     }
 
     private unsafe void InitializeDefaultBoneDescriptorSet(VulkanBufferManager vulkanBuffer)
@@ -129,17 +123,16 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         // 1. Get/Load underlying GPU textures
         uint albedoId = string.IsNullOrEmpty(key.AlbedoPath)
             ? _defaultAlbedoId
-            : _textureManager.GetOrLoad(key.AlbedoPath);
+            : _texture.GetOrLoad(key.AlbedoPath);
 
         uint normalId = string.IsNullOrEmpty(key.NormalPath)
             ? _defaultNormalId
-            : _textureManager.GetOrLoad(key.NormalPath);
-
+            : _texture.GetOrLoad(key.NormalPath);
         uint ditherId = _defaultDitherId;
 
-        VulkanTextureAsset albedoTex = _textureManager.Get(albedoId)!;
-        VulkanTextureAsset normalTex = _textureManager.Get(normalId)!;
-        VulkanTextureAsset ditherTex = _textureManager.Get(ditherId)!;
+        VulkanTextureAsset albedoTex = _texture.Get(albedoId)!;
+        VulkanTextureAsset normalTex = _texture.Get(normalId)!;
+        VulkanTextureAsset ditherTex = _texture.Get(ditherId)!;
 
         // 2. Allocate Set 0 Descriptor Set
         DescriptorSetLayout layout = _materialLayout;

@@ -5,14 +5,14 @@ using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Managers;
 
-public unsafe class VulkanBufferManager : IDisposable
+public unsafe class VulkanBufferManager : EngineClass, IDisposable
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
-    private readonly PhysicalDevice _physicalDevice;
-    private readonly CommandPool _commandPool;
-    private readonly Queue _queue;
-
+    [Dependency] private VulkanContext _vulkan = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
+    private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
+    private CommandPool _commandPool => _vulkan.CommandPool;
+    private Queue _queue => _vulkan.GraphicsQueue;
     // Fixed Engine Buffers
     public Buffer ProbeBuffer { get; private set; }
     public DeviceMemory ProbeMemory { get; private set; }
@@ -33,19 +33,9 @@ public unsafe class VulkanBufferManager : IDisposable
     public int MaxLights { get; }
 
     public VulkanBufferManager(
-        Vk vk,
-        Device device,
-        PhysicalDevice physicalDevice,
-        CommandPool commandPool,
-        Queue queue,
         int maxProbes = 256,
         int maxLights = 1024)
     {
-        _vk = vk;
-        _device = device;
-        _physicalDevice = physicalDevice;
-        _commandPool = commandPool;
-        _queue = queue;
         MaxProbes = maxProbes;
         MaxLights = maxLights;
 

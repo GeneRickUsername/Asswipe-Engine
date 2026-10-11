@@ -7,7 +7,7 @@ using Silk.NET.Windowing;
 
 namespace Asswipe.Engine.Graphics.Vulkan;
 
-public unsafe class VulkanContext : IDisposable
+public unsafe class VulkanContext : EngineClass, IDisposable
 {
     public Vk Vk { get; }
     public Instance Instance { get; private set; }

@@ -8,6 +8,7 @@ using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -16,16 +17,16 @@ namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
+    [Dependency] private VulkanPipelineManager _pipeline = default!;
+    [Dependency] private VulkanMaterialManager _material = default!;
+    [Dependency] private VulkanMeshManager _mesh = default!;
+    [Dependency] private VulkanContext _vulkan = default!;
+
     private const int MaxInstancesPerBatch = 512;
     private Query<RenderMeshComponent, TransformComponent> _renderQuery = default!;
 
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
-        var vk = engine.Vulkan.Vk;
-        var meshManager = engine.MeshManager;
-        var materialManager = engine.MaterialManager;
-        var pipelineManager = engine.PipelineManager;
-
         // Cache the query once during system registration
         _renderQuery = world.Query<RenderMeshComponent, TransformComponent>();
 
@@ -49,7 +50,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     _renderQuery.Each((Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
                     {
                         uint meshId = meshComp.MeshId;
-                        if (meshManager.GetMesh(meshId) == null) return;
+                        if (_mesh.GetMesh(meshId) == null) return;
 
                         // Update bones if entity is skinned (fetching mapped span inline avoids ref struct capture errors)
                         if (e.Has<SkinnedMeshComponent>())
@@ -91,10 +92,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     Format depthFormat = engine.DeferredPass.DepthTarget.Format;
                     ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
 
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, aspect);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, aspect);
 
                     RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
                     ClearValue clearValue = new() { Color = new ClearColorValue(0f, 0f, 0f, 0f) };
@@ -123,7 +124,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         PDepthAttachment = &depthAttachment
                     };
 
-                    vk.CmdBeginRendering(cmd, &gbufferPassInfo);
+                    _vulkan.Vk.CmdBeginRendering(cmd, &gbufferPassInfo);
 
                     // =========================================================================
                     // 3. PROCESS GBUFFER INSTANCED BATCHES
@@ -141,11 +142,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         if (firstItem.PipelineId != currentPipelineId)
                         {
                             currentPipelineId = firstItem.PipelineId;
-                            currentPipeline = pipelineManager.GetPipeline(currentPipelineId);
-                            vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, currentPipeline.Pipeline);
+                            currentPipeline = _pipeline.GetPipeline(currentPipelineId);
+                            _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, currentPipeline.Pipeline);
                         }
 
-                        VulkanMeshAsset mesh = meshManager.GetMesh(firstItem.MeshId)!;
+                        VulkanMeshAsset mesh = _mesh.GetMesh(firstItem.MeshId)!;
 
                         int batchSize = 0;
                         while (batchStart + batchSize < items.Count && batchSize < MaxInstancesPerBatch)
@@ -173,14 +174,14 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                         Buffer vBuffer = mesh.VertexBuffer;
                         ulong offset = 0;
-                        vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                        vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
+                        _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
+                        _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
 
                         DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
-                        descriptorSets[0] = materialManager.DefaultMaterialDescriptorSet;
+                        descriptorSets[0] = _material.DefaultMaterialDescriptorSet;
                         descriptorSets[1] = engine.GBufferPass.SkinningDescriptorSet;
 
-                        vk.CmdBindDescriptorSets(
+                        _vulkan.Vk.CmdBindDescriptorSets(
                             cmd,
                             PipelineBindPoint.Graphics,
                             currentPipeline!.PipelineLayout,
@@ -192,7 +193,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         );
 
                         Matrix4x4 viewProj = ctx.ViewProjectionMatrix;
-                        vk.CmdPushConstants(
+                        _vulkan.Vk.CmdPushConstants(
                             cmd,
                             currentPipeline.PipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
@@ -201,7 +202,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             &viewProj
                         );
 
-                        vk.CmdDrawIndexed(
+                        _vulkan.Vk.CmdDrawIndexed(
                             cmd,
                             indexCount: mesh.IndexCount,
                             instanceCount: (uint)batchSize,
@@ -214,18 +215,18 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         batchStart += batchSize;
                     }
 
-                    vk.CmdEndRendering(cmd);
+                    _vulkan.Vk.CmdEndRendering(cmd);
 
                     // =========================================================================
                     // 4. PROCESS POST-PROCESS / LIGHTING PASSES
                     // =========================================================================
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, engine.DeferredPass.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
 
                     var swapchain = engine.PrimaryTarget.Swapchain;
-                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
                     RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
                         swapchain.SwapchainImageViews[swapchain.ImageIndex],
@@ -242,16 +243,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         PColorAttachments = &lightingAttachment
                     };
 
-                    vk.CmdBeginRendering(cmd, &lightingPassInfo);
+                    _vulkan.Vk.CmdBeginRendering(cmd, &lightingPassInfo);
 
-                    var lightingPipeline = pipelineManager.GetPipeline("deferred_lighting");
-                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, lightingPipeline.Pipeline);
+                    var lightingPipeline = _pipeline.GetPipeline("deferred_lighting");
+                    _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, lightingPipeline.Pipeline);
 
                     DescriptorSet* lightingSets = stackalloc DescriptorSet[2];
                     lightingSets[0] = engine.DeferredPass.DescriptorSet;
                     lightingSets[1] = engine.ShadowPass.ShadowDescriptorSets[swapchain.CurrentFrame];
 
-                    vk.CmdBindDescriptorSets(
+                    _vulkan.Vk.CmdBindDescriptorSets(
                         cmd,
                         PipelineBindPoint.Graphics,
                         lightingPipeline.PipelineLayout,
@@ -264,7 +265,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     fixed (DeferredLightingPushConstants* pushData = &ctx.DeferredLightingPushConstants)
                     {
-                        vk.CmdPushConstants(
+                        _vulkan.Vk.CmdPushConstants(
                             cmd,
                             lightingPipeline.PipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
@@ -274,8 +275,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         );
                     }
 
-                    vk.CmdDraw(cmd, 3, 1, 0, 0);
-                    vk.CmdEndRendering(cmd);
+                    _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
+                    _vulkan.Vk.CmdEndRendering(cmd);
                 }
             });
     }

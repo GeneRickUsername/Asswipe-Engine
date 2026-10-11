@@ -1,5 +1,4 @@
-﻿using Asswipe.Engine.Components.Context;
-using Asswipe.Engine.Managers;
+﻿using Asswipe.Engine.Managers;
 using Asswipe.Engine.Physics;
 using Asswipe.Engine.Pipelines;
 using Asswipe.Engine.YAML;
@@ -30,8 +29,7 @@ public sealed class Core : EngineClass, IDisposable
         Vk vk,
         VulkanMeshManager meshManager,
         VulkanTextureManager textureManager,
-        VulkanMaterialManager materialManager,
-        string prototypesDirectory = "Prototypes")
+        VulkanMaterialManager materialManager)
     {
         Instance = this;
         World = World.Create();
@@ -45,12 +43,6 @@ public sealed class Core : EngineClass, IDisposable
         SystemRegistry = new SystemRegistry();
         PhysicsContext = new PhysicsContext();
 
-        // Register all managers into ECS context
-        PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
-        SystemRegistry.AutoRegisterAllSystems(engine, this, World);
-        engine.DrawSplashText("Compiling shader prototypes...");
-        PrototypeManager.CompileShaderPrototypes(engine, engine.PipelineManager);
-
         World.Set<EcsRest>(default);
         engine.DrawSplashText("Building FLECS Pipelines...", 0.0f);
         PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();
@@ -63,6 +55,13 @@ public sealed class Core : EngineClass, IDisposable
         engine.DrawSplashText("Building FLECS Pipelines...", 0.80f);
         ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
         engine.DrawSplashText("Building FLECS Pipelines...", 1);
+    }
+
+    public void Initialize(EngineApp engine, string prototypesDirectory = "Prototypes")
+    {
+        PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
+        SystemRegistry.AutoRegisterAllSystems(engine, this, World);
+        engine.DrawSplashText("Compiling shader prototypes...");
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)

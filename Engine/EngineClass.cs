@@ -1,5 +1,11 @@
 ﻿namespace Asswipe.Engine;
 
+public static class InjectionContext
+{
+    [ThreadStatic]
+    public static bool SuppressAutoInject;
+}
+
 public abstract class EngineClass
 {
     protected EngineClass()
@@ -9,13 +15,14 @@ public abstract class EngineClass
         {
             IoCManager.RegisterInstance(this, interfaceType);
         }
-        IoCManager.InjectDependencies(this);
+
+        if (!InjectionContext.SuppressAutoInject)
+        {
+            IoCManager.InjectDependencies(this);
+        }
     }
 
-    public void LogInfo(string message)
-    {
-        Console.WriteLine($"[{this.GetType().Name}] {message}");
-    }
+    public void LogInfo(string message) => Console.WriteLine($"[{GetType().Name}] {message}");
 
     public void LogWarning(string message)
     {

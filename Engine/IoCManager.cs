@@ -34,6 +34,17 @@ public static class IoCManager
     }
 
     /// <summary>
+    /// Injects all registered dependencies into all registered instances.
+    /// </summary>
+    public static void InjectAllRegistered()
+    {
+        foreach (var instance in _registeredTypes.Values.Distinct().ToList())
+        {
+            InjectDependencies(instance);
+        }
+    }
+
+    /// <summary>
     /// Injects [Dependency]-marked fields and properties into the target object.
     /// </summary>
     public static void InjectDependencies(object target)
@@ -93,4 +104,16 @@ public static class IoCManager
         dependency = null;
         return false;
     }
+    public static void DisposeAll()
+    {
+        foreach (var instance in _registeredTypes.Values)
+        {
+            if (instance is IDisposable disposable && instance != IoCManager.Resolve<EngineApp>())
+            {
+                disposable.Dispose();
+            }
+        }
+        _registeredTypes.Clear();
+    }
+
 }
