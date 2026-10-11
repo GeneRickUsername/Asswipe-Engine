@@ -12,6 +12,7 @@ public struct PlanetComponent : IComponent
     public uint ErodedHeightTextureId; 
     public bool IsGenerated;
     public float MaxElevationInMeters;
+    public uint MeshId;
 
     public PlanetComponent(float radius = 6371000f, int chunkResolution = 32)
     {

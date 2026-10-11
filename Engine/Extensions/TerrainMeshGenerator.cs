@@ -7,6 +7,53 @@ namespace Asswipe.Engine.Extensions;
 
 public static class TerrainMeshGenerator
 {
+    /// <summary>
+    /// Generates a static, flat base grid mesh (ranging from [0, 1] in local X/Y) 
+    /// to be shared across all instanced terrain chunks and displaced entirely on the GPU.
+    /// </summary>
+    public static (Vertex[] Vertices, uint[] Indices) GenerateBaseGrid(int res)
+    {
+        Vertex[] vertices = new Vertex[res * res];
+        uint[] indices = new uint[(res - 1) * (res - 1) * 6];
+
+        int vIndex = 0;
+        for (int y = 0; y < res; y++)
+        {
+            for (int x = 0; x < res; x++)
+            {
+                float u = (float)x / (res - 1);
+                float v = (float)y / (res - 1);
+
+                vertices[vIndex++] = new Vertex
+                {
+                    Position = new Vector3(u, v, 0.0f),
+                    Normal = new Vector3(0.0f, 0.0f, 1.0f),
+                    UV = new Vector2(u, v)
+                };
+            }
+        }
+
+        int iIndex = 0;
+        for (int y = 0; y < res - 1; y++)
+        {
+            for (int x = 0; x < res - 1; x++)
+            {
+                uint row1 = (uint)(y * res + x);
+                uint row2 = (uint)((y + 1) * res + x);
+
+                indices[iIndex++] = row1;
+                indices[iIndex++] = row1 + 1;
+                indices[iIndex++] = row2;
+
+                indices[iIndex++] = row1 + 1;
+                indices[iIndex++] = row2 + 1;
+                indices[iIndex++] = row2;
+            }
+        }
+
+        return (vertices, indices);
+    }
+
     public static (Vertex[] Vertices, uint[] Indices, Vector3D<double> ChunkCenter) GenerateChunkMeshData(
         QuadtreeComponent node,
         int res,

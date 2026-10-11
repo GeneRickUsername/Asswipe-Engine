@@ -16,7 +16,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
 
     public VulkanBuffer InstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
-
+    public VulkanBuffer TerrainInstanceSsbo { get; private set; }
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
@@ -31,6 +31,12 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
 
         GlobalBoneSsbo = _buffer.CreateBuffer(
             size: 10000 * (ulong)Marshal.SizeOf<Matrix4x4>(),
+            usage: BufferUsageFlags.StorageBufferBit,
+            properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
+
+        TerrainInstanceSsbo = _buffer.CreateBuffer(
+            size: 4096 * (ulong)Marshal.SizeOf<TerrainInstanceData>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );

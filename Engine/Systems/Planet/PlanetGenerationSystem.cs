@@ -1,14 +1,23 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components.Context;
+using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
 using Asswipe.Engine.Pipelines.Shaders;
+using Asswipe.Engine.Prototypes;
+using Asswipe.Engine.YAML;
 using Flecs.NET.Core;
 
 namespace Asswipe.Engine.Systems.Planet;
 
 public sealed class PlanetGenerationSystem : EntitySystem
 {
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanBufferManager _buffer = default!;
+    [Dependency] private VulkanTextureManager _texture = default!;
+
     private PlanetComputePipeline? _planetPipeline;
     public Dictionary<Entity, float[]> PlanetData = new();
 
@@ -16,9 +25,9 @@ public sealed class PlanetGenerationSystem : EntitySystem
     {
         // Reuse a single pipeline instance rather than instantiating on every observer invocation
         _planetPipeline ??= new PlanetComputePipeline(
-            engine.Vulkan,
-            engine.BufferManager,
-            engine.TextureManager
+            _vulkan,
+            _buffer,
+            _texture
         );
 
         world.Observer<PlanetComponent>("OnPlanetConfigured")
@@ -44,14 +53,24 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 );
 
                 // 3. Update the component values
-                config.RawHeightTextureId = engine.TextureManager.RegisterTexture(rawTex);
-                config.ErodedHeightTextureId = engine.TextureManager.RegisterTexture(erodedTex);
+                config.RawHeightTextureId = _texture.RegisterTexture(rawTex);
+                config.ErodedHeightTextureId = _texture.RegisterTexture(erodedTex);
                 config.IsGenerated = true;
 
-                PlanetData[entity] = engine.TextureManager.GetTextureData(config.RawHeightTextureId, width, height);
-                engine.TextureManager.SaveTextureToDisk(config.RawHeightTextureId, $"Planet_{entity.Id}_RawHeight.hdr", width, height);
-                engine.TextureManager.SaveTextureToDisk(config.ErodedHeightTextureId, $"Planet_{entity.Id}_ErodedHeight.hdr", width, height);
-                
+                PlanetData[entity] = _texture.GetTextureData(config.RawHeightTextureId, width, height);
+                _texture.SaveTextureToDisk(config.RawHeightTextureId, $"Planet_{entity.Id}_RawHeight.hdr", width, height);
+                _texture.SaveTextureToDisk(config.ErodedHeightTextureId, $"Planet_{entity.Id}_ErodedHeight.hdr", width, height);
+
+                entity.Set(new MaterialComponent
+                {
+                    DescriptorSetPrototype = new ProtoId<DescriptorSetPrototype>("terrainMaterial"),
+                    ResourcePaths = new string[]
+                    { 
+                        $"Planet_{entity.Id}_ErodedHeight.hdr",
+                        "TerrainInstanceSSBO"
+                    }
+                });
+
                 entity.Set(config);
                 LogInfo($"Planet generation completed for entity {entity.Id}. RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");
             });

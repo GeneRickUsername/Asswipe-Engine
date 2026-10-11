@@ -5,12 +5,14 @@ using Asswipe.Engine.Components.Bones;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
 using Asswipe.Engine.Pipelines;
+using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -28,11 +30,13 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     private const int MaxInstancesPerBatch = 512;
     private Query<RenderMeshComponent, TransformComponent> _renderQuery = default!;
+    private Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent> _terrainQuery = default!;
 
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         // Cache the query once during system registration
         _renderQuery = world.Query<RenderMeshComponent, TransformComponent>();
+        _terrainQuery = world.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
 
         world.System("VulkanRenderPass")
             .Kind<RenderPipeline>()
@@ -70,7 +74,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             }
                         }
 
-                        uint materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().MaterialId : 0;
+                        var materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().DescriptorSet : _material.DefaultMaterialDescriptorSet;
                         string pipelineId = "gbuffer"; // Default pipeline fallback
 
                         items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
@@ -84,7 +88,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         int shaderCompare = string.Compare(a.PipelineId, b.PipelineId, StringComparison.Ordinal);
                         if (shaderCompare != 0) return shaderCompare;
 
-                        int materialCompare = a.MaterialId.CompareTo(b.MaterialId);
+                        int materialCompare = a.MaterialId.Handle.CompareTo(b.MaterialId.Handle);
                         if (materialCompare != 0) return materialCompare;
 
                         return a.MeshId.CompareTo(b.MeshId);
@@ -157,7 +161,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         {
                             ref readonly var nextItem = ref itemSpan[batchStart + batchSize];
                             if (nextItem.PipelineId != firstItem.PipelineId ||
-                                nextItem.MaterialId != firstItem.MaterialId ||
+                                nextItem.MaterialId.Handle != firstItem.MaterialId.Handle ||
                                 nextItem.MeshId != firstItem.MeshId)
                                 break;
 
@@ -217,6 +221,115 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                         ctx.GlobalInstanceOffset += (uint)batchSize;
                         batchStart += batchSize;
+                    }
+
+                    // =========================================================================
+                    // 3.5. PROCESS GPU-DISPLACED TERRAIN INSTANCES (Batched by MeshId)
+                    // =========================================================================
+                    // 1. Update query definition in RegisterSystem
+                    _terrainQuery = world.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
+
+                    // 2. Inside Section 3.5 collection loop:
+                    List<TerrainBatchItem> terrainItems = new();
+
+                    _terrainQuery.Each((Entity e, ref RenderTerrainComponent renderTag, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent transform) =>
+                    {
+                        Entity planetEntity = node.PlanetEntity;
+                        ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
+
+                        if (_mesh.GetMesh(planetConfig.MeshId) == null) return;
+
+                        terrainItems.Add(new TerrainBatchItem(node, planetEntity, planetConfig, transform, planetConfig.MeshId));
+                    });
+
+                    if (terrainItems.Count > 0)
+                    {
+                        // Sort terrain items by MeshId to minimize bind state changes
+                        terrainItems.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
+
+                        var terrainPipeline = _pipeline.GetPipeline("terrain");
+                        _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, terrainPipeline.Pipeline);
+
+                        int terrainBatchStart = 0;
+                        Span<TerrainInstanceData> mappedTerrainSsbo = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
+
+                        while (terrainBatchStart < terrainItems.Count)
+                        {
+                            ref readonly var firstTerrainItem = ref CollectionsMarshal.AsSpan(terrainItems)[terrainBatchStart];
+                            uint currentMeshId = firstTerrainItem.MeshId;
+
+                            int terrainBatchSize = 0;
+                            uint terrainInstanceOffset = 0; // Or track global instance offset if needed
+
+                            while (terrainBatchStart + terrainBatchSize < terrainItems.Count && terrainBatchSize < MaxInstancesPerBatch)
+                            {
+                                ref readonly var nextItem = ref CollectionsMarshal.AsSpan(terrainItems)[terrainBatchStart + terrainBatchSize];
+                                if (nextItem.MeshId != currentMeshId) break;
+
+                                var node = nextItem.Node;
+                                var transform = nextItem.Transform;
+                                var planetConfig = nextItem.PlanetConfig;
+
+                                var planetEntity = nextItem.PlanetEntity;
+                                var planetTransform = planetEntity.Has<TransformComponent>() ? (Vector3)planetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation() : Vector3.Zero;
+
+                                mappedTerrainSsbo[terrainBatchSize] = new TerrainInstanceData
+                                {
+                                    NodePosition = new Vector2D<float>((float)node.Position.X, (float)node.Position.Y),
+                                    NodeSize = (float)node.Size,
+                                    FaceIndex = (uint)node.Face,
+                                    PlanetRadius = (float)node.PlanetRadius,
+                                    MaxElevation = (float)planetConfig.MaxElevationInMeters,
+                                    PlanetCenter = new Vector4(planetTransform, 0.0f)
+                                };
+
+                                terrainBatchSize++;
+                            }
+
+                            // 1. Bind the specific shared base grid mesh for this resolution group
+                            VulkanMeshAsset sharedTerrainMesh = _mesh.GetMesh(currentMeshId)!;
+                            Buffer vBuffer = sharedTerrainMesh.VertexBuffer;
+                            ulong offset = 0;
+                            _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
+                            _vulkan.Vk.CmdBindIndexBuffer(cmd, sharedTerrainMesh.IndexBuffer, 0, IndexType.Uint32);
+
+                            // 2. Bind the terrain material descriptor set containing the heightmap texture (Binding 0)
+                            // If your heightmap descriptor set is stored on the planet or material manager:
+                            DescriptorSet terrainDescriptorSet = firstTerrainItem.PlanetEntity.Has<MaterialComponent>() ? firstTerrainItem.PlanetEntity.Get<MaterialComponent>().DescriptorSet : _material.DefaultMaterialDescriptorSet;
+                            _vulkan.Vk.CmdBindDescriptorSets(
+                                cmd,
+                                PipelineBindPoint.Graphics,
+                                terrainPipeline.PipelineLayout,
+                                firstSet: 0,
+                                descriptorSetCount: 1,
+                                pDescriptorSets: &terrainDescriptorSet,
+                                dynamicOffsetCount: 0,
+                                pDynamicOffsets: null
+                            );
+
+                            // 3. Push constants (View-Projection matrix)
+                            Matrix4x4 viewProj = ctx.ViewProjectionMatrix;
+                            _vulkan.Vk.CmdPushConstants(
+                                cmd,
+                                terrainPipeline.PipelineLayout,
+                                ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                                0,
+                                (uint)sizeof(Matrix4x4),
+                                &viewProj
+                            );
+
+                            // 4. Draw instanced terrain chunks
+                            _vulkan.Vk.CmdDrawIndexed(
+                                cmd,
+                                indexCount: sharedTerrainMesh.IndexCount,
+                                instanceCount: (uint)terrainBatchSize,
+                                firstIndex: 0,
+                                vertexOffset: 0,
+                                firstInstance: 0
+                            );
+
+                            terrainBatchStart += terrainBatchSize;
+                        }
                     }
 
                     _vulkan.Vk.CmdEndRendering(cmd);
@@ -294,15 +407,33 @@ public readonly struct RenderBatchItem
     public readonly Entity Entity;
     public readonly string PipelineId;
     public readonly uint MeshId;
-    public readonly uint MaterialId;
+    public readonly DescriptorSet MaterialId;
     public readonly int Index;
 
-    public RenderBatchItem(Entity entity, string pipelineId, uint meshId, uint materialId, int index)
+    public RenderBatchItem(Entity entity, string pipelineId, uint meshId, DescriptorSet materialId, int index)
     {
         Entity = entity;
         PipelineId = pipelineId;
         MeshId = meshId;
         MaterialId = materialId;
         Index = index;
+    }
+}
+
+public readonly struct TerrainBatchItem
+{
+    public readonly QuadtreeComponent Node;
+    public readonly Entity PlanetEntity;
+    public readonly PlanetComponent PlanetConfig;
+    public readonly TransformComponent Transform;
+    public readonly uint MeshId;
+
+    public TerrainBatchItem(QuadtreeComponent node, Entity planetEntity, PlanetComponent planetConfig, TransformComponent transform, uint meshId)
+    {
+        Node = node;
+        PlanetEntity = planetEntity;
+        PlanetConfig = planetConfig;
+        Transform = transform;
+        MeshId = meshId;
     }
 }

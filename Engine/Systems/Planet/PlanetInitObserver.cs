@@ -2,12 +2,15 @@
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
+using Asswipe.Engine.Managers;
 using Silk.NET.Maths;
 
 namespace Asswipe.Engine.Systems.Planet;
 
 public sealed class PlanetInitObserver : EntitySystem
 {
+    [Dependency] private VulkanMeshManager _mesh = default!;
+
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         world.Observer<PlanetComponent>("OnPlanetAdded")
@@ -15,6 +18,9 @@ public sealed class PlanetInitObserver : EntitySystem
             .Each((Entity planetEntity, ref PlanetComponent planet) =>
             {
                 CubeFace[] faces = Enum.GetValues<CubeFace>();
+
+                var (vertices, indices) = TerrainMeshGenerator.GenerateBaseGrid(planet.ChunkResolution);
+                planet.MeshId = _mesh.UploadDynamicMesh(vertices, indices);
 
                 for (int i = 0; i < faces.Length; i++)
                 {

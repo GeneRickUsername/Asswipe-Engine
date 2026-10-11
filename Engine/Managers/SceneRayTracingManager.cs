@@ -1,5 +1,6 @@
 ﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Mesh;
+using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Vulkan;
 using Silk.NET.Vulkan;
@@ -13,6 +14,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public KhrAccelerationStructure KhrAccel { get; }
     public VulkanTLAS Tlas { get; }
     public VulkanMeshManager MeshManager;
+    public uint TerrainId = 0;
 
     public SceneRayTracingManager()
     {
@@ -26,6 +28,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public void Initialize(VulkanMeshManager meshManager)
     {
         MeshManager = meshManager;
+        TerrainId = MeshManager.GetOrLoadMesh("Assets/Models/shared_terrain_base_grid.obj");
     }
 
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
@@ -59,24 +62,40 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     {
         var instances = new List<AccelerationStructureInstanceKHR>();
 
-        world.Query<RenderMeshComponent, TransformComponent>()
-            .Each((e, ref meshComp, ref transform) =>
+        // 1. Collect standard meshes
+        world.Query<RenderMeshComponent, TransformComponent>().Each((e, ref meshComp, ref transform) =>
+        {
+            VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
+            if (mesh == null || mesh.BlasDeviceAddress == 0) return;
+
+            instances.Add(new AccelerationStructureInstanceKHR
             {
-                VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
-                if (mesh == null || mesh.BlasDeviceAddress == 0) return;
+                Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
+                InstanceCustomIndex = (uint)e.Id,
+                Mask = 0xFF,
+                InstanceShaderBindingTableRecordOffset = 0,
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                AccelerationStructureReference = mesh.BlasDeviceAddress
+            });
+        });
 
-                TransformMatrixKHR vulkanTransform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat());
-
+        // 2. Collect terrain chunks sharing the single base grid BLAS
+        VulkanMeshAsset? sharedTerrainMesh = MeshManager.GetMesh(TerrainId);
+        if (sharedTerrainMesh != null && sharedTerrainMesh.BlasDeviceAddress != 0)
+        {
+            world.Query<QuadtreeComponent, TransformComponent>().Each((e, ref node, ref transform) =>
+            {
                 instances.Add(new AccelerationStructureInstanceKHR
                 {
-                    Transform = vulkanTransform,
-                    InstanceCustomIndex = (uint)e.Id,
+                    Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
+                    InstanceCustomIndex = (uint)e.Id, // Used in RT shaders to lookup chunk height parameters
                     Mask = 0xFF,
-                    InstanceShaderBindingTableRecordOffset = 0,
+                    InstanceShaderBindingTableRecordOffset = 1, // Optional: separate hit group for terrain raymarching
                     Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
-                    AccelerationStructureReference = mesh.BlasDeviceAddress
+                    AccelerationStructureReference = sharedTerrainMesh.BlasDeviceAddress
                 });
             });
+        }
 
         return instances.ToArray();
     }

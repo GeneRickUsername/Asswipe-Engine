@@ -25,7 +25,8 @@ public sealed class TerrainRenderSystem : EntitySystem
             {
                 if (!chunk.IsDirty) return;
 
-                GenerateAndUploadMesh(meshManager, entity, node, ref chunk);
+                entity.Add<RenderTerrainComponent>();
+                //GenerateAndUploadMesh(meshManager, entity, node, ref chunk);
             });
 
         // -------------------------------------------------------------------------
@@ -37,6 +38,7 @@ public sealed class TerrainRenderSystem : EntitySystem
             .Each((Entity entity, ref TerrainChunkComponent chunk) =>
             {
                 chunk.IsDirty = false;
+                entity.Remove<RenderTerrainComponent>();
                 entity.Remove<RenderMeshComponent>();
             });
 
