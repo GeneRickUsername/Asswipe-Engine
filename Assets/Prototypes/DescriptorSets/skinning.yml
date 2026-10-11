@@ -1,11 +1,11 @@
 - type: descriptorSet
-  id: "skinning"
+  id: skinning
   bindings:
     - binding: 0
-      descriptorType: "StorageBuffer"
+      descriptorType: StorageBuffer
       count: 1
-      stageFlags: "VertexBit"
+      stageFlags: VertexBit
     - binding: 1
-      descriptorType: "StorageBuffer"
+      descriptorType: StorageBuffer
       count: 1
-      stageFlags: "VertexBit"
+      stageFlags: VertexBit

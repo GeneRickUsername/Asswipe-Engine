@@ -108,7 +108,7 @@ public static class IoCManager
     {
         foreach (var instance in _registeredTypes.Values)
         {
-            if (instance is IDisposable disposable && instance != IoCManager.Resolve<EngineApp>())
+            if (instance is IDisposable disposable)
             {
                 disposable.Dispose();
             }

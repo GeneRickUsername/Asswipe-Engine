@@ -1,15 +1,15 @@
 - type: descriptorSet
-  id: "gbufferMaterial"
+  id: gbufferMaterial
   bindings:
     - binding: 0
-      descriptorType: "CombinedImageSampler"
+      descriptorType: CombinedImageSampler
       count: 1
-      stageFlags: "FragmentBit"
+      stageFlags: FragmentBit
     - binding: 1
-      descriptorType: "CombinedImageSampler"
+      descriptorType: CombinedImageSampler
       count: 1
-      stageFlags: "FragmentBit"
+      stageFlags: FragmentBit
     - binding: 2
-      descriptorType: "CombinedImageSampler"
+      descriptorType: CombinedImageSampler
       count: 1
-      stageFlags: "FragmentBit"
+      stageFlags: FragmentBit
