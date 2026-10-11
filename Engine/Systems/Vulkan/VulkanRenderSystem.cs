@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using System.Runtime.InteropServices;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Bones;
 using Asswipe.Engine.Components.Context;
@@ -16,38 +17,43 @@ namespace Asswipe.Engine.Systems.Vulkan;
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
     private const int MaxInstancesPerBatch = 512;
+    private Query<RenderMeshComponent, TransformComponent> _renderQuery = default!;
 
     public override void RegisterSystem(EngineApp engine, Core core, World world)
     {
         var vk = engine.Vulkan.Vk;
         var meshManager = engine.MeshManager;
         var materialManager = engine.MaterialManager;
-        var pipeline = engine.PipelineManager.GBufferPipelineBuilder;
+        var pipelineManager = engine.PipelineManager;
 
-        world.System<RenderMeshComponent, TransformComponent>("VulkanRenderPass")
+        // Cache the query once during system registration
+        _renderQuery = world.Query<RenderMeshComponent, TransformComponent>();
+
+        world.System("VulkanRenderPass")
             .Kind<RenderPipeline>()
-            .Iter((Iter it, Span<RenderMeshComponent> meshComps, Span<TransformComponent> transforms) =>
+            .Run((Iter it) =>
             {
                 if (!world.Has<RenderFrameContextComponent>()) return;
 
                 ref var ctx = ref world.GetMut<RenderFrameContextComponent>();
-                if (pipeline.Pipeline.Handle == 0 || pipeline.PipelineLayout.Handle == 0) return;
-
                 CommandBuffer cmd = ctx.CommandBuffer;
-                int count = it.Count();
-                if (count == 0) return;
 
                 unsafe
                 {
                     // =========================================================================
-                    // 1. UPDATE GLOBAL BONE SSBO (SET 1, BINDING 0)
+                    // 1. UPDATE BONES & COLLECT / HIERARCHICALLY SORT BATCH ITEMS VIA QUERY
                     // =========================================================================
                     uint currentBoneMatrixOffset = 0;
                     Span<Matrix4x4> mappedBoneSsbo = engine.GBufferPass.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
 
-                    for (int i = 0; i < count; i++)
+                    List<RenderBatchItem> items = new();
+
+                    _renderQuery.Each((Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
                     {
-                        Entity e = it.Entity(i);
+                        uint meshId = meshComp.MeshId;
+                        if (meshManager.GetMesh(meshId) == null) return;
+
+                        // Update bones if entity is skinned
                         if (e.Has<SkinnedMeshComponent>())
                         {
                             ref var skinned = ref e.GetMut<SkinnedMeshComponent>();
@@ -60,68 +66,106 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                                 currentBoneMatrixOffset += (uint)boneMatrices.Length;
                             }
                         }
-                    }
-
-                    // =========================================================================
-                    // 2. EXTRACT & SORT BATCH ITEMS
-                    // =========================================================================
-                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
-
-                    Span<RenderBatchItem> items = count <= 256
-                        ? stackalloc RenderBatchItem[count]
-                        : new RenderBatchItem[count];
-
-                    int validItemCount = 0;
-                    for (int i = 0; i < count; i++)
-                    {
-                        Entity e = it.Entity(i);
-                        uint meshId = meshComps[i].MeshId;
-
-                        // Verify mesh exists before adding to render list
-                        if (meshManager.GetMesh(meshId) == null) continue;
 
                         uint materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().MaterialId : 0;
-                        items[validItemCount++] = new RenderBatchItem(e, meshId, materialId, i);
-                    }
+                        var material = materialManager.GetMaterial(materialId);
+                        string pipelineId = material?.ShaderId ?? "gbuffer";
 
-                    if (validItemCount == 0) return;
+                        items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
+                    });
 
-                    // Sort valid items by MeshId then MaterialId
-                    Span<RenderBatchItem> validItems = items.Slice(0, validItemCount);
-                    validItems.Sort((a, b) =>
+                    if (items.Count == 0) return;
+
+                    // Sort items by Shader/Pipeline ID -> Material ID -> Mesh ID
+                    items.Sort((a, b) =>
                     {
-                        int meshCompare = a.MeshId.CompareTo(b.MeshId);
-                        return meshCompare != 0 ? meshCompare : a.MaterialId.CompareTo(b.MaterialId);
+                        int shaderCompare = string.Compare(a.PipelineId, b.PipelineId, StringComparison.Ordinal);
+                        if (shaderCompare != 0) return shaderCompare;
+
+                        int materialCompare = a.MaterialId.CompareTo(b.MaterialId);
+                        if (materialCompare != 0) return materialCompare;
+
+                        return a.MeshId.CompareTo(b.MeshId);
                     });
 
                     // =========================================================================
-                    // 3. PROCESS INSTANCED BATCHES USING SSBOs
+                    // 2. BEGIN G-BUFFER RENDERING PASS
+                    // =========================================================================
+                    Format depthFormat = engine.DeferredPass.DepthTarget.Format;
+                    ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
+
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, aspect);
+
+                    RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
+                    ClearValue clearValue = new() { Color = new ClearColorValue(0f, 0f, 0f, 0f) };
+
+                    attachments[0] = CreateAttachmentInfo(engine.DeferredPass.GBufferRT0.ImageView, ImageLayout.ColorAttachmentOptimal, clearValue);
+                    attachments[1] = CreateAttachmentInfo(engine.DeferredPass.GBufferRT1.ImageView, ImageLayout.ColorAttachmentOptimal, clearValue);
+                    attachments[2] = CreateAttachmentInfo(engine.DeferredPass.GBufferRT2.ImageView, ImageLayout.ColorAttachmentOptimal, clearValue);
+
+                    RenderingAttachmentInfo depthAttachment = new()
+                    {
+                        SType = StructureType.RenderingAttachmentInfo,
+                        ImageView = engine.DeferredPass.DepthTarget.ImageView,
+                        ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
+                        LoadOp = AttachmentLoadOp.Clear,
+                        StoreOp = AttachmentStoreOp.Store,
+                        ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) }
+                    };
+
+                    RenderingInfo gbufferPassInfo = new()
+                    {
+                        SType = StructureType.RenderingInfo,
+                        RenderArea = new Rect2D { Extent = engine.PrimaryTarget.Swapchain.Extent },
+                        LayerCount = 1,
+                        ColorAttachmentCount = 3,
+                        PColorAttachments = attachments,
+                        PDepthAttachment = &depthAttachment
+                    };
+
+                    vk.CmdBeginRendering(cmd, &gbufferPassInfo);
+
+                    // =========================================================================
+                    // 3. PROCESS GBUFFER INSTANCED BATCHES
                     // =========================================================================
                     int batchStart = 0;
                     Span<InstanceData> mappedInstanceSsbo = engine.GBufferPass.InstanceSsbo.GetMappedSpan<InstanceData>();
+                    string currentPipelineId = string.Empty;
+                    VulkanPipelineBuilder? currentPipeline = null;
+                    var itemSpan = CollectionsMarshal.AsSpan(items);
 
-                    while (batchStart < validItemCount)
+                    while (batchStart < items.Count)
                     {
-                        ref readonly var firstItem = ref validItems[batchStart];
+                        ref readonly var firstItem = ref itemSpan[batchStart];
+
+                        if (firstItem.PipelineId != currentPipelineId)
+                        {
+                            currentPipelineId = firstItem.PipelineId;
+                            currentPipeline = pipelineManager.GetPipeline(currentPipelineId);
+                            vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, currentPipeline.Pipeline);
+                        }
+
                         VulkanMeshAsset mesh = meshManager.GetMesh(firstItem.MeshId)!;
 
                         int batchSize = 0;
-                        while (batchStart + batchSize < validItemCount && batchSize < MaxInstancesPerBatch)
+                        while (batchStart + batchSize < items.Count && batchSize < MaxInstancesPerBatch)
                         {
-                            ref readonly var nextItem = ref validItems[batchStart + batchSize];
-                            if (nextItem.MeshId != firstItem.MeshId || nextItem.MaterialId != firstItem.MaterialId)
+                            ref readonly var nextItem = ref itemSpan[batchStart + batchSize];
+                            if (nextItem.PipelineId != firstItem.PipelineId ||
+                                nextItem.MaterialId != firstItem.MaterialId ||
+                                nextItem.MeshId != firstItem.MeshId)
                                 break;
 
                             Entity e = nextItem.Entity;
-
-                            // Safe transform retrieval directly from entity context
                             ref readonly var transform = ref e.Get<TransformComponent>();
 
                             uint boneOffset = 0;
                             if (e.Has<SkinnedMeshComponent>())
                                 boneOffset = e.Get<SkinnedMeshComponent>().BoneTexelOffset;
 
-                            // Write to global instance SSBO offset
                             mappedInstanceSsbo[(int)(ctx.GlobalInstanceOffset + batchSize)] = new InstanceData
                             {
                                 WorldMatrix = transform.WorldMatrix.ToFloat(),
@@ -130,21 +174,19 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             batchSize++;
                         }
 
-                        // A. Bind Vertex and Index Buffers
                         Buffer vBuffer = mesh.VertexBuffer;
                         ulong offset = 0;
                         vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
                         vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
 
-                        // B. Bind Descriptor Sets
                         DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
-                        descriptorSets[0] = engine.MaterialManager.DefaultMaterialDescriptorSet;
+                        descriptorSets[0] = materialManager.DefaultMaterialDescriptorSet;
                         descriptorSets[1] = engine.GBufferPass.SkinningDescriptorSet;
 
                         vk.CmdBindDescriptorSets(
                             cmd,
                             PipelineBindPoint.Graphics,
-                            pipeline.PipelineLayout,
+                            currentPipeline!.PipelineLayout,
                             firstSet: 0,
                             descriptorSetCount: 2,
                             pDescriptorSets: descriptorSets,
@@ -152,18 +194,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             pDynamicOffsets: null
                         );
 
-                        // C. Push View-Projection Matrix
                         Matrix4x4 viewProj = ctx.ViewProjectionMatrix;
                         vk.CmdPushConstants(
                             cmd,
-                            pipeline.PipelineLayout,
+                            currentPipeline.PipelineLayout,
                             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
                             0,
                             (uint)sizeof(Matrix4x4),
                             &viewProj
                         );
 
-                        // D. Record Instanced Draw Call
                         vk.CmdDrawIndexed(
                             cmd,
                             indexCount: mesh.IndexCount,
@@ -176,21 +216,89 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         ctx.GlobalInstanceOffset += (uint)batchSize;
                         batchStart += batchSize;
                     }
+
+                    vk.CmdEndRendering(cmd);
+
+                    // =========================================================================
+                    // 4. PROCESS POST-PROCESS / LIGHTING PASSES
+                    // =========================================================================
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, engine.DeferredPass.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
+
+                    var swapchain = engine.PrimaryTarget.Swapchain;
+                    VulkanBarrierHelper.TransitionImageLayout(vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+
+                    RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
+                        swapchain.SwapchainImageViews[swapchain.ImageIndex],
+                        ImageLayout.ColorAttachmentOptimal,
+                        new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) }
+                    );
+
+                    RenderingInfo lightingPassInfo = new()
+                    {
+                        SType = StructureType.RenderingInfo,
+                        RenderArea = new Rect2D { Extent = swapchain.Extent },
+                        LayerCount = 1,
+                        ColorAttachmentCount = 1,
+                        PColorAttachments = &lightingAttachment
+                    };
+
+                    vk.CmdBeginRendering(cmd, &lightingPassInfo);
+
+                    var lightingPipeline = pipelineManager.GetPipeline("deferred_lighting");
+                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, lightingPipeline.Pipeline);
+
+                    DescriptorSet* lightingSets = stackalloc DescriptorSet[2];
+                    lightingSets[0] = engine.DeferredPass.DescriptorSet;
+                    lightingSets[1] = engine.ShadowPass.ShadowDescriptorSets[swapchain.CurrentFrame];
+
+                    vk.CmdBindDescriptorSets(
+                        cmd,
+                        PipelineBindPoint.Graphics,
+                        lightingPipeline.PipelineLayout,
+                        0,
+                        2,
+                        lightingSets,
+                        0,
+                        null
+                    );
+
+                    fixed (DeferredLightingPushConstants* pushData = &ctx.DeferredLightingPushConstants)
+                    {
+                        vk.CmdPushConstants(
+                            cmd,
+                            lightingPipeline.PipelineLayout,
+                            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+                            0,
+                            (uint)sizeof(DeferredLightingPushConstants),
+                            pushData
+                        );
+                    }
+
+                    vk.CmdDraw(cmd, 3, 1, 0, 0);
+                    vk.CmdEndRendering(cmd);
                 }
             });
     }
+
+    private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
+        => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
 }
 
 public readonly struct RenderBatchItem
 {
     public readonly Entity Entity;
+    public readonly string PipelineId;
     public readonly uint MeshId;
     public readonly uint MaterialId;
     public readonly int Index;
 
-    public RenderBatchItem(Entity entity, uint meshId, uint materialId, int index)
+    public RenderBatchItem(Entity entity, string pipelineId, uint meshId, uint materialId, int index)
     {
         Entity = entity;
+        PipelineId = pipelineId;
         MeshId = meshId;
         MaterialId = materialId;
         Index = index;
