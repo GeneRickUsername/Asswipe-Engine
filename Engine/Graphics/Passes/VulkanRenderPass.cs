@@ -10,7 +10,7 @@ using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Graphics.Passes;
 
-public sealed partial class VulkanRenderPass : IDisposable
+public sealed partial class VulkanRenderPass : EngineClass, IDisposable
 {
     private readonly Vk _vk;
     private readonly Device _device;
@@ -174,13 +174,17 @@ public sealed partial class VulkanRenderPass : IDisposable
                 continue;
 
             var bindings = proto.Bindings;
-            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[bindings.Count];
+            int count = bindings.Count;
 
-            var imageInfos = new List<DescriptorImageInfo>();
-            var bufferInfos = new List<DescriptorBufferInfo>();
-            var accelInfos = new List<WriteDescriptorSetAccelerationStructureKHR>();
+            // Allocate stack arrays to safely hold handles and structures for pointer addressing
+            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[count];
+            DescriptorImageInfo* imageInfos = stackalloc DescriptorImageInfo[count];
+            DescriptorBufferInfo* bufferInfos = stackalloc DescriptorBufferInfo[count];
+            WriteDescriptorSetAccelerationStructureKHR* accelInfos = stackalloc WriteDescriptorSetAccelerationStructureKHR[count];
 
-            for (int i = 0; i < bindings.Count; i++)
+            int validWriteCount = 0;
+
+            for (int i = 0; i < count; i++)
             {
                 var bindingCfg = bindings[i];
                 if (!bindingMap.TryGetValue((int)bindingCfg.Binding, out var resource))
@@ -188,7 +192,7 @@ public sealed partial class VulkanRenderPass : IDisposable
 
                 DescriptorType vkType = Enum.Parse<DescriptorType>(bindingCfg.DescriptorType, true);
 
-                writes[i] = new WriteDescriptorSet
+                writes[validWriteCount] = new WriteDescriptorSet
                 {
                     SType = StructureType.WriteDescriptorSet,
                     DstSet = targetSet,
@@ -199,8 +203,14 @@ public sealed partial class VulkanRenderPass : IDisposable
 
                 if (vkType == DescriptorType.CombinedImageSampler && resource is (ImageView imageView, Sampler sampler, ImageLayout layout))
                 {
-                    imageInfos.Add(new DescriptorImageInfo { ImageView = imageView, Sampler = sampler, ImageLayout = layout });
-                    writes[i].PImageInfo = &imageInfos[^1];
+                    imageInfos[validWriteCount] = new DescriptorImageInfo
+                    {
+                        ImageView = imageView,
+                        Sampler = sampler,
+                        ImageLayout = layout
+                    };
+                    writes[validWriteCount].PImageInfo = &imageInfos[validWriteCount];
+                    validWriteCount++;
                 }
                 else if (vkType == DescriptorType.StorageBuffer || vkType == DescriptorType.UniformBuffer)
                 {
@@ -221,23 +231,33 @@ public sealed partial class VulkanRenderPass : IDisposable
                         range = customRange;
                     }
 
-                    bufferInfos.Add(new DescriptorBufferInfo { Buffer = buf, Offset = 0, Range = range });
-                    writes[i].PBufferInfo = &bufferInfos[^1];
+                    bufferInfos[validWriteCount] = new DescriptorBufferInfo
+                    {
+                        Buffer = buf,
+                        Offset = 0,
+                        Range = range
+                    };
+                    writes[validWriteCount].PBufferInfo = &bufferInfos[validWriteCount];
+                    validWriteCount++;
                 }
                 else if (vkType == DescriptorType.AccelerationStructureKhr && resource is VulkanTLAS tlas)
                 {
                     var accelHandle = tlas.Handle;
-                    accelInfos.Add(new WriteDescriptorSetAccelerationStructureKHR
+                    accelInfos[validWriteCount] = new WriteDescriptorSetAccelerationStructureKHR
                     {
                         SType = StructureType.WriteDescriptorSetAccelerationStructureKhr,
                         AccelerationStructureCount = 1,
                         PAccelerationStructures = &accelHandle
-                    });
-                    writes[i].PNext = &accelInfos[^1];
+                    };
+                    writes[validWriteCount].PNext = &accelInfos[validWriteCount];
+                    validWriteCount++;
                 }
             }
 
-            _vk.UpdateDescriptorSets(_device, (uint)bindings.Count, writes, 0, null);
+            if (validWriteCount > 0)
+            {
+                _vk.UpdateDescriptorSets(_device, (uint)validWriteCount, writes, 0, null);
+            }
         }
     }
 
@@ -245,7 +265,7 @@ public sealed partial class VulkanRenderPass : IDisposable
     /// Dedicated function specifically for handling swapchain / framebuffer resizes.
     /// Re-allocates render targets and depth buffers to match the new screen dimensions.
     /// </summary>
-    public unsafe void ResizeScreenTargets(Extent2D extent, Format depthFormat, List<Format> colorFormats)
+    public unsafe void ResizeScreenTargets(Extent2D extent, Format depthFormat, Buffer probeBuffer, Buffer lightBuffer, ulong lightBufferSize, Buffer countsBuffer, ulong countsBufferSize)
     {
         foreach (var target in ColorTargets) target.Dispose();
         ColorTargets.Clear();
