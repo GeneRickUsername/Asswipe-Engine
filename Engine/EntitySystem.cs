@@ -1,6 +1,4 @@
-﻿using Flecs.NET.Core;
-
-namespace Asswipe.Engine;
+﻿namespace Asswipe.Engine;
 
 public abstract class EntitySystem : EngineClass, IEntitySystem
 {

@@ -48,14 +48,21 @@ public sealed class Core : EngineClass, IDisposable
         // Register all managers into ECS context
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
         SystemRegistry.AutoRegisterAllSystems(engine, this, World);
-        PrototypeManager.CompileShaderPrototypes(vk, materialManager);
+        engine.DrawSplashText("Compiling shader prototypes...");
+        PrototypeManager.CompileShaderPrototypes(engine, engine.PipelineManager);
 
         World.Set<EcsRest>(default);
+        engine.DrawSplashText("Building FLECS Pipelines...", 0.0f);
         PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();
+        engine.DrawSplashText("Building FLECS Pipelines...", 0.20f);
         PhysicsPipeline = World.Pipeline().With<PhysicsPipeline>().Build();
+        engine.DrawSplashText("Building FLECS Pipelines...", 0.40f);
         PostPhysicsPipeline = World.Pipeline().With<PostPhysicsPipeline>().Build();
+        engine.DrawSplashText("Building FLECS Pipelines...", 0.50f);
         RenderPipeline = World.Pipeline().With<RenderPipeline>().Build();
+        engine.DrawSplashText("Building FLECS Pipelines...", 0.80f);
         ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
+        engine.DrawSplashText("Building FLECS Pipelines...", 1);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)

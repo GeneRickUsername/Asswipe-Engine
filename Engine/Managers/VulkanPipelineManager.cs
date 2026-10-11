@@ -1,13 +1,15 @@
 ﻿using Asswipe.Engine.Graphics;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Prototypes;
+using Asswipe.Engine.YAML;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Engine.Managers;
 
-public class VulkanPipelineManager : IDisposable
+public class VulkanPipelineManager : EngineClass, IDisposable
 {
     private readonly VulkanContext _vulkan;
     private readonly Dictionary<string, (VulkanPipelineBuilder Builder, Pipeline Pipeline, PipelineLayout Layout)> _pipelines = new();
@@ -141,6 +143,117 @@ public class VulkanPipelineManager : IDisposable
             ),
             new[] { deferredSet0Layout, shadowSet1Layout }
         );
+    }
+
+
+    /// <summary>
+    /// Compiles all registered DescriptorSetPrototypes into Vulkan DescriptorSetLayouts and returns a mapping of prototype IDs to layouts.
+    /// </summary>
+    public Dictionary<ProtoId<DescriptorSetPrototype>, DescriptorSetLayout> CompileDescriptorSetPrototypes(Vk vk, Device device)
+    {
+        var layoutMap = new Dictionary<ProtoId<DescriptorSetPrototype>, DescriptorSetLayout>();
+
+        if (!_dataPrototypes.TryGetValue(typeof(DescriptorSetPrototype), out var dict))
+        {
+            LogInfo("[PrototypeManager] No DescriptorSetPrototypes registered to compile.");
+            return layoutMap;
+        }
+
+        foreach (var (id, protoObj) in dict)
+        {
+            var proto = (DescriptorSetPrototype)protoObj;
+
+            DescriptorSetLayoutBinding[] bindings = proto.Bindings.Select(b => new DescriptorSetLayoutBinding
+            {
+                Binding = b.Binding,
+                DescriptorType = Enum.Parse<DescriptorType>(b.DescriptorType, true),
+                DescriptorCount = b.Count,
+                StageFlags = b.StageFlags
+            }).ToArray();
+
+            DescriptorSetLayout layout = FoxPipelineFactory.CreateDescriptorSetLayout(vk, device, bindings);
+            layoutMap[id] = layout;
+            LogInfo($"Successfully compiled procedural DescriptorSetLayout: '{id}'");
+        }
+
+        return layoutMap;
+    }
+
+    /// <summary>
+    /// Automatically finds all loaded ShaderPrototypes and compiles them into active Vulkan Pipelines using metadata.
+    /// </summary>
+    public void CompileShaderPrototypes(EngineApp engine, VulkanPipelineManager pipelineManager)
+    {
+        if (!_dataPrototypes.TryGetValue(typeof(ShaderPrototype), out var shaderDict))
+        {
+            LogInfo("[PrototypeManager] No ShaderPrototypes registered to compile.");
+            return;
+        }
+
+        var vk = engine.Vulkan.Vk;
+        var device = engine.Vulkan.Device;
+        Format defaultDepthFormat = engine.Vulkan.FindDepthFormat();
+        Format swapchainFormat = engine.PrimaryTarget.Swapchain.ImageFormat;
+
+        // Layout mapping dictionary to link prototype names to engine descriptor layouts
+        var layoutMap = CompileDescriptorSetPrototypes(engine.Vulkan.Vk, engine.Vulkan.Device);
+        using var compiler = new RuntimeShaderCompiler();
+
+        foreach (var (id, protoObj) in shaderDict)
+        {
+            var proto = (ShaderPrototype)protoObj;
+
+            // 1. Parse Color Formats
+            Format[] colorFormats = proto.ColorFormats.Select(f => f.Equals("Swapchain", StringComparison.OrdinalIgnoreCase)
+                ? swapchainFormat
+                : Enum.Parse<Format>(f, true)).ToArray();
+
+            // 2. Parse Depth Format
+            Format depthFormat = proto.DepthFormat.Equals("None", StringComparison.OrdinalIgnoreCase)
+                ? Format.Undefined
+                : (proto.DepthFormat.Equals("DeviceDefault", StringComparison.OrdinalIgnoreCase) ? defaultDepthFormat : Enum.Parse<Format>(proto.DepthFormat, true));
+
+            // 3. Resolve Descriptor Layouts
+            DescriptorSetLayout[] resolvedLayouts = proto.DescriptorLayouts
+                .Select(name => layoutMap.TryGetValue(name, out var layout) ? layout : throw new KeyNotFoundException($"Descriptor layout '{name}' not found for shader '{id}'"))
+                .ToArray();
+
+            // 4. Load SPIR-V Bytes from Disk
+            byte[] vertSpirv = compiler.LoadShaderFromFile(proto.VertexShaderPath, ShaderKind.VertexShader);
+            byte[]? fragSpirv = !string.IsNullOrEmpty(proto.FragmentShaderPath)
+                ? compiler.LoadShaderFromFile(proto.FragmentShaderPath, ShaderKind.FragmentShader)
+                : null;
+
+            // 5. Pack Configuration
+            var config = new FoxPipelineFactory.PipelineConfig(
+                CullMode: proto.CullMode,
+                DepthTest: proto.DepthTest,
+                DepthWrite: proto.DepthWrite,
+                DepthOp: proto.DepthCompareOp,
+                BlendEnable: proto.BlendEnable,
+                AdditiveBlend: proto.AdditiveBlend,
+                PushConstantSize: proto.PushConstantSize,
+                PushStages: proto.PushStages
+            );
+
+            // 6. Build Graphics Pipeline via FoxPipelineFactory
+            var builder = FoxPipelineFactory.BuildGraphicsPipeline(
+                vk,
+                device,
+                vertSpirv,
+                fragSpirv,
+                colorFormats,
+                depthFormat,
+                config,
+                resolvedLayouts,
+                Vertex.GetBindingDescription(),
+                Vertex.GetAttributeDescriptions()
+            );
+
+            // 7. Register compiled pipeline into PipelineManager under prototype ID
+            pipelineManager.RegisterPipeline(id, builder);
+            LogInfo($"Successfully compiled procedural shader prototype pipeline: '{id}'");
+        }
     }
 
     public void Dispose()

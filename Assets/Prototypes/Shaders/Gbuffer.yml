@@ -1,12 +1,21 @@
 - type: shader
-  id: "gbuffer"
-  VertexShaderPath: "Assets/Shaders/gbuffer.vert"
-  FragmentShaderPath: "Assets/Shaders/gbuffer.frag"
-  CullMode: "Back"
-  DepthTest: true
-  DepthWrite: true
-  DepthCompareOp: "Less"
-  BlendEnable: false
-  AdditiveBlend: false
-  PushConstantSize: 64
-  PushConstantStages: "VertexFragment"
+  id: gbuffer
+  vertexShaderPath: Assets/Shaders/gbuffer.vert
+  fragmentShaderPath: Assets/Shaders/gbuffer.frag
+  cullMode: BackBit
+  depthTest: true
+  depthWrite: true
+  depthCompareOp: Less
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 64
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - gbufferMaterial
+    - skinning
+  shaderType: GBuffer

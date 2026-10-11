@@ -44,8 +44,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     // 1. UPDATE BONES & COLLECT / HIERARCHICALLY SORT BATCH ITEMS VIA QUERY
                     // =========================================================================
                     uint currentBoneMatrixOffset = 0;
-                    Span<Matrix4x4> mappedBoneSsbo = engine.GBufferPass.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
-
                     List<RenderBatchItem> items = new();
 
                     _renderQuery.Each((Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
@@ -53,7 +51,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         uint meshId = meshComp.MeshId;
                         if (meshManager.GetMesh(meshId) == null) return;
 
-                        // Update bones if entity is skinned
+                        // Update bones if entity is skinned (fetching mapped span inline avoids ref struct capture errors)
                         if (e.Has<SkinnedMeshComponent>())
                         {
                             ref var skinned = ref e.GetMut<SkinnedMeshComponent>();
@@ -62,14 +60,13 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             if (boneMatrices.Length > 0)
                             {
                                 skinned.BoneTexelOffset = currentBoneMatrixOffset;
-                                boneMatrices.CopyTo(mappedBoneSsbo.Slice((int)currentBoneMatrixOffset));
+                                boneMatrices.CopyTo(engine.GBufferPass.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>().Slice((int)currentBoneMatrixOffset));
                                 currentBoneMatrixOffset += (uint)boneMatrices.Length;
                             }
                         }
 
                         uint materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().MaterialId : 0;
-                        var material = materialManager.GetMaterial(materialId);
-                        string pipelineId = material?.ShaderId ?? "gbuffer";
+                        string pipelineId = "gbuffer"; // Default pipeline fallback
 
                         items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
                     });

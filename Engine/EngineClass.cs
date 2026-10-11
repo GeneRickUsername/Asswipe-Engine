@@ -1,5 +1,17 @@
-﻿public abstract class EngineClass
+﻿namespace Asswipe.Engine;
+
+public abstract class EngineClass
 {
+    protected EngineClass()
+    {
+        IoCManager.RegisterInstance(this, GetType());
+        foreach (var interfaceType in GetType().GetInterfaces())
+        {
+            IoCManager.RegisterInstance(this, interfaceType);
+        }
+        IoCManager.InjectDependencies(this);
+    }
+
     public void LogInfo(string message)
     {
         Console.WriteLine($"[{this.GetType().Name}] {message}");

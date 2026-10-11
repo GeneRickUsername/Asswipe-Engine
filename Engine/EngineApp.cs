@@ -1,7 +1,6 @@
 ﻿using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Graphics;
-using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Passes;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
@@ -76,7 +75,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         // --- DISPLAY LOADING STEP 1 ---
         DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
 
-
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferSkinningSet1Layout = FoxPipelineFactory.CreateSkinningDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
@@ -102,14 +100,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         DrawSplashText("Compiling Shaders...", 0.7f);
 
         PipelineManager = new VulkanPipelineManager(Vulkan);
-        PipelineManager.CompilePipelines(
-            PrimaryTarget.Swapchain.ImageFormat,
-            Vulkan.FindDepthFormat(),
-            GBufferMaterialSet0Layout,
-            GBufferSkinningSet1Layout,
-            DeferredSet0Layout,
-            ShadowSet1Layout
-        );
 
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes...", 0.7f);
@@ -120,6 +110,23 @@ public abstract class EngineApp : EngineClass, IDisposable
         Window.FramebufferResize += OnFramebufferResize;
 
         OnSwapchainResized(PrimaryTarget.Swapchain.Extent);
+
+        // =========================================================================
+        // REGISTER ALL CORE INSTANCES INTO IOCMANAGER
+        // =========================================================================
+        IoCManager.Register(this);
+        IoCManager.Register(Vulkan);
+        IoCManager.Register(BufferManager);
+        IoCManager.Register(MeshManager);
+        IoCManager.Register(MaterialManager);
+        IoCManager.Register(TextureManager);
+        IoCManager.Register(SceneRayTracingManager);
+        IoCManager.Register(PipelineManager);
+        IoCManager.Register(GBufferPass);
+        IoCManager.Register(DeferredPass);
+        IoCManager.Register(ShadowPass);
+        IoCManager.Register(SplashPass);
+        IoCManager.Register(Core);
 
         // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
@@ -167,60 +174,15 @@ public abstract class EngineApp : EngineClass, IDisposable
         SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ShadowPass.UpdateDescriptorSet(SceneRayTracingManager.Tlas, swapchain.CurrentFrame);
 
-        ExecuteGBufferPass(cmd, (float)deltaTime);
-        ExecuteTextPass(cmd, (float)deltaTime);
-        ExecuteDeferredLightingPass(cmd);
-
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
-        swapchain.EndFrame(cmd);
-    }
-
-    private unsafe void ExecuteGBufferPass(CommandBuffer cmd, float deltaTime)
-    {
-        Format depthFormat = DeferredPass.DepthTarget.Format;
-        ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(depthFormat);
-
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT0.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT1.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT2.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.DepthTarget.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, aspect);
-
-        RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
-        ClearValue clearValue = new() { Color = new ClearColorValue(0f, 0f, 0f, 0f) };
-
-        attachments[0] = CreateAttachmentInfo(DeferredPass.GBufferRT0.ImageView, ImageLayout.ColorAttachmentOptimal, clearValue);
-        attachments[1] = CreateAttachmentInfo(DeferredPass.GBufferRT1.ImageView, ImageLayout.ColorAttachmentOptimal, clearValue);
-        attachments[2] = CreateAttachmentInfo(DeferredPass.GBufferRT2.ImageView, ImageLayout.ColorAttachmentOptimal, clearValue);
-
-        RenderingAttachmentInfo depthAttachment = new()
-        {
-            SType = StructureType.RenderingAttachmentInfo,
-            ImageView = DeferredPass.DepthTarget.ImageView,
-            ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
-            LoadOp = AttachmentLoadOp.Clear,
-            StoreOp = AttachmentStoreOp.Store,
-            ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) }
-        };
-
-        RenderingInfo passInfo = new()
-        {
-            SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D { Extent = PrimaryTarget.Swapchain.Extent },
-            LayerCount = 1,
-            ColorAttachmentCount = 3,
-            PColorAttachments = attachments,
-            PDepthAttachment = &depthAttachment
-        };
-
-        Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-        BufferManager.UpdateCounts(0, 0);
+        // Setup global frame context once per frame
         if (!Core.World.Has<RenderFrameContextComponent>())
             Core.World.Set(new RenderFrameContextComponent());
 
         ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
         frameCtx.CommandBuffer = cmd;
-        frameCtx.ViewportHeight = (int)PrimaryTarget.Swapchain.Extent.Height;
-        frameCtx.ViewportWidth = (int)PrimaryTarget.Swapchain.Extent.Width;
+        frameCtx.ViewportHeight = (int)swapchain.Extent.Height;
+        frameCtx.ViewportWidth = (int)swapchain.Extent.Width;
+        frameCtx.GlobalInstanceOffset = 0;
         frameCtx.LightBufferContext = new LightBufferContext
         {
             HostProbesPtr = BufferManager.HostProbesPtr,
@@ -230,111 +192,14 @@ public abstract class EngineApp : EngineClass, IDisposable
             ActiveProbeCount = 0,
             ActiveLightCount = 0
         };
-        frameCtx.GlobalInstanceOffset = 0;
-        
-        Core.TickRender(deltaTime);
-        BufferManager.UpdateCounts(frameCtx.LightBufferContext.ActiveProbeCount, frameCtx.LightBufferContext.ActiveLightCount);
-        Vulkan.Vk.CmdEndRendering(cmd);
+
+        BufferManager.UpdateCounts(0, 0);
+
+        Core.TickRender((float)deltaTime);
+
+        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+        swapchain.EndFrame(cmd);
     }
-
-    private unsafe void ExecuteTextPass(CommandBuffer cmd, float deltaTime)
-    {
-        RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
-        attachments[0] = CreateAttachmentInfo(DeferredPass.GBufferRT0.ImageView, ImageLayout.ColorAttachmentOptimal, AttachmentLoadOp.Load);
-        attachments[1] = CreateAttachmentInfo(DeferredPass.GBufferRT1.ImageView, ImageLayout.ColorAttachmentOptimal, AttachmentLoadOp.Load);
-        attachments[2] = CreateAttachmentInfo(DeferredPass.GBufferRT2.ImageView, ImageLayout.ColorAttachmentOptimal, AttachmentLoadOp.Load);
-
-        RenderingAttachmentInfo depthAttachment = new()
-        {
-            SType = StructureType.RenderingAttachmentInfo,
-            ImageView = DeferredPass.DepthTarget.ImageView,
-            ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
-            LoadOp = AttachmentLoadOp.Load,
-            StoreOp = AttachmentStoreOp.Store
-        };
-
-        RenderingInfo passInfo = new()
-        {
-            SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D { Extent = PrimaryTarget.Swapchain.Extent },
-            LayerCount = 1,
-            ColorAttachmentCount = 3,
-            PColorAttachments = attachments,
-            PDepthAttachment = &depthAttachment
-        };
-
-        Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, PipelineManager.TextPipelineBuilder.Pipeline);
-        Vulkan.Vk.CmdEndRendering(cmd);
-    }
-
-    private unsafe void ExecuteDeferredLightingPass(CommandBuffer cmd)
-    {
-        var swapchain = PrimaryTarget.Swapchain;
-        ImageAspectFlags aspect = FoxPipelineFactory.GetDepthAspectFlags(DeferredPass.DepthTarget.Format);
-
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT0.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT1.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, DeferredPass.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-
-        RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
-            swapchain.SwapchainImageViews[swapchain.ImageIndex],
-            ImageLayout.ColorAttachmentOptimal,
-            new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) }
-        );
-
-        RenderingInfo passInfo = new()
-        {
-            SType = StructureType.RenderingInfo,
-            RenderArea = new Rect2D { Extent = swapchain.Extent },
-            LayerCount = 1,
-            ColorAttachmentCount = 1,
-            PColorAttachments = &lightingAttachment
-        };
-
-        Vulkan.Vk.CmdBeginRendering(cmd, &passInfo);
-        Vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, PipelineManager.DeferredLightingPipelineBuilder.Pipeline);
-
-        DescriptorSet* sets = stackalloc DescriptorSet[2];
-        sets[0] = DeferredPass.DescriptorSet;
-        sets[1] = ShadowPass.ShadowDescriptorSets[swapchain.CurrentFrame];
-
-        Vulkan.Vk.CmdBindDescriptorSets(
-            cmd,
-            PipelineBindPoint.Graphics,
-            PipelineManager.DeferredLightingPipelineBuilder.PipelineLayout,
-            0,
-            2,
-            sets,
-            0,
-            null
-        );
-
-        ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
-
-        fixed (DeferredLightingPushConstants* pushData = &frameCtx.DeferredLightingPushConstants)
-        {
-            Vulkan.Vk.CmdPushConstants(
-                cmd,
-                PipelineManager.DeferredLightingPipelineBuilder.PipelineLayout,
-                ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                0,
-                (uint)sizeof(DeferredLightingPushConstants),
-                pushData
-            );
-        }
-
-        Vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
-        Vulkan.Vk.CmdEndRendering(cmd);
-    }
-
-    private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
-        => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
-
-    private RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, AttachmentLoadOp loadOp)
-        => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = loadOp, StoreOp = AttachmentStoreOp.Store };
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 

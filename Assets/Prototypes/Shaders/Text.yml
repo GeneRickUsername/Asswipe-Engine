@@ -1,12 +1,20 @@
 - type: shader
-  id: "text"
-  VertexShaderPath: "Assets/Shaders/text.vert"
-  FragmentShaderPath: "Assets/Shaders/text.frag"
-  CullMode: "None"
-  DepthTest: true
-  DepthWrite: false
-  DepthCompareOp: "LessOrEqual"
-  BlendEnable: true
-  AdditiveBlend: false
-  PushConstantSize: 128
-  PushConstantStages: "VertexFragment"
+  id: text
+  vertexShaderPath: Assets/Shaders/text.vert
+  fragmentShaderPath: Assets/Shaders/text.frag
+  cullMode: None
+  depthTest: true
+  depthWrite: false
+  depthCompareOp: LessOrEqual
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 128
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - gbufferMaterial
+  shaderType: GBuffer

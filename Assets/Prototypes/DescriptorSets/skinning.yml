@@ -1,0 +1,11 @@
+- type: descriptorSet
+  id: "skinning"
+  bindings:
+    - binding: 0
+      descriptorType: "StorageBuffer"
+      count: 1
+      stageFlags: "VertexBit"
+    - binding: 1
+      descriptorType: "StorageBuffer"
+      count: 1
+      stageFlags: "VertexBit"

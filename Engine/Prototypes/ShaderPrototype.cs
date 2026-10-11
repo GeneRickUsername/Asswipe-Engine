@@ -1,9 +1,8 @@
-﻿using Asswipe.Engine.Prototypes;
-using Asswipe.Engine.YAML;
+﻿using Asswipe.Engine.YAML;
 using Silk.NET.Vulkan;
 using YamlDotNet.Serialization;
 
-namespace Asswipe.Engine.Graphics.Pipelines;
+namespace Asswipe.Engine.Prototypes;
 
 public class ShaderPrototype : IPrototype
 {
@@ -26,5 +25,45 @@ public class ShaderPrototype : IPrototype
 
     // Push Constants
     public uint PushConstantSize { get; set; } = 128;
-    public ShaderStageFlags PushConstantStages { get; set; } = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
+    
+    [YamlIgnore]
+    public ShaderStageFlags PushStages { get; set; } = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
+
+    [YamlMember(Alias = "pushStages")]
+    public string PushStagesString
+    {
+        get => PushStages.ToString();
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                PushStages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
+                return;
+            }
+
+            // Split by pipe '|', trim whitespaces, and parse each flag combination
+            ShaderStageFlags flags = 0;
+            var parts = value.Split('|');
+            foreach (var part in parts)
+            {
+                if (Enum.TryParse<ShaderStageFlags>(part.Trim(), true, out var parsedFlag))
+                {
+                    flags |= parsedFlag;
+                }
+            }
+            PushStages = flags;
+        }
+    }
+
+    // Pipeline Attachment & Layout Metadata
+    public List<string> ColorFormats { get; set; } = new() { "R8G8B8A8Unorm" };
+    public string DepthFormat { get; set; } = "DeviceDefault"; // "DeviceDefault", "None", or specific format name
+    public List<string> DescriptorLayouts { get; set; } = new();
+    ShaderTypeProcess ShaderType { get; set; } = ShaderTypeProcess.GBuffer;
+}
+
+public enum ShaderTypeProcess : byte
+{
+    GBuffer,
+    PostProcess,
 }

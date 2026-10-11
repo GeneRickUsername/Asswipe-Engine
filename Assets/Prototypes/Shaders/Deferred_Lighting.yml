@@ -1,12 +1,19 @@
 - type: shader
-  id: "deferred_lighting"
-  VertexShaderPath: "Assets/Shaders/deferred_lighting.vert"
-  FragmentShaderPath: "Assets/Shaders/deferred_lighting.frag"
-  CullMode: "None"
-  DepthTest: false
-  DepthWrite: false
-  DepthCompareOp: "Always"
-  BlendEnable: false
-  AdditiveBlend: true
-  PushConstantSize: 128
-  PushConstantStages: "VertexFragment"
+  id: deferred_lighting
+  vertexShaderPath: Assets/Shaders/deferred_lighting.vert
+  fragmentShaderPath: Assets/Shaders/deferred_lighting.frag
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: false
+  additiveBlend: true
+  pushConstantSize: 128
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - Swapchain
+  depthFormat: None
+  descriptorLayouts:
+    - deferredSet0
+    - shadowSet1
+  shaderType: PostProcess
