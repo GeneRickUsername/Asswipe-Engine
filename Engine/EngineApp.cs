@@ -83,25 +83,24 @@ public abstract class EngineApp : EngineClass, IDisposable
         // --- DISPLAY LOADING STEP 2 ---
         DrawSplashText("Allocating Render Passes & Buffers...", 0.4f);
 
-        DeferredPass = new DeferredRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.PhysicalDevice);
-        DeferredPass.InitializeDescriptors(DeferredSet0Layout);
-
-        ShadowPass = new ShadowRenderPass(Vulkan.Vk, Vulkan.Device, Vulkan.DescriptorPool);
-        ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
-
         SceneRayTracingManager = new SceneRayTracingManager();
         MeshManager = new VulkanMeshManager();
         SceneRayTracingManager.Initialize(MeshManager);
         TextureManager = new VulkanTextureManager();
         MaterialManager = new VulkanMaterialManager(GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
 
-        GBufferPass = new GBufferRenderPass(Vulkan.Vk, Vulkan.Device, BufferManager, GBufferSkinningSet1Layout);
-
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes...", 0.7f);
 
         Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager);
         PipelineManager = new VulkanPipelineManager();
+        
+        DeferredPass = new DeferredRenderPass();
+        DeferredPass.InitializeDescriptors(DeferredSet0Layout);
+        ShadowPass = new ShadowRenderPass();
+        ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
+        GBufferPass = new GBufferRenderPass(GBufferSkinningSet1Layout);
+
         Core.Initialize(this, "Assets/Prototypes");
         PipelineManager.CompileShaderPrototypes(this, PipelineManager);
 
@@ -111,6 +110,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         Window.FramebufferResize += OnFramebufferResize;
 
         OnSwapchainResized(PrimaryTarget.Swapchain.Extent);
+
+        Core.RegisterSystems(this);
         // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
 
@@ -154,7 +155,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
         SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
-        ShadowPass.UpdateDescriptorSet(SceneRayTracingManager.Tlas, swapchain.CurrentFrame);
+        ShadowPass.UpdateDescriptorSet(swapchain.CurrentFrame);
 
         // Setup global frame context once per frame
         if (!Core.World.Has<RenderFrameContextComponent>())
@@ -201,8 +202,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         OnShutdown();
 
         SplashPass.Dispose();
-        DeferredPass.Dispose();
         ShadowPass.Dispose();
+        GBufferPass.Dispose();
+        DeferredPass.Dispose();
 
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, DeferredSet0Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet0Layout, null);

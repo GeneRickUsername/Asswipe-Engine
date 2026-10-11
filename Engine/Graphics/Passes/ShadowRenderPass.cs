@@ -1,21 +1,19 @@
-﻿using Asswipe.Engine.Graphics.Vulkan;
+﻿using Asswipe.Engine;
+using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
 using Silk.NET.Vulkan;
 
-public class ShadowRenderPass : IDisposable
+public class ShadowRenderPass : EngineClass, IDisposable
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
-    private readonly DescriptorPool _descriptorPool;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private SceneRayTracingManager _ray = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
+    private DescriptorPool _descriptorPool => _vulkan.DescriptorPool;
 
     public DescriptorSet[] ShadowDescriptorSets { get; private set; } = null!;
 
-    public ShadowRenderPass(Vk vk, Device device, DescriptorPool descriptorPool)
-    {
-        _vk = vk;
-        _device = device;
-        _descriptorPool = descriptorPool;
-    }
-
+    public ShadowRenderPass() { }
     public unsafe void InitializeDescriptors(DescriptorSetLayout shadowSet1Layout, uint maxFramesInFlight)
     {
         ShadowDescriptorSets = new DescriptorSet[maxFramesInFlight];
@@ -38,13 +36,12 @@ public class ShadowRenderPass : IDisposable
         }
     }
 
-    public unsafe void UpdateDescriptorSet(VulkanTLAS tlas, uint frameIndex)
+    public unsafe void UpdateDescriptorSet(uint frameIndex)
     {
         var currentSet = ShadowDescriptorSets[frameIndex];
-        if (currentSet.Handle == 0 || tlas == null || tlas.Handle.Handle == 0) return;
+        if (currentSet.Handle == 0 || _ray.Tlas == null || _ray.Tlas.Handle.Handle == 0) return;
 
-        AccelerationStructureKHR accelStructHandle = tlas.Handle;
-
+        AccelerationStructureKHR accelStructHandle = _ray.Tlas.Handle;
         WriteDescriptorSetAccelerationStructureKHR accelInfo = new()
         {
             SType = StructureType.WriteDescriptorSetAccelerationStructureKhr,

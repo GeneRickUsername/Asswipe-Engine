@@ -5,11 +5,12 @@ using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Engine.Graphics.Passes;
 
-public sealed class DeferredRenderPass : IDisposable
+public sealed class DeferredRenderPass : EngineClass, IDisposable
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
-    private readonly PhysicalDevice _physicalDevice;
+    [Dependency] private VulkanContext _vulkan = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
+    private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
 
     public VulkanRenderTarget GBufferRT0 { get; private set; } = null!;
     public VulkanRenderTarget GBufferRT1 { get; private set; } = null!;
@@ -20,12 +21,8 @@ public sealed class DeferredRenderPass : IDisposable
     public DescriptorSet DescriptorSet { get; private set; }
     public Sampler GBufferSampler { get; private set; }
 
-    public DeferredRenderPass(Vk vk, Device device, PhysicalDevice physicalDevice)
+    public DeferredRenderPass()
     {
-        _vk = vk;
-        _device = device;
-        _physicalDevice = physicalDevice;
-
         CreateSampler();
     }
 

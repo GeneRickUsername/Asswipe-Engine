@@ -7,10 +7,12 @@ using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Graphics.Passes;
 
-public sealed class GBufferRenderPass : IDisposable
+public sealed class GBufferRenderPass : EngineClass, IDisposable
 {
-    private readonly Vk _vk;
-    private readonly Device _device;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanBufferManager _buffer = default!;
+    private Vk _vk => _vulkan.Vk;
+    private Device _device => _vulkan.Device;
 
     public VulkanBuffer InstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
@@ -18,23 +20,16 @@ public sealed class GBufferRenderPass : IDisposable
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
-    public unsafe GBufferRenderPass(
-        Vk vk,
-        Device device,
-        VulkanBufferManager vulkanBufferManager,
-        DescriptorSetLayout skinningLayout) // Accept a single combined layout
+    public unsafe GBufferRenderPass(DescriptorSetLayout skinningLayout) // Accept a single combined layout
     {
-        _vk = vk;
-        _device = device;
-
         // 1. Create SSBO Buffers
-        InstanceSsbo = vulkanBufferManager.CreateBuffer(
+        InstanceSsbo = _buffer.CreateBuffer(
             size: 4096 * (ulong)Marshal.SizeOf<InstanceData>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
-        GlobalBoneSsbo = vulkanBufferManager.CreateBuffer(
+        GlobalBoneSsbo = _buffer.CreateBuffer(
             size: 10000 * (ulong)Marshal.SizeOf<Matrix4x4>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit

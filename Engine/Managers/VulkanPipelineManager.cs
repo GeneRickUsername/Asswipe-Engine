@@ -145,7 +145,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
     /// <summary>
     /// Compiles all registered DescriptorSetPrototypes into Vulkan DescriptorSetLayouts and returns a mapping of prototype IDs to layouts.
     /// </summary>
-    public Dictionary<ProtoId<DescriptorSetPrototype>, DescriptorSetLayout> CompileDescriptorSetPrototypes(Vk vk, Device device)
+    public Dictionary<ProtoId<DescriptorSetPrototype>, DescriptorSetLayout> CompileDescriptorSetPrototypes()
     {
         var layoutMap = new Dictionary<ProtoId<DescriptorSetPrototype>, DescriptorSetLayout>();
 
@@ -167,7 +167,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
                 StageFlags = b.StageFlags
             }).ToArray();
 
-            DescriptorSetLayout layout = FoxPipelineFactory.CreateDescriptorSetLayout(vk, device, bindings);
+            DescriptorSetLayout layout = FoxPipelineFactory.CreateDescriptorSetLayout(_vulkan.Vk, _vulkan.Device, bindings);
             layoutMap[id] = layout;
             LogInfo($"Successfully compiled procedural DescriptorSetLayout: '{id}'");
         }
@@ -192,7 +192,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
         Format swapchainFormat = engine.PrimaryTarget.Swapchain.ImageFormat;
 
         // Layout mapping dictionary to link prototype names to engine descriptor layouts
-        var layoutMap = CompileDescriptorSetPrototypes(_vulkan.Vk, _vulkan.Device);
+        var layoutMap = CompileDescriptorSetPrototypes();
         using var compiler = new RuntimeShaderCompiler();
 
         foreach (var (id, protoObj) in shaderDict)

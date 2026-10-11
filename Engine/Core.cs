@@ -60,8 +60,12 @@ public sealed class Core : EngineClass, IDisposable
     public void Initialize(EngineApp engine, string prototypesDirectory = "Prototypes")
     {
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
-        SystemRegistry.AutoRegisterAllSystems(engine, this, World);
         engine.DrawSplashText("Compiling shader prototypes...");
+    }
+
+    public void RegisterSystems(EngineApp engine)
+    {
+        SystemRegistry.AutoRegisterAllSystems(engine, this, World);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)

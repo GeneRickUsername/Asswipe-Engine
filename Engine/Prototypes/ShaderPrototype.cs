@@ -59,7 +59,7 @@ public class ShaderPrototype : IPrototype
     public List<string> ColorFormats { get; set; } = new() { "R8G8B8A8Unorm" };
     public string DepthFormat { get; set; } = "DeviceDefault"; // "DeviceDefault", "None", or specific format name
     public List<string> DescriptorLayouts { get; set; } = new();
-    ShaderTypeProcess ShaderType { get; set; } = ShaderTypeProcess.GBuffer;
+    public ShaderTypeProcess ShaderType { get; set; } = ShaderTypeProcess.GBuffer;
 }
 
 public enum ShaderTypeProcess : byte
