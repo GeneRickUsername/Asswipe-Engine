@@ -53,7 +53,6 @@ public sealed class TerrainLODSystem : EntitySystem
             {
                 Vector3D<double> cameraPosition = Vector3D<double>.Zero;
                 bool cameraFound = false;
-
                 cameraQuery.Each((ref TransformComponent camTransform, ref CameraComponent cam) =>
                 {
                     if (cam.IsActive && !cameraFound)
