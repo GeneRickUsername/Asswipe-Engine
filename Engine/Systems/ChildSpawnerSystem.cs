@@ -6,12 +6,9 @@ namespace Asswipe.Engine.Systems;
 
 public sealed partial class ChildSpawnerSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        // Fetch instance from World context
-        var prototypeManager = core.PrototypeManager;
-
-        world.System<ChildSpawnerComponent>("ChildSpawnerSystem")
+        World.System<ChildSpawnerComponent>("ChildSpawnerSystem")
             .Each((Entity parentEntity, ref ChildSpawnerComponent spawner) =>
             {
                 foreach (var childData in spawner.Children)
@@ -19,8 +16,8 @@ public sealed partial class ChildSpawnerSystem : EntitySystem
                     if (string.IsNullOrEmpty(childData.Id))
                         continue;
 
-                    var proto = prototypeManager.Index<ChildPrototype>(childData.Id);
-                    Entity childEntity = prototypeManager.SpawnFromPrototype(proto.PrototypeId);
+                    var proto = Proto.Index<ChildPrototype>(childData.Id);
+                    Entity childEntity = Proto.SpawnFromPrototype(proto.PrototypeId);
 
 
                     if (!childEntity.IsAlive())

@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components;
-using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Events.Terrain;
@@ -11,6 +10,8 @@ namespace Asswipe.Engine.Systems.Terrain;
 
 public sealed class TerrainLODSystem : EntitySystem
 {
+    [Dependency] private CameraSystem _camera = default!;
+
     private const float SplitThreshold = 2.5f;
     private const float MergeThreshold = 2.8f; // Hysteresis padding to prevent flickering
 
@@ -43,26 +44,18 @@ public sealed class TerrainLODSystem : EntitySystem
         return Vector3D<double>.Zero;
     }
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        var cameraQuery = world.Query<TransformComponent, CameraComponent>();
-
-        world.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainLODSystem")
+        World.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainLODSystem")
             .Kind(Ecs.OnUpdate)
             .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks, Span<TransformComponent> transforms) =>
             {
-                Vector3D<double> cameraPosition = Vector3D<double>.Zero;
-                bool cameraFound = false;
-                cameraQuery.Each((ref TransformComponent camTransform, ref CameraComponent cam) =>
-                {
-                    if (cam.IsActive && !cameraFound)
-                    {
-                        cameraPosition = camTransform.WorldMatrix.GetTranslation();
-                        cameraFound = true;
-                    }
-                });
+                var camera = _camera.GetCamera();
 
-                if (!cameraFound) return;
+                if (camera.Item1 == Entity.Null() || camera.Item3 is not { } transform)
+                    return;
+
+                var cameraPosition = transform.WorldMatrix.GetTranslation();
 
                 for (int i = 0; i < it.Count(); i++)
                 {
@@ -162,7 +155,7 @@ public sealed class TerrainLODSystem : EntitySystem
                             Vector3D<double> childSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(childNode);
                             Vector3D<double> localOffset = childSurfaceCenter - parentSurfaceCenter;
 
-                            world.Entity()
+                            World.Entity()
                                 .ChildOf(entity)
                                 .Set(childNode)
                                 .Set(new TransformComponent
@@ -179,7 +172,7 @@ public sealed class TerrainLODSystem : EntitySystem
                         }
 
                         // Notify listeners that parent has split so its render mesh can be removed
-                        world.Event<QuadtreeSplitEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
+                        World.Event<QuadtreeSplitEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
                         LogInfo($"Split node at Level {node.Level}, Position {node.Position}");
                     }
                     // --- MERGE LOGIC ---
@@ -201,7 +194,7 @@ public sealed class TerrainLODSystem : EntitySystem
                             chunk.IsDirty = true;
 
                             // 1. Emit merge event so RenderSystem can clean up child GPU meshes & generate parent mesh
-                            world.Event<QuadtreeMergeEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
+                            World.Event<QuadtreeMergeEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
 
                             // 2. Safely destroy leaf children
                             entity.Children((Entity child) =>

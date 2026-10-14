@@ -4,9 +4,9 @@ namespace Asswipe.Engine.Systems.Planet;
 
 public sealed class PlanetCleanupObserver : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        world.Observer<PlanetComponent>("OnPlanetRemoved")
+        World.Observer<PlanetComponent>("OnPlanetRemoved")
             .Event(Ecs.OnRemove)
             .Each((Entity planetEntity, ref PlanetComponent planet) =>
             {

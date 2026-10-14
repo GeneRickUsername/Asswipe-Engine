@@ -9,10 +9,10 @@ namespace Asswipe.Engine.Systems.IK;
 
 public sealed partial class FABRIKSolverSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // Runs during OnUpdate before final TransformRecursionSystem
-        world.System<TransformComponent, IKChainComponent>("FABRIKSolverSystem")
+        World.System<TransformComponent, IKChainComponent>("FABRIKSolverSystem")
             .Kind<PostPhysicsPipeline>()
             .Each((endEffector, ref _, ref ik) =>
             {

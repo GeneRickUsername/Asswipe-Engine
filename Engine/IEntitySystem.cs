@@ -5,5 +5,5 @@
 /// </summary>
 public interface IEntitySystem
 {
-    void RegisterSystem(EngineApp engine, Core core, World world);
+    void RegisterSystem();
 }

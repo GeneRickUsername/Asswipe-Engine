@@ -13,7 +13,8 @@ public sealed class OriginShiftSystem : EntitySystem
     private Query<CameraComponent, TransformComponent> _cameraQuery;
     private Query<TransformComponent> _transformQuery;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem() { }
+    public void RegisterSystem1(EngineApp engine, Core core, World world)
     {
         _cameraQuery = world.Query<CameraComponent, TransformComponent>();
         _transformQuery = world.Query<TransformComponent>();
@@ -41,7 +42,7 @@ public sealed class OriginShiftSystem : EntitySystem
                         Entity parent = e.Parent();
                         if (parent != Entity.Null() && parent.Has<TransformComponent>())
                             return;
-
+                        LogInfo($"[OriginShift] Shifting entity {e} from {transform.Position} by {cameraPosition}");
                         transform.Position -= cameraPosition;
                     });
 

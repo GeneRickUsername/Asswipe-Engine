@@ -4,6 +4,7 @@ using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
 using Asswipe.Engine.Graphics.Vulkan;
+using Asswipe.Engine.Managers;
 using Asswipe.Engine.Pipelines;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -12,12 +13,12 @@ namespace Asswipe.Engine.Systems.Vulkan;
 
 public sealed partial class VulkanShadowRenderSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
-    {
-        var vk = engine.Vulkan.Vk;
-        var meshManager = engine.MeshManager;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanMeshManager _mesh = default!;
 
-        world.System<TransformComponent, RenderMeshComponent>("VulkanShadowPass")
+    public override void RegisterSystem()
+    {
+        World.System<TransformComponent, RenderMeshComponent>("VulkanShadowPass")
             .Kind<ShadowPipeline>()
             .Run((Iter it) =>
             {
@@ -45,7 +46,7 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                 var meshComps = it.Field<RenderMeshComponent>(1);
 
                     // 2. Bind Shadow Pipeline ONCE per batch
-                    vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, shadowCtx.ShadowPipeline);
+                    _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, shadowCtx.ShadowPipeline);
 
                     ShadowPushConstants pushData = new();
 
@@ -68,12 +69,12 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                             ref readonly var transform = ref transforms[i];
                             ref readonly var meshComp = ref meshComps[i];
 
-                            VulkanMeshAsset? mesh = meshManager.GetMesh(meshComp.MeshId);
+                            VulkanMeshAsset? mesh = _mesh.GetMesh(meshComp.MeshId);
                             if (mesh == null) continue;
 
                             // Push Model Matrix at Offset 64 (Bytes 64–127)
                             pushData.ModelMatrix = transform.WorldMatrix.ToFloat();
-                            vk.CmdPushConstants(
+                            _vulkan.Vk.CmdPushConstants(
                                 cmd,
                                 shadowCtx.ShadowPipelineLayout,
                                 ShaderStageFlags.VertexBit,
@@ -85,9 +86,9 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                             // Bind Buffers & Issue Draw Call
                             Buffer vBuffer = mesh.VertexBuffer;
                             ulong offset = 0;
-                            vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                            vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
-                            vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
+                            _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
+                            _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
+                            _vulkan.Vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, 0);
                         }
                     }
                 }

@@ -13,11 +13,12 @@ public sealed partial class MaterialLoadSystem : EntitySystem
 {
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private VulkanTextureManager _texture = default!;
+    [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        world.Observer<MaterialComponent>("OnMaterialAddedOrChanged")
+        World.Observer<MaterialComponent>("OnMaterialAddedOrChanged")
             .Event(Ecs.OnSet)
             .Each((entity, ref matComp) =>
             {
@@ -28,7 +29,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
                 }
                 
                 string layoutName = matComp.DescriptorSetPrototype.Id;
-                var compiledLayouts = engine.PipelineManager.CompileDescriptorSetPrototypes();
+                var compiledLayouts = _pipeline.CompileDescriptorSetPrototypes();
                 if (!compiledLayouts.TryGetValue(layoutName, out DescriptorSetLayout layout))
                 {
                     LogError($"Failed to find compiled DescriptorSetLayout for '{layoutName}'");

@@ -4,26 +4,29 @@ using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Managers;
 using Asswipe.Engine.Pipelines;
 
 namespace Asswipe.Engine.Systems;
 
 public sealed partial class LightGatherSystem : EntitySystem
 {
+    [Dependency] private VulkanBufferManager _buffer = default!;
+
     private Query<TransformComponent, LightProbeComponent> _probeQuery = default!;
     private Query<TransformComponent, LightComponent> _lightQuery = default!;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // Cache queries once during registration for performance
-        _probeQuery = world.Query<TransformComponent, LightProbeComponent>();
-        _lightQuery = world.Query<TransformComponent, LightComponent>();
+        _probeQuery = World.Query<TransformComponent, LightProbeComponent>();
+        _lightQuery = World.Query<TransformComponent, LightComponent>();
 
-        world.System("LightGatherSystem")
+        World.System("LightGatherSystem")
             .Kind<RenderPipeline>()
             .Run((Iter it) =>
             {
-                if (!world.Has<RenderFrameContextComponent>()) return;
+                if (!World.Has<RenderFrameContextComponent>()) return;
 
                 unsafe
                 {
@@ -32,7 +35,7 @@ public sealed partial class LightGatherSystem : EntitySystem
                     // =========================================================================
                     _probeQuery.Each((Entity entity, ref TransformComponent transform, ref LightProbeComponent probe) =>
                     {
-                        ref var frameCtx = ref world.GetMut<RenderFrameContextComponent>();
+                        ref var frameCtx = ref World.GetMut<RenderFrameContextComponent>();
                         ref var lightCtx = ref frameCtx.LightBufferContext;
 
                         if (lightCtx.HostProbesPtr == null || lightCtx.ActiveProbeCount >= lightCtx.MaxProbes)
@@ -60,7 +63,7 @@ public sealed partial class LightGatherSystem : EntitySystem
                     // =========================================================================
                     _lightQuery.Each((Entity entity, ref TransformComponent transform, ref LightComponent lightComp) =>
                     {
-                        ref var frameCtx = ref world.GetMut<RenderFrameContextComponent>();
+                        ref var frameCtx = ref World.GetMut<RenderFrameContextComponent>();
                         ref var lightCtx = ref frameCtx.LightBufferContext;
 
                         if (lightCtx.HostLightsPtr == null || lightCtx.ActiveLightCount >= lightCtx.MaxLights)
@@ -97,8 +100,8 @@ public sealed partial class LightGatherSystem : EntitySystem
                 // =========================================================================
                 // 3. UPDATE GPU BUFFER COUNTS
                 // =========================================================================
-                ref var finalCtx = ref world.GetMut<RenderFrameContextComponent>();
-                engine.BufferManager.UpdateCounts(finalCtx.LightBufferContext.ActiveProbeCount, finalCtx.LightBufferContext.ActiveLightCount);
+                ref var finalCtx = ref World.GetMut<RenderFrameContextComponent>();
+                _buffer.UpdateCounts(finalCtx.LightBufferContext.ActiveProbeCount, finalCtx.LightBufferContext.ActiveLightCount);
             });
     }
 }

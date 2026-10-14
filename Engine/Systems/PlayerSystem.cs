@@ -14,14 +14,15 @@ public sealed partial class PlayerMovementSystem : EntitySystem
     private float _pitch = 0.0f;
     private const float Sensitivity = 0.1f;
     private bool _isCursorLocked = true;
+    private Query<PlanetComponent, TransformComponent> _planetQuery;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         Input.SetCursorMode(CursorMode.Raw);
 
-        var planetQuery = world.Query<PlanetComponent, TransformComponent>();
+        _planetQuery = World.Query<PlanetComponent, TransformComponent>();
 
-        world.System<TransformComponent>("PlayerMovementSystem")
+        World.System<TransformComponent>("PlayerMovementSystem")
             .With<PlayerComponent>()
             .Each((Entity entity, ref TransformComponent transform) =>
             {
@@ -40,7 +41,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
 
                 if (!_isCursorLocked) return;
 
-                float deltaTime = world.DeltaTime();
+                float deltaTime = World.DeltaTime();
                 float moveSpeed = 500.0f * deltaTime;
                 bool modified = false;
 
@@ -51,7 +52,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
                 double closestDistanceSq = double.MaxValue;
                 bool planetFound = false;
 
-                planetQuery.Each((ref PlanetComponent planet, ref TransformComponent planetTransform) =>
+                _planetQuery.Each((ref PlanetComponent planet, ref TransformComponent planetTransform) =>
                 {
                     Vector3D<double> planetPos = planetTransform.WorldMatrix.GetTranslation();
                     double distSq = Vector3D.DistanceSquared(playerPos, planetPos);

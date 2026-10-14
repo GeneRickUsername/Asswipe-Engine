@@ -1,21 +1,19 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Components.Bones;
-using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Vulkan;
 using Asswipe.Engine.Managers;
-using Silk.NET.Assimp;
 
 namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class MeshLoadSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
-    {
-        var meshManager = engine.MeshManager;
+    [Dependency] private VulkanMeshManager _mesh = default!;
 
-        world.Observer<LoadMeshComponent>("OnMeshAddedOrChanged")
+    public override void RegisterSystem()
+    {
+        World.Observer<LoadMeshComponent>("OnMeshAddedOrChanged")
             .Event(Ecs.OnSet)
             .Each((Entity entity, ref LoadMeshComponent meshComp) =>
             {
@@ -25,7 +23,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
                     return;
                 }
 
-                uint loadedId = meshManager.GetOrLoadMesh(meshComp.MeshPath);
+                uint loadedId = _mesh.GetOrLoadMesh(meshComp.MeshPath);
 
                 bool isMeshChanged = false;
 
@@ -39,7 +37,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
                     ref var mesh = ref entity.GetMut<RenderMeshComponent>();
                     if (mesh.MeshId != loadedId)
                     {
-                        meshManager.UnloadMesh(mesh.MeshId);
+                        _mesh.UnloadMesh(mesh.MeshId);
                         mesh.MeshId = loadedId;
                         isMeshChanged = true;
                     }
@@ -49,7 +47,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
                 if (isMeshChanged)
                 {
                     ClearSkeletonHierarchy(entity);
-                    RebuildSkeletonHierarchy(world, meshManager, entity, loadedId);
+                    RebuildSkeletonHierarchy(World, _mesh, entity, loadedId);
                 }
 
                 LogInfo($"Loaded Mesh ID {loadedId} for entity {entity.Id}");

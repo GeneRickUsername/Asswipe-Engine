@@ -1,5 +1,4 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
@@ -9,17 +8,17 @@ namespace Asswipe.Engine.Systems;
 
 public class CanvasAnchorSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        world.System<CanvasAnchorComponent, TransformComponent>()
+        World.System<CanvasAnchorComponent, TransformComponent>()
             .Each((ref CanvasAnchorComponent anchor, ref TransformComponent transform) =>
             {
                 // 1. Locate active Camera entity
-                Entity? cameraEntity = GetActiveCameraEntity(world);
+                Entity? cameraEntity = GetActiveCameraEntity(World);
                 if (cameraEntity == null) return;
 
-                if (!world.Has<RenderFrameContextComponent>()) return;
-                ref var frameCtx = ref world.GetMut<RenderFrameContextComponent>();
+                if (!World.Has<RenderFrameContextComponent>()) return;
+                ref var frameCtx = ref World.GetMut<RenderFrameContextComponent>();
 
                 float width = frameCtx.ViewportWidth;
                 float height = frameCtx.ViewportHeight;

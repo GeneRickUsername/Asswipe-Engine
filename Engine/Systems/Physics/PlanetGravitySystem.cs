@@ -1,27 +1,24 @@
-﻿using System;
-using System.Collections.Generic;
-using Asswipe.Engine.Components;
+﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Physics;
-using BepuPhysics;
 
 namespace Asswipe.Engine.Systems.Physics;
 
 public sealed class PlanetGravitySystem : EntitySystem
 {
+    [Dependency] private PhysicsContext _physics = default!;
+
     private readonly List<PlanetGravityData> _planetCache = new();
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        world.System<PlanetComponent, TransformComponent>("PlanetGravitySystem")
+        World.System<PlanetComponent, TransformComponent>("PlanetGravitySystem")
             .Kind(Ecs.OnUpdate)
             .Iter((Iter it, Span<PlanetComponent> planets, Span<TransformComponent> transforms) =>
             {
-                var physicsContext = core.PhysicsContext;
-
                 // Option A: Obtain typed ref directly from your custom wrapper
-                ref var callbacks = ref physicsContext.GravityCallbacks;
+                ref var callbacks = ref _physics.GravityCallbacks;
 
                 _planetCache.Clear();
 

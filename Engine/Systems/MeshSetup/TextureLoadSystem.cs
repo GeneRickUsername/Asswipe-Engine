@@ -1,15 +1,14 @@
-﻿using Asswipe.Engine.Components.Context;
-using Asswipe.Engine.Components.Graphics;
+﻿using Asswipe.Engine.Components.Graphics;
+using Asswipe.Engine.Managers;
 
 namespace Asswipe.Engine.Systems.MeshSetup;
 
 public sealed partial class TextureLoadSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    [Dependency] private VulkanTextureManager _texture = default!;
+    public override void RegisterSystem()
     {
-        var textureManager = engine.TextureManager;
-
-        world.Observer<TextureComponent>("OnTextureAddedOrChanged")
+        World.Observer<TextureComponent>("OnTextureAddedOrChanged")
             .Event(Ecs.OnSet)
             .Each((entity, ref texComp) =>
             {
@@ -19,7 +18,7 @@ public sealed partial class TextureLoadSystem : EntitySystem
                     return;
                 }
 
-                uint loadedId = textureManager.GetOrLoad(texComp.TexturePath);
+                uint loadedId = _texture.GetOrLoad(texComp.TexturePath);
 
                 if (texComp.TextureId != loadedId)
                 {

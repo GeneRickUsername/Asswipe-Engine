@@ -1,20 +1,20 @@
-﻿using Asswipe.Engine.Components.Context;
-using Asswipe.Engine.Components.Graphics;
+﻿using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Components.Mesh;
 using Asswipe.Engine.Graphics;
+using Asswipe.Engine.Managers;
 using OpenFontSharp;
 
 namespace Asswipe.Engine.Systems.MeshSetup;
 
 public class TextRenderSystem : EntitySystem
 {
+    [Dependency] private VulkanMeshManager _mesh = default!;
+
     private readonly Dictionary<string, Typeface> FontCache = new();
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        var meshManager = engine.MeshManager;
-
-        world.System<TextComponent>()
+        World.System<TextComponent>()
             .Each((entity, ref textComp) =>
             {
                 if (!textComp.IsDirty && textComp.MeshCreated) return;
@@ -25,7 +25,7 @@ public class TextRenderSystem : EntitySystem
                     ref var oldRenderMesh = ref entity.GetMut<RenderableTextMeshComponent>();
                     if (oldRenderMesh.MeshId != 0)
                     {
-                        meshManager.UnloadMesh(oldRenderMesh.MeshId);
+                        _mesh.UnloadMesh(oldRenderMesh.MeshId);
                         oldRenderMesh.MeshId = 0;
                     }
                 }
@@ -61,7 +61,7 @@ public class TextRenderSystem : EntitySystem
                 }
 
                 // 2. Upload mesh to GPU
-                uint meshId = meshManager.UploadDynamicMesh(vertices.ToArray(), indices.ToArray());
+                uint meshId = _mesh.UploadDynamicMesh(vertices.ToArray(), indices.ToArray());
 
                 // 3. Attach RenderableTextMeshComponent handle
                 entity.Set(new RenderableTextMeshComponent
@@ -73,13 +73,13 @@ public class TextRenderSystem : EntitySystem
                 textComp.MeshCreated = true;
             });
 
-        world.Observer<RenderableTextMeshComponent>()
+        World.Observer<RenderableTextMeshComponent>()
             .Event(Ecs.OnRemove)
             .Each((ref renderMesh) =>
             {
                 if (renderMesh.MeshId != 0)
                 {
-                    meshManager.UnloadMesh(renderMesh.MeshId);
+                    _mesh.UnloadMesh(renderMesh.MeshId);
                     renderMesh.MeshId = 0;
                 }
             });

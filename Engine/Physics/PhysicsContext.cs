@@ -1,11 +1,10 @@
-﻿using System;
-using BepuPhysics;
+﻿using BepuPhysics;
 using BepuUtilities;
 using BepuUtilities.Memory;
 
 namespace Asswipe.Engine.Physics;
 
-public sealed class PhysicsContext : IDisposable
+public sealed class PhysicsContext : EngineClass, IDisposable
 {
     public BufferPool BufferPool { get; }
     public ThreadDispatcher ThreadDispatcher { get; }

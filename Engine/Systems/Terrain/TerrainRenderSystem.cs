@@ -11,28 +11,27 @@ namespace Asswipe.Engine.Systems.Terrain;
 public sealed class TerrainRenderSystem : EntitySystem
 {
     [Dependency] private PlanetGenerationSystem Planet = default!;
+    [Dependency] private VulkanMeshManager _mesh = default!;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        var meshManager = engine.MeshManager;
-
         // -------------------------------------------------------------------------
         // 1. UPDATE SYSTEM: Generate meshes for dirty leaf chunks safely
         // -------------------------------------------------------------------------
-        world.System<QuadtreeComponent, TerrainChunkComponent>("TerrainRenderSystem")
+        World.System<QuadtreeComponent, TerrainChunkComponent>("TerrainRenderSystem")
             .Kind(Ecs.OnUpdate)
             .Each((Entity entity, ref QuadtreeComponent node, ref TerrainChunkComponent chunk) =>
             {
                 if (!chunk.IsDirty) return;
 
                 entity.Add<RenderTerrainComponent>();
-                //GenerateAndUploadMesh(meshManager, entity, node, ref chunk);
+                //GenerateAndUploadMesh(entity, node, ref chunk);
             });
 
         // -------------------------------------------------------------------------
         // 2. OBSERVERS: Handle split/merge cleanup events without recursion
         // -------------------------------------------------------------------------
-        world.Observer<TerrainChunkComponent>("OnQuadtreeSplit")
+        World.Observer<TerrainChunkComponent>("OnQuadtreeSplit")
             .Event<QuadtreeSplitEvent>()
             .With(Ecs.Wildcard)
             .Each((Entity entity, ref TerrainChunkComponent chunk) =>
@@ -42,7 +41,7 @@ public sealed class TerrainRenderSystem : EntitySystem
                 entity.Remove<RenderMeshComponent>();
             });
 
-        world.Observer<TerrainChunkComponent>("OnQuadtreeMerge")
+        World.Observer<TerrainChunkComponent>("OnQuadtreeMerge")
             .Event<QuadtreeMergeEvent>()
             .With(Ecs.Wildcard)
             .Each((Entity entity, ref TerrainChunkComponent chunk) =>
@@ -53,7 +52,6 @@ public sealed class TerrainRenderSystem : EntitySystem
     }
 
     private void GenerateAndUploadMesh(
-    VulkanMeshManager meshManager,
     Entity entity,
     in QuadtreeComponent node,
     ref TerrainChunkComponent chunk)
@@ -74,12 +72,12 @@ public sealed class TerrainRenderSystem : EntitySystem
             maxDisplacementHeight
         );
 
-        uint meshId = meshManager.UploadDynamicMesh(vertices, indices);
+        uint meshId = _mesh.UploadDynamicMesh(vertices, indices);
 
         if (entity.Has<RenderMeshComponent>())
         {
             var oldComponent = entity.Get<RenderMeshComponent>();
-            meshManager.UnloadMesh(oldComponent.MeshId);
+            _mesh.UnloadMesh(oldComponent.MeshId);
         }
 
         entity.Set(new RenderMeshComponent { MeshId = meshId });

@@ -5,19 +5,19 @@ namespace Asswipe.Engine.Systems.IK;
 
 public sealed class IKInitializerSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // Triggers automatically whenever SkeletonComponent is added/updated 
         // on an entity that also has an IKSetupComponent
-        world.Observer<SkeletonComponent, IKSetupComponent>("OnSkeletonLoadedForIK")
+        World.Observer<SkeletonComponent, IKSetupComponent>("OnSkeletonLoadedForIK")
             .Event(Ecs.OnSet)
             .Each((Entity rootEntity, ref SkeletonComponent skeleton, ref IKSetupComponent ikSetup) =>
             {
-                ApplyIKDataToSkeleton(world, rootEntity, skeleton, ikSetup);
+                ApplyIKDataToSkeleton(rootEntity, skeleton, ikSetup);
             });
     }
 
-    private void ApplyIKDataToSkeleton(World world, Entity rootEntity, in SkeletonComponent skeleton, in IKSetupComponent ikSetup)
+    private void ApplyIKDataToSkeleton(Entity rootEntity, in SkeletonComponent skeleton, in IKSetupComponent ikSetup)
     {
         // 1. Index all loaded bone entities by their node names
         var boneMap = new Dictionary<string, Entity>(skeleton.BoneEntities.Length);
@@ -45,8 +45,8 @@ public sealed class IKInitializerSystem : EntitySystem
 
                 // Resolve Target entity handle (e.g., look up by name or handle)
                 Entity targetEntity = string.IsNullOrEmpty(chainData.TargetEntityName)
-                    ? world.Entity() // Fallback handle or search entity
-                    : world.Lookup(chainData.TargetEntityName);
+                    ? World.Entity() // Fallback handle or search entity
+                    : World.Lookup(chainData.TargetEntityName);
 
                 effectorBone.Set(new IKChainComponent
                 {

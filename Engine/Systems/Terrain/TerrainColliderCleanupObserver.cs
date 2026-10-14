@@ -1,13 +1,16 @@
 ﻿using Asswipe.Engine.Components.Planet;
+using Asswipe.Engine.Physics;
 using BepuPhysics.Collidables;
 
 namespace Asswipe.Engine.Systems;
 
 public sealed class TerrainColliderCleanupObserver : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    [Dependency] private PhysicsContext _physics = default!;
+
+    public override void RegisterSystem()
     {
-        world.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
+        World.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
             .Event(Ecs.OnRemove)
             .Each((Entity entity, ref TerrainColliderComponent collider) =>
             {
@@ -17,8 +20,8 @@ public sealed class TerrainColliderCleanupObserver : EntitySystem
                     return;
                 }
 
-                var simulation = core.PhysicsContext.Simulation;
-                var pool = core.PhysicsContext.BufferPool;
+                var simulation = _physics.Simulation;
+                var pool = _physics.BufferPool;
 
                 // Guard 2: Verify the static body exists in Bepu before removing
                 if (simulation.Statics.StaticExists(collider.StaticHandle))

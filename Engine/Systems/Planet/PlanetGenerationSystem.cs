@@ -21,7 +21,7 @@ public sealed class PlanetGenerationSystem : EntitySystem
     private PlanetComputePipeline? _planetPipeline;
     public Dictionary<Entity, float[]> PlanetData = new();
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // Reuse a single pipeline instance rather than instantiating on every observer invocation
         _planetPipeline ??= new PlanetComputePipeline(
@@ -30,7 +30,7 @@ public sealed class PlanetGenerationSystem : EntitySystem
             _texture
         );
 
-        world.Observer<PlanetComponent>("OnPlanetConfigured")
+        World.Observer<PlanetComponent>("OnPlanetConfigured")
             .Event(Ecs.OnSet)
             .Each((Entity entity, ref PlanetComponent config) =>
             {

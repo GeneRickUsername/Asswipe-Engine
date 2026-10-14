@@ -32,19 +32,19 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     private Query<RenderMeshComponent, TransformComponent> _renderQuery = default!;
     private Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent> _terrainQuery = default!;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // Cache the query once during system registration
-        _renderQuery = world.Query<RenderMeshComponent, TransformComponent>();
-        _terrainQuery = world.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
+        _renderQuery = World.Query<RenderMeshComponent, TransformComponent>();
+        _terrainQuery = World.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
 
-        world.System("VulkanRenderPass")
+        World.System("VulkanRenderPass")
             .Kind<RenderPipeline>()
             .Run((Iter it) =>
             {
-                if (!world.Has<RenderFrameContextComponent>()) return;
+                if (!World.Has<RenderFrameContextComponent>()) return;
 
-                ref var ctx = ref world.GetMut<RenderFrameContextComponent>();
+                ref var ctx = ref World.GetMut<RenderFrameContextComponent>();
                 CommandBuffer cmd = ctx.CommandBuffer;
 
                 unsafe
@@ -125,7 +125,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     RenderingInfo gbufferPassInfo = new()
                     {
                         SType = StructureType.RenderingInfo,
-                        RenderArea = new Rect2D { Extent = engine.PrimaryTarget.Swapchain.Extent },
+                        RenderArea = new Rect2D { Extent = Engine.PrimaryTarget.Swapchain.Extent },
                         LayerCount = 1,
                         ColorAttachmentCount = 3,
                         PColorAttachments = attachments,
@@ -227,7 +227,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     // 3.5. PROCESS GPU-DISPLACED TERRAIN INSTANCES (Batched by MeshId)
                     // =========================================================================
                     // 1. Update query definition in RegisterSystem
-                    _terrainQuery = world.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
+                    _terrainQuery = World.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
 
                     // 2. Inside Section 3.5 collection loop:
                     List<TerrainBatchItem> terrainItems = new();
@@ -342,7 +342,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
                     VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
 
-                    var swapchain = engine.PrimaryTarget.Swapchain;
+                    var swapchain = Engine.PrimaryTarget.Swapchain;
                     VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
                     RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(

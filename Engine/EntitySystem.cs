@@ -6,5 +6,9 @@ public abstract class EntitySystem : EngineClass, IEntitySystem
 {
     [Dependency] public PrototypeManager Proto = default!;
 
-    public abstract void RegisterSystem(EngineApp engine, Core core, World world);
+    public EngineApp Engine;
+    public Core Core;
+    public World World;
+
+    public abstract void RegisterSystem();
 }

@@ -5,6 +5,7 @@ using Asswipe.Engine.Components.Planet;
 using Asswipe.Engine.Events.Terrain;
 using Asswipe.Engine.Extensions;
 using Asswipe.Engine.Graphics.Buffers;
+using Asswipe.Engine.Physics;
 using Asswipe.Engine.Systems.Planet;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -16,22 +17,23 @@ namespace Asswipe.Engine.Systems.Terrain;
 public sealed class TerrainPhysicsSystem : EntitySystem
 {
     [Dependency] private PlanetGenerationSystem _planet = default!;
+    [Dependency] private PhysicsContext _physics = default!;
+    [Dependency] private CameraSystem _camera = default!;
 
     private const int PhysicsGridResolution = 8;
     private const float ProximityDistanceThreshold = 1500.0f;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        var simulation = core.PhysicsContext.Simulation;
-        var pool = core.PhysicsContext.BufferPool;
-        var cameraQuery = world.Query<TransformComponent, CameraComponent>();
+        var simulation = _physics.Simulation;
+        var pool = _physics.BufferPool;
 
         // -------------------------------------------------------------------------
         // 1. OBSERVERS: Handle topology state changes immediately on Split/Merge
         // -------------------------------------------------------------------------
 
         // When a parent node splits, clean up its collider immediately
-        world.Observer<TerrainColliderComponent>("OnTerrainPhysicsSplitCleanup")
+        World.Observer<TerrainColliderComponent>("OnTerrainPhysicsSplitCleanup")
             .Event<QuadtreeSplitEvent>()
             .With(Ecs.Wildcard)
             .Each((Entity entity, ref TerrainColliderComponent _) =>
@@ -41,7 +43,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
             });
 
         // When a parent merges back, clean up colliders on all destroyed/merged children
-        world.Observer<QuadtreeComponent>("OnTerrainPhysicsMergeCleanup")
+        World.Observer<QuadtreeComponent>("OnTerrainPhysicsMergeCleanup")
             .Event<QuadtreeMergeEvent>()
             .With(Ecs.Wildcard)
             .Each((Entity entity, ref QuadtreeComponent _) =>
@@ -56,7 +58,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
             });
 
         // Optional safety: observer for entity destruction/despawn
-        world.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
+        World.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
             .Event(Ecs.OnRemove)
             .Each((Entity entity, ref TerrainColliderComponent _) =>
             {
@@ -67,23 +69,15 @@ public sealed class TerrainPhysicsSystem : EntitySystem
         // 2. UPDATE SYSTEM: Distance-based collider creation for leaf nodes
         // -------------------------------------------------------------------------
 
-        world.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainPhysicsSystem")
+        World.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainPhysicsSystem")
             .Kind(Ecs.OnUpdate)
             .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks, Span<TransformComponent> transforms) =>
             {
-                Vector3D<double> cameraPosition = Vector3D<double>.Zero;
-                bool cameraFound = false;
+                var camera = _camera.GetCamera();
+                if (camera.Item1 == Entity.Null() || camera.Item3 is not { } cameraTransform)
+                    return;
 
-                cameraQuery.Each((ref TransformComponent camTransform, ref CameraComponent cam) =>
-                {
-                    if (cam.IsActive && !cameraFound)
-                    {
-                        cameraPosition = camTransform.WorldMatrix.GetTranslation();
-                        cameraFound = true;
-                    }
-                });
-
-                if (!cameraFound) return;
+                var cameraPosition = cameraTransform.WorldMatrix.GetTranslation();
 
                 for (int i = 0; i < it.Count(); i++)
                 {

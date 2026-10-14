@@ -9,12 +9,12 @@ namespace Asswipe.Engine.Systems;
 
 public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // =========================================================================
         // 1. INITIALIZATION: SPAWN CASCADE PROBE ENTITIES
         // =========================================================================
-        world.System<RadianceCascadeManagerComponent>()
+        World.System<RadianceCascadeManagerComponent>()
             .Kind(Ecs.OnUpdate)
             .Each((Entity entity, ref RadianceCascadeManagerComponent cascadeMgr) =>
             {
@@ -31,7 +31,7 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
                         {
                             for (int x = 0; x < dim; x++)
                             {
-                                var probeEntity = world.Entity($"LightProbe_C{c}_{x}_{y}_{z}");
+                                var probeEntity = World.Entity($"LightProbe_C{c}_{x}_{y}_{z}");
 
                                 probeEntity.Set(new TransformComponent
                                 {
@@ -57,18 +57,18 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
         // =========================================================================
         // 2. RUNTIME: SNAP & TRACK CASCADE PROBES TO CAMERA POSITION
         // =========================================================================
-        world.System<TransformComponent, CascadeProbeTagComponent, LightProbeComponent>()
+        World.System<TransformComponent, CascadeProbeTagComponent, LightProbeComponent>()
             .Kind(Ecs.OnUpdate)
             .Iter((Iter it, Span<TransformComponent> transforms, Span<CascadeProbeTagComponent> tags, Span<LightProbeComponent> probes) =>
             {
-                if (!world.Has<RadianceCascadeManagerComponent>()) return;
-                ref readonly var cascadeMgr = ref world.Get<RadianceCascadeManagerComponent>();
+                if (!World.Has<RadianceCascadeManagerComponent>()) return;
+                ref readonly var cascadeMgr = ref World.Get<RadianceCascadeManagerComponent>();
 
                 // Cache active camera position once outside probe loop
                 Vector3 cameraPos = Vector3.Zero;
                 bool cameraFound = false;
 
-                world.Query<TransformComponent, CameraComponent>().Each((ref TransformComponent camTransform, ref CameraComponent cam) =>
+                World.Query<TransformComponent, CameraComponent>().Each((ref TransformComponent camTransform, ref CameraComponent cam) =>
                 {
                     if (cam.IsActive && !cameraFound)
                     {

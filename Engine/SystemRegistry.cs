@@ -27,6 +27,13 @@ public class SystemRegistry : EngineClass
                     object instance = Activator.CreateInstance(type)!;
                     _systems[type] = instance;
 
+                    if (instance is EntitySystem entitySystem)
+                    {
+                        entitySystem.Engine = engine;
+                        entitySystem.Core = core;
+                        entitySystem.World = world;
+                    }
+
                     // Explicitly register systems in IoCManager so systems can inject each other
                     IoCManager.RegisterInstance(instance, type);
                 }
@@ -65,7 +72,7 @@ public class SystemRegistry : EngineClass
             {
                 if (instance is IEntitySystem entitySystem)
                 {
-                    entitySystem.RegisterSystem(engine, core, world);
+                    entitySystem.RegisterSystem();
                     LogInfo($"Successfully auto-registered system: '{type.Name}'");
                 }
             }

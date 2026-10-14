@@ -1,5 +1,6 @@
 ﻿using Asswipe.Engine.Components;
 using Asswipe.Engine.Extensions;
+using Asswipe.Engine.Physics;
 using Asswipe.Engine.Pipelines;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -8,15 +9,17 @@ namespace Asswipe.Engine.Systems.Physics;
 
 public sealed partial class BepuPhysicsSystem : EntitySystem
 {
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    [Dependency] private PhysicsContext _physics = default!;
+
+    public override void RegisterSystem()
     {
         // 1. Initialization System (OnLoad)
-        world.System<RigidBodyComponent, TransformComponent>("PhysicsInitSystem")
+        World.System<RigidBodyComponent, TransformComponent>("PhysicsInitSystem")
             .Kind(Ecs.OnLoad)
             .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
             {
                 var boxShape = new Box(1f, 1f, 1f);
-                var shapeIndex = core.PhysicsContext.Simulation.Shapes.Add(boxShape);
+                var shapeIndex = _physics.Simulation.Shapes.Add(boxShape);
 
                 BodyInertia inertia = boxShape.ComputeInertia(1f);
                 float speculativeMargin = 0.05f;
@@ -37,26 +40,26 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                         activity
                     );
 
-                    body.Handle = core.PhysicsContext.Simulation.Bodies.Add(bodyDescription);
+                    body.Handle = _physics.Simulation.Bodies.Add(bodyDescription);
                     body.IsCreated = true;
                 }
             });
 
         // 2. Physics Execution System (Iter-based)
-        world.System<RigidBodyComponent, TransformComponent>("PhysicsUpdateSystem")
+        World.System<RigidBodyComponent, TransformComponent>("PhysicsUpdateSystem")
             .Kind<PhysicsPipeline>()
             .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
             {
-                float deltaTime = world.DeltaTime();
+                float deltaTime = World.DeltaTime();
 
-                core.PhysicsContext.Update(deltaTime);
+                _physics.Update(deltaTime);
 
                 for (int i = 0; i < it.Count(); i++)
                 {
                     ref var body = ref bodies[i];
                     if (!body.IsCreated) continue;
 
-                    BodyReference bodyRef = core.PhysicsContext.Simulation.Bodies[body.Handle];
+                    BodyReference bodyRef = _physics.Simulation.Bodies[body.Handle];
                     ref var transform = ref transforms[i];
 
                     transform.Position = bodyRef.Pose.Position.ToDouble();

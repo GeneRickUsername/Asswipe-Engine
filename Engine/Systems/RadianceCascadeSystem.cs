@@ -1,13 +1,9 @@
-﻿using System;
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using Asswipe.Engine.Components;
 using Asswipe.Engine.Components.Context;
 using Asswipe.Engine.Components.Graphics;
 using Asswipe.Engine.Extensions;
-using Asswipe.Engine.Graphics.Buffers;
-using Silk.NET.Vulkan;
 
 namespace Asswipe.Engine.Systems;
 
@@ -32,20 +28,20 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
     private static readonly CachedLight[] LightCache = new CachedLight[256];
     private static int _cachedLightCount = 0;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
         // =========================================================================
         // 1. RADIANCE CASCADE GATHER SYSTEM (Zero Allocations via .Iter)
         // =========================================================================
-        world.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent>("CascadeSystem")
+        World.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent>("CascadeSystem")
             .Kind(Ecs.OnUpdate)
             .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers) =>
             {
-                if (!world.Has<RenderFrameContextComponent>()) return;
+                if (!World.Has<RenderFrameContextComponent>()) return;
 
                 // Pre-cache scene lights ONCE per system iteration batch rather than per-probe
                 _cachedLightCount = 0;
-                world.Query<TransformComponent, LightComponent>().Iter((Iter lightIt, Span<TransformComponent> lightTransforms, Span<LightComponent> lights) =>
+                World.Query<TransformComponent, LightComponent>().Iter((Iter lightIt, Span<TransformComponent> lightTransforms, Span<LightComponent> lights) =>
                 {
                     for (int i = 0; i < lightIt.Count(); i++)
                     {
@@ -102,13 +98,13 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         // =========================================================================
         // 2. SPHERICAL HARMONICS ENCODING & GPU STREAMING (Zero Allocations via .Iter)
         // =========================================================================
-        world.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent, CascadeProbeTagComponent>("SphericalHarmonicsEncodingSystem")
+        World.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent, CascadeProbeTagComponent>("SphericalHarmonicsEncodingSystem")
             .Kind(Ecs.OnStore)
             .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers, Span<CascadeProbeTagComponent> tags) =>
             {
-                if (!world.Has<RenderFrameContextComponent>()) return;
+                if (!World.Has<RenderFrameContextComponent>()) return;
 
-                ref var frameCtx = ref world.GetMut<RenderFrameContextComponent>();
+                ref var frameCtx = ref World.GetMut<RenderFrameContextComponent>();
                 ref var lightCtx = ref frameCtx.LightBufferContext;
 
                 frameCtx.DeferredLightingPushConstants.CascadeGridParams0 = new Vector4(2.0f, 8.0f, 0.0f, 0.0f);

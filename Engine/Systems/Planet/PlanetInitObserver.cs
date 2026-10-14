@@ -11,9 +11,9 @@ public sealed class PlanetInitObserver : EntitySystem
 {
     [Dependency] private VulkanMeshManager _mesh = default!;
 
-    public override void RegisterSystem(EngineApp engine, Core core, World world)
+    public override void RegisterSystem()
     {
-        world.Observer<PlanetComponent>("OnPlanetAdded")
+        World.Observer<PlanetComponent>("OnPlanetAdded")
             .Event(Ecs.OnAdd)
             .Each((Entity planetEntity, ref PlanetComponent planet) =>
             {
@@ -37,7 +37,7 @@ public sealed class PlanetInitObserver : EntitySystem
 
                     Vector3D<double> rootSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(rootNode);
 
-                    world.Entity()
+                    World.Entity()
                         .ChildOf(planetEntity)
                         .Set(rootNode)
                         .Set(new TransformComponent
