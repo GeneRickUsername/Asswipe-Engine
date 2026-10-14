@@ -10,11 +10,13 @@ namespace Asswipe.Engine.Systems;
 
 public sealed class CameraSystem : EntitySystem
 {
-    private (Entity cameraEntity, CameraComponent? camera, TransformComponent? transform) _camera = (Entity.Null(), null, null);
+    private Entity _cachedCamera = Entity.Null();
     private Query<CameraComponent, TransformComponent> _cameraQuery = default!;
 
     public override void RegisterSystem()
     {
+        _cameraQuery = World.Query<CameraComponent, TransformComponent>();
+
         World.System("CameraSystem")
             .Kind<PostPhysicsPipeline>()
             .Run((Iter it) =>
@@ -28,8 +30,8 @@ public sealed class CameraSystem : EntitySystem
 
                 float aspectRatio = width / height;
 
-                var camera = GetCamera();
-                if (camera.Item1 == Entity.Null() || camera.Item2 is not { } cameraComp || camera.Item3 is not { } transform)
+                var cameraData = GetCamera();
+                if (cameraData.entity == Entity.Null() || cameraData.camera is not { } cameraComp || cameraData.transform is not { } transform)
                     return;
 
                 var position = transform.WorldMatrix.GetTranslation();
@@ -59,27 +61,25 @@ public sealed class CameraSystem : EntitySystem
     }
 
     /// <summary>
-    /// Finds and returns the active camera entity. Returns (Entity.Null(), null, null) if nothing is found.
+    /// Finds and returns the active camera entity using the cached query.
     /// </summary>
-    public (Entity, CameraComponent?, TransformComponent?) GetCamera()
+    public (Entity entity, CameraComponent? camera, TransformComponent? transform) GetCamera()
     {
-        if (_camera.cameraEntity is { } camera && camera.Get<CameraComponent>().GetHashCode() == _camera.camera?.GetHashCode() && camera.Get<TransformComponent>().GetHashCode() == _camera.transform?.GetHashCode())
-            return _camera;
+        Entity activeEntity = Entity.Null();
+        CameraComponent? activeCam = null;
+        TransformComponent? activeTransform = null;
 
-        _camera.cameraEntity = Entity.Null();
-        _camera.camera = null;
-        _camera.transform = null;
-        _cameraQuery = World.Query<CameraComponent, TransformComponent>();
         _cameraQuery.Each((Entity e, ref CameraComponent cam, ref TransformComponent transform) =>
         {
-            if (cam.IsActive && _camera.cameraEntity is { } cameraEnt && cameraEnt != e)
+            if (cam.IsActive && activeEntity == Entity.Null())
             {
-                _camera.cameraEntity = e;
-                _camera.camera = cam;
-                _camera.transform = transform;
+                activeEntity = e;
+                activeCam = cam;
+                activeTransform = transform;
             }
         });
 
-        return _camera;
+        _cachedCamera = activeEntity;
+        return (activeEntity, activeCam, activeTransform);
     }
 }
