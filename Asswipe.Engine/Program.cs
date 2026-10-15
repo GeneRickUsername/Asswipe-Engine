@@ -1,4 +1,4 @@
-﻿namespace Asswipe;
+﻿namespace Asswipe.Engine;
 
 public class Program
 {
