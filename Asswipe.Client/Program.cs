@@ -1,11 +1,10 @@
 ﻿using Asswipe.Engine;
 
-namespace Asswipe;
+namespace Asswipe.Client;
 
 public class GameApp : EngineApp
 {
-    public GameApp() : base("Asswipe Engine Server", 1280, 720) { }
-
+    public GameApp() : base("Asswipe Engine Client", 1280, 720) { }
     protected override void OnStartup()
     {
         base.OnStartup();
