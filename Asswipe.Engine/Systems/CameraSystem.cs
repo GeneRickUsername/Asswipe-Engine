@@ -82,4 +82,13 @@ public sealed class CameraSystem : EntitySystem
         _cachedCamera = activeEntity;
         return (activeEntity, activeCam, activeTransform);
     }
+
+    public Vector3D<double> GetCameraWorldPosition()
+    {
+        var camera = GetCamera();
+        if (camera.transform is not { } transform)
+            return Vector3D<double>.Zero;
+
+        return transform.WorldMatrix.GetTranslation();
+    }
 }

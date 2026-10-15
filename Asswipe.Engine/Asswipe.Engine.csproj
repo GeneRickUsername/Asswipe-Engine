@@ -25,12 +25,12 @@
     <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
     <PackageReference Include="StbTrueTypeSharp" Version="1.26.13" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
-	<Content Include="Assets\**\*.*">
-	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-	</Content>
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="Assets\Prototypes\DescriptorSets\" />
+    <None Include="..\Assets\**\*">
+      <Link>Assets\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>
