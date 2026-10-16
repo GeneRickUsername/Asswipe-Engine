@@ -1,8 +1,8 @@
-using Asswipe.Shared.Graphics.Vulkan;
-using Semaphore = Silk.NET.Vulkan.Semaphore;
-using Silk.NET.Vulkan.Extensions.KHR;
+using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
 using Silk.NET.Windowing;
+using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 public class VulkanSwapchain : IDisposable
 {

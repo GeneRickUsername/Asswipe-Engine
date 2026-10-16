@@ -1,6 +1,5 @@
-using Asswipe.Engine;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
 
 public class ShadowRenderPass : EngineClass, IDisposable

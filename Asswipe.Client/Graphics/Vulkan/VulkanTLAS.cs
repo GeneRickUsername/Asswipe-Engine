@@ -1,8 +1,6 @@
-using System;
-
-using Asswipe.Shared.Managers;
-using Silk.NET.Vulkan.Extensions.KHR;
+using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
 
 namespace Asswipe.Client.Graphics.Vulkan;
 

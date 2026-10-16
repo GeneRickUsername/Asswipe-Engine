@@ -1,9 +1,9 @@
 using System.Numerics;
-
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Engine.Components.Network;
 using Asswipe.Shared.Pipelines;
-using Asswipe.Shared.Shared.Components.Network;
 
 namespace Asswipe.Server.Systems;
 

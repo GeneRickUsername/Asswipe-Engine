@@ -1,6 +1,5 @@
 using System.Numerics;
-
-using Asswipe.Engine;
+using Asswipe.Client.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Components.Planet;

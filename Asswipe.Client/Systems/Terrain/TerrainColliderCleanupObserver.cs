@@ -1,4 +1,4 @@
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Client.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using BepuPhysics.Collidables;

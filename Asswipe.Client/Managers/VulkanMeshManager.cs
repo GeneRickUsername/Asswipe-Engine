@@ -1,15 +1,14 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Graphics;
-using Buffer = Silk.NET.Vulkan.Buffer;
-using File = System.IO.File;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Assimp;
-using Silk.NET.Vulkan.Extensions.KHR;
 using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+using Buffer = Silk.NET.Vulkan.Buffer;
+using Dependency = Asswipe.Engine.DependencyAttribute;
+using File = System.IO.File;
 
 namespace Asswipe.Client.Managers;
 

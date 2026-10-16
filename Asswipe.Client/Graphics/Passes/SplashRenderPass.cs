@@ -1,31 +1,24 @@
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Graphics.Passes;
 
-public class SplashRenderPass : IDisposable
+public class SplashRenderPass : EngineClass, IDisposable
 {
-    private readonly VulkanContext _vulkan;
-    private readonly VulkanBufferManager _bufferManager;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanBufferManager _buffer = default!;
 
     public VulkanSplashFontRenderer FontRenderer { get; private set; }
     public VulkanPipelineBuilder PipelineBuilder { get; private set; }
     public DescriptorSetLayout DescriptorSetLayout { get; private set; }
     public DescriptorSet DescriptorSet { get; private set; }
 
-    public SplashRenderPass(VulkanContext vulkan, VulkanBufferManager bufferManager)
-    {
-        _vulkan = vulkan;
-        _bufferManager = bufferManager;
-    }
-
     public unsafe void Initialize(Format swapchainFormat, string fontPath, float fontSize)
     {
-        FontRenderer = new VulkanSplashFontRenderer(
-            _vulkan.Vk, _vulkan.Device, _vulkan.PhysicalDevice, _bufferManager, fontPath, fontSize
-        );
+        FontRenderer = new VulkanSplashFontRenderer(_vulkan.Vk, _vulkan.Device, _vulkan.PhysicalDevice, _buffer, fontPath, fontSize);
 
         // 1. Descriptor Set Layout
         DescriptorSetLayoutBinding binding = new()

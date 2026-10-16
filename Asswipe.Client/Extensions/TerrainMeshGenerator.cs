@@ -1,7 +1,7 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Planet;
-using Asswipe.Shared.Graphics.Buffers;
+using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Engine.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Extensions;

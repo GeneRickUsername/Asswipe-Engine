@@ -1,7 +1,7 @@
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Client.Components.Planet;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Physics;
 
 namespace Asswipe.Systems.Physics;

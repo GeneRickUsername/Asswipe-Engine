@@ -1,5 +1,4 @@
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Engine;
+using Asswipe.Client.Graphics.Buffers;
 
 namespace Asswipe.Client.Components.Graphics;
 

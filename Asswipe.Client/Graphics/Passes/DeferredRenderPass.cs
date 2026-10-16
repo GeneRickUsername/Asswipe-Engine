@@ -1,8 +1,8 @@
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Graphics.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Client.Graphics.Passes;
 

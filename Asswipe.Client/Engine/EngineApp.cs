@@ -1,14 +1,13 @@
-using Asswipe.Shared.Components.Context;
-using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Graphics.Passes;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Graphics;
-using Asswipe.Shared.Managers;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
+using Asswipe.Shared.Engine;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
-using Asswipe.Components.Context;
 
 namespace Asswipe.Client.Engine;
 
@@ -62,7 +61,8 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private unsafe void InternalLoad()
     {
-        Vulkan = new VulkanContext(Window.Title, Window);
+        Vulkan = new VulkanContext();
+        Vulkan.Initialize(Window.Title, Window);
         PrimaryTarget = Vulkan.Targets[0];
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
@@ -70,7 +70,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         BufferManager = new VulkanBufferManager();
 
         // Initialize Splash system early so splash calls work during loading
-        SplashPass = new SplashRenderPass(Vulkan, BufferManager);
+        SplashPass = new SplashRenderPass();
         SplashPass.Initialize(PrimaryTarget.Swapchain.ImageFormat, "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf", 28.0f);
 
         // --- DISPLAY LOADING STEP 1 ---

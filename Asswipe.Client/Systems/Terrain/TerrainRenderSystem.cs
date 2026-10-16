@@ -1,10 +1,11 @@
+using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Extensions;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Components.Mesh;
-using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
-using Asswipe.Shared.Extensions;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Managers;
 using Asswipe.Systems.Planet;
 
 namespace Asswipe.Systems.Terrain;

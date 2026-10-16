@@ -1,23 +1,22 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-
-using Asswipe.Shared.Components.Bones;
-using Asswipe.Shared.Components.Context;
-using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Components.Mesh;
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Client.Components.Context;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Graphics.Passes;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
 using Asswipe.Shared.Pipelines;
-using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
-using Asswipe.Components.Context;
+using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Client.Systems.Vulkan;
 

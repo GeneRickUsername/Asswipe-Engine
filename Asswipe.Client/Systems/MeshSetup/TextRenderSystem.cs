@@ -1,8 +1,9 @@
-using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Graphics;
-using Asswipe.Shared.Managers;
 using OpenFontSharp;
 
 namespace Asswipe.Systems.MeshSetup;

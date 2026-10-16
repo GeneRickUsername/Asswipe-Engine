@@ -1,13 +1,11 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Context;
-using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Components.Context;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Pipelines;
 using Silk.NET.Maths;
-using Asswipe.Components.Context;
 
 namespace Asswipe.Client.Systems;
 
@@ -81,7 +79,6 @@ public sealed class CameraSystem : EntitySystem
             }
         });
 
-        _cachedCamera = activeEntity;
         return (activeEntity, activeCam, activeTransform);
     }
 

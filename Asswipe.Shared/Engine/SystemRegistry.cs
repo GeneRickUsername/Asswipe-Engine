@@ -1,4 +1,5 @@
 using System.Reflection;
+using Asswipe.Engine;
 
 namespace Asswipe.Shared.Engine;
 
@@ -29,7 +30,6 @@ public class SystemRegistry : EngineClass
 
                     if (instance is EntitySystem entitySystem)
                     {
-                        entitySystem.Engine = engine;
                         entitySystem.Core = core;
                         entitySystem.World = world;
                     }

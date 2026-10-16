@@ -1,6 +1,7 @@
-using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Managers;
 
 namespace Asswipe.Systems.MeshSetup;
 

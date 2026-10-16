@@ -1,9 +1,9 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Engine;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 

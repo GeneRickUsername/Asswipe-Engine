@@ -1,8 +1,9 @@
-using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Graphics.Passes;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Vulkan;

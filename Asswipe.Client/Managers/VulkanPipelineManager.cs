@@ -1,12 +1,13 @@
+using Asswipe.Client.Engine;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Graphics;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Client.Managers;
 

@@ -1,7 +1,7 @@
-using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Engine;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Pipelines;
 using Silk.NET.Maths;
 

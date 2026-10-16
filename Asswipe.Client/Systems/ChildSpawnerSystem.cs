@@ -1,6 +1,6 @@
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes;
 
 namespace Asswipe.Systems;

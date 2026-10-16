@@ -1,12 +1,12 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using Asswipe.Client.Pipelines.Shaders;
+using Asswipe.Engine;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
-using Asswipe.Shared.Pipelines.Shaders;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 
@@ -24,11 +24,7 @@ public sealed class PlanetGenerationSystem : EntitySystem
     public override void RegisterSystem()
     {
         // Reuse a single pipeline instance rather than instantiating on every observer invocation
-        _planetPipeline ??= new PlanetComputePipeline(
-            _vulkan,
-            _buffer,
-            _texture
-        );
+        _planetPipeline ??= new PlanetComputePipeline();
 
         World.Observer<PlanetComponent>("OnPlanetConfigured")
             .Event(Ecs.OnSet)

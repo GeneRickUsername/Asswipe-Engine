@@ -1,10 +1,10 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Extensions;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
-using Asswipe.Shared.Managers;
 using Silk.NET.Maths;
 
 namespace Asswipe.Systems.Planet;

@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-
 using OpenFontSharp;
 
 public static class GlyphPointExtensions

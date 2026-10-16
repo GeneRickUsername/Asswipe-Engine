@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
-
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Graphics;
-using Buffer = Silk.NET.Vulkan.Buffer;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Engine;
 using Silk.NET.Vulkan;
 using StbImageSharp;
 using StbImageWriteSharp;
+using Buffer = Silk.NET.Vulkan.Buffer;
 
 namespace Asswipe.Client.Managers;
 

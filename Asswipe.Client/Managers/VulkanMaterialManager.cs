@@ -1,8 +1,7 @@
 using System.Numerics;
-using System.Runtime.CompilerServices;
-
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Engine;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Engine;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Managers;

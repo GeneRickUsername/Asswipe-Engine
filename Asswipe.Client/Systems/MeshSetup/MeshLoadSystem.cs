@@ -1,10 +1,9 @@
 using System.Numerics;
+using Asswipe.Client.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
 
 namespace Asswipe.Systems.MeshSetup;
 

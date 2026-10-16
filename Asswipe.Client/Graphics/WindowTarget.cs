@@ -1,18 +1,24 @@
-using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Engine;
 using Silk.NET.Windowing;
 
 namespace Asswipe.Client.Graphics;
 
-public class WindowTarget : IDisposable
+public class WindowTarget : EngineClass, IDisposable
 {
-    public IWindow Window { get; }
-    public VulkanSwapchain Swapchain { get; }
+    [Dependency] private VulkanContext _vulkan = default!;
 
-    public WindowTarget(VulkanContext context, IWindow window)
+    public IWindow Window;
+    public VulkanSwapchain Swapchain;
+
+    public WindowTarget(IWindow window)
     {
         Window = window;
-        Swapchain = new VulkanSwapchain(context, window);
+    }
 
+    public void Initialize()
+    {
+        Swapchain = new VulkanSwapchain(_vulkan, window);
         Window.FramebufferResize += size =>
         {
             if (Swapchain != null) Swapchain.IsSizeDirty = true;

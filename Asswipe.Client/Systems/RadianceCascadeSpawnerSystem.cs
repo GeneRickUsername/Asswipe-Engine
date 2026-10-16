@@ -1,9 +1,9 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Systems;
