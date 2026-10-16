@@ -18,7 +18,7 @@ public unsafe class VulkanShaderLoader : IDisposable
 
         if (_compiler == null)
             throw new InvalidOperationException("[Shaderc] Failed to initialize native shader compiler.");
-    }   
+    }
 
     /// <summary>
     /// Loads and compiles a GLSL or HLSL shader file into SPIR-V byte code.
@@ -59,7 +59,7 @@ public unsafe class VulkanShaderLoader : IDisposable
         var status = _shaderc.ResultGetCompilationStatus(result);
         if (status != CompilationStatus.Success)
         {
-            sbyte* pError = (sbyte*) _shaderc.ResultGetErrorMessage(result);
+            sbyte* pError = (sbyte*)_shaderc.ResultGetErrorMessage(result);
             string errorMsg = new string(pError);
 
             // Clean up handles before throwing

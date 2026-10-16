@@ -1,6 +1,7 @@
 using System.Numerics;
 
 namespace Asswipe.Client.Graphics;
+
 public struct SkinnedVertex
 {
     public Vector3 Position;

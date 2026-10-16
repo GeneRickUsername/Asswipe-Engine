@@ -94,7 +94,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager);
         PipelineManager = new VulkanPipelineManager();
-        
+
         DeferredPass = new DeferredRenderPass();
         DeferredPass.InitializeDescriptors(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();

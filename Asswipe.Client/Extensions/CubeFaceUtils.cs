@@ -10,12 +10,12 @@ public static class CubeFaceUtils
 {
     public static (Vector3 Normal, Vector3 Up, Vector3 Right) GetFaceVectors(CubeFace face) => face switch
     {
-        CubeFace.PositiveZ => ( Vector3.UnitZ,  Vector3.UnitY,  Vector3.UnitX),
-        CubeFace.NegativeZ => (-Vector3.UnitZ,  Vector3.UnitY, -Vector3.UnitX),
-        CubeFace.PositiveX => ( Vector3.UnitX,  Vector3.UnitY, -Vector3.UnitZ),
-        CubeFace.NegativeX => (-Vector3.UnitX,  Vector3.UnitY,  Vector3.UnitZ),
-        CubeFace.PositiveY => ( Vector3.UnitY, -Vector3.UnitZ,  Vector3.UnitX),
-        CubeFace.NegativeY => (-Vector3.UnitY,  Vector3.UnitZ,  Vector3.UnitX),
+        CubeFace.PositiveZ => (Vector3.UnitZ, Vector3.UnitY, Vector3.UnitX),
+        CubeFace.NegativeZ => (-Vector3.UnitZ, Vector3.UnitY, -Vector3.UnitX),
+        CubeFace.PositiveX => (Vector3.UnitX, Vector3.UnitY, -Vector3.UnitZ),
+        CubeFace.NegativeX => (-Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ),
+        CubeFace.PositiveY => (Vector3.UnitY, -Vector3.UnitZ, Vector3.UnitX),
+        CubeFace.NegativeY => (-Vector3.UnitY, Vector3.UnitZ, Vector3.UnitX),
         _ => throw new ArgumentOutOfRangeException(nameof(face))
     };
 

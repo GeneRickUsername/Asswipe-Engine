@@ -34,17 +34,17 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                 // Single source of truth for light data
                 ref readonly var renderCtx = ref it.World().Get<RenderFrameContextComponent>();
                 ref readonly var lightCtx = ref renderCtx.LightBufferContext;
-                
+
                 unsafe
                 {
-                if (lightCtx.HostLightsPtr == null || lightCtx.ActiveLightCount == 0)
-                    return;
+                    if (lightCtx.HostLightsPtr == null || lightCtx.ActiveLightCount == 0)
+                        return;
 
-                CommandBuffer cmd = shadowCtx.CommandBuffer;
+                    CommandBuffer cmd = shadowCtx.CommandBuffer;
 
-                // Extract entity component field spans for the matched archetype chunk
-                var transforms = it.Field<TransformComponent>(0);
-                var meshComps = it.Field<RenderMeshComponent>(1);
+                    // Extract entity component field spans for the matched archetype chunk
+                    var transforms = it.Field<TransformComponent>(0);
+                    var meshComps = it.Field<RenderMeshComponent>(1);
 
                     // 2. Bind Shadow Pipeline ONCE per batch
                     _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, shadowCtx.ShadowPipeline);

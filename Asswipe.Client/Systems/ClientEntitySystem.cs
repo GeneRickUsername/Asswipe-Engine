@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems;
 public class ClientEntitySystem : EntitySystem
 {
     private readonly Dictionary<NetEntity, Entity> _netToLocalEntity = new();
-    
+
     public Entity GetOrCreateEntity(NetEntity netEntity)
     {
         if (_netToLocalEntity.TryGetValue(netEntity, out var localEntity) && localEntity.IsAlive())

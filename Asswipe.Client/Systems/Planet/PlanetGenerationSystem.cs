@@ -65,7 +65,7 @@ public sealed class PlanetGenerationSystem : EntitySystem
                 {
                     DescriptorSetPrototype = new ProtoId<DescriptorSetPrototype>("terrainMaterial"),
                     ResourcePaths = new string[]
-                    { 
+                    {
                         $"Planet_{entity.Id}_ErodedHeight.hdr",
                         "TerrainInstanceSSBO"
                     }

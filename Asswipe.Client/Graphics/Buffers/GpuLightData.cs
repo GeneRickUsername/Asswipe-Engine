@@ -9,6 +9,6 @@ public struct GpuLightData
     public Vector4 PositionWS;
     public Vector4 DirectionWS;
     public Vector4 Color;
-    public Matrix4x4 LightViewProj; 
+    public Matrix4x4 LightViewProj;
     public Vector4 SpotParams;
 }

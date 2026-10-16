@@ -38,7 +38,7 @@ public class VulkanTLAS : IDisposable
             var dummyInstance = new AccelerationStructureInstanceKHR();
             instances = new ReadOnlySpan<AccelerationStructureInstanceKHR>(ref dummyInstance);
             instanceCount = 1;
-        }   
+        }
 
         ulong instanceBufferSize = (ulong)(sizeof(AccelerationStructureInstanceKHR) * instanceCount);
 

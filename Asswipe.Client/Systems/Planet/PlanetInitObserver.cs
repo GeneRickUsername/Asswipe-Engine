@@ -27,7 +27,7 @@ public sealed class PlanetInitObserver : EntitySystem
                 for (int i = 0; i < faces.Length; i++)
                 {
                     CubeFace face = faces[i];
-                    
+
                     var rootNode = new QuadtreeComponent(
                         face: face,
                         position: Vector2.Zero,

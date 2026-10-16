@@ -27,7 +27,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
                     LogError($"Material ResourcePaths are empty for entity {entity.Id}");
                     return;
                 }
-                
+
                 string layoutName = matComp.DescriptorSetPrototype.Id;
                 var compiledLayouts = _pipeline.CompileDescriptorSetPrototypes();
                 if (!compiledLayouts.TryGetValue(layoutName, out DescriptorSetLayout layout))
