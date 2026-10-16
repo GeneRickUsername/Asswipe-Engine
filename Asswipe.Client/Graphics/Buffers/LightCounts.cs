@@ -1,6 +1,6 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
-namespace Asswipe.Shared.Graphics.Buffers;
+namespace Asswipe.Client.Graphics.Buffers;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct LightCounts

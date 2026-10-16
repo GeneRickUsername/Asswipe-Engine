@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 

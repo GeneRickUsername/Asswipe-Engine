@@ -1,7 +1,8 @@
-﻿using System;
+using System;
+
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public static class VulkanBarrierHelper
 {

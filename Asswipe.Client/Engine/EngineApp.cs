@@ -1,15 +1,15 @@
-﻿using Asswipe.Shared.Components.Context;
+using Asswipe.Shared.Components.Context;
 using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Graphics;
 using Asswipe.Shared.Graphics.Passes;
 using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Shared.Graphics;
 using Asswipe.Shared.Managers;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 
-namespace Asswipe.Shared.Engine;
+namespace Asswipe.Client.Engine;
 
 public abstract class EngineApp : EngineClass, IDisposable
 {

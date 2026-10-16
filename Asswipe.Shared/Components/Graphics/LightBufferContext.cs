@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Graphics.Buffers;
+using Asswipe.Shared.Graphics.Buffers;
 
 namespace Asswipe.Shared.Components.Graphics;
 

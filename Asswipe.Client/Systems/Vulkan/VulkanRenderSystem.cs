@@ -1,11 +1,12 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.InteropServices;
-using Asswipe.Shared.Components;
+
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Context;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Graphics.Buffers;
@@ -13,11 +14,11 @@ using Asswipe.Shared.Graphics.Passes;
 using Asswipe.Shared.Graphics.Vulkan;
 using Asswipe.Shared.Managers;
 using Asswipe.Shared.Pipelines;
+using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Shared.Systems.Vulkan;
+namespace Asswipe.Client.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {

@@ -1,12 +1,13 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 
-namespace Asswipe.Shared.Systems;
+namespace Asswipe.Client.Systems;
 
 public sealed partial class PlayerMovementSystem : EntitySystem
 {

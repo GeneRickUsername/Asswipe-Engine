@@ -1,10 +1,11 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Graphics.Buffers;
+namespace Asswipe.Client.Graphics.Buffers;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct Vertex

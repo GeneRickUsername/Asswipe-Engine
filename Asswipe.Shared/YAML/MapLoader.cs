@@ -1,7 +1,8 @@
-﻿using System.Reflection;
+using System.Reflection;
+
 using Asswipe.Engine;
-using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.YAML;
 

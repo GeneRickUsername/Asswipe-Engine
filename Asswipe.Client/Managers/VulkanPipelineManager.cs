@@ -1,14 +1,14 @@
-﻿using Asswipe.Engine;
-using Asswipe.Shared.Graphics;
+using Asswipe.Engine;
 using Asswipe.Shared.Graphics.Buffers;
 using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Shared.Graphics;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Shared.Managers;
+namespace Asswipe.Client.Managers;
 
 public class VulkanPipelineManager : EngineClass, IDisposable
 {

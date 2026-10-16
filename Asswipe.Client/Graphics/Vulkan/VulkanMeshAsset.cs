@@ -1,9 +1,10 @@
-﻿using System;
 using System.Numerics;
-using Silk.NET.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
+using System;
 
-namespace Asswipe.Shared.Graphics.Vulkan
+using Buffer = Silk.NET.Vulkan.Buffer;
+using Silk.NET.Vulkan;
+
+namespace Asswipe.Client.Graphics.Vulkan
 {
     public class VulkanMeshAsset : IDisposable
     {

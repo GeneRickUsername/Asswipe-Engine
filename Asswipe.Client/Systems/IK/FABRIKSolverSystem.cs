@@ -1,6 +1,7 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Pipelines;

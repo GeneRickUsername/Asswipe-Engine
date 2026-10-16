@@ -1,9 +1,10 @@
-﻿using System;
-using Asswipe.Shared.Managers;
-using Silk.NET.Vulkan;
-using Silk.NET.Vulkan.Extensions.KHR;
+using System;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Shared.Managers;
+using Silk.NET.Vulkan.Extensions.KHR;
+using Silk.NET.Vulkan;
+
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public class VulkanTLAS : IDisposable
 {

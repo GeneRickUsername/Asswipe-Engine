@@ -1,7 +1,8 @@
-﻿using System.Text;
+using System.Text;
+
 using Silk.NET.Shaderc;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 
 public class RuntimeShaderCompiler : IDisposable
 {

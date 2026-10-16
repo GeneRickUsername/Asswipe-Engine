@@ -1,4 +1,4 @@
-﻿using Asswipe.Engine;
+using Asswipe.Engine;
 using BepuPhysics;
 
 namespace Asswipe.Shared.Components;

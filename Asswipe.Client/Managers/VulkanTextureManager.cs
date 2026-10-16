@@ -1,12 +1,13 @@
-﻿using System.Runtime.InteropServices;
-using Asswipe.Shared.Graphics;
+using System.Runtime.InteropServices;
+
 using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Shared.Graphics;
+using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Vulkan;
 using StbImageSharp;
 using StbImageWriteSharp;
-using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Shared.Managers;
+namespace Asswipe.Client.Managers;
 
 public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>, IDisposable
 {

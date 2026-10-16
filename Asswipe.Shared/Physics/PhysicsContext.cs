@@ -1,7 +1,7 @@
-﻿using Asswipe.Engine;
+using Asswipe.Engine;
 using BepuPhysics;
-using BepuUtilities;
 using BepuUtilities.Memory;
+using BepuUtilities;
 
 namespace Asswipe.Shared.Physics;
 

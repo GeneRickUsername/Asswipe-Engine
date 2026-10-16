@@ -1,10 +1,10 @@
-﻿using Asswipe.Shared.Components;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Pipelines;
-using BepuPhysics;
 using BepuPhysics.Collidables;
+using BepuPhysics;
 
 namespace Asswipe.Systems.Physics;
 

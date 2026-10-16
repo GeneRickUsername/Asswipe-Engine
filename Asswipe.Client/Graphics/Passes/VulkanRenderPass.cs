@@ -1,15 +1,16 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.InteropServices;
+
 using Asswipe.Engine;
 using Asswipe.Shared.Graphics.Buffers;
 using Asswipe.Shared.Graphics.Vulkan;
 using Asswipe.Shared.Managers;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
-using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
+using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Graphics.Passes;
+namespace Asswipe.Client.Graphics.Passes;
 
 public sealed partial class VulkanRenderPass : EngineClass, IDisposable
 {

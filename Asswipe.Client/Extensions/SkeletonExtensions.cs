@@ -1,9 +1,10 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components;
 using Silk.NET.Maths;
 
-namespace Asswipe.Shared.Extensions;
+namespace Asswipe.Client.Extensions;
 
 public static class SkeletonExtensions
 {

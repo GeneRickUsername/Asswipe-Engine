@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.YAML;
+using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Prototypes;

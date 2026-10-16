@@ -1,12 +1,13 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.InteropServices;
+
 using Asswipe.Engine;
 using Asswipe.Shared.Graphics.Buffers;
 using Asswipe.Shared.Graphics.Vulkan;
 using Asswipe.Shared.Managers;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Graphics.Passes;
+namespace Asswipe.Client.Graphics.Passes;
 
 public sealed class GBufferRenderPass : EngineClass, IDisposable
 {

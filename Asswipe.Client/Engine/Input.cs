@@ -1,7 +1,8 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Silk.NET.Input;
 
-namespace Asswipe.Shared.Engine;
+namespace Asswipe.Client.Engine;
 
 public static class Input
 {

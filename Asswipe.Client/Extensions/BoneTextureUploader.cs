@@ -1,6 +1,6 @@
-﻿using System.Numerics;
+using System.Numerics;
 
-namespace Asswipe.Shared.Extensions;
+namespace Asswipe.Client.Extensions;
 
 public static class BoneTextureUploader
 {

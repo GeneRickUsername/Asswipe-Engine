@@ -1,7 +1,7 @@
-﻿using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuPhysics.CollisionDetection;
 using BepuPhysics.Constraints;
+using BepuPhysics;
 
 namespace Asswipe.Shared.Physics;
 

@@ -1,12 +1,13 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
+
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Managers;
 using Asswipe.Engine;
-using Asswipe.Shared.Graphics;
-using Asswipe.Shared.Graphics.Buffers;
-using Asswipe.Shared.Graphics.Vulkan;
-using Asswipe.Shared.Managers;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Shared.Pipelines.Shaders;
 
@@ -22,9 +23,9 @@ public struct ComputePushConstants
 
 public unsafe class PlanetComputePipeline : EngineClass, IDisposable
 {
-    private readonly VulkanContext _vulkan;
-    private readonly VulkanBufferManager _bufferManager;
-    private readonly VulkanTextureManager _textureManager;
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanBufferManager _bufferManager = default!;
+    [Dependency] private VulkanTextureManager _textureManager = default!;
 
     public DescriptorSetLayout ComputeSetLayout { get; private set; }
     public PipelineLayout PipelineLayout { get; private set; }
@@ -34,15 +35,8 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
     public Pipeline TectonicBakePipeline { get; private set; }
     public Pipeline ErosionPipeline { get; private set; }
 
-    public PlanetComputePipeline(
-        VulkanContext vulkan,
-        VulkanBufferManager bufferManager,
-        VulkanTextureManager textureManager)
+    public PlanetComputePipeline()
     {
-        _vulkan = vulkan;
-        _bufferManager = bufferManager;
-        _textureManager = textureManager;
-
         InitComputePipelines();
     }
 

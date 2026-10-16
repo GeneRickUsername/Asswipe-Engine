@@ -1,6 +1,6 @@
-﻿using System.Numerics;
+using System.Numerics;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 public struct SkinnedVertex
 {
     public Vector3 Position;

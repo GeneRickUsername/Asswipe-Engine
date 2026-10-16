@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Graphics.Buffers;
 using Silk.NET.Vulkan;

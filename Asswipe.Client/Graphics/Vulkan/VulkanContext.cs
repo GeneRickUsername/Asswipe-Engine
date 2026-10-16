@@ -1,12 +1,13 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
+
 using Asswipe.Engine;
 using Silk.NET.Core.Native;
-using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.EXT;
 using Silk.NET.Vulkan.Extensions.KHR;
+using Silk.NET.Vulkan;
 using Silk.NET.Windowing;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public unsafe class VulkanContext : EngineClass, IDisposable
 {

@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;

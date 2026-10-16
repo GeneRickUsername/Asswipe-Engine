@@ -1,10 +1,11 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Managers;
+namespace Asswipe.Client.Managers;
 
 public record MaterialKey(string AlbedoPath, string NormalPath);
 

@@ -1,8 +1,9 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.InteropServices;
+
 using Silk.NET.Maths;
 
-namespace Asswipe.Shared.Graphics.Buffers;
+namespace Asswipe.Client.Graphics.Buffers;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainInstanceData

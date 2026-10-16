@@ -1,4 +1,4 @@
-﻿using Asswipe.Engine;
+using Asswipe.Engine;
 
 namespace Asswipe.Shared.Components.Mesh;
 

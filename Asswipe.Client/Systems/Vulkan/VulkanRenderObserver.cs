@@ -1,8 +1,8 @@
-﻿using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Managers;
 
-namespace Asswipe.Shared.Systems;
+namespace Asswipe.Client.Systems;
 
 public sealed partial class VulkanRenderObserver : EntitySystem
 {

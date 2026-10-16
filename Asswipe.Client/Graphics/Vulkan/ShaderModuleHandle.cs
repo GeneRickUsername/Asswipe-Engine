@@ -1,4 +1,3 @@
-﻿
 using Silk.NET.Vulkan;
 
 public unsafe readonly struct ShaderModuleHandle : IDisposable

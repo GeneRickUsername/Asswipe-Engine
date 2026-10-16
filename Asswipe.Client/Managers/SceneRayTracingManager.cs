@@ -1,13 +1,13 @@
-﻿using Asswipe.Engine;
-using Asswipe.Shared.Components;
+using Asswipe.Engine;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Graphics.Vulkan;
-using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
+using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Managers;
+namespace Asswipe.Client.Managers;
 
 public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 {

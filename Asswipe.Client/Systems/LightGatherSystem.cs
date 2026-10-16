@@ -1,7 +1,8 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Context;
 using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Graphics.Buffers;

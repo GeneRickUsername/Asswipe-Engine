@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Engine;
 using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;

@@ -1,7 +1,8 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Shared.Graphics.Buffers;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 public static class SphericalHarmonicsEncoder
 {
     // Evaluates the 9 L2 real spherical harmonic basis functions for a normalized direction vector N

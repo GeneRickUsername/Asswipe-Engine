@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Components;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
 

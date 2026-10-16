@@ -1,9 +1,10 @@
-﻿using System.Text;
+using System.Text;
+
+using Buffer = System.Buffer;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
-using Buffer = System.Buffer;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public unsafe class VulkanShaderLoader : IDisposable
 {

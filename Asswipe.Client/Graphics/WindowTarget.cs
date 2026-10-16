@@ -1,7 +1,7 @@
-﻿using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Shared.Graphics.Vulkan;
 using Silk.NET.Windowing;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 public class WindowTarget : IDisposable
 {
     public IWindow Window { get; }

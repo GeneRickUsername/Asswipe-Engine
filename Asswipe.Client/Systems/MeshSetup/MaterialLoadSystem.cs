@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Graphics.Passes;
 using Asswipe.Shared.Graphics.Vulkan;

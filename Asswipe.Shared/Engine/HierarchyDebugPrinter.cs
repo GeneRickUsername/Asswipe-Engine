@@ -1,6 +1,7 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Extensions;
 
 namespace Asswipe.Shared.Engine;
@@ -58,7 +59,7 @@ public static class HierarchyDebugPrinter
         }
 
         // Print formatted line (pad right to overwrite residual terminal characters)
-        string line = $"{indent}└─ [{name}] -> {posStr}";
+        string line = $"{indent}â””â”€ [{name}] -> {posStr}";
         Console.WriteLine(line.PadRight(80));
 
         // Traverse children using Flecs built-in 'Ecs.ChildOf' target

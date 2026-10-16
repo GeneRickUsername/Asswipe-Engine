@@ -1,9 +1,10 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Graphics.Buffers;
 using Silk.NET.Maths;
 
-namespace Asswipe.Shared.Extensions;
+namespace Asswipe.Client.Extensions;
 
 public static class TerrainMeshGenerator
 {

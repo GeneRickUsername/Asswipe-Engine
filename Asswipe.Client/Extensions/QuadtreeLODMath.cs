@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Shared.Extensions;
+﻿namespace Asswipe.Client.Extensions;
 
 public static class QuadtreeLODMath
 {

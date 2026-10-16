@@ -1,6 +1,7 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
 using Asswipe.Shared.Extensions;
@@ -8,8 +9,8 @@ using Asswipe.Shared.Graphics.Buffers;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Systems;
 using Asswipe.Systems.Planet;
-using BepuPhysics;
 using BepuPhysics.Collidables;
+using BepuPhysics;
 using BepuUtilities.Memory;
 using Silk.NET.Maths;
 

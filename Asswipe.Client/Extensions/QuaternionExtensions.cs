@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 
 public static class QuaternionExtensions
 {

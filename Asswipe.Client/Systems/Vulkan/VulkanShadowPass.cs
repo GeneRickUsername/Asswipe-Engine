@@ -1,16 +1,16 @@
-﻿using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Context;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Graphics.Buffers;
 using Asswipe.Shared.Graphics.Vulkan;
 using Asswipe.Shared.Managers;
 using Asswipe.Shared.Pipelines;
-using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
+using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Systems.Vulkan;
+namespace Asswipe.Client.Systems.Vulkan;
 
 public sealed partial class VulkanShadowRenderSystem : EntitySystem
 {
@@ -73,7 +73,7 @@ public sealed partial class VulkanShadowRenderSystem : EntitySystem
                             VulkanMeshAsset? mesh = _mesh.GetMesh(meshComp.MeshId);
                             if (mesh == null) continue;
 
-                            // Push Model Matrix at Offset 64 (Bytes 64–127)
+                            // Push Model Matrix at Offset 64 (Bytes 64â€“127)
                             pushData.ModelMatrix = transform.WorldMatrix.ToFloat();
                             _vulkan.Vk.CmdPushConstants(
                                 cmd,

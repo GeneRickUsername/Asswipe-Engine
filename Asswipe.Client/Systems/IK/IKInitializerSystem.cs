@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Systems.IK;

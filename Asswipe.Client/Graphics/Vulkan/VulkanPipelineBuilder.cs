@@ -1,9 +1,10 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Silk.NET.Vulkan;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
+using Silk.NET.Vulkan;
+
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public unsafe class VulkanPipelineBuilder
 {

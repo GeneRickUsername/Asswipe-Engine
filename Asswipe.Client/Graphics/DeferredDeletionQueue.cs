@@ -1,6 +1,6 @@
-﻿using Asswipe.Engine;
+using Asswipe.Engine;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 
 public sealed class DeferredDeletionQueue : EngineClass
 {

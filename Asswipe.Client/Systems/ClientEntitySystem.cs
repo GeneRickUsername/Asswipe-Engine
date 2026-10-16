@@ -1,6 +1,6 @@
-﻿using Asswipe.Shared.Components;
-using Asswipe.Shared.Engine;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine.Components.Network;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 
 namespace Asswipe.Client.Systems;

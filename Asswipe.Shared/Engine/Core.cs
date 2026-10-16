@@ -1,8 +1,7 @@
-﻿using Asswipe.Shared.Managers;
+using Asswipe.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Pipelines;
 using Asswipe.Shared.YAML;
-using Silk.NET.Vulkan;
 using static Flecs.NET.Bindings.flecs;
 
 namespace Asswipe.Shared.Engine;
@@ -24,11 +23,7 @@ public sealed class Core : EngineClass, IDisposable
 
     private double _elapsedTime;
     private const double PhysicsStartDelay = 10.0;
-    public Core(
-        Vk vk,
-        VulkanMeshManager meshManager,
-        VulkanTextureManager textureManager,
-        VulkanMaterialManager materialManager)
+    public Core()
     {
         Instance = this;
         World = World.Create();

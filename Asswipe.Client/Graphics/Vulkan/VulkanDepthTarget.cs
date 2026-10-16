@@ -1,6 +1,6 @@
-﻿using Silk.NET.Vulkan;
+using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public unsafe class VulkanDepthTarget : VulkanRenderTarget
 {

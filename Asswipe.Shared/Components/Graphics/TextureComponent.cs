@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Engine;
+using Asswipe.Shared.Engine;
 
 namespace Asswipe.Shared.Components.Graphics;
 

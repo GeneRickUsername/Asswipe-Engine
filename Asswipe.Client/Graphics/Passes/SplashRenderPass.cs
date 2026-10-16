@@ -1,9 +1,9 @@
-﻿using Asswipe.Shared.Graphics.Vulkan;
+using Asswipe.Shared.Graphics.Vulkan;
 using Asswipe.Shared.Managers;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Graphics.Passes;
+namespace Asswipe.Client.Graphics.Passes;
 
 public class SplashRenderPass : IDisposable
 {

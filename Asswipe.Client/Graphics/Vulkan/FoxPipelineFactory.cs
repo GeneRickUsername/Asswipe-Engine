@@ -1,9 +1,9 @@
-﻿using Asswipe.Shared.Graphics.Buffers;
+using Asswipe.Shared.Graphics.Buffers;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Shared.Graphics.Vulkan;
+namespace Asswipe.Client.Graphics.Vulkan;
 
 public static class FoxPipelineFactory
 {

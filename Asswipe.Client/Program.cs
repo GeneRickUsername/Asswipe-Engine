@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared;
+using Asswipe.Shared;
 
 namespace Asswipe.Client;
 

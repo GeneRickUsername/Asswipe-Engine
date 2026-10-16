@@ -1,9 +1,9 @@
-﻿using Asswipe.Shared.Graphics.Buffers;
+using Asswipe.Shared.Graphics.Buffers;
 using Asswipe.Shared.Graphics.Vulkan;
-using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
+using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Managers;
+namespace Asswipe.Client.Managers;
 
 public unsafe class VulkanBufferManager : EngineClass, IDisposable
 {

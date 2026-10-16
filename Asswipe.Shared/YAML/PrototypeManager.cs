@@ -1,8 +1,10 @@
-﻿using System.Reflection;
+using System.Reflection;
+
+using Asswipe.Engine;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
-using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.YAML;
 
@@ -436,32 +438,32 @@ public class PrototypeManager : EngineClass
 
                             if (val == null)
                             {
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
                             }
                             // 1. DICTIONARIES
                             else if (val is System.Collections.IDictionary dict)
                             {
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
                                 foreach (System.Collections.DictionaryEntry entry in dict)
                                 {
-                                    Console.WriteLine($"       ├── [{entry.Key}]: {FormatValue(entry.Value)}");
+                                    Console.WriteLine($"       â”œâ”€â”€ [{entry.Key}]: {FormatValue(entry.Value)}");
                                 }
                             }
                             // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
                             else if (val is System.Collections.IEnumerable list && val is not string)
                             {
                                 var items = list.Cast<object?>().ToList();
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
 
                                 for (int i = 0; i < items.Count; i++)
                                 {
-                                    Console.WriteLine($"       ├── [{i}]: {FormatValue(items[i])}");
+                                    Console.WriteLine($"       â”œâ”€â”€ [{i}]: {FormatValue(items[i])}");
                                 }
                             }
                             // 3. STANDARD PRIMITIVES & STRUCTS
                             else
                             {
-                                Console.WriteLine($"   └── {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
                             }
                         }
                         */

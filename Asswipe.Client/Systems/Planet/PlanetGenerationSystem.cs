@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;

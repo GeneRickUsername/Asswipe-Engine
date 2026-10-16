@@ -1,8 +1,9 @@
-﻿using System.Numerics;
+using System.Numerics;
+
 using Asswipe.Shared.Graphics.Buffers;
 using OpenFontSharp;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 
 public static class GlyphTriangulator
 {

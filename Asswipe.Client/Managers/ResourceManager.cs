@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Shared.Managers;
+﻿namespace Asswipe.Client.Managers;
 
 public abstract class ResourceManager<TKey, TAsset> : EngineClass, IDisposable
     where TKey : notnull

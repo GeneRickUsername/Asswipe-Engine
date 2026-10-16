@@ -1,13 +1,14 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+
 using Asswipe.Shared.Graphics.Vulkan;
 using Asswipe.Shared.Managers;
+using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Vulkan;
 using StbTrueTypeSharp;
-using Buffer = Silk.NET.Vulkan.Buffer;
 
-namespace Asswipe.Shared.Graphics;
+namespace Asswipe.Client.Graphics;
 
 public unsafe class VulkanSplashFontRenderer : IDisposable
 {

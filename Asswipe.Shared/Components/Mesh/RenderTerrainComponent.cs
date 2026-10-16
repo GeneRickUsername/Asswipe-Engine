@@ -1,4 +1,6 @@
-﻿namespace Asswipe.Shared.Components.Mesh;
+using Asswipe.Engine;
+
+namespace Asswipe.Shared.Components.Mesh;
 
 /// <summary>
 /// Tag Component for running terrain mesh
