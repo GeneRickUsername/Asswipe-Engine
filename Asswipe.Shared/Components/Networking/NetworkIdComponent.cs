@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Engine.Network;
+﻿using Asswipe.Shared.Network;
 
 namespace Asswipe.Shared.Engine.Components.Network;
 

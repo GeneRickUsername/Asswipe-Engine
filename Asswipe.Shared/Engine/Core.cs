@@ -25,7 +25,6 @@ public sealed class Core : EngineClass, IDisposable
     private double _elapsedTime;
     private const double PhysicsStartDelay = 10.0;
     public Core(
-        EngineApp engine,
         Vk vk,
         VulkanMeshManager meshManager,
         VulkanTextureManager textureManager,
@@ -44,28 +43,21 @@ public sealed class Core : EngineClass, IDisposable
         PhysicsContext = new PhysicsContext();
 
         World.Set<EcsRest>(default);
-        engine.DrawSplashText("Building FLECS Pipelines...", 0.0f);
         PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();
-        engine.DrawSplashText("Building FLECS Pipelines...", 0.20f);
         PhysicsPipeline = World.Pipeline().With<PhysicsPipeline>().Build();
-        engine.DrawSplashText("Building FLECS Pipelines...", 0.40f);
         PostPhysicsPipeline = World.Pipeline().With<PostPhysicsPipeline>().Build();
-        engine.DrawSplashText("Building FLECS Pipelines...", 0.50f);
         RenderPipeline = World.Pipeline().With<RenderPipeline>().Build();
-        engine.DrawSplashText("Building FLECS Pipelines...", 0.80f);
         ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
-        engine.DrawSplashText("Building FLECS Pipelines...", 1);
     }
 
-    public void Initialize(EngineApp engine, string prototypesDirectory = "Prototypes")
+    public void Initialize(string prototypesDirectory = "Prototypes")
     {
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
-        engine.DrawSplashText("Compiling shader prototypes...");
     }
 
-    public void RegisterSystems(EngineApp engine)
+    public void RegisterSystems()
     {
-        SystemRegistry.AutoRegisterAllSystems(engine, this, World);
+        SystemRegistry.AutoRegisterAllSystems(this, World);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)

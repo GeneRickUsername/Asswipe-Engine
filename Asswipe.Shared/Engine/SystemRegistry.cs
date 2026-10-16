@@ -6,7 +6,7 @@ public class SystemRegistry : EngineClass
 {
     private readonly Dictionary<Type, object> _systems = new();
 
-    public void AutoRegisterAllSystems(EngineApp engine, Core core, World world, Assembly? targetAssembly = null)
+    public void AutoRegisterAllSystems(Core core, World world, Assembly? targetAssembly = null)
     {
         Assembly assembly = targetAssembly ?? Assembly.GetExecutingAssembly();
 
