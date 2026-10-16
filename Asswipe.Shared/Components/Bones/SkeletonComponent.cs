@@ -1,8 +1,6 @@
 using System.Numerics;
 using Asswipe.Engine;
 
-using Asswipe.Shared.Engine;
-
 namespace Asswipe.Shared.Components.Bones;
 
 public struct SkeletonComponent : IComponent

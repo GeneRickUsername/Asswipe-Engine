@@ -1,8 +1,6 @@
 using System.Numerics;
-
-using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Extensions;
+using Asswipe.Shared.Components.Mesh;
 
 namespace Asswipe.Shared.Engine;
 

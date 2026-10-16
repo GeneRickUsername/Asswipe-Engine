@@ -1,8 +1,7 @@
 using System.Numerics;
-
 using Silk.NET.Maths;
 
-namespace Asswipe.Client.Extensions;
+namespace Asswipe.Engine.Extensions;
 
 public static class VectorExtensions
 {

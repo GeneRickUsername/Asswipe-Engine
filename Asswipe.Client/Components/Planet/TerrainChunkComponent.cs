@@ -1,6 +1,6 @@
 using Asswipe.Engine;
 
-namespace Asswipe.Shared.Components.Planet;
+namespace Asswipe.Client.Components.Planet;
 
 /// <summary>
 /// Marks an entity as a terrain chunk mesh needing processing

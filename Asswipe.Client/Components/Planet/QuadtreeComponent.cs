@@ -1,10 +1,9 @@
 using System.Numerics;
 
 using Asswipe.Engine;
-using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
-namespace Asswipe.Shared.Components.Planet;
+namespace Asswipe.Client.Components.Planet;
 
 public struct QuadtreeComponent : IComponent
 {

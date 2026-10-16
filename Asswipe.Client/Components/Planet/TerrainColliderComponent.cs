@@ -3,7 +3,7 @@ using BepuPhysics.Collidables;
 using BepuPhysics;
 using BepuUtilities.Memory;
 
-namespace Asswipe.Shared.Components.Planet;
+namespace Asswipe.Client.Components.Planet;
 
 /// <summary>
 /// Bepu Physics collider handle and memory tracking for a terrain mesh chunk.

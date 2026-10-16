@@ -4,7 +4,6 @@ using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Components;
 
-
 public struct ChildSpawnerComponent : IComponent
 {
     public List<ProtoId<ChildPrototype>> Children = new();
