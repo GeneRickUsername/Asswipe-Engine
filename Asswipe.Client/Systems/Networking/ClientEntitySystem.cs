@@ -3,7 +3,7 @@ using Asswipe.Shared.Engine.Components.Network;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 
-namespace Asswipe.Client.Systems;
+namespace Asswipe.Systems.Networking;
 
 public class ClientEntitySystem : EntitySystem
 {
