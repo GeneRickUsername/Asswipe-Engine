@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;

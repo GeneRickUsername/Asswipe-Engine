@@ -1,6 +1,6 @@
-﻿using Asswipe.Engine.Shared.Network;
+﻿using Asswipe.Shared.Engine.Network;
 
-namespace Asswipe.Engine.Shared.Components.Network;
+namespace Asswipe.Shared.Engine.Components.Network;
 
 /// <summary>
 /// Attached to any entity managed by the server and synced to clients
