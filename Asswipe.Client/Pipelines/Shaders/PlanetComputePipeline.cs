@@ -1,14 +1,14 @@
 using System.Runtime.InteropServices;
+using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
-using Asswipe.Client.Graphics;
 using Asswipe.Client.Managers;
 using Asswipe.Engine;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Shared.Pipelines.Shaders;
+namespace Asswipe.Client.Pipelines.Shaders;
 
 [StructLayout(LayoutKind.Sequential)]
 public struct ComputePushConstants

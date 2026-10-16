@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using Asswipe.Shared.Graphics.Buffers;
 
-namespace Asswipe.Shared.Engine;
+namespace Asswipe.Client.Engine;
 
 public static class ObjExporter
 {

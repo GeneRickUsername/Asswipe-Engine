@@ -1,6 +1,7 @@
 using Asswipe.Shared.Graphics.Buffers;
+using Asswipe.Engine;
 
-namespace Asswipe.Shared.Components.Graphics;
+namespace Asswipe.Client.Components.Graphics;
 
 public struct LightBufferContext
 {

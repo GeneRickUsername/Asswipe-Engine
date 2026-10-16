@@ -1,8 +1,7 @@
 using System.Numerics;
+using Asswipe.Engine;
 
-using Asswipe.Shared.Engine;
-
-namespace Asswipe.Shared.Components.Graphics;
+namespace Asswipe.Client.Components.Graphics;
 
 public enum LightType : byte
 {

@@ -9,6 +9,7 @@ using Asswipe.Shared.Managers;
 using Asswipe.Shared.Pipelines;
 using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Vulkan;
+using Asswipe.Components.Context;
 
 namespace Asswipe.Client.Systems.Vulkan;
 

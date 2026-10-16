@@ -1,9 +1,9 @@
-using Asswipe.Shared.Engine;
+using Asswipe.Engine;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Components.Graphics;
+namespace Asswipe.Client.Components.Graphics;
 
 public struct MaterialComponent : IComponent
 {

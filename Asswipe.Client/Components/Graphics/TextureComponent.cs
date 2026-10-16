@@ -1,6 +1,6 @@
-using Asswipe.Shared.Engine;
+using Asswipe.Engine;
 
-namespace Asswipe.Shared.Components.Graphics;
+namespace Asswipe.Client.Components.Graphics;
 
 public struct TextureComponent : IComponent
 {

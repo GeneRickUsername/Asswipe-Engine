@@ -1,12 +1,12 @@
 using System.Numerics;
-
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Engine;
 using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Graphics.Buffers;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Shared.Components.Context;
+namespace Asswipe.Client.Components.Context;
 
-public struct RenderFrameContextComponent
+public struct RenderFrameContextComponent : IComponent
 {
     public CommandBuffer CommandBuffer;
     public Matrix4x4 ViewProjectionMatrix;

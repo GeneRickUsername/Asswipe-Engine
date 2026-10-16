@@ -1,9 +1,10 @@
-using Pipeline = Silk.NET.Vulkan.Pipeline;
+using Asswipe.Engine;
 using Silk.NET.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 
-namespace Asswipe.Shared.Components.Context;
+namespace Asswipe.Client.Components.Context;
 
-public struct ShadowFrameContextComponent
+public struct ShadowFrameContextComponent : IComponent
 {
     public CommandBuffer CommandBuffer;
     public Pipeline ShadowPipeline;

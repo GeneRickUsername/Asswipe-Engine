@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace Asswipe.Shared.Components.Graphics;
+namespace Asswipe.Client.Components.Graphics;
 
 /// <summary>
 /// Tag placed on single light probe entities to mark which cascade level and grid position they belong to.
