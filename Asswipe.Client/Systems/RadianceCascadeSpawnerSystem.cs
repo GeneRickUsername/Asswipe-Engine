@@ -60,7 +60,7 @@ public sealed partial class RadianceCascadeSpawnerSystem : EntitySystem
         // =========================================================================
         World.System<TransformComponent, CascadeProbeTagComponent, LightProbeComponent>()
             .Kind(Ecs.OnUpdate)
-            .Iter((it, transforms, tags, probes) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<CascadeProbeTagComponent> tags, Span<LightProbeComponent> probes) =>
             {
                 if (!World.Has<RadianceCascadeManagerComponent>()) return;
                 ref readonly var cascadeMgr = ref World.Get<RadianceCascadeManagerComponent>();

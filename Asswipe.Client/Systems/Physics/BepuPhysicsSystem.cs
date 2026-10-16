@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -48,7 +49,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         // 2. Physics Execution System (Iter-based)
         World.System<RigidBodyComponent, TransformComponent>("PhysicsUpdateSystem")
             .Kind<PhysicsPipeline>()
-            .Iter((it, bodies, transforms) =>
+            .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
             {
                 float deltaTime = World.DeltaTime();
 

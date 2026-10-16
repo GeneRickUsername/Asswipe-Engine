@@ -18,7 +18,7 @@ public class WindowTarget : EngineClass, IDisposable
 
     public void Initialize()
     {
-        Swapchain = new VulkanSwapchain(_vulkan, window);
+        Swapchain = new VulkanSwapchain(_vulkan, Window);
         Window.FramebufferResize += size =>
         {
             if (Swapchain != null) Swapchain.IsSizeDirty = true;

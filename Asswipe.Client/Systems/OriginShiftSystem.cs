@@ -1,5 +1,6 @@
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Engine;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Pipelines;

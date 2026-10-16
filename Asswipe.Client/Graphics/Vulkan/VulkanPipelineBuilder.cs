@@ -1,7 +1,7 @@
-using Asswipe.Engine;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Pipeline = Silk.NET.Vulkan.Pipeline;
 using Silk.NET.Vulkan;
+using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Client.Graphics.Vulkan;
 

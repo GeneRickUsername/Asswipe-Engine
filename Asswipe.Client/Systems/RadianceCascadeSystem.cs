@@ -37,7 +37,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         // =========================================================================
         World.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent>("CascadeSystem")
             .Kind(Ecs.OnUpdate)
-            .Iter((it, transforms, probes, gathers) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers) =>
             {
                 if (!World.Has<RenderFrameContextComponent>()) return;
 
@@ -102,7 +102,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         // =========================================================================
         World.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent, CascadeProbeTagComponent>("SphericalHarmonicsEncodingSystem")
             .Kind(Ecs.OnStore)
-            .Iter((it, transforms, probes, gathers, tags) =>
+            .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers, Span<CascadeProbeTagComponent> tags) =>
             {
                 if (!World.Has<RenderFrameContextComponent>()) return;
 

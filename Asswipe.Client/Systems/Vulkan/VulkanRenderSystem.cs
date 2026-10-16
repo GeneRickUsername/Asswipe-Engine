@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Asswipe.Client.Components.Context;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Components.Planet;
+using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -29,6 +30,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
+    [Dependency] private WindowTarget _primaryTarget = default!;
 
     private const int MaxInstancesPerBatch = 512;
     private Query<RenderMeshComponent, TransformComponent> _renderQuery = default!;
@@ -127,7 +129,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     RenderingInfo gbufferPassInfo = new()
                     {
                         SType = StructureType.RenderingInfo,
-                        RenderArea = new Rect2D { Extent = Engine.PrimaryTarget.Swapchain.Extent },
+                        RenderArea = new Rect2D { Extent = _primaryTarget.Swapchain.Extent },
                         LayerCount = 1,
                         ColorAttachmentCount = 3,
                         PColorAttachments = attachments,
@@ -344,7 +346,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.GBufferRT2.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
                     VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
 
-                    var swapchain = Engine.PrimaryTarget.Swapchain;
+                    var swapchain = _primaryTarget.Swapchain;
                     VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
                     RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(

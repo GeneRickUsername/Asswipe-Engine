@@ -1,3 +1,5 @@
+using Asswipe.Client.Components.Context;
+using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -93,7 +95,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes...", 0.7f);
 
-        Core = new Core(this, Vulkan.Vk, MeshManager, TextureManager, MaterialManager);
+        Core = new Core();
         PipelineManager = new VulkanPipelineManager();
 
         DeferredPass = new DeferredRenderPass();
@@ -102,7 +104,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
         GBufferPass = new GBufferRenderPass(GBufferSkinningSet1Layout);
 
-        Core.Initialize(this, "Assets/Prototypes");
+        Core.Initialize("Assets/Prototypes");
         PipelineManager.CompileShaderPrototypes(this, PipelineManager);
 
         DrawSplashText("Compiling Shaders...", 0.7f);
@@ -112,7 +114,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         OnSwapchainResized(PrimaryTarget.Swapchain.Extent);
 
-        Core.RegisterSystems(this);
+        Core.RegisterSystems();
         // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
 
