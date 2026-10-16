@@ -25,7 +25,7 @@ public class ShaderPrototype : IPrototype
 
     // Push Constants
     public uint PushConstantSize { get; set; } = 128;
-    
+
     [YamlIgnore]
     public ShaderStageFlags PushStages { get; set; } = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
 

@@ -1,18 +1,23 @@
 <#
 .SYNOPSIS
-    Runs official Roslyn-based 'Remove and Sort Usings' (equivalent to Ctrl+R, Ctrl+G in VS).
+    Runs official Roslyn-based 'Remove and Sort Usings' (equivalent to Ctrl+R, Ctrl+G in VS)
+    across all available .csproj files recursively.
 #>
 
-$targetFile = Get-ChildItem -Path $PSScriptRoot -Include "*.sln", "*.slnx", "*.csproj" -Recurse | Select-Object -First 1
+$projFiles = Get-ChildItem -Path $PSScriptRoot -Filter "*.csproj" -Recurse
 
-if ($null -eq $targetFile) {
-    Write-Error "No .sln, .slnx, or .csproj file found in the directory structure."
+if ($null -eq $projFiles -or $projFiles.Count -eq 0) {
+    Write-Error "No .csproj files found in the directory structure."
     exit 1
 }
 
-Write-Host "Running Roslyn code cleanup on: $($targetFile.Name)..." -ForegroundColor Cyan
+Write-Host "Found $($projFiles.Count) project(s). Running Roslyn code cleanup..." -ForegroundColor Cyan
 
-# Executes dotnet format to organize imports, sort usings, and strip unused ones
-dotnet format $targetFile.FullName --include **/*.cs
+foreach ($proj in $projFiles) {
+    Write-Host "Cleaning usings for: $($proj.Name)..." -ForegroundColor Yellow
+    
+    # Executes dotnet format on the specific project file to organize imports and sort/strip usings
+    dotnet format $proj.FullName
+}
 
-Write-Host "Done! Usings cleaned and sorted successfully." -ForegroundColor Green
+Write-Host "Done! Usings cleaned and sorted successfully for all projects." -ForegroundColor Green

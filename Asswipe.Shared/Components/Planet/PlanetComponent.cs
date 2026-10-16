@@ -11,7 +11,7 @@ public struct PlanetComponent : IComponent
     public int PlateCellCount;
     public uint TextureResolution;
     public uint RawHeightTextureId;
-    public uint ErodedHeightTextureId; 
+    public uint ErodedHeightTextureId;
     public bool IsGenerated;
     public float MaxElevationInMeters;
     public uint MeshId;

@@ -1,6 +1,7 @@
 using System.Reflection;
 
 namespace Asswipe.Shared.Engine;
+
 public static class FlecsEntityInspector
 {
     public static void InspectEntity(this Entity entity, string label, IComponentRegistry registry)

@@ -28,10 +28,10 @@ public struct QuadtreeComponent : IComponent
         // Compute 3D Center
         var (normal, up, right) = CubeFaceUtils.GetFaceVectors(face);
         Vector3D<double> cubePoint = CubeFaceUtils.MapFaceToUnitCubeD(face, position);
-        Vector3D<double> spherePoint = CubeFaceUtils.CubeToSphereD(cubePoint) * (float) planetRadius;
+        Vector3D<double> spherePoint = CubeFaceUtils.CubeToSphereD(cubePoint) * (float)planetRadius;
 
         CenterWorldPos = spherePoint;
-        BoundingRadius = (size * 0.5f) * (float) planetRadius;
+        BoundingRadius = (size * 0.5f) * (float)planetRadius;
         PlanetEntity = planetEntity;
     }
 }

@@ -59,9 +59,9 @@ public struct SecondOrderDynamics
             xd = (x - xp) / T;
             xp = x;
         }
-        float k2_stable = MathF.Max(MathF.Max(k2, T*T/2 + T*k1/2), T*k1); // clamp k2 to guarantee stability
+        float k2_stable = MathF.Max(MathF.Max(k2, T * T / 2 + T * k1 / 2), T * k1); // clamp k2 to guarantee stability
         y = y + T * yd; // Integrate position by velocity
-        yd = yd + T * (x + k3*xd.Value - y - k1*yd) / k2_stable;  // integrate velocity by acceleration
+        yd = yd + T * (x + k3 * xd.Value - y - k1 * yd) / k2_stable;  // integrate velocity by acceleration
         return y;
     }
-}    
+}
