@@ -1,9 +1,11 @@
 ﻿using System.Net;
 using System.Net.Sockets;
 using System.Numerics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine.Components.Network;
 using Asswipe.Shared.Network;
+using Flecs.NET.Core;
 using LiteNetLib;
 
 namespace Asswipe.Server.Network;
@@ -70,7 +72,21 @@ public class ServerNetworkManager : EngineClass, INetEventListener
 
     public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod)
     {
-        // Handle incoming client packets (like inputs) here if needed
+        byte packetType = reader.GetByte();
+        if (packetType == (byte)PacketType.SpawnEntityRequest)
+        {
+            string proto = reader.GetString();
+            Vector3 pos = new(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
+
+            // 1. Authoritatively create the entity on the server World
+            Entity serverEntity = _world.Entity()
+                .Set(new TransformComponent { Position = pos.ToDouble() })
+                .Set(new NetworkIdComponent { NetId = new NetEntity(GetNextNetId()) })
+                .Set(new ReplicatedTag());
+
+            // 2. It will now automatically be picked up by your ServerPvsSystem 
+            // and broadcasted to visible clients on the next tick!
+        }
     }
 
     public void OnNetworkError(IPEndPoint endPoint, SocketError socketError) { }
