@@ -1,4 +1,6 @@
-﻿namespace Asswipe.Shared.Components;
+﻿using Asswipe.Shared.Engine;
+
+namespace Asswipe.Shared.Components;
 
 public struct AnimationComponent : IComponent
 {

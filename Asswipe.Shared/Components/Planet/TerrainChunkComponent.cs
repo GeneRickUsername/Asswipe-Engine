@@ -1,6 +1,10 @@
-﻿namespace Asswipe.Shared.Components.Planet;
+﻿using Asswipe.Engine;
 
-// Marks an entity as a terrain chunk mesh needing processing
+namespace Asswipe.Shared.Components.Planet;
+
+/// <summary>
+/// Marks an entity as a terrain chunk mesh needing processing
+/// </summary>
 public struct TerrainChunkComponent : IComponent
 {
     public QuadtreeComponent Node;

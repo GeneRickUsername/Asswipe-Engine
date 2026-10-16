@@ -1,4 +1,6 @@
-﻿namespace Asswipe.Shared.Components.Bones;
+﻿using Asswipe.Shared.Engine;
+
+namespace Asswipe.Shared.Components.Bones;
 
 public struct IKEffectorComponent : IComponent
 {

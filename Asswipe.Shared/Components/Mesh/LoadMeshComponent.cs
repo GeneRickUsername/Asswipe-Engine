@@ -1,4 +1,6 @@
-﻿namespace Asswipe.Shared.Components.Mesh;
+﻿using Asswipe.Shared.Engine;
+
+namespace Asswipe.Shared.Components.Mesh;
 
 /// <summary>
 /// Identifier to load a non-dynamic mesh from.
