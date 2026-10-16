@@ -1,0 +1,25 @@
+﻿namespace Asswipe.Shared.Components.Planet;
+
+public struct PlanetComponent : IComponent
+{
+    public float Radius;
+    public int ChunkResolution;
+    public float WaterLevelRatio;
+    public int TectonicPointCount;
+    public int PlateCellCount;
+    public uint TextureResolution;
+    public uint RawHeightTextureId;
+    public uint ErodedHeightTextureId; 
+    public bool IsGenerated;
+    public float MaxElevationInMeters;
+    public uint MeshId;
+
+    public PlanetComponent(float radius = 6371000f, int chunkResolution = 32)
+    {
+        Radius = radius;
+        ChunkResolution = chunkResolution;
+        MaxElevationInMeters = 50;
+        TectonicPointCount = 0;
+        PlateCellCount = 0;
+    }
+}

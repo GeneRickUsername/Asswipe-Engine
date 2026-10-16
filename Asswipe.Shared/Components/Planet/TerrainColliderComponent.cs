@@ -1,0 +1,16 @@
+﻿using BepuPhysics;
+using BepuPhysics.Collidables;
+using BepuUtilities.Memory;
+
+namespace Asswipe.Shared.Components.Planet;
+
+/// <summary>
+/// Bepu Physics collider handle and memory tracking for a terrain mesh chunk.
+/// </summary>
+public struct TerrainColliderComponent : IComponent
+{
+    public TypedIndex ShapeIndex;
+    public StaticHandle StaticHandle;
+    public Buffer<Triangle> TriangleBuffer;
+    public bool IsCreated;
+}

@@ -1,0 +1,68 @@
+﻿using System;
+using System.Numerics;
+using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace Asswipe.Shared.Graphics.Vulkan
+{
+    public class VulkanMeshAsset : IDisposable
+    {
+        private readonly Vk _vk;
+        private readonly Device _device;
+
+        public Buffer VertexBuffer { get; private set; }
+        public DeviceMemory VertexMemory { get; private set; }
+        public Buffer IndexBuffer { get; private set; }
+        public DeviceMemory IndexMemory { get; private set; }
+        public uint IndexCount { get; private set; }
+
+        // BLAS properties for Ray Tracing
+        public VulkanBLAS? Blas { get; set; }
+        public ulong BlasDeviceAddress { get; set; }
+
+        public int RefCount { get; private set; } = 1;
+        public AssimpSkeletonData? SkeletonData { get; }
+        public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount, VulkanBLAS? blas = null, ulong blasDeviceAddress = 0, AssimpSkeletonData? skeletonData = null)
+        {
+            _vk = vk;
+            _device = device;
+            VertexBuffer = vBuffer;
+            VertexMemory = vMem;
+            IndexBuffer = iBuffer;
+            IndexMemory = iMem;
+            IndexCount = indexCount;
+            Blas = blas;
+            BlasDeviceAddress = blasDeviceAddress;
+            SkeletonData = skeletonData;
+        }
+
+        public void AddRef() => RefCount++;
+        public int ReleaseRef() => --RefCount;
+
+        public void Dispose()
+        {
+            unsafe
+            {
+                Blas?.Dispose();
+                if (VertexBuffer.Handle != 0) _vk.DestroyBuffer(_device, VertexBuffer, null);
+                if (VertexMemory.Handle != 0) _vk.FreeMemory(_device, VertexMemory, null);
+                if (IndexBuffer.Handle != 0) _vk.DestroyBuffer(_device, IndexBuffer, null);
+                if (IndexMemory.Handle != 0) _vk.FreeMemory(_device, IndexMemory, null);
+            }
+        }
+    }
+}
+
+public sealed class AssimpNodeData
+{
+    public string Name = string.Empty;
+    public Matrix4x4 Transformation;
+    public List<AssimpNodeData> Children = new();
+}
+
+public sealed class AssimpSkeletonData
+{
+    public AssimpNodeData RootNode = null!;
+    public Dictionary<string, (uint Index, Matrix4x4 InvBindPose)> BoneInfo = new();
+    public uint BoneCount;
+}

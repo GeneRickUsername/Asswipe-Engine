@@ -11,6 +11,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../Asswipe.Engine/Asswipe.Engine.csproj" />
+    <ProjectReference Include="../Asswipe.Shared/Asswipe.Shared.csproj" />
   </ItemGroup>
 </Project>
