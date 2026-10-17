@@ -1,20 +1,23 @@
 using System.Numerics;
-
-using Silk.NET.Input;
+using System.Runtime.InteropServices;
+using Avalonia.Input;
 
 namespace Asswipe.Client.Engine;
 
+public enum EngineCursorMode
+{
+    Normal,
+    Raw,
+    Hidden
+}
+
 public static class Input
 {
-    private const int MaxKeys = 350;
-    private static readonly bool[] KeysDown = new bool[MaxKeys];
-    private static readonly bool[] KeysDownPrevious = new bool[MaxKeys];
+    private static readonly HashSet<Key> KeysDown = new();
+    private static readonly HashSet<Key> KeysDownPrevious = new();
 
-    private const int MaxMouseButtons = 16;
-    private static readonly bool[] MouseButtonsDown = new bool[MaxMouseButtons];
-    private static readonly bool[] MouseButtonsDownPrevious = new bool[MaxMouseButtons];
-
-    public static IReadOnlyList<IMouse> Mice { get; private set; } = Array.Empty<IMouse>();
+    private static readonly HashSet<MouseButton> MouseButtonsDown = new();
+    private static readonly HashSet<MouseButton> MouseButtonsDownPrevious = new();
 
     public static Vector2 MousePosition { get; private set; }
     public static Vector2 MouseDelta { get; private set; }
@@ -24,128 +27,90 @@ public static class Input
     private static Vector2 _lastMousePos;
     private static Vector2 _pendingScroll;
     private static bool _firstMouse = true;
+    private static bool _isRawInputActive = false;
 
-    public static void RegisterWindow(IInputContext inputContext)
+    [DllImport("user32.dll")]
+    private static extern int ShowCursor(bool bShow);
+
+    // --- METHODS CALLED BY AVALONIA EVENTS ---
+    public static void SetKey(Key key, bool isDown)
     {
-        Mice = inputContext.Mice;
-
-        foreach (var keyboard in inputContext.Keyboards)
-        {
-            keyboard.KeyDown += OnKeyDown;
-            keyboard.KeyUp += OnKeyUp;
-        }
-
-        foreach (var mouse in inputContext.Mice)
-        {
-            mouse.MouseDown += OnMouseDown;
-            mouse.MouseUp += OnMouseUp;
-            mouse.MouseMove += OnMouseMove;
-            mouse.Scroll += OnMouseScroll;
-        }
+        if (isDown)
+            KeysDown.Add(key);
+        else
+            KeysDown.Remove(key);
     }
 
-    // --- KEYBOARD EVENTS ---
-    private static void OnKeyDown(IKeyboard keyboard, Key key, int scancode)
+    public static void SetMouseButton(MouseButton button, bool isDown)
     {
-        int keyIdx = (int)key;
-        if (keyIdx >= 0 && keyIdx < MaxKeys) KeysDown[keyIdx] = true;
+        if (isDown)
+            MouseButtonsDown.Add(button);
+        else
+            MouseButtonsDown.Remove(button);
     }
 
-    private static void OnKeyUp(IKeyboard keyboard, Key key, int scancode)
-    {
-        int keyIdx = (int)key;
-        if (keyIdx >= 0 && keyIdx < MaxKeys) KeysDown[keyIdx] = false;
-    }
-
-    // --- MOUSE EVENTS ---
-    private static void OnMouseDown(IMouse mouse, MouseButton button)
-    {
-        int btnIdx = (int)button;
-        if (btnIdx >= 0 && btnIdx < MaxMouseButtons) MouseButtonsDown[btnIdx] = true;
-    }
-
-    private static void OnMouseUp(IMouse mouse, MouseButton button)
-    {
-        int btnIdx = (int)button;
-        if (btnIdx >= 0 && btnIdx < MaxMouseButtons) MouseButtonsDown[btnIdx] = false;
-    }
-
-    private static void OnMouseMove(IMouse mouse, Vector2 position)
+    public static void FeedMousePosition(Vector2 position)
     {
         _currentMousePos = position;
+        if (_firstMouse)
+        {
+            _lastMousePos = position;
+            _firstMouse = false;
+        }
     }
 
-    private static void OnMouseScroll(IMouse mouse, ScrollWheel wheel)
+    public static void FeedMouseDelta(Vector2 delta)
     {
-        _pendingScroll += new Vector2(wheel.X, wheel.Y);
+        MouseDelta = delta;
+    }
+
+    public static void FeedScroll(Vector2 scroll)
+    {
+        _pendingScroll += scroll;
     }
 
     // --- PER-FRAME UPDATE ---
     public static void Update()
     {
-        // Copy state history
-        Array.Copy(KeysDown, KeysDownPrevious, MaxKeys);
-        Array.Copy(MouseButtonsDown, MouseButtonsDownPrevious, MaxMouseButtons);
+        KeysDownPrevious.Clear();
+        foreach (var key in KeysDown)
+            KeysDownPrevious.Add(key);
 
-        // Update Mouse Position & Delta
-        if (_firstMouse)
+        MouseButtonsDownPrevious.Clear();
+        foreach (var btn in MouseButtonsDown)
+            MouseButtonsDownPrevious.Add(btn);
+
+        if (!_isRawInputActive)
         {
+            MouseDelta = _currentMousePos - _lastMousePos;
             _lastMousePos = _currentMousePos;
-            _firstMouse = false;
+            MousePosition = _currentMousePos;
         }
 
-        MouseDelta = _currentMousePos - _lastMousePos;
-        _lastMousePos = _currentMousePos;
-        MousePosition = _currentMousePos;
-
-        // Update Scroll Delta & reset accumulator
         ScrollDelta = _pendingScroll;
         _pendingScroll = Vector2.Zero;
     }
 
-    // --- KEYBOARD QUERIES ---
-    public static bool IsKeyDown(Key key)
-    {
-        int idx = (int)key;
-        return idx >= 0 && idx < MaxKeys && KeysDown[idx];
-    }
+    // --- QUERIES ---
+    public static bool IsKeyDown(Key key) => KeysDown.Contains(key);
+    public static bool IsKeyPressed(Key key) => KeysDown.Contains(key) && !KeysDownPrevious.Contains(key);
+    public static bool IsKeyReleased(Key key) => !KeysDown.Contains(key) && KeysDownPrevious.Contains(key);
 
-    public static bool IsKeyPressed(Key key)
-    {
-        int idx = (int)key;
-        return idx >= 0 && idx < MaxKeys && KeysDown[idx] && !KeysDownPrevious[idx];
-    }
+    public static bool IsMouseButtonDown(MouseButton button) => MouseButtonsDown.Contains(button);
+    public static bool IsMouseButtonPressed(MouseButton button) => MouseButtonsDown.Contains(button) && !MouseButtonsDownPrevious.Contains(button);
+    public static bool IsMouseButtonReleased(MouseButton button) => !MouseButtonsDown.Contains(button) && MouseButtonsDownPrevious.Contains(button);
 
-    public static bool IsKeyReleased(Key key)
+    public static void SetCursorMode(EngineCursorMode mode)
     {
-        int idx = (int)key;
-        return idx >= 0 && idx < MaxKeys && !KeysDown[idx] && KeysDownPrevious[idx];
-    }
+        _isRawInputActive = (mode == EngineCursorMode.Raw);
 
-    // --- MOUSE QUERIES ---
-    public static bool IsMouseButtonDown(MouseButton button)
-    {
-        int idx = (int)button;
-        return idx >= 0 && idx < MaxMouseButtons && MouseButtonsDown[idx];
-    }
-
-    public static bool IsMouseButtonPressed(MouseButton button)
-    {
-        int idx = (int)button;
-        return idx >= 0 && idx < MaxMouseButtons && MouseButtonsDown[idx] && !MouseButtonsDownPrevious[idx];
-    }
-
-    public static bool IsMouseButtonReleased(MouseButton button)
-    {
-        int idx = (int)button;
-        return idx >= 0 && idx < MaxMouseButtons && !MouseButtonsDown[idx] && MouseButtonsDownPrevious[idx];
-    }
-
-    public static void SetCursorMode(CursorMode mode)
-    {
-        foreach (var mouse in Mice)
+        if (mode == EngineCursorMode.Raw || mode == EngineCursorMode.Hidden)
         {
-            mouse.Cursor.CursorMode = mode;
+            ShowCursor(false);
+        }
+        else
+        {
+            ShowCursor(true);
         }
     }
 }

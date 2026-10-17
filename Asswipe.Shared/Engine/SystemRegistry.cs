@@ -6,14 +6,32 @@ public class SystemRegistry : EngineClass
 {
     private readonly Dictionary<Type, object> _systems = new();
 
-    public void AutoRegisterAllSystems(Core core, World world, Assembly? targetAssembly = null)
+    public void AutoRegisterAllSystems(Core core, World world)
     {
-        // Default to Assembly.GetEntryAssembly() (the running client application/exe) instead of GetExecutingAssembly() (which resolves to Asswipe.Shared).
-        Assembly assembly = targetAssembly ?? Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        // If a specific assembly is passed, use it. Otherwise, gather types from ALL loaded assemblies in the AppDomain.
+        var systemTypes = new List<Type>();
 
-        var systemTypes = assembly.GetTypes()
-            .Where(t => typeof(IEntitySystem).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract)
-            .ToList();
+        // Loop through all assemblies currently loaded into the AppDomain
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                var types = assembly.GetTypes()
+                    .Where(t => typeof(IEntitySystem).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract);
+
+                systemTypes.AddRange(types);
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                // Some assemblies might throw if certain dependencies are missing; load what we can safely find
+                var types = ex.Types.Where(t => t != null && typeof(IEntitySystem).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract)!;
+                systemTypes.AddRange(types!);
+            }
+            catch (Exception)
+            {
+                // Ignore system/dynamic assemblies that refuse reflection
+            }
+        }
 
         // =========================================================================
         // PASS 1: Instantiate all systems with injection suppressed

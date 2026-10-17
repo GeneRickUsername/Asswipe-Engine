@@ -32,22 +32,19 @@ public unsafe class VulkanContext : EngineClass, IDisposable
     public IReadOnlyList<WindowTarget> Targets => _targets;
     private ExtDebugUtils? _debugUtils;
 
-    public VulkanContext(string appName, IWindow window)
+    public KhrWin32Surface khrWin32Surface { get; private set; } = null!;
+
+    public VulkanContext(string appName, nint hwnd, uint width, uint height)
     {
         Vk = Vk.GetApi();
-        InitializeVulkan(appName, window);
-        RegisterWindow(window);
-        PrimaryTarget = Targets[0];
+        InitializeVulkan(appName, hwnd);
+
+        // Setup primary window target with the given dimensions
+        PrimaryTarget = new WindowTarget(this, width, height);
+        _targets.Add(PrimaryTarget);
     }
 
-    public WindowTarget RegisterWindow(IWindow window)
-    {
-        var target = new WindowTarget(this, window);
-        _targets.Add(target);
-        return target;
-    }
-
-    private unsafe void InitializeVulkan(string appName, IWindow window)
+    private unsafe void InitializeVulkan(string appName, nint hwnd)
     {
         // -------------------------------------------------------------
         // 1. Gather Extensions & Setup Instance Creation
@@ -55,20 +52,15 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         const string validationLayer = "VK_LAYER_KHRONOS_validation";
         bool enableValidation = CheckValidationLayerSupport(Vk, validationLayer);
 
-        if (!enableValidation)
-        {
-            Console.WriteLine("[Vulkan Warning] Validation layer requested but not available. Running without validation.");
-        }
-
         string[] layers = enableValidation ? [validationLayer] : [];
 
-        byte** windowExtensions = window.VkSurface!.GetRequiredExtensions(out uint windowExtCount);
-        string[] extensions = new string[windowExtCount + 1];
-        for (int i = 0; i < windowExtCount; i++)
+        // Manually specify required surface extensions for Win32 instead of querying window.VkSurface
+        string[] extensions = new string[]
         {
-            extensions[i] = SilkMarshal.PtrToString((nint)windowExtensions[i]);
-        }
-        extensions[windowExtCount] = ExtDebugUtils.ExtensionName;
+            KhrSurface.ExtensionName,
+            KhrWin32Surface.ExtensionName,
+            ExtDebugUtils.ExtensionName
+        };
 
         DebugUtilsMessengerCreateInfoEXT debugCreateInfo = new()
         {
@@ -114,7 +106,7 @@ public unsafe class VulkanContext : EngineClass, IDisposable
             SilkMarshal.Free((nint)pExtensions);
             Marshal.FreeHGlobal(appNamePtr);
             Marshal.FreeHGlobal(engineNamePtr);
-            throw new Exception("[Vulkan Context] Failed to create Vulkan Instance with Validation Layers.");
+            throw new Exception("[Vulkan Context] Failed to create Vulkan Instance.");
         }
         Instance = instance;
 
@@ -124,7 +116,7 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         Marshal.FreeHGlobal(engineNamePtr);
 
         // -------------------------------------------------------------
-        // 2. Register Debug Messenger & Load KhrSurface
+        // 2. Register Debug Messenger & Load Win32 Surface Extension
         // -------------------------------------------------------------
         if (Vk.TryGetInstanceExtension(Instance, out ExtDebugUtils? debugUtils))
         {
@@ -136,9 +128,28 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         {
             throw new Exception("[Vulkan Context] VK_KHR_surface extension not found.");
         }
-
         khrSurface = khrSurfaceCreate;
-        Surface = window.VkSurface.Create<AllocationCallbacks>(Instance.ToHandle(), null).ToSurface();
+
+        if (!Vk.TryGetInstanceExtension(Instance, out KhrWin32Surface khrWin32SurfaceCreate))
+        {
+            throw new Exception("[Vulkan Context] VK_KHR_win32_surface extension not found.");
+        }
+        khrWin32Surface = khrWin32SurfaceCreate;
+
+        // Create Win32 Vulkan Surface directly from Avalonia's HWND
+        nint hInstance = Marshal.GetHINSTANCE(typeof(VulkanContext).Module);
+        Win32SurfaceCreateInfoKHR createInfo = new()
+        {
+            SType = StructureType.Win32SurfaceCreateInfoKhr,
+            Hwnd = hwnd,
+            Hinstance = hInstance
+        };
+
+        if (khrWin32Surface.CreateWin32Surface(Instance, &createInfo, null, out var surface) != Result.Success)
+        {
+            throw new Exception("[Vulkan Context] Failed to create Win32 Vulkan Surface.");
+        }
+        Surface = surface;
 
         // -------------------------------------------------------------
         // 3. Select Discrete GPU & Query Queue Families

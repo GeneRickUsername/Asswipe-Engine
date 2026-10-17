@@ -1,19 +1,19 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
 using Asswipe.Client.Components.Context;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Engine;
-using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
-using Silk.NET.Windowing;
 
 namespace Asswipe.Client.Engine;
 
 public abstract class EngineApp : EngineClass, IDisposable
 {
-    public IWindow Window { get; }
     public VulkanContext Vulkan { get; private set; } = null!;
     public VulkanMeshManager MeshManager { get; private set; } = null!;
     public VulkanMaterialManager MaterialManager { get; private set; } = null!;
@@ -35,42 +35,83 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
     public Core Core { get; private set; } = null!;
-    public IInputContext InputContext { get; private set; } = null!;
 
     private bool _isClosing = false;
+    private readonly nint _hwnd;
+    private readonly int _width;
+    private readonly int _height;
+    private readonly string _title;
 
-    public EngineApp(string title = "Asswipe Engine", int width = 1280, int height = 720)
+    // Accept the Avalonia host HWND and initial viewport dimensions directly
+    public EngineApp(nint hwnd, int width, int height, string title = "Asswipe Engine")
     {
-        var options = WindowOptions.DefaultVulkan;
-        options.Size = new Vector2D<int>(width, height);
-        options.Title = title;
-
-        Window = Silk.NET.Windowing.Window.Create(options);
-        Window.Load += InternalLoad;
-        Window.Update += InternalUpdate;
-        Window.Render += InternalRender;
-        Window.Closing += InternalClosing;
+        _title = title;
+        _hwnd = hwnd;
+        _width = width;
+        _height = height;
     }
-
-    public void Run()
+    public void InitializeAndRun()
     {
-        Window.Run();
-        Shutdown();
+        try
+        {
+            InternalLoad();
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            long previousTicks = stopwatch.ElapsedTicks;
+            double frequency = Stopwatch.Frequency;
+
+            // High-performance continuous engine loop
+            while (!_isClosing)
+            {
+                long currentTicks = stopwatch.ElapsedTicks;
+                long deltaTicks = currentTicks - previousTicks;
+                previousTicks = currentTicks;
+
+                // Calculate precise delta time in seconds
+                float dt = (float)(deltaTicks / frequency);
+
+                // Prevent huge delta time spikes if execution pauses/breakpoints hit
+                if (dt > 0.1f) dt = 0.016f;
+
+                InternalUpdate(dt);
+                InternalRender(dt);
+
+                // Optional: small sleep or yield to keep CPU usage reasonable if running unfenced
+                // If you want max performance / vsync, you can remove or adjust this.
+                long elapsedPerFrame = stopwatch.ElapsedTicks - currentTicks;
+                long targetTicksPerFrame = (long)(frequency / 60.0); // Target ~60 FPS cap or let swapchain handle it
+
+                if (elapsedPerFrame < targetTicksPerFrame)
+                {
+                    int sleepMs = (int)((targetTicksPerFrame - elapsedPerFrame) * 1000 / frequency);
+                    if (sleepMs > 1)
+                    {
+                        Thread.Sleep(sleepMs - 1);
+                    }
+                }
+            }
+
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[Engine Critical Error]: {ex.Message}");
+            Console.WriteLine(ex.StackTrace);
+            Console.ResetColor();
+        }
     }
 
     private unsafe void InternalLoad()
     {
-        Vulkan = new VulkanContext(Window.Title, Window);
-        InputContext = Window.CreateInput();
-        Input.RegisterWindow(InputContext);
+        // Initialize Vulkan directly  using the Avalonia HWND instead of a Silk Window
+        Vulkan = new VulkanContext(_title, _hwnd, (uint)_width, (uint)_height);
 
         BufferManager = new VulkanBufferManager();
 
-        // Initialize Splash system early so splash calls work during loading
         SplashPass = new SplashRenderPass();
         SplashPass.Initialize("Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf", 28.0f);
 
-        // --- DISPLAY LOADING STEP 1 ---
         DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
 
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
@@ -78,7 +119,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         GBufferSkinningSet1Layout = FoxPipelineFactory.CreateSkinningDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         ShadowSet1Layout = FoxPipelineFactory.CreateShadowMapDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
 
-        // --- DISPLAY LOADING STEP 2 ---
         DrawSplashText("Allocating Render Passes & Buffers...", 0.4f);
 
         SceneRayTracingManager = new SceneRayTracingManager();
@@ -88,7 +128,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         MaterialManager = new VulkanMaterialManager();
         MaterialManager.Initialize(GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
 
-        // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes...", 0.7f);
 
         Core = new Core();
@@ -107,14 +146,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         DrawSplashText("Compiling Shaders...", 0.7f);
 
         Vulkan.PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
-        Window.FramebufferResize += OnFramebufferResize;
-
         OnSwapchainResized(Vulkan.PrimaryTarget.Swapchain.Extent);
 
-        // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
         Core.RegisterSystems();
-
         OnStartup();
     }
 
@@ -123,28 +158,17 @@ public abstract class EngineApp : EngineClass, IDisposable
         SplashPass.Draw(Vulkan.PrimaryTarget, message, progressPercent);
     }
 
-    private void InternalUpdate(double deltaTime)
+    private void InternalUpdate(float deltaTime)
     {
-        if (_isClosing)
-        {
-            Window.Close();
-            return;
-        }
+        if (_isClosing) return;
 
-        //LogInfo($"Frame Time: {deltaTime * 1000.0} ms");
-        float dt = (float)deltaTime;
-
-        Core.TickUpdate(dt);
-
-        OnUpdate(dt);
-        Input.Update();
+        Core.TickUpdate(deltaTime);
+        OnUpdate(deltaTime);
+        EngineMetrics.LogicDeltaTime = deltaTime;
     }
 
-    private unsafe void InternalRender(double deltaTime)
+    private unsafe void InternalRender(float deltaTime)
     {
-        //LogInfo($"Render Time: {deltaTime * 1000.0} ms");
-        if (Window.FramebufferSize.X == 0 || Window.FramebufferSize.Y == 0) return;
-
         var swapchain = Vulkan.PrimaryTarget.Swapchain;
         if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
@@ -177,21 +201,27 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         BufferManager.UpdateCounts(0, 0);
 
-        Core.TickRender((float)deltaTime);
+        Core.TickRender(deltaTime);
 
         swapchain.EndFrame(cmd);
         MeshManager.Tick();
         TextureManager.Tick();
+        EngineMetrics.RenderDeltaTime = deltaTime;
     }
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
-    private void OnFramebufferResize(Vector2D<int> size) => Vulkan.PrimaryTarget.Swapchain.IsSizeDirty = true;
+    public void ResizeViewport(int width, int height)
+    {
+        if (width > 0 && height > 0 && Vulkan?.PrimaryTarget?.Swapchain != null)
+        {
+            Vulkan.PrimaryTarget.Swapchain.IsSizeDirty = true;
+        }
+    }
 
-    private void InternalClosing()
+    public void RequestClose()
     {
         _isClosing = true;
-        Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
     }
 
     private unsafe void Shutdown()
@@ -211,7 +241,6 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         PipelineManager.Dispose();
         SceneRayTracingManager.Dispose();
-        InputContext.Dispose();
         MeshManager.Dispose();
         MaterialManager.Dispose();
         TextureManager.Dispose();
@@ -224,5 +253,5 @@ public abstract class EngineApp : EngineClass, IDisposable
     protected virtual void OnStartup() { }
     protected virtual void OnUpdate(float deltaTime) { }
     protected virtual void OnShutdown() { }
-    public void Dispose() => Window.Dispose();
+    public void Dispose() => RequestClose();
 }

@@ -4,7 +4,9 @@ namespace Asswipe.Client;
 
 public class GameApp : EngineApp
 {
-    public GameApp() : base("Asswipe Engine Client", 1280, 720) { }
+    // Accept the Avalonia HWND and dimensions from the editor window
+    public GameApp(nint hwnd, int width, int height, string title = "Asswipe Engine") : base(hwnd, width, height, title) { }
+
     protected override void OnStartup()
     {
         base.OnStartup();
@@ -22,8 +24,8 @@ public class Program
             Console.WriteLine($"[FirstChanceException] {e.Exception.GetType()}: {e.Exception.Message}");
             Console.WriteLine(e.Exception.StackTrace);
         };
-        */
         using var app = new GameApp();
         app.Run();
+        */
     }
 }

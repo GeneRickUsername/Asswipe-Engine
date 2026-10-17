@@ -1,27 +1,36 @@
 using Asswipe.Client.Graphics.Vulkan;
-using Silk.NET.Windowing;
 
 namespace Asswipe.Client.Graphics;
 
 public class WindowTarget : IDisposable
 {
-
-    public IWindow Window;
     public VulkanSwapchain Swapchain;
 
-    public WindowTarget(VulkanContext vulkan, IWindow window)
+    // Track dimensions manually
+    private uint _width;
+    private uint _height;
+
+    public WindowTarget(VulkanContext vulkan, uint width, uint height)
     {
-        Window = window;
-        Swapchain = new VulkanSwapchain(vulkan, Window);
-        Window.FramebufferResize += size =>
+        _width = width;
+        _height = height;
+        Swapchain = new VulkanSwapchain(vulkan, width, height);
+    }
+
+    public void Resize(uint width, uint height)
+    {
+        if (width == 0 || height == 0) return;
+
+        if (_width != width || _height != height)
         {
-            if (Swapchain != null) Swapchain.IsSizeDirty = true;
-        };
+            _width = width;
+            _height = height;
+            Swapchain.IsSizeDirty = true;
+        }
     }
 
     public void Dispose()
     {
         Swapchain.Dispose();
-        Window.Dispose();
     }
 }

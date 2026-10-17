@@ -1,0 +1,65 @@
+using System;
+using System.Threading;
+using Asswipe.Client;
+using Avalonia.Controls;
+
+namespace Asswipe.Editor.Views;
+
+public partial class MainWindow : Window
+{
+    private Thread? _engineThread;
+    private GameApp? _gameApp;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+
+        // Start the engine on a background thread so it doesn't freeze the UI
+        _engineThread = new Thread(() =>
+        {
+            nint hwnd = IntPtr.Zero;
+
+            // Wait until the VulkanHost control has finished initializing and populated InstanceHwnd
+            while (hwnd == IntPtr.Zero && !_isClosingCheck)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Invoke(() =>
+                {
+                    hwnd = Controls.VulkanHost.InstanceHwnd;
+                });
+
+                if (hwnd == IntPtr.Zero)
+                {
+                    Thread.Sleep(10);
+                }
+            }
+
+            if (hwnd != IntPtr.Zero)
+            {
+                // Initialize GameApp with Avalonia's panel handle and initial size
+                _gameApp = new GameApp(hwnd, 1280, 720);
+                _gameApp.InitializeAndRun();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Vulkan_Engine_Thread"
+        };
+        _engineThread.Start();
+    }
+
+    private bool _isClosingCheck = false;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _isClosingCheck = true;
+        base.OnClosed(e);
+
+        // Ensure clean shutdown when the editor window closes
+        _gameApp?.Dispose();
+    }
+}

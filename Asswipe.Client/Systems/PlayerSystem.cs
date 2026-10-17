@@ -4,7 +4,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Silk.NET.Input;
+using Avalonia.Input;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems;
@@ -19,7 +19,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        Input.SetCursorMode(CursorMode.Raw);
+        Input.SetCursorMode(EngineCursorMode.Raw);
 
         _planetQuery = World.Query<PlanetComponent, TransformComponent>();
 
@@ -31,13 +31,13 @@ public sealed partial class PlayerMovementSystem : EntitySystem
                 if (Input.IsKeyPressed(Key.Escape))
                 {
                     _isCursorLocked = !_isCursorLocked;
-                    Input.SetCursorMode(_isCursorLocked ? CursorMode.Raw : CursorMode.Normal);
+                    Input.SetCursorMode(_isCursorLocked ? EngineCursorMode.Raw : EngineCursorMode.Normal);
                 }
 
                 if (!_isCursorLocked && Input.IsMouseButtonPressed(MouseButton.Left))
                 {
                     _isCursorLocked = true;
-                    Input.SetCursorMode(CursorMode.Raw);
+                    Input.SetCursorMode(EngineCursorMode.Raw);
                 }
 
                 if (!_isCursorLocked) return;
@@ -155,7 +155,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
                 if (Input.IsKeyDown(Key.D)) moveDir += moveRight;
                 if (Input.IsKeyDown(Key.A)) moveDir -= moveRight;
                 if (Input.IsKeyDown(Key.Space)) moveDir += localUp;
-                if (Input.IsKeyDown(Key.ControlLeft)) moveDir -= localUp;
+                if (Input.IsKeyDown(Key.LeftCtrl)) moveDir -= localUp;
 
                 if (moveDir != Vector3.Zero)
                 {

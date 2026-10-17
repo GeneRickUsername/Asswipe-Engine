@@ -1,6 +1,7 @@
-﻿<Solution>
+<Solution>
   <Project Path="Asswipe.Shared/Asswipe.Shared.csproj" />
   <Project Path="Asswipe.Server/Asswipe.Server.csproj" />
   <Project Path="Asswipe.Client/Asswipe.Client.csproj" />
+  <Project Path="Asswipe.Editor/Asswipe.Editor.csproj" />
   <Project Path="Asswipe.Engine/Asswipe.Engine.csproj" />
 </Solution>

@@ -1,14 +1,16 @@
 using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
-using Silk.NET.Windowing;
 using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 public class VulkanSwapchain : IDisposable
 {
     private readonly VulkanContext _context;
     private readonly KhrSwapchain _khrSwapchain;
-    private readonly IWindow _window;
+
+    // Track dimensions manually instead of IWindow
+    private uint _width;
+    private uint _height;
 
     public SwapchainKHR Swapchain { get; private set; }
     public Format ImageFormat { get; private set; }
@@ -35,10 +37,11 @@ public class VulkanSwapchain : IDisposable
 
     public bool IsSizeDirty { get; set; } = false;
 
-    public VulkanSwapchain(VulkanContext context, IWindow window)
+    public VulkanSwapchain(VulkanContext context, uint width, uint height)
     {
         _context = context;
-        _window = window;
+        _width = width;
+        _height = height;
 
         if (!_context.Vk.TryGetDeviceExtension(_context.Instance, _context.Device, out _khrSwapchain))
         {
@@ -51,9 +54,19 @@ public class VulkanSwapchain : IDisposable
         CreateSyncObjects();
     }
 
+    public void SetDimensions(uint width, uint height)
+    {
+        if (_width != width || _height != height)
+        {
+            _width = width;
+            _height = height;
+            IsSizeDirty = true;
+        }
+    }
+
     public void RecreateSwapchain()
     {
-        if (_window.FramebufferSize.X <= 0 || _window.FramebufferSize.Y <= 0)
+        if (_width == 0 || _height == 0)
             return;
 
         unsafe
@@ -126,8 +139,8 @@ public class VulkanSwapchain : IDisposable
 
         ImageFormat = surfaceFormat.Format;
 
-        uint width = Math.Clamp((uint)_window.FramebufferSize.X, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width);
-        uint height = Math.Clamp((uint)_window.FramebufferSize.Y, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height);
+        uint width = Math.Clamp(_width, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width);
+        uint height = Math.Clamp(_height, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height);
 
         if (width == 0 || height == 0) return;
 
@@ -341,7 +354,7 @@ public class VulkanSwapchain : IDisposable
         _context.Vk.EndCommandBuffer(cmd);
 
         Semaphore waitSemaphore = _imageAvailableSemaphores[CurrentFrame];
-        Semaphore signalSemaphore = _renderFinishedSemaphores[ImageIndex]; // Indexed by ImageIndex!
+        Semaphore signalSemaphore = _renderFinishedSemaphores[ImageIndex];
         PipelineStageFlags waitStage = PipelineStageFlags.ColorAttachmentOutputBit;
 
         SubmitInfo submitInfo = new SubmitInfo

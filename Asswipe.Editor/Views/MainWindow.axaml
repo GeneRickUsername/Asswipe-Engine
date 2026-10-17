@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Asswipe.Editor.ViewModels"
+        xmlns:controls="using:Asswipe.Editor.Controls"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="720"
+        Width="1280" Height="720"
+        x:Class="Asswipe.Editor.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="Asswipe Engine Editor">
+
+	<Design.DataContext>
+		<vm:MainViewModel />
+	</Design.DataContext>
+
+	<Grid ColumnDefinitions="*, 300">
+		<!-- 3D Engine Viewport embedded inside Avalonia -->
+		<controls:VulkanHost Grid.Column="0" Name="GameViewportHost" />
+
+		<!-- Editor Tool Panels & Performance Diagnostics -->
+		<StackPanel Grid.Column="1" Background="#222" Margin="5" Spacing="12">
+			<TextBlock Text="Inspector" FontWeight="Bold" Foreground="White" FontSize="16"/>
+			<Separator/>
+
+			<TextBlock Text="Engine Diagnostics" FontWeight="Bold" Foreground="White" FontSize="14" Margin="0,5,0,0"/>
+
+			<Grid ColumnDefinitions="110, *" RowDefinitions="Auto, Auto" Margin="0,5,0,0">
+				<!-- Logic Metrics -->
+				<TextBlock Grid.Row="0" Grid.Column="0" Text="Logic (Update):" FontWeight="SemiBold" Foreground="White"/>
+				<TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding LogicFpsText}" Foreground="White"/>
+
+				<!-- Render Metrics -->
+				<TextBlock Grid.Row="1" Grid.Column="0" Text="Render (GPU):" FontWeight="SemiBold" Foreground="White" Margin="0,8,0,0"/>
+				<TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding RenderFpsText}" Foreground="White" Margin="0,8,0,0"/>
+			</Grid>
+		</StackPanel>
+	</Grid>
+</Window>
