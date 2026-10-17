@@ -157,7 +157,6 @@ public abstract class EngineApp : IDisposable
         SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ShadowPass.UpdateDescriptorSet(swapchain.CurrentFrame);
 
-        // Setup global frame context once per frame
         if (!Core.World.Has<RenderFrameContextComponent>())
             Core.World.Set(new RenderFrameContextComponent());
 

@@ -106,6 +106,14 @@ public static class VulkanBarrierHelper
             sourceStage = PipelineStageFlags.ComputeShaderBit;
             destinationStage = PipelineStageFlags.FragmentShaderBit;
         }
+        // PresentSrcKhr -> ColorAttachmentOptimal
+        else if (oldLayout == ImageLayout.PresentSrcKhr && newLayout == ImageLayout.ColorAttachmentOptimal)
+        {
+            barrier.SrcAccessMask = AccessFlags.None;
+            barrier.DstAccessMask = AccessFlags.ColorAttachmentWriteBit;
+            sourceStage = PipelineStageFlags.TopOfPipeBit;
+            destinationStage = PipelineStageFlags.ColorAttachmentOutputBit;
+        }
         else
         {
             throw new InvalidOperationException($"[Vulkan] Unsupported layout transition: {oldLayout} -> {newLayout}");
