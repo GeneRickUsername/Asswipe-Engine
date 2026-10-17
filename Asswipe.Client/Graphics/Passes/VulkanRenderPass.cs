@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Vulkan;

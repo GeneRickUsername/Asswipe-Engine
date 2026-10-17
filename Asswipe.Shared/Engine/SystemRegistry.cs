@@ -1,5 +1,4 @@
 using System.Reflection;
-using Asswipe.Engine;
 
 namespace Asswipe.Shared.Engine;
 
@@ -9,7 +8,8 @@ public class SystemRegistry : EngineClass
 
     public void AutoRegisterAllSystems(Core core, World world, Assembly? targetAssembly = null)
     {
-        Assembly assembly = targetAssembly ?? Assembly.GetExecutingAssembly();
+        // Default to Assembly.GetEntryAssembly() (the running client application/exe) instead of GetExecutingAssembly() (which resolves to Asswipe.Shared).
+        Assembly assembly = targetAssembly ?? Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
 
         var systemTypes = assembly.GetTypes()
             .Where(t => typeof(IEntitySystem).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract)
@@ -34,7 +34,6 @@ public class SystemRegistry : EngineClass
                         entitySystem.World = world;
                     }
 
-                    // Explicitly register systems in IoCManager so systems can inject each other
                     IoCManager.RegisterInstance(instance, type);
                 }
                 catch (Exception ex)
@@ -83,15 +82,11 @@ public class SystemRegistry : EngineClass
         }
     }
 
-    /// <summary>
-    /// Gets a registered system instance by type.
-    /// </summary>
     public T GetSystem<T>() where T : class
     {
         if (_systems.TryGetValue(typeof(T), out var system))
             return (T)system;
 
-        // Fallback to global IoC resolution if not in local registry
         return IoCManager.Resolve<T>();
     }
 }

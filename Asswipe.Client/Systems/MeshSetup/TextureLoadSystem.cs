@@ -1,9 +1,8 @@
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Engine;
 
-namespace Asswipe.Systems.MeshSetup;
+namespace Asswipe.Client.Systems.MeshSetup;
 
 public sealed partial class TextureLoadSystem : EntitySystem
 {

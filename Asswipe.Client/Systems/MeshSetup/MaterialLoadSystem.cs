@@ -2,13 +2,12 @@ using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Vulkan;
 
-namespace Asswipe.Systems.MeshSetup;
+namespace Asswipe.Client.Systems.MeshSetup;
 
 public sealed partial class MaterialLoadSystem : EntitySystem
 {

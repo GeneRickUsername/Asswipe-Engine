@@ -1,12 +1,11 @@
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using OpenFontSharp;
 
-namespace Asswipe.Systems.MeshSetup;
+namespace Asswipe.Client.Systems.MeshSetup;
 
 public class TextRenderSystem : EntitySystem
 {

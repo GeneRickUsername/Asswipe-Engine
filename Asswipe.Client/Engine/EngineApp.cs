@@ -11,7 +11,7 @@ using Silk.NET.Windowing;
 
 namespace Asswipe.Client.Engine;
 
-public abstract class EngineApp : IDisposable
+public abstract class EngineApp : EngineClass, IDisposable
 {
     public IWindow Window { get; }
     public VulkanContext Vulkan { get; private set; } = null!;
@@ -103,6 +103,7 @@ public abstract class EngineApp : IDisposable
 
         Core.Initialize("Assets/Prototypes");
         PipelineManager.CompileShaderPrototypes(PipelineManager);
+        Core.RegisterSystems();
 
         DrawSplashText("Compiling Shaders...", 0.7f);
 
@@ -111,7 +112,6 @@ public abstract class EngineApp : IDisposable
 
         OnSwapchainResized(Vulkan.PrimaryTarget.Swapchain.Extent);
 
-        Core.RegisterSystems();
         // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
 
@@ -179,7 +179,6 @@ public abstract class EngineApp : IDisposable
 
         Core.TickRender((float)deltaTime);
 
-        VulkanBarrierHelper.TransitionImageLayout(Vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
         swapchain.EndFrame(cmd);
         MeshManager.Tick();
         TextureManager.Tick();

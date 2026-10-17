@@ -6,7 +6,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 
-namespace Asswipe.Systems.MeshSetup;
+namespace Asswipe.Client.Systems.MeshSetup;
 
 public sealed partial class MeshLoadSystem : EntitySystem
 {
@@ -16,7 +16,7 @@ public sealed partial class MeshLoadSystem : EntitySystem
     {
         World.Observer<LoadMeshComponent>("OnMeshAddedOrChanged")
             .Event(Ecs.OnSet)
-            .Each((entity, ref meshComp) =>
+            .Each((Entity entity, ref LoadMeshComponent meshComp) =>
             {
                 if (string.IsNullOrEmpty(meshComp.MeshPath))
                 {
