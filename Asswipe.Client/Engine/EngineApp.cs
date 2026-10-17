@@ -103,7 +103,6 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core.Initialize("Assets/Prototypes");
         PipelineManager.CompileShaderPrototypes(PipelineManager);
-        Core.RegisterSystems();
 
         DrawSplashText("Compiling Shaders...", 0.7f);
 
@@ -114,6 +113,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         // --- DISPLAY FINAL STEP ---
         DrawSplashText("Starting Engine...", 1.0f);
+        Core.RegisterSystems();
 
         OnStartup();
     }
