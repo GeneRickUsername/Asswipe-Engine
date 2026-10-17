@@ -29,7 +29,8 @@ public class PrototypeManager : EngineClass
     private void RegisterPrototypeTypes()
     {
         var types = AppDomain.CurrentDomain.GetAssemblies()
-            .SelectMany(a => {
+            .SelectMany(a =>
+            {
                 try { return a.GetTypes(); }
                 catch { return Type.EmptyTypes; } // Catch dynamic/unloads safely
             })
