@@ -1,4 +1,5 @@
-﻿using Silk.NET.Maths;
+﻿using Asswipe.Shared.Components;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Extensions;
 
@@ -43,7 +44,7 @@ public static class PlanetCoordinateUtility
     /// </summary>
     public static SurfacePositionComponent PlanetCenterToLatLonAlt(Vector3D<double> planetCenterPos, double planetRadius)
     {
-        double r = planetCenterPos.Length();
+        double r = planetCenterPos.Length;
         if (r == 0) return new SurfacePositionComponent { Latitude = 0, Longitude = 0, Altitude = -planetRadius };
 
         double lat = Math.Asin(planetCenterPos.Y / r) * RadToDeg;

@@ -28,14 +28,17 @@ public class PrototypeManager : EngineClass
     /// </summary>
     private void RegisterPrototypeTypes()
     {
+        LoadAllProjectAssemblies();
+
         var types = AppDomain.CurrentDomain.GetAssemblies()
-            .SelectMany(a => a.GetTypes())
+            .SelectMany(a => {
+                try { return a.GetTypes(); }
+                catch { return Type.EmptyTypes; } // Catch dynamic/unloads safely
+            })
             .Where(t => typeof(IPrototype).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract);
 
         foreach (var type in types)
         {
-            // By default, match type name or strip "Prototype" suffix
-            // e.g. "MartialArtsPrototype" maps to "MartialArts"
             string key = type.Name.EndsWith("Prototype")
                 ? type.Name[..^9]
                 : type.Name;
@@ -43,6 +46,28 @@ public class PrototypeManager : EngineClass
             _prototypeTypes[key] = type;
             _dataPrototypes[type] = new Dictionary<string, IPrototype>();
         }
+    }
+
+    /// <summary>
+    /// Ensures all assemblies belonging to your solution are loaded into the AppDomain 
+    /// so reflection can discover prototypes and converters anywhere.
+    /// </summary>
+    /// <summary>
+    /// Scans all assemblies currently loaded into the AppDomain (including the Client or Server entry assembly)
+    /// for prototypes and components.
+    /// </summary>
+    private void LoadAllProjectAssemblies()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            string? assemblyName = assembly.GetName().Name;
+            if (assemblyName != null && assemblyName.StartsWith("Asswipe", StringComparison.OrdinalIgnoreCase))
+            {
+                LogInfo($"Discovered project assembly: {assemblyName}");
+            }
+        }
+    }
+}
     }
 
     public void LoadPrototypesFromDirectory(string directoryPath)

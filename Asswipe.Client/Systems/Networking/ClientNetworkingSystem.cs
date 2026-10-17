@@ -5,6 +5,7 @@ using LiteNetLib.Utils;
 
 namespace Asswipe.Client.Systems.Networking;
 
+/*
 public class ClientNetworkSystem : EntitySystem
 {
     private NetManager _netClient = default!;
@@ -23,3 +24,4 @@ public class ClientNetworkSystem : EntitySystem
         _serverPeer.Send(_writer, DeliveryMethod.ReliableOrdered);
     }
 }
+*/

@@ -8,7 +8,7 @@ using Asswipe.Shared.Network;
 using LiteNetLib;
 
 namespace Asswipe.Server.Network;
-
+/*
 public class ServerNetworkManager : EngineClass, INetEventListener
 {
     private NetManager _server = default!;
@@ -99,3 +99,4 @@ public class ClientSession
     public Entity CameraEntity;
     public readonly HashSet<NetEntity> VisibleEntities = new();
 }
+*/
