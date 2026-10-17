@@ -2,20 +2,17 @@ using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Buffers;
-using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Pipelines.Shaders;
-using Asswipe.Engine;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
+using Silk.NET.Maths;
 
 namespace Asswipe.Systems.Planet;
 
-public sealed class PlanetGenerationSystem : EntitySystem
+public sealed class PlanetSystem : EntitySystem
 {
-    [Dependency] private VulkanContext _vulkan = default!;
-    [Dependency] private VulkanBufferManager _buffer = default!;
     [Dependency] private VulkanTextureManager _texture = default!;
 
     private PlanetComputePipeline? _planetPipeline;

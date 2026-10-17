@@ -2,7 +2,6 @@ using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
@@ -12,7 +11,7 @@ namespace Asswipe.Systems.Terrain;
 
 public sealed class TerrainRenderSystem : EntitySystem
 {
-    [Dependency] private PlanetGenerationSystem Planet = default!;
+    [Dependency] private PlanetSystem _planet = default!;
     [Dependency] private VulkanMeshManager _mesh = default!;
 
     public override void RegisterSystem()
@@ -68,7 +67,7 @@ public sealed class TerrainRenderSystem : EntitySystem
         (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
             node,
             chunk.Resolution,
-            Planet.PlanetData[node.PlanetEntity],
+            _planet.PlanetData[node.PlanetEntity],
             textureWidth,
             textureHeight,
             maxDisplacementHeight

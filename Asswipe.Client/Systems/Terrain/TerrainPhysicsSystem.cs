@@ -18,7 +18,7 @@ namespace Asswipe.Systems.Terrain;
 
 public sealed class TerrainPhysicsSystem : EntitySystem
 {
-    [Dependency] private PlanetGenerationSystem _planet = default!;
+    [Dependency] private PlanetSystem _planet = default!;
     [Dependency] private PhysicsContext _physics = default!;
     [Dependency] private CameraSystem _camera = default!;
 

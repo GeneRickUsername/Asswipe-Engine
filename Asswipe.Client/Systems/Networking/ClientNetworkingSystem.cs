@@ -10,15 +10,16 @@ public class ClientNetworkSystem : EntitySystem
     private NetManager _netClient = default!;
     private NetPeer _serverPeer = default!;
 
+    private readonly NetDataWriter _writer = new();
+
     public void SendSpawnRequest(string entityPrototypeName, Vector3 spawnPosition)
     {
-        NetDataWriter writer = new();
-        writer.Put((byte)PacketType.SpawnEntityRequest); // Packet header
-        writer.Put(entityPrototypeName);
-        writer.Put(spawnPosition.X);
-        writer.Put(spawnPosition.Y);
-        writer.Put(spawnPosition.Z);
+        _writer.Put((byte)PacketType.SpawnEntityRequest); // Packet header
+        _writer.Put(entityPrototypeName);
+        _writer.Put(spawnPosition.X);
+        _writer.Put(spawnPosition.Y);
+        _writer.Put(spawnPosition.Z);
 
-        _serverPeer.Send(writer, DeliveryMethod.ReliableOrdered);
+        _serverPeer.Send(_writer, DeliveryMethod.ReliableOrdered);
     }
 }

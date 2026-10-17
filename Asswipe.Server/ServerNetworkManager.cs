@@ -5,7 +5,6 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine.Components.Network;
 using Asswipe.Shared.Network;
-using Flecs.NET.Core;
 using LiteNetLib;
 
 namespace Asswipe.Server.Network;
