@@ -16,7 +16,7 @@ public class SplashRenderPass : EngineClass, IDisposable
     public DescriptorSetLayout DescriptorSetLayout { get; private set; }
     public DescriptorSet DescriptorSet { get; private set; }
 
-    public unsafe void Initialize(Format swapchainFormat, string fontPath, float fontSize)
+    public unsafe void Initialize(string fontPath, float fontSize)
     {
         FontRenderer = new VulkanSplashFontRenderer(_vulkan.Vk, _vulkan.Device, _vulkan.PhysicalDevice, _buffer, fontPath, fontSize);
 
@@ -81,7 +81,7 @@ public class SplashRenderPass : EngineClass, IDisposable
         byte[] fragShader = compiler.LoadShaderFromFile("Assets/Shaders/splash_text.frag", ShaderKind.FragmentShader);
 
         PipelineBuilder = FoxPipelineFactory.CreateSplashTextPipeline(
-            _vulkan.Vk, _vulkan.Device, vertShader, fragShader, swapchainFormat,
+            _vulkan.Vk, _vulkan.Device, vertShader, fragShader, _vulkan.PrimaryTarget.Swapchain.ImageFormat,
             new[] { DescriptorSetLayout }
         );
     }

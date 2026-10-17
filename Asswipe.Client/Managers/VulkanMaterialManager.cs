@@ -16,12 +16,12 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private DescriptorPool _descriptorPool => _vulkan.DescriptorPool;
-    private readonly DescriptorSetLayout _materialLayout;
-    private readonly DescriptorSetLayout _boneLayout;
+    private DescriptorSetLayout _materialLayout;
+    private DescriptorSetLayout _boneLayout;
 
-    private readonly uint _defaultAlbedoId;
-    private readonly uint _defaultNormalId;
-    private readonly uint _defaultDitherId;
+    private uint _defaultAlbedoId;
+    private uint _defaultNormalId;
+    private uint _defaultDitherId;
 
     // Buffer objects backing the dummy bone SSBO
     private VulkanBuffer _dummyBoneBuffer;
@@ -36,9 +36,9 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     /// </summary>
     public DescriptorSet DefaultBoneDescriptorSet { get; private set; }
 
-    public VulkanMaterialManager(
-        DescriptorSetLayout materialLayout,
-        DescriptorSetLayout boneLayout)
+    public VulkanMaterialManager() { }
+
+    public unsafe void Initialize(DescriptorSetLayout materialLayout, DescriptorSetLayout boneLayout)
     {
         _materialLayout = materialLayout;
         _boneLayout = boneLayout;
@@ -52,16 +52,10 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         VulkanMaterialAsset defaultMaterial = LoadAsset(new MaterialKey("Assets/Textures/default_white.png", "Assets/Textures/default_normal.jpg"));
         DefaultMaterialDescriptorSet = defaultMaterial.MaterialDescriptorSet;
 
-        // Create default dummy bone SSBO and Descriptor Set 1
-        InitializeDefaultBoneDescriptorSet(_buffer);
-    }
-
-    private unsafe void InitializeDefaultBoneDescriptorSet(VulkanBufferManager vulkanBuffer)
-    {
         uint bufferSize = (uint)sizeof(Matrix4x4);
 
         // 1. Create Host-Coherent SSBO Buffer
-        _dummyBoneBuffer = vulkanBuffer.CreateBuffer(
+        _dummyBoneBuffer = _buffer.CreateBuffer(
             bufferSize,
             BufferUsageFlags.StorageBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit

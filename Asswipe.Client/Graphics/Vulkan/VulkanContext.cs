@@ -11,6 +11,7 @@ namespace Asswipe.Client.Graphics.Vulkan;
 
 public unsafe class VulkanContext : EngineClass, IDisposable
 {
+    public WindowTarget PrimaryTarget { get; private set; } = null!;
     public Vk Vk { get; private set; }
     public Instance Instance { get; private set; }
     public KhrSurface khrSurface { get; private set; } = null!;
@@ -31,19 +32,17 @@ public unsafe class VulkanContext : EngineClass, IDisposable
     public IReadOnlyList<WindowTarget> Targets => _targets;
     private ExtDebugUtils? _debugUtils;
 
-    public VulkanContext() { }
-
-    public void Initialize(string appName, IWindow window)
+    public VulkanContext(string appName, IWindow window)
     {
         Vk = Vk.GetApi();
         InitializeVulkan(appName, window);
         RegisterWindow(window);
+        PrimaryTarget = Targets[0];
     }
 
     public WindowTarget RegisterWindow(IWindow window)
     {
-        var target = new WindowTarget(window);
-        target.Initialize();
+        var target = new WindowTarget(this, window);
         _targets.Add(target);
         return target;
     }

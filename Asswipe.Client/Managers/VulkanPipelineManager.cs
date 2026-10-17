@@ -1,8 +1,6 @@
-using Asswipe.Client.Engine;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
-using Asswipe.Engine;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Shaderc;
@@ -15,6 +13,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
 {
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private PrototypeManager _proto = default!;
+
     private readonly Dictionary<string, (VulkanPipelineBuilder Builder, Pipeline Pipeline, PipelineLayout Layout)> _pipelines = new();
 
     // Keep legacy properties if needed elsewhere, or fetch from dictionary
@@ -180,7 +179,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
     /// <summary>
     /// Automatically finds all loaded ShaderPrototypes and compiles them into active Vulkan Pipelines using metadata.
     /// </summary>
-    public void CompileShaderPrototypes(EngineApp engine, VulkanPipelineManager pipelineManager)
+    public void CompileShaderPrototypes(VulkanPipelineManager pipelineManager)
     {
         if (!_proto._dataPrototypes.TryGetValue(typeof(ShaderPrototype), out var shaderDict))
         {
@@ -191,7 +190,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
         var vk = _vulkan.Vk;
         var device = _vulkan.Device;
         Format defaultDepthFormat = _vulkan.FindDepthFormat();
-        Format swapchainFormat = engine.PrimaryTarget.Swapchain.ImageFormat;
+        Format swapchainFormat = _vulkan.PrimaryTarget.Swapchain.ImageFormat;
 
         // Layout mapping dictionary to link prototype names to engine descriptor layouts
         var layoutMap = CompileDescriptorSetPrototypes();

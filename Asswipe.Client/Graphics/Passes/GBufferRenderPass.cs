@@ -20,7 +20,9 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
-    public unsafe GBufferRenderPass(DescriptorSetLayout skinningLayout) // Accept a single combined layout
+    public GBufferRenderPass() { }
+
+    public unsafe void Initialize(DescriptorSetLayout skinningLayout) // Accept a single combined layout
     {
         // 1. Create SSBO Buffers
         InstanceSsbo = _buffer.CreateBuffer(

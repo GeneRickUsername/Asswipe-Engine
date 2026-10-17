@@ -13,7 +13,7 @@ public class ShadowRenderPass : EngineClass, IDisposable
     public DescriptorSet[] ShadowDescriptorSets { get; private set; } = null!;
 
     public ShadowRenderPass() { }
-    public unsafe void InitializeDescriptors(DescriptorSetLayout shadowSet1Layout, uint maxFramesInFlight)
+    public unsafe void Initialize(DescriptorSetLayout shadowSet1Layout, uint maxFramesInFlight)
     {
         ShadowDescriptorSets = new DescriptorSet[maxFramesInFlight];
 

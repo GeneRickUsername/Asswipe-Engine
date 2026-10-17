@@ -1,5 +1,3 @@
-using System.Text;
-
 using Silk.NET.Shaderc;
 
 namespace Asswipe.Client.Graphics;

@@ -1,10 +1,8 @@
 using Asswipe.Client.Components.Context;
 using Asswipe.Client.Components.Graphics;
-using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -13,11 +11,10 @@ using Silk.NET.Windowing;
 
 namespace Asswipe.Client.Engine;
 
-public abstract class EngineApp : EngineClass, IDisposable
+public abstract class EngineApp : IDisposable
 {
     public IWindow Window { get; }
     public VulkanContext Vulkan { get; private set; } = null!;
-    public WindowTarget PrimaryTarget { get; private set; } = null!;
     public VulkanMeshManager MeshManager { get; private set; } = null!;
     public VulkanMaterialManager MaterialManager { get; private set; } = null!;
     public VulkanTextureManager TextureManager { get; private set; } = null!;
@@ -63,9 +60,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private unsafe void InternalLoad()
     {
-        Vulkan = new VulkanContext();
-        Vulkan.Initialize(Window.Title, Window);
-        PrimaryTarget = Vulkan.Targets[0];
+        Vulkan = new VulkanContext(Window.Title, Window);
         InputContext = Window.CreateInput();
         Input.RegisterWindow(InputContext);
 
@@ -73,7 +68,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         // Initialize Splash system early so splash calls work during loading
         SplashPass = new SplashRenderPass();
-        SplashPass.Initialize(PrimaryTarget.Swapchain.ImageFormat, "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf", 28.0f);
+        SplashPass.Initialize("Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf", 28.0f);
 
         // --- DISPLAY LOADING STEP 1 ---
         DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
@@ -90,7 +85,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         MeshManager = new VulkanMeshManager();
         SceneRayTracingManager.Initialize(MeshManager);
         TextureManager = new VulkanTextureManager();
-        MaterialManager = new VulkanMaterialManager(GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
+        MaterialManager = new VulkanMaterialManager();
+        MaterialManager.Initialize(GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
 
         // --- DISPLAY LOADING STEP 3 ---
         DrawSplashText("Loading Engine Prototypes...", 0.7f);
@@ -99,20 +95,21 @@ public abstract class EngineApp : EngineClass, IDisposable
         PipelineManager = new VulkanPipelineManager();
 
         DeferredPass = new DeferredRenderPass();
-        DeferredPass.InitializeDescriptors(DeferredSet0Layout);
+        DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();
-        ShadowPass.InitializeDescriptors(ShadowSet1Layout, PrimaryTarget.Swapchain.MaxFramesInFlight);
-        GBufferPass = new GBufferRenderPass(GBufferSkinningSet1Layout);
+        ShadowPass.Initialize(ShadowSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        GBufferPass = new GBufferRenderPass();
+        GBufferPass.Initialize(GBufferSkinningSet1Layout);
 
         Core.Initialize("Assets/Prototypes");
-        PipelineManager.CompileShaderPrototypes(this, PipelineManager);
+        PipelineManager.CompileShaderPrototypes(PipelineManager);
 
         DrawSplashText("Compiling Shaders...", 0.7f);
 
-        PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
+        Vulkan.PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         Window.FramebufferResize += OnFramebufferResize;
 
-        OnSwapchainResized(PrimaryTarget.Swapchain.Extent);
+        OnSwapchainResized(Vulkan.PrimaryTarget.Swapchain.Extent);
 
         Core.RegisterSystems();
         // --- DISPLAY FINAL STEP ---
@@ -123,7 +120,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     public void DrawSplashText(string message, float progressPercent = 0.0f)
     {
-        SplashPass.Draw(PrimaryTarget, message, progressPercent);
+        SplashPass.Draw(Vulkan.PrimaryTarget, message, progressPercent);
     }
 
     private void InternalUpdate(double deltaTime)
@@ -148,7 +145,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         //LogInfo($"Render Time: {deltaTime * 1000.0} ms");
         if (Window.FramebufferSize.X == 0 || Window.FramebufferSize.Y == 0) return;
 
-        var swapchain = PrimaryTarget.Swapchain;
+        var swapchain = Vulkan.PrimaryTarget.Swapchain;
         if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
         Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0.0f, MaxDepth = 1.0f };
@@ -191,7 +188,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
-    private void OnFramebufferResize(Vector2D<int> size) => PrimaryTarget.Swapchain.IsSizeDirty = true;
+    private void OnFramebufferResize(Vector2D<int> size) => Vulkan.PrimaryTarget.Swapchain.IsSizeDirty = true;
 
     private void InternalClosing()
     {

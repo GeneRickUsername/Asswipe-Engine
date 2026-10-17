@@ -22,10 +22,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     public DescriptorSet DescriptorSet { get; private set; }
     public Sampler GBufferSampler { get; private set; }
 
-    public DeferredRenderPass()
-    {
-        CreateSampler();
-    }
+    public DeferredRenderPass() { }
 
     private unsafe void CreateSampler()
     {
@@ -46,8 +43,9 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         GBufferSampler = sampler;
     }
 
-    public unsafe void InitializeDescriptors(DescriptorSetLayout layout)
+    public unsafe void Initialize(DescriptorSetLayout layout)
     {
+        CreateSampler();
         // Cleanup existing pool if re-initializing
         if (DescriptorPool.Handle != 0)
         {

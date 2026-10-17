@@ -19,7 +19,29 @@ public class ComponentRegistry : EngineClass, IComponentRegistry
 
     public ComponentRegistry(Assembly? targetAssembly = null)
     {
-        CacheTypesFromAssembly(targetAssembly ?? Assembly.GetExecutingAssembly());
+        if (targetAssembly != null)
+        {
+            CacheTypesFromAssembly(targetAssembly);
+        }
+        else
+        {
+            // Scan all loaded assemblies in the AppDomain belonging to your project
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string? assemblyName = assembly.GetName().Name;
+                if (assemblyName != null && assemblyName.StartsWith("Asswipe", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        CacheTypesFromAssembly(assembly);
+                    }
+                    catch
+                    {
+                        // Ignore dynamic or restricted system assemblies safely
+                    }
+                }
+            }
+        }
     }
 
     private void CacheTypesFromAssembly(Assembly assembly)
