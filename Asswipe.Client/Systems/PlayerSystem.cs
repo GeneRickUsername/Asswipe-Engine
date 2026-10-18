@@ -34,12 +34,6 @@ public sealed partial class PlayerMovementSystem : EntitySystem
                     Input.SetCursorMode(_isCursorLocked ? EngineCursorMode.Raw : EngineCursorMode.Normal);
                 }
 
-                if (!_isCursorLocked && Input.IsMouseButtonPressed(MouseButton.Left))
-                {
-                    _isCursorLocked = true;
-                    Input.SetCursorMode(EngineCursorMode.Raw);
-                }
-
                 if (!_isCursorLocked) return;
 
                 float deltaTime = World.DeltaTime();

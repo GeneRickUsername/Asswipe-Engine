@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Asswipe.Client;
+using Asswipe.Client.Engine;
 using Avalonia.Controls;
 
 namespace Asswipe.Editor.Views;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
                 Avalonia.Threading.Dispatcher.UIThread.Invoke(() =>
                 {
                     hwnd = Controls.VulkanHost.InstanceHwnd;
+                    Input.InstanceHwnd = hwnd;
                 });
 
                 if (hwnd == IntPtr.Zero)

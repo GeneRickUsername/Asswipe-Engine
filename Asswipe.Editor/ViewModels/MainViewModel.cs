@@ -22,11 +22,11 @@ public partial class MainViewModel : ObservableObject
     {
         while (true)
         {
-            float logicDt = EngineMetrics.LogicDeltaTime;
-            float renderDt = EngineMetrics.RenderDeltaTime;
+            double logicDt = EngineMetrics.LogicTime.TotalMilliseconds;
+            double renderDt = EngineMetrics.LogicTime.TotalMilliseconds;
 
-            LogicFpsText = $"{1.0f / Math.Max(logicDt, 0.0001f):F1} ({logicDt * 1000.0f:F2} ms)";
-            RenderFpsText = $"{1.0f / Math.Max(renderDt, 0.0001f):F1} ({renderDt * 1000.0f:F2} ms)";
+            LogicFpsText = $"{1000.0f / Math.Max(logicDt, 0.0001f):F1} ({logicDt :F2} ms)";
+            RenderFpsText = $"{1000.0f / Math.Max(renderDt, 0.0001f):F1} ({renderDt :F2} ms)";
 
             await Task.Delay(100);
         }

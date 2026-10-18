@@ -5,7 +5,7 @@
         "commandLine": "",
         "environment": [
         ],
-        "executable": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\bin\\Debug\\net10.0\\Asswipe Engine.exe",
+        "executable": "C:\\Users\\Tired\\GitHub\\Asswipe Engine\\Asswipe.Editor\\bin\\Debug\\net10.0\\Asswipe.Editor.exe",
         "inject": false,
         "numQueuedFrames": 0,
         "options": {

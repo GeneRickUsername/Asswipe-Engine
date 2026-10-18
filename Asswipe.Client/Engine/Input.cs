@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Avalonia.Input;
+using Avalonia.Threading;
 
 namespace Asswipe.Client.Engine;
 
@@ -13,6 +16,8 @@ public enum EngineCursorMode
 
 public static class Input
 {
+    public static nint InstanceHwnd;
+
     private static readonly HashSet<Key> KeysDown = new();
     private static readonly HashSet<Key> KeysDownPrevious = new();
 
@@ -23,53 +28,46 @@ public static class Input
     public static Vector2 MouseDelta { get; private set; }
     public static Vector2 ScrollDelta { get; private set; }
 
-    private static Vector2 _currentMousePos;
-    private static Vector2 _lastMousePos;
-    private static Vector2 _pendingScroll;
-    private static bool _firstMouse = true;
     private static bool _isRawInputActive = false;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern bool ScreenToClient(nint hWnd, ref POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(nint hWnd, out RECT lpRect);
 
     [DllImport("user32.dll")]
     private static extern int ShowCursor(bool bShow);
 
-    // --- METHODS CALLED BY AVALONIA EVENTS ---
-    public static void SetKey(Key key, bool isDown)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
     {
-        if (isDown)
-            KeysDown.Add(key);
-        else
-            KeysDown.Remove(key);
+        public int X;
+        public int Y;
     }
 
-    public static void SetMouseButton(MouseButton button, bool isDown)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
     {
-        if (isDown)
-            MouseButtonsDown.Add(button);
-        else
-            MouseButtonsDown.Remove(button);
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
-    public static void FeedMousePosition(Vector2 position)
-    {
-        _currentMousePos = position;
-        if (_firstMouse)
-        {
-            _lastMousePos = position;
-            _firstMouse = false;
-        }
-    }
-
-    public static void FeedMouseDelta(Vector2 delta)
-    {
-        MouseDelta = delta;
-    }
-
-    public static void FeedScroll(Vector2 scroll)
-    {
-        _pendingScroll += scroll;
-    }
-
-    // --- PER-FRAME UPDATE ---
+    // --- PER-FRAME UPDATE (Polls Win32 Directly) ---
     public static void Update()
     {
         KeysDownPrevious.Clear();
@@ -80,15 +78,100 @@ public static class Input
         foreach (var btn in MouseButtonsDown)
             MouseButtonsDownPrevious.Add(btn);
 
-        if (!_isRawInputActive)
-        {
-            MouseDelta = _currentMousePos - _lastMousePos;
-            _lastMousePos = _currentMousePos;
-            MousePosition = _currentMousePos;
-        }
+        KeysDown.Clear();
+        MouseButtonsDown.Clear();
 
-        ScrollDelta = _pendingScroll;
-        _pendingScroll = Vector2.Zero;
+        // If instance handle is invalid, skip input polling
+        if (InstanceHwnd == IntPtr.Zero) return;
+
+        // Check if the mouse cursor is currently within the client bounds of our game viewport
+        bool isMouseOverViewport = IsCursorOverViewport();
+
+        // If raw mode is active BUT the user moved their mouse outside the game view (e.g. to the Inspector panel),
+        // we temporarily suspend locking/warping so they can use the editor UI freely.
+        bool shouldProcessGameInput = _isRawInputActive && isMouseOverViewport;
+
+        // 1. Poll Keyboard via Win32 GetAsyncKeyState (only if viewport or editor has focus)
+        CheckKey(Key.W, 0x57);
+        CheckKey(Key.S, 0x53);
+        CheckKey(Key.A, 0x41);
+        CheckKey(Key.D, 0x44);
+        CheckKey(Key.Space, 0x20);      // VK_SPACE
+        CheckKey(Key.LeftCtrl, 0xA2);   // VK_LCONTROL
+        CheckKey(Key.Escape, 0x1B);     // VK_ESCAPE
+
+        // 2. Poll Mouse Buttons
+        CheckMouseButton(MouseButton.Left, 0x01);   // VK_LBUTTON
+        CheckMouseButton(MouseButton.Right, 0x02);  // VK_RBUTTON
+        CheckMouseButton(MouseButton.Middle, 0x04); // VK_MBUTTON
+
+        // 3. Poll Mouse Position & Compute Delta
+        if (GetCursorPos(out POINT pt))
+        {
+            POINT clientPt = pt;
+            ScreenToClient(InstanceHwnd, ref clientPt);
+            MousePosition = new Vector2(clientPt.X, clientPt.Y);
+
+            if (shouldProcessGameInput)
+            {
+                if (GetClientRect(InstanceHwnd, out RECT clientRect))
+                {
+                    int clientWidth = clientRect.Right - clientRect.Left;
+                    int clientHeight = clientRect.Bottom - clientRect.Top;
+
+                    if (clientWidth > 0 && clientHeight > 0)
+                    {
+                        POINT centerPoint = new POINT { X = clientWidth / 2, Y = clientHeight / 2 };
+                        ClientToScreen(InstanceHwnd, ref centerPoint);
+
+                        // Compute delta relative to center
+                        MouseDelta = new Vector2(
+                            pt.X - centerPoint.X,
+                            pt.Y - centerPoint.Y
+                        );
+
+                        // Warp back to center
+                        SetCursorPos(centerPoint.X, centerPoint.Y);
+                    }
+                }
+            }
+            else
+            {
+                MouseDelta = Vector2.Zero;
+            }
+        }
+    }
+
+    private static bool IsCursorOverViewport()
+    {
+        if (GetCursorPos(out POINT pt) && GetClientRect(InstanceHwnd, out RECT clientRect))
+        {
+            POINT topLeft = new POINT { X = clientRect.Left, Y = clientRect.Top };
+            POINT bottomRight = new POINT { X = clientRect.Right, Y = clientRect.Bottom };
+
+            ClientToScreen(InstanceHwnd, ref topLeft);
+            ClientToScreen(InstanceHwnd, ref bottomRight);
+
+            return pt.X >= topLeft.X && pt.X <= bottomRight.X &&
+                   pt.Y >= topLeft.Y && pt.Y <= bottomRight.Y;
+        }
+        return false;
+    }
+
+    private static void CheckKey(Key avaloniaKey, int vkCode)
+    {
+        if ((GetAsyncKeyState(vkCode) & 0x8000) != 0)
+        {
+            KeysDown.Add(avaloniaKey);
+        }
+    }
+
+    private static void CheckMouseButton(MouseButton mouseButton, int vkCode)
+    {
+        if ((GetAsyncKeyState(vkCode) & 0x8000) != 0)
+        {
+            MouseButtonsDown.Add(mouseButton);
+        }
     }
 
     // --- QUERIES ---
@@ -104,13 +187,19 @@ public static class Input
     {
         _isRawInputActive = (mode == EngineCursorMode.Raw);
 
-        if (mode == EngineCursorMode.Raw || mode == EngineCursorMode.Hidden)
+        // ShowCursor must be invoked safely on Avalonia's UI thread message queue to apply globally
+        Dispatcher.UIThread.Invoke(() =>
         {
-            ShowCursor(false);
-        }
-        else
-        {
-            ShowCursor(true);
-        }
+            if (mode == EngineCursorMode.Raw || mode == EngineCursorMode.Hidden)
+            {
+                // Loop to ensure visibility counter drops below zero if it was incremented multiple times
+                while (ShowCursor(false) >= 0) { }
+            }
+            else
+            {
+                // Loop to restore visibility counter back to visible state
+                while (ShowCursor(true) < 0) { }
+            }
+        });
     }
 }

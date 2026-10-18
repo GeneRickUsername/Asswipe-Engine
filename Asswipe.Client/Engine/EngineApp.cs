@@ -50,6 +50,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         _width = width;
         _height = height;
     }
+
     public void InitializeAndRun()
     {
         try
@@ -57,6 +58,9 @@ public abstract class EngineApp : EngineClass, IDisposable
             InternalLoad();
 
             Stopwatch stopwatch = Stopwatch.StartNew();
+            Stopwatch logicStopwatch = new();
+            Stopwatch renderStopwatch = new();
+
             long previousTicks = stopwatch.ElapsedTicks;
             double frequency = Stopwatch.Frequency;
 
@@ -73,13 +77,25 @@ public abstract class EngineApp : EngineClass, IDisposable
                 // Prevent huge delta time spikes if execution pauses/breakpoints hit
                 if (dt > 0.1f) dt = 0.016f;
 
+                // --- 1. MEASURE INDEPENDENT LOGIC LOOP TIME ---
+                logicStopwatch.Restart();
                 InternalUpdate(dt);
-                InternalRender(dt);
+                logicStopwatch.Stop();
+                TimeSpan logicElapsedTime = logicStopwatch.Elapsed;
 
-                // Optional: small sleep or yield to keep CPU usage reasonable if running unfenced
-                // If you want max performance / vsync, you can remove or adjust this.
+                // --- 2. MEASURE INDEPENDENT RENDER LOOP TIME ---
+                renderStopwatch.Restart();
+                InternalRender(dt);
+                renderStopwatch.Stop();
+                TimeSpan renderElapsedTime = renderStopwatch.Elapsed;
+
+                // Optional: Expose these via your metrics class if desired
+                EngineMetrics.LogicTime = logicElapsedTime;
+                EngineMetrics.RenderTime = renderElapsedTime;
+
+                // Frame throttling / CPU yield
                 long elapsedPerFrame = stopwatch.ElapsedTicks - currentTicks;
-                long targetTicksPerFrame = (long)(frequency / 60.0); // Target ~60 FPS cap or let swapchain handle it
+                long targetTicksPerFrame = (long)(frequency / 60.0); // Target ~60 FPS cap
 
                 if (elapsedPerFrame < targetTicksPerFrame)
                 {
@@ -95,10 +111,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         }
         catch (Exception ex)
         {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine($"[Engine Critical Error]: {ex.Message}");
-            Console.WriteLine(ex.StackTrace);
-            Console.ResetColor();
+            LogError($"{ex.Message}");
         }
     }
 
@@ -164,7 +177,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core.TickUpdate(deltaTime);
         OnUpdate(deltaTime);
-        EngineMetrics.LogicDeltaTime = deltaTime;
+        Input.Update();
     }
 
     private unsafe void InternalRender(float deltaTime)
@@ -206,7 +219,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         swapchain.EndFrame(cmd);
         MeshManager.Tick();
         TextureManager.Tick();
-        EngineMetrics.RenderDeltaTime = deltaTime;
     }
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);

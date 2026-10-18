@@ -2,6 +2,6 @@
 
 public static class EngineMetrics
 {
-    public static float LogicDeltaTime { get; set; }
-    public static float RenderDeltaTime { get; set; }
+    public static TimeSpan LogicTime { get; set; }
+    public static TimeSpan RenderTime { get; set; }
 }
