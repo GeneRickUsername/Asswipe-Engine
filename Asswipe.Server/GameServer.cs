@@ -5,7 +5,7 @@ using LiteNetLib.Utils;
 
 namespace Asswipe.Server;
 
-public class GameServer
+public class GameServer : EngineClass
 {
     private NetManager? _netServer;
     private bool _isRunning;
@@ -28,8 +28,8 @@ public class GameServer
             string clientKey = string.Empty;
             try
             {
-                // Read the connection key sent via NetManager.Connect(..., writer)
-                clientKey = request.InternalMessage.GetString();
+                // Read the connection key sent via NetManager.Connect(..., writer) using request.Data
+                clientKey = request.Data.GetString();
             }
             catch
             {
@@ -39,30 +39,25 @@ public class GameServer
             if (clientKey == AppConnectionKey)
             {
                 request.Accept();
-                Console.WriteLine($"[Server] Client connection accepted from: {request.RemoteEndPoint}");
+                LogInfo($"Client connection accepted from: {request.RemoteEndPoint}");
             }
             else
             {
-                Console.WriteLine($"[Server] Rejected connection from {request.RemoteEndPoint}: Invalid connection key.");
+                LogInfo($"Rejected connection from {request.RemoteEndPoint}: Invalid connection key.");
                 request.Reject();
             }
         };
 
-        // 2. Track client disconnections
+        // 2. Track client disconnections (NetPeer uses .Address instead of .RemoteEndPoint)
         listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
         {
-            Console.WriteLine($"[Server] Client disconnected: {peer.RemoteEndPoint}, Reason: {disconnectInfo.Reason}");
+            LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
         };
 
         // 3. Handle gameplay packets sent from connected clients
         listener.NetworkReceiveEvent += (peer, reader, channelNumber, deliveryMethod) =>
         {
             // TODO: Read incoming player inputs or actions here
-            // Example:
-            // byte packetType = reader.GetByte();
-            // ...
-
-            // LiteNetLib auto-recycle is enabled, but good practice to clear reader state if needed
         };
 
         // 4. Handle LAN server discovery requests broadcasted by clients
@@ -80,9 +75,8 @@ public class GameServer
             }
             catch
             {
-                // Ignore invalid unconnected data packets
+                // Ignore invalid packets
             }
-            csharpSuppress: _ = 0; // catch-all to prevent unhandled malformed data exceptions
         };
 
         // Initialize NetManager
@@ -90,12 +84,13 @@ public class GameServer
         {
             AutoRecycle = true,
             UnconnectedMessagesEnabled = true,
+            BroadcastReceiveEnabled = true,
             UpdateTime = 15 // Network poll frequency in ms
         };
 
         if (!_netServer.Start(Port))
         {
-            Console.WriteLine($"[Server] ERROR: Failed to bind to port {Port}. Is another instance running?");
+            LogError($"Failed to bind to port {Port}. Is another instance running?");
             return;
         }
 
@@ -107,12 +102,13 @@ public class GameServer
         };
         _serverThread.Start();
 
-        Console.WriteLine($"[Server] Started successfully on port {Port}");
+        LogInfo($"Started successfully on port {Port}");
     }
 
     private void ServerLoop()
     {
         Core.Initialize();
+        LogInfo("Core Initialized");
         Stopwatch stopwatch = Stopwatch.StartNew();
         long previousTicks = stopwatch.ElapsedTicks;
         double frequency = Stopwatch.Frequency;
@@ -163,6 +159,6 @@ public class GameServer
         _serverThread?.Join(1500); // Wait gracefully for thread termination
         _netServer?.Stop();
 
-        Console.WriteLine("[Server] Network manager stopped.");
+        LogInfo("Network manager stopped.");
     }
 }

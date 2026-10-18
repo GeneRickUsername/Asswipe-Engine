@@ -44,39 +44,46 @@ public partial class MainViewModel : ObservableObject
     {
         var listener = new EventBasedNetListener();
 
-        _netClient = new NetManager(listener);
+        _netClient = new NetManager(listener)
+        {
+            UnconnectedMessagesEnabled = true, // REQUIRED: Allows the client to receive unconnected responses
+            UpdateTime = 15
+        };
         _netClient.Start();
-        _netClient.UpdateTime = 15;
 
         // Listen for incoming responses from servers on the network
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
         {
-            // Read the server name string sent back by the GameServer response
-            string serverName = reader.GetString();
-            string serverIp = remoteEndPoint.ToString();
-
-            bool exists = false;
-            foreach (var s in Servers)
+            try
             {
-                if (s.Address == serverIp) { exists = true; break; }
-            }
-
-            if (!exists)
-            {
-                Servers.Add(new ServerInfo
+                string serverName = reader.GetString();
+                string serverIp = remoteEndPoint.ToString();
+                bool exists = false;
+                foreach (var s in Servers)
                 {
-                    Name = serverName,
-                    Address = serverIp,
-                    PlayerCount = "1/32",
-                    Ping = _netClient.PingInterval
-                });
+                    if (s.Address == serverIp) { exists = true; break; }
+                }
+
+                if (!exists)
+                {
+                    Servers.Add(new ServerInfo
+                    {
+                        Name = serverName,
+                        Address = serverIp,
+                        PlayerCount = "1/32",
+                        Ping = _netClient.PingInterval
+                    });
+                }
+            }
+            catch
+            {
+                // Ignore malformed responses
             }
         };
 
         // Handle successful peer connection
         listener.PeerConnectedEvent += peer =>
         {
-            // Successfully connected to server, dismiss startup screen overlay
             IsStartupScreenVisible = false;
             IsServerBrowserOpen = false;
         };
