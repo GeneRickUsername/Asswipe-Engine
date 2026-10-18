@@ -1,13 +1,10 @@
-using System;
 using System.Diagnostics;
-using System.Threading;
 using Asswipe.Client.Components.Context;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Engine;
-using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Engine;
@@ -26,7 +23,6 @@ public abstract class EngineApp : EngineClass, IDisposable
     public GBufferRenderPass GBufferPass { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
-    public SplashRenderPass SplashPass { get; private set; } = null!;
 
     // Descriptor Layouts
     public DescriptorSetLayout DeferredSet0Layout { get; private set; }
@@ -122,17 +118,10 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         BufferManager = new VulkanBufferManager();
 
-        SplashPass = new SplashRenderPass();
-        SplashPass.Initialize("Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf", 28.0f);
-
-        DrawSplashText("Initializing Vulkan Context & Ray Tracing...", 0.1f);
-
         DeferredSet0Layout = FoxPipelineFactory.CreateDeferredLightingDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferSkinningSet1Layout = FoxPipelineFactory.CreateSkinningDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         ShadowSet1Layout = FoxPipelineFactory.CreateShadowMapDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
-
-        DrawSplashText("Allocating Render Passes & Buffers...", 0.4f);
 
         SceneRayTracingManager = new SceneRayTracingManager();
         MeshManager = new VulkanMeshManager();
@@ -140,8 +129,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         TextureManager = new VulkanTextureManager();
         MaterialManager = new VulkanMaterialManager();
         MaterialManager.Initialize(GBufferMaterialSet0Layout, GBufferSkinningSet1Layout);
-
-        DrawSplashText("Loading Engine Prototypes...", 0.7f);
 
         Core = new Core();
         PipelineManager = new VulkanPipelineManager();
@@ -156,19 +143,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
 
-        DrawSplashText("Compiling Shaders...", 0.7f);
-
         Vulkan.PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         OnSwapchainResized(Vulkan.PrimaryTarget.Swapchain.Extent);
 
-        DrawSplashText("Starting Engine...", 1.0f);
         Core.RegisterSystems();
         OnStartup();
-    }
-
-    public void DrawSplashText(string message, float progressPercent = 0.0f)
-    {
-        SplashPass.Draw(Vulkan.PrimaryTarget, message, progressPercent);
     }
 
     private void InternalUpdate(float deltaTime)
@@ -241,7 +220,6 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
         OnShutdown();
 
-        SplashPass.Dispose();
         ShadowPass.Dispose();
         GBufferPass.Dispose();
         DeferredPass.Dispose();

@@ -1,102 +1,102 @@
-﻿using System.Net;
-using System.Net.Sockets;
-using System.Numerics;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Engine.Components.Network;
-using Asswipe.Shared.Network;
-using LiteNetLib;
+﻿using LiteNetLib;
+using LiteNetLib.Utils;
 
-namespace Asswipe.Server.Network;
-/*
-public class ServerNetworkManager : EngineClass, INetEventListener
+namespace Asswipe.Server;
+
+public class ServerNetworkManager : EngineClass
 {
-    private NetManager _server = default!;
-    public readonly Dictionary<NetPeer, ClientSession> Sessions = new();
+    private NetManager? _netServer;
+    private const int Port = 7777;
+    private const string AppConnectionKey = "AsswipeEngine_Key";
 
-    public IEnumerable<ClientSession> ActiveSessions => Sessions.Values;
+    public bool IsRunning => _netServer != null && _netServer.IsRunning;
 
-    public void Start(int port)
+    public void Start()
     {
-        _server = new NetManager(this);
-        _server.Start(port);
+        var listener = new EventBasedNetListener();
+
+        // 1. Handle incoming connection requests from clients
+        listener.ConnectionRequestEvent += request =>
+        {
+            string clientKey = string.Empty;
+            try
+            {
+                clientKey = request.Data.GetString();
+            }
+            catch
+            {
+                // Malformed connection payload
+            }
+
+            if (clientKey == AppConnectionKey)
+            {
+                request.Accept();
+                LogInfo($"Client connection accepted from: {request.RemoteEndPoint}");
+            }
+            else
+            {
+                LogInfo($"Rejected connection from {request.RemoteEndPoint}: Invalid connection key.");
+                request.Reject();
+            }
+        };
+
+        // 2. Track client disconnections
+        listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
+        {
+            LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
+        };
+
+        // 3. Handle gameplay packets sent from connected clients
+        listener.NetworkReceiveEvent += (peer, reader, channelNumber, deliveryMethod) =>
+        {
+            // TODO: Read incoming player inputs or actions here
+        };
+
+        // 4. Handle LAN server discovery requests broadcasted by clients
+        listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
+        {
+            try
+            {
+                string msg = reader.GetString();
+                if (msg == "DISCOVER_REQUEST")
+                {
+                    var responseWriter = new NetDataWriter();
+                    responseWriter.Put("Asswipe Official Dev Server");
+                    _netServer?.SendUnconnectedMessage(responseWriter, remoteEndPoint);
+                }
+            }
+            catch
+            {
+                // Ignore invalid packets
+            }
+        };
+
+        // Initialize NetManager
+        _netServer = new NetManager(listener)
+        {
+            AutoRecycle = true,
+            UnconnectedMessagesEnabled = true,
+            BroadcastReceiveEnabled = true,
+            UpdateTime = 15 // Network poll frequency in ms
+        };
+
+        if (!_netServer.Start(Port))
+        {
+            LogError($"Failed to bind to port {Port}. Is another instance running?");
+            return;
+        }
+
+        LogInfo($"Network manager started successfully on port {Port}");
     }
 
     public void PollEvents()
     {
-        _server.PollEvents();
+        _netServer?.PollEvents();
     }
 
-    // --- LiteNetLib Event Listeners ---
-    public void OnConnectionRequest(ConnectionRequest request)
+    public void Stop()
     {
-        request.Accept();
+        _netServer?.Stop();
+        LogInfo("Network manager stopped.");
     }
-    
-    public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod)
-    {
-        byte packetType = reader.GetByte();
-        if (packetType == (byte)PacketType.SpawnEntityRequest)
-        {
-            string proto = reader.GetString();
-            Vector3 pos = new(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
-
-            // 1. Authoritatively create the entity on the server World
-            Entity serverEntity = _world.Entity()
-                .Set(new TransformComponent { Position = pos.ToDouble() })
-                .Set(new NetworkIdComponent { NetId = new NetEntity(GetNextNetId()) })
-                .Set(new ReplicatedTag());
-
-            // 2. It will now automatically be picked up by your ServerPvsSystem 
-            // and broadcasted to visible clients on the next tick!
-        }
-    }
-
-    public void OnPeerConnected(NetPeer peer)
-    {
-        var session = new ClientSession
-        {
-            Peer = peer,
-            // You can assign a CameraEntity to this player later when they spawn
-        };
-        Sessions[peer] = session;
-        Console.WriteLine($"[Server] Client connected: {peer.EndPoint}");
-    }
-
-    public void OnPeerDisconnected(NetPeer peer, DisconnectInfo disconnectInfo)
-    {
-        Sessions.Remove(peer);
-        Console.WriteLine($"[Server] Client disconnected: {peer.EndPoint}");
-    }
-
-    public void OnNetworkReceive(NetPeer peer, NetPacketReader reader, byte channelNumber, DeliveryMethod deliveryMethod)
-    {
-        byte packetType = reader.GetByte();
-        if (packetType == (byte)PacketType.SpawnEntityRequest)
-        {
-            string proto = reader.GetString();
-            Vector3 pos = new(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
-
-            // 1. Authoritatively create the entity on the server World
-            Entity serverEntity = _world.Entity()
-                .Set(new TransformComponent { Position = pos.ToDouble() })
-                .Set(new NetworkIdComponent { NetId = new NetEntity(GetNextNetId()) })
-                .Set(new ReplicatedTag());
-
-            // 2. It will now automatically be picked up by your ServerPvsSystem 
-            // and broadcasted to visible clients on the next tick!
-        }
-    }
-
-    public void OnNetworkError(IPEndPoint endPoint, SocketError socketError) { }
-    public void OnNetworkReceiveUnconnected(IPEndPoint remoteEndPoint, NetPacketReader reader, UnconnectedMessageType messageType) { }
-    public void OnNetworkLatencyUpdate(NetPeer peer, int latency) { }
 }
-
-public class ClientSession
-{
-    public NetPeer Peer = default!;
-    public Entity CameraEntity;
-    public readonly HashSet<NetEntity> VisibleEntities = new();
-}
-*/

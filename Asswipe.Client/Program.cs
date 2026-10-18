@@ -10,7 +10,7 @@ public class GameApp : EngineApp
     protected override void OnStartup()
     {
         base.OnStartup();
-        var spawnedEntities = Core.SpawnMapFromFilePath("Assets/Maps/test.yml");
+        //var spawnedEntities = Core.SpawnMapFromFilePath("Assets/Maps/test.yml");
     }
 }
 

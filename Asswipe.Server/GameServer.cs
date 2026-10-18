@@ -1,99 +1,31 @@
 ﻿using System.Diagnostics;
 using Asswipe.Shared.Engine;
-using LiteNetLib;
-using LiteNetLib.Utils;
 
 namespace Asswipe.Server;
 
 public class GameServer : EngineClass
 {
-    private NetManager? _netServer;
     private bool _isRunning;
     private Thread? _serverThread;
 
-    private const int Port = 7777;
-    private const string AppConnectionKey = "AsswipeEngine_Key";
-
-    public Core Core = new();
+    public Core Core { get; } = new();
+    public ServerNetworkManager NetworkManager { get; } = new();
 
     public void Start()
     {
         if (_isRunning) return;
 
-        var listener = new EventBasedNetListener();
+        // 1. Start the Network Layer
+        NetworkManager.Start();
 
-        // 1. Handle incoming connection requests from clients
-        listener.ConnectionRequestEvent += request =>
-        {
-            string clientKey = string.Empty;
-            try
-            {
-                // Read the connection key sent via NetManager.Connect(..., writer) using request.Data
-                clientKey = request.Data.GetString();
-            }
-            catch
-            {
-                // Malformed connection payload
-            }
+        // Initialize the engine core systems
+        Core.Initialize();
+        LogInfo("Core Initialized");
 
-            if (clientKey == AppConnectionKey)
-            {
-                request.Accept();
-                LogInfo($"Client connection accepted from: {request.RemoteEndPoint}");
-            }
-            else
-            {
-                LogInfo($"Rejected connection from {request.RemoteEndPoint}: Invalid connection key.");
-                request.Reject();
-            }
-        };
+        IoCManager.InjectAllRegistered();
+        LogInfo($"Injected Dependencies");
 
-        // 2. Track client disconnections (NetPeer uses .Address instead of .RemoteEndPoint)
-        listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
-        {
-            LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
-        };
-
-        // 3. Handle gameplay packets sent from connected clients
-        listener.NetworkReceiveEvent += (peer, reader, channelNumber, deliveryMethod) =>
-        {
-            // TODO: Read incoming player inputs or actions here
-        };
-
-        // 4. Handle LAN server discovery requests broadcasted by clients
-        listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
-        {
-            try
-            {
-                string msg = reader.GetString();
-                if (msg == "DISCOVER_REQUEST")
-                {
-                    var responseWriter = new NetDataWriter();
-                    responseWriter.Put("Asswipe Official Dev Server");
-                    _netServer?.SendUnconnectedMessage(responseWriter, remoteEndPoint);
-                }
-            }
-            catch
-            {
-                // Ignore invalid packets
-            }
-        };
-
-        // Initialize NetManager
-        _netServer = new NetManager(listener)
-        {
-            AutoRecycle = true,
-            UnconnectedMessagesEnabled = true,
-            BroadcastReceiveEnabled = true,
-            UpdateTime = 15 // Network poll frequency in ms
-        };
-
-        if (!_netServer.Start(Port))
-        {
-            LogError($"Failed to bind to port {Port}. Is another instance running?");
-            return;
-        }
-
+        // 2. Start the Simulation Loop Thread
         _isRunning = true;
         _serverThread = new Thread(ServerLoop)
         {
@@ -102,13 +34,11 @@ public class GameServer : EngineClass
         };
         _serverThread.Start();
 
-        LogInfo($"Started successfully on port {Port}");
+        LogInfo("GameServer fully initialized and running.");
     }
 
     private void ServerLoop()
     {
-        Core.Initialize();
-        LogInfo("Core Initialized");
         Stopwatch stopwatch = Stopwatch.StartNew();
         long previousTicks = stopwatch.ElapsedTicks;
         double frequency = Stopwatch.Frequency;
@@ -116,7 +46,7 @@ public class GameServer : EngineClass
         const double targetTickRate = 60.0;
         long targetTicksPerFrame = (long)(frequency / targetTickRate);
 
-        while (_isRunning && _netServer != null)
+        while (_isRunning && NetworkManager.IsRunning)
         {
             long currentTicks = stopwatch.ElapsedTicks;
             long deltaTicks = currentTicks - previousTicks;
@@ -126,9 +56,9 @@ public class GameServer : EngineClass
             if (dt > 0.1f) dt = 0.016f; // Clamp frame spikes during debugging pauses
 
             // 1. Process network packets and events
-            _netServer.PollEvents();
+            NetworkManager.PollEvents();
 
-            // 2. Tick world simulation (physics, entities, state broadcasts)
+            // 2. Tick world simulation (physics, entities, logic)
             TickWorld(dt);
 
             // 3. High-precision pacing to maintain steady 60Hz tick rate
@@ -143,7 +73,7 @@ public class GameServer : EngineClass
             }
         }
 
-        _netServer?.Stop();
+        NetworkManager.Stop();
     }
 
     private void TickWorld(float deltaTime)
@@ -157,8 +87,8 @@ public class GameServer : EngineClass
 
         _isRunning = false;
         _serverThread?.Join(1500); // Wait gracefully for thread termination
-        _netServer?.Stop();
+        NetworkManager.Stop();
 
-        LogInfo("Network manager stopped.");
+        LogInfo("GameServer shutdown complete.");
     }
 }
