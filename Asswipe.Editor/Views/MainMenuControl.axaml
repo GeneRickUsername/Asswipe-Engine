@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:Asswipe.Editor.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="350" d:DesignHeight="300"
+             x:Class="Asswipe.Editor.Views.MainMenuControl"
+             x:DataType="vm:MainViewModel">
+
+    <StackPanel HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="16"
+                Width="350">
+
+        <TextBlock Text="ASSWIPE ENGINE"
+                   FontSize="28"
+                   FontWeight="Bold"
+                   Foreground="White"
+                   HorizontalAlignment="Center"
+                   Margin="0,0,0,10"/>
+
+        <Button Content="Server Browser"
+                Command="{Binding OpenServerBrowserCommand}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="10"
+                Background="#333"
+                Foreground="White"/>
+
+        <Button Content="Settings"
+                Command="{Binding OpenSettingsCommand}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="10"
+                Background="#333"
+                Foreground="White"/>
+
+        <Button Content="Exit Game"
+                Command="{Binding ExitGameCommand}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="10"
+                Background="#622"
+                Foreground="White"/>
+    </StackPanel>
+</UserControl>

@@ -1,0 +1,66 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:Asswipe.Editor.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="450"
+             x:Class="Asswipe.Editor.Views.ServerBrowserControl"
+             x:DataType="vm:MainViewModel">
+
+    <StackPanel HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="14"
+                Width="600"
+                Height="450">
+
+        <TextBlock Text="SERVER BROWSER"
+                   FontSize="22"
+                   FontWeight="Bold"
+                   Foreground="White"
+                   HorizontalAlignment="Center"
+                   Margin="0,0,0,5"/>
+
+        <!-- Server List View -->
+        <Border Background="#222" BorderBrush="#444" BorderThickness="1" CornerRadius="4" Height="300">
+            <ListBox ItemsSource="{Binding Servers}"
+                     SelectedItem="{Binding SelectedServer}"
+                     Background="Transparent"
+                     Foreground="White">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="*, Auto, Auto" Margin="5">
+                            <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding PlayerCount}" Foreground="#AAA" Margin="15,0" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Ping, StringFormat='{}{0} ms'}" Foreground="#8F8" VerticalAlignment="Center"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <!-- Action Buttons -->
+        <Grid ColumnDefinitions="*, *, *">
+            <Button Grid.Column="0"
+                    Content="Back"
+                    Command="{Binding CloseServerBrowserCommand}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8" Background="#444" Foreground="White" Margin="0,0,5,0"/>
+
+            <Button Grid.Column="1"
+                    Content="Refresh"
+                    Command="{Binding RefreshServerListCommand}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8" Background="#333" Foreground="White" Margin="5,0"/>
+
+            <Button Grid.Column="2"
+                    Content="Connect"
+                    Command="{Binding ConnectToServerCommand}"
+                    CommandParameter="{Binding SelectedServer}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Padding="8" Background="#284" Foreground="White" Margin="5,0,0,0"/>
+        </Grid>
+    </StackPanel>
+</UserControl>
