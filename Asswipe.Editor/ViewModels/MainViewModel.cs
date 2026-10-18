@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Asswipe.Shared.Engine;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace Asswipe.Editor.ViewModels;
 
@@ -12,6 +13,9 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private string _renderFpsText = "0.0 FPS (0.00 ms)";
+
+    [ObservableProperty]
+    private bool _isStartupScreenVisible = true;
 
     public MainViewModel()
     {
@@ -30,5 +34,29 @@ public partial class MainViewModel : ObservableObject
 
             await Task.Delay(100);
         }
+    }
+
+    [RelayCommand]
+    private void OpenServerBrowser()
+    {
+        // TODO: Open server browser dialog or view
+    }
+
+    [RelayCommand]
+    private void OpenSettings()
+    {
+        // TODO: Open settings page or flyout
+    }
+
+    [RelayCommand]
+    private void ExitGame()
+    {
+        Environment.Exit(0);
+    }
+
+    // Call this method when your network layer successfully connects to a server
+    public void OnConnectedToServer()
+    {
+        IsStartupScreenVisible = false;
     }
 }

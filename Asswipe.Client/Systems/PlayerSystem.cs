@@ -14,12 +14,12 @@ public sealed partial class PlayerMovementSystem : EntitySystem
     private float _yaw = -90.0f;
     private float _pitch = 0.0f;
     private const float Sensitivity = 0.1f;
-    private bool _isCursorLocked = true;
+    private bool _isCursorLocked = false;
     private Query<PlanetComponent, TransformComponent> _planetQuery;
 
     public override void RegisterSystem()
     {
-        Input.SetCursorMode(EngineCursorMode.Raw);
+        Input.SetCursorMode(EngineCursorMode.Normal);
 
         _planetQuery = World.Query<PlanetComponent, TransformComponent>();
 

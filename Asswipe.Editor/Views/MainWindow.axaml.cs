@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using Asswipe.Client;
 using Asswipe.Client.Engine;
+using Asswipe.Editor.ViewModels;
 using Avalonia.Controls;
 
 namespace Asswipe.Editor.Views;
@@ -14,6 +15,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DataContext = new MainViewModel();
     }
 
     protected override void OnOpened(EventArgs e)
