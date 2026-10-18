@@ -1,4 +1,3 @@
-using Asswipe.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Pipelines;
 using Asswipe.Shared.YAML;
@@ -45,7 +44,7 @@ public sealed class Core : EngineClass, IDisposable
         ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
     }
 
-    public void Initialize(string prototypesDirectory = "Prototypes")
+    public void Initialize(string prototypesDirectory = "Assets/Prototypes")
     {
         PrototypeManager.LoadPrototypesFromDirectory(prototypesDirectory);
     }

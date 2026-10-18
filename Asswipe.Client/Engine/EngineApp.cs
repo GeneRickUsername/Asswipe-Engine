@@ -153,7 +153,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         GBufferPass = new GBufferRenderPass();
         GBufferPass.Initialize(GBufferSkinningSet1Layout);
 
-        Core.Initialize("Assets/Prototypes");
+        Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
 
         DrawSplashText("Compiling Shaders...", 0.7f);
