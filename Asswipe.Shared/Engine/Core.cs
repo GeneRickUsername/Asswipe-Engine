@@ -1,3 +1,4 @@
+using Asswipe.Shared.Engine.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Pipelines;
 using Asswipe.Shared.YAML;
@@ -14,6 +15,7 @@ public sealed class Core : EngineClass, IDisposable
     public IComponentRegistry ComponentRegistry { get; }
     public PrototypeManager PrototypeManager { get; }
     public SystemRegistry SystemRegistry { get; }
+    public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public Entity PrePhysicsPipeline { get; }
     public Entity PhysicsPipeline { get; }
     public Entity PostPhysicsPipeline { get; }
@@ -34,6 +36,7 @@ public sealed class Core : EngineClass, IDisposable
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         SystemRegistry = new SystemRegistry();
+        NetworkEntityRegistry = new NetworkEntityRegistry();
         PhysicsContext = new PhysicsContext();
 
         World.Set<EcsRest>(default);

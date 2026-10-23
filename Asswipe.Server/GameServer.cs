@@ -8,8 +8,18 @@ public class GameServer : EngineClass
     private bool _isRunning;
     private Thread? _serverThread;
 
-    public Core Core { get; } = new();
-    public ServerNetworkManager NetworkManager { get; } = new();
+    public Core Core;
+    public ServerNetworkManager NetworkManager;
+
+    public GameServer()
+    {
+        Core = new Core();
+        NetworkManager = new ServerNetworkManager();
+        Core.RegisterSystems();
+        IoCManager.InjectAllRegistered();
+        Core.Initialize();
+        LogInfo("Core Initialized");
+    }
 
     public void Start()
     {
@@ -17,13 +27,6 @@ public class GameServer : EngineClass
 
         // 1. Start the Network Layer
         NetworkManager.Start();
-
-        // Initialize the engine core systems
-        Core.Initialize();
-        LogInfo("Core Initialized");
-
-        IoCManager.InjectAllRegistered();
-        LogInfo($"Injected Dependencies");
 
         // 2. Start the Simulation Loop Thread
         _isRunning = true;

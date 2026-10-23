@@ -1,11 +1,11 @@
 ﻿using LiteNetLib;
 
-namespace Asswipe.Server;
+namespace Asswipe.Shared.Network;
 
 public class ClientSession
 {
     public NetPeer Peer { get; }
-    public Entity CameraEntity { get; set; }
+    public NetEntity CameraEntity { get; set; }
     public HashSet<uint> VisibleEntities { get; } = new();
 
     public ClientSession(NetPeer peer)

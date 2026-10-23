@@ -1,4 +1,6 @@
-﻿using LiteNetLib;
+﻿using System.Collections.Concurrent;
+using Asswipe.Shared.Network;
+using LiteNetLib;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Server;
@@ -9,13 +11,17 @@ public class ServerNetworkManager : EngineClass
     private const int Port = 7777;
     private const string AppConnectionKey = "AsswipeEngine_Key";
 
+    // Track active client sessions thread-safely
+    private readonly ConcurrentDictionary<NetPeer, ClientSession> _sessions = new();
+    public IEnumerable<ClientSession> ActiveSessions => _sessions.Values;
+
     public bool IsRunning => _netServer != null && _netServer.IsRunning;
 
     public void Start()
     {
         var listener = new EventBasedNetListener();
 
-        // 1. Handle incoming connection requests from clients
+        // 1. Handle incoming connection requests
         listener.ConnectionRequestEvent += request =>
         {
             string clientKey = string.Empty;
@@ -25,7 +31,7 @@ public class ServerNetworkManager : EngineClass
             }
             catch
             {
-                // Malformed connection payload
+                // Malformed payload
             }
 
             if (clientKey == AppConnectionKey)
@@ -40,19 +46,30 @@ public class ServerNetworkManager : EngineClass
             }
         };
 
-        // 2. Track client disconnections
+        // 2. Track peer connected (Create Session)
+        listener.PeerConnectedEvent += peer =>
+        {
+            var session = new ClientSession(peer);
+            _sessions[peer] = session;
+            LogInfo($"Session created for peer: {peer.Address}");
+
+            // TODO: Instantiate or assign a player/camera entity for this session here
+        };
+
+        // 3. Track client disconnections (Remove Session)
         listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
         {
+            _sessions.TryRemove(peer, out _);
             LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
         };
 
-        // 3. Handle gameplay packets sent from connected clients
+        // 4. Handle incoming gameplay packets
         listener.NetworkReceiveEvent += (peer, reader, channelNumber, deliveryMethod) =>
         {
-            // TODO: Read incoming player inputs or actions here
+            // TODO: Read player inputs / actions
         };
 
-        // 4. Handle LAN server discovery requests broadcasted by clients
+        // 5. Handle LAN server discovery broadcasts
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
         {
             try
@@ -77,7 +94,7 @@ public class ServerNetworkManager : EngineClass
             AutoRecycle = true,
             UnconnectedMessagesEnabled = true,
             BroadcastReceiveEnabled = true,
-            UpdateTime = 15 // Network poll frequency in ms
+            UpdateTime = 15
         };
 
         if (!_netServer.Start(Port))
@@ -97,6 +114,7 @@ public class ServerNetworkManager : EngineClass
     public void Stop()
     {
         _netServer?.Stop();
+        _sessions.Clear();
         LogInfo("Network manager stopped.");
     }
 }

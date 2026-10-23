@@ -1,7 +1,9 @@
 using System.Numerics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Engine.Components.Network;
+using Asswipe.Shared.Engine.Network;
 using Asswipe.Shared.Pipelines;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -26,8 +28,12 @@ public sealed class ServerPvsSystem : EntitySystem
                 // Iterate over all connected client sessions (pseudo-code collection)
                 foreach (var session in _net.ActiveSessions)
                 {
-                    if (!session.CameraEntity.IsAlive()) continue;
-                    ref var camTransform = ref session.CameraEntity.Get<TransformComponent>();
+                    var camEnt = GetEntity(session.CameraEntity);
+                    if (!camEnt.IsAlive())
+                        continue;
+                    
+                    var entity = session.CameraEntity;
+                    ref var camTransform = ref camEnt.GetMut<TransformComponent>();
                     Vector3 camPos = camTransform.Position.ToFloat();
 
                     session.VisibleEntities.Clear();
@@ -40,25 +46,29 @@ public sealed class ServerPvsSystem : EntitySystem
                     ushort replicatedCount = 0;
                     _writer.Put((ushort)0); // Placeholder for count
 
+                    // Instead of writing a placeholder and trying to patch it, collect first:
+                    List<(uint Id, Vector3 Pos)> visibleList = new();
+
                     _replicatedQuery.Each((Entity e, ref TransformComponent transform, ref NetworkIdComponent netId, ref ReplicatedTag tag) =>
                     {
                         Vector3 entPos = transform.Position.ToFloat();
                         if (Vector3.DistanceSquared(camPos, entPos) <= (PvsViewRadius * PvsViewRadius))
                         {
-                            session.VisibleEntities.Add(netId.NetId);
-
-                            // Pack the canonical NetEntity ID so clients know who this is
-                            _writer.Put(netId.NetId.Id);
-                            _writer.Put(entPos.X);
-                            _writer.Put(entPos.Y);
-                            _writer.Put(entPos.Z);
-                            replicatedCount++;
+                            visibleList.Add((netId.NetId.Id, entPos));
                         }
                     });
 
-                    // Go back and write the actual count of entities in this PVS packet
-                    // (LiteNetLib doesn't have an inline patch, so you can write count first if structured, 
-                    // or write array length beforehand).
+                    // Now write actual count and data cleanly
+                    _writer.Put((byte)PacketType.WorldStateSync);
+                    _writer.Put((ushort)visibleList.Count);
+
+                    foreach (var item in visibleList)
+                    {
+                        _writer.Put(item.Id);
+                        _writer.Put(item.Pos.X);
+                        _writer.Put(item.Pos.Y);
+                        _writer.Put(item.Pos.Z);
+                    }
 
                     session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.Unreliable);
                 }
