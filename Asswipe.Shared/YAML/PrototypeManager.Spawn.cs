@@ -1,0 +1,321 @@
+﻿using System.Reflection;
+using Asswipe.Shared.Prototypes;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.YAML;
+
+public sealed partial class PrototypeManager
+{
+    private void BuildFlecsPrefab(EntityPrototype bp, IDeserializer deserializer, ISerializer serializer)
+    {
+        Entity prefab = _world.Prefab(bp.ID);
+
+        if (!string.IsNullOrEmpty(bp.Parent) && _prototypes.TryGetValue(bp.Parent, out Entity parentPrefab))
+        {
+            prefab.IsA(parentPrefab);
+        }
+
+        foreach (var pair in bp.Components)
+        {
+            if (!ComponentRegistry.TryGetType(pair.Key, out Type type))
+            {
+                LogError($"Could not map shorthand name '{pair.Key}' to any project component struct.");
+                continue;
+            }
+
+
+            object instance = Activator.CreateInstance(type)!;
+            var fieldsData = pair.Value;
+
+            var fieldMap = type.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+
+            foreach (var (rawKey, rawVal) in fieldsData)
+            {
+                if (rawKey == "type" || rawVal == null) continue;
+
+                string keyLower = rawKey.ToLowerInvariant();
+
+                if (!fieldMap.TryGetValue(keyLower, out var field))
+                {
+                    LogWarning($"Unknown field '{rawKey}' specified for component '{type.Name}' on prototype '{bp.ID}'. Skipping.");
+                    continue;
+                }
+
+
+                try
+                {
+                    bool isListType = typeof(System.Collections.IList).IsAssignableFrom(field.FieldType);
+
+                    if (rawVal is List<object> arrayData)
+                    {
+                        if (isListType)
+                        {
+                            // 1. HANDLE LISTS (e.g. List<ChildSpawnData>)
+                            Type elementType = field.FieldType.IsGenericType
+                                ? field.FieldType.GetGenericArguments()[0]
+                                : typeof(object);
+
+                            var listInstance = (System.Collections.IList)Activator.CreateInstance(field.FieldType)!;
+
+                            foreach (var elementRaw in arrayData)
+                            {
+                                if (elementRaw is Dictionary<object, object> elemDict)
+                                {
+                                    // Element is a nested object mapping (e.g. ChildSpawnData)
+                                    object elemInstance = Activator.CreateInstance(elementType)!;
+                                    var elemFieldMap = elementType.GetFields(BindingFlags.Public | BindingFlags.Instance)
+                                        .ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+
+                                    foreach (var (k, v) in elemDict)
+                                    {
+                                        string kLower = k.ToString()!.ToLowerInvariant();
+                                        if (elemFieldMap.TryGetValue(kLower, out var elemField) && v != null)
+                                        {
+                                            // Convert YamlDotNet deserialized types or ProtoIdYamlConverter if needed
+                                            object convertedElemVal = ConvertValue(v, elemField.FieldType, deserializer, serializer);
+                                            elemField.SetValue(elemInstance, convertedElemVal);
+                                        }
+                                    }
+                                    listInstance.Add(elemInstance);
+                                }
+                                else
+                                {
+                                    // Element is a primitive/string (e.g. List<string> or List<ProtoId<EntityPrototype>>)
+                                    object convertedElemVal = ConvertValue(elementRaw, elementType, deserializer, serializer);
+                                    listInstance.Add(convertedElemVal);
+                                }
+                            }
+
+                            field.SetValue(instance, listInstance);
+                        }
+                        else if (!field.FieldType.IsPrimitive && field.FieldType != typeof(string))
+                        {
+                            // 2. HANDLE STRUCTS/CONSTRUCTORS (e.g. Vector3, Quaternion)
+                            var constructor = field.FieldType.GetConstructors()
+                                .FirstOrDefault(c => c.GetParameters().Length == arrayData.Count);
+
+                            if (constructor != null)
+                            {
+                                var ctorParams = constructor.GetParameters();
+                                object[] convertedArgs = new object[arrayData.Count];
+
+                                for (int i = 0; i < arrayData.Count; i++)
+                                {
+                                    convertedArgs[i] = Convert.ChangeType(arrayData[i], ctorParams[i].ParameterType);
+                                }
+
+                                object complexObject = constructor.Invoke(convertedArgs);
+                                field.SetValue(instance, complexObject);
+                            }
+                            else
+                            {
+                                LogError($"Could not find matching constructor ({arrayData.Count} args) on '{field.FieldType.Name}'");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        object convertedVal = ConvertValue(rawVal, field.FieldType, deserializer, serializer);
+                        field.SetValue(instance, convertedVal);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogError($"Failed to parse field '{field.Name}' on '{type.Name}': {ex.Message}");
+                }
+            }
+
+            FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
+
+            if (fields.Length == 0)
+            {
+                // COMPONENT IS EMPTY (TAG) - Use Add<T>() instead of Set<T>()
+                MethodInfo? addGenericDef = typeof(Entity).GetMethods()
+                    .FirstOrDefault(m => m.Name == "Add"
+                                      && m.IsGenericMethod
+                                      && m.GetParameters().Length == 0);
+
+                if (addGenericDef != null)
+                {
+                    MethodInfo addMethod = addGenericDef.MakeGenericMethod(type);
+                    addMethod.Invoke(prefab, null);
+                }
+            }
+            else
+            {
+                // COMPONENT HAS DATA - Use Set<T>(instance)
+                MethodInfo? setGenericDef = typeof(Entity).GetMethods()
+                    .FirstOrDefault(m => m.Name == "Set"
+                                      && m.IsGenericMethod
+                                      && m.GetParameters().Length == 1);
+
+                MethodInfo? getGenericDef = typeof(Entity).GetMethods()
+                    .FirstOrDefault(m => m.Name == "Get"
+                                      && m.IsGenericMethod
+                                      && m.GetParameters().Length == 0);
+
+                if (setGenericDef != null && getGenericDef != null)
+                {
+                    MethodInfo setMethod = setGenericDef.MakeGenericMethod(type);
+                    setMethod.Invoke(prefab, new[] { instance }); // Segfault avoided
+
+                    MethodInfo getMethod = getGenericDef.MakeGenericMethod(type);
+                    object? storedComponent = getMethod.Invoke(prefab, null);
+
+                    if (storedComponent != null)
+                    {
+                        /*
+
+                        Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
+                        foreach (FieldInfo fieldInfo in fields)
+                        {
+                            object? val = fieldInfo.GetValue(storedComponent);
+
+                            if (val == null)
+                            {
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}): null");
+                            }
+                            // 1. DICTIONARIES
+                            else if (val is System.Collections.IDictionary dict)
+                            {
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
+                                foreach (System.Collections.DictionaryEntry entry in dict)
+                                {
+                                    Console.WriteLine($"       â”œâ”€â”€ [{entry.Key}]: {FormatValue(entry.Value)}");
+                                }
+                            }
+                            // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
+                            else if (val is System.Collections.IEnumerable list && val is not string)
+                            {
+                                var items = list.Cast<object?>().ToList();
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {items.Count}]:");
+
+                                for (int i = 0; i < items.Count; i++)
+                                {
+                                    Console.WriteLine($"       â”œâ”€â”€ [{i}]: {FormatValue(items[i])}");
+                                }
+                            }
+                            // 3. STANDARD PRIMITIVES & STRUCTS
+                            else
+                            {
+                                Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}): {val}");
+                            }
+                        }
+                        */
+                    }
+                    else
+                    {
+                        LogError($"prefab.Get<{type.Name}>() returned null!");
+                    }
+                }
+            }
+        }
+
+        _prototypes[bp.ID] = prefab;
+        LogInfo($"Cached Entity Prototype: '{bp.ID}'");
+    }
+
+    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<Type, Dictionary<string, object>>? componentOverrides = null)
+    {
+        if (!_prototypes.TryGetValue(protoName, out Entity prefab))
+        {
+            LogError($"Prototype '{protoName}' does not exist!");
+            return default;
+        }
+
+        Entity newEntity = _world.Entity().IsA(prefab);
+
+        if (componentOverrides == null || componentOverrides.Count == 0)
+        {
+            return newEntity;
+        }
+
+        MethodInfo? getGenericDef = typeof(Entity).GetMethods()
+            .FirstOrDefault(m => m.Name == "Get"
+                              && m.IsGenericMethod
+                              && m.GetGenericArguments().Length == 1
+                              && m.GetParameters().Length == 0);
+
+        MethodInfo? setGenericDef = typeof(Entity).GetMethods()
+            .FirstOrDefault(m => m.Name == "Set"
+                              && m.IsGenericMethod
+                              && m.GetGenericArguments().Length == 1
+                              && m.GetParameters().Length == 1);
+
+        if (getGenericDef == null || setGenericDef == null)
+            return newEntity;
+
+        foreach (var (compType, fieldOverrides) in componentOverrides)
+        {
+            if (fieldOverrides == null || fieldOverrides.Count == 0) continue;
+
+            try
+            {
+                // 1. Get current component instance from entity, or construct a new default one
+                object componentInstance = getGenericDef.MakeGenericMethod(compType).Invoke(newEntity, null)
+                                           ?? Activator.CreateInstance(compType)!;
+
+                var fieldMap = compType.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+                bool mutated = false;
+
+                // 2. Apply each field override to the component instance
+                foreach (var (rawFieldName, overrideVal) in fieldOverrides)
+                {
+                    if (overrideVal == null) continue;
+
+                    if (fieldMap.TryGetValue(rawFieldName.ToLowerInvariant(), out FieldInfo? field))
+                    {
+                        object convertedVal;
+
+                        // 1. Direct assignment if types match or field is assignable
+                        if (field.FieldType.IsInstanceOfType(overrideVal))
+                        {
+                            convertedVal = overrideVal;
+                        }
+                        // 2. Handle array/list conversions to Vector3/Vector2 constructors
+                        else if (overrideVal is System.Collections.IList listData)
+                        {
+                            var constructor = field.FieldType.GetConstructors()
+                                .FirstOrDefault(c => c.GetParameters().Length == listData.Count);
+
+                            if (constructor != null)
+                            {
+                                var ctorParams = constructor.GetParameters();
+                                object[] ctorArgs = new object[listData.Count];
+                                for (int i = 0; i < listData.Count; i++)
+                                {
+                                    ctorArgs[i] = Convert.ChangeType(listData[i], ctorParams[i].ParameterType);
+                                }
+                                convertedVal = constructor.Invoke(ctorArgs);
+                            }
+                            else
+                            {
+                                throw new InvalidCastException($"Cannot convert IList to {field.FieldType.Name}");
+                            }
+                        }
+                        // 3. Fallback to Convert.ChangeType for primitives / simple types
+                        else
+                        {
+                            convertedVal = Convert.ChangeType(overrideVal, field.FieldType);
+                        }
+
+                        field.SetValue(componentInstance, convertedVal);
+                        mutated = true;
+                    }
+                }
+
+                // 3. Write mutated struct/class back to Flecs
+                if (mutated)
+                {
+                    setGenericDef.MakeGenericMethod(compType).Invoke(newEntity, new[] { componentInstance });
+                }
+            }
+            catch (Exception ex)
+            {
+                LogError($"Failed to apply override for component '{compType.Name}': {ex.Message}");
+            }
+        }
+
+        return newEntity;
+    }
+}

@@ -9,6 +9,7 @@ using LiteNetLib;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Server.Systems;
+
 public sealed class ServerPvsSystem : EntitySystem
 {
     [Dependency] private ServerNetworkManager _net = default!;

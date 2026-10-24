@@ -16,6 +16,7 @@ public sealed class Core : EngineClass, IDisposable
     public PrototypeManager PrototypeManager { get; }
     public SystemRegistry SystemRegistry { get; }
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
+    public NetworkMessageManager NetworkMessageManager { get; }
     public Entity PrePhysicsPipeline { get; }
     public Entity PhysicsPipeline { get; }
     public Entity PostPhysicsPipeline { get; }
@@ -24,19 +25,25 @@ public sealed class Core : EngineClass, IDisposable
 
     private double _elapsedTime;
     private const double PhysicsStartDelay = 10.0;
-    public Core()
+
+    public Core(bool server = false)
     {
         Instance = this;
         World = World.Create();
 
-        World.Import<Ecs.Meta>();
-        World.Import<Ecs.Units>();
-        World.Import<Ecs.Stats>();
+        if (server)
+        {
+            World.Import<Ecs.Meta>();
+            World.Import<Ecs.Units>();
+            World.Import<Ecs.Stats>();
+        }
 
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         SystemRegistry = new SystemRegistry();
         NetworkEntityRegistry = new NetworkEntityRegistry();
+        NetworkMessageManager = new NetworkMessageManager();
+        NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
 
         World.Set<EcsRest>(default);

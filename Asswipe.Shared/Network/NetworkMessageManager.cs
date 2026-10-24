@@ -1,17 +1,41 @@
-﻿using LiteNetLib;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using LiteNetLib;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Shared.Engine.Network;
 
-public class NetworkMessageManager : EngineClass
+public class NetworkMessageManager
 {
     private readonly Dictionary<ushort, Func<INetworkMessage>> _factories = new();
     private readonly Dictionary<Type, ushort> _typeToId = new();
-
-    // Store multicast delegates for each message type so multiple systems can subscribe
     private readonly Dictionary<Type, Delegate> _handlers = new();
 
-    public void RegisterMessage<T>(ushort messageId) where T : INetworkMessage, new()
+    /// <summary>
+    /// Scans an assembly for all INetworkMessage types, sorts them deterministically, and registers them.
+    /// </summary>
+    public void RegisterAllMessages(Assembly assembly)
+    {
+        var messageTypes = assembly.GetTypes()
+            .Where(t => typeof(INetworkMessage).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract)
+            .OrderBy(t => t.FullName, StringComparer.Ordinal); // Ensures identical ordering on client & server
+
+        ushort id = 0;
+        foreach (var type in messageTypes)
+        {
+            // Use reflection to call our generic registration helper for each discovered type
+            var method = GetType()
+                .GetMethod(nameof(RegisterSingle), BindingFlags.NonPublic | BindingFlags.Instance)
+                ?.MakeGenericMethod(type);
+
+            method?.Invoke(this, new object[] { id });
+            id++;
+        }
+    }
+
+    private void RegisterSingle<T>(ushort messageId) where T : INetworkMessage, new()
     {
         _typeToId[typeof(T)] = messageId;
         _factories[messageId] = () => new T();
@@ -28,20 +52,6 @@ public class NetworkMessageManager : EngineClass
         else
         {
             _handlers[type] = handler;
-        }
-    }
-
-    // Unsubscribe a handler (good for cleanup)
-    public void Unsubscribe<T>(Action<NetPeer?, T> handler) where T : INetworkMessage
-    {
-        var type = typeof(T);
-        if (_handlers.TryGetValue(type, out var existing))
-        {
-            var updated = Delegate.Remove(existing, handler);
-            if (updated == null)
-                _handlers.Remove(type);
-            else
-                _handlers[type] = updated;
         }
     }
 
@@ -79,7 +89,6 @@ public class NetworkMessageManager : EngineClass
 
             if (_handlers.TryGetValue(message.GetType(), out var handler))
             {
-                // Invoke all subscribed system handlers safely
                 handler.DynamicInvoke(peer, message);
             }
         }

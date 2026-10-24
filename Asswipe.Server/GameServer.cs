@@ -13,7 +13,7 @@ public class GameServer : EngineClass
 
     public GameServer()
     {
-        Core = new Core();
+        Core = new Core(true);
         NetworkManager = new ServerNetworkManager();
         Core.RegisterSystems();
         IoCManager.InjectAllRegistered();
