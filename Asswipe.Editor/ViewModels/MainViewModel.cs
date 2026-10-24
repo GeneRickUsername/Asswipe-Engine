@@ -4,10 +4,12 @@ using System.Net;
 using System.Threading.Tasks;
 using Asswipe.Client.Services;
 using Asswipe.Editor.Models;
+using Asswipe.Engine;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Network;
+using Asswipe.Shared.Engine.Debug;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Flecs.NET.Core;
 using LiteNetLib;
 using LiteNetLib.Utils;
 
@@ -37,79 +39,17 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private ServerInfo? _selectedServer;
 
+    [ObservableProperty]
+    private ClientEntityInspectorItem? _selectedClientEntity;
+
     public ObservableCollection<ServerInfo> Servers { get; } = new();
+
+    public World? World;
 
     public MainViewModel()
     {
         InitializeNetworking();
         _ = StartMetricsLoop();
-    }
-
-    private void InitializeNetworking()
-    {
-        var listener = new EventBasedNetListener();
-
-        _netClient = new NetManager(listener)
-        {
-            UnconnectedMessagesEnabled = true,
-            UpdateTime = 15
-        };
-        _netClient.Start();
-
-        // 1. Handle LAN discovery responses
-        listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
-        {
-            try
-            {
-                string serverName = reader.GetString();
-                string serverIp = remoteEndPoint.Address.ToString();
-                string playerCount = reader.GetInt().ToString();
-
-                bool exists = false;
-                foreach (var s in Servers)
-                {
-                    if (s.Address == serverIp) { exists = true; break; }
-                }
-
-                if (!exists)
-                {
-                    Servers.Add(new ServerInfo
-                    {
-                        Name = serverName,
-                        Address = serverIp,
-                        PlayerCount = playerCount,
-                        Ping = _netClient.PingInterval
-                    });
-                }
-            }
-            catch { /* Ignore malformed packets */ }
-        };
-
-        // 2. Handle successful connection to a server
-        listener.PeerConnectedEvent += peer =>
-        {
-            ConnectionState.OnConnected(peer);
-            IsStartupScreenVisible = false;
-            IsServerBrowserOpen = false;
-        };
-
-        // 3. Handle disconnection from server
-        listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
-        {
-            ConnectionState.OnDisconnected();
-            // ClientNetRegistry.Clear(); Move to system event.
-            IsStartupScreenVisible = true; // Return to startup / main menu
-        };
-
-        // 4. Handle incoming gameplay packets from server (PVS sync, state updates, etc.)
-        listener.NetworkReceiveEvent += (peer, reader, channelNumber, deliveryMethod) =>
-        {
-            if (reader.AvailableBytes < sizeof(byte)) return;
-            byte packetTypeByte = reader.GetByte();
-
-            // Route packet based on your shared PacketType enum
-            // e.g., if (packetTypeByte == (byte)PacketType.WorldStateSync) { ... }
-        };
     }
 
     private async Task StartMetricsLoop()
@@ -122,6 +62,7 @@ public partial class MainViewModel : ObservableObject
             LogicFpsText = $"{1000.0f / Math.Max(logicDt, 0.0001f):F1} ({logicDt:F2} ms)";
             RenderFpsText = $"{1000.0f / Math.Max(renderDt, 0.0001f):F1} ({renderDt:F2} ms)";
 
+            RefreshClientInspector();
             _netClient?.PollEvents();
             await Task.Delay(15);
         }

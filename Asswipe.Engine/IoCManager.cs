@@ -34,6 +34,17 @@ public static class IoCManager
     }
 
     /// <summary>
+    /// Retrieves a registered dependency instance by type.
+    /// </summary>
+    public static T? TryResolve<T>() where T : class
+    {
+        if (_registeredTypes.TryGetValue(typeof(T), out var instance))
+            return (T)instance;
+
+        return null;
+    }
+
+    /// <summary>
     /// Injects all registered dependencies into all registered instances.
     /// </summary>
     public static void InjectAllRegistered()

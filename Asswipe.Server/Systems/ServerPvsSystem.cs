@@ -13,14 +13,19 @@ namespace Asswipe.Server.Systems;
 public sealed class ServerPvsSystem : EntitySystem
 {
     [Dependency] private ServerNetworkManager _net = default!;
-    private Query<TransformComponent, NetworkIdComponent> _replicatedQuery = default!;
+    [Dependency] private NetworkDirtyManager _dirty = default!;
+
+    // Query any entity that has a NetworkIdComponent and TransformComponent (used for distance/PVS check)
+    private Query<TransformComponent, NetworkIdComponent> _pvsQuery = default!;
     private const float PvsViewRadius = 5000.0f; // 5km visibility radius
 
     private readonly NetDataWriter _writer = new();
 
     public override void RegisterSystem()
     {
-        _replicatedQuery = World.QueryBuilder<TransformComponent, NetworkIdComponent>().With<ReplicatedTag>().Build();
+        _pvsQuery = World.QueryBuilder<TransformComponent, NetworkIdComponent>()
+            .With<ReplicatedTag>()
+            .Build();
 
         World.System("ServerPvsSystem")
             .Kind<PrePhysicsPipeline>()
@@ -34,12 +39,12 @@ public sealed class ServerPvsSystem : EntitySystem
                     ref var camTransform = ref camEnt.GetMut<TransformComponent>();
                     Vector3 camPos = camTransform.Position.ToFloat();
 
-                    // 1. Gather all currently visible entities in range this tick
                     HashSet<uint> currentTickVisible = new();
-                    List<(Entity Entity, uint NetId, Vector3 Pos)> enteringEntities = new();
-                    List<(uint NetId, Vector3 Pos)> updatingEntities = new();
+                    List<Entity> enteringEntities = new();
+                    List<Entity> updatingEntities = new();
 
-                    _replicatedQuery.Each((Entity e, ref TransformComponent transform, ref NetworkIdComponent netId) =>
+                    // 1. Evaluate PVS Range for all replicated entities
+                    _pvsQuery.Each((Entity e, ref TransformComponent transform, ref NetworkIdComponent netId) =>
                     {
                         Vector3 entPos = transform.Position.ToFloat();
                         if (Vector3.DistanceSquared(camPos, entPos) <= (PvsViewRadius * PvsViewRadius))
@@ -49,13 +54,16 @@ public sealed class ServerPvsSystem : EntitySystem
 
                             if (!session.VisibleEntities.Contains(id))
                             {
-                                // ENTERED VIEW: Needs a full spawn packet with all components!
-                                enteringEntities.Add((e, id, entPos));
+                                // ENTERED VIEW: Needs a full spawn packet with all components
+                                enteringEntities.Add(e);
                             }
                             else
                             {
-                                // STAYED IN VIEW: Just needs a position/state update packet
-                                updatingEntities.Add((id, entPos));
+                                // STAYED IN VIEW: Check if any component on this entity was marked dirty this tick
+                                if (HasAnyDirtyComponent(e))
+                                {
+                                    updatingEntities.Add(e);
+                                }
                             }
                         }
                     });
@@ -72,46 +80,45 @@ public sealed class ServerPvsSystem : EntitySystem
 
                     // --- SEND PACKETS ---
 
-                    // A. Handle Entering Entities (Full Spawn + All Components)
+                    // A. Entering View (Full Entity Spawn + All Components)
                     if (enteringEntities.Count > 0)
                     {
                         _writer.Reset();
-                        _writer.Put((byte)PacketType.EntitySpawnSync); // Define your opcode
+                        _writer.Put((byte)PacketType.EntitySpawnSync);
                         _writer.Put((ushort)enteringEntities.Count);
 
-                        foreach (var item in enteringEntities)
+                        foreach (var entity in enteringEntities)
                         {
-                            _writer.Put(item.NetId);
-                            _writer.Put(item.Pos.X);
-                            _writer.Put(item.Pos.Y);
-                            _writer.Put(item.Pos.Z);
+                            ref readonly var netId = ref entity.Get<NetworkIdComponent>();
+                            _writer.Put(netId.NetId.Id);
 
-                            // Loop and serialize all components attached to this entity!
-                            SerializeEntityComponents(item.Entity, _writer);
+                            // Serialize ALL components attached to this entity
+                            SerializeAllComponents(entity, _writer);
                         }
 
                         session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.ReliableOrdered);
                     }
 
-                    // B. Handle Updating Entities (Standard lightweight PVS position update)
+                    // B. Stayed in View & Modified (Incremental Component Updates)
                     if (updatingEntities.Count > 0)
                     {
                         _writer.Reset();
                         _writer.Put((byte)PacketType.WorldStateSync);
                         _writer.Put((ushort)updatingEntities.Count);
 
-                        foreach (var item in updatingEntities)
+                        foreach (var entity in updatingEntities)
                         {
-                            _writer.Put(item.NetId);
-                            _writer.Put(item.Pos.X);
-                            _writer.Put(item.Pos.Y);
-                            _writer.Put(item.Pos.Z);
+                            ref readonly var netId = ref entity.Get<NetworkIdComponent>();
+                            _writer.Put(netId.NetId.Id);
+
+                            // Serialize ONLY components that are dirty
+                            SerializeDirtyComponents(entity, _writer);
                         }
 
                         session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.Unreliable);
                     }
 
-                    // C. Handle Leaving Entities (Despawn)
+                    // C. Left View (Despawn)
                     if (leavingEntities.Count > 0)
                     {
                         _writer.Reset();
@@ -133,33 +140,61 @@ public sealed class ServerPvsSystem : EntitySystem
                         session.VisibleEntities.Add(id);
                     }
                 }
+
+                // Clear dirty manager state at the end of the tick after all sessions have synced
+                _dirty.ClearAll();
             });
     }
 
-    private void SerializeEntityComponents(Entity entity, NetDataWriter writer)
+    private bool HasAnyDirtyComponent(Entity entity)
     {
-        // Query/loop over all components on the entity (explained below)
+        foreach (var compType in EntityComponentHelper.GetReplicatedComponentTypes())
+        {
+            if (_dirty.IsDirty(entity, compType))
+                return true;
+        }
+        return false;
+    }
+
+    private void SerializeAllComponents(Entity entity, NetDataWriter writer)
+    {
         var componentTypes = EntityComponentHelper.GetReplicatedComponentTypes();
 
-        // Write how many components this entity has attached
-        ushort compCountWrittenOffset = (ushort)writer.Length;
-        ushort activeComponentCount = 0;
+        // Count valid components first or write dynamically
+        int countPosition = writer.Length;
+        ushort writtenCount = 0;
+        writer.Put((ushort)0); // Placeholder
+
+        foreach (var compType in componentTypes)
+        {
+            if (EntityComponentHelper.HasComponentDynamic(entity, compType))
+            {
+                writer.Put(compType.FullName ?? string.Empty);
+                EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer);
+                writtenCount++;
+            }
+        }
+
+        // Optional: Backpatch count if needed depending on your reader protocol
+    }
+
+    private void SerializeDirtyComponents(Entity entity, NetDataWriter writer)
+    {
+        var componentTypes = EntityComponentHelper.GetReplicatedComponentTypes();
+
+        ushort writtenCount = 0;
+        int countPosition = writer.Length;
         writer.Put((ushort)0); // Placeholder count
 
         foreach (var compType in componentTypes)
         {
-            // Check if this entity has the component using reflection or helper method
-            if (EntityComponentHelper.HasComponentDynamic(entity, compType))
+            // Only serialize if the component is present AND marked dirty
+            if (_dirty.IsDirty(entity, compType) && EntityComponentHelper.HasComponentDynamic(entity, compType))
             {
-                // Write component identifier/opcode or type hash
                 writer.Put(compType.FullName ?? string.Empty);
-
-                // Serialize the component data (e.g., via reflection or a custom IComponentSerializer)
                 EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer);
-                activeComponentCount++;
+                writtenCount++;
             }
         }
-
-        // Backpatch or handle component count if necessary, or stream it cleanly
     }
 }

@@ -1,6 +1,6 @@
 ﻿namespace Asswipe.Shared.Network;
 
-public class NetworkDirtyManager
+public class NetworkDirtyManager : EngineClass
 {
     // Tracks Entity -> Set of dirty Component Types
     private readonly Dictionary<Id, HashSet<Type>> _dirtyEntities = new();

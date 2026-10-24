@@ -17,6 +17,7 @@ public sealed class Core : EngineClass, IDisposable
     public SystemRegistry SystemRegistry { get; }
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
+    public NetworkDirtyManager NetworkDirtyManager { get; }
     public Entity PrePhysicsPipeline { get; }
     public Entity PhysicsPipeline { get; }
     public Entity PostPhysicsPipeline { get; }
@@ -43,6 +44,7 @@ public sealed class Core : EngineClass, IDisposable
         SystemRegistry = new SystemRegistry();
         NetworkEntityRegistry = new NetworkEntityRegistry();
         NetworkMessageManager = new NetworkMessageManager();
+        NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
 
