@@ -1,6 +1,5 @@
 using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Vulkan;
-using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Mesh;
@@ -35,7 +34,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
     {
         Span<AccelerationStructureInstanceKHR> instances = GetSceneInstances(world);
-        if (instances.IsEmpty) return;
+        //if (instances.IsEmpty) return;
 
         // 1. Upload instances and trigger TLAS build commands into the command buffer
         Tlas.Build(cmd, instances, bufferManager);

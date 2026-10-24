@@ -81,7 +81,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
                     });
 
-                    if (items.Count == 0) return;
+                    //if (items.Count == 0) return;
 
                     // Sort items by Shader/Pipeline ID -> Material ID -> Mesh ID
                     items.Sort((a, b) =>
@@ -395,6 +395,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
                     _vulkan.Vk.CmdEndRendering(cmd);
+                    VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
                 }
             });
     }

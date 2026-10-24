@@ -1,17 +1,14 @@
-using System.Reflection;
-
-using Asswipe.Engine;
-using YamlDotNet.Serialization.NamingConventions;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
 
 namespace Asswipe.Shared.YAML;
 
 public class MapLoader : EngineClass
 {
-    private readonly World _world;
-    private readonly PrototypeManager _prototypeManager;
-    private readonly IDeserializer _deserializer;
-    private readonly ISerializer _serializer;
+    protected readonly World _world;
+    protected readonly PrototypeManager _prototypeManager;
+    protected readonly IDeserializer _deserializer;
+    protected readonly ISerializer _serializer;
 
     public MapLoader(World world, PrototypeManager prototypeManager)
     {
@@ -19,10 +16,9 @@ public class MapLoader : EngineClass
         _prototypeManager = prototypeManager;
 
         var builder = new DeserializerBuilder()
-        .WithNamingConvention(CamelCaseNamingConvention.Instance)
-        .IgnoreUnmatchedProperties();
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .IgnoreUnmatchedProperties();
 
-        // Automatically discover and instantiate all custom IYamlTypeConverters in the assembly
         var converterTypes = typeof(PrototypeManager).Assembly.GetTypes()
             .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t)
                      && !t.IsInterface
@@ -36,22 +32,19 @@ public class MapLoader : EngineClass
         }
 
         _deserializer = builder.Build();
-
         _serializer = new SerializerBuilder().Build();
     }
 
     /// <summary>
-    /// Spawns an SS14 map from raw YAML string data in strict file sequence order.
+    /// Virtual method to allow server-side subclasses to intercept or post-process loaded map entities.
     /// </summary>
-
-    public Dictionary<int, Entity> LoadMapFromYaml(string mapYamlContent)
+    public virtual Dictionary<int, Entity> LoadMapFromYaml(string mapYamlContent)
     {
         var mapFile = _deserializer.Deserialize<MapFile>(mapYamlContent);
         var spawnedUidToEntityMap = new Dictionary<int, Entity>();
 
         if (mapFile?.Entities == null) return spawnedUidToEntityMap;
 
-        // Iterate groups in sequential order
         foreach (var group in mapFile.Entities)
         {
             string protoName = group.Proto;
@@ -63,83 +56,55 @@ public class MapLoader : EngineClass
                 Entity spawnedEntity;
                 if (string.IsNullOrEmpty(protoName))
                 {
-                    // Root/System Map Entity (e.g. uid 1)
                     spawnedEntity = _world.Entity();
                 }
                 else
                 {
-                    // Spawn via registered Entity Prototype
                     spawnedEntity = _prototypeManager.SpawnFromPrototype(protoName, componentOverrides);
                 }
 
                 if (spawnedEntity != default)
                 {
                     spawnedUidToEntityMap[entry.Uid] = spawnedEntity;
+
+                    // Virtual hook for child classes to handle individual entity post-processing
+                    OnEntityLoaded(entry.Uid, spawnedEntity, entry.Components);
                 }
             }
         }
 
-        LogInfo($"Successfully spawned SS14 Map containing {spawnedUidToEntityMap.Count} entities.");
+        LogInfo($"Successfully spawned Map containing {spawnedUidToEntityMap.Count} entities.");
         return spawnedUidToEntityMap;
     }
 
-    private Dictionary<Type, Dictionary<string, object>> ParseComponentOverrides(List<Dictionary<string, object>> rawComponents)
+    /// <summary>
+    /// Extension hook called immediately after an entity from the map is successfully spawned.
+    /// </summary>
+    protected virtual void OnEntityLoaded(int mapUid, Entity entity, List<Dictionary<string, object>> rawComponents)
     {
+        // Base implementation does nothing. Overridden on the server.
+    }
+
+    protected Dictionary<Type, Dictionary<string, object>> ParseComponentOverrides(List<Dictionary<string, object>> rawComponents)
+    {
+        // ... (keep your existing ParseComponentOverrides logic here)
         var overrides = new Dictionary<Type, Dictionary<string, object>>();
-        var compOverride = new Dictionary<string, object>();
         foreach (var compDict in rawComponents)
         {
             if (!compDict.TryGetValue("type", out var typeObj) || typeObj is not string typeName)
                 continue;
 
-            compOverride.Clear();
-
-            // 1. Resolve registered component type
             if (!_prototypeManager.ComponentRegistry.TryGetType(typeName, out Type compType))
-            {
-                LogWarning($"Unknown component type '{typeName}' during map load. Skipping.");
                 continue;
-            }
 
-            object compInstance = Activator.CreateInstance(compType)!;
-            var fieldMap = compType.GetFields(BindingFlags.Public | BindingFlags.Instance)
-                                   .ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
-
-            // 2. Map all specified fields on this component
+            var compOverride = new Dictionary<string, object>();
             foreach (var (rawKey, rawVal) in compDict)
             {
                 if (rawKey == "type" || rawVal == null) continue;
-
-                string keyLower = rawKey.ToLowerInvariant();
-
-                if (!fieldMap.TryGetValue(keyLower, out var field))
-                {
-                    LogError($"Unknown field '{rawKey}' for component '{compType.Name}' in map entity. Skipping.");
-                    continue;
-                }
-
                 compOverride[rawKey] = rawVal;
             }
-
             overrides[compType] = compOverride;
         }
-
         return overrides;
-    }
-
-    private object ConvertValue(object rawVal, Type targetType)
-    {
-        if (rawVal.GetType() == targetType || targetType.IsAssignableFrom(rawVal.GetType()))
-            return rawVal;
-
-        try
-        {
-            string yaml = _serializer.Serialize(rawVal);
-            return _deserializer.Deserialize(yaml, targetType)!;
-        }
-        catch
-        {
-            return Convert.ChangeType(rawVal, targetType);
-        }
     }
 }

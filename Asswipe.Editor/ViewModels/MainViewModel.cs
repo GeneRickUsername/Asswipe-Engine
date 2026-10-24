@@ -58,6 +58,7 @@ public partial class MainViewModel : ObservableObject
             {
                 string serverName = reader.GetString();
                 string serverIp = remoteEndPoint.ToString();
+                string playerCount = reader.GetInt().ToString();
                 bool exists = false;
                 foreach (var s in Servers)
                 {
@@ -70,7 +71,7 @@ public partial class MainViewModel : ObservableObject
                     {
                         Name = serverName,
                         Address = serverIp,
-                        PlayerCount = "1/32",
+                        PlayerCount = playerCount,
                         Ping = _netClient.PingInterval
                     });
                 }

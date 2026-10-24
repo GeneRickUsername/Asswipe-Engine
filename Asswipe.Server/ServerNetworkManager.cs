@@ -79,6 +79,7 @@ public class ServerNetworkManager : EngineClass
                 {
                     var responseWriter = new NetDataWriter();
                     responseWriter.Put("Asswipe Official Dev Server");
+                    responseWriter.Put(_sessions.Count());
                     _netServer?.SendUnconnectedMessage(responseWriter, remoteEndPoint);
                 }
             }

@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Asswipe.Server.Services;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Server;
@@ -10,6 +11,7 @@ public class GameServer : EngineClass
 
     public Core Core;
     public ServerNetworkManager NetworkManager;
+    public ServerMapLoader MapLoader;
 
     public GameServer()
     {
@@ -19,6 +21,8 @@ public class GameServer : EngineClass
         IoCManager.InjectAllRegistered();
         Core.Initialize();
         LogInfo("Core Initialized");
+        var spawnedEntities = Core.SpawnMapFromFilePath("Assets/Maps/test.yml");
+        LogInfo("Loaded Test Map");
     }
 
     public void Start()
