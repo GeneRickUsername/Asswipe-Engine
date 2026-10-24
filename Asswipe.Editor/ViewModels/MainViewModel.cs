@@ -2,8 +2,10 @@ using System;
 using System.Collections.ObjectModel;
 using System.Net;
 using System.Threading.Tasks;
+using Asswipe.Client.Services;
 using Asswipe.Editor.Models;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Network;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LiteNetLib;
@@ -15,7 +17,10 @@ public partial class MainViewModel : ObservableObject
 {
     private NetManager? _netClient;
     private const string AppConnectionKey = "AsswipeEngine_Key";
-    private const int DiscoveryPort = 7777; // Match your server port or a dedicated discovery port
+    private const int DiscoveryPort = 7777;
+
+    // Client connection state tracker
+    public ClientConnectionState ConnectionState { get; } = new();
 
     [ObservableProperty]
     private string _logicFpsText = "0.0 FPS (0.00 ms)";
@@ -46,19 +51,20 @@ public partial class MainViewModel : ObservableObject
 
         _netClient = new NetManager(listener)
         {
-            UnconnectedMessagesEnabled = true, // REQUIRED: Allows the client to receive unconnected responses
+            UnconnectedMessagesEnabled = true,
             UpdateTime = 15
         };
         _netClient.Start();
 
-        // Listen for incoming responses from servers on the network
+        // 1. Handle LAN discovery responses
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
         {
             try
             {
                 string serverName = reader.GetString();
-                string serverIp = remoteEndPoint.ToString();
+                string serverIp = remoteEndPoint.Address.ToString();
                 string playerCount = reader.GetInt().ToString();
+
                 bool exists = false;
                 foreach (var s in Servers)
                 {
@@ -76,17 +82,33 @@ public partial class MainViewModel : ObservableObject
                     });
                 }
             }
-            catch
-            {
-                // Ignore malformed responses
-            }
+            catch { /* Ignore malformed packets */ }
         };
 
-        // Handle successful peer connection
+        // 2. Handle successful connection to a server
         listener.PeerConnectedEvent += peer =>
         {
+            ConnectionState.OnConnected(peer);
             IsStartupScreenVisible = false;
             IsServerBrowserOpen = false;
+        };
+
+        // 3. Handle disconnection from server
+        listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
+        {
+            ConnectionState.OnDisconnected();
+            // ClientNetRegistry.Clear(); Move to system event.
+            IsStartupScreenVisible = true; // Return to startup / main menu
+        };
+
+        // 4. Handle incoming gameplay packets from server (PVS sync, state updates, etc.)
+        listener.NetworkReceiveEvent += (peer, reader, channelNumber, deliveryMethod) =>
+        {
+            if (reader.AvailableBytes < sizeof(byte)) return;
+            byte packetTypeByte = reader.GetByte();
+
+            // Route packet based on your shared PacketType enum
+            // e.g., if (packetTypeByte == (byte)PacketType.WorldStateSync) { ... }
         };
     }
 

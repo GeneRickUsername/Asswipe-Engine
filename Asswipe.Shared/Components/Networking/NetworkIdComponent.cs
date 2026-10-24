@@ -13,4 +13,7 @@ public struct NetworkIdComponent
 /// <summary>
 /// Tag component marking entities that need spatial replication / PVS tracking
 /// </summary>
-public struct ReplicatedTag { }
+public struct ReplicatedTag
+{
+    public bool Dummy;
+}

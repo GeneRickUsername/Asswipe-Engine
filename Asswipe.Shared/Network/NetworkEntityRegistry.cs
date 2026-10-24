@@ -1,8 +1,6 @@
-﻿using Asswipe.Shared.Network;
+﻿namespace Asswipe.Shared.Network;
 
-namespace Asswipe.Shared.Engine.Network;
-
-public class NetworkEntityRegistry
+public class NetworkEntityRegistry : EngineClass
 {
     // Maps network IDs to local engine entities
     private readonly Dictionary<NetEntity, Entity> _netToEntity = new();

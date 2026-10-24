@@ -1,34 +1,60 @@
 ﻿using System.Reflection;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Engine.Network;
+using Asswipe.Shared.Network;
 using LiteNetLib;
 
 namespace Asswipe.Engine;
 
 public static class EventSubscriberExtensions
 {
+    /// <summary>
+    /// SS14-style global scanner: Scans an assembly for all EntitySystem instances active in the world 
+    /// and automatically registers their [SubscribeLocalEvent] handlers in one go.
+    /// </summary>
+    public static void AutoRegisterAllEntitySystems(this NetworkMessageManager netManager, SystemRegistry system, Assembly assembly)
+    {
+        // Find all concrete EntitySystem types in the assembly
+        var systemTypes = assembly.GetTypes()
+            .Where(t => typeof(EntitySystem).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+
+        foreach (var sysType in systemTypes)
+        {
+            if (system.TryGetSystem(sysType) is { } systemInstance)
+                netManager.AutoRegisterEvents(systemInstance);
+        }
+    }
+
+    /// <summary>
+    /// Automatically discovers and registers all [SubscribeLocalEvent] methods for a specific EntitySystem.
+    /// </summary>
     public static void AutoRegisterEvents(this NetworkMessageManager netManager, EntitySystem system)
     {
         var systemType = system.GetType();
+
+        // Guard: Ensure this strictly operates on EntitySystem subclasses
+        if (!typeof(EntitySystem).IsAssignableFrom(systemType))
+        {
+            throw new ArgumentException($"Type '{systemType.Name}' is not an EntitySystem and cannot register local events.");
+        }
+
         var methods = systemType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
         foreach (var method in methods)
         {
-            if (method.GetCustomAttribute<SubscribeLocalEventAttribute>() == null)
+            if (method.GetCustomAttribute<SubscribeNetworkEventAttribute>() == null)
                 continue;
 
             var parameters = method.GetParameters();
             Type? messageType = null;
             bool takesPeer = false;
 
-            // Inspect method parameters to find the INetworkMessage struct and whether it wants the NetPeer
             foreach (var p in parameters)
             {
                 if (typeof(INetworkMessage).IsAssignableFrom(p.ParameterType))
                 {
                     messageType = p.ParameterType;
                 }
-                else if (p.ParameterType == typeof(NetPeer))
+                else if (p.ParameterType == typeof(NetPeer) || p.ParameterType == typeof(NetPeer))
                 {
                     takesPeer = true;
                 }
@@ -36,7 +62,6 @@ public static class EventSubscriberExtensions
 
             if (messageType == null) continue;
 
-            // Use reflection to invoke our generic binder helper for this specific message struct type
             var bindMethod = typeof(EventSubscriberExtensions)
                 .GetMethod(nameof(BindHandler), BindingFlags.NonPublic | BindingFlags.Static)
                 ?.MakeGenericMethod(messageType);
@@ -51,12 +76,10 @@ public static class EventSubscriberExtensions
 
         if (takesPeer)
         {
-            // Signature: void Method(NetPeer? peer, TMessage msg)
             handler = (Action<NetPeer?, T>)Delegate.CreateDelegate(typeof(Action<NetPeer?, T>), system, method);
         }
         else
         {
-            // Signature: void Method(TMessage msg) (ignores peer argument)
             var directAction = (Action<T>)Delegate.CreateDelegate(typeof(Action<T>), system, method);
             handler = (peer, msg) => directAction(msg);
         }

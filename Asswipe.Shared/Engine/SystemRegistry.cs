@@ -100,6 +100,14 @@ public class SystemRegistry : EngineClass
         }
     }
 
+    public EntitySystem? TryGetSystem(Type t)
+    {
+        if (_systems.TryGetValue(t, out var system))
+            return (EntitySystem)system;
+
+        return null;
+    }
+
     public T GetSystem<T>() where T : class
     {
         if (_systems.TryGetValue(typeof(T), out var system))

@@ -1,4 +1,4 @@
-using Asswipe.Shared.Engine.Network;
+using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Pipelines;
 using Asswipe.Shared.YAML;
@@ -62,6 +62,7 @@ public sealed class Core : EngineClass, IDisposable
     public void RegisterSystems()
     {
         SystemRegistry.AutoRegisterAllSystems(this, World);
+        NetworkMessageManager.AutoRegisterAllEntitySystems(SystemRegistry, typeof(Program).Assembly);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)

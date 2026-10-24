@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Shared.Engine.Network;
+﻿namespace Asswipe.Shared.Network;
 
 public class NetworkDirtyManager
 {

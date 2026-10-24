@@ -1,13 +1,10 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
+﻿using System.Reflection;
 using LiteNetLib;
 using LiteNetLib.Utils;
 
-namespace Asswipe.Shared.Engine.Network;
+namespace Asswipe.Shared.Network;
 
-public class NetworkMessageManager
+public class NetworkMessageManager : EngineClass
 {
     private readonly Dictionary<ushort, Func<INetworkMessage>> _factories = new();
     private readonly Dictionary<Type, ushort> _typeToId = new();

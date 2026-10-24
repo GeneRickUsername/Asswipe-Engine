@@ -1,6 +1,6 @@
 ﻿using LiteNetLib.Utils;
 
-namespace Asswipe.Shared.Engine.Network;
+namespace Asswipe.Shared.Network;
 
 public interface INetworkMessage
 {

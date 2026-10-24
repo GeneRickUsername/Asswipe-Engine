@@ -10,18 +10,20 @@ public class GameServer : EngineClass
     private Thread? _serverThread;
 
     public Core Core;
+    public ServerEntityManager EntityManager;
     public ServerNetworkManager NetworkManager;
     public ServerMapLoader MapLoader;
 
     public GameServer()
     {
         Core = new Core(true);
+        EntityManager = new ServerEntityManager();
         NetworkManager = new ServerNetworkManager();
         Core.RegisterSystems();
         IoCManager.InjectAllRegistered();
         Core.Initialize();
         LogInfo("Core Initialized");
-        var spawnedEntities = Core.SpawnMapFromFilePath("Assets/Maps/test.yml");
+        var spawnedEntities = SpawnMapFromFilePath("Assets/Maps/test.yml");
         LogInfo("Loaded Test Map");
     }
 
@@ -97,5 +99,18 @@ public class GameServer : EngineClass
         NetworkManager.Stop();
 
         LogInfo("GameServer shutdown complete.");
+    }
+
+    public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
+    {
+        if (!File.Exists(mapFilePath))
+        {
+            LogError($"Map file path not found: '{mapFilePath}'");
+            return new Dictionary<int, Entity>();
+        }
+
+        string rawYaml = File.ReadAllText(mapFilePath);
+        var mapLoader = new ServerMapLoader(Core.World, Core.PrototypeManager);
+        return mapLoader.LoadMapFromYaml(rawYaml);
     }
 }

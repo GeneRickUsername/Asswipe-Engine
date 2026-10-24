@@ -1,7 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine.Components.Network;
-using Asswipe.Shared.Engine.Network;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
@@ -25,7 +24,7 @@ public class ServerEntityManager : EngineClass
         Entity entity = _prototypes.SpawnFromPrototype(protoId, overrides);
         if (!entity.IsAlive())
         {
-            LogError($"[ServerEntityManager] Failed to spawn entity from prototype '{protoId}'");
+            LogError($"Failed to spawn entity from prototype '{protoId}'");
             return default;
         }
 
@@ -52,7 +51,7 @@ public class ServerEntityManager : EngineClass
         // 6. Register in the global NetworkEntityRegistry for reverse lookups
         _netEntityRegistry.Register(entity, netEntity);
 
-        LogInfo($"[ServerEntityManager] Spawned replicated entity '{protoId}' with NetId {netEntity.Id}");
+        LogInfo($"Spawned replicated entity '{protoId}' with NetId {netEntity.Id}");
         return entity;
     }
 

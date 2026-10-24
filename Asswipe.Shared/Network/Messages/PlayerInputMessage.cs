@@ -1,6 +1,6 @@
 ﻿using LiteNetLib.Utils;
 
-namespace Asswipe.Shared.Engine.Network.Messages;
+namespace Asswipe.Shared.Network.Messages;
 
 public struct PlayerInputMessage : INetworkMessage
 {
