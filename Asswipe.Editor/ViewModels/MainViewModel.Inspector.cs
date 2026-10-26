@@ -11,7 +11,7 @@ public sealed partial class MainViewModel
 
     private void RefreshClientInspector()
     {
-        ulong selectedId = _selectedClientEntity?.EntityId ?? 0;
+        ulong selectedId = SelectedClientEntity?.EntityId ?? 0;
         ClientEntities.Clear();
 
         // Safely pull cached snapshot from the engine metrics bridge
@@ -22,7 +22,7 @@ public sealed partial class MainViewModel
 
             if (item.EntityId == selectedId)
             {
-                _selectedClientEntity = item;
+                SelectedClientEntity = item;
             }
         }
     }
