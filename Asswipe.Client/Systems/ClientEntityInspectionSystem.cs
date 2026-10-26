@@ -14,7 +14,7 @@ public sealed partial class ClientEntityInspectorSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _inspectorQuery = World.QueryBuilder().With(Ecs.Prefab).Not().With(Ecs.Pipeline).Not().With(Ecs.Module).Not().Build();
+        _inspectorQuery = World.QueryBuilder().With(Ecs.Prefab).Not().With(Ecs.Pipeline).Not().With(Ecs.Module).Not().With(Ecs.System).Not().Build();
 
         World.System("ClientEntityInspectorSystem")
             .Kind<PostPhysicsPipeline>()
