@@ -10,15 +10,21 @@ client = OpenAI(base_url="http://localhost:1234/v1", api_key="lm-studio")
 # 2. Target path ("." targets the current folder where the script resides)
 REPO_PATH = "." 
 
-# 3. System instructions engineered for structural C# optimizations
-CLEANUP_PROMPT = """You are an expert senior C# developer. 
-Your task is to refactor, clean up, and optimize the provided C# file.
-- Remove all junk code and dead blocks.
-- Optimize loops and conditional logic for performance.
-- Upgrade syntax to modern C# standards.
-- Maintain the original logic and functional behavior exactly.
-- Respond ONLY with the modified, valid C# source code. Leave namespace declarations as-is unless they don't belong to that folder.
-- Do not type out "file-scoped namespace" for file-scoped namespaces.
+# 3. System instructions engineered for network architecture completion
+CLEANUP_PROMPT = """You are an expert senior C# multiplayer networking developer. 
+Your task is to analyze the provided file, identify where networking components, synchronization, or message handling are missing, and implement them.
+
+CRITICAL NETWORKING IMPLEMENTATION RULES:
+- Identify fields, state variables, or components that need network synchronization (e.g., entity positions, game state, component data changes).
+- Implement the required network synchronization logic using best practices for high-performance C# networking.
+- If using an RPC or message-passing pattern, cleanly implement the message serialization, sending, or handling logic.
+- Ensure proper separation of server-authoritative logic and client-side interpolation/prediction where applicable.
+- DO NOT remove, alter, or delete any existing comments, raw fields, or structure properties. 
+- Maintain all original logic and non-network functional behavior exactly.
+
+OUTPUT RULE:
+- Respond ONLY with the fully completed, valid C# source code combining the original code with your new networking additions. 
+- Do NOT include markdown code fencing (```csharp), headers, introductions, or conversational text.
 """
 
 def clean_markdown_artifacts(text):
