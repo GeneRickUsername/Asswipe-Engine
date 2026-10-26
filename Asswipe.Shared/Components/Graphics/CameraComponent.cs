@@ -1,6 +1,6 @@
 using System.Numerics;
 
-namespace Asswipe.Client.Components.Graphics;
+namespace Asswipe.Shared.Components.Graphics;
 
 /// <summary>
 /// Component attached to an entity representing the primary rendering camera.

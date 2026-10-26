@@ -1,13 +1,12 @@
 using System.Numerics;
 using Asswipe.Client.Components.Graphics;
-using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Pipelines.Shaders;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
-using Silk.NET.Maths;
 
 namespace Asswipe.Systems.Planet;
 

@@ -2,8 +2,8 @@ using System.Numerics;
 using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Extensions;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
 

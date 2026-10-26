@@ -5,6 +5,7 @@ using Asswipe.Client.Systems;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
 using Silk.NET.Maths;

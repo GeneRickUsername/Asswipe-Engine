@@ -1,33 +1,51 @@
-﻿using Asswipe.Shared.Engine;
+﻿using System.Collections.Generic;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Engine.Components.Network;
 using Asswipe.Shared.Engine.Visualizer;
+using Asswipe.Shared.Network;
 using Asswipe.Shared.Pipelines;
+using Flecs.NET.Core;
 
 namespace Asswipe.Client.Systems;
 
 public sealed partial class ClientEntityInspectorSystem : EntitySystem
 {
-    private Query<NetworkIdComponent> _inspectorQuery = default!;
+    private Query _inspectorQuery = default!;
 
     public override void RegisterSystem()
     {
-        // Only target entities synced over the network
-        _inspectorQuery = World.QueryBuilder<NetworkIdComponent>().Build();
+        _inspectorQuery = World.QueryBuilder().With(Ecs.Prefab).Not().With(Ecs.Pipeline).Not().With(Ecs.Module).Not().Build();
 
         World.System("ClientEntityInspectorSystem")
             .Kind<PostPhysicsPipeline>()
             .Run((Iter it) =>
             {
                 var inspectorList = new List<ClientEntityInspectorItem>();
+                ulong selectedId = EngineMetrics.RequestedInspectorEntityId;
 
-                _inspectorQuery.Each((Entity e, ref NetworkIdComponent netId) =>
+                _inspectorQuery.Each((Entity e) =>
                 {
                     ulong entityId = e.Id;
                     var entityItem = new ClientEntityInspectorItem
                     {
                         EntityId = entityId,
-                        DisplayName = $"Replicated Entity #{entityId} [NetId: {netId.NetId.Id}]"
+                        DisplayName = $"Client Entity #{entityId}"
                     };
+
+                    if (e.Has<NetworkIdComponent>() && e.Get<NetworkIdComponent>() is { } netId)
+                    {
+                        entityItem.DisplayName = $"Replicated Entity #{entityId} [NetId: {netId.NetId.Id}]";
+                    }
+
+                    // PERFORMANCE OPTIMIZATION: Only run heavy reflection if this entity is selected!
+                    if (entityId == selectedId)
+                    {
+                        var components = EntityComponentHelper.InspectComponents(e);
+                        foreach (var comp in components)
+                        {
+                            entityItem.Components.Add(comp);
+                        }
+                    }
 
                     inspectorList.Add(entityItem);
                 });

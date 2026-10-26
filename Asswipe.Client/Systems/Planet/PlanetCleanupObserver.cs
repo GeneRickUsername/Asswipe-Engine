@@ -1,4 +1,4 @@
-using Asswipe.Client.Components.Planet;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Systems.Planet;

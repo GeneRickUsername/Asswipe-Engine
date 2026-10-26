@@ -5,6 +5,7 @@ using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Systems;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
 using Asswipe.Shared.Physics;

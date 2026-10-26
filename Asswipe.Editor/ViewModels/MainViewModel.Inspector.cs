@@ -94,4 +94,9 @@ public sealed partial class MainViewModel
             SelectedClientEntity = ClientEntities.FirstOrDefault(e => e.EntityId == selectedId);
         }
     }
+
+    partial void OnSelectedClientEntityChanged(ClientEntityInspectorItem? value)
+    {
+        EngineMetrics.RequestedInspectorEntityId = value?.EntityId ?? 0;
+    }
 }

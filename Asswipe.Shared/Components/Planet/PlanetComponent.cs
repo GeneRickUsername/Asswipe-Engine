@@ -1,4 +1,4 @@
-namespace Asswipe.Client.Components.Planet;
+namespace Asswipe.Shared.Components.Planet;
 
 public struct PlanetComponent : IComponent
 {

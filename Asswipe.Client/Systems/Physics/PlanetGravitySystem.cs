@@ -1,6 +1,6 @@
-using Asswipe.Client.Components.Planet;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 

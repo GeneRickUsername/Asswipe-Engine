@@ -1,8 +1,8 @@
 using System.Numerics;
-using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Avalonia.Input;
 using Silk.NET.Maths;

@@ -100,6 +100,11 @@ public static class EntityComponentHelper
         else if (type == typeof(int)) writer.Put((int)(value ?? 0));
         else if (type == typeof(long)) writer.Put((long)(value ?? 0L));
         else if (type == typeof(uint)) writer.Put((uint)(value ?? 0U));
+        else if (type == typeof(byte)) writer.Put((byte)(value ?? (byte)0));
+        else if (type == typeof(sbyte)) writer.Put((sbyte)(value ?? (sbyte)0));
+        else if (type == typeof(short)) writer.Put((short)(value ?? (short)0));
+        else if (type == typeof(ushort)) writer.Put((ushort)(value ?? (ushort)0));
+        else if (type == typeof(ulong)) writer.Put((ulong)(value ?? 0UL));
         else if (type == typeof(bool)) writer.Put((bool)(value ?? false));
         else if (type == typeof(string)) writer.Put((string)(value ?? string.Empty));
         else if (type == typeof(Vector3))
@@ -109,9 +114,15 @@ public static class EntityComponentHelper
             writer.Put(v.Y);
             writer.Put(v.Z);
         }
+        else if (type.IsEnum)
+        {
+            // UNIVERSAL ENUM HANDLER: Automatically maps to its underlying integral primitive type
+            var underlyingType = Enum.GetUnderlyingType(type);
+            var underlyingVal = Convert.ChangeType(value, underlyingType);
+            WriteFieldData(writer, underlyingType, underlyingVal);
+        }
         else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
         {
-            // HANDLE LIST<T> COLLECTION SERIALIZATION
             var list = (System.Collections.IList)(value ?? Array.Empty<object>());
             writer.Put((ushort)list.Count);
             var itemType = type.GetGenericArguments()[0];
@@ -137,15 +148,26 @@ public static class EntityComponentHelper
         if (type == typeof(int)) return reader.GetInt();
         if (type == typeof(long)) return reader.GetLong();
         if (type == typeof(uint)) return reader.GetUInt();
+        if (type == typeof(byte)) return reader.GetByte();
+        if (type == typeof(sbyte)) return reader.GetSByte();
+        if (type == typeof(short)) return reader.GetShort();
+        if (type == typeof(ushort)) return reader.GetUShort();
+        if (type == typeof(ulong)) return reader.GetULong();
         if (type == typeof(bool)) return reader.GetBool();
         if (type == typeof(string)) return reader.GetString();
         if (type == typeof(Vector3))
         {
             return new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
         }
+        else if (type.IsEnum)
+        {
+            // UNIVERSAL ENUM READER: Reads the underlying primitive and converts back to Enum
+            var underlyingType = Enum.GetUnderlyingType(type);
+            var underlyingVal = ReadFieldData(reader, underlyingType);
+            return Enum.ToObject(type, underlyingVal!);
+        }
         else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
         {
-            // HANDLE LIST<T> COLLECTION DESERIALIZATION
             ushort count = reader.GetUShort();
             var itemType = type.GetGenericArguments()[0];
             var listType = typeof(List<>).MakeGenericType(itemType);

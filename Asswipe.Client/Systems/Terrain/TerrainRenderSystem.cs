@@ -3,6 +3,7 @@ using Asswipe.Client.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
 using Asswipe.Systems.Planet;

@@ -1,6 +1,6 @@
-using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Managers;
+using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using OpenFontSharp;
