@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Engine.Debug;
+﻿using Asswipe.Shared.Engine.Visualizer;
 
 namespace Asswipe.Shared.Engine;
 
@@ -22,7 +22,7 @@ public static class EngineMetrics
     {
         lock (_lock)
         {
-            return new List<ClientEntityInspectorItem>(_cachedEntities);
+            return new(_cachedEntities);
         }
     }
 }

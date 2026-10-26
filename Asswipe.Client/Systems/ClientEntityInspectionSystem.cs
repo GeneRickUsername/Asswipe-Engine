@@ -1,37 +1,38 @@
 ﻿using Asswipe.Shared.Engine;
-using Asswipe.Shared.Engine.Debug;
+using Asswipe.Shared.Engine.Components.Network;
+using Asswipe.Shared.Engine.Visualizer;
 using Asswipe.Shared.Pipelines;
 
 namespace Asswipe.Client.Systems;
 
-public sealed class ClientEntityInspectorSystem : EntitySystem
+public sealed partial class ClientEntityInspectorSystem : EntitySystem
 {
+    private Query<NetworkIdComponent> _inspectorQuery = default!;
+
     public override void RegisterSystem()
     {
+        // Only target entities synced over the network
+        _inspectorQuery = World.QueryBuilder<NetworkIdComponent>().Build();
+
         World.System("ClientEntityInspectorSystem")
             .Kind<PostPhysicsPipeline>()
             .Run((Iter it) =>
             {
                 var inspectorList = new List<ClientEntityInspectorItem>();
 
-                // Safely iterate the client Flecs world on the engine thread
-                World.Each((ref Entity e) =>
+                _inspectorQuery.Each((Entity e, ref NetworkIdComponent netId) =>
                 {
                     ulong entityId = e.Id;
                     var entityItem = new ClientEntityInspectorItem
                     {
                         EntityId = entityId,
-                        DisplayName = $"Entity #{entityId}"
+                        DisplayName = $"Replicated Entity #{entityId} [NetId: {netId.NetId.Id}]"
                     };
-
-                    // Optional: Inspect components/fields here if desired
 
                     inspectorList.Add(entityItem);
                 });
 
-                // Push thread-safely into the metrics bridge
                 EngineMetrics.SetInspectorEntities(inspectorList);
-                //LogInfo($"Count: {inspectorList.Count}");
             });
     }
 }

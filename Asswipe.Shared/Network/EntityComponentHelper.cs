@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using Asswipe.Shared.Engine.Visualizer;
 using Flecs.NET.Core;
 using LiteNetLib.Utils;
 
@@ -108,9 +109,19 @@ public static class EntityComponentHelper
             writer.Put(v.Y);
             writer.Put(v.Z);
         }
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+        {
+            // HANDLE LIST<T> COLLECTION SERIALIZATION
+            var list = (System.Collections.IList)(value ?? Array.Empty<object>());
+            writer.Put((ushort)list.Count);
+            var itemType = type.GetGenericArguments()[0];
+            foreach (var item in list)
+            {
+                WriteFieldData(writer, itemType, item);
+            }
+        }
         else if (type.IsValueType && !type.IsPrimitive)
         {
-            // RECURSIVE NESTED STRUCT HANDLER (e.g. Vector3D<double> or custom math structs)
             var subFields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
             foreach (var subField in subFields)
             {
@@ -132,9 +143,23 @@ public static class EntityComponentHelper
         {
             return new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
         }
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+        {
+            // HANDLE LIST<T> COLLECTION DESERIALIZATION
+            ushort count = reader.GetUShort();
+            var itemType = type.GetGenericArguments()[0];
+            var listType = typeof(List<>).MakeGenericType(itemType);
+            var list = (System.Collections.IList)Activator.CreateInstance(listType)!;
+
+            for (ushort i = 0; i < count; i++)
+            {
+                object? item = ReadFieldData(reader, itemType);
+                list.Add(item);
+            }
+            return list;
+        }
         else if (type.IsValueType && !type.IsPrimitive)
         {
-            // RECURSIVE NESTED STRUCT READER
             object? structBox = Activator.CreateInstance(type);
             var subFields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
             foreach (var subField in subFields)
@@ -145,5 +170,65 @@ public static class EntityComponentHelper
             return structBox;
         }
         return null;
+    }
+
+    public static List<ClientComponentInspectorItem> InspectComponents(Entity entity)
+    {
+        var result = new List<ClientComponentInspectorItem>();
+        foreach (var compType in ReplicatedComponentTypes)
+        {
+            if (HasComponentDynamic(entity, compType))
+            {
+                var compItem = new ClientComponentInspectorItem
+                {
+                    ComponentName = compType.Name
+                };
+
+                var inspectMethod = typeof(EntityComponentHelper)
+                    .GetMethod(nameof(InspectTypedComponent), BindingFlags.NonPublic | BindingFlags.Static)
+                    ?.MakeGenericMethod(compType);
+
+                if (inspectMethod?.Invoke(null, new object[] { entity }) is List<ClientFieldInspectorItem> fields)
+                {
+                    foreach (var f in fields)
+                    {
+                        compItem.Fields.Add(f);
+                    }
+                }
+
+                result.Add(compItem);
+            }
+        }
+        return result;
+    }
+
+    private static List<ClientFieldInspectorItem> InspectTypedComponent<T>(Entity entity) where T : struct
+    {
+        var fieldsList = new List<ClientFieldInspectorItem>();
+        ref T instance = ref entity.GetMut<T>();
+        var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance);
+
+        foreach (var field in fields)
+        {
+            object? val = field.GetValue(instance);
+            fieldsList.Add(new ClientFieldInspectorItem
+            {
+                FieldName = field.Name,
+                FieldValue = FormatValue(val)
+            });
+        }
+        return fieldsList;
+    }
+
+    private static string FormatValue(object? val)
+    {
+        if (val == null) return "null";
+        if (val is System.Collections.IEnumerable enumerable && val is not string)
+        {
+            int count = 0;
+            foreach (var _ in enumerable) count++;
+            return $"List<{count} items>";
+        }
+        return val.ToString() ?? "null";
     }
 }
