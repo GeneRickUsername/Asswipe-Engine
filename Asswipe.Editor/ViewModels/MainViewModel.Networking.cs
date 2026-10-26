@@ -75,7 +75,9 @@ public partial class MainViewModel
         {
             if (reader.AvailableBytes < sizeof(byte)) return;
             byte packetTypeByte = reader.GetByte();
-            Console.WriteLine($"Received packet: PacketType - {(PacketType)packetTypeByte}");
+
+            // Route to our client replication handler
+            PacketQueue.Enqueue(packetTypeByte, reader);
         };
     }
 }

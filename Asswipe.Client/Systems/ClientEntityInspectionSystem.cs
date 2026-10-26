@@ -31,6 +31,7 @@ public sealed class ClientEntityInspectorSystem : EntitySystem
 
                 // Push thread-safely into the metrics bridge
                 EngineMetrics.SetInspectorEntities(inspectorList);
+                //LogInfo($"Count: {inspectorList.Count}");
             });
     }
 }

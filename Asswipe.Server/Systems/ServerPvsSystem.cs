@@ -160,40 +160,54 @@ public sealed class ServerPvsSystem : EntitySystem
     {
         var componentTypes = EntityComponentHelper.GetReplicatedComponentTypes();
 
-        // Count valid components first or write dynamically
-        int countPosition = writer.Length;
-        ushort writtenCount = 0;
-        writer.Put((ushort)0); // Placeholder
+        // 1. Count how many replicated components this entity actually has
+        ushort activeComponentCount = 0;
+        foreach (var compType in componentTypes)
+        {
+            if (EntityComponentHelper.HasComponentDynamic(entity, compType))
+            {
+                activeComponentCount++;
+            }
+        }
 
+        // 2. Write the correct count
+        writer.Put(activeComponentCount);
+
+        // 3. Write the component type names and data
         foreach (var compType in componentTypes)
         {
             if (EntityComponentHelper.HasComponentDynamic(entity, compType))
             {
                 writer.Put(compType.FullName ?? string.Empty);
                 EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer);
-                writtenCount++;
             }
         }
-
-        // Optional: Backpatch count if needed depending on your reader protocol
     }
 
     private void SerializeDirtyComponents(Entity entity, NetDataWriter writer)
     {
         var componentTypes = EntityComponentHelper.GetReplicatedComponentTypes();
 
-        ushort writtenCount = 0;
-        int countPosition = writer.Length;
-        writer.Put((ushort)0); // Placeholder count
-
+        // 1. Count dirty components first
+        ushort activeComponentCount = 0;
         foreach (var compType in componentTypes)
         {
-            // Only serialize if the component is present AND marked dirty
+            if (_dirty.IsDirty(entity, compType) && EntityComponentHelper.HasComponentDynamic(entity, compType))
+            {
+                activeComponentCount++;
+            }
+        }
+
+        // 2. Write the correct count
+        writer.Put(activeComponentCount);
+
+        // 3. Write data
+        foreach (var compType in componentTypes)
+        {
             if (_dirty.IsDirty(entity, compType) && EntityComponentHelper.HasComponentDynamic(entity, compType))
             {
                 writer.Put(compType.FullName ?? string.Empty);
                 EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer);
-                writtenCount++;
             }
         }
     }

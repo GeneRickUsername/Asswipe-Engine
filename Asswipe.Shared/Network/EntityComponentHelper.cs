@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Reflection;
 using LiteNetLib.Utils;
 
@@ -59,5 +60,43 @@ public static class EntityComponentHelper
         else if (type == typeof(bool)) writer.Put((bool)(value ?? false));
         else if (type == typeof(string)) writer.Put((string)(value ?? string.Empty));
         // Add handlers for Vector3, Quats, etc. as needed by your engine serialization rules
+    }
+
+    public static void DeserializeComponentDynamic(Entity entity, Type componentType, NetDataReader reader)
+    {
+        var deserializeMethod = typeof(EntityComponentHelper)
+            .GetMethod(nameof(DeserializeTypedComponent), BindingFlags.NonPublic | BindingFlags.Static)
+            ?.MakeGenericMethod(componentType);
+
+        deserializeMethod?.Invoke(null, new object[] { entity, reader });
+    }
+
+    private static void DeserializeTypedComponent<T>(Entity entity, NetDataReader reader) where T : struct
+    {
+        T componentInstance = default;
+        object boxed = componentInstance; // Box the struct so reflection can mutate its fields
+
+        var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        foreach (var field in fields)
+        {
+            object? val = ReadPrimitiveOrStruct(reader, field.FieldType);
+            field.SetValue(boxed, val);
+        }
+
+        componentInstance = (T)boxed; // Unbox back to struct instance
+
+        // Set the populated component on the Flecs entity
+        entity.Set(ref componentInstance);
+    }
+
+    private static object? ReadPrimitiveOrStruct(NetDataReader reader, Type type)
+    {
+        if (type == typeof(float)) return reader.GetFloat();
+        if (type == typeof(int)) return reader.GetInt();
+        if (type == typeof(bool)) return reader.GetBool();
+        if (type == typeof(string)) return reader.GetString();
+
+        // TODO: Add handlers for Vector3, Quats, or nested structs if your engine uses them
+        return null;
     }
 }
