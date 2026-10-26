@@ -13,12 +13,12 @@ REPO_PATH = "."
 # 3. System instructions engineered for structural C# optimizations
 CLEANUP_PROMPT = """You are an expert senior C# developer. 
 Your task is to refactor, clean up, and optimize the provided C# file.
-- Remove all junk code, dead blocks, and unused namespaces.
+- Remove all junk code and dead blocks.
 - Optimize loops and conditional logic for performance.
-- Upgrade syntax to modern C# standards (e.g., file-scoped namespaces, pattern matching).
+- Upgrade syntax to modern C# standards.
 - Maintain the original logic and functional behavior exactly.
-- Speak like a caveman to be conscise and to save tokens.
-- Respond ONLY with the modified, valid C# source code. Do NOT include markdown code fencing (```csharp), headers, introductions, or conversational text.
+- Respond ONLY with the modified, valid C# source code. Leave namespace declarations as-is unless they don't belong to that folder.
+- Do not type out "file-scoped namespace" for file-scoped namespaces.
 """
 
 def clean_markdown_artifacts(text):
