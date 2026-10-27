@@ -25,7 +25,7 @@ public static class EventSubscriberExtensions
     }
 
     /// <summary>
-    /// Automatically discovers and registers all [SubscribeLocalEvent] methods for a specific EntitySystem.
+    /// Automatically discovers and registers all [SubscribeNetworkEvent] methods for a specific EntitySystem.
     /// </summary>
     public static void AutoRegisterEvents(this NetworkMessageManager netManager, EntitySystem system)
     {
@@ -34,7 +34,7 @@ public static class EventSubscriberExtensions
         // Guard: Ensure this strictly operates on EntitySystem subclasses
         if (!typeof(EntitySystem).IsAssignableFrom(systemType))
         {
-            throw new ArgumentException($"Type '{systemType.Name}' is not an EntitySystem and cannot register local events.");
+            throw new ArgumentException($"Type '{systemType.Name}' is not an EntitySystem and cannot register network events.");
         }
 
         var methods = systemType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);

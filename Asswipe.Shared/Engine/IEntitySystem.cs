@@ -5,5 +5,5 @@
 /// </summary>
 public interface IEntitySystem
 {
-    void RegisterSystem();
+    void Register();
 }

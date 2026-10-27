@@ -64,13 +64,9 @@ public class NetworkMessageManager : EngineClass
         message.Serialize(writer);
 
         if (peer != null)
-        {
             peer.Send(writer, deliveryMethod);
-        }
         else
-        {
             netManager.SendToAll(writer, deliveryMethod);
-        }
     }
 
     public void InvokeHandler(NetPeer? peer, NetDataReader reader)

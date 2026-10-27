@@ -1,4 +1,5 @@
 using System.Reflection;
+using LiteNetLib;
 
 namespace Asswipe.Shared.Engine;
 
@@ -89,7 +90,7 @@ public class SystemRegistry : EngineClass
             {
                 if (instance is IEntitySystem entitySystem)
                 {
-                    entitySystem.RegisterSystem();
+                    entitySystem.Register();
                     LogInfo($"Successfully auto-registered system: '{type.Name}'");
                 }
             }

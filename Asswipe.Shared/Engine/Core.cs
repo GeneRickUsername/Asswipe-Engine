@@ -64,7 +64,6 @@ public sealed class Core : EngineClass, IDisposable
     public void RegisterSystems()
     {
         SystemRegistry.AutoRegisterAllSystems(this, World);
-        NetworkMessageManager.AutoRegisterAllEntitySystems(SystemRegistry, typeof(Program).Assembly);
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)
