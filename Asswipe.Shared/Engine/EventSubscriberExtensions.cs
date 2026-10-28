@@ -33,9 +33,7 @@ public static class EventSubscriberExtensions
 
         // Guard: Ensure this strictly operates on EntitySystem subclasses
         if (!typeof(EntitySystem).IsAssignableFrom(systemType))
-        {
             throw new ArgumentException($"Type '{systemType.Name}' is not an EntitySystem and cannot register network events.");
-        }
 
         var methods = systemType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 
@@ -51,13 +49,9 @@ public static class EventSubscriberExtensions
             foreach (var p in parameters)
             {
                 if (typeof(INetworkMessage).IsAssignableFrom(p.ParameterType))
-                {
                     messageType = p.ParameterType;
-                }
                 else if (p.ParameterType == typeof(NetPeer) || p.ParameterType == typeof(NetPeer))
-                {
                     takesPeer = true;
-                }
             }
 
             if (messageType == null) continue;
@@ -75,9 +69,7 @@ public static class EventSubscriberExtensions
         Action<NetPeer?, T> handler;
 
         if (takesPeer)
-        {
             handler = (Action<NetPeer?, T>)Delegate.CreateDelegate(typeof(Action<NetPeer?, T>), system, method);
-        }
         else
         {
             var directAction = (Action<T>)Delegate.CreateDelegate(typeof(Action<T>), system, method);

@@ -52,6 +52,19 @@ public class NetworkMessageManager : EngineClass
         }
     }
 
+    public void SendMessage(NetManager netManager, NetPeer? peer, INetworkMessage message, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
+    {
+        var concreteType = message.GetType();
+
+        // Dynamically find and invoke the generic SendMessage<T> method using the concrete struct type
+        var genericMethod = GetType()
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .First(m => m.Name == nameof(SendMessage) && m.IsGenericMethod && m.GetParameters().Length == 4)
+            .MakeGenericMethod(concreteType);
+
+        genericMethod.Invoke(this, new object?[] { netManager, peer, message, deliveryMethod });
+    }
+
     public void SendMessage<T>(NetManager netManager, NetPeer? peer, T message, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : INetworkMessage
     {
         if (!_typeToId.TryGetValue(typeof(T), out ushort messageId))

@@ -176,7 +176,7 @@ public sealed class TerrainLODSystem : EntitySystem
                         }
 
                         // Notify listeners that parent has split so its render mesh can be removed
-                        World.Event<QuadtreeSplitEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
+                        RaiseLocalEvent<QuadtreeSplitEvent>(entity);
                         LogInfo($"Split node at Level {node.Level}, Position {node.Position}");
                     }
                     // --- MERGE LOGIC ---
@@ -198,7 +198,7 @@ public sealed class TerrainLODSystem : EntitySystem
                             chunk.IsDirty = true;
 
                             // 1. Emit merge event so RenderSystem can clean up child GPU meshes & generate parent mesh
-                            World.Event<QuadtreeMergeEvent>().Id(Ecs.Wildcard).Entity(entity).Emit();
+                            RaiseLocalEvent<QuadtreeMergeEvent>(entity);
 
                             // 2. Safely destroy leaf children
                             entity.Children((child) =>

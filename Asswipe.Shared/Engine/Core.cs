@@ -26,13 +26,15 @@ public sealed class Core : EngineClass, IDisposable
 
     private double _elapsedTime;
     private const double PhysicsStartDelay = 10.0;
+    public bool IsServer;
 
     public Core(bool server = false)
     {
+        IsServer = server;
         Instance = this;
         World = World.Create();
 
-        if (server)
+        if (IsServer)
         {
             World.Import<Ecs.Meta>();
             World.Import<Ecs.Units>();
