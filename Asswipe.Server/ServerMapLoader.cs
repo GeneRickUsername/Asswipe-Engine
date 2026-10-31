@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Engine.Components.Network;
+﻿using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.YAML;
 
@@ -6,8 +6,8 @@ namespace Asswipe.Server.Services;
 
 public sealed class ServerMapLoader : MapLoader
 {
-    [Dependency] private readonly NetworkEntityRegistry _entity = default!;
-    private uint _nextNetEntityId = 1000; // Offset to avoid conflict with dynamically spawned players
+    [Dependency] private readonly NetworkEntityRegistry _net = default!;
+    [Dependency] private readonly ServerEntityManager _ent = default!;
 
     public ServerMapLoader(World world, PrototypeManager prototypeManager) : base(world, prototypeManager) { }
 
@@ -16,7 +16,7 @@ public sealed class ServerMapLoader : MapLoader
         base.OnEntityLoaded(mapUid, entity, rawComponents);
 
         // 1. Generate a unique server-side NetEntity ID for this map entity
-        NetEntity netEntity = new NetEntity(_nextNetEntityId++);
+        NetEntity netEntity = new NetEntity(_ent.NextNetEntityId++);
 
         // 2. Attach or update NetworkIdComponent
         entity.Set(new NetworkIdComponent { NetId = netEntity });
@@ -28,7 +28,7 @@ public sealed class ServerMapLoader : MapLoader
         }
 
         // 4. Register in the global network registry for reverse lookups
-        _entity.Register(entity, netEntity);
+        _net.Register(entity, netEntity);
 
         LogInfo($"Registered map entity (MapUid: {mapUid}) with NetId {netEntity.Id}");
     }

@@ -1,10 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Numerics;
+﻿using System.Numerics;
 using System.Reflection;
 using Asswipe.Shared.Engine.Visualizer;
-using Flecs.NET.Core;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Shared.Network;
@@ -15,7 +11,8 @@ public static class EntityComponentHelper
 
     static EntityComponentHelper()
     {
-        ReplicatedComponentTypes = Assembly.GetExecutingAssembly().GetTypes()
+        ReplicatedComponentTypes = AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(assembly => assembly.GetTypes())
             .Where(t => t.IsValueType && !t.IsEnum && typeof(IComponent).IsAssignableFrom(t))
             .ToList();
     }

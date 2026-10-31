@@ -1,19 +1,19 @@
 ﻿using System.Numerics;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Engine.Components.Network;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
 
-namespace Asswipe.Server.Services;
+namespace Asswipe.Server;
 
 public class ServerEntityManager : EngineClass
 {
     [Dependency] private PrototypeManager _prototypes = default!;
     [Dependency] private NetworkEntityRegistry _netEntityRegistry = default!;
 
-    private uint _nextNetEntityId = 1;
+    public uint NextNetEntityId = 1;
 
     /// <summary>
     /// Spawns a replicated entity from a prototype on the server, assigning it a NetEntity and registering it for PVS.
@@ -29,16 +29,14 @@ public class ServerEntityManager : EngineClass
         }
 
         // 2. Generate a unique server-side NetEntity ID
-        NetEntity netEntity = new NetEntity(_nextNetEntityId++);
+        NetEntity netEntity = new NetEntity(NextNetEntityId++);
 
         // 3. Attach or update NetworkIdComponent
         entity.Set(new NetworkIdComponent { NetId = netEntity });
 
         // 4. Ensure it has the ReplicatedTag so ServerPvsSystem tracks it
         if (!entity.Has<ReplicatedTag>())
-        {
             entity.Add<ReplicatedTag>();
-        }
 
         // 5. Apply initial position to TransformComponent
         if (entity.Has<TransformComponent>())

@@ -1,5 +1,5 @@
-﻿using Asswipe.Shared.Engine;
-using Asswipe.Shared.Engine.Components.Network;
+﻿using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Pipelines;
 using LiteNetLib.Utils;

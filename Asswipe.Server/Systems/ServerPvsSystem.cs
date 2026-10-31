@@ -1,8 +1,9 @@
 using System.Numerics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Engine.Components.Network;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Pipelines;
 using LiteNetLib;
@@ -47,23 +48,24 @@ public sealed class ServerPvsSystem : EntitySystem
                     _pvsQuery.Each((Entity e, ref TransformComponent transform, ref NetworkIdComponent netId) =>
                     {
                         Vector3 entPos = transform.Position.ToFloat();
-                        if (Vector3.DistanceSquared(camPos, entPos) <= (PvsViewRadius * PvsViewRadius))
-                        {
-                            uint id = netId.NetId.Id;
-                            currentTickVisible.Add(id);
+                        bool global = e.Has<PlanetComponent>();
+                        if (Vector3.DistanceSquared(camPos, entPos) > (PvsViewRadius * PvsViewRadius) && !global)
+                            return;
 
-                            if (!session.VisibleEntities.Contains(id))
+                        uint id = netId.NetId.Id;
+                        currentTickVisible.Add(id);
+
+                        if (!session.VisibleEntities.Contains(id))
+                        {
+                            // ENTERED VIEW: Needs a full spawn packet with all components
+                            enteringEntities.Add(e);
+                        }
+                        else
+                        {
+                            // STAYED IN VIEW: Check if any component on this entity was marked dirty this tick
+                            if (HasAnyDirtyComponent(e))
                             {
-                                // ENTERED VIEW: Needs a full spawn packet with all components
-                                enteringEntities.Add(e);
-                            }
-                            else
-                            {
-                                // STAYED IN VIEW: Check if any component on this entity was marked dirty this tick
-                                if (HasAnyDirtyComponent(e))
-                                {
-                                    updatingEntities.Add(e);
-                                }
+                                updatingEntities.Add(e);
                             }
                         }
                     });

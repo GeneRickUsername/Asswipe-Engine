@@ -1,5 +1,4 @@
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Engine.Components.Network;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 
@@ -18,8 +17,8 @@ public class ClientEntitySystem : EntitySystem
 
         // Spawn a new local representation for this network entity
         Entity newEntity = World.Entity()
-            .Set(new NetworkIdComponent { NetId = netEntity })
-            .Set(new TransformComponent()); // Default transform
+            .Set(new NetworkIdComponent { NetId = netEntity });
+            //.Set(new TransformComponent()); // Default transform
 
         _netToLocalEntity[netEntity] = newEntity;
         return newEntity;

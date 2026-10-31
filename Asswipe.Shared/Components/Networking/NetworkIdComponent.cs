@@ -1,6 +1,6 @@
 using Asswipe.Shared.Network;
 
-namespace Asswipe.Shared.Engine.Components.Network;
+namespace Asswipe.Shared.Components.Networking;
 
 /// <summary>
 /// Attached to any entity managed by the server and synced to clients
@@ -8,12 +8,4 @@ namespace Asswipe.Shared.Engine.Components.Network;
 public struct NetworkIdComponent
 {
     public NetEntity NetId;
-}
-
-/// <summary>
-/// Tag component marking entities that need spatial replication / PVS tracking
-/// </summary>
-public struct ReplicatedTag
-{
-    public bool Dummy;
 }
