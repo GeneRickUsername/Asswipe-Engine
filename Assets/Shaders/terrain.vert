@@ -27,6 +27,8 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec3 fragNormal;
 layout(location = 1) out vec2 fragUV;
 layout(location = 2) out float fragHeightSample;
+layout(location = 3) out float fragPrecipitation;
+layout(location = 4) out float fragTemperature;
 
 // Helper: Get cube face normal and tangent vectors
 void getFaceVectors(uint face, out vec3 normal, out vec3 up, out vec3 right) {
@@ -73,7 +75,12 @@ void main() {
     vec3 unitSpherePoint = normalize(sphereDir);
 
     vec2 uv = sphereToEquirectangular(unitSpherePoint);
-    fragHeightSample = texture(heightmapTexture, uv).r;
+    
+    // Sample full climate vector from heightmap texture
+    vec4 climateSample = texture(heightmapTexture, uv);
+    fragHeightSample = climateSample.r;
+    fragPrecipitation = climateSample.g;
+    fragTemperature = climateSample.b;
 
     float totalRadius = inst.planetRadius + (fragHeightSample * inst.maxElevation);
     
