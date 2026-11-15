@@ -1,0 +1,5 @@
+- type: Biome
+  id: tropical_rainforest
+  color: [0.05, 0.32, 0.12, 1.0]
+  percipitation: 0.95
+  temperature: 120

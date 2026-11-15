@@ -1,3 +1,6 @@
+using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.YAML;
+
 namespace Asswipe.Shared.Components.Planet;
 
 public struct PlanetComponent : IComponent
@@ -13,6 +16,8 @@ public struct PlanetComponent : IComponent
     public bool IsGenerated;
     public float MaxElevationInMeters;
     public uint MeshId;
+    public int Seed;
+    public ProtoId<BiomeListPrototype> BiomeList;
 
     public PlanetComponent(float radius = 6371000f, int chunkResolution = 32)
     {

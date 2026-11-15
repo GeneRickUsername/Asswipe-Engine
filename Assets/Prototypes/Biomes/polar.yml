@@ -1,0 +1,5 @@
+- type: Biome
+  id: polar
+  color: [0.92, 0.94, 0.96, 1.0]
+  percipitation: 0.15
+  temperature: -135

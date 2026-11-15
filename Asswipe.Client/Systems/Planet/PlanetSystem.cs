@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Buffers;
@@ -29,8 +31,12 @@ public sealed class PlanetSystem : EntitySystem
                 // Prevent infinite loop re-entry if already generated
                 if (config.IsGenerated) return;
 
-                // 1. Generate Tectonic Point history on CPU using Golden Spiral / Random
-                (TectonicPoint[] plates, PlateCell[] cells) = GenerateTectonicHierarchy(config.TectonicPointCount, config.TectonicPointCount);
+                // 1. Generate Tectonic Point history on CPU using the Planet's Seed
+                (TectonicPoint[] plates, PlateCell[] cells) = GenerateTectonicHierarchy(
+                    config.TectonicPointCount,
+                    config.PlateCellCount,
+                    config.Seed
+                );
 
                 // 2. Dispatch compute execution
                 var width = config.TextureResolution;
@@ -64,15 +70,17 @@ public sealed class PlanetSystem : EntitySystem
                 });
 
                 entity.Set(config);
-                LogInfo($"Planet generation completed for entity {entity.Id}. RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");
+                LogInfo($"Planet generation completed for entity {entity.Id} (Seed: {config.Seed}). RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");
             });
     }
 
-    private static (TectonicPoint[] Plates, PlateCell[] Cells) GenerateTectonicHierarchy(int plateCount, int cellCount = 1000)
+    private static (TectonicPoint[] Plates, PlateCell[] Cells) GenerateTectonicHierarchy(int plateCount, int cellCount, int seed)
     {
         var plates = new TectonicPoint[plateCount];
         var cells = new PlateCell[cellCount];
-        var rand = new Random();
+
+        // SEED INTEGRATION: Pass the seed to Random for deterministic generation
+        var rand = new Random(seed);
         float phiRatio = (1.0f + MathF.Sqrt(5.0f)) / 2.0f;
 
         // 1. Generate Major Tectonic Plate Centers

@@ -1,0 +1,5 @@
+- type: Biome
+  id: taiga
+  color: [0.22, 0.42, 0.32, 1.0]
+  percipitation: 0.45
+  temperature: -30

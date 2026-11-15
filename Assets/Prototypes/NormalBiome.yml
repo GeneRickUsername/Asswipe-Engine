@@ -1,0 +1,13 @@
+- type: BiomeList
+  id: normalBiome
+  biomes:
+  - desert
+  - grassland
+  - mediterranean
+  - polar
+  - savannah
+  - steppe
+  - taiga
+  - temperate_forest
+  - tropical_rainforest
+  - tundra

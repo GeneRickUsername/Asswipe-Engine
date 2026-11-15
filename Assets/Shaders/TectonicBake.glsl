@@ -45,7 +45,7 @@ void main() {
         cos(phi) * sin(theta)
     );
 
-    // 2. Find K Closest Plate Cells (Arc Distances)
+    // 2. Find K Closest Plate Cells (Arc Distances with Organic Jitter)
     float kDists[K];
     uint kIndices[K];
 
@@ -55,7 +55,25 @@ void main() {
     }
 
     for (uint i = 0u; i < u_Params.numCells; i++) {
-        float cosAngle = clamp(dot(spherePos, u_PlateCells[i].position), -1.0, 1.0);
+        PlateCell cell = u_PlateCells[i];
+
+        // --- ORGANIC BORDER JITTER ---
+        // Generate a deterministic pseudo-random offset vector using the cell index as a seed
+        vec3 seed3 = vec3(float(i) * 12.9898, float(i) * 78.233, float(i) * 45.164);
+        float rx = fract(sin(dot(seed3, vec3(12.9898, 78.233, 45.164))) * 43758.5453) - 0.5;
+        float ry = fract(cos(dot(seed3, vec3(93.9898, 67.233, 21.164))) * 43758.5453) - 0.5;
+        float rz = fract(sin(dot(seed3, vec3(41.9898, 12.233, 89.164))) * 43758.5453) - 0.5;
+        
+        vec3 jitterDir = normalize(vec3(rx, ry, rz));
+        // Project jitter onto the tangent plane of the sphere so it stays on the surface
+        jitterDir = normalize(jitterDir - dot(jitterDir, cell.position) * cell.position);
+        
+        // Jitter amplitude (adjust 0.06 to make borders more or less warped/jagged)
+        float jitterAmount = 0.06; 
+        vec3 effectiveCellPos = normalize(cell.position + jitterDir * jitterAmount);
+        // -----------------------------
+
+        float cosAngle = clamp(dot(spherePos, effectiveCellPos), -1.0, 1.0);
         float dist = acos(cosAngle);
 
         if (dist < kDists[K - 1]) {

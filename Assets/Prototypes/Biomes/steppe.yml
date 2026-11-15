@@ -1,0 +1,5 @@
+- type: Biome
+  id: steppe
+  color: [0.68, 0.62, 0.45, 1.0]
+  percipitation: 0.30
+  temperature: 30

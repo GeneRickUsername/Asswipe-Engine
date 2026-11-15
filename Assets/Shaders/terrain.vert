@@ -12,12 +12,10 @@ struct TerrainInstanceData {
     vec4 planetCenter;
 };
 
-// SSBO bound at Set 0, Binding 1
 layout(std140, set = 0, binding = 1) readonly buffer TerrainInstanceBuffer {
     TerrainInstanceData instances[];
 } terrainInstances;
 
-// Heightmap texture bound at Set 0, Binding 0
 layout(set = 0, binding = 0) uniform sampler2D heightmapTexture;
 
 layout(push_constant) uniform PushConstants {
@@ -29,8 +27,8 @@ layout(location = 1) out vec2 fragUV;
 layout(location = 2) out float fragHeightSample;
 layout(location = 3) out float fragPrecipitation;
 layout(location = 4) out float fragTemperature;
+layout(location = 5) out vec2 fragGlobalUV; // Pass global equirectangular UV to fragment shader
 
-// Helper: Get cube face normal and tangent vectors
 void getFaceVectors(uint face, out vec3 normal, out vec3 up, out vec3 right) {
     switch(face) {
         case 0: normal = vec3(1.0, 0.0, 0.0); up = vec3(0.0, 1.0, 0.0); right = vec3(0.0, 0.0, -1.0); break;
@@ -75,8 +73,9 @@ void main() {
     vec3 unitSpherePoint = normalize(sphereDir);
 
     vec2 uv = sphereToEquirectangular(unitSpherePoint);
-    
-    // Sample full climate vector from heightmap texture
+    fragGlobalUV = uv; // Pass it down to fragment shader
+
+    // (Optional) You can still sample in vertex shader for vertex displacement
     vec4 climateSample = texture(heightmapTexture, uv);
     fragHeightSample = climateSample.r;
     fragPrecipitation = climateSample.g;
@@ -84,7 +83,6 @@ void main() {
 
     float totalRadius = inst.planetRadius + (fragHeightSample * inst.maxElevation);
     
-    // Shift the vertex world position by the planet's entity transform translation
     vec3 localWorldPos = unitSpherePoint * totalRadius;
     vec3 worldPos = localWorldPos + inst.planetCenter.xyz;
 

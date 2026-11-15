@@ -2,8 +2,7 @@
 
 layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
-
-// Binding 2: Raw Heightmap input (Storage Image or Texture)
+// Binding 2: Raw Heightmap input
 layout(set = 0, binding = 2, rgba16f) readonly uniform image2D u_RawHeightmap;
 
 // Binding 3: Eroded Heightmap output
@@ -26,7 +25,6 @@ float clamp01(float x) {
     return clamp(x, 0.0, 1.0);
 }
 
-// Simple hash function for Phacelle grid noise
 vec2 hash(vec2 p) {
     p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
     return fract(sin(p) * 43758.5453123) * 2.0 - 1.0;
@@ -50,6 +48,12 @@ float smooth_start(float t, float smoothing) {
 vec2 safe_normalize(vec2 n) {
     float l = length(n);
     return (abs(l) > 1e-10) ? (n / l) : n;
+}
+
+// Safe texture height fetch with border clamping
+float sampleHeight(ivec2 coord) {
+    ivec2 clampedCoord = clamp(coord, ivec2(0), ivec2(int(u_Params.width) - 1, int(u_Params.height) - 1));
+    return imageLoad(u_RawHeightmap, clampedCoord).r;
 }
 
 // --- Phacelle Noise ---
@@ -169,19 +173,27 @@ void main() {
 
     vec2 uv = vec2(pixelCoord) / vec2(u_Params.width, u_Params.height);
 
-    // 1. Read central sample and neighbors to approximate input height and slope
-    float rawHeight = imageLoad(u_RawHeightmap, pixelCoord).r;
-    
-    ivec2 pxRight = min(pixelCoord + ivec2(1, 0), ivec2(u_Params.width - 1, u_Params.height - 1));
-    ivec2 pxUp    = min(pixelCoord + ivec2(0, 1), ivec2(u_Params.width - 1, u_Params.height - 1));
+    // 1. 3x3 Weighted Smoothing (Tent Filter) on Raw Heightmap
+    float rawHeight = 
+        sampleHeight(pixelCoord + ivec2(-1, -1)) * 1.0 +
+        sampleHeight(pixelCoord + ivec2( 0, -1)) * 2.0 +
+        sampleHeight(pixelCoord + ivec2( 1, -1)) * 1.0 +
+        sampleHeight(pixelCoord + ivec2(-1,  0)) * 2.0 +
+        sampleHeight(pixelCoord + ivec2( 0,  0)) * 4.0 +
+        sampleHeight(pixelCoord + ivec2( 1,  0)) * 2.0 +
+        sampleHeight(pixelCoord + ivec2(-1,  1)) * 1.0 +
+        sampleHeight(pixelCoord + ivec2( 0,  1)) * 2.0 +
+        sampleHeight(pixelCoord + ivec2( 1,  1)) * 1.0;
+    rawHeight /= 16.0;
 
-    float hRight = imageLoad(u_RawHeightmap, pxRight).r;
-    float hUp    = imageLoad(u_RawHeightmap, pxUp).r;
+    // 2. Compute slopes from the smoothed height field
+    float hRight = sampleHeight(pixelCoord + ivec2(1, 0));
+    float hUp    = sampleHeight(pixelCoord + ivec2(0, 1));
 
     vec2 slope = vec2(hRight - rawHeight, hUp - rawHeight) * 10.0;
     vec3 heightAndSlope = vec3(rawHeight, slope);
 
-    // 2. Default Erosion Tuning Parameters
+    // 3. Default Erosion Tuning Parameters
     float scale            = 0.55;
     float strength         = 0.52;
     float gullyWeight      = 0.5;
@@ -196,10 +208,10 @@ void main() {
     float gain             = 0.5;
     vec2 heightOffset      = vec2(-0.65, 0.0);
 
-    // 3. Compute Fade Target
+    // 4. Compute Fade Target
     float fadeTarget = clamp((rawHeight - 0.5) * 2.0, -1.0, 1.0);
 
-    // 4. Run Erosion Filter
+    // 5. Run Erosion Filter
     float ridgeMap, debugVal;
     vec4 hDelta = ErosionFilter(
         uv * 10.0,
@@ -221,9 +233,33 @@ void main() {
         debugVal
     );
 
-    // 5. Apply Height Offset & Write Output
+    // 6. Apply Height Offset to get Final Eroded Height
     float offset = mix(heightOffset.x, -fadeTarget, heightOffset.y) * hDelta.w;
     float finalErodedHeight = rawHeight + hDelta.x + offset;
 
-    imageStore(u_ErodedHeightmap, pixelCoord, vec4(finalErodedHeight, ridgeMap, hDelta.x, debugVal));
+    // =========================================================================
+    // 7. REALISTIC CLIMATE GENERATION (TEMPERATURE & PRECIPITATION)
+    // =========================================================================
+    
+    float phi = uv.y * 3.14159265359 - 1.57079632679;
+    float latitude = abs(phi) / 1.57079632679; 
+
+    float equatorSeaLevelTempF = 85.0; 
+    float poleSeaLevelTempF = -110.0; 
+    float baseTempF = mix(equatorSeaLevelTempF, poleSeaLevelTempF, pow(latitude, 1.25));
+
+    float seaLevel = u_Params.waterLevelRatio;
+    float elevationAboveSea = max(0.0, finalErodedHeight - seaLevel);
+    float lapseRatePerElevationUnit = 100.0; 
+    float finalTempF = baseTempF - (elevationAboveSea * lapseRatePerElevationUnit);
+
+    finalTempF = clamp(finalTempF, -150.0, 150.0);
+    float encodedTemperature = (finalTempF + 150.0) / 300.0;
+
+    float basePrecipitation = clamp(sin(latitude * 3.14159265359 * 1.2), 0.0, 1.0);
+    float orographicFactor = clamp((ridgeMap * 0.5) + (elevationAboveSea * 0.3), 0.0, 1.0);
+    float precipitation = clamp(basePrecipitation * 0.6 + (orographicFactor * 0.4), 0.0, 1.0);
+
+    // 8. Output to Storage Image
+    imageStore(u_ErodedHeightmap, pixelCoord, vec4(finalErodedHeight, precipitation, encodedTemperature, ridgeMap));
 }

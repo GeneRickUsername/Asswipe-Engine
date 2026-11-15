@@ -1,0 +1,5 @@
+- type: Biome
+  id: desert
+  color: [0.90, 0.82, 0.58, 1.0]
+  percipitation: 0.05
+  temperature: 105
