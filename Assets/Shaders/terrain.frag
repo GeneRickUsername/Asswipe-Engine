@@ -5,55 +5,62 @@ layout(location = 1) in vec2 fragUV;
 layout(location = 2) in float fragHeightSample;
 layout(location = 3) in float fragPrecipitation;
 layout(location = 4) in float fragTemperature;
+layout(location = 5) in vec2 fragGlobalUV;
+layout(location = 6) flat in uint fragBiomeOffset;
+layout(location = 7) flat in uint fragBiomeCount;
+
+layout(set = 0, binding = 0) uniform sampler2D heightmapTexture;
+
+struct BiomeData {
+    vec4 color;
+    float precipitation;
+    float temperature;
+    vec2 _padding;
+};
+
+// Global Biome SSBO shared across all planets in the frame
+layout(std430, set = 0, binding = 2) readonly buffer GlobalBiomeBuffer {
+    BiomeData globalBiomes[];
+};
 
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outMaterial;
 
-struct Biome {
-    vec2 climate;
-    vec3 color;
-};
-
-const int NUM_BIOMES = 10;
-const Biome biomes[NUM_BIOMES] = Biome[](
-    Biome(vec2(0.15, 0.05), vec3(0.92, 0.94, 0.96)),
-    Biome(vec2(0.25, 0.25), vec3(0.55, 0.65, 0.70)),
-    Biome(vec2(0.45, 0.40), vec3(0.22, 0.42, 0.32)),
-    Biome(vec2(0.30, 0.60), vec3(0.68, 0.62, 0.45)),
-    Biome(vec2(0.50, 0.60), vec3(0.30, 0.58, 0.25)),
-    Biome(vec2(0.75, 0.55), vec3(0.12, 0.45, 0.22)),
-    Biome(vec2(0.40, 0.75), vec3(0.58, 0.55, 0.35)),
-    Biome(vec2(0.05, 0.85), vec3(0.90, 0.82, 0.58)),
-    Biome(vec2(0.50, 0.85), vec3(0.70, 0.68, 0.38)),
-    Biome(vec2(0.95, 0.90), vec3(0.05, 0.32, 0.12))
-);
-
 void main() {
-    float seaLevel = 0.35;
+    vec4 pixelClimate = texture(heightmapTexture, fragGlobalUV);
+    float height = pixelClimate.r;
+    float precipitation = pixelClimate.g;
+    float temperature = pixelClimate.b;
 
-    if (fragHeightSample < seaLevel) {
-        vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), fragHeightSample / seaLevel);
+    float seaLevel = 0.35;
+    if (height < seaLevel) {
+        vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), height / seaLevel);
         outAlbedo = vec4(waterColor, 1.0);
         outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 1.0);
         outMaterial = vec4(0.0, 0.05, 0.0, 1.0);
         return;
     }
 
-    vec2 pixelClimate = vec2(fragPrecipitation, fragTemperature);
-    vec3 bestColor = biomes[0].color;
+    vec2 climateCoords = vec2(precipitation, temperature);
+    vec3 bestColor = vec3(0.5);
     float minDistance = 1e10;
 
-    for (int i = 0; i < NUM_BIOMES; i++) {
-        float dist = distance(pixelClimate, biomes[i].climate);
+    // Index directly into this planet's slice of the global biome buffer
+    uint count = min(fragBiomeCount, 50u); // Max per-planet cap
+    for (uint i = 0u; i < count; i++) {
+        BiomeData biome = globalBiomes[fragBiomeOffset + i];
+        vec2 biomeClimate = vec2(biome.precipitation, biome.temperature);
+        
+        float dist = distance(climateCoords, biomeClimate);
         if (dist < minDistance) {
             minDistance = dist;
-            bestColor = biomes[i].color;
+            bestColor = biome.color.rgb;
         }
     }
 
-    if (fragHeightSample > 0.82) {
-        float snowBlend = clamp((fragHeightSample - 0.82) / 0.18, 0.0, 1.0);
+    if (height > 0.82) {
+        float snowBlend = clamp((height - 0.82) / 0.18, 0.0, 1.0);
         bestColor = mix(bestColor, vec3(0.95, 0.95, 0.95), snowBlend);
     }
 

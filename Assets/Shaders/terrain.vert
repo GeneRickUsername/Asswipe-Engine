@@ -8,7 +8,8 @@ struct TerrainInstanceData {
     uint faceIndex;
     float planetRadius;
     float maxElevation;
-    vec2 _padding1;
+    uint biomeBufferOffset;
+    uint biomeCount;
     vec4 planetCenter;
 };
 
@@ -28,6 +29,8 @@ layout(location = 2) out float fragHeightSample;
 layout(location = 3) out float fragPrecipitation;
 layout(location = 4) out float fragTemperature;
 layout(location = 5) out vec2 fragGlobalUV; // Pass global equirectangular UV to fragment shader
+layout(location = 6) flat out uint fragBiomeOffset; // Pass offset
+layout(location = 7) flat out uint fragBiomeCount;  // Pass count
 
 void getFaceVectors(uint face, out vec3 normal, out vec3 up, out vec3 right) {
     switch(face) {
@@ -88,6 +91,8 @@ void main() {
 
     fragNormal = unitSpherePoint;
     fragUV = inPosition.xy;
+    fragBiomeOffset = inst.biomeBufferOffset;
+    fragBiomeCount = inst.biomeCount;
 
     gl_Position = pc.viewProj * vec4(worldPos, 1.0);
 }

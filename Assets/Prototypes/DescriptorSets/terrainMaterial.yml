@@ -9,3 +9,7 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: VertexBit
+    - binding: 2
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: VertexBit | FragmentBit

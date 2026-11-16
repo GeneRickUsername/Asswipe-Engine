@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Buffers;

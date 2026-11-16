@@ -17,7 +17,7 @@ public struct PlanetComponent : IComponent
     public float MaxElevationInMeters;
     public uint MeshId;
     public int Seed;
-    public ProtoId<BiomeListPrototype> BiomeList;
+    public ProtoId<BiomeListPrototype> BiomeList = "normalBiome";
 
     public PlanetComponent(float radius = 6371000f, int chunkResolution = 32)
     {

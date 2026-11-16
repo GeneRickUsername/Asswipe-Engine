@@ -17,6 +17,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
     public VulkanBuffer InstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
     public VulkanBuffer TerrainInstanceSsbo { get; private set; }
+    public VulkanBuffer GlobalBiomeSsbo { get; private set; }
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
@@ -43,11 +44,17 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
+        GlobalBiomeSsbo = _buffer.CreateBuffer(
+            size: 100 * (ulong)Marshal.SizeOf<GpuBiomeData>(),
+            usage: BufferUsageFlags.StorageBufferBit,
+            properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
+
         // 2. Create Descriptor Pool for SSBOs (1 Set containing 2 Storage Buffers)
         DescriptorPoolSize poolSize = new()
         {
             Type = DescriptorType.StorageBuffer,
-            DescriptorCount = 2 // 2 descriptors in total within 1 set
+            DescriptorCount = 4 // 2 descriptors in total within 1 set
         };
 
         DescriptorPoolCreateInfo poolInfo = new()

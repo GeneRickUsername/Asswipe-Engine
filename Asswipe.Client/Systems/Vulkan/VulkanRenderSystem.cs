@@ -14,6 +14,7 @@ using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Pipelines;
+using Asswipe.Shared.Prototypes;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -228,10 +229,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     // =========================================================================
                     // 3.5. PROCESS GPU-DISPLACED TERRAIN INSTANCES (Batched by MeshId)
                     // =========================================================================
-                    // 1. Update query definition in RegisterSystem
                     _terrainQuery = World.Query<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
 
-                    // 2. Inside Section 3.5 collection loop:
                     List<TerrainBatchItem> terrainItems = new();
 
                     _terrainQuery.Each((Entity e, ref RenderTerrainComponent renderTag, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent transform) =>
@@ -246,6 +245,34 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     if (terrainItems.Count > 0)
                     {
+                        // 1. Build a map of PlanetEntity -> Global Biome Buffer Offset
+                        Dictionary<Entity, uint> planetBiomeOffsets = new();
+                        uint currentGlobalBiomeIndex = 0;
+                        Span<GpuBiomeData> globalBiomeSpan = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
+
+                        foreach (var item in terrainItems)
+                        {
+                            if (planetBiomeOffsets.ContainsKey(item.PlanetEntity)) continue;
+
+                            var biomeListProto = Proto.Index(item.PlanetConfig.BiomeList);
+                            uint count = (uint)biomeListProto.Biomes.Count;
+
+                            planetBiomeOffsets[item.PlanetEntity] = currentGlobalBiomeIndex;
+
+                            for (int i = 0; i < count; i++)
+                            {
+                                var biomeProto = Proto.Index<BiomePrototype>(biomeListProto.Biomes[i].Id);
+                                globalBiomeSpan[(int)(currentGlobalBiomeIndex + i)] = new GpuBiomeData
+                                {
+                                    Color = biomeProto.Color,
+                                    Precipitation = biomeProto.Percipitation,
+                                    Temperature = biomeProto.Temperature
+                                };
+                            }
+
+                            currentGlobalBiomeIndex += count;
+                        }
+
                         // Sort terrain items by MeshId to minimize bind state changes
                         terrainItems.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
 
@@ -254,26 +281,37 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                         int terrainBatchStart = 0;
                         Span<TerrainInstanceData> mappedTerrainSsbo = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
+                        var terrainSpan = CollectionsMarshal.AsSpan(terrainItems);
 
                         while (terrainBatchStart < terrainItems.Count)
                         {
-                            ref readonly var firstTerrainItem = ref CollectionsMarshal.AsSpan(terrainItems)[terrainBatchStart];
+                            ref readonly var firstTerrainItem = ref terrainSpan[terrainBatchStart];
                             uint currentMeshId = firstTerrainItem.MeshId;
+                            Entity currentPlanetEntity = firstTerrainItem.PlanetEntity;
+                            PlanetComponent currentPlanetConfig = firstTerrainItem.PlanetConfig;
 
                             int terrainBatchSize = 0;
-                            uint terrainInstanceOffset = 0; // Or track global instance offset if needed
 
-                            while (terrainBatchStart + terrainBatchSize < terrainItems.Count && terrainBatchSize < MaxInstancesPerBatch)
+                            while (terrainBatchStart + terrainBatchSize < terrainSpan.Length && terrainBatchSize < MaxInstancesPerBatch)
                             {
-                                ref readonly var nextItem = ref CollectionsMarshal.AsSpan(terrainItems)[terrainBatchStart + terrainBatchSize];
-                                if (nextItem.MeshId != currentMeshId) break;
+                                ref readonly var nextItem = ref terrainSpan[terrainBatchStart + terrainBatchSize];
+
+                                // Break if mesh changes, or if we cross into a different planet entity 
+                                if (nextItem.MeshId != currentMeshId || nextItem.PlanetEntity != currentPlanetEntity)
+                                    break;
 
                                 var node = nextItem.Node;
                                 var transform = nextItem.Transform;
+                                var planetEntity = nextItem.PlanetEntity;
                                 var planetConfig = nextItem.PlanetConfig;
 
-                                var planetEntity = nextItem.PlanetEntity;
-                                var planetTransform = planetEntity.Has<TransformComponent>() ? (Vector3)planetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation() : Vector3.Zero;
+                                var planetTransform = planetEntity.Has<TransformComponent>()
+                                    ? (Vector3)planetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation()
+                                    : Vector3.Zero;
+
+                                // Look up the precomputed biome offsets for this planet
+                                uint bOffset = planetBiomeOffsets[planetEntity];
+                                uint bCount = (uint)Proto.Index<BiomeListPrototype>(planetConfig.BiomeList.Id).Biomes.Count;
 
                                 mappedTerrainSsbo[terrainBatchSize] = new TerrainInstanceData
                                 {
@@ -282,22 +320,28 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                                     FaceIndex = (uint)node.Face,
                                     PlanetRadius = (float)node.PlanetRadius,
                                     MaxElevation = (float)planetConfig.MaxElevationInMeters,
+                                    BiomeBufferOffset = bOffset, // Assigned per chunk instance
+                                    BiomeCount = bCount,         // Assigned per chunk instance
                                     PlanetCenter = new Vector4(planetTransform, 0.0f)
                                 };
 
                                 terrainBatchSize++;
                             }
 
-                            // 1. Bind the specific shared base grid mesh for this resolution group
+                            // =========================================================================
+                            // 2. BIND VERTEX, INDEX BUFFERS, AND DESCRIPTOR SETS
+                            // =========================================================================
                             VulkanMeshAsset sharedTerrainMesh = _mesh.GetMesh(currentMeshId)!;
                             Buffer vBuffer = sharedTerrainMesh.VertexBuffer;
                             ulong offset = 0;
                             _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
                             _vulkan.Vk.CmdBindIndexBuffer(cmd, sharedTerrainMesh.IndexBuffer, 0, IndexType.Uint32);
 
-                            // 2. Bind the terrain material descriptor set containing the heightmap texture (Binding 0)
-                            // If your heightmap descriptor set is stored on the planet or material manager:
-                            DescriptorSet terrainDescriptorSet = firstTerrainItem.PlanetEntity.Has<MaterialComponent>() ? firstTerrainItem.PlanetEntity.Get<MaterialComponent>().DescriptorSet : _material.DefaultMaterialDescriptorSet;
+                            // Fetch descriptor set containing heightmap (binding 0) and Global Biome SSBO (binding 2)
+                            DescriptorSet terrainDescriptorSet = currentPlanetEntity.Has<MaterialComponent>()
+                                ? currentPlanetEntity.Get<MaterialComponent>().DescriptorSet
+                                : _material.DefaultMaterialDescriptorSet;
+
                             _vulkan.Vk.CmdBindDescriptorSets(
                                 cmd,
                                 PipelineBindPoint.Graphics,
@@ -309,7 +353,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                                 pDynamicOffsets: null
                             );
 
-                            // 3. Push constants (View-Projection matrix)
+                            // =========================================================================
+                            // 3. PUSH CONSTANTS & DRAW
+                            // =========================================================================
                             Matrix4x4 viewProj = ctx.ViewProjectionMatrix;
                             _vulkan.Vk.CmdPushConstants(
                                 cmd,
@@ -320,7 +366,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                                 &viewProj
                             );
 
-                            // 4. Draw instanced terrain chunks
                             _vulkan.Vk.CmdDrawIndexed(
                                 cmd,
                                 indexCount: sharedTerrainMesh.IndexCount,

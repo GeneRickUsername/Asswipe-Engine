@@ -15,4 +15,4 @@
     textureResolution: 1024
     maxElevationInMeters: 1000
     seed: 25
-    biomeList: normalBiome
+    biomeList: "normalBiome"
