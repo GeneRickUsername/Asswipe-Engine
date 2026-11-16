@@ -14,7 +14,10 @@ public class ProtoIdYamlConverter : IYamlTypeConverter
     public object ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
     {
         var scalar = parser.Consume<Scalar>();
-        // Construct ProtoId<T>(scalar.Value) using reflection
+
+        if (string.IsNullOrEmpty(scalar.Value) || scalar.Value == "null")
+            return Activator.CreateInstance(type, (string?)null)!;
+
         return Activator.CreateInstance(type, scalar.Value)!;
     }
 
@@ -26,7 +29,6 @@ public class ProtoIdYamlConverter : IYamlTypeConverter
             return;
         }
 
-        // Write as standard string scalar in YAML
         var idProperty = type.GetProperty("Id")?.GetValue(value) as string ?? string.Empty;
         emitter.Emit(new Scalar(idProperty));
     }
