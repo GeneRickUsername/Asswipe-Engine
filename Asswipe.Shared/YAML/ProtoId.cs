@@ -1,58 +1,41 @@
-﻿using System;
-using System.Runtime.InteropServices;
-
-namespace Asswipe.Shared.YAML;
+﻿﻿namespace Asswipe.Shared.YAML;
 
 /// <summary>
-/// A type-safe prototype ID that stores characters inline (blittable/unmanaged) 
-/// so it is 100% compatible with Flecs ECS while maintaining full string ergonomics.
+/// A type-safe wrapper around a prototype string ID.
 /// </summary>
-[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-public unsafe struct ProtoId<T> : IEquatable<ProtoId<T>>, IEquatable<string> where T : class, IPrototype
+public readonly record struct ProtoId<T>(string Id) : IEquatable<string>, IComparable<ProtoId<T>> where T : class, IPrototype
 {
-    // Inline fixed buffer: stores up to 31 characters + null terminator directly in the struct memory.
-    // Size can be adjusted (e.g., 16, 32, 64) depending on your longest ID name.
-    public fixed char Buffer[32];
-
-    public ProtoId(string? id)
+    public static implicit operator string(ProtoId<T> protoId)
     {
-        if (string.IsNullOrEmpty(id)) return;
-
-        fixed (char* ptr = Buffer)
-        {
-            int len = Math.Min(id.Length, 31);
-            for (int i = 0; i < len; i++)
-            {
-                ptr[i] = id[i];
-            }
-            ptr[len] = '\0';
-        }
+        return protoId.Id;
     }
 
-    public string Id
+    public static implicit operator ProtoId<T>(T proto)
     {
-        get
-        {
-            fixed (char* ptr = Buffer)
-            {
-                return new string(ptr, 0, 32).TrimEnd('\0');
-            }
-        }
+        return new ProtoId<T>(proto.ID);
     }
 
-    public bool IsValid => !string.IsNullOrEmpty(Id);
+    public static implicit operator ProtoId<T>(string id)
+    {
+        return new ProtoId<T>(id);
+    }
 
-    // --- Seamless Implicit Conversions ---
-    public static implicit operator string?(ProtoId<T> protoId) => protoId.Id;
-    public static implicit operator ProtoId<T>(string? id) => new(id);
+    public static implicit operator ProtoId<T>?(string? id)
+    {
+        return id == null ? default(ProtoId<T>?) : new ProtoId<T>(id);
+    }
 
-    // --- Equality & Comparison ---
-    public bool Equals(ProtoId<T> other) => string.Equals(Id, other.Id, StringComparison.Ordinal);
-    public bool Equals(string? other) => string.Equals(Id, other, StringComparison.Ordinal);
-    public override bool Equals(object? obj) => obj is ProtoId<T> other && Equals(other);
+    public bool Equals(string? other)
+    {
+        return Id == other;
+    }
 
-    public int CompareTo(ProtoId<T> other) => string.Compare(Id, other.Id, StringComparison.Ordinal);
+    public int CompareTo(ProtoId<T> other)
+    {
+        return string.Compare(Id, other.Id, StringComparison.Ordinal);
+    }
 
-    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Id);
-    public override string ToString() => Id;
+    public string AsType() => Id;
+
+    public override string ToString() => Id ?? string.Empty;
 }
