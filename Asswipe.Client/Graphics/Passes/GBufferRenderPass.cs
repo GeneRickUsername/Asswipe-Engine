@@ -54,7 +54,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
         DescriptorPoolSize poolSize = new()
         {
             Type = DescriptorType.StorageBuffer,
-            DescriptorCount = 4 // 2 descriptors in total within 1 set
+            DescriptorCount = 2 // 2 descriptors in total within 1 set
         };
 
         DescriptorPoolCreateInfo poolInfo = new()

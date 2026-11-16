@@ -47,11 +47,14 @@ public abstract class EngineApp : EngineClass, IDisposable
         _height = height;
     }
 
-    public void InitializeAndRun()
+    public void InitializeAndRun(bool standalone = false)
     {
         try
         {
             InternalLoad();
+
+            if (standalone)
+                Core.SpawnMapFromFilePath("Assets/Maps/test.yml");
 
             Stopwatch stopwatch = Stopwatch.StartNew();
             Stopwatch logicStopwatch = new();
@@ -107,7 +110,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         }
         catch (Exception ex)
         {
-            LogError($"{ex.Message}");
+            LogError($"[Engine Crash] Full Exception Details:\n{ex}");
+            if (System.Diagnostics.Debugger.IsAttached)
+                System.Diagnostics.Debugger.Break();
+            throw;
         }
     }
 
@@ -137,7 +143,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();
         ShadowPass.Initialize(ShadowSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
-        GBufferPass = new GBufferRenderPass();
+        GBufferPass = new GBufferRenderPass();  
         GBufferPass.Initialize(GBufferSkinningSet1Layout);
 
         Core.Initialize();

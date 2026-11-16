@@ -254,18 +254,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         {
                             if (planetBiomeOffsets.ContainsKey(item.PlanetEntity)) continue;
 
-                            var biomeListProto = Proto.Index(item.PlanetConfig.BiomeList);
-                            uint count = (uint)biomeListProto.Biomes.Count;
-
+                            uint count = ((uint)item.PlanetConfig.BiomeList.Count);
                             planetBiomeOffsets[item.PlanetEntity] = currentGlobalBiomeIndex;
 
                             for (int i = 0; i < count; i++)
                             {
-                                var biomeProto = Proto.Index<BiomePrototype>(biomeListProto.Biomes[i].Id);
+                                var biomeProto = Proto.Index(item.PlanetConfig.BiomeList[i]);
                                 globalBiomeSpan[(int)(currentGlobalBiomeIndex + i)] = new GpuBiomeData
                                 {
                                     Color = biomeProto.Color,
-                                    Precipitation = biomeProto.Percipitation,
+                                    Precipitation = biomeProto.Precipitation,
                                     Temperature = biomeProto.Temperature
                                 };
                             }
@@ -311,7 +309,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                                 // Look up the precomputed biome offsets for this planet
                                 uint bOffset = planetBiomeOffsets[planetEntity];
-                                uint bCount = (uint)Proto.Index<BiomeListPrototype>(planetConfig.BiomeList.Id).Biomes.Count;
+                                uint bCount = (uint)planetConfig.BiomeList.Count;
 
                                 mappedTerrainSsbo[terrainBatchSize] = new TerrainInstanceData
                                 {

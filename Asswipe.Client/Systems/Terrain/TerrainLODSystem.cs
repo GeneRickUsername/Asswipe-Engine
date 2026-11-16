@@ -52,7 +52,7 @@ public sealed class TerrainLODSystem : EntitySystem
     {
         World.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainLODSystem")
             .Kind(Ecs.OnUpdate)
-            .Iter((Iter it, Span<QuadtreeComponent> quadtrees, Span<TerrainChunkComponent> chunks, Span<TransformComponent> transforms) =>
+            .Iter((Iter it, Field<QuadtreeComponent> quadtrees, Field<TerrainChunkComponent> chunks, Field<TransformComponent> transforms) =>
             {
                 var camera = _camera.GetCamera();
 

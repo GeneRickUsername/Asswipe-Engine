@@ -114,14 +114,26 @@ public sealed partial class MaterialLoadSystem : EntitySystem
             }
             else if (vkType == DescriptorType.StorageBuffer || vkType == DescriptorType.StorageBufferDynamic)
             {
-                // Retrieve your TerrainInstanceSsbo from your GBufferRenderPass or buffer manager
-                var terrainSsbo = _gbuffer.TerrainInstanceSsbo; // Adjust reference depending on where it's stored
+                // Match based on binding index or resource path name
+                VulkanBuffer targetBuffer;
+                if (bindingConfig.Binding == 1)
+                {
+                    targetBuffer = _gbuffer.TerrainInstanceSsbo;
+                }
+                else if (bindingConfig.Binding == 2)
+                {
+                    targetBuffer = _gbuffer.GlobalBiomeSsbo;
+                }
+                else
+                {
+                    throw new Exception($"[MaterialLoadSystem] Unhandled storage buffer binding index: {bindingConfig.Binding}");
+                }
 
                 bufferInfos[validWrites] = new DescriptorBufferInfo
                 {
-                    Buffer = terrainSsbo.Handle,
+                    Buffer = targetBuffer.Handle,
                     Offset = 0,
-                    Range = terrainSsbo.Size
+                    Range = targetBuffer.Size
                 };
                 writes[validWrites].PBufferInfo = &bufferInfos[validWrites];
                 validWrites++;

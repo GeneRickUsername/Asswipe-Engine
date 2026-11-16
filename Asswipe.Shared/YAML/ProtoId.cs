@@ -1,41 +1,30 @@
-﻿﻿namespace Asswipe.Shared.YAML;
+﻿using System;
 
-/// <summary>
-/// A type-safe wrapper around a prototype string ID.
-/// </summary>
-public readonly record struct ProtoId<T>(string Id) : IEquatable<string>, IComparable<ProtoId<T>> where T : class, IPrototype
+namespace Asswipe.Shared.YAML;
+
+public struct ProtoId<T> : IEquatable<ProtoId<T>>, IEquatable<string> where T : class, IPrototype
 {
-    public static implicit operator string(ProtoId<T> protoId)
+    // Make Id have an init or set accessor so reflection and serialization can write to it cleanly
+    public string? Id { get; set; }
+
+    public ProtoId(string? id)
     {
-        return protoId.Id;
+        Id = string.IsNullOrEmpty(id) ? null : id;
     }
 
-    public static implicit operator ProtoId<T>(T proto)
-    {
-        return new ProtoId<T>(proto.ID);
-    }
+    public bool IsValid => !string.IsNullOrEmpty(Id);
 
-    public static implicit operator ProtoId<T>(string id)
-    {
-        return new ProtoId<T>(id);
-    }
+    // --- Seamless Implicit Conversions ---
+    public static implicit operator string?(ProtoId<T> protoId) => protoId.Id;
+    public static implicit operator ProtoId<T>(string? id) => new(id);
 
-    public static implicit operator ProtoId<T>?(string? id)
-    {
-        return id == null ? default(ProtoId<T>?) : new ProtoId<T>(id);
-    }
+    // --- Equality & Comparison ---
+    public bool Equals(ProtoId<T> other) => string.Equals(Id, other.Id, StringComparison.Ordinal);
+    public bool Equals(string? other) => string.Equals(Id, other, StringComparison.Ordinal);
+    public override bool Equals(object? obj) => obj is ProtoId<T> other && Equals(other);
 
-    public bool Equals(string? other)
-    {
-        return Id == other;
-    }
+    public int CompareTo(ProtoId<T> other) => string.Compare(Id, other.Id, StringComparison.Ordinal);
 
-    public int CompareTo(ProtoId<T> other)
-    {
-        return string.Compare(Id, other.Id, StringComparison.Ordinal);
-    }
-
-    public string AsType() => Id;
-
+    public override int GetHashCode() => Id != null ? StringComparer.Ordinal.GetHashCode(Id) : 0;
     public override string ToString() => Id ?? string.Empty;
 }

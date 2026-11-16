@@ -59,11 +59,6 @@ void main() {
         }
     }
 
-    if (height > 0.82) {
-        float snowBlend = clamp((height - 0.82) / 0.18, 0.0, 1.0);
-        bestColor = mix(bestColor, vec3(0.95, 0.95, 0.95), snowBlend);
-    }
-
     outAlbedo = vec4(bestColor, 1.0);
     outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 1.0);
     outMaterial = vec4(0.0, 0.1, 0.0, 1.0);

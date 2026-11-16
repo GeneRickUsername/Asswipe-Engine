@@ -10,6 +10,6 @@ public class BiomePrototype : IPrototype
     public string ID { get; set; } = string.Empty;
 
     public Vector4 Color;
-    public float Percipitation;
+    public float Precipitation;
     public float Temperature;
 }

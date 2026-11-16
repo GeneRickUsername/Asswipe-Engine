@@ -1,6 +1,7 @@
 using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Pipelines.Shaders;
 using Asswipe.Shared.Components.Planet;
@@ -13,30 +14,28 @@ namespace Asswipe.Systems.Planet;
 public sealed class PlanetSystem : EntitySystem
 {
     [Dependency] private VulkanTextureManager _texture = default!;
+    [Dependency] private GBufferRenderPass _gbuffer = default!;
 
     private PlanetComputePipeline? _planetPipeline;
     public Dictionary<Entity, float[]> PlanetData = new();
 
     public override void RegisterSystem()
     {
-        // Reuse a single pipeline instance rather than instantiating on every observer invocation
         _planetPipeline ??= new PlanetComputePipeline();
 
         World.Observer<PlanetComponent>("OnPlanetConfigured")
             .Event(Ecs.OnSet)
             .Each((Entity entity, ref PlanetComponent config) =>
             {
-                // Prevent infinite loop re-entry if already generated
                 if (config.IsGenerated) return;
 
-                // 1. Generate Tectonic Point history on CPU using the Planet's Seed
+                // 1. Generate Tectonic Hierarchy
                 (TectonicPoint[] plates, PlateCell[] cells) = GenerateTectonicHierarchy(
                     config.TectonicPointCount,
                     config.PlateCellCount,
                     config.Seed
                 );
 
-                // 2. Dispatch compute execution
                 var width = config.TextureResolution;
                 var height = config.TextureResolution / 2;
 
@@ -48,7 +47,6 @@ public sealed class PlanetSystem : EntitySystem
                     height
                 );
 
-                // 3. Update the component values
                 config.RawHeightTextureId = _texture.RegisterTexture(rawTex);
                 config.ErodedHeightTextureId = _texture.RegisterTexture(erodedTex);
                 config.IsGenerated = true;
@@ -57,18 +55,50 @@ public sealed class PlanetSystem : EntitySystem
                 _texture.SaveTextureToDisk(config.RawHeightTextureId, $"Planet_{entity.Id}_RawHeight.hdr", width, height);
                 _texture.SaveTextureToDisk(config.ErodedHeightTextureId, $"Planet_{entity.Id}_ErodedHeight.hdr", width, height);
 
+                // 2. Populate GlobalBiomeSSBO mapped memory from the Planet's BiomeListPrototype
+                if (config.BiomeList.Count > 0)
+                {
+                    var biomeSsbo = _gbuffer.GlobalBiomeSsbo;
+                    unsafe
+                    {
+                        if (biomeSsbo.MappedPtr != null)
+                        {
+                            unsafe
+                            {
+                                GpuBiomeData* mappedBiomes = (GpuBiomeData*)biomeSsbo.MappedPtr;
+                                int count = Math.Min(config.BiomeList.Count, 100);
+
+                                for (int i = 0; i < count; i++)
+                                {
+                                    var b = Proto.Index(config.BiomeList[i]);
+                                    mappedBiomes[i] = new GpuBiomeData
+                                    {
+                                        Color = b.Color,
+                                        Precipitation = b.Precipitation,
+                                        Temperature = b.Temperature,
+                                        Padding = default
+                                    };
+                                }
+                            }
+                            LogInfo($"Uploaded {config.BiomeList.Count} biomes to GlobalBiomeSSBO for entity {entity.Id}");
+                        }
+                    }
+                }
+
+                // 3. Assign Material Component with paths mapping to your 3 YAML bindings
                 entity.Set(new MaterialComponent
                 {
                     DescriptorSetPrototype = new ProtoId<DescriptorSetPrototype>("terrainMaterial"),
                     ResourcePaths = new string[]
                     {
-                        $"Planet_{entity.Id}_ErodedHeight.hdr",
-                        "TerrainInstanceSSBO"
+                        $"Planet_{entity.Id}_ErodedHeight.hdr", // Binding 0: CombinedImageSampler
+                        "TerrainInstanceSSBO",                   // Binding 1: StorageBuffer
+                        "GlobalBiomeSSBO"                        // Binding 2: StorageBuffer
                     }
                 });
 
                 entity.Set(config);
-                LogInfo($"Planet generation completed for entity {entity.Id} (Seed: {config.Seed}). RawHeightTextureId: {config.RawHeightTextureId}, ErodedHeightTextureId: {config.ErodedHeightTextureId}");
+                LogInfo($"Planet generation completed for entity {entity.Id} (Seed: {config.Seed})");
             });
     }
 

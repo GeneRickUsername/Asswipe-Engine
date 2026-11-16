@@ -76,13 +76,15 @@ public sealed partial class PrototypeManager
                                             elemField.SetValue(elemInstance, convertedElemVal);
                                         }
                                     }
-                                    listInstance.Add(elemInstance);
+                                    int addedIndex = listInstance.Add(elemInstance);
+                                     LogInfo($"{field.Name}[{addedIndex}]: {elemInstance}");
                                 }
                                 else
                                 {
                                     // Element is a primitive/string (e.g. List<string> or List<ProtoId<EntityPrototype>>)
                                     object convertedElemVal = ConvertValue(elementRaw, elementType, deserializer, serializer);
-                                    listInstance.Add(convertedElemVal);
+                                    int addedIndex = listInstance.Add(convertedElemVal);
+                                     LogInfo($"{field.Name}[{addedIndex}]: {convertedElemVal}");
                                 }
                             }
 
@@ -106,6 +108,7 @@ public sealed partial class PrototypeManager
 
                                 object complexObject = constructor.Invoke(convertedArgs);
                                 field.SetValue(instance, complexObject);
+                                LogInfo($"{field.Name.ToString()} {field.GetValue(instance)?.ToString()}");
                             }
                             else
                             {
@@ -117,6 +120,7 @@ public sealed partial class PrototypeManager
                     {
                         object convertedVal = ConvertValue(rawVal, field.FieldType, deserializer, serializer);
                         field.SetValue(instance, convertedVal);
+                         LogInfo($"{field.Name.ToString()} {field.GetValue(instance)?.ToString()}");
                     }
                 }
                 catch (Exception ex)
@@ -165,7 +169,6 @@ public sealed partial class PrototypeManager
                     if (storedComponent != null)
                     {
                         /*
-
                         Console.WriteLine($"[PrototypeManager] Adding Component '{type.Name}' to Entity Prototype '{bp.ID}'");
                         foreach (FieldInfo fieldInfo in fields)
                         {
@@ -181,7 +184,7 @@ public sealed partial class PrototypeManager
                                 Console.WriteLine($"   â””â”€â”€ {fieldInfo.Name} ({fieldInfo.FieldType.Name}) [Count: {dict.Count}]:");
                                 foreach (System.Collections.DictionaryEntry entry in dict)
                                 {
-                                    Console.WriteLine($"       â”œâ”€â”€ [{entry.Key}]: {FormatValue(entry.Value)}");
+                                    Console.WriteLine($"       â”œâ”€â”€ [{entry.Key}]: {(entry.Value)}");
                                 }
                             }
                             // 2. LISTS & ARRAYS (excluding string which is also IEnumerable)
@@ -192,7 +195,7 @@ public sealed partial class PrototypeManager
 
                                 for (int i = 0; i < items.Count; i++)
                                 {
-                                    Console.WriteLine($"       â”œâ”€â”€ [{i}]: {FormatValue(items[i])}");
+                                    Console.WriteLine($"       â”œâ”€â”€ [{i}]: {(items[i])}");
                                 }
                             }
                             // 3. STANDARD PRIMITIVES & STRUCTS

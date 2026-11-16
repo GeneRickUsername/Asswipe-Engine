@@ -17,7 +17,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         // 1. Initialization System (OnLoad)
         World.System<RigidBodyComponent, TransformComponent>("PhysicsInitSystem")
             .Kind(Ecs.OnLoad)
-            .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
+            .Iter((Iter it, Field<RigidBodyComponent> bodies, Field<TransformComponent> transforms) =>
             {
                 var boxShape = new Box(1f, 1f, 1f);
                 var shapeIndex = _physics.Simulation.Shapes.Add(boxShape);
@@ -49,7 +49,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         // 2. Physics Execution System (Iter-based)
         World.System<RigidBodyComponent, TransformComponent>("PhysicsUpdateSystem")
             .Kind<PhysicsPipeline>()
-            .Iter((Iter it, Span<RigidBodyComponent> bodies, Span<TransformComponent> transforms) =>
+            .Iter((Iter it, Field<RigidBodyComponent> bodies, Field<TransformComponent> transforms) =>
             {
                 float deltaTime = World.DeltaTime();
 

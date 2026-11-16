@@ -16,7 +16,7 @@ public sealed class PlanetGravitySystem : EntitySystem
     {
         World.System<PlanetComponent, TransformComponent>("PlanetGravitySystem")
             .Kind(Ecs.OnUpdate)
-            .Iter((Iter it, Span<PlanetComponent> planets, Span<TransformComponent> transforms) =>
+            .Iter((Iter it, Field<PlanetComponent> planets, Field<TransformComponent> transforms) =>
             {
                 // Option A: Obtain typed ref directly from your custom wrapper
                 ref var callbacks = ref _physics.GravityCallbacks;

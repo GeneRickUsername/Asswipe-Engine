@@ -37,13 +37,13 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         // =========================================================================
         World.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent>("CascadeSystem")
             .Kind(Ecs.OnUpdate)
-            .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers) =>
+            .Iter((Iter it, Field<TransformComponent> transforms, Field<LightProbeComponent> probes, Field<RadianceProbeGatherComponent> gathers) =>
             {
                 if (!World.Has<RenderFrameContextComponent>()) return;
 
                 // Pre-cache scene lights ONCE per system iteration batch rather than per-probe
                 _cachedLightCount = 0;
-                World.Query<TransformComponent, LightComponent>().Iter((Iter lightIt, Span<TransformComponent> lightTransforms, Span<LightComponent> lights) =>
+                World.Query<TransformComponent, LightComponent>().Iter((Iter lightIt, Field<TransformComponent> lightTransforms, Field<LightComponent> lights) =>
                 {
                     for (int i = 0; i < lightIt.Count(); i++)
                     {
@@ -102,7 +102,7 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         // =========================================================================
         World.System<TransformComponent, LightProbeComponent, RadianceProbeGatherComponent, CascadeProbeTagComponent>("SphericalHarmonicsEncodingSystem")
             .Kind(Ecs.OnStore)
-            .Iter((Iter it, Span<TransformComponent> transforms, Span<LightProbeComponent> probes, Span<RadianceProbeGatherComponent> gathers, Span<CascadeProbeTagComponent> tags) =>
+            .Iter((Iter it, Field<TransformComponent> transforms, Field<LightProbeComponent> probes, Field<RadianceProbeGatherComponent> gathers, Field<CascadeProbeTagComponent> tags) =>
             {
                 if (!World.Has<RenderFrameContextComponent>()) return;
 
