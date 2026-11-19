@@ -206,7 +206,7 @@ void main() {
     int octaves            = 5;
     float lacunarity       = 2.0;
     float gain             = 0.5;
-    vec2 heightOffset      = vec2(-0.65, 0.0);
+    vec2 heightOffset      = vec2(-0.05, 0.05);
 
     // 4. Compute Fade Target
     float fadeTarget = clamp((rawHeight - 0.5) * 2.0, -1.0, 1.0);
@@ -244,7 +244,7 @@ void main() {
     float phi = uv.y * 3.14159265359 - 1.57079632679;
     float latitude = abs(phi) / 1.57079632679; 
 
-    float equatorSeaLevelTempF = 85.0; 
+    float equatorSeaLevelTempF = 110.0; 
     float poleSeaLevelTempF = -110.0; 
     float baseTempF = mix(equatorSeaLevelTempF, poleSeaLevelTempF, pow(latitude, 1.25));
 

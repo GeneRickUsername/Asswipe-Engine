@@ -13,7 +13,7 @@
     tectonicPointCount: 12
     plateCellCount: 500
     textureResolution: 1024
-    maxElevationInMeters: 1000
+    maxElevationInMeters: 200
     seed: 25
     biomeList:
     - desert

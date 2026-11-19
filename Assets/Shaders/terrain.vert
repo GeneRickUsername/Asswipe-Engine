@@ -84,8 +84,8 @@ void main() {
     fragPrecipitation = climateSample.g;
     fragTemperature = climateSample.b;
 
-    float totalRadius = inst.planetRadius + (fragHeightSample * inst.maxElevation);
-    
+    float totalRadius = max(1.0, inst.planetRadius + (fragHeightSample * inst.maxElevation) + inPosition.z);
+
     vec3 localWorldPos = unitSpherePoint * totalRadius;
     vec3 worldPos = localWorldPos + inst.planetCenter.xyz;
 
