@@ -10,20 +10,20 @@
   - type: ChildSpawner
     children:
     - childProto
-  - type: IKSetup
-    chains:
-    - endEffectorBone: "hand.L"
-      chainLength: 3
-      targetEntityName: "LeftHandTarget"
-    - endEffectorBone: "foot.R"
-      chainLength: 3
-      targetEntityName: "RightFootTarget"
-    constraints:
-    - boneName: "upper_arm.L"
-      type: "Hinge"
-      hingeAxis: [1.0, 0.0, 0.0]
-      minAngle: 0.0
-      maxAngle: 140.0
-    - boneName: "shoulder.L"
-      type: "Cone"
-      maxAngle: 60.0
+  # - type: IKSetup
+  #   chains:
+  #   - endEffectorBone: "hand.L"
+  #     chainLength: 3
+  #     targetEntityName: "LeftHandTarget"
+  #   - endEffectorBone: "foot.R"
+  #     chainLength: 3
+  #     targetEntityName: "RightFootTarget"
+  #   constraints:
+  #   - boneName: "upper_arm.L"
+  #     type: "Hinge"
+  #     hingeAxis: [1.0, 0.0, 0.0]
+  #     minAngle: 0.0
+  #     maxAngle: 140.0
+  #   - boneName: "shoulder.L"
+  #     type: "Cone"
+  #     maxAngle: 60.0
