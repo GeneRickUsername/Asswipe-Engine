@@ -6,9 +6,10 @@ namespace Asswipe.Shared.Engine.Visualizer;
 
 public class ClientEntityInspectorItem
 {
-    public Id EntityId { get; set; }
+    public int EntityId { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public ObservableCollection<ClientComponentInspectorItem> Components { get; } = new();
+    public ObservableCollection<ClientEntityInspectorItem> Children { get; } = new();
 }
 
 public class ClientComponentInspectorItem

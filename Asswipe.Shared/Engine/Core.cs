@@ -1,8 +1,6 @@
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
-using Asswipe.Shared.Pipelines;
 using Asswipe.Shared.YAML;
-using static Flecs.NET.Bindings.flecs;
 
 namespace Asswipe.Shared.Engine;
 
@@ -18,11 +16,6 @@ public sealed class Core : EngineClass, IDisposable
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
     public NetworkDirtyManager NetworkDirtyManager { get; }
-    public Entity PrePhysicsPipeline { get; }
-    public Entity PhysicsPipeline { get; }
-    public Entity PostPhysicsPipeline { get; }
-    public Entity RenderPipeline { get; }
-    public Entity ShadowPipeline { get; }
 
     private double _elapsedTime;
     private const double PhysicsStartDelay = 10.0;
@@ -32,14 +25,9 @@ public sealed class Core : EngineClass, IDisposable
     {
         IsServer = server;
         Instance = this;
-        World = World.Create();
 
-        if (IsServer)
-        {
-            World.Import<Ecs.Meta>();
-            World.Import<Ecs.Units>();
-            World.Import<Ecs.Stats>();
-        }
+        // 1. Create a clean Arch World instance (no plugin imports required)
+        World = World.Create();
 
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
@@ -49,13 +37,6 @@ public sealed class Core : EngineClass, IDisposable
         NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
-
-        World.Set<EcsRest>(default);
-        PrePhysicsPipeline = World.Pipeline().With<PrePhysicsPipeline>().Build();
-        PhysicsPipeline = World.Pipeline().With<PhysicsPipeline>().Build();
-        PostPhysicsPipeline = World.Pipeline().With<PostPhysicsPipeline>().Build();
-        RenderPipeline = World.Pipeline().With<RenderPipeline>().Build();
-        ShadowPipeline = World.Pipeline().With<ShadowPipeline>().Build();
     }
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")
@@ -66,6 +47,7 @@ public sealed class Core : EngineClass, IDisposable
     public void RegisterSystems()
     {
         SystemRegistry.AutoRegisterAllSystems(this, World);
+        EventBus.Initialize(SystemRegistry.GetAllSystems());
     }
 
     public Entity SpawnFromPrototype(string protoName, Dictionary<Type, Dictionary<string, object>>? fieldOverrides = null)
@@ -78,21 +60,25 @@ public sealed class Core : EngineClass, IDisposable
     public void TickUpdate(float deltaTime)
     {
         _elapsedTime += deltaTime;
-        World.RunPipeline(PrePhysicsPipeline, deltaTime);
-        World.Progress(deltaTime);
+
+        // 2. Drive your systems via your SystemRegistry phases instead of Flecs pipelines
+        SystemRegistry.RunPrePhysics(deltaTime);
+        SystemRegistry.RunMain(deltaTime);
+
         if (_elapsedTime >= PhysicsStartDelay)
-            World.RunPipeline(PhysicsPipeline, deltaTime);
-        World.RunPipeline(PostPhysicsPipeline, deltaTime);
+            SystemRegistry.RunPhysics(deltaTime);
+
+        SystemRegistry.RunPostPhysics(deltaTime);
     }
 
     public void TickRender(float deltaTime)
     {
-        World.RunPipeline(RenderPipeline, deltaTime);
+        SystemRegistry.RunRender(deltaTime);
     }
 
     public void RunShadowPass(float deltaTime)
     {
-        World.RunPipeline(ShadowPipeline, deltaTime);
+        SystemRegistry.RunShadow(deltaTime);
     }
 
     public void Dispose()

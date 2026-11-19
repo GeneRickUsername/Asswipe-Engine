@@ -17,7 +17,6 @@ public struct PlanetComponent : IComponent
     public float MaxElevationInMeters;
     public uint MeshId;
     public int Seed;
-    public string Test;
     public List<ProtoId<BiomePrototype>> BiomeList = new(){
         "tundra",
         "polar",

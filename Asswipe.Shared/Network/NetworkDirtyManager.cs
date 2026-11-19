@@ -1,9 +1,11 @@
-﻿namespace Asswipe.Shared.Network;
+﻿using Arch.Core.Extensions;
+
+namespace Asswipe.Shared.Network;
 
 public class NetworkDirtyManager : EngineClass
 {
     // Tracks Entity -> Set of dirty Component Types
-    private readonly Dictionary<Id, HashSet<Type>> _dirtyEntities = new();
+    private readonly Dictionary<int, HashSet<Type>> _dirtyEntities = new();
 
     public bool IsServer { get; set; } = false; // Set to true on server initialization
 
@@ -14,7 +16,7 @@ public class NetworkDirtyManager : EngineClass
         if (!IsServer || !entity.IsAlive()) return;
 
         // Use a unique identifier or entity ID
-        Id entityId = entity.Id; // Or however your engine tracks unique entity keys
+        var entityId = entity.Id; // Or however your engine tracks unique entity keys
 
         if (!_dirtyEntities.TryGetValue(entityId, out var dirtyComps))
         {

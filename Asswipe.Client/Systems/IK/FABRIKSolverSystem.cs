@@ -1,27 +1,38 @@
 using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Pipelines;
 using Silk.NET.Maths;
 
 namespace Asswipe.Systems.IK;
 
 public sealed partial class FABRIKSolverSystem : EntitySystem
 {
+    // Arch: Declarative query description for IK chains
+    private readonly QueryDescription _ikQueryDesc = new QueryDescription()
+        .WithAll<TransformComponent, IKChainComponent>();
+
+    // Route execution to the PostPhysics phase in your SystemRegistry schedule
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+
     public override void RegisterSystem()
     {
-        // Runs during OnUpdate before final TransformRecursionSystem
-        World.System<TransformComponent, IKChainComponent>("FABRIKSolverSystem")
-            .Kind<PostPhysicsPipeline>()
-            .Each((endEffector, ref _, ref ik) =>
-            {
-                SolveChain(endEffector, ref ik);
-            });
+        // Initialization if needed
     }
 
-    private static void SolveChain(Entity endEffector, ref IKChainComponent ik)
+    public override void Update(float deltaTime)
+    {
+        // Arch query execution over all entities with an IK chain component
+        Core.World.Query(in _ikQueryDesc, (Entity endEffector, ref TransformComponent _, ref IKChainComponent ik) =>
+        {
+            SolveChain(endEffector, ref ik);
+        });
+    }
+
+    private void SolveChain(Entity endEffector, ref IKChainComponent ik)
     {
         if (ik.ChainLength <= 0) return;
 
@@ -31,9 +42,11 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         for (int i = 0; i <= ik.ChainLength; i++)
         {
-            if (!current.IsAlive() || !current.Has<TransformComponent>()) break;
+            if (current == default || !current.Has<TransformComponent>()) break;
             chain.Add(current);
-            current = current.Parent();
+
+            if (current.Has<ParentComponent>())
+                current = current.Get<ParentComponent>().Parent;
         }
 
         int boneCount = chain.Count;
@@ -57,7 +70,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         }
 
         // Determine Target Position
-        Vector3 targetPos = ik.TargetEntity.IsAlive() && ik.TargetEntity.Has<TransformComponent>()
+        bool hasValidTarget = ik.TargetEntity != default && ik.TargetEntity.Has<TransformComponent>();
+        Vector3 targetPos = hasValidTarget
             ? ik.TargetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat()
             : ik.TargetPosition;
 
@@ -89,7 +103,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                     positions[i] = positions[i + 1] + dir * lengths[i];
 
                     // Apply rotational constraints during backward pass
-                    ApplyConstraints(chain, positions, i, isForward: false);
+                    ApplyConstraints(chain, positions, i);
                 }
 
                 // --- STAGE 2: FORWARD REACH (Root -> Effector) ---
@@ -100,16 +114,16 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                     positions[i + 1] = positions[i] + dir * lengths[i];
 
                     // Apply rotational constraints during forward pass
-                    ApplyConstraints(chain, positions, i, isForward: true);
+                    ApplyConstraints(chain, positions, i);
                 }
             }
         }
 
-        // 4. Write Calculated Positions Back to Flecs Entities as Local Transforms
+        // 4. Write Calculated Positions Back to Arch Entities as Local Transforms
         ApplyPositionsToEntities(chain, positions);
     }
 
-    private static void ApplyConstraints(List<Entity> chain, Vector3[] positions, int index, bool isForward)
+    private void ApplyConstraints(List<Entity> chain, Vector3[] positions, int index)
     {
         Entity entity = chain[index];
         if (!entity.Has<IKJointConstraintComponent>()) return;
@@ -140,19 +154,23 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         }
     }
 
-    private static void ApplyPositionsToEntities(List<Entity> chain, Vector3[] worldPositions)
+    private void ApplyPositionsToEntities(List<Entity> chain, Vector3[] worldPositions)
     {
         for (int i = 0; i < chain.Count; i++)
         {
             Entity entity = chain[i];
-            ref var transform = ref entity.GetMut<TransformComponent>();
+            ref var transform = ref entity.Get<TransformComponent>();
 
             if (i == 0)
             {
                 // Root keeps its world position, or local relative to parent if it has one
-                if (entity.Parent().IsAlive() && entity.Parent().Has<TransformComponent>())
+                Entity? parent = null;
+
+                if (entity.TryGet<ParentComponent>(out var p))
+                    parent = p.Parent; // Replace with custom parent lookup if needed
+                if (parent is { } && parent.Value.Has<TransformComponent>())
                 {
-                    Matrix4X4<double> parentWorld = entity.Parent().Get<TransformComponent>().WorldMatrix;
+                    Matrix4X4<double> parentWorld = parent.Value.Get<TransformComponent>().WorldMatrix;
                     Matrix4X4.Invert(parentWorld, out Matrix4X4<double> invParent);
                     transform.Position = Vector3D.Transform(worldPositions[i].ToDouble(), invParent);
                 }
@@ -178,8 +196,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                 }
             }
 
-            // Flag entity so TransformObserverSystem updates matrices
-            entity.Add<TransformDirtyComponent>();
+            // Flag entity so TransformObserverSystem updates matrices (Arch: Add or set component)
+            if (!entity.Has<TransformDirtyComponent>())
+                AddComponent(entity, new TransformDirtyComponent());
         }
     }
 }

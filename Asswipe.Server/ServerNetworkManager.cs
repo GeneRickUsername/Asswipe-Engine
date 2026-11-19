@@ -1,5 +1,7 @@
 ﻿using System.Collections.Concurrent;
 using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes;
@@ -14,6 +16,9 @@ public class ServerNetworkManager : EngineClass
     [Dependency] private readonly ServerEntityManager _entity = default!;
     [Dependency] private readonly NetworkEntityRegistry _net = default!;
     [Dependency] private readonly NetworkMessageManager _message = default!;
+    [Dependency] private readonly Core _core = default!;
+
+    // Arch World reference (injected or assigned during server initialization)
     private NetManager? _netServer;
     private const int Port = 7777;
     private const string AppConnectionKey = "AsswipeEngine_Key";
@@ -61,14 +66,15 @@ public class ServerNetworkManager : EngineClass
             _sessions[peer] = session;
             LogInfo($"Session created for peer: {peer.Address}");
 
-            Entity playerEntity = _entity.SpawnReplicated(PlayerPrototype, new Vector3(0, 5, 0));
+            // Pass the Arch world instance into SpawnReplicated
+            Entity playerEntity = _entity.SpawnReplicated(_core.World, PlayerPrototype, new Vector3(0, 5, 0));
 
-            if (playerEntity.IsAlive() && _net.TryGetNetId(playerEntity, out NetEntity netEntity))
+            if (playerEntity != default && playerEntity.IsAlive() && _net.TryGetNetId(playerEntity, out NetEntity netEntity))
             {
-                // 2. Bind entity to session so ServerPvsSystem can track it immediately
+                // Bind entity to session so ServerPvsSystem can track it immediately
                 session.CameraEntity = netEntity;
 
-                // 3. Send assignment packet to this specific client
+                // Send assignment packet to this specific client
                 var assignMsg = new AssignedPlayerEntityMessage
                 {
                     NetEntityId = netEntity.Id
@@ -102,7 +108,7 @@ public class ServerNetworkManager : EngineClass
                 {
                     var responseWriter = new NetDataWriter();
                     responseWriter.Put("Asswipe Official Dev Server");
-                    responseWriter.Put(_sessions.Count());
+                    responseWriter.Put(_sessions.Count);
                     _netServer?.SendUnconnectedMessage(responseWriter, remoteEndPoint);
                 }
             }

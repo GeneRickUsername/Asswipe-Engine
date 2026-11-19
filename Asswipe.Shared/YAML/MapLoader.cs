@@ -1,3 +1,5 @@
+using Arch.Core;
+using Asswipe.Shared.Engine;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -56,7 +58,7 @@ public class MapLoader : EngineClass
                 Entity spawnedEntity;
                 if (string.IsNullOrEmpty(protoName))
                 {
-                    spawnedEntity = _world.Entity();
+                    spawnedEntity = _world.Create();
                 }
                 else
                 {
@@ -68,7 +70,20 @@ public class MapLoader : EngineClass
                     spawnedUidToEntityMap[entry.Uid] = spawnedEntity;
 
                     // Virtual hook for child classes to handle individual entity post-processing
-                    OnEntityLoaded(entry.Uid, spawnedEntity, entry.Components);
+                    OnEntityLoaded(entry.Uid, spawnedEntity, entry.Components, protoName);
+                    
+                    // 4. Fire EntitySpawnedEvent via Arch.Bus (using ref)
+                    var spawnedEvent = new EntitySpawnedEvent(spawnedEntity);
+                    EventBus.Send(ref spawnedEvent);
+
+                    // 5. Fire ComponentAddedEvent for each instantiated component via Arch.Bus (using ref)
+                    foreach (var component in entry.Components)
+                    {
+                        var addedEvent = new ComponentAddedEvent(spawnedEntity, component.GetType());
+                        EventBus.Send(ref addedEvent);
+                        var setEvent = new ComponentSetEvent(spawnedEntity, component.GetType());
+                        EventBus.Send(ref setEvent);
+                    }
                 }
             }
         }
@@ -80,7 +95,7 @@ public class MapLoader : EngineClass
     /// <summary>
     /// Extension hook called immediately after an entity from the map is successfully spawned.
     /// </summary>
-    protected virtual void OnEntityLoaded(int mapUid, Entity entity, List<Dictionary<string, object>> rawComponents)
+    protected virtual void OnEntityLoaded(int mapUid, Entity entity, List<Dictionary<string, object>> rawComponents, string protoName)
     {
         // Base implementation does nothing. Overridden on the server.
     }

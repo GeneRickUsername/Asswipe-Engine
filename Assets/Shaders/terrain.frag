@@ -50,8 +50,11 @@ void main() {
     uint count = min(fragBiomeCount, 50u); // Max per-planet cap
     for (uint i = 0u; i < count; i++) {
         BiomeData biome = globalBiomes[fragBiomeOffset + i];
-        vec2 biomeClimate = vec2(biome.precipitation, biome.temperature);
-        
+
+        // Crush temperature from [-150, 150] into [0, 1] to match texture space
+        float normalizedTemp = clamp((biome.temperature + 150.0) / 300.0, 0.0, 1.0);
+        vec2 biomeClimate = vec2(biome.precipitation, normalizedTemp);
+
         float dist = distance(climateCoords, biomeClimate);
         if (dist < minDistance) {
             minDistance = dist;

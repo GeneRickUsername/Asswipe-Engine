@@ -1,3 +1,5 @@
+using Arch.Core;
+using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
@@ -12,62 +14,68 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 {
     [Dependency] private PhysicsContext _physics = default!;
 
+    // Arch: Declarative query descriptions for physics entities
+    private readonly QueryDescription _physicsInitQueryDesc = new QueryDescription()
+        .WithAll<RigidBodyComponent, TransformComponent>();
+
+    private readonly QueryDescription _physicsUpdateQueryDesc = new QueryDescription()
+        .WithAll<RigidBodyComponent, TransformComponent>();
+
+    // Route execution to the Physics phase in your SystemRegistry schedule
+    public override ExecutionPhase Phase => ExecutionPhase.Physics;
+
     public override void RegisterSystem()
     {
-        // 1. Initialization System (OnLoad)
-        World.System<RigidBodyComponent, TransformComponent>("PhysicsInitSystem")
-            .Kind(Ecs.OnLoad)
-            .Iter((Iter it, Field<RigidBodyComponent> bodies, Field<TransformComponent> transforms) =>
-            {
-                var boxShape = new Box(1f, 1f, 1f);
-                var shapeIndex = _physics.Simulation.Shapes.Add(boxShape);
+        // Initialization if needed
+    }
 
-                BodyInertia inertia = boxShape.ComputeInertia(1f);
-                float speculativeMargin = 0.05f;
-                var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
-                var activity = BodyDescription.GetDefaultActivity(boxShape);
+    public override void Update(float deltaTime)
+    {
+        // =========================================================================
+        // 1. INITIALIZATION PASS (Handles uncreated rigidbodies on load/spawn)
+        // =========================================================================
+        Core.World.Query(in _physicsInitQueryDesc, (Entity entity, ref RigidBodyComponent body, ref TransformComponent transform) =>
+        {
+            if (body.IsCreated) return;
 
-                for (int i = 0; i < it.Count(); i++)
-                {
-                    ref var body = ref bodies[i];
-                    if (body.IsCreated) continue;
+            var boxShape = new Box(1f, 1f, 1f);
+            var shapeIndex = _physics.Simulation.Shapes.Add(boxShape);
 
-                    ref var transform = ref transforms[i];
+            BodyInertia inertia = boxShape.ComputeInertia(1f);
+            float speculativeMargin = 0.05f;
+            var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
+            var activity = BodyDescription.GetDefaultActivity(boxShape);
 
-                    var bodyDescription = BodyDescription.CreateDynamic(
-                        new RigidPose(transform.Position.ToFloat(), transform.Rotation),
-                        inertia,
-                        collidable,
-                        activity
-                    );
+            var bodyDescription = BodyDescription.CreateDynamic(
+                new RigidPose(transform.Position.ToFloat(), transform.Rotation),
+                inertia,
+                collidable,
+                activity
+            );
 
-                    body.Handle = _physics.Simulation.Bodies.Add(bodyDescription);
-                    body.IsCreated = true;
-                }
-            });
+            body.Handle = _physics.Simulation.Bodies.Add(bodyDescription);
+            body.IsCreated = true;
+        });
 
-        // 2. Physics Execution System (Iter-based)
-        World.System<RigidBodyComponent, TransformComponent>("PhysicsUpdateSystem")
-            .Kind<PhysicsPipeline>()
-            .Iter((Iter it, Field<RigidBodyComponent> bodies, Field<TransformComponent> transforms) =>
-            {
-                float deltaTime = World.DeltaTime();
+        // =========================================================================
+        // 2. PHYSICS EXECUTION & SYNC PASS
+        // =========================================================================
+        if (deltaTime <= 0f) return;
 
-                _physics.Update(deltaTime);
+        _physics.Update(deltaTime);
 
-                for (int i = 0; i < it.Count(); i++)
-                {
-                    ref var body = ref bodies[i];
-                    if (!body.IsCreated) continue;
+        Core.World.Query(in _physicsUpdateQueryDesc, (Entity entity, ref RigidBodyComponent body, ref TransformComponent transform) =>
+        {
+            if (!body.IsCreated) return;
 
-                    BodyReference bodyRef = _physics.Simulation.Bodies[body.Handle];
-                    ref var transform = ref transforms[i];
+            BodyReference bodyRef = _physics.Simulation.Bodies[body.Handle];
 
-                    transform.Position = bodyRef.Pose.Position.ToDouble();
-                    transform.Rotation = bodyRef.Pose.Orientation;
+            transform.Position = bodyRef.Pose.Position.ToDouble();
+            transform.Rotation = bodyRef.Pose.Orientation;
 
-                    it.Entity(i).Add<TransformDirtyComponent>();
-                }
-            });
+            // Flag entity so TransformObserverSystem updates matrices (Arch: Add or set component)
+            if (!entity.Has<TransformDirtyComponent>())
+                AddComponent(entity, new TransformDirtyComponent());
+        });
     }
 }

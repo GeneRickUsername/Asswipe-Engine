@@ -1,2 +1,2 @@
-global using Flecs.NET.Core;
+global using Arch.Core;
 global using Asswipe.Engine;

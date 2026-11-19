@@ -1,3 +1,4 @@
+using System.Numerics;
 using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine.Extensions;
@@ -16,6 +17,13 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public VulkanMeshManager MeshManager;
     public uint TerrainId = 0;
 
+    // Arch: Declarative query descriptions for ray tracing instance collection
+    private readonly QueryDescription _meshQueryDesc = new QueryDescription()
+        .WithAll<RenderMeshComponent, TransformComponent>();
+
+    private readonly QueryDescription _terrainQueryDesc = new QueryDescription()
+        .WithAll<QuadtreeComponent, TransformComponent>();
+
     public SceneRayTracingManager()
     {
         if (!_vulkan.Vk.TryGetDeviceExtension(_vulkan.Instance, _vulkan.Device, out KhrAccelerationStructure khrAccel))
@@ -33,8 +41,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
     {
-        Span<AccelerationStructureInstanceKHR> instances = GetSceneInstances(world);
-        //if (instances.IsEmpty) return;
+        AccelerationStructureInstanceKHR[] instances = GetSceneInstances(world);
+        if (instances.Length == 0) return;
 
         // 1. Upload instances and trigger TLAS build commands into the command buffer
         Tlas.Build(cmd, instances, bufferManager);
@@ -62,8 +70,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     {
         var instances = new List<AccelerationStructureInstanceKHR>();
 
-        // 1. Collect standard meshes
-        world.Query<RenderMeshComponent, TransformComponent>().Each((e, ref meshComp, ref transform) =>
+        // 1. Collect standard meshes using Arch query
+        world.Query(in _meshQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
         {
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
@@ -79,18 +87,18 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             });
         });
 
-        // 2. Collect terrain chunks sharing the single base grid BLAS
+        // 2. Collect terrain chunks sharing the single base grid BLAS using Arch query
         VulkanMeshAsset? sharedTerrainMesh = MeshManager.GetMesh(TerrainId);
         if (sharedTerrainMesh != null && sharedTerrainMesh.BlasDeviceAddress != 0)
         {
-            world.Query<QuadtreeComponent, TransformComponent>().Each((e, ref node, ref transform) =>
+            world.Query(in _terrainQueryDesc, (Entity e, ref QuadtreeComponent node, ref TransformComponent transform) =>
             {
                 instances.Add(new AccelerationStructureInstanceKHR
                 {
                     Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
                     InstanceCustomIndex = (uint)e.Id, // Used in RT shaders to lookup chunk height parameters
                     Mask = 0xFF,
-                    InstanceShaderBindingTableRecordOffset = 1, // Optional: separate hit group for terrain raymarching
+                    InstanceShaderBindingTableRecordOffset = 1, // Separate hit group for terrain raymarching
                     Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                     AccelerationStructureReference = sharedTerrainMesh.BlasDeviceAddress
                 });
@@ -100,7 +108,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         return instances.ToArray();
     }
 
-    private unsafe TransformMatrixKHR ConvertToVulkanMatrix(System.Numerics.Matrix4x4 m)
+    private unsafe TransformMatrixKHR ConvertToVulkanMatrix(Matrix4x4 m)
     {
         TransformMatrixKHR vulkanTransform = default;
         float* dst = vulkanTransform.Matrix;

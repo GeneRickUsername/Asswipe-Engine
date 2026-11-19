@@ -1,3 +1,4 @@
+using Arch.Core.Extensions;
 using Asswipe.Client.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -5,44 +6,39 @@ using BepuPhysics.Collidables;
 
 namespace Asswipe.Systems.Terrain;
 
-public sealed class TerrainColliderCleanupObserver : EntitySystem
+public sealed partial class TerrainColliderCleanupObserver : EntitySystem
 {
     [Dependency] private PhysicsContext _physics = default!;
 
-    public override void RegisterSystem()
+    public override void RegisterSystem() { }
+
+    // Now accepts the concrete event type, which plays nicely with the source generator
+    [Event]
+    public void OnTerrainColliderRemoved(ref ComponentRemovedEvent ev)
     {
-        World.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
-            .Event(Ecs.OnRemove)
-            .Each((entity, ref collider) =>
-            {
-                // Guard 1: Ignore colliders that were never fully created/initialized
-                if (!collider.IsCreated)
-                {
-                    return;
-                }
+        if (!(ev.ComponentType == typeof(TerrainColliderComponent) || !ev.Entity.Has(ev.ComponentType)))
+            return;
 
-                var simulation = _physics.Simulation;
-                var pool = _physics.BufferPool;
+        var collider = ev.Entity.Get<TerrainColliderComponent>();
 
-                // Guard 2: Verify the static body exists in Bepu before removing
-                if (simulation.Statics.StaticExists(collider.StaticHandle))
-                {
-                    // Remove static body from simulation (and broad-phase tree)
-                    simulation.Statics.Remove(collider.StaticHandle);
-                }
+        if (!collider.IsCreated) return;
 
-                // Guard 3: Verify ShapeIndex validity before retrieving and disposing shape
-                if (collider.ShapeIndex.Exists)
-                {
-                    // Retrieve and dispose the mesh shape (returns triangle buffer to pool)
-                    ref var meshShape = ref simulation.Shapes.GetShape<Mesh>(collider.ShapeIndex.Index);
-                    meshShape.Dispose(pool);
+        var simulation = _physics.Simulation;
+        var pool = _physics.BufferPool;
 
-                    // Remove shape from simulation shape set
-                    simulation.Shapes.Remove(collider.ShapeIndex);
-                }
+        if (simulation.Statics.StaticExists(collider.StaticHandle))
+            simulation.Statics.Remove(collider.StaticHandle);
 
-                collider.IsCreated = false;
-            });
+        if (collider.ShapeIndex.Exists)
+        {
+            LogInfo($"{collider.ShapeIndex.Index}");
+            LogInfo($"{simulation.Shapes}");
+            LogInfo($"{_physics.Simulation.ToString()}");
+            ref var meshShape = ref simulation.Shapes.GetShape<Mesh>(collider.ShapeIndex.Index);
+            meshShape.Dispose(pool);
+            simulation.Shapes.Remove(collider.ShapeIndex);
+        }
     }
+
+    public override void Update(float deltaTime) { }
 }

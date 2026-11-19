@@ -13,8 +13,8 @@ public static class PrototypeManagerExtensions
     /// <summary>
     /// Try fetching a prototype using a strongly typed ProtoId<T>.
     /// </summary>
-    public static bool TryIndex<T>(this PrototypeManager manager, ProtoId<T> protoId, out T? prototype) where T : class, IPrototype
+    public static T? TryIndex<T>(this PrototypeManager manager, ProtoId<T> protoId) where T : class, IPrototype
     {
-        return manager.TryIndex(protoId.Id, out prototype);
+        return manager.TryIndex<T>(protoId.Id);
     }
 }

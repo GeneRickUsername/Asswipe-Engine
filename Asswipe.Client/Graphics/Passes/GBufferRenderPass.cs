@@ -134,5 +134,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
 
         InstanceSsbo?.Dispose();
         GlobalBoneSsbo?.Dispose();
+        TerrainInstanceSsbo?.Dispose();
+        GlobalBiomeSsbo?.Dispose();
     }
 }

@@ -1,13 +1,6 @@
-using System.Numerics;
-using Asswipe.Client.Components.Context;
-using Asswipe.Client.Components.Graphics;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Engine;
-
 namespace Asswipe.Systems;
 
+/*
 public class CanvasAnchorSystem : EntitySystem
 {
     public override void RegisterSystem()
@@ -103,3 +96,4 @@ public class CanvasAnchorSystem : EntitySystem
         return activeCam;
     }
 }
+*/

@@ -1,61 +1,71 @@
 ﻿using System.Numerics;
 using System.Reflection;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Engine.Visualizer;
+using Asswipe.Shared.YAML;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Shared.Network;
 
 public static class EntityComponentHelper
 {
-    private static readonly List<Type> ReplicatedComponentTypes = new();
+    private static readonly List<Type> ReplicatedComponentTypes;
+    private static readonly MethodInfo? CachedSerializeMethodTemplate;
+    private static readonly MethodInfo? CachedDeserializeMethodTemplate;
+    private static readonly MethodInfo? CachedInspectMethodTemplate;
 
     static EntityComponentHelper()
     {
         ReplicatedComponentTypes = AppDomain.CurrentDomain.GetAssemblies()
-            .SelectMany(assembly => assembly.GetTypes())
+            .SelectMany(assembly =>
+            {
+                try { return assembly.GetTypes(); }
+                catch { return Type.EmptyTypes; }
+            })
             .Where(t => t.IsValueType && !t.IsEnum && typeof(IComponent).IsAssignableFrom(t))
             .ToList();
+
+        // 2. Cache internal helper method templates
+        CachedSerializeMethodTemplate = typeof(EntityComponentHelper).GetMethod(nameof(SerializeComponentInternal), BindingFlags.NonPublic | BindingFlags.Static);
+        CachedDeserializeMethodTemplate = typeof(EntityComponentHelper).GetMethod(nameof(DeserializeComponentInternal), BindingFlags.NonPublic | BindingFlags.Static);
+        CachedInspectMethodTemplate = typeof(EntityComponentHelper).GetMethod(nameof(InspectTypedComponent), BindingFlags.NonPublic | BindingFlags.Static);
     }
 
     public static IReadOnlyList<Type> GetReplicatedComponentTypes() => ReplicatedComponentTypes;
 
     public static bool HasComponentDynamic(Entity entity, Type componentType)
     {
-        var method = typeof(Entity).GetMethods()
-            .FirstOrDefault(m => m.Name == "Has" && m.IsGenericMethod && m.GetParameters().Length == 0);
+        var world = World.Worlds[entity.WorldId];
+        var method = typeof(World).GetMethods()
+            .FirstOrDefault(m => m.Name == "Has"
+                              && m.IsGenericMethod
+                              && m.GetGenericArguments().Length == 1
+                              && m.GetParameters().Length == 1
+                              && m.GetParameters()[0].ParameterType == typeof(Entity));
 
         if (method == null) return false;
 
         var genericMethod = method.MakeGenericMethod(componentType);
-        return (bool)(genericMethod.Invoke(entity, null) ?? false);
+        return (bool)(genericMethod.Invoke(world, new object[] { entity }) ?? false);
     }
 
     public static void SerializeComponentDynamic(Entity entity, Type componentType, NetDataWriter writer)
     {
-        var serializeMethod = typeof(EntityComponentHelper)
-            .GetMethod(nameof(SerializeTypedComponent), BindingFlags.NonPublic | BindingFlags.Static)
-            ?.MakeGenericMethod(componentType);
-
-        serializeMethod?.Invoke(null, new object[] { entity, writer });
+        CachedSerializeMethodTemplate?.MakeGenericMethod(componentType).Invoke(null, new object[] { entity, writer });
     }
 
-    public static void DeserializeComponentDynamic(Entity entity, Type componentType, NetDataReader reader)
+    public static void DeserializeComponentDynamic(World world, Entity entity, Type componentType, NetDataReader reader)
     {
-        var deserializeMethod = typeof(EntityComponentHelper)
-            .GetMethod(nameof(DeserializeTypedComponent), BindingFlags.NonPublic | BindingFlags.Static)
-            ?.MakeGenericMethod(componentType);
-
-        deserializeMethod?.Invoke(null, new object[] { entity, reader });
+        CachedDeserializeMethodTemplate?.MakeGenericMethod(componentType).Invoke(null, new object[] { entity, reader, world });
     }
 
-    private static void SerializeTypedComponent<T>(Entity entity, NetDataWriter writer) where T : struct
+    private static void SerializeComponentInternal<T>(Entity entity, NetDataWriter writer) where T : struct
     {
         var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        if (fields.Length == 0) return; // Tag component
 
-        // If it's a tag component (0 fields), we don't need to write any field data
-        if (fields.Length == 0) return;
-
-        ref T componentInstance = ref entity.GetMut<T>();
+        ref T componentInstance = ref entity.Get<T>();
         foreach (var field in fields)
         {
             object? val = field.GetValue(componentInstance);
@@ -63,21 +73,24 @@ public static class EntityComponentHelper
         }
     }
 
-    private static void DeserializeTypedComponent<T>(Entity entity, NetDataReader reader) where T : struct
+    private static void DeserializeComponentInternal<T>(Entity entity, NetDataReader reader, World world) where T : struct
     {
-        // Ensure component/tag is registered in the client world context
-        entity.CsWorld().Component<T>();
-
         var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance);
 
-        // If it's a zero-field struct, it's a Tag! Use entity.Add instead of entity.Set
+        // 1. If it's a zero-field tag component, add it immediately
         if (fields.Length == 0)
         {
-            entity.Add<T>();
+            if (!entity.Has<T>())
+            {
+                entity.Add<T>();
+                var addEv = new ComponentAddedEvent(entity, typeof(T));
+                EventBus.Send(ref addEv);
+            }
             return;
         }
 
-        T componentInstance = default;
+        // 2. Read all fields into a fresh local struct instance (isolated from ECS storage)
+        T componentInstance = entity.Has<T>() ? entity.Get<T>() : default;
         object boxed = componentInstance;
 
         foreach (var field in fields)
@@ -87,7 +100,28 @@ public static class EntityComponentHelper
         }
 
         componentInstance = (T)boxed;
-        entity.Set(ref componentInstance);
+
+        // 3. Determine if this is an Add or an Update
+        bool alreadyExists = entity.Has<T>();
+
+        if (!alreadyExists)
+        {
+            // Attach to Arch first
+            entity.Add(ref world, componentInstance);
+
+            // Fire ComponentAddedEvent AFTER data is fully populated
+            var addEv = new ComponentAddedEvent(entity, typeof(T));
+            EventBus.Send(ref addEv);
+        }
+        else
+        {
+            // Update existing component data in Arch
+            entity.Set(ref world, componentInstance);
+        }
+
+        // 4. Always fire ComponentSetEvent once the final data is committed
+        var setEv = new ComponentSetEvent(entity, typeof(T));
+        EventBus.Send(ref setEv);
     }
 
     private static void WriteFieldData(NetDataWriter writer, Type type, object? value)
@@ -113,10 +147,15 @@ public static class EntityComponentHelper
         }
         else if (type.IsEnum)
         {
-            // UNIVERSAL ENUM HANDLER: Automatically maps to its underlying integral primitive type
             var underlyingType = Enum.GetUnderlyingType(type);
             var underlyingVal = Convert.ChangeType(value, underlyingType);
             WriteFieldData(writer, underlyingType, underlyingVal);
+        }
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ProtoId<>))
+        {
+            // Extract the string Id value from the ProtoId<T> property using reflection
+            string? idVal = (string?)type.GetProperty("Id")?.GetValue(value);
+            writer.Put(idVal ?? string.Empty);
         }
         else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
         {
@@ -158,10 +197,15 @@ public static class EntityComponentHelper
         }
         else if (type.IsEnum)
         {
-            // UNIVERSAL ENUM READER: Reads the underlying primitive and converts back to Enum
             var underlyingType = Enum.GetUnderlyingType(type);
             var underlyingVal = ReadFieldData(reader, underlyingType);
             return Enum.ToObject(type, underlyingVal!);
+        }
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ProtoId<>))
+        {
+            string idStr = reader.GetString();
+            // Instantiate ProtoId<T> dynamically using its string constructor
+            return Activator.CreateInstance(type, new object?[] { idStr });
         }
         else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
         {
@@ -194,6 +238,8 @@ public static class EntityComponentHelper
     public static List<ClientComponentInspectorItem> InspectComponents(Entity entity)
     {
         var result = new List<ClientComponentInspectorItem>();
+        if (CachedInspectMethodTemplate == null) return result;
+
         foreach (var compType in ReplicatedComponentTypes)
         {
             if (HasComponentDynamic(entity, compType))
@@ -203,11 +249,8 @@ public static class EntityComponentHelper
                     ComponentName = compType.Name
                 };
 
-                var inspectMethod = typeof(EntityComponentHelper)
-                    .GetMethod(nameof(InspectTypedComponent), BindingFlags.NonPublic | BindingFlags.Static)
-                    ?.MakeGenericMethod(compType);
-
-                if (inspectMethod?.Invoke(null, new object[] { entity }) is List<ClientFieldInspectorItem> fields)
+                var inspectMethod = CachedInspectMethodTemplate.MakeGenericMethod(compType);
+                if (inspectMethod.Invoke(null, new object[] { entity }) is List<ClientFieldInspectorItem> fields)
                 {
                     foreach (var f in fields)
                     {
@@ -224,7 +267,7 @@ public static class EntityComponentHelper
     private static List<ClientFieldInspectorItem> InspectTypedComponent<T>(Entity entity) where T : struct
     {
         var fieldsList = new List<ClientFieldInspectorItem>();
-        ref T instance = ref entity.GetMut<T>();
+        ref T instance = ref entity.Get<T>();
         var fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance);
 
         foreach (var field in fields)
@@ -242,12 +285,20 @@ public static class EntityComponentHelper
     private static string FormatValue(object? val)
     {
         if (val == null) return "null";
+
+        // Check if it's a list/enumerable (excluding strings)
         if (val is System.Collections.IEnumerable enumerable && val is not string)
         {
-            int count = 0;
-            foreach (var _ in enumerable) count++;
-            return $"List<{count} items>";
+            var items = new List<string>();
+            foreach (var item in enumerable)
+            {
+                items.Add(item?.ToString() ?? "null");
+            }
+
+            // Formats output nicely as: [Item1, Item2, Item3]
+            return $"[{string.Join(", ", items)}]";
         }
+
         return val.ToString() ?? "null";
     }
 }

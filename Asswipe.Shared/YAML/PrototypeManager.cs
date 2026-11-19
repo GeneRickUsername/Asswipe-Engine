@@ -9,14 +9,46 @@ public sealed partial class PrototypeManager : EngineClass
 {
     public readonly IComponentRegistry ComponentRegistry;
     private readonly World _world;
-    private readonly Dictionary<string, Entity> _prototypes = new();
+
+    // Store blueprint templates directly
+    private readonly Dictionary<string, EntityPrototype> _prototypes = new(StringComparer.OrdinalIgnoreCase);
+
     public readonly Dictionary<Type, Dictionary<string, IPrototype>> _dataPrototypes = new();
     private readonly Dictionary<string, Type> _prototypeTypes = new();
+
+    // Reusable YamlDotNet instances configured with custom type converters
+    private readonly IDeserializer _deserializer;
+    private readonly ISerializer _serializer;
 
     public PrototypeManager(World world, IComponentRegistry componentRegistry)
     {
         _world = world;
         ComponentRegistry = componentRegistry;
+
+        // 1. Build YamlDotNet instances once
+        var builder = new DeserializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .IgnoreUnmatchedProperties();
+
+        // Automatically discover and register all custom IYamlTypeConverters in the assembly
+        var converterTypes = typeof(PrototypeManager).Assembly.GetTypes()
+            .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t)
+                     && !t.IsInterface
+                     && !t.IsAbstract
+                     && t.GetConstructor(Type.EmptyTypes) != null);
+
+        foreach (var converterType in converterTypes)
+        {
+            var converter = (IYamlTypeConverter)Activator.CreateInstance(converterType)!;
+            builder.WithTypeConverter(converter);
+            LogInfo($"Registered YAML Type Converter: {converterType.Name}");
+        }
+
+        _deserializer = builder.Build();
+        _serializer = new SerializerBuilder()
+            .WithNamingConvention(CamelCaseNamingConvention.Instance)
+            .Build();
+
         RegisterPrototypeTypes();
     }
 
@@ -29,7 +61,7 @@ public sealed partial class PrototypeManager : EngineClass
             .SelectMany(a =>
             {
                 try { return a.GetTypes(); }
-                catch { return Type.EmptyTypes; } // Catch dynamic/unloads safely
+                catch { return Type.EmptyTypes; }
             })
             .Where(t => typeof(IPrototype).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract);
 
@@ -54,28 +86,6 @@ public sealed partial class PrototypeManager : EngineClass
 
         var deferredEntityBlueprints = new List<EntityPrototype>();
 
-        // YamlDotNet instances
-        var builder = new DeserializerBuilder()
-        .WithNamingConvention(CamelCaseNamingConvention.Instance)
-        .IgnoreUnmatchedProperties();
-
-        // Automatically discover and instantiate all custom IYamlTypeConverters in the assembly
-        var converterTypes = typeof(PrototypeManager).Assembly.GetTypes()
-            .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t)
-                     && !t.IsInterface
-                     && !t.IsAbstract
-                     && t.GetConstructor(Type.EmptyTypes) != null);
-
-        foreach (var converterType in converterTypes)
-        {
-            var converter = (IYamlTypeConverter)Activator.CreateInstance(converterType)!;
-            builder.WithTypeConverter(converter);
-        }
-
-        var deserializer = builder.Build();
-
-        var serializer = new SerializerBuilder().Build();
-
         foreach (string filePath in Directory.EnumerateFiles(directoryPath, "*.*", SearchOption.AllDirectories)
                      .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
                                  f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)))
@@ -83,20 +93,19 @@ public sealed partial class PrototypeManager : EngineClass
             try
             {
                 string content = File.ReadAllText(filePath);
-                var rawList = deserializer.Deserialize<List<Dictionary<string, object>>>(content);
+                var rawList = _deserializer.Deserialize<List<Dictionary<string, object>>>(content);
 
                 if (rawList == null) continue;
 
                 foreach (var rawDoc in rawList)
                 {
-                    // Check for the mandatory 'type' node
                     if (!rawDoc.TryGetValue("type", out object? rawType) || rawType is not string typeName)
                     {
                         LogWarning($"Node missing string 'type' in '{filePath}'. Skipping.");
                         continue;
                     }
 
-                    // 1. FLECS ENTITY BLUEPRINT ROUTE (Check this FIRST so entities aren't treated as flat data prototypes)
+                    // 1. ENTITY BLUEPRINT ROUTE
                     if (typeName.Equals("entity", StringComparison.OrdinalIgnoreCase))
                     {
                         var bp = ParseBlueprintFromYamlData(rawDoc);
@@ -105,11 +114,11 @@ public sealed partial class PrototypeManager : EngineClass
                             deferredEntityBlueprints.Add(bp);
                         }
                     }
-                    // 2. DATA PROTOTYPE ROUTE (e.g. "ShaderPrototype", "ChildPrototype")
+                    // 2. DATA PROTOTYPE ROUTE (e.g. "ShaderPrototype")
                     else if (_prototypeTypes.TryGetValue(char.ToUpperInvariant(typeName[0]) + typeName.Substring(1), out Type? targetType))
                     {
-                        string yamlText = serializer.Serialize(rawDoc);
-                        if (deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
+                        string yamlText = _serializer.Serialize(rawDoc);
+                        if (_deserializer.Deserialize(yamlText, targetType) is IPrototype dataProto)
                         {
                             _dataPrototypes[targetType][dataProto.ID] = dataProto;
                             LogInfo($"Registered Data Prototype [{targetType.Name}]: '{dataProto.ID}'");
@@ -127,12 +136,28 @@ public sealed partial class PrototypeManager : EngineClass
             }
         }
 
-        // 3. BUILD FLECS PREFABS
-        // Sort so base entity prefabs build before child prefabs
+        // 3. BUILD ENTITY BLUEPRINTS (Resolving Parent Inheritance)
         foreach (var bp in deferredEntityBlueprints.OrderBy(b => string.IsNullOrEmpty(b.Parent) ? 0 : 1))
         {
-            BuildFlecsPrefab(bp, deserializer, serializer);
+            BuildBlueprint(bp);
         }
+    }
+
+    private void BuildBlueprint(EntityPrototype bp)
+    {
+        if (!string.IsNullOrEmpty(bp.Parent) && _prototypes.TryGetValue(bp.Parent, out EntityPrototype? parentBp))
+        {
+            foreach (var (compKey, compVal) in parentBp.Components)
+            {
+                if (!bp.Components.ContainsKey(compKey))
+                {
+                    bp.Components[compKey] = compVal;
+                }
+            }
+        }
+
+        _prototypes[bp.ID] = bp;
+        LogInfo($"Cached Entity Prototype Blueprint: '{bp.ID}'");
     }
 
     private EntityPrototype? ParseBlueprintFromYamlData(Dictionary<string, object> doc)
@@ -166,9 +191,6 @@ public sealed partial class PrototypeManager : EngineClass
         return bp;
     }
 
-    /// <summary>
-    /// Fetch a data prototype by type and ID.
-    /// </summary>
     public T Index<T>(string id) where T : class, IPrototype
     {
         if (_dataPrototypes.TryGetValue(typeof(T), out var dict) &&
@@ -176,40 +198,17 @@ public sealed partial class PrototypeManager : EngineClass
         {
             return (T)proto;
         }
-
         throw new KeyNotFoundException($"Prototype [{typeof(T).Name}] with ID '{id}' was not found!");
     }
 
-    /// <summary>
-    /// Try fetching a data prototype safely without throwing exceptions.
-    /// </summary>
-    public bool TryIndex<T>(string id, out T? prototype) where T : class, IPrototype
+    public T? TryIndex<T>(string id) where T : class, IPrototype
     {
-        prototype = null;
         if (_dataPrototypes.TryGetValue(typeof(T), out var dict) &&
             dict.TryGetValue(id, out var proto))
         {
-            prototype = (T)proto;
-            return true;
+            return (T)proto;
         }
-        return false;
-    }
-
-    private object ConvertValue(object rawVal, Type targetType, IDeserializer deserializer, ISerializer serializer)
-    {
-        if (rawVal.GetType() == targetType || targetType.IsAssignableFrom(rawVal.GetType()))
-            return rawVal;
-
-        try
-        {
-            // Re-serialize raw YamlDotNet object to YAML string, then deserialize using configured converters
-            string yaml = serializer.Serialize(rawVal);
-            return deserializer.Deserialize(yaml, targetType)!;
-        }
-        catch
-        {
-            return Convert.ChangeType(rawVal, targetType);
-        }
+        return null;
     }
 
     public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)

@@ -11,8 +11,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Arch" Version="2.1.0" />
+    <!-- <PackageReference Include="Arch.EventBus" Version="1.0.2" /> -->
     <PackageReference Include="BepuPhysics" Version="2.4.0" />
-    <PackageReference Include="Flecs.NET.Release" Version="4.0.3" />
     <PackageReference Include="LiteNetLib" Version="2.1.4" />
     <PackageReference Include="OpenFontSharp" Version="1.0.0" />
     <PackageReference Include="Silk.NET" Version="2.23.0" />

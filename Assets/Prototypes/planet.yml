@@ -15,4 +15,14 @@
     textureResolution: 1024
     maxElevationInMeters: 1000
     seed: 25
-    biomeList: normalBiome
+    biomeList:
+    - desert
+    - grassland
+    - mediterranean
+    - polar
+    - savannah
+    - steppe
+    - taiga
+    - temperate_forest
+    - tropical_rainforest
+    - tundra

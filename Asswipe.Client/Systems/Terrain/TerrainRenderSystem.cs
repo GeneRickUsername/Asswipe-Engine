@@ -1,88 +1,106 @@
+using Arch.Core.Extensions;
 using Asswipe.Client.Components.Planet;
-using Asswipe.Client.Extensions;
-using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
+using Asswipe.Client.Systems.Planet;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Terrain;
-using Asswipe.Systems.Planet;
 
 namespace Asswipe.Systems.Terrain;
 
-public sealed class TerrainRenderSystem : EntitySystem
+public sealed partial class TerrainRenderSystem : EntitySystem
 {
     [Dependency] private PlanetSystem _planet = default!;
     [Dependency] private VulkanMeshManager _mesh = default!;
 
-    public override void RegisterSystem()
+    // Arch: Declarative query for dirty terrain render chunks
+    private readonly QueryDescription _terrainRenderQueryDesc = new QueryDescription()
+        .WithAll<QuadtreeComponent, TerrainChunkComponent>();
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+
+    public override void RegisterSystem() { }
+
+    // -------------------------------------------------------------------------
+    // 1. UPDATE SYSTEM: Generate meshes for dirty leaf chunks safely
+    // -------------------------------------------------------------------------
+    public override void Update(float deltaTime)
     {
-        // -------------------------------------------------------------------------
-        // 1. UPDATE SYSTEM: Generate meshes for dirty leaf chunks safely
-        // -------------------------------------------------------------------------
-        World.System<QuadtreeComponent, TerrainChunkComponent>("TerrainRenderSystem")
-            .Kind(Ecs.OnUpdate)
-            .Each((entity, ref node, ref chunk) =>
-            {
-                if (!chunk.IsDirty) return;
+        Core.World.Query(in _terrainRenderQueryDesc, (Entity entity, ref QuadtreeComponent node, ref TerrainChunkComponent chunk) =>
+        {
+            if (!chunk.IsDirty) return;
 
-                entity.Add<RenderTerrainComponent>();
-                //GenerateAndUploadMesh(entity, node, ref chunk);
-            });
-
-        // -------------------------------------------------------------------------
-        // 2. OBSERVERS: Handle split/merge cleanup events without recursion
-        // -------------------------------------------------------------------------
-        World.Observer<TerrainChunkComponent>("OnQuadtreeSplit")
-            .Event<QuadtreeSplitEvent>()
-            .With(Ecs.Wildcard)
-            .Each((entity, ref chunk) =>
+            // Ensure RenderTerrainComponent is present
+            if (!Core.World.Has<RenderTerrainComponent>(entity))
             {
-                chunk.IsDirty = false;
-                entity.Remove<RenderTerrainComponent>();
-                entity.Remove<RenderMeshComponent>();
-            });
+                Core.World.Add(entity, new RenderTerrainComponent());
+            }
 
-        World.Observer<TerrainChunkComponent>("OnQuadtreeMerge")
-            .Event<QuadtreeMergeEvent>()
-            .With(Ecs.Wildcard)
-            .Each((entity, ref chunk) =>
-            {
-                // Mark parent chunk as dirty so the update system regenerates its mesh
-                chunk.IsDirty = true;
-            });
+            // GenerateAndUploadMesh(entity, ref node, ref chunk);
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. OBSERVERS: Handle split/merge cleanup events without recursion
+    // -------------------------------------------------------------------------
+    [Event]
+    public void OnQuadtreeSplit(ref QuadtreeSplitEvent ev)
+    {
+        if (!ev.Entity.Has<TerrainChunkComponent>())
+            return;
+
+        Entity entity = ev.Entity;
+
+        ref var chunk = ref Core.World.Get<TerrainChunkComponent>(entity);
+        chunk.IsDirty = false;
+        SetComponent(entity, chunk);
+
+        if (entity.Has<RenderTerrainComponent>())
+            RemoveComponent<RenderTerrainComponent>(entity);
+
+        if (entity.Has<RenderMeshComponent>())
+            RemoveComponent<RenderMeshComponent>(entity);
+    }
+
+    [Event]
+    public void OnQuadtreeMerge(ref QuadtreeMergeEvent ev)
+    {
+        if (!ev.Entity.Has<TerrainChunkComponent>())
+            return;
+
+        ref var chunk = ref ev.Entity.Get<TerrainChunkComponent>();
+        chunk.IsDirty = true;
+        SetComponent(ev.Entity, chunk);
     }
 
     private void GenerateAndUploadMesh(
-    Entity entity,
-    in QuadtreeComponent node,
-    ref TerrainChunkComponent chunk)
+        Entity entity,
+        ref QuadtreeComponent node,
+        ref TerrainChunkComponent chunk)
     {
         Entity planetEntity = node.PlanetEntity;
         ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
 
         uint textureWidth = planetConfig.TextureResolution;
         uint textureHeight = planetConfig.TextureResolution / 2;
-        double maxDisplacementHeight = planetConfig.MaxElevationInMeters;
 
-        (Vertex[] vertices, uint[] indices, _) = TerrainMeshGenerator.GenerateChunkMeshData(
-            node,
-            chunk.Resolution,
-            _planet.PlanetData[node.PlanetEntity],
-            textureWidth,
-            textureHeight,
-            maxDisplacementHeight
-        );
+        // --- Mesh generation logic placeholders ---
+        // var (vertices, indices) = ...;
+        // uint meshId = _mesh.UploadDynamicMesh(vertices, indices);
 
-        uint meshId = _mesh.UploadDynamicMesh(vertices, indices);
+        // if (Core.World.Has<RenderMeshComponent>(entity))
+        // {
+        //     var oldComponent = Core.World.Get<RenderMeshComponent>(entity);
+        //     _mesh.UnloadMesh(oldComponent.MeshId);
+        //     SetComponent(entity, new RenderMeshComponent { MeshId = meshId });
+        // }
+        // else
+        // {
+        //     Core.World.Add(entity, new RenderMeshComponent { MeshId = meshId });
+        // }
 
-        if (entity.Has<RenderMeshComponent>())
-        {
-            var oldComponent = entity.Get<RenderMeshComponent>();
-            _mesh.UnloadMesh(oldComponent.MeshId);
-        }
-
-        entity.Set(new RenderMeshComponent { MeshId = meshId });
         chunk.IsDirty = false;
+        SetComponent(entity, chunk);
     }
 }

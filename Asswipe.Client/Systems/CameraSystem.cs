@@ -1,77 +1,76 @@
 using System.Numerics;
-using Asswipe.Client.Components.Context;
+using Arch.Core.Extensions;
+using Asswipe.Client.Context;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Pipelines;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems;
 
 public sealed class CameraSystem : EntitySystem
 {
-    private Query<CameraComponent, TransformComponent> _cameraQuery = default!;
+    // Arch: Define a declarative QueryDescription instead of Query<T1, T2>
+    private readonly QueryDescription _cameraQueryDesc = new QueryDescription()
+        .WithAll<CameraComponent, TransformComponent>();
+
+    // Wire to the PostPhysics phase as requested by your pipeline layout
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
     public override void RegisterSystem()
     {
-        _cameraQuery = World.Query<CameraComponent, TransformComponent>();
+        // Arch queries are executed on-demand via world.Query using descriptions.
+    }
 
-        World.System("CameraSystem")
-            .Kind<PostPhysicsPipeline>()
-            .Run((Iter it) =>
-            {
-                if (!World.Has<RenderFrameContextComponent>()) return;
-                ref var frameCtx = ref World.GetMut<RenderFrameContextComponent>();
+    public override void Update(float deltaTime)
+    {
+        float width = RenderFrameContext.ViewportWidth;
+        float height = RenderFrameContext.ViewportHeight;
+        if (width <= 0 || height <= 0) return;
 
-                float width = frameCtx.ViewportWidth;
-                float height = frameCtx.ViewportHeight;
-                if (width <= 0 || height <= 0) return;
+        float aspectRatio = width / height;
 
-                float aspectRatio = width / height;
+        var cameraData = GetCamera();
+        if (cameraData.entity == default || cameraData.camera is not { } cameraComp || cameraData.transform is not { } transform)
+            return;
 
-                var cameraData = GetCamera();
-                if (cameraData.entity == Entity.Null() || cameraData.camera is not { } cameraComp || cameraData.transform is not { } transform)
-                    return;
+        var position = transform.WorldMatrix.GetTranslation();
+        var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, transform.WorldMatrix);
+        var up = Vector3D.TransformNormal(Vector3D<double>.UnitY, transform.WorldMatrix);
 
-                var position = transform.WorldMatrix.GetTranslation();
-                var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, transform.WorldMatrix);
-                var up = Vector3D.TransformNormal(Vector3D<double>.UnitY, transform.WorldMatrix);
+        var view = Matrix4X4.CreateLookAt(position, position + forward, up);
 
-                var view = Matrix4X4.CreateLookAt(position, position + forward, up);
+        float fov = (float)(Math.Clamp(cameraComp.FieldOfView * Math.PI / 180, 0.001f, MathF.PI - 0.001f));
+        var proj = Matrix4X4.CreatePerspectiveFieldOfView(
+            (double)fov,
+            (double)aspectRatio,
+            cameraComp.NearClip,
+            cameraComp.FarClip
+        );
 
-                float fov = (float)(Math.Clamp(cameraComp.FieldOfView * Math.PI / 180, 0.001f, MathF.PI - 0.001f));
-                var proj = Matrix4X4.CreatePerspectiveFieldOfView(
-                    (double)fov,
-                    (double)aspectRatio,
-                    cameraComp.NearClip,
-                    cameraComp.FarClip
-                );
+        proj.M22 *= -1; // Flip Y for Vulkan
 
-                // Flip Y for Vulkan coordinate space
-                proj.M22 *= -1;
+        RenderFrameContext.ViewProjectionMatrix = (view * proj).ToFloat();
 
-                frameCtx.ViewProjectionMatrix = (view * proj).ToFloat();
+        if (!Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out RenderFrameContext.DeferredLightingPushConstants.InvViewProj))
+            LogWarning($"Failed to invert matrix {RenderFrameContext.ViewProjectionMatrix}");
 
-                if (!Matrix4x4.Invert(frameCtx.ViewProjectionMatrix, out frameCtx.DeferredLightingPushConstants.InvViewProj))
-                    LogWarning($"Failed to invert matrix {frameCtx.ViewProjectionMatrix}");
-
-                frameCtx.DeferredLightingPushConstants.CameraView = new Vector4(position.ToFloat(), 1);
-            });
+        RenderFrameContext.DeferredLightingPushConstants.CameraView = new Vector4(position.ToFloat(), 1);
     }
 
     /// <summary>
-    /// Finds and returns the active camera entity using the cached query.
+    /// Finds and returns the active camera entity using Arch's world query.
     /// </summary>
     public (Entity entity, CameraComponent? camera, TransformComponent? transform) GetCamera()
     {
-        Entity activeEntity = Entity.Null();
+        Entity activeEntity = default; // Arch uses default(Entity) instead of Entity.Null()
         CameraComponent? activeCam = null;
         TransformComponent? activeTransform = null;
 
-        _cameraQuery.Each((Entity e, ref CameraComponent cam, ref TransformComponent transform) =>
+        Core.World.Query(in _cameraQueryDesc, (Entity e, ref CameraComponent cam, ref TransformComponent transform) =>
         {
-            if (cam.IsActive && activeEntity == Entity.Null())
+            if (cam.IsActive && activeEntity == default)
             {
                 activeEntity = e;
                 activeCam = cam;
@@ -82,7 +81,7 @@ public sealed class CameraSystem : EntitySystem
         return (activeEntity, activeCam, activeTransform);
     }
 
-    public Vector3D<double> GetCameraWorldPosition()
+    public Vector3D<double> GetCameraWorldPosition(World world)
     {
         var camera = GetCamera();
         if (camera.transform is not { } transform)

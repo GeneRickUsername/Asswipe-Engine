@@ -1,18 +1,37 @@
 using System.Reflection;
-using LiteNetLib;
+using Arch.Core;
 
 namespace Asswipe.Shared.Engine;
+
+public enum ExecutionPhase
+{
+    PrePhysics,
+    Main,
+    Physics,
+    PostPhysics,
+    Render,
+    Shadow
+}
 
 public class SystemRegistry : EngineClass
 {
     private readonly Dictionary<Type, object> _systems = new();
 
+    // Group systems by execution phase for fast frame ticking
+    private readonly Dictionary<ExecutionPhase, List<IEntitySystem>> _phaseSystems = new()
+    {
+        { ExecutionPhase.PrePhysics, new() },
+        { ExecutionPhase.Main, new() },
+        { ExecutionPhase.Physics, new() },
+        { ExecutionPhase.PostPhysics, new() },
+        { ExecutionPhase.Render, new() },
+        { ExecutionPhase.Shadow, new() }
+    };
+
     public void AutoRegisterAllSystems(Core core, World world)
     {
-        // If a specific assembly is passed, use it. Otherwise, gather types from ALL loaded assemblies in the AppDomain.
         var systemTypes = new List<Type>();
 
-        // Loop through all assemblies currently loaded into the AppDomain
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
             try
@@ -24,18 +43,14 @@ public class SystemRegistry : EngineClass
             }
             catch (ReflectionTypeLoadException ex)
             {
-                // Some assemblies might throw if certain dependencies are missing; load what we can safely find
                 var types = ex.Types.Where(t => t != null && typeof(IEntitySystem).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract)!;
                 systemTypes.AddRange(types!);
             }
-            catch (Exception)
-            {
-                // Ignore system/dynamic assemblies that refuse reflection
-            }
+            catch (Exception) { /* Ignore restricted assemblies */ }
         }
 
         // =========================================================================
-        // PASS 1: Instantiate all systems with injection suppressed
+        // PASS 1: Instantiate all systems
         // =========================================================================
         InjectionContext.SuppressAutoInject = true;
         try
@@ -50,7 +65,6 @@ public class SystemRegistry : EngineClass
                     if (instance is EntitySystem entitySystem)
                     {
                         entitySystem.Core = core;
-                        entitySystem.World = world;
                     }
 
                     IoCManager.RegisterInstance(instance, type);
@@ -67,7 +81,7 @@ public class SystemRegistry : EngineClass
         }
 
         // =========================================================================
-        // PASS 2: Inject [Dependency] references into all instantiated systems
+        // PASS 2: Inject [Dependency] references
         // =========================================================================
         foreach (var instance in _systems.Values)
         {
@@ -82,7 +96,7 @@ public class SystemRegistry : EngineClass
         }
 
         // =========================================================================
-        // PASS 3: Call RegisterSystem on fully wired system instances
+        // PASS 3: Call RegisterSystem and bucket into phases
         // =========================================================================
         foreach (var (type, instance) in _systems)
         {
@@ -91,13 +105,35 @@ public class SystemRegistry : EngineClass
                 if (instance is IEntitySystem entitySystem)
                 {
                     entitySystem.Register();
-                    LogInfo($"Successfully auto-registered system: '{type.Name}'");
+
+                    // Bucket the system into its designated execution phase
+                    _phaseSystems[entitySystem.Phase].Add(entitySystem);
+
+                    LogInfo($"Successfully auto-registered system: '{type.Name}' (Phase: {entitySystem.Phase})");
                 }
             }
             catch (Exception ex)
             {
                 LogError($"Failed to register system '{type.Name}': {ex.InnerException?.Message ?? ex.Message}");
             }
+        }
+    }
+
+    // --- Execution Phase Runners (Called by Core.cs) ---
+
+    public void RunPrePhysics(float deltaTime) => TickPhase(ExecutionPhase.PrePhysics, deltaTime);
+    public void RunMain(float deltaTime) => TickPhase(ExecutionPhase.Main, deltaTime);
+    public void RunPhysics(float deltaTime) => TickPhase(ExecutionPhase.Physics, deltaTime);
+    public void RunPostPhysics(float deltaTime) => TickPhase(ExecutionPhase.PostPhysics, deltaTime);
+    public void RunRender(float deltaTime) => TickPhase(ExecutionPhase.Render, deltaTime);
+    public void RunShadow(float deltaTime) => TickPhase(ExecutionPhase.Shadow, deltaTime);
+
+    private void TickPhase(ExecutionPhase phase, float deltaTime)
+    {
+        var systems = _phaseSystems[phase];
+        for (int i = 0; i < systems.Count; i++)
+        {
+            systems[i].Update(deltaTime);
         }
     }
 
@@ -115,5 +151,14 @@ public class SystemRegistry : EngineClass
             return (T)system;
 
         return IoCManager.Resolve<T>();
+    }
+
+    /// <summary>
+    /// Returns all registered system instances across all phases.
+    /// Useful for global event bus initialization or diagnostics.
+    /// </summary>
+    public IEnumerable<IEntitySystem> GetAllSystems()
+    {
+        return _systems.Values.OfType<IEntitySystem>();
     }
 }

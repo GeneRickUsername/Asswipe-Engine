@@ -1,6 +1,6 @@
 using System.Diagnostics;
-using Asswipe.Client.Components.Context;
 using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
@@ -143,7 +143,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();
         ShadowPass.Initialize(ShadowSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
-        GBufferPass = new GBufferRenderPass();  
+        GBufferPass = new GBufferRenderPass();
         GBufferPass.Initialize(GBufferSkinningSet1Layout);
 
         Core.Initialize();
@@ -179,15 +179,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
         ShadowPass.UpdateDescriptorSet(swapchain.CurrentFrame);
 
-        if (!Core.World.Has<RenderFrameContextComponent>())
-            Core.World.Set(new RenderFrameContextComponent());
-
-        ref var frameCtx = ref Core.World.GetMut<RenderFrameContextComponent>();
-        frameCtx.CommandBuffer = cmd;
-        frameCtx.ViewportHeight = (int)swapchain.Extent.Height;
-        frameCtx.ViewportWidth = (int)swapchain.Extent.Width;
-        frameCtx.GlobalInstanceOffset = 0;
-        frameCtx.LightBufferContext = new LightBufferContext
+        RenderFrameContext.CommandBuffer = cmd;
+        RenderFrameContext.ViewportHeight = (int)swapchain.Extent.Height;
+        RenderFrameContext.ViewportWidth = (int)swapchain.Extent.Width;
+        RenderFrameContext.GlobalInstanceOffset = 0;
+        RenderFrameContext.LightBufferContext = new LightBufferContext
         {
             HostProbesPtr = BufferManager.HostProbesPtr,
             HostLightsPtr = BufferManager.HostLightsPtr,

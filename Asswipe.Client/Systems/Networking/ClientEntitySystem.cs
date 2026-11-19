@@ -1,3 +1,4 @@
+using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
@@ -15,10 +16,10 @@ public class ClientEntitySystem : EntitySystem
             return localEntity;
         }
 
-        // Spawn a new local representation for this network entity
-        Entity newEntity = World.Entity()
-            .Set(new NetworkIdComponent { NetId = netEntity });
-            //.Set(new TransformComponent()); // Default transform
+        // Spawn a new local representation for this network entity in Arch
+        Entity newEntity = SpawnEntity();
+        AddComponent(newEntity, new NetworkIdComponent { NetId = netEntity });
+        // AddComponent(newEntity, new TransformComponent()); // Default transform if needed
 
         _netToLocalEntity[netEntity] = newEntity;
         return newEntity;
@@ -32,7 +33,8 @@ public class ClientEntitySystem : EntitySystem
         {
             if (!currentServerVisibleSet.Contains(kvp.Key))
             {
-                kvp.Value.Destruct();
+                if (kvp.Value.IsAlive())
+                    DespawnEntity(kvp.Value);
                 toRemove.Add(kvp.Key);
             }
         }
@@ -42,4 +44,6 @@ public class ClientEntitySystem : EntitySystem
             _netToLocalEntity.Remove(netId);
         }
     }
+
+    public override void Update(float deltaTime) { }
 }

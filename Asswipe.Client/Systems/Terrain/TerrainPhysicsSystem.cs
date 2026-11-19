@@ -1,15 +1,15 @@
 using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Systems;
+using Asswipe.Client.Systems.Planet;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Events.Terrain;
 using Asswipe.Shared.Physics;
-using Asswipe.Systems.Planet;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuUtilities.Memory;
@@ -26,92 +26,91 @@ public sealed class TerrainPhysicsSystem : EntitySystem
     private const int PhysicsGridResolution = 8;
     private const float ProximityDistanceThreshold = 1500.0f;
 
+    // Arch: Declarative query description for terrain physics nodes
+    private readonly QueryDescription _terrainPhysicsQueryDesc = new QueryDescription()
+        .WithAll<QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+
     public override void RegisterSystem()
+    {
+        // Initialization if needed
+    }
+
+    public override void Update(float deltaTime)
     {
         var simulation = _physics.Simulation;
         var pool = _physics.BufferPool;
 
+        var camera = _camera.GetCamera();
+        if (camera.Item1 == default || camera.Item3 is not { } cameraTransform)
+            return;
+
+        var cameraPosition = cameraTransform.WorldMatrix.GetTranslation();
+
         // -------------------------------------------------------------------------
-        // 1. OBSERVERS: Handle topology state changes immediately on Split/Merge
+        // 1. UPDATE SYSTEM: Distance-based collider creation & management for leaf nodes
         // -------------------------------------------------------------------------
+        Core.World.Query(in _terrainPhysicsQueryDesc, (Entity entity, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent nodeTransform) =>
+        {
+            // Skip if collider already exists
+            if (entity.Has<TerrainColliderComponent>()) return;
 
-        // When a parent node splits, clean up its collider immediately
-        World.Observer<TerrainColliderComponent>("OnTerrainPhysicsSplitCleanup")
-            .Event<QuadtreeSplitEvent>()
-            .With(Ecs.Wildcard)
-            .Each((entity, ref _) =>
+            // Non-leaf parents are skipped; check via custom ChildrenComponent
+            int childCount = 0;
+            if (entity.Has<ChildrenComponent>())
             {
-                RemoveCollider(entity, simulation, pool);
-                entity.Remove<TerrainColliderComponent>();
-            });
+                ref var childrenComp = ref entity.Get<ChildrenComponent>();
+                if (childrenComp.Entities != null) childCount = childrenComp.Entities.Count;
+            }
+            if (childCount > 0) return;
 
-        // When a parent merges back, clean up colliders on all destroyed/merged children
-        World.Observer<QuadtreeComponent>("OnTerrainPhysicsMergeCleanup")
-            .Event<QuadtreeMergeEvent>()
-            .With(Ecs.Wildcard)
-            .Each((entity, ref _) =>
+            Matrix4X4<double> nodeWorldMatrix = nodeTransform.WorldMatrix;
+            Vector3D<double> nodeWorldPosition = nodeWorldMatrix.GetTranslation();
+
+            // Proximity check relative to camera/player
+            if (Vector3D.Distance(nodeWorldPosition, cameraPosition) > ProximityDistanceThreshold)
+                return;
+
+            if (!Matrix4X4.Decompose(nodeWorldMatrix, out Vector3D<double> _, out Quaternion<double> nodeWorldRotation, out Vector3D<double> _))
             {
-                // Remove parent collider if lingering, ready for leaf re-instantiation
-                RemoveCollider(entity, simulation, pool);
+                nodeWorldRotation = Quaternion<double>.Identity;
+            }
 
-                entity.Children((child) =>
+            // Build low-res physics mesh & add to Bepu simulation
+            CreateColliderForEntity(entity, node, nodeWorldPosition, nodeWorldRotation, simulation, pool);
+        });
+    }
+
+    /// <summary>
+    /// Event handling method to clean up physics colliders when a split or merge event occurs.
+    /// Call this from your event bus or LOD system when QuadtreeSplitEvent / QuadtreeMergeEvent fire.
+    /// </summary>
+    public void HandleTopologyEvent(World world, Entity entity, bool isSplit)
+    {
+        var simulation = _physics.Simulation;
+        var pool = _physics.BufferPool;
+
+        if (isSplit)
+        {
+            RemoveCollider(world, entity, simulation, pool);
+        }
+        else // Merge event
+        {
+            RemoveCollider(world, entity, simulation, pool);
+
+            if (world.Has<ChildrenComponent>(entity))
+            {
+                ref var childrenComp = ref world.Get<ChildrenComponent>(entity);
+                if (childrenComp.Entities != null)
                 {
-                    RemoveCollider(child, simulation, pool);
-                });
-            });
-
-        // Optional safety: observer for entity destruction/despawn
-        World.Observer<TerrainColliderComponent>("OnTerrainColliderRemoved")
-            .Event(Ecs.OnRemove)
-            .Each((entity, ref _) =>
-            {
-                RemoveCollider(entity, simulation, pool);
-            });
-
-        // -------------------------------------------------------------------------
-        // 2. UPDATE SYSTEM: Distance-based collider creation for leaf nodes
-        // -------------------------------------------------------------------------
-
-        World.System<QuadtreeComponent, TerrainChunkComponent, TransformComponent>("TerrainPhysicsSystem")
-            .Kind(Ecs.OnUpdate)
-            .Iter((Iter it, Field<QuadtreeComponent> quadtrees, Field<TerrainChunkComponent> chunks, Field<TransformComponent> transforms) =>
-            {
-                var camera = _camera.GetCamera();
-                if (camera.Item1 == Entity.Null() || camera.Item3 is not { } cameraTransform)
-                    return;
-
-                var cameraPosition = cameraTransform.WorldMatrix.GetTranslation();
-
-                for (int i = 0; i < it.Count(); i++)
-                {
-                    var entity = it.Entity(i);
-
-                    // Skip if collider already exists or node has children (non-leaf)
-                    if (entity.Has<TerrainColliderComponent>()) continue;
-
-                    // Non-leaf parents are skipped; split events handle removing existing ones
-                    int childCount = 0;
-                    entity.Children((child) => childCount++);
-                    if (childCount > 0) continue;
-
-                    ref readonly var nodeTransform = ref transforms[i];
-                    Matrix4X4<double> nodeWorldMatrix = nodeTransform.WorldMatrix;
-                    Vector3D<double> nodeWorldPosition = nodeWorldMatrix.GetTranslation();
-
-                    // Proximity check relative to camera/player
-                    if (Vector3D.Distance(nodeWorldPosition, cameraPosition) > ProximityDistanceThreshold)
-                        continue;
-
-                    if (!Matrix4X4.Decompose(nodeWorldMatrix, out Vector3D<double> _, out Quaternion<double> nodeWorldRotation, out Vector3D<double> _))
+                    foreach (var child in childrenComp.Entities)
                     {
-                        nodeWorldRotation = Quaternion<double>.Identity;
+                        RemoveCollider(world, child, simulation, pool);
                     }
-
-                    // Build low-res physics mesh & add to Bepu simulation
-                    ref readonly var node = ref quadtrees[i];
-                    CreateColliderForEntity(entity, node, nodeWorldPosition, nodeWorldRotation, simulation, pool);
                 }
-            });
+            }
+        }
     }
 
     private void CreateColliderForEntity(
@@ -177,20 +176,25 @@ public sealed class TerrainPhysicsSystem : EntitySystem
 
         StaticHandle staticHandle = simulation.Statics.Add(staticDescription);
 
-        entity.Set(new TerrainColliderComponent
+        var colliderComponent = new TerrainColliderComponent
         {
             ShapeIndex = shapeIndex,
             StaticHandle = staticHandle,
             TriangleBuffer = rawBuffer,
             IsCreated = true
-        });
+        };
+
+        if (entity.Has<TerrainColliderComponent>())
+            SetComponent(entity, colliderComponent);
+        else
+            AddComponent(entity, colliderComponent);
     }
 
-    private static void RemoveCollider(Entity entity, Simulation simulation, BufferPool pool)
+    private void RemoveCollider(World world, Entity entity, Simulation simulation, BufferPool pool)
     {
         if (!entity.Has<TerrainColliderComponent>()) return;
 
-        ref var collider = ref entity.GetMut<TerrainColliderComponent>();
+        ref var collider = ref entity.Get<TerrainColliderComponent>();
         if (collider.IsCreated)
         {
             simulation.Statics.Remove(collider.StaticHandle);
@@ -200,7 +204,7 @@ public sealed class TerrainPhysicsSystem : EntitySystem
             pool.Return(ref rawBuffer);
 
             collider.IsCreated = false;
-            entity.Remove<TerrainColliderComponent>();
+            RemoveComponent<TerrainColliderComponent>(entity);
         }
     }
 }

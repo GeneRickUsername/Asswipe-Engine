@@ -1,3 +1,4 @@
+using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -16,38 +17,61 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
 
-    public override void RegisterSystem()
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+
+    public override void RegisterSystem() { }
+
+    [Event]
+    public void OnSet(ref ComponentSetEvent ev)
     {
-        World.Observer<MaterialComponent>("OnMaterialAddedOrChanged")
-            .Event(Ecs.OnSet)
-            .Each((entity, ref matComp) =>
+        if (!ev.Entity.Has(ev.ComponentType) || ev.ComponentType != typeof(MaterialComponent))
+            return;
+
+        ref var matComp = ref ev.Entity.Get<MaterialComponent>();
+        if (matComp.ResourcePaths == null || matComp.ResourcePaths.Length == 0)
+        {
+            LogError($"Material ResourcePaths are empty for entity {ev.Entity.Id}");
+            return;
+        }
+
+        // Safety check: ensure procedural files are actually on disk before loading
+        foreach (var path in matComp.ResourcePaths)
+        {
+            if (string.IsNullOrEmpty(path)) continue;
+
+            // Skip disk checks for SSBOs or buffers since they are GPU memory objects, not files
+            if (path.Contains("SSBO", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".ssbo", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string fullPath = Path.Combine(AppContext.BaseDirectory, path);
+            if (!File.Exists(fullPath))
             {
-                if (matComp.ResourcePaths == null || matComp.ResourcePaths.Length == 0)
-                {
-                    LogError($"Material ResourcePaths are empty for entity {entity.Id}");
-                    return;
-                }
+                LogError($"Aborted loading: Texture file not found on disk: {path}");
+                return;
+            }
+        }
 
-                string layoutName = matComp.DescriptorSetPrototype.Id;
-                var compiledLayouts = _pipeline.CompileDescriptorSetPrototypes();
-                if (!compiledLayouts.TryGetValue(layoutName, out DescriptorSetLayout layout))
-                {
-                    LogError($"Failed to find compiled DescriptorSetLayout for '{layoutName}'");
-                    return;
-                }
+        string layoutName = matComp.DescriptorSetPrototype.Id;
+        var compiledLayouts = _pipeline.CompileDescriptorSetPrototypes();
+        if (!compiledLayouts.TryGetValue(layoutName, out DescriptorSetLayout layout))
+        {
+            LogError($"Failed to find compiled DescriptorSetLayout for '{layoutName}'");
+            return;
+        }
 
-                DescriptorSet generatedSet = BuildDescriptorSetFromComponent(
-                    matComp.DescriptorSetPrototype,
-                    matComp.ResourcePaths,
-                    layout
-                );
+        DescriptorSet generatedSet = BuildDescriptorSetFromComponent(
+            matComp.DescriptorSetPrototype,
+            matComp.ResourcePaths,
+            layout
+        );
 
-                ref var mutMat = ref entity.GetMut<MaterialComponent>();
-                mutMat.DescriptorSet = generatedSet;
-
-                LogInfo($"Successfully built dynamic descriptor set for entity {entity.Id} using prototype '{matComp.DescriptorSetPrototype.Id}'");
-            });
+        matComp.DescriptorSet = generatedSet;
+        ev.Entity.Set(matComp);
+        LogInfo($" Successfully built dynamic descriptor set for entity {ev.Entity.Id} using prototype '{matComp.DescriptorSetPrototype.Id}'");
     }
+
+    // Zero logic in Update - fully event-driven via Observer
+    public override void Update(float deltaTime) { }
 
     public unsafe DescriptorSet BuildDescriptorSetFromComponent(ProtoId<DescriptorSetPrototype> protoId, string[] resourcePaths, DescriptorSetLayout layout)
     {
@@ -114,7 +138,6 @@ public sealed partial class MaterialLoadSystem : EntitySystem
             }
             else if (vkType == DescriptorType.StorageBuffer || vkType == DescriptorType.StorageBufferDynamic)
             {
-                // Match based on binding index or resource path name
                 VulkanBuffer targetBuffer;
                 if (bindingConfig.Binding == 1)
                 {

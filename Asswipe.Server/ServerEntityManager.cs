@@ -1,6 +1,8 @@
 ﻿using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
@@ -10,7 +12,7 @@ namespace Asswipe.Server;
 
 public class ServerEntityManager : EngineClass
 {
-    [Dependency] private PrototypeManager _prototypes = default!;
+    [Dependency] private PrototypeManager _proto = default!;
     [Dependency] private NetworkEntityRegistry _netEntityRegistry = default!;
 
     public uint NextNetEntityId = 1;
@@ -18,10 +20,12 @@ public class ServerEntityManager : EngineClass
     /// <summary>
     /// Spawns a replicated entity from a prototype on the server, assigning it a NetEntity and registering it for PVS.
     /// </summary>
-    public Entity SpawnReplicated(ProtoId<EntityPrototype> protoId, Vector3 initialPosition, Dictionary<Type, Dictionary<string, object>>? overrides = null)
+    public Entity SpawnReplicated(World world, ProtoId<EntityPrototype> protoId, Vector3 initialPosition, Dictionary<Type, Dictionary<string, object>>? overrides = null)
     {
-        // 1. Spawn entity from prototype using your existing PrototypeManager
-        Entity entity = _prototypes.SpawnFromPrototype(protoId, overrides);
+        // 1. Spawn entity from prototype using your updated PrototypeManager (passing Arch world context if needed)
+        Entity entity = _proto.SpawnFromPrototype(protoId, overrides);
+
+        // Arch uses default(Entity) to represent an invalid or dead entity handle
         if (!entity.IsAlive())
         {
             LogError($"Failed to spawn entity from prototype '{protoId}'");
@@ -31,19 +35,35 @@ public class ServerEntityManager : EngineClass
         // 2. Generate a unique server-side NetEntity ID
         NetEntity netEntity = new NetEntity(NextNetEntityId++);
 
-        // 3. Attach or update NetworkIdComponent
-        entity.Set(new NetworkIdComponent { NetId = netEntity });
+        // 3. Attach or update NetworkIdComponent in Arch
+        var netIdComp = new NetworkIdComponent { NetId = netEntity };
+        if (world.Has<NetworkIdComponent>(entity))
+            world.Set(entity, netIdComp);
+        else
+            world.Add(entity, netIdComp);
 
         // 4. Ensure it has the ReplicatedTag so ServerPvsSystem tracks it
-        if (!entity.Has<ReplicatedTag>())
-            entity.Add<ReplicatedTag>();
+        if (!world.Has<ReplicatedTag>(entity))
+            world.Add(entity, new ReplicatedTag());
 
         // 5. Apply initial position to TransformComponent
         if (entity.Has<TransformComponent>())
         {
-            ref var transform = ref entity.GetMut<TransformComponent>();
-            // Assuming your engine uses a custom vector type or Vector3D, adapt as needed:
+            ref var transform = ref world.Get<TransformComponent>(entity);
             transform.Position = new Vector3D<double>(initialPosition.X, initialPosition.Y, initialPosition.Z);
+            world.Set(entity, transform);
+            var ev = new ComponentSetEvent(entity, typeof(TransformComponent));
+            EventBus.Send(ref ev);
+        }
+        else
+        {
+            entity.Add(new TransformComponent
+            {
+                Position = new Vector3D<double>(initialPosition.X, initialPosition.Y, initialPosition.Z),
+                Rotation = Quaternion.Identity,
+                Scale = new Vector3(1, 1, 1),
+                WorldMatrix = Matrix4X4<double>.Identity
+            });
         }
 
         // 6. Register in the global NetworkEntityRegistry for reverse lookups
@@ -56,15 +76,16 @@ public class ServerEntityManager : EngineClass
     /// <summary>
     /// Despawns a replicated entity and cleans up network registries.
     /// </summary>
-    public void DespawnReplicated(Entity entity)
+    public void DespawnReplicated(World world, Entity entity)
     {
-        if (!entity.IsAlive()) return;
+        if (entity == default || !world.IsAlive(entity)) return;
 
         if (_netEntityRegistry.TryGetNetId(entity, out NetEntity netEntity))
         {
             _netEntityRegistry.Unregister(entity);
         }
 
-        entity.Destruct(); // Or world deletion call depending on Flecs API wrapper
+        // Arch world deletion call
+        world.Destroy(entity);
     }
 }

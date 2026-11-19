@@ -9,8 +9,8 @@ public static class EngineMetrics
 
     private static readonly object _lock = new();
     private static List<ClientEntityInspectorItem> _cachedEntities = new();
-    private static ulong _requestedInspectorEntityId;
-    public static ulong RequestedInspectorEntityId
+    private static int _requestedInspectorEntityId;
+    public static int RequestedInspectorEntityId
     {
         get => Volatile.Read(ref _requestedInspectorEntityId);
         set => Volatile.Write(ref _requestedInspectorEntityId, value);
