@@ -39,10 +39,7 @@ public sealed partial class IKInitializerSystem : EntitySystem
         {
             if (!boneEntity.IsAlive()) continue;
 
-            // Note: If bone names are stored as a component in Arch (e.g. BoneNameComponent), retrieve it here.
-            // string boneName = world.Get<BoneNameComponent>(boneEntity).Name;
-            // Assuming your boneEntity wrapper or naming scheme is accessible:
-            string boneName = boneEntity.ToString()!; // Replace with your naming component lookup if needed
+            var boneName = boneEntity.Get<BoneComponent>().BoneName;
 
             if (!string.IsNullOrEmpty(boneName))
             {

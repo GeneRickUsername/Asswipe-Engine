@@ -68,7 +68,9 @@ public sealed class TerrainLODSystem : EntitySystem
 
         var cameraPosition = transform.WorldMatrix.GetTranslation();
 
-        // Arch query execution over all terrain LOD nodes
+        var splitsToApply = new List<SplitRequest>();
+        var mergesToApply = new List<(Entity Parent, List<Entity> Children)>();
+
         Core.World.Query(in _terrainLodQueryDesc, (Entity entity, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent nodeTransform) =>
         {
             int maxLODLevel = CalculateMaxLODLevel((float)node.PlanetRadius, 1024);
@@ -77,25 +79,18 @@ public sealed class TerrainLODSystem : EntitySystem
             {
                 Vector3D<double> surfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
                 if (nodeTransform.Position != surfaceCenter)
-                {
                     nodeTransform.Position = surfaceCenter;
-                }
             }
 
             Vector3D<double> nodeWorldPos = nodeTransform.WorldMatrix.GetTranslation();
-
-            // --- GET DYNAMIC PLANET WORLD POSITION ---
             Vector3D<double> planetCenter = GetPlanetWorldPosition(node);
 
-            // --- HORIZON CULLING CHECK ---
+            // Horizon culling check
             Vector3D<double> camToPlanet = cameraPosition - planetCenter;
-            double camDistToPlanetCenter = camToPlanet.Length;
-
-            if (camDistToPlanetCenter > 1e-5)
+            if (camToPlanet.Length > 1e-5)
             {
                 Vector3D<double> camDir = Vector3D.Normalize(camToPlanet);
                 Vector3D<double> chunkDir = Vector3D.Normalize(nodeWorldPos - planetCenter);
-
                 double dot = Vector3D.Dot(camDir, chunkDir);
 
                 if (dot <= -0.1)
@@ -104,21 +99,16 @@ public sealed class TerrainLODSystem : EntitySystem
                     {
                         AddComponent(entity, new CulledByHorizonComponent());
                         if (entity.Has<RenderMeshComponent>())
-                            RemoveComponent<RenderMeshComponent>(entity); // Hide mesh rendering
+                            RemoveComponent<RenderMeshComponent>(entity);
                     }
-                    return; // Skip LOD split/merge processing while culled behind horizon
+                    return;
                 }
                 else if (entity.Has<CulledByHorizonComponent>())
                 {
                     RemoveComponent<CulledByHorizonComponent>(entity);
-
-                    // Flag chunk dirty so mesh generator restores render component if it has no children
-                    int leafCheckCount = 0;
-                    if (entity.Has<ChildrenComponent>())
-                    {
-                        ref var childrenComp = ref entity.Get<ChildrenComponent>();
-                        if (childrenComp.Entities != null) leafCheckCount = childrenComp.Entities.Count;
-                    }
+                    int leafCheckCount = entity.Has<ChildrenComponent>() && entity.Get<ChildrenComponent>().Entities != null
+                        ? entity.Get<ChildrenComponent>().Entities.Count
+                        : 0;
 
                     if (leafCheckCount == 0)
                     {
@@ -128,83 +118,25 @@ public sealed class TerrainLODSystem : EntitySystem
                 }
             }
 
-            int childCount = 0;
-            if (entity.Has<ChildrenComponent>())
-            {
-                ref var childrenComp = ref entity.Get<ChildrenComponent>();
-                if (childrenComp.Entities != null) childCount = childrenComp.Entities.Count;
-            }
+            int childCount = entity.Has<ChildrenComponent>() && entity.Get<ChildrenComponent>().Entities != null
+                ? entity.Get<ChildrenComponent>().Entities.Count
+                : 0;
             bool isLeaf = childCount == 0;
 
             double distanceToCam = Vector3D.Distance(cameraPosition, nodeWorldPos);
-
             bool satisfiesSplitDist = distanceToCam < node.BoundingRadius * SplitThreshold;
             bool satisfiesMergeDist = distanceToCam > node.BoundingRadius * MergeThreshold;
 
-            // --- SPLIT LOGIC ---
             if (isLeaf && satisfiesSplitDist && node.Level < maxLODLevel)
             {
-                float halfSize = node.Size * 0.5f;
-                float quarterSize = node.Size * 0.25f;
-
-                Vector3D<double> parentSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
-
-                Vector2[] offsets2D =
-                {
-                    new(-quarterSize,  quarterSize),
-                    new( quarterSize,  quarterSize),
-                    new( quarterSize, -quarterSize),
-                    new(-quarterSize, -quarterSize)
-                };
-
-                for (int cornerIndex = 0; cornerIndex < 4; cornerIndex++)
-                {
-                    Vector2 childPos2D = node.Position + offsets2D[cornerIndex];
-
-                    var childNode = new QuadtreeComponent(
-                        node.Face,
-                        childPos2D,
-                        halfSize,
-                        node.Level + 1,
-                        node.PlanetRadius,
-                        node.PlanetEntity
-                    );
-
-                    Vector3D<double> childSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(childNode);
-                    Vector3D<double> localOffset = childSurfaceCenter - parentSurfaceCenter;
-
-                    // Arch entity creation and component assignment
-                    Entity childEntity = SpawnEntity();
-                    AddComponent(childEntity, childNode);
-                    AddComponent(childEntity,
-                        new TransformComponent
-                        {
-                            Position = localOffset,
-                            Rotation = Quaternion.Identity,
-                            Scale = Vector3.One
-                        });
-                    AddComponent(childEntity,
-                        new TerrainChunkComponent
-                        {
-                            Resolution = chunk.Resolution,
-                            IsDirty = true
-                        });
-                    _hierarchy.AttachChild(entity, childEntity);
-                }
-
-                // Notify listeners that parent has split
-                var ev = new QuadtreeSplitEvent(entity);
-                EventBus.Send(ref ev);
-                LogInfo($"Split node at Level {node.Level}, Position {node.Position}");
+                splitsToApply.Add(new SplitRequest(entity, node, chunk));
             }
-            // --- MERGE LOGIC ---
             else if (!isLeaf && satisfiesMergeDist)
             {
-                bool allChildrenAreLeaves = true;
-                List<Entity> childEntities = entity.Get<ChildrenComponent>().Entities;
-
-                if (childEntities != null)
+                var childEntities = entity.Get<ChildrenComponent>().Entities;
+                if (childEntities != null && childEntities.Count > 0)
                 {
+                    bool allChildrenAreLeaves = true;
                     foreach (var child in childEntities)
                     {
                         if (child.Has<ChildrenComponent>())
@@ -220,22 +152,90 @@ public sealed class TerrainLODSystem : EntitySystem
 
                     if (allChildrenAreLeaves)
                     {
-                        chunk.IsDirty = true;
-                        SetComponent(entity, chunk);
-
-                        // 1. Emit merge event
-                        var ev = new QuadtreeMergeEvent(entity);
-                        EventBus.Send(ref ev);
-
-                        foreach (var child in childEntities.ToArray())
-                        {
-                            DespawnEntity(child);
-                        }
-
-                        LogInfo($"Merged node at Level {node.Level}, Position {node.Position}");
+                        mergesToApply.Add((entity, childEntities.ToArray().ToList()));
                     }
                 }
             }
         });
+
+        foreach (var split in splitsToApply)
+        {
+            if (!Core.World.IsAlive(split.Parent)) continue;
+
+            var node = split.ParentNode;
+            var chunk = split.ParentChunk;
+            float halfSize = node.Size * 0.5f;
+            float quarterSize = node.Size * 0.25f;
+            Vector3D<double> parentSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(node);
+
+            Vector2[] offsets2D =
+            {
+        new(-quarterSize,  quarterSize),
+        new( quarterSize,  quarterSize),
+        new( quarterSize, -quarterSize),
+        new(-quarterSize, -quarterSize)
+    };
+
+            for (int cornerIndex = 0; cornerIndex < 4; cornerIndex++)
+            {
+                Vector2 childPos2D = node.Position + offsets2D[cornerIndex];
+                var childNode = new QuadtreeComponent(
+                    node.Face,
+                    childPos2D,
+                    halfSize,
+                    node.Level + 1,
+                    node.PlanetRadius,
+                    node.PlanetEntity
+                );
+
+                Vector3D<double> childSurfaceCenter = TerrainMeshGenerator.GetChunkCenter(childNode);
+                Vector3D<double> localOffset = childSurfaceCenter - parentSurfaceCenter;
+
+                Entity childEntity = SpawnEntity();
+                AddComponent(childEntity, childNode);
+                AddComponent(childEntity, new TransformComponent
+                {
+                    Position = localOffset,
+                    Rotation = Quaternion.Identity,
+                    Scale = Vector3.One
+                });
+                AddComponent(childEntity, new TerrainChunkComponent
+                {
+                    Resolution = chunk.Resolution,
+                    IsDirty = true
+                });
+                _hierarchy.AttachChild(split.Parent, childEntity);
+            }
+
+            var ev = new QuadtreeSplitEvent(split.Parent);
+            EventBus.Send(ref ev);
+            LogInfo($"Split node at Level {node.Level}, Position {node.Position}");
+        }
+
+        // Apply queued merges
+        foreach (var (parent, children) in mergesToApply)
+        {
+            if (!Core.World.IsAlive(parent)) continue;
+
+            ref var parentChunk = ref parent.Get<TerrainChunkComponent>();
+            parentChunk.IsDirty = true;
+            SetComponent(parent, parentChunk);
+
+            var ev = new QuadtreeMergeEvent(parent);
+            EventBus.Send(ref ev);
+
+            foreach (var child in children)
+            {
+                _hierarchy.DetachChild(parent, child);
+                if (child.IsAlive())
+                    DespawnEntity(child);
+            }
+
+            ref var parentNode = ref parent.Get<QuadtreeComponent>();
+            LogInfo($"Merged node at Level {parentNode.Level}, Position {parentNode.Position}");
+        }
     }
+
+    private readonly record struct SplitRequest(Entity Parent, QuadtreeComponent ParentNode, TerrainChunkComponent ParentChunk);
 }
+

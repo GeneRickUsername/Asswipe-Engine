@@ -4,7 +4,7 @@ using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Client.Context;
 
-public static class ShadowFrameContextComponent
+public static class ShadowFrameContext
 {
     public static CommandBuffer CommandBuffer;
     public static Pipeline ShadowPipeline;

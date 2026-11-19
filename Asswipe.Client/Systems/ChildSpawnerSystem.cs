@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
@@ -8,6 +9,8 @@ namespace Asswipe.Systems;
 
 public sealed partial class ChildSpawnerSystem : EntitySystem
 {
+    [Dependency] private EntityHierarchySystem _hierarchy = default!;
+
     // Arch: Define a declarative QueryDescription for entities with a ChildSpawnerComponent
     private readonly QueryDescription _spawnerQueryDesc = new QueryDescription()
         .WithAll<ChildSpawnerComponent>();
@@ -61,8 +64,7 @@ public sealed partial class ChildSpawnerSystem : EntitySystem
                 }
 
                 // Handle Parent-Child relationship in Arch (via custom ParentComponent)
-                // AddComponent(childEntity, new ParentComponent { Parent = parentEntity });
-
+                _hierarchy.AttachChild(parentEntity, childEntity);
                 LogInfo($"Spawned child '{proto.PrototypeId}' as entity #{childEntity.Id} for parent #{parentEntity.Id}.");
             }
 

@@ -177,7 +177,8 @@ public sealed partial class MeshLoadSystem : EntitySystem
             AddComponent(boneEntity, new BoneComponent
             {
                 BoneIndex = boneData.Index,
-                InverseBindMatrix = boneData.InvBindPose
+                InverseBindMatrix = boneData.InvBindPose,
+                BoneName = node.Name
             });
 
             boneEntities[boneData.Index] = boneEntity;
