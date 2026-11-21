@@ -9,17 +9,17 @@ public class DescriptorSetPrototype : IPrototype
     [YamlMember(Alias = "id")]
     public string ID { get; set; } = string.Empty;
 
-    public List<DescriptorBindingConfig> Bindings { get; set; } = new();
+    public List<DescriptorBindingConfig> Bindings = new();
 }
 
 public class DescriptorBindingConfig
 {
-    public uint Binding { get; set; }
-    public string DescriptorType { get; set; } = "CombinedImageSampler"; // "CombinedImageSampler", "StorageBuffer", etc.
-    public uint Count { get; set; } = 1;
+    public uint Binding;
+    public string DescriptorType = "CombinedImageSampler"; // "CombinedImageSampler", "StorageBuffer", etc.
+    public uint Count = 1;
 
     [YamlIgnore]
-    public ShaderStageFlags StageFlags { get; set; } = ShaderStageFlags.FragmentBit;
+    public ShaderStageFlags StageFlags = ShaderStageFlags.FragmentBit;
 
     [YamlMember(Alias = "stageFlags")]
     public string StageFlagsString

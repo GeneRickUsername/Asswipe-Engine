@@ -9,8 +9,7 @@ public class MaterialPrototype : IPrototype
     public string ID { get; set; } = string.Empty;
 
     [YamlMember(Alias = "shader")]
-    public string ShaderId { get; set; } = string.Empty;
+    public string ShaderId = string.Empty;
 
-    [YamlMember(Alias = "descriptorSetLayouts")]
-    public List<ProtoId<DescriptorSetPrototype>> DescriptorSetLayouts { get; set; } = new();
+    public List<ProtoId<DescriptorSetPrototype>> DescriptorSetLayouts = new();
 }

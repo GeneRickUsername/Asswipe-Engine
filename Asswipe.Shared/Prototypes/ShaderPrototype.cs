@@ -9,25 +9,25 @@ public class ShaderPrototype : IPrototype
     [YamlMember(Alias = "id")]
     public string ID { get; set; } = string.Empty;
 
-    public string VertexShaderPath { get; set; } = string.Empty;
-    public string FragmentShaderPath { get; set; } = string.Empty;
+    public string VertexShaderPath = string.Empty;
+    public string FragmentShaderPath = string.Empty;
 
     // Rasterizer States
-    public CullModeFlags CullMode { get; set; } = CullModeFlags.BackBit;
-    public PolygonMode PolygonMode { get; set; } = PolygonMode.Fill;
+    public CullModeFlags CullMode = CullModeFlags.BackBit;
+    public PolygonMode PolygonMode = PolygonMode.Fill;
 
     // Depth & Blend States
-    public bool DepthTest { get; set; } = true;
-    public bool DepthWrite { get; set; } = true;
-    public CompareOp DepthCompareOp { get; set; } = CompareOp.Less;
-    public bool BlendEnable { get; set; } = false;
-    public bool AdditiveBlend { get; set; } = false;
+    public bool DepthTest = true;
+    public bool DepthWrite = true;
+    public CompareOp DepthCompareOp = CompareOp.Less;
+    public bool BlendEnable = false;
+    public bool AdditiveBlend = false;
 
     // Push Constants
-    public uint PushConstantSize { get; set; } = 128;
+    public uint PushConstantSize = 128;
 
     [YamlIgnore]
-    public ShaderStageFlags PushStages { get; set; } = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
+    public ShaderStageFlags PushStages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
 
     [YamlMember(Alias = "pushStages")]
     public string PushStagesString
@@ -56,10 +56,10 @@ public class ShaderPrototype : IPrototype
     }
 
     // Pipeline Attachment & Layout Metadata
-    public List<string> ColorFormats { get; set; } = new() { "R8G8B8A8Unorm" };
-    public string DepthFormat { get; set; } = "DeviceDefault"; // "DeviceDefault", "None", or specific format name
-    public List<string> DescriptorLayouts { get; set; } = new();
-    public ShaderTypeProcess ShaderType { get; set; } = ShaderTypeProcess.GBuffer;
+    public List<string> ColorFormats = new() { "R8G8B8A8Unorm" };
+    public string DepthFormat = "DeviceDefault"; // "DeviceDefault", "None", or specific format name
+    public List<string> DescriptorLayouts = new();
+    public ShaderTypeProcess ShaderType = ShaderTypeProcess.GBuffer;
 }
 
 public enum ShaderTypeProcess : byte

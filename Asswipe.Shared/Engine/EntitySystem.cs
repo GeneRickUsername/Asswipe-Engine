@@ -84,15 +84,14 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
     public void RemoveComponent<T>(Entity entity) where T : struct
     {
         if (!Core.World.IsAlive(entity)) return;
-        
-        var ev = new ComponentRemovedEvent(entity, typeof(T));
-        EventBus.Send(ref ev);
 
         if (Core.World.Has<T>(entity))
         {
-            // Optional: Fire pre-removal event if needed
-            //EventBus.Send(new ComponentRemovedEvent<T>(entity));
+            var ev = new ComponentRemovedEvent(entity, typeof(T));
+            EventBus.Send(ref ev);
             Core.World.Remove<T>(entity);
+            // Optional: Fire removal event if needed
+            //EventBus.Send(new ComponentRemovedEvent<T>(entity));
         }
     }
 
