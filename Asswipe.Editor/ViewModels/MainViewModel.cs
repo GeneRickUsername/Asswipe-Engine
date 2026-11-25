@@ -14,13 +14,14 @@ using LiteNetLib.Utils;
 
 namespace Asswipe.Editor.ViewModels;
 
+public sealed record EditorToolOption(string Id, string Title, string Description);
+
 public partial class MainViewModel : ObservableObject
 {
     private NetManager? _netClient;
     private const string AppConnectionKey = "AsswipeEngine_Key";
     private const int DiscoveryPort = 7777;
 
-    // Client connection state tracker
     public ClientConnectionState ConnectionState { get; } = new();
 
     [ObservableProperty]
@@ -36,12 +37,24 @@ public partial class MainViewModel : ObservableObject
     private bool _isServerBrowserOpen = false;
 
     [ObservableProperty]
+    private bool _isEditorMenuOpen = false;
+
+    [ObservableProperty]
+    private string? _activeEditorId;
+
+    [ObservableProperty]
     private ServerInfo? _selectedServer;
 
     [ObservableProperty]
     private ClientEntityInspectorItem? _selectedClientEntity;
 
     public ObservableCollection<ServerInfo> Servers { get; } = new();
+
+    public ObservableCollection<EditorToolOption> AvailableEditors { get; } = new()
+    {
+        new EditorToolOption("ranged_weapon", "Ranged Weapon Editor", "Edit firearm, bow, and crossbow YAML prototypes"),
+        new EditorToolOption("animation", "Animation Editor", "Inspect and edit skeletal rigs, bones, and poses")
+    };
 
     public World? World;
 
@@ -70,6 +83,8 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void OpenServerBrowser()
     {
+        IsEditorMenuOpen = false;
+        ActiveEditorId = null;
         IsServerBrowserOpen = true;
         _ = RefreshServerListAsync();
     }
@@ -81,11 +96,41 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void OpenEditorMenu()
+    {
+        IsServerBrowserOpen = false;
+        ActiveEditorId = null;
+        IsEditorMenuOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseEditorMenu()
+    {
+        IsEditorMenuOpen = false;
+        ActiveEditorId = null;
+    }
+
+    [RelayCommand]
+    private void LaunchEditor(string? editorId)
+    {
+        if (string.IsNullOrWhiteSpace(editorId))
+            return;
+
+        IsServerBrowserOpen = false;
+        ActiveEditorId = editorId;
+    }
+
+    [RelayCommand]
+    private void BackToEditorList()
+    {
+        ActiveEditorId = null;
+    }
+
+    [RelayCommand]
     private async Task RefreshServerListAsync()
     {
         Servers.Clear();
 
-        // Broadcast a LAN discovery ping using SendUnconnectedMessage
         if (_netClient != null && _netClient.IsRunning)
         {
             var writer = new NetDataWriter();

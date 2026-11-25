@@ -362,6 +362,202 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
     }
 
     /// <summary>
+    /// Returns a texture array.
+    /// </summary>
+    public unsafe uint CreateTextureArray(IReadOnlyList<string> texturePaths, Format format = Format.R8G8B8A8Srgb)
+    {
+        if (texturePaths == null || texturePaths.Count == 0)
+            throw new ArgumentException("At least one texture path is required.", nameof(texturePaths));
+
+        uint layerCount = (uint)texturePaths.Count;
+
+        // 1. Decode all images and validate identical dimensions
+        var images = new ImageResult[layerCount];
+        for (int i = 0; i < layerCount; i++)
+        {
+            if (!File.Exists(texturePaths[i]))
+                throw new FileNotFoundException($"Texture not found: {texturePaths[i]}");
+
+            using var stream = File.OpenRead(texturePaths[i]);
+            images[i] = ImageResult.FromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+
+            if (i > 0 && (images[i].Width != images[0].Width || images[i].Height != images[0].Height))
+                throw new InvalidOperationException($"Texture array mismatch at '{texturePaths[i]}': all layers must be {images[0].Width}x{images[0].Height}.");
+        }
+
+        uint width = (uint)images[0].Width;
+        uint height = (uint)images[0].Height;
+        ulong singleLayerBytes = (ulong)(width * height * 4);
+        ulong totalBytes = singleLayerBytes * layerCount;
+
+        // 2. Pack all layers contiguously into one staging buffer
+        CreateBuffer(
+            totalBytes,
+            BufferUsageFlags.TransferSrcBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit,
+            out Buffer stagingBuffer,
+            out DeviceMemory stagingMemory
+        );
+
+        void* mappedPtr;
+        _vk.MapMemory(_device, stagingMemory, 0, totalBytes, 0, &mappedPtr);
+        byte* dstBase = (byte*)mappedPtr;
+
+        for (int i = 0; i < layerCount; i++)
+        {
+            fixed (byte* srcPtr = images[i].Data)
+            {
+                System.Buffer.MemoryCopy(srcPtr, dstBase + (ulong)i * singleLayerBytes, singleLayerBytes, singleLayerBytes);
+            }
+        }
+
+        _vk.UnmapMemory(_device, stagingMemory);
+
+        // 3. Create 2D Array VkImage (ArrayLayers = layerCount)
+        ImageCreateInfo imageInfo = new()
+        {
+            SType = StructureType.ImageCreateInfo,
+            ImageType = ImageType.Type2D,
+            Extent = new Extent3D(width, height, 1),
+            MipLevels = 1,
+            ArrayLayers = layerCount,
+            Format = format,
+            Tiling = ImageTiling.Optimal,
+            InitialLayout = ImageLayout.Undefined,
+            Usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
+            SharingMode = SharingMode.Exclusive,
+            Samples = SampleCountFlags.Count1Bit
+        };
+
+        _vk.CreateImage(_device, &imageInfo, null, out Image arrayImage);
+        _vk.GetImageMemoryRequirements(_device, arrayImage, out MemoryRequirements memReqs);
+
+        MemoryAllocateInfo allocInfo = new()
+        {
+            SType = StructureType.MemoryAllocateInfo,
+            AllocationSize = memReqs.Size,
+            MemoryTypeIndex = FindMemoryType(memReqs.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit)
+        };
+
+        _vk.AllocateMemory(_device, &allocInfo, null, out DeviceMemory arrayMemory);
+        _vk.BindImageMemory(_device, arrayImage, arrayMemory, 0);
+
+        // 4. Transition all layers, copy each layer from staging offset, and transition to ShaderReadOnlyOptimal
+        TransitionArrayImageLayout(arrayImage, layerCount, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
+        CopyStagingToArrayLayers(stagingBuffer, arrayImage, width, height, layerCount, singleLayerBytes);
+        TransitionArrayImageLayout(arrayImage, layerCount, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+
+        _vk.DestroyBuffer(_device, stagingBuffer, null);
+        _vk.FreeMemory(_device, stagingMemory, null);
+
+        // 5. Create ImageView with ViewType = Type2DArray and BaseArrayLayer=0, LayerCount=layerCount
+        ImageViewCreateInfo viewInfo = new()
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = arrayImage,
+            ViewType = ImageViewType.Type2DArray,
+            Format = format,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, layerCount)
+        };
+        _vk.CreateImageView(_device, &viewInfo, null, out ImageView imageView);
+
+        // 6. Create Sampler
+        SamplerCreateInfo samplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Linear,
+            AddressModeU = SamplerAddressMode.Repeat,
+            AddressModeV = SamplerAddressMode.Repeat,
+            AddressModeW = SamplerAddressMode.Repeat,
+            MipLodBias = 0.0f,
+            AnisotropyEnable = true,
+            MaxAnisotropy = 16,
+            MinLod = 0.0f,
+            MaxLod = 1.0f,
+            BorderColor = BorderColor.FloatOpaqueBlack,
+            UnnormalizedCoordinates = false
+        };
+        _vk.CreateSampler(_device, &samplerInfo, null, out Sampler sampler);
+
+        var asset = new VulkanTextureAsset(_vk, _device, arrayImage, arrayMemory, imageView, sampler, format);
+        return RegisterTexture(asset);
+    }
+
+    private unsafe void TransitionArrayImageLayout(Image image, uint layerCount, ImageLayout oldLayout, ImageLayout newLayout)
+    {
+        _vulkan.ExecuteSingleTimeCommands(cmdBuffer =>
+        {
+            ImageMemoryBarrier barrier = new()
+            {
+                SType = StructureType.ImageMemoryBarrier,
+                OldLayout = oldLayout,
+                NewLayout = newLayout,
+                SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+                Image = image,
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, layerCount)
+            };
+
+            PipelineStageFlags sourceStage;
+            PipelineStageFlags destinationStage;
+
+            if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.TransferDstOptimal)
+            {
+                barrier.SrcAccessMask = 0;
+                barrier.DstAccessMask = AccessFlags.TransferWriteBit;
+                sourceStage = PipelineStageFlags.TopOfPipeBit;
+                destinationStage = PipelineStageFlags.TransferBit;
+            }
+            else if (oldLayout == ImageLayout.TransferDstOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
+            {
+                barrier.SrcAccessMask = AccessFlags.TransferWriteBit;
+                barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+                sourceStage = PipelineStageFlags.TransferBit;
+                destinationStage = PipelineStageFlags.FragmentShaderBit;
+            }
+            else
+            {
+                barrier.SrcAccessMask = AccessFlags.MemoryWriteBit;
+                barrier.DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
+                sourceStage = PipelineStageFlags.AllCommandsBit;
+                destinationStage = PipelineStageFlags.AllCommandsBit;
+            }
+
+            _vk.CmdPipelineBarrier(cmdBuffer, sourceStage, destinationStage, 0, 0, null, 0, null, 1, &barrier);
+        });
+    }
+
+    private unsafe void CopyStagingToArrayLayers(
+        Buffer stagingBuffer,
+        Image arrayImage,
+        uint width,
+        uint height,
+        uint layerCount,
+        ulong singleLayerBytes)
+    {
+        _vulkan.ExecuteSingleTimeCommands(cmdBuffer =>
+        {
+            BufferImageCopy* regions = stackalloc BufferImageCopy[(int)layerCount];
+            for (uint layer = 0; layer < layerCount; layer++)
+            {
+                regions[layer] = new BufferImageCopy
+                {
+                    BufferOffset = layer * singleLayerBytes,
+                    BufferRowLength = 0,
+                    BufferImageHeight = 0,
+                    ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, layer, 1),
+                    ImageOffset = new Offset3D(0, 0, 0),
+                    ImageExtent = new Extent3D(width, height, 1)
+                };
+            }
+
+            _vk.CmdCopyBufferToImage(cmdBuffer, stagingBuffer, arrayImage, ImageLayout.TransferDstOptimal, layerCount, regions);
+        });
+    }
+
+    /// <summary>
     /// Uploads an array/span of bone matrices to the bone texture.
     /// Each Matrix4x4 takes 4 consecutive R32G32B32A32 texels.
     /// </summary>

@@ -27,6 +27,13 @@
                 Background="#333"
                 Foreground="White"/>
 
+		<Button Content="Editors" Command="{Binding OpenEditorMenuCommand}"
+				HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="10"
+                Background="#333"
+                Foreground="White"/>
+
         <Button Content="Settings"
                 Command="{Binding OpenSettingsCommand}"
                 HorizontalAlignment="Stretch"

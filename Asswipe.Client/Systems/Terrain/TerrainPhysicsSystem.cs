@@ -9,6 +9,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Terrain;
 using Asswipe.Shared.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -86,31 +87,57 @@ public sealed class TerrainPhysicsSystem : EntitySystem
     /// Event handling method to clean up physics colliders when a split or merge event occurs.
     /// Call this from your event bus or LOD system when QuadtreeSplitEvent / QuadtreeMergeEvent fire.
     /// </summary>
-    public void HandleTopologyEvent(World world, Entity entity, bool isSplit)
+    [Event]
+    public void HandleTopologyEvent(ref QuadtreeSplitEvent ev)
     {
-        var simulation = _physics.Simulation;
-        var pool = _physics.BufferPool;
+        RemoveComponent<TerrainColliderComponent>(ev.Entity);
+    }
 
-        if (isSplit)
-        {
-            RemoveCollider(world, entity, simulation, pool);
-        }
-        else // Merge event
-        {
-            RemoveCollider(world, entity, simulation, pool);
+    [Event]
+    public void HandleTopologyEvent(ref QuadtreeMergeEvent ev)
+    {
+        RemoveComponent<TerrainColliderComponent>(ev.Entity);
 
-            if (world.Has<ChildrenComponent>(entity))
+        if (ev.Entity.Has<ChildrenComponent>())
+        {
+            ref var childrenComp = ref ev.Entity.Get<ChildrenComponent>();
+            if (childrenComp.Entities != null)
             {
-                ref var childrenComp = ref world.Get<ChildrenComponent>(entity);
-                if (childrenComp.Entities != null)
+                foreach (var child in childrenComp.Entities)
                 {
-                    foreach (var child in childrenComp.Entities)
-                    {
-                        RemoveCollider(world, child, simulation, pool);
-                    }
+                    RemoveComponent<TerrainColliderComponent>(child);
                 }
             }
         }
+    }
+
+    [Event]
+    public void OnRemoveComponent(ref ComponentRemovedEvent ev)
+    {
+        if (ev.ComponentType != typeof(TerrainColliderComponent) || !ev.Entity.IsAlive() || !ev.Entity.Has<TerrainColliderComponent>())
+            return;
+
+        ref var collider = ref ev.Entity.Get<TerrainColliderComponent>();
+        if (!collider.IsCreated)
+            return;
+
+        var staticHandle = collider.StaticHandle;
+        var shapeIndex = collider.ShapeIndex;
+        var rawBuffer = collider.TriangleBuffer;
+
+        collider.IsCreated = false;
+        collider.StaticHandle = default;
+        collider.ShapeIndex = default;
+        collider.TriangleBuffer = default;
+
+        if (_physics.Simulation.Statics.StaticExists(staticHandle))
+            _physics.Simulation.Statics.Remove(staticHandle);
+
+        if (shapeIndex.Exists)
+            _physics.Simulation.Shapes.Remove(shapeIndex);
+
+        if (rawBuffer.Allocated)
+            _physics.BufferPool.Return(ref rawBuffer);
     }
 
     private void CreateColliderForEntity(
@@ -188,23 +215,5 @@ public sealed class TerrainPhysicsSystem : EntitySystem
             SetComponent(entity, colliderComponent);
         else
             AddComponent(entity, colliderComponent);
-    }
-
-    private void RemoveCollider(World world, Entity entity, Simulation simulation, BufferPool pool)
-    {
-        if (!entity.Has<TerrainColliderComponent>()) return;
-
-        ref var collider = ref entity.Get<TerrainColliderComponent>();
-        if (collider.IsCreated)
-        {
-            simulation.Statics.Remove(collider.StaticHandle);
-            simulation.Shapes.Remove(collider.ShapeIndex);
-
-            var rawBuffer = collider.TriangleBuffer;
-            pool.Return(ref rawBuffer);
-
-            collider.IsCreated = false;
-            RemoveComponent<TerrainColliderComponent>(entity);
-        }
     }
 }

@@ -23,6 +23,7 @@ public static class Input
     private static readonly HashSet<MouseButton> MouseButtonsDownPrevious = new();
 
     public static Vector2 MousePosition { get; private set; }
+    public static Vector2 NormalizedMouseNDC { get; private set; }
     public static Vector2 MouseDelta { get; private set; }
     public static Vector2 ScrollDelta { get; private set; }
 
@@ -110,14 +111,22 @@ public static class Input
             ScreenToClient(InstanceHwnd, ref clientPt);
             MousePosition = new Vector2(clientPt.X, clientPt.Y);
 
-            if (shouldProcessGameInput)
+            if (GetClientRect(InstanceHwnd, out RECT clientRect))
             {
-                if (GetClientRect(InstanceHwnd, out RECT clientRect))
-                {
-                    int clientWidth = clientRect.Right - clientRect.Left;
-                    int clientHeight = clientRect.Bottom - clientRect.Top;
+                int clientWidth = clientRect.Right - clientRect.Left;
+                int clientHeight = clientRect.Bottom - clientRect.Top;
 
-                    if (clientWidth > 0 && clientHeight > 0)
+                if (clientWidth > 0 && clientHeight > 0)
+                {
+                    // Map [0..width] -> [-1..1] (Left to Right)
+                    float ndcX = (2.0f * clientPt.X / clientWidth) - 1.0f;
+
+                    // Map [0..height] -> [1..-1] (Top to Bottom, inverted so +Y is Up)
+                    float ndcY = 1.0f - (2.0f * clientPt.Y / clientHeight);
+
+                    NormalizedMouseNDC = new Vector2(ndcX, ndcY);
+
+                    if (shouldProcessGameInput)
                     {
                         POINT centerPoint = new POINT { X = clientWidth / 2, Y = clientHeight / 2 };
                         ClientToScreen(InstanceHwnd, ref centerPoint);
@@ -131,11 +140,11 @@ public static class Input
                         // Warp back to center
                         SetCursorPos(centerPoint.X, centerPoint.Y);
                     }
+                    else
+                    {
+                        MouseDelta = Vector2.Zero;
+                    }
                 }
-            }
-            else
-            {
-                MouseDelta = Vector2.Zero;
             }
         }
     }
