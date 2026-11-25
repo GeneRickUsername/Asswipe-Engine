@@ -31,9 +31,6 @@ public sealed partial class TerrainColliderCleanupObserver : EntitySystem
 
         if (collider.ShapeIndex.Exists)
         {
-            LogInfo($"{collider.ShapeIndex.Index}");
-            LogInfo($"{simulation.Shapes}");
-            LogInfo($"{_physics.Simulation.ToString()}");
             ref var meshShape = ref simulation.Shapes.GetShape<Mesh>(collider.ShapeIndex.Index);
             meshShape.Dispose(pool);
             simulation.Shapes.Remove(collider.ShapeIndex);
