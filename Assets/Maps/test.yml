@@ -50,14 +50,19 @@ entities:
     components:
     - type: Transform
       position: [0, 0, 10]
+      rotation: [0, -90, 0]
+  - uid: 11
+    components:
+    - type: Transform
+      rotation: [0, 90, 0]
 
 - proto: Planet
   entities:
-  - uid: 11
+  - uid: 12
 
 # - proto: FrameReader
 #   entities:
-#   - uid: 12
+#   - uid: 13
 #     components:
 #     - type: Transform
 #       position: [0, 0, 0]

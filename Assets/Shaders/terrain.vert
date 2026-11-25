@@ -28,7 +28,7 @@ layout(location = 1) out vec2 fragUV;
 layout(location = 2) out float fragHeightSample;
 layout(location = 3) out float fragPrecipitation;
 layout(location = 4) out float fragTemperature;
-layout(location = 5) out vec2 fragGlobalUV; // Pass global equirectangular UV to fragment shader
+layout(location = 5) out vec3 fragSphereDir;
 layout(location = 6) flat out uint fragBiomeOffset; // Pass offset
 layout(location = 7) flat out uint fragBiomeCount;  // Pass count
 
@@ -75,9 +75,9 @@ void main() {
     vec3 sphereDir = cubeToSphere(cubePoint);
     vec3 unitSpherePoint = normalize(sphereDir);
 
+    fragSphereDir = unitSpherePoint; // Pass it down to fragment shader
     vec2 uv = sphereToEquirectangular(unitSpherePoint);
-    fragGlobalUV = uv; // Pass it down to fragment shader
-
+    
     // (Optional) You can still sample in vertex shader for vertex displacement
     vec4 climateSample = texture(heightmapTexture, uv);
     fragHeightSample = climateSample.r;

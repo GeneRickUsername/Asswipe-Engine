@@ -5,7 +5,7 @@ layout(location = 1) in vec2 fragUV;
 layout(location = 2) in float fragHeightSample;
 layout(location = 3) in float fragPrecipitation;
 layout(location = 4) in float fragTemperature;
-layout(location = 5) in vec2 fragGlobalUV;
+layout(location = 5) in vec3 fragSphereDir;
 layout(location = 6) flat in uint fragBiomeOffset;
 layout(location = 7) flat in uint fragBiomeCount;
 
@@ -27,8 +27,24 @@ layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outMaterial;
 
+
+vec2 sphereToEquirectangular(vec3 dir) {
+    float u = 0.5 + (atan(dir.z, dir.x) / (2.0 * 3.14159265359));
+    float v = 0.5 + (asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
+    return vec2(u, v);
+}
+
 void main() {
-    vec4 pixelClimate = texture(heightmapTexture, fragGlobalUV);
+    vec3 dir = normalize(fragSphereDir);
+    vec2 uv = sphereToEquirectangular(dir);
+
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
+    // If dx.x jumps by ~1.0 across the seam, wrap the derivative
+    if (abs(dx.x) > 0.5) dx.x -= sign(dx.x);
+    if (abs(dy.x) > 0.5) dy.x -= sign(dy.x);
+
+    vec4 pixelClimate = textureGrad(heightmapTexture, uv, dx, dy);
     float height = pixelClimate.r;
     float precipitation = pixelClimate.g;
     float temperature = pixelClimate.b;
