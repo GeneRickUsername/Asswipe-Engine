@@ -112,6 +112,7 @@ public partial class MainViewModel
         }
 
         IsServerBrowserOpen = false;
+        IsEditorMenuOpen = true;
         ActiveEditorId = editorId;
         ActiveEditorViewModel = vm;
     }

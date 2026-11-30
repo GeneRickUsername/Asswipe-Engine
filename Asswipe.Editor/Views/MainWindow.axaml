@@ -31,6 +31,7 @@
 								<MultiBinding Converter="{x:Static BoolConverters.And}">
 									<Binding Path="!IsServerBrowserOpen" />
 									<Binding Path="!IsEditorMenuOpen" />
+									<Binding Path="ActiveEditorViewModel" Converter="{x:Static ObjectConverters.IsNull}" />
 								</MultiBinding>
 							</views:MainMenuControl.IsVisible>
 						</views:MainMenuControl>

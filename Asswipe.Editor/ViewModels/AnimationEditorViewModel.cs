@@ -17,6 +17,7 @@ public partial class AnimationEditorViewModel : ObservableObject, IEditorToolVie
     public string EditorDescription => "Inspect and edit skeletal rigs, bones, and poses";
 
     private readonly AnimationGraphRepository _repository = new();
+    private string? _previousPoseName;
 
     [ObservableProperty] private string _relativeFilePath = "folder3/proto.yml";
     [ObservableProperty] private string _graphId = "humanoid_locomotion";
@@ -43,21 +44,29 @@ public partial class AnimationEditorViewModel : ObservableObject, IEditorToolVie
     public Entity PreviewRootEntity { get; set; } = Entity.Null;
     public AnimationEvaluationSystem? EvaluationSystem { get; set; }
 
+    partial void OnSelectedPoseNameChanging(string? oldValue, string? newValue)
+    {
+        if (!string.IsNullOrWhiteSpace(oldValue))
+            CommitPoseEdits(oldValue);
+    }
+
     partial void OnSelectedPoseNameChanged(string? value)
     {
+        _previousPoseName = value;
+        EditableBones.Clear();
+        ActiveTransitions.Clear();
+
         if (string.IsNullOrWhiteSpace(value)) return;
 
         var pose = _asset.Poses.FirstOrDefault(p => p.Name == value);
         if (pose == null) return;
 
         SelectedPoseBlendDuration = pose.BlendDuration;
-        EditableBones.Clear();
         foreach (var entry in pose.Bones)
         {
             EditableBones.Add(BoneEditItem.FromBoneEntry(entry));
         }
 
-        ActiveTransitions.Clear();
         var node = _asset.Nodes.FirstOrDefault(n => n.PoseName == value);
         if (node != null)
         {
@@ -92,11 +101,41 @@ public partial class AnimationEditorViewModel : ObservableObject, IEditorToolVie
     }
 
     [RelayCommand]
+    private void RemovePose()
+    {
+        string? targetName = SelectedPoseName ?? _previousPoseName;
+        if (string.IsNullOrWhiteSpace(targetName)) return;
+
+        if (PoseNames.Count <= 1)
+        {
+            StatusText = "At least one pose must remain in the graph.";
+            return;
+        }
+
+        int index = PoseNames.IndexOf(targetName);
+        _asset.Poses.RemoveAll(p => p.Name == targetName);
+        _asset.Nodes.RemoveAll(n => n.PoseName == targetName);
+        PoseNames.Remove(targetName);
+
+        if (string.Equals(EntryPose, targetName, StringComparison.OrdinalIgnoreCase))
+            EntryPose = PoseNames.FirstOrDefault() ?? string.Empty;
+
+        string? nextSelection = PoseNames.Count > 0
+            ? PoseNames[Math.Clamp(index, 0, PoseNames.Count - 1)]
+            : null;
+
+        _previousPoseName = null;
+        SelectedPoseName = nextSelection;
+        StatusText = $"Removed pose '{targetName}'.";
+    }
+
+    [RelayCommand]
     private void AddBoneRow()
     {
         var item = new BoneEditItem { BoneName = $"Bone_{EditableBones.Count + 1}" };
         EditableBones.Add(item);
         SelectedBone = item;
+        CommitCurrentBoneEditsToAsset();
     }
 
     [RelayCommand]
@@ -122,6 +161,9 @@ public partial class AnimationEditorViewModel : ObservableObject, IEditorToolVie
     {
         try
         {
+            _previousPoseName = null;
+            SelectedPoseName = null;
+
             _asset = _repository.Load(RelativeFilePath);
             GraphId = _asset.Id;
             EntryPose = _asset.EntryPose;
@@ -141,9 +183,14 @@ public partial class AnimationEditorViewModel : ObservableObject, IEditorToolVie
 
     private void CommitCurrentBoneEditsToAsset()
     {
-        if (string.IsNullOrWhiteSpace(SelectedPoseName)) return;
+        string? poseName = SelectedPoseName ?? _previousPoseName;
+        if (!string.IsNullOrWhiteSpace(poseName))
+            CommitPoseEdits(poseName);
+    }
 
-        var pose = _asset.Poses.FirstOrDefault(p => p.Name == SelectedPoseName);
+    private void CommitPoseEdits(string poseName)
+    {
+        var pose = _asset.Poses.FirstOrDefault(p => p.Name == poseName);
         if (pose == null) return;
 
         pose.BlendDuration = SelectedPoseBlendDuration;
