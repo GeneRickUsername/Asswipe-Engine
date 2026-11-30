@@ -1,5 +1,4 @@
-using System.Numerics;
-
+﻿using System.Numerics;
 using BepuPhysics;
 using BepuUtilities;
 
@@ -52,3 +51,4 @@ public struct SimplePoseIntegratorCallbacks : IPoseIntegratorCallbacks
         velocity.Angular = velocity.Angular * _angularDampingDt;
     }
 }
+

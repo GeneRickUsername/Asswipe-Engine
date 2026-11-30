@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.YAML;
 using LiteNetLib;
@@ -113,7 +113,6 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
 
     }
 
-
     [Event]
     public void OnEntitySpawned(ref ComponentSetEvent ev)
     {
@@ -138,8 +137,4 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
 }
 
 // Custom Event definitions for Arch.Bus
-public readonly record struct EntityBeforeDeletedEvent(Entity Entity);
-public readonly record struct EntitySpawnedEvent(Entity Entity);
-public readonly record struct ComponentAddedEvent(Entity Entity, Type ComponentType);
-public readonly record struct ComponentSetEvent(Entity Entity, Type ComponentType);
-public readonly record struct ComponentRemovedEvent(Entity Entity, Type ComponentType);
+

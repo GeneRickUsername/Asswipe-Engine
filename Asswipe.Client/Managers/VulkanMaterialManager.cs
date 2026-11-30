@@ -1,12 +1,10 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.CompilerServices;
 using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Vulkan;
 using Dependency = Asswipe.Engine.DependencyAttribute;
 
 namespace Asswipe.Client.Managers;
-
-public record MaterialKey(string AlbedoPath, string NormalPath);
 
 public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterialAsset>
 {
@@ -205,3 +203,4 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         return new VulkanMaterialAsset(_vk, _device, _descriptorPool, descriptorSet, albedoId, normalId);
     }
 }
+

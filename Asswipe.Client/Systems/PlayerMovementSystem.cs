@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Client.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -160,3 +160,4 @@ public sealed partial class PlayerMovementSystem : EntitySystem
         });
     }
 }
+

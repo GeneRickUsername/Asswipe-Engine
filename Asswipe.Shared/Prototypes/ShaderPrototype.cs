@@ -1,4 +1,4 @@
-using Asswipe.Shared.YAML;
+﻿using Asswipe.Shared.YAML;
 using Silk.NET.Vulkan;
 using YamlDotNet.Serialization;
 
@@ -62,8 +62,4 @@ public class ShaderPrototype : IPrototype
     public ShaderTypeProcess ShaderType = ShaderTypeProcess.GBuffer;
 }
 
-public enum ShaderTypeProcess : byte
-{
-    GBuffer,
-    PostProcess,
-}
+

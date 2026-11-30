@@ -1,20 +1,7 @@
-using System.Numerics;
+﻿using System.Numerics;
 using BepuPhysics;
 
 namespace Asswipe.Shared.Components;
-
-public enum RigidBodyShapeKind : byte
-{
-    Box = 0,
-    Sphere = 1,
-    Cylinder = 2
-}
-
-public enum RigidBodyMotionKind : byte
-{
-    Dynamic = 0,
-    Kinematic = 1
-}
 
 public struct RigidBodyComponent : IComponent
 {

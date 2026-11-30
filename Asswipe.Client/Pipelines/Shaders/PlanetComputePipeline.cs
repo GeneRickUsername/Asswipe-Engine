@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
@@ -9,16 +9,6 @@ using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Client.Pipelines.Shaders;
-
-[StructLayout(LayoutKind.Sequential)]
-public struct ComputePushConstants
-{
-    public uint Width;
-    public uint Height;
-    public float WaterLevelRatio;
-    public uint NumPlates;
-    public uint NumCells;
-}
 
 public unsafe class PlanetComputePipeline : EngineClass, IDisposable
 {
@@ -332,3 +322,4 @@ public unsafe class PlanetComputePipeline : EngineClass, IDisposable
         vk.DestroyDescriptorSetLayout(device, ComputeSetLayout, null);
     }
 }
+

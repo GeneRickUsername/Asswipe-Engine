@@ -5,7 +5,3 @@
 /// </summary>
 public readonly record struct QuadtreeSplitEvent(Entity Entity);
 
-/// <summary>
-/// Emitted on a Quadtree entity when its children are merged back into it.
-/// </summary>
-public readonly record struct QuadtreeMergeEvent(Entity Entity);

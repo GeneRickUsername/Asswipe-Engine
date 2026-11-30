@@ -4,7 +4,7 @@ using Asswipe.Shared.Engine;
 
 namespace Asswipe.Shared.Weapons;
 
-public sealed partial class BallisticPenetrationCalculator : EntitySystem
+public sealed partial class BallisticPenetrationCalculatorSystem : EntitySystem
 {
     public override void RegisterSystem() { }
 
@@ -57,3 +57,4 @@ public sealed partial class BallisticPenetrationCalculator : EntitySystem
 
     private static float Square(float value) => value * value;
 }
+

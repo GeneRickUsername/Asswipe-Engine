@@ -97,3 +97,4 @@ public sealed partial class ClientEntityInspectorSystem : EntitySystem
         EngineMetrics.SetInspectorEntities(rootInspectorList);
     }
 }
+

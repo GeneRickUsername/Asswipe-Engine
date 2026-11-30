@@ -33,3 +33,4 @@ public class Vector2YamlConverter : IYamlTypeConverter
         }
     }
 }
+

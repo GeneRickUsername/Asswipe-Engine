@@ -5,33 +5,6 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Components.Weapons;
 
-public enum WeaponActionKind : byte
-{
-    ClosedBoltSemi,
-    OpenBoltAuto,
-    ManualBolt,
-    Bow,
-    Crossbow
-}
-
-public enum FireSelectorMode : byte
-{
-    Safe = 0,
-    Semi = 1,
-    Burst = 2,
-    Auto = 3
-}
-
-[Flags]
-public enum AllowedFireModes : byte
-{
-    None = 0,
-    Safe = 1 << 0,
-    Semi = 1 << 1,
-    Burst = 1 << 2,
-    Auto = 1 << 3
-}
-
 /// <summary>
 /// Live per-entity weapon state stored as an Arch IComponent.
 /// ActionProgress: 0.0 = closed / un-drawn (at rest), 1.0 = fully open / fully drawn.

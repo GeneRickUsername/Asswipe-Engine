@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core;
 
 namespace Asswipe.Shared.Components.Bones;
@@ -12,22 +12,4 @@ public struct IKChainComponent : IComponent
     public float Tolerance;         // Distance threshold to stop early (e.g., 0.001f)
 }
 
-public enum IKConstraintType
-{
-    None,
-    Hinge, // Revolute joint (e.g., Knee / Elbow)
-    Cone   // Ball-and-socket constraint (e.g., Shoulder / Hip)
-}
 
-public struct IKJointConstraintComponent : IComponent
-{
-    public IKConstraintType Type;
-
-    // Cone Constraint Parameters
-    public float MaxAngleDegrees;   // Max deflection from parent direction (e.g., 45Â°)
-
-    // Hinge Constraint Parameters
-    public Vector3 HingeAxis;       // Local axis allowed to rotate around (e.g., Vector3.UnitX)
-    public float MinAngleDegrees;   // Min limit (e.g., 0Â°)
-    public float MaxHingeAngleDegrees; // Max limit (e.g., 140Â°)
-}

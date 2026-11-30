@@ -3,9 +3,6 @@ using System.Runtime.CompilerServices;
 
 namespace Asswipe.Engine; // Match your project namespace
 
-[AttributeUsage(AttributeTargets.Method)]
-public sealed class EventAttribute : Attribute { }
-
 // Custom delegate matching methods that take a ref struct parameter
 public delegate void EventDelegate<T>(ref T ev) where T : struct;
 

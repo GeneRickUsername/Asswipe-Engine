@@ -24,4 +24,4 @@ public class ClientNetworkSystem : EntitySystem
         _serverPeer.Send(_writer, DeliveryMethod.ReliableOrdered);
     }
 }
-*/
+

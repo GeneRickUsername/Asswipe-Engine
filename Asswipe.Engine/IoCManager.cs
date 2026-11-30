@@ -1,9 +1,6 @@
-using System.Reflection;
+﻿using System.Reflection;
 
 namespace Asswipe.Engine;
-
-[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
-public class DependencyAttribute : Attribute { }
 
 public static class IoCManager
 {
@@ -128,3 +125,4 @@ public static class IoCManager
     }
 
 }
+

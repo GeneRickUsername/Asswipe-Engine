@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
@@ -433,38 +433,4 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
 }
 
-public readonly struct RenderBatchItem
-{
-    public readonly Entity Entity;
-    public readonly string PipelineId;
-    public readonly uint MeshId;
-    public readonly DescriptorSet MaterialId;
-    public readonly int Index;
 
-    public RenderBatchItem(Entity entity, string pipelineId, uint meshId, DescriptorSet materialId, int index)
-    {
-        Entity = entity;
-        PipelineId = pipelineId;
-        MeshId = meshId;
-        MaterialId = materialId;
-        Index = index;
-    }
-}
-
-public readonly struct TerrainBatchItem
-{
-    public readonly QuadtreeComponent Node;
-    public readonly Entity PlanetEntity;
-    public readonly PlanetComponent PlanetConfig;
-    public readonly TransformComponent Transform;
-    public readonly uint MeshId;
-
-    public TerrainBatchItem(QuadtreeComponent node, Entity planetEntity, PlanetComponent planetConfig, TransformComponent transform, uint meshId)
-    {
-        Node = node;
-        PlanetEntity = planetEntity;
-        PlanetConfig = planetConfig;
-        Transform = transform;
-        MeshId = meshId;
-    }
-}
