@@ -48,16 +48,11 @@ public partial class MainViewModel : ObservableObject
 
     public ObservableCollection<ServerInfo> Servers { get; } = new();
 
-    public ObservableCollection<EditorToolOption> AvailableEditors { get; } = new()
-    {
-        new EditorToolOption("ranged_weapon", "Ranged Weapon Editor", "Edit firearm, bow, and crossbow YAML prototypes"),
-        new EditorToolOption("animation", "Animation Editor", "Inspect and edit skeletal rigs, bones, and poses")
-    };
-
     public World? World;
 
     public MainViewModel()
     {
+        DiscoverEditors();
         InitializeNetworking();
         _ = StartMetricsLoop();
     }
@@ -91,37 +86,6 @@ public partial class MainViewModel : ObservableObject
     private void CloseServerBrowser()
     {
         IsServerBrowserOpen = false;
-    }
-
-    [RelayCommand]
-    private void OpenEditorMenu()
-    {
-        IsServerBrowserOpen = false;
-        ActiveEditorId = null;
-        IsEditorMenuOpen = true;
-    }
-
-    [RelayCommand]
-    private void CloseEditorMenu()
-    {
-        IsEditorMenuOpen = false;
-        ActiveEditorId = null;
-    }
-
-    [RelayCommand]
-    private void LaunchEditor(string? editorId)
-    {
-        if (string.IsNullOrWhiteSpace(editorId))
-            return;
-
-        IsServerBrowserOpen = false;
-        ActiveEditorId = editorId;
-    }
-
-    [RelayCommand]
-    private void BackToEditorList()
-    {
-        ActiveEditorId = null;
     }
 
     [RelayCommand]

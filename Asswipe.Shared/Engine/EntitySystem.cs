@@ -1,5 +1,4 @@
-﻿using System.Reflection;
-using Asswipe.Shared.Network;
+﻿using Asswipe.Shared.Network;
 using Asswipe.Shared.YAML;
 using LiteNetLib;
 
@@ -34,7 +33,7 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
         Message.SendMessage(netManager, netPeer, message);
     }
 
-    public abstract void Update(float deltaTime);
+    public virtual void Update(float deltaTime) { }
 
     public Entity SpawnEntity()
     {
@@ -135,6 +134,3 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
         // (e.g., Vulkan mesh unloading, Bepu static/body cleanup)
     }
 }
-
-// Custom Event definitions for Arch.Bus
-
