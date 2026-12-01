@@ -57,14 +57,15 @@ public sealed partial class IKInitializerSystem : EntitySystem
                     continue;
                 }
 
-                // Resolve Target entity handle
-                Entity targetEntity = string.IsNullOrEmpty(chainData.TargetEntityName)
-                    ? SpawnEntity() // Fallback handle
-                    : default; // Replace with your lookup strategy if targeting named entities
+                Entity targetEntity = Entity.Null;
+
+                if (chainData.TargetPrototype is { } protoId && !string.IsNullOrEmpty(protoId.Id))
+                    targetEntity = Proto.SpawnFromPrototype(protoId);
 
                 var ikChain = new IKChainComponent
                 {
                     TargetEntity = targetEntity,
+                    TargetPosition = chainData.FallbackTargetPosition,
                     ChainLength = chainData.ChainLength,
                     Iterations = 10,
                     Tolerance = 0.001f

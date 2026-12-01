@@ -10,11 +10,7 @@
   - type: ChildSpawner
     children:
     - childProto
-  - type: Light
-    lightType: Directional
-    color: [1,1,1]
-    intensity: 0.2
-    range: 100
+  # - type: Player
   # - type: IKSetup
   #   chains:
   #   - endEffectorBone: "hand.L"
@@ -32,3 +28,22 @@
   #   - boneName: "shoulder.L"
   #     type: "Cone"
   #     maxAngle: 60.0
+  # - type: ProceduralLocomotion
+  #   cycleSpeed: 1.5
+  #   moveSpeed: 2.0
+  #   moveDirection: [0.0, 0.0, 1.0]
+  #   limbs:
+  #   - role: "LeftHand"
+  #     endEffectorBone: "hand.L"
+  #     phaseOffset: 0.5
+  #     strideLength: 0.45
+  #     strideHeight: 0.08
+  #     lateralOffset: -0.35
+  #     restLocalOffset: [-0.35, 0.2, 0.0]
+  #   - role: "RightFoot"
+  #     endEffectorBone: "foot.R"
+  #     phaseOffset: 0.0
+  #     strideLength: 0.65
+  #     strideHeight: 0.14
+  #      lateralOffset: 0.15
+  #     restLocalOffset: [0.15, -0.9, 0.0]

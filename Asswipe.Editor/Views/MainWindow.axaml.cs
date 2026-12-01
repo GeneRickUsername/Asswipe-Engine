@@ -1,9 +1,11 @@
 using System;
+using System.Numerics;
 using System.Threading;
 using Asswipe.Client;
 using Asswipe.Client.Engine;
 using Asswipe.Editor.ViewModels;
 using Avalonia.Controls;
+using Avalonia.Input;
 
 namespace Asswipe.Editor.Views;
 
@@ -65,5 +67,12 @@ public partial class MainWindow : Window
 
         // Ensure clean shutdown when the editor window closes
         _gameApp?.Dispose();
+    }
+
+    // Inside VulkanHost.axaml.cs (or MainWindow.axaml.cs)
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        Input.AddScrollDelta(new Vector2((float)e.Delta.X, (float)e.Delta.Y));
     }
 }

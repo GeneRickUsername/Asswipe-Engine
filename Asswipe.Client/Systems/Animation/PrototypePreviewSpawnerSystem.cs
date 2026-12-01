@@ -31,7 +31,7 @@ public sealed class PrototypePreviewSpawnerSystem : EntitySystem
 
     private Entity CreatePreviewCamera()
     {
-        return Proto.SpawnFromPrototype("Camera");
+        return Proto.SpawnFromPrototype("EditorCamera");
     }
 
     private Entity CreatePreviewSunLight()

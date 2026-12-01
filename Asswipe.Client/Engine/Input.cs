@@ -21,6 +21,7 @@ public static class Input
     public static Vector2 ScrollDelta { get; private set; }
 
     private static bool _isRawInputActive = false;
+    private static Vector2 _pendingScrollDelta;
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
@@ -140,6 +141,13 @@ public static class Input
                 }
             }
         }
+        ScrollDelta = _pendingScrollDelta;
+        _pendingScrollDelta = Vector2.Zero;
+    }
+
+    public static void AddScrollDelta(Vector2 delta)
+    {
+        _pendingScrollDelta += delta;
     }
 
     private static bool IsCursorOverViewport()

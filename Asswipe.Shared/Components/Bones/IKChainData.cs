@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
-using Asswipe.Engine;
+using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Components.Bones;
 
@@ -7,6 +8,6 @@ public struct IKChainData
 {
     public string EndEffectorBone;
     public int ChainLength;
-    public string TargetEntityName;
+    public ProtoId<EntityPrototype>? TargetPrototype;
+    public Vector3 FallbackTargetPosition;
 }
-

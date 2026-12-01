@@ -16,6 +16,6 @@ public partial class IKChainEditItem : ObservableObject
     {
         EndEffectorBone = EndEffectorBone,
         ChainLength = ChainLength,
-        TargetEntityName = TargetEntityName
+        //TargetEntityName = TargetEntityName
     };
 }
