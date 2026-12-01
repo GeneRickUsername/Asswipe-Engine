@@ -1,5 +1,4 @@
 ﻿using System.Numerics;
-using Asswipe.Engine;
 
 namespace Asswipe.Shared.Components.Bones;
 

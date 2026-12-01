@@ -13,6 +13,10 @@
 			<TextBox Width="130" Text="{Binding EntryPose}" />
 			<Button Content="Save YAML" Command="{Binding SaveGraphCommand}" />
 			<Button Content="Load YAML" Command="{Binding LoadGraphCommand}" />
+			<!-- Inside Top Bar StackPanel -->
+			<TextBlock Text="Prototype:" Foreground="White" VerticalAlignment="Center" />
+			<TextBox Width="160" Text="{Binding PrototypeToSpawn}" Watermark="entity_proto_id" />
+			<Button Content="Clear &amp; Spawn" Command="{Binding SpawnPrototypeInViewerCommand}" />
 		</StackPanel>
 
 		<!-- Left Column: Pose List -->
@@ -34,84 +38,31 @@
 			</Grid>
 		</Border>
 
-		<!-- Right Column: Bone Transforms in Selected Pose -->
-		<Border Grid.Row="1" Grid.Column="1" Background="#222" CornerRadius="6" Padding="10">
+		<!-- Inside Right Column Grid (change RowDefinitions="Auto, *, Auto") -->
+		<Border Grid.Row="2" Background="#282828" CornerRadius="4" Padding="8" Margin="0,8,0,0" MaxHeight="190">
 			<Grid RowDefinitions="Auto, *">
-				<DockPanel Grid.Row="0" Margin="0,0,0,8">
-					<Button DockPanel.Dock="Right" Content="+ Add Bone" Command="{Binding AddBoneRowCommand}" />
-					<StackPanel Orientation="Horizontal" Spacing="8">
-						<TextBlock Text="Blend Duration (s):" Foreground="White" VerticalAlignment="Center" />
-						<NumericUpDown Value="{Binding SelectedPoseBlendDuration}"
-						               Minimum="0.01"
-						               Maximum="5.0"
-						               Increment="0.05"
-						               FormatString="0.00"
-						               MinWidth="120" />
+				<DockPanel Grid.Row="0" Margin="0,0,0,6">
+					<StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+						<Button Content="+ Chain" Command="{Binding AddIKChainCommand}" />
+						<Button Content="Run IK" Command="{Binding ExecuteIKCommand}" />
+						<Button Content="Bake to Pose" Command="{Binding BakeSolvedTransformsToPoseCommand}" />
 					</StackPanel>
+					<TextBlock Text="IK Chains" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" />
 				</DockPanel>
 
-				<ScrollViewer Grid.Row="1"
-				              HorizontalScrollBarVisibility="Auto"
-				              VerticalScrollBarVisibility="Auto">
-					<ItemsControl ItemsSource="{Binding EditableBones}"
-					              HorizontalAlignment="Stretch">
+				<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+					<ItemsControl ItemsSource="{Binding IKChains}">
 						<ItemsControl.ItemTemplate>
-							<DataTemplate x:DataType="vm:BoneEditItem">
-								<Border Background="#2C2C2C"
-								        CornerRadius="4"
-								        Padding="10"
-								        Margin="0,0,0,8"
-								        HorizontalAlignment="Stretch">
-									<StackPanel Spacing="8" HorizontalAlignment="Stretch">
-										<TextBox Text="{Binding BoneName}"
-										         FontWeight="SemiBold"
-										         HorizontalAlignment="Stretch" />
-
-										<Grid ColumnDefinitions="42, *, *, *" ColumnSpacing="6">
-											<TextBlock Grid.Column="0" Text="Pos:" Foreground="#CCC" VerticalAlignment="Center" />
-											<NumericUpDown Grid.Column="1"
-											               Value="{Binding PosX}"
-											               Increment="0.05"
-											               FormatString="0.00"
-											               MinWidth="110"
-											               HorizontalAlignment="Stretch" />
-											<NumericUpDown Grid.Column="2"
-											               Value="{Binding PosY}"
-											               Increment="0.05"
-											               FormatString="0.00"
-											               MinWidth="110"
-											               HorizontalAlignment="Stretch" />
-											<NumericUpDown Grid.Column="3"
-											               Value="{Binding PosZ}"
-											               Increment="0.05"
-											               FormatString="0.00"
-											               MinWidth="110"
-											               HorizontalAlignment="Stretch" />
-										</Grid>
-
-										<Grid ColumnDefinitions="42, *, *, *" ColumnSpacing="6">
-											<TextBlock Grid.Column="0" Text="Rot:" Foreground="#CCC" VerticalAlignment="Center" />
-											<NumericUpDown Grid.Column="1"
-											               Value="{Binding RotEulerX}"
-											               Increment="5"
-											               FormatString="0.0"
-											               MinWidth="110"
-											               HorizontalAlignment="Stretch" />
-											<NumericUpDown Grid.Column="2"
-											               Value="{Binding RotEulerY}"
-											               Increment="5"
-											               FormatString="0.0"
-											               MinWidth="110"
-											               HorizontalAlignment="Stretch" />
-											<NumericUpDown Grid.Column="3"
-											               Value="{Binding RotEulerZ}"
-											               Increment="5"
-											               FormatString="0.0"
-											               MinWidth="110"
-											               HorizontalAlignment="Stretch" />
-										</Grid>
-									</StackPanel>
-								</Border>
+							<DataTemplate x:DataType="vm:IKChainEditItem">
+								<Grid ColumnDefinitions="*, 80, *, Auto" ColumnSpacing="6" Margin="0,0,0,4">
+									<TextBox Grid.Column="0" Text="{Binding EndEffectorBone}" Watermark="Effector bone" />
+									<NumericUpDown Grid.Column="1" Value="{Binding ChainLength}" Minimum="1" Maximum="16" Increment="1" FormatString="0" />
+									<TextBox Grid.Column="2" Text="{Binding TargetEntityName}" Watermark="Target entity" />
+									<Button Grid.Column="3"
+											Content="X"
+											Command="{Binding $parent[UserControl].((vm:AnimationEditorViewModel)DataContext).RemoveIKChainCommand}"
+											CommandParameter="{Binding}" />
+								</Grid>
 							</DataTemplate>
 						</ItemsControl.ItemTemplate>
 					</ItemsControl>

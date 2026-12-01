@@ -30,7 +30,7 @@ public sealed partial class PrototypeManager
         if (!_prototypes.TryGetValue(protoName.Id, out EntityPrototype bp))
         {
             LogError($"Prototype '{protoName}' does not exist!");
-            return default;
+            return Entity.Null;
         }
 
         var componentsToInstantiate = new List<object>();

@@ -71,7 +71,7 @@ public class MapLoader : EngineClass
 
                     // Virtual hook for child classes to handle individual entity post-processing
                     OnEntityLoaded(entry.Uid, spawnedEntity, entry.Components, protoName);
-                    
+
                     // 4. Fire EntitySpawnedEvent via Arch.Bus (using ref)
                     var spawnedEvent = new EntitySpawnedEvent(spawnedEntity);
                     EventBus.Send(ref spawnedEvent);

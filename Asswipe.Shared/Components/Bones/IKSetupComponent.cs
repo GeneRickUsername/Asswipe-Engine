@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Engine;
-
-namespace Asswipe.Shared.Components.Bones;
+﻿namespace Asswipe.Shared.Components.Bones;
 
 public struct IKSetupComponent : IComponent
 {

@@ -1,8 +1,15 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Numerics;
+using System.Xml.Linq;
 using Arch.Core;
+using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Engine;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Definitions.Animation;
 using Asswipe.Shared.YAML;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -197,5 +204,174 @@ public partial class AnimationEditorViewModel : ObservableObject, IEditorToolVie
         pose.Bones.Clear();
         foreach (var b in EditableBones)
             pose.Bones.Add(b.ToBoneEntry());
+    }
+
+    [ObservableProperty] private string _prototypeToSpawn = string.Empty;
+    public PrototypePreviewSpawnerSystem? PrototypeSpawner { get; set; }
+    public ObservableCollection<IKChainEditItem> IKChains { get; } = new();
+
+    private bool TryEnsureSpawner(out PrototypePreviewSpawnerSystem? spawner)
+    {
+        if (PrototypeSpawner != null)
+        {
+            spawner = PrototypeSpawner;
+            return true;
+        }
+
+        if (IoCManager.TryResolve<PrototypePreviewSpawnerSystem>() is PrototypePreviewSpawnerSystem resolved)
+        {
+            PrototypeSpawner = resolved;
+            spawner = resolved;
+            return true;
+        }
+
+        spawner = null;
+        StatusText = "No prototype spawner attached.";
+        return false;
+    }
+
+    [RelayCommand]
+    private void SpawnPrototypeInViewer()
+    {
+        if (!TryEnsureSpawner(out var spawner) || spawner == null)
+            return;
+
+        PreviewRootEntity = spawner.ClearAndSpawn(PrototypeToSpawn);
+        if (!spawner.IsEntityAlive(PreviewRootEntity))
+        {
+            StatusText = $"Cleared world; prototype '{PrototypeToSpawn}' not spawned.";
+            return;
+        }
+
+        // Populate bone rows if none exist yet while preserving any manual edits
+        var bones = spawner.CollectBoneNames(PreviewRootEntity);
+        foreach (string boneName in bones)
+        {
+            if (EditableBones.All(b => b.BoneName != boneName))
+                EditableBones.Add(new BoneEditItem { BoneName = boneName });
+        }
+
+        ApplyCurrentPreviewPose();
+        StatusText = $"Spawned prototype '{PrototypeToSpawn}' ({bones.Count} bones detected).";
+    }
+
+    [RelayCommand]
+    private void AddIKChain()
+    {
+        IKChains.Add(new IKChainEditItem());
+    }
+
+    [RelayCommand]
+    private void RemoveIKChain(IKChainEditItem? item)
+    {
+        if (item != null)
+            IKChains.Remove(item);
+    }
+
+    [RelayCommand]
+    private void ExecuteIK()
+    {
+        if (!TryEnsureSpawner(out var spawner) || spawner == null)
+            return;
+
+        if (!spawner.IsEntityAlive(PreviewRootEntity))
+        {
+            StatusText = "No active preview entity to solve IK on.";
+            return;
+        }
+
+        // Push current pose edits to the rig before IK solves
+        ApplyCurrentPreviewPose();
+
+        var chains = IKChains.Select(c => c.ToChainData()).ToList();
+        if (!spawner.ApplyIKSetup(PreviewRootEntity, chains))
+        {
+            StatusText = "Failed to apply IK setup to preview entity.";
+            return;
+        }
+
+        StatusText = $"Queued {chains.Count} IK chain(s) on preview entity.";
+    }
+
+    [RelayCommand]
+    private void BakeSolvedTransformsToPose()
+    {
+        if (!TryEnsureSpawner(out var spawner) || spawner == null)
+            return;
+
+        if (!spawner.IsEntityAlive(PreviewRootEntity))
+        {
+            StatusText = "No preview entity available to bake from.";
+            return;
+        }
+
+        var liveBoneTransforms = spawner.CaptureBoneTransforms(PreviewRootEntity);
+
+        foreach (var kvp in liveBoneTransforms)
+        {
+            var existing = EditableBones.FirstOrDefault(b => b.BoneName == kvp.Key);
+            var (pos, scale) = kvp.Value;
+            if (existing != null)
+            {
+                existing.PosX = pos.X;
+                existing.PosY = pos.Y;
+                existing.PosZ = pos.Z;
+                existing.ScaleX = scale.X;
+                existing.ScaleY = scale.Y;
+                existing.ScaleZ = scale.Z;
+            }
+            else
+            {
+                EditableBones.Add(new BoneEditItem
+                {
+                    BoneName = kvp.Key,
+                    PosX = pos.X,
+                    PosY = pos.Y,
+                    PosZ = pos.Z,
+                    ScaleX = scale.X,
+                    ScaleY = scale.Y,
+                    ScaleZ = scale.Z
+                });
+            }
+        }
+
+        CommitCurrentBoneEditsToAsset();
+        StatusText = $"Baked {liveBoneTransforms.Count} solved bone transform(s) into pose '{SelectedPoseName}'.";
+    }
+    private void HookBoneItem(BoneEditItem item)
+    {
+        item.PropertyChanged += (_, _) => ApplyCurrentPreviewPose();
+    }
+
+    public void ApplyCurrentPreviewPose()
+    {
+        if (!TryEnsureSpawner(out var spawner) || spawner == null)
+            return;
+
+        if (!spawner.IsEntityAlive(PreviewRootEntity))
+            return;
+
+        var entries = EditableBones.Select(b =>
+        {
+            var (_, tr) = b.ToBoneEntry();
+            return (
+                b.BoneName,
+                new Vector3((float)tr.Position.X, (float)tr.Position.Y, (float)tr.Position.Z),
+                new Quaternion((float)tr.Rotation.X, (float)tr.Rotation.Y, (float)tr.Rotation.Z, (float)tr.Rotation.W),
+                new Vector3((float)tr.Scale.X, (float)tr.Scale.Y, (float)tr.Scale.Z)
+            );
+        });
+
+        spawner.ApplyPoseToEntity(PreviewRootEntity, entries);
+    }
+
+    [RelayCommand]
+    private void EnsurePreviewRigEnvironment()
+    {
+        if (!TryEnsureSpawner(out var spawner) || spawner == null)
+            return;
+
+        spawner.EnsurePreviewLightingAndCamera();
+        StatusText = "Preview camera and sun light ready.";
     }
 }
