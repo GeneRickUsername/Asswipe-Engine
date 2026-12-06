@@ -191,6 +191,15 @@ public sealed partial class PrototypeManager : EngineClass
         return bp;
     }
 
+    /// <summary>Ids of all loaded entity prototypes (after parent inheritance was resolved).</summary>
+    public IEnumerable<string> EntityPrototypeIds => _prototypes.Keys;
+
+    public bool HasEntityPrototype(string id) => _prototypes.ContainsKey(id);
+
+    /// <summary>All loaded data prototypes of type <typeparamref name="T"/>.</summary>
+    public IEnumerable<T> EnumeratePrototypes<T>() where T : class, IPrototype =>
+        _dataPrototypes.TryGetValue(typeof(T), out var dict) ? dict.Values.Cast<T>() : Enumerable.Empty<T>();
+
     public T Index<T>(string id) where T : class, IPrototype
     {
         if (_dataPrototypes.TryGetValue(typeof(T), out var dict) &&

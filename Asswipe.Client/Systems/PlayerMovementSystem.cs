@@ -33,6 +33,9 @@ public sealed partial class PlayerMovementSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        // Menus/console may unlock the cursor behind our back; follow the real cursor state.
+        _isCursorLocked = Input.CursorMode == EngineCursorMode.Raw;
+
         // --- TOGGLE CURSOR LOCK ---
         if (Input.IsKeyPressed(Key.Escape))
         {

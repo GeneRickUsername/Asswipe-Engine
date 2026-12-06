@@ -9,3 +9,10 @@
   path: Assets/Fonts/AmericanStencil/AmericanStencil.otf
   defaultSize: 18
   atlasSize: 1024
+
+# Monospace font for the developer console, profilers and inspectors (see Assets/Fonts/JetBrainsMono/LICENSE.txt).
+- type: font
+  id: mono
+  path: Assets/Fonts/JetBrainsMono/JetBrainsMono-Regular.ttf
+  defaultSize: 14
+  atlasSize: 1024

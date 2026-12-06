@@ -1,0 +1,461 @@
+using System.Numerics;
+using System.Reflection;
+using Arch.Core.Extensions;
+using Asswipe.Client.Engine;
+using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Engine;
+
+namespace Asswipe.Client.Systems.UI.DevTools;
+
+/// <summary>
+/// Feeds the "EntityProfiler" visualizer: a filtered, paged list of live entities and an inspector for the
+/// selected one. Every public field is shown; editable ones (numbers, bools, enums, strings, vectors,
+/// quaternions) are text fields that write straight back to the component on Enter through
+/// <see cref="ComponentEditor"/>. Components can be added by name and removed where that is safe.
+///
+/// Rows are pooled widgets tagged with <see cref="ListRowComponent"/>: entity rows carry the entity id as Key,
+/// inspector rows carry "ComponentFullName|Field" (or the component's full name on a header's remove button).
+/// </summary>
+public sealed class EntityProfilerSystem : EntitySystem
+{
+    [Dependency] private UiVisualizerSystem _visualizers = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
+
+    public const string VisualizerId = "EntityProfiler";
+    private const int PageSize = 20;
+    private const int MaxInspectorRows = 18;
+
+    private static readonly Vector4 RowNormal = new(0.09f, 0.09f, 0.10f, 1f);
+    private static readonly Vector4 RowSelected = new(0.14f, 0.20f, 0.32f, 1f);
+    private static readonly Vector4 ValueEditable = new(0.90f, 0.90f, 0.90f, 1f);
+    private static readonly Vector4 ValueReadOnly = new(0.50f, 0.50f, 0.54f, 1f);
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -30;
+
+    private static readonly QueryDescription AllEntities = new();
+
+    private Entity _window = Entity.Null;
+    private Entity _selected = Entity.Null;
+    private bool _hideUi = true;
+    private int _page;
+    private int _inspectorScroll;
+    private string _status = string.Empty;
+    private string _inspectorSignature = "?";
+    private float _refreshTimer;
+
+    private readonly List<Entity> _entityRows = new();
+    private readonly List<Entity> _matches = new();
+    private readonly List<Entity> _inspectorRows = new();
+    private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
+
+    public Entity SelectedEntity => _selected;
+
+    public override void Update(float deltaTime)
+    {
+        if (!_visualizers.TryGetWindow(VisualizerId, out Entity window))
+        {
+            _window = Entity.Null;
+            _entityRows.Clear();
+            _inspectorRows.Clear();
+            _inspectorSignature = "?";
+            _pending.Clear();
+            return;
+        }
+
+        if (window != _window)
+        {
+            _window = window;
+            _entityRows.Clear();
+            _inspectorRows.Clear();
+            _inspectorSignature = "?";
+            _refreshTimer = 0f;
+            ApplyArgument(window.Get<UiVisualizerComponent>().Argument);
+        }
+        else if (window.Get<UiVisualizerComponent>().Argument is { Length: > 0 } argument)
+        {
+            ApplyArgument(argument); // re-opened with a new id ('ents 42')
+        }
+
+        bool force = false;
+        while (_pending.Count > 0)
+        {
+            var (action, widget, text) = _pending.Dequeue();
+            Handle(action, widget, text);
+            force = true;
+        }
+
+        if (HandleScroll()) force = true;
+
+        _refreshTimer -= deltaTime;
+        if (_refreshTimer > 0f && !force) return;
+        _refreshTimer = 0.25f;
+
+        RefreshList();
+        RefreshInspector();
+        SetText(_window, "Status", _status);
+    }
+
+    private void ApplyArgument(string argument)
+    {
+        _window.Get<UiVisualizerComponent>().Argument = string.Empty;
+        if (int.TryParse(argument.TrimStart('#'), out int id) && ComponentEditor.TryFindEntity(Core.World, id, out var entity))
+            Select(entity);
+    }
+
+    /// <summary>Selects an entity in the inspector (used by the console's 'ents &lt;id&gt;').</summary>
+    public void Select(Entity entity)
+    {
+        _selected = entity;
+        _inspectorScroll = 0;
+        _inspectorSignature = "?";
+        _status = entity.IsAlive() ? $"Selected #{entity.Id}" : string.Empty;
+    }
+
+    // =========================================================================
+    // ACTIONS
+    // =========================================================================
+
+    private void Handle(string action, Entity widget, string text)
+    {
+        switch (action)
+        {
+            case "entities:toggleui":
+                _hideUi = !_hideUi;
+                _page = 0;
+                SetText(_window, "UiToggle", _hideUi ? "UI: hidden" : "UI: shown");
+                break;
+            case "entities:prev":
+                _page = Math.Max(0, _page - 1);
+                break;
+            case "entities:next":
+                _page++;
+                break;
+            case "entities:filter":
+                _page = 0;
+                break;
+            case "entities:select":
+                if (widget.IsAlive() && widget.Has<ListRowComponent>() &&
+                    int.TryParse(widget.Get<ListRowComponent>().Key, out int id) &&
+                    ComponentEditor.TryFindEntity(Core.World, id, out var entity))
+                    Select(entity);
+                break;
+            case "entities:despawn":
+                Despawn();
+                break;
+            case "entities:addcomp":
+                AddComponent(text.Trim());
+                break;
+            case "inspector:set":
+                SetField(widget, text);
+                break;
+            case "inspector:remove":
+                RemoveComponent(widget);
+                break;
+        }
+    }
+
+    private void Despawn()
+    {
+        if (!_selected.IsAlive()) { _status = "Nothing selected."; return; }
+        if (_selected.Has<WidgetComponent>()) { _status = "Widgets are owned by the UI systems; close the window/screen instead."; return; }
+
+        int id = _selected.Id;
+        DespawnEntity(_selected);
+        Select(Entity.Null);
+        _status = $"Despawned #{id}.";
+    }
+
+    private void AddComponent(string name)
+    {
+        if (!_selected.IsAlive()) { _status = "Select an entity first."; return; }
+        if (name.Length == 0) return;
+
+        if (!Core.ComponentRegistry.TryGetType(name, out var type))
+        {
+            _status = $"Unknown component '{name}'.";
+            return;
+        }
+
+        ComponentEditor.TryAddComponent(Core.World, _selected, type, out _status);
+        _inspectorSignature = "?";
+    }
+
+    private void RemoveComponent(Entity button)
+    {
+        if (!_selected.IsAlive() || !button.IsAlive() || !button.Has<ListRowComponent>()) return;
+
+        Type? type = FindComponentType(button.Get<ListRowComponent>().Key);
+        if (type == null) { _status = "That component is gone."; return; }
+
+        ComponentEditor.TryRemoveComponent(Core.World, _selected, type, out _status);
+        _inspectorSignature = "?";
+    }
+
+    private void SetField(Entity field, string text)
+    {
+        if (!_selected.IsAlive() || !field.IsAlive() || !field.Has<ListRowComponent>()) return;
+
+        string key = field.Get<ListRowComponent>().Key;
+        int bar = key.IndexOf('|');
+        if (bar < 0) return;
+
+        Type? type = FindComponentType(key[..bar]);
+        if (type == null) { _status = "That component is gone."; return; }
+
+        ComponentEditor.TrySetField(_selected, type, key[(bar + 1)..], text, out _status);
+        _interaction.Focus(Entity.Null); // let the refresh show the parsed value
+    }
+
+    private Type? FindComponentType(string fullName) =>
+        _selected.IsAlive()
+            ? _selected.GetComponentTypes().Components.ToArray().Select(t => t.Type).FirstOrDefault(t => t.FullName == fullName)
+            : null;
+
+    private bool HandleScroll()
+    {
+        float wheel = Input.ScrollDelta.Y;
+        if (wheel == 0f) return false;
+
+        Entity inspector = Proto.FindWidget(_window, "Inspector");
+        if (!inspector.IsAlive() || !inspector.Get<WidgetRectComponent>().Contains(Input.MousePosition)) return false;
+
+        int before = _inspectorScroll;
+        _inspectorScroll = Math.Clamp(_inspectorScroll - (int)MathF.Round(wheel) * 3, 0, Math.Max(0, _inspectorRows.Count - MaxInspectorRows));
+        return before != _inspectorScroll;
+    }
+
+    // =========================================================================
+    // ENTITY LIST
+    // =========================================================================
+
+    private void RefreshList()
+    {
+        string filter = GetText(Proto.FindWidget(_window, "Filter")).Trim();
+
+        _matches.Clear();
+        Core.World.Query(in AllEntities, (Entity entity) =>
+        {
+            if (_hideUi && IsUiEntity(entity)) return;
+            if (filter.Length > 0 && !Matches(entity, filter)) return;
+            _matches.Add(entity);
+        });
+        _matches.Sort((a, b) => a.Id.CompareTo(b.Id));
+
+        int pages = Math.Max(1, (_matches.Count + PageSize - 1) / PageSize);
+        _page = Math.Clamp(_page, 0, pages - 1);
+        SetText(_window, "PageLabel", $"page {_page + 1}/{pages}  ({_matches.Count} entities)");
+
+        Entity list = Proto.FindWidget(_window, "EntityList");
+        if (!list.IsAlive()) return;
+
+        int start = _page * PageSize;
+        int shown = Math.Clamp(_matches.Count - start, 0, PageSize);
+
+        while (_entityRows.Count < shown)
+        {
+            Entity row = Proto.SpawnWidget("EntityRow", parent: list);
+            if (row == Entity.Null) break;
+            _entityRows.Add(row);
+        }
+
+        for (int i = 0; i < _entityRows.Count; i++)
+        {
+            Entity row = _entityRows[i];
+            if (!row.IsAlive()) continue;
+
+            bool used = i < shown;
+            row.Get<WidgetComponent>().Visible = used;
+            if (!used) continue;
+
+            Entity entity = _matches[start + i];
+            ref var listRow = ref row.Get<ListRowComponent>();
+            listRow.Index = start + i;
+            listRow.Key = entity.Id.ToString();
+            listRow.Selected = entity == _selected;
+
+            row.Get<WidgetStateColorsComponent>().Normal = listRow.Selected ? RowSelected : RowNormal;
+            row.Get<WidgetTextComponent>().Text = $"#{entity.Id,-5} {Describe(entity)}";
+        }
+    }
+
+    private static bool IsUiEntity(Entity entity) => entity.Has<WidgetComponent>() || entity.Has<UiRequestComponent>();
+
+    private static bool Matches(Entity entity, string filter)
+    {
+        if (filter.StartsWith('#'))
+            return entity.Id.ToString() == filter[1..];
+        if (int.TryParse(filter, out int id))
+            return entity.Id == id;
+
+        if (entity.Has<WidgetComponent>())
+        {
+            var node = entity.Get<WidgetComponent>();
+            if (node.PrototypeId.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                node.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        foreach (var type in entity.GetComponentTypes())
+        {
+            if (type.Type.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static string Describe(Entity entity)
+    {
+        if (entity.Has<WidgetComponent>())
+        {
+            var node = entity.Get<WidgetComponent>();
+            string proto = node.PrototypeId.Length > 0 ? node.PrototypeId : "inline";
+            return node.Name.Length > 0 ? $"widget {proto}/{node.Name}" : $"widget {proto}";
+        }
+
+        var names = entity.GetComponentTypes().Components.ToArray().Select(t => ComponentEditor.ShortName(t.Type)).OrderBy(n => n);
+        string joined = string.Join(", ", names);
+        return joined.Length > 40 ? joined[..39] + "…" : joined;
+    }
+
+    // =========================================================================
+    // INSPECTOR
+    // =========================================================================
+
+    private void RefreshInspector()
+    {
+        Entity inspector = Proto.FindWidget(_window, "Inspector");
+        if (!inspector.IsAlive()) return;
+
+        if (_selected != Entity.Null && !_selected.IsAlive())
+        {
+            _status = "Selected entity was destroyed.";
+            _selected = Entity.Null;
+        }
+
+        object[] components = _selected.IsAlive() ? ComponentEditor.GetComponents(_selected) : Array.Empty<object>();
+        Array.Sort(components, (a, b) => string.Compare(a.GetType().Name, b.GetType().Name, StringComparison.Ordinal));
+
+        string signature = _selected.IsAlive()
+            ? $"{_selected.Id}:{_selected.Version}:" + string.Join(',', components.Select(c => c.GetType().FullName))
+            : string.Empty;
+
+        if (signature != _inspectorSignature)
+        {
+            RebuildInspector(inspector, components);
+            _inspectorSignature = signature;
+        }
+
+        UpdateInspectorValues(components);
+        ApplyInspectorScroll();
+    }
+
+    private void RebuildInspector(Entity inspector, object[] components)
+    {
+        foreach (var row in _inspectorRows)
+            Proto.DespawnWidget(row);
+        _inspectorRows.Clear();
+
+        // Focus may have pointed at a field we just destroyed.
+        if (_interaction.FocusedWidget != Entity.Null && !_interaction.FocusedWidget.IsAlive())
+            _interaction.Focus(Entity.Null);
+
+        if (!_selected.IsAlive())
+        {
+            Entity hint = Proto.SpawnWidget("DimMonoLabel", parent: inspector);
+            SetOwnText(hint, "Select an entity on the left.");
+            _inspectorRows.Add(hint);
+            return;
+        }
+
+        foreach (var component in components)
+        {
+            Type type = component.GetType();
+
+            Entity header = Proto.SpawnWidget("InspectorHeader", parent: inspector);
+            SetText(header, "Name", ComponentEditor.ShortName(type));
+            Entity remove = Proto.FindWidget(header, "RemoveButton");
+            if (remove.IsAlive()) remove.Get<ListRowComponent>().Key = type.FullName ?? type.Name;
+            _inspectorRows.Add(header);
+
+            foreach (FieldInfo field in ComponentEditor.GetFields(type))
+            {
+                Entity row = Proto.SpawnWidget("InspectorField", parent: inspector);
+                SetText(row, "FieldName", field.Name);
+
+                Entity value = Proto.FindWidget(row, "Value");
+                if (value.IsAlive())
+                {
+                    value.Get<ListRowComponent>().Key = $"{type.FullName}|{field.Name}";
+                    bool editable = ComponentEditor.IsEditable(field.FieldType) && !field.IsInitOnly;
+                    value.Get<WidgetInteractableComponent>().Enabled = editable;
+                    value.Get<WidgetTextComponent>().Color = editable ? ValueEditable : ValueReadOnly;
+                }
+
+                _inspectorRows.Add(row);
+            }
+        }
+    }
+
+    private void UpdateInspectorValues(object[] components)
+    {
+        if (components.Length == 0) return;
+
+        var byName = components.ToDictionary(c => c.GetType().FullName ?? c.GetType().Name);
+        Entity focused = _interaction.FocusedWidget;
+
+        foreach (var row in _inspectorRows)
+        {
+            Entity value = row.IsAlive() ? Proto.FindWidget(row, "Value") : Entity.Null;
+            if (!value.IsAlive() || value == focused) continue; // never overwrite what the user is typing
+
+            string key = value.Get<ListRowComponent>().Key;
+            int bar = key.IndexOf('|');
+            if (bar < 0 || !byName.TryGetValue(key[..bar], out var component)) continue;
+
+            var field = component.GetType().GetField(key[(bar + 1)..]);
+            if (field != null)
+                value.Get<WidgetTextComponent>().Text = ComponentEditor.Format(field.GetValue(component));
+        }
+    }
+
+    private void ApplyInspectorScroll()
+    {
+        _inspectorScroll = Math.Clamp(_inspectorScroll, 0, Math.Max(0, _inspectorRows.Count - MaxInspectorRows));
+        for (int i = 0; i < _inspectorRows.Count; i++)
+        {
+            if (_inspectorRows[i].IsAlive())
+                _inspectorRows[i].Get<WidgetComponent>().Visible = i >= _inspectorScroll;
+        }
+    }
+
+    // =========================================================================
+    // EVENTS / HELPERS
+    // =========================================================================
+
+    [Event]
+    public void OnWidgetClicked(ref WidgetClickedEvent ev)
+    {
+        if (ev.Action.StartsWith("entities:", StringComparison.Ordinal) || ev.Action.StartsWith("inspector:", StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    [Event]
+    public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
+    {
+        if (ev.Action.StartsWith("entities:", StringComparison.Ordinal) || ev.Action.StartsWith("inspector:", StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
+    }
+
+    private static string GetText(Entity widget) =>
+        widget.IsAlive() && widget.Has<WidgetTextComponent>() ? widget.Get<WidgetTextComponent>().Text ?? string.Empty : string.Empty;
+
+    private void SetText(Entity parent, string name, string text) => SetOwnText(Proto.FindWidget(parent, name), text);
+
+    private static void SetOwnText(Entity widget, string text)
+    {
+        if (widget != Entity.Null && widget.IsAlive() && widget.Has<WidgetTextComponent>())
+            widget.Get<WidgetTextComponent>().Text = text;
+    }
+}

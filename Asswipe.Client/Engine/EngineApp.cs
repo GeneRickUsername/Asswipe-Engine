@@ -5,6 +5,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.UI;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
+using Asswipe.Client.Services;
 using Asswipe.Shared.Engine;
 using Silk.NET.Vulkan;
 
@@ -34,6 +35,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     // UI
     public FontManager FontManager { get; private set; } = null!;
     public UiRenderer UiRenderer { get; private set; } = null!;
+    public ClientNetworkManager Network { get; private set; } = null!;
 
     public Core Core { get; private set; } = null!;
     public GameWindow Window { get; private set; } = null!;
@@ -98,6 +100,9 @@ public abstract class EngineApp : EngineClass, IDisposable
                 // Optional: Expose these via your metrics class if desired
                 EngineMetrics.LogicTime = logicElapsedTime;
                 EngineMetrics.RenderTime = renderElapsedTime;
+
+                // Close the profiler frame (logic + render CPU time, excluding the frame-cap sleep)
+                Core.SystemRegistry.Profiler.EndFrame(logicElapsedTime.TotalMilliseconds + renderElapsedTime.TotalMilliseconds);
 
                 // Frame throttling / CPU yield
                 long elapsedPerFrame = stopwatch.ElapsedTicks - currentTicks;
@@ -165,6 +170,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         FontManager = new FontManager();
         UiRenderer = new UiRenderer();
         FontManager.Initialize();
+
+        // LiteNetLib client (discovery + connection); pumped by ClientNetworkSystem
+        Network = new ClientNetworkManager();
 
         Vulkan.PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         OnSwapchainResized(Vulkan.PrimaryTarget.Swapchain.Extent);

@@ -49,11 +49,115 @@ public sealed class WidgetRenderSystem : EntitySystem
             _renderer.DrawRect(rect.ComputedPosition, rect.ComputedSize, panel.Color, panel.CornerRadius, panel.BorderThickness, panel.BorderColor);
         }
 
+        if (widget.Has<WidgetGraphComponent>())
+            DrawGraph(widget.Get<WidgetGraphComponent>(), rect);
+
         if (widget.Has<WidgetTextComponent>())
-            DrawText(widget.Get<WidgetTextComponent>(), rect);
+        {
+            var text = widget.Get<WidgetTextComponent>();
+
+            if (widget.Has<WidgetTextInputComponent>())
+                DrawTextInput(widget, text, rect);
+            else
+                DrawText(text, rect);
+        }
 
         foreach (var child in widget.Get<WidgetComponent>().Children)
             DrawWidget(child);
+    }
+
+    private void DrawTextInput(Entity widget, WidgetTextComponent text, in WidgetRectComponent rect)
+    {
+        var field = widget.Get<WidgetTextInputComponent>();
+        bool focused = widget.Has<WidgetInteractableComponent>() && widget.Get<WidgetInteractableComponent>().IsFocused;
+
+        if (string.IsNullOrEmpty(text.Text))
+        {
+            var placeholder = text;
+            placeholder.Text = field.Placeholder;
+            placeholder.Color = text.Color with { W = text.Color.W * 0.45f };
+            DrawText(placeholder, rect);
+        }
+        else
+        {
+            DrawText(text, rect);
+        }
+
+        if (!focused) return;
+
+        var font = _fonts.GetFont(text.Font, text.FontSize);
+        if (font == null) return;
+
+        if (field.AllSelected && !string.IsNullOrEmpty(text.Text))
+        {
+            // Whole value selected: tint it so the user knows typing replaces it.
+            Vector2 measured = FontManager.MeasureText(font, text.Text);
+            Vector2 start = rect.ComputedPosition + new Vector2(text.Padding.X - 1f, text.Padding.Y);
+            Vector2 size = new(MathF.Min(measured.X + 2f, rect.ComputedSize.X - text.Padding.X), rect.ComputedSize.Y - text.Padding.Y - text.Padding.W);
+            _renderer.SetClip(WidgetTree.Intersect(rect.ClipRect, new Vector4(rect.ComputedPosition, rect.ComputedSize.X, rect.ComputedSize.Y)));
+            _renderer.DrawRect(start, size, new Vector4(0.30f, 0.50f, 0.95f, 0.40f));
+            _renderer.SetClip(rect.ClipRect);
+            return;
+        }
+
+        if ((field.CaretBlink % 1.0f) > 0.55f) return;
+
+        // Caret after the last character
+
+        float lineHeight = font.LineHeight;
+        float textWidth = string.IsNullOrEmpty(text.Text) ? 0f : FontManager.MeasureText(font, text.Text).X;
+        Vector2 innerPos = rect.ComputedPosition + new Vector2(text.Padding.X, text.Padding.Y);
+        Vector2 innerSize = rect.ComputedSize - new Vector2(text.Padding.X + text.Padding.Z, text.Padding.Y + text.Padding.W);
+
+        float x = text.HorizontalAlignment switch
+        {
+            WidgetAlignment.Center => innerPos.X + (innerSize.X + textWidth) * 0.5f,
+            WidgetAlignment.End => innerPos.X + innerSize.X,
+            _ => innerPos.X + textWidth
+        };
+        float y = innerPos.Y + (innerSize.Y - lineHeight) * 0.5f;
+
+        _renderer.SetClip(WidgetTree.Intersect(rect.ClipRect, new Vector4(rect.ComputedPosition, rect.ComputedSize.X, rect.ComputedSize.Y)));
+        _renderer.DrawRect(new Vector2(x + 1f, y), new Vector2(2f, lineHeight), text.Color);
+        _renderer.SetClip(rect.ClipRect);
+    }
+
+    private void DrawGraph(in WidgetGraphComponent graph, in WidgetRectComponent rect)
+    {
+        int count = Math.Min(graph.SampleCount, graph.Samples.Length);
+        if (count <= 0 || rect.ComputedSize.X <= 0f || rect.ComputedSize.Y <= 0f) return;
+
+        float max = graph.MaxValue;
+        if (max <= 0f)
+        {
+            max = graph.TargetLine;
+            for (int i = 0; i < count; i++) max = MathF.Max(max, graph.Samples[i]);
+            max = MathF.Max(max * 1.1f, 0.001f);
+        }
+
+        _renderer.SetClip(WidgetTree.Intersect(rect.ClipRect, new Vector4(rect.ComputedPosition, rect.ComputedSize.X, rect.ComputedSize.Y)));
+
+        float barWidth = rect.ComputedSize.X / count;
+        float bottom = rect.ComputedPosition.Y + rect.ComputedSize.Y;
+
+        for (int i = 0; i < count; i++)
+        {
+            float value = graph.Samples[i];
+            float height = MathF.Min(value / max, 1f) * rect.ComputedSize.Y;
+            if (height < 0.5f) continue;
+
+            Vector4 color = value > graph.WarnThreshold ? graph.WarnColor : graph.BarColor;
+            float x = rect.ComputedPosition.X + i * barWidth;
+            _renderer.DrawRect(new Vector2(x, bottom - height), new Vector2(MathF.Max(1f, barWidth - (barWidth > 3f ? 1f : 0f)), height), color);
+        }
+
+        if (graph.TargetLine > 0f && graph.TargetLine < max)
+        {
+            float y = bottom - graph.TargetLine / max * rect.ComputedSize.Y;
+            _renderer.DrawRect(new Vector2(rect.ComputedPosition.X, y), new Vector2(rect.ComputedSize.X, 1f), graph.TargetLineColor);
+        }
+
+        _renderer.SetClip(rect.ClipRect);
     }
 
     private void DrawText(in WidgetTextComponent text, in WidgetRectComponent rect)

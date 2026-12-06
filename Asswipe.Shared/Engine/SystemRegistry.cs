@@ -131,12 +131,17 @@ public class SystemRegistry : EngineClass
     public void RunShadow(float deltaTime) => TickPhase(ExecutionPhase.Shadow, deltaTime);
     public void RunOverlay(float deltaTime) => TickPhase(ExecutionPhase.Overlay, deltaTime);
 
+    /// <summary>Per-system tick timings (see <see cref="SystemProfiler"/>).</summary>
+    public SystemProfiler Profiler { get; } = new();
+
     private void TickPhase(ExecutionPhase phase, float deltaTime)
     {
         var systems = _phaseSystems[phase];
         for (int i = 0; i < systems.Count; i++)
         {
+            long start = SystemProfiler.Timestamp();
             systems[i].Update(deltaTime);
+            Profiler.Record(systems[i], phase, start);
         }
     }
 
