@@ -5,7 +5,7 @@ using Silk.NET.Core.Native;
 using Silk.NET.Vulkan.Extensions.EXT;
 using Silk.NET.Vulkan.Extensions.KHR;
 using Silk.NET.Vulkan;
-using Silk.NET.Windowing;
+using Asswipe.Client.Engine;
 
 namespace Asswipe.Client.Graphics.Vulkan;
 
@@ -32,19 +32,17 @@ public unsafe class VulkanContext : EngineClass, IDisposable
     public IReadOnlyList<WindowTarget> Targets => _targets;
     private ExtDebugUtils? _debugUtils;
 
-    public KhrWin32Surface khrWin32Surface { get; private set; } = null!;
-
-    public VulkanContext(string appName, nint hwnd, uint width, uint height)
+    public VulkanContext(string appName, GameWindow window, uint width, uint height)
     {
         Vk = Vk.GetApi();
-        InitializeVulkan(appName, hwnd);
+        InitializeVulkan(appName, window);
 
         // Setup primary window target with the given dimensions
         PrimaryTarget = new WindowTarget(this, width, height);
         _targets.Add(PrimaryTarget);
     }
 
-    private unsafe void InitializeVulkan(string appName, nint hwnd)
+    private unsafe void InitializeVulkan(string appName, GameWindow window)
     {
         // -------------------------------------------------------------
         // 1. Gather Extensions & Setup Instance Creation
@@ -54,13 +52,12 @@ public unsafe class VulkanContext : EngineClass, IDisposable
 
         string[] layers = enableValidation ? [validationLayer] : [];
 
-        // Manually specify required surface extensions for Win32 instead of querying window.VkSurface
-        string[] extensions = new string[]
-        {
-            KhrSurface.ExtensionName,
-            KhrWin32Surface.ExtensionName,
-            ExtDebugUtils.ExtensionName
-        };
+        // Ask GLFW which instance extensions it needs for this platform's surface (glfwGetRequiredInstanceExtensions)
+        string[] extensions = window.GetRequiredInstanceExtensions()
+            .Append(KhrSurface.ExtensionName)
+            .Append(ExtDebugUtils.ExtensionName)
+            .Distinct()
+            .ToArray();
 
         DebugUtilsMessengerCreateInfoEXT debugCreateInfo = new()
         {
@@ -116,7 +113,7 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         Marshal.FreeHGlobal(engineNamePtr);
 
         // -------------------------------------------------------------
-        // 2. Register Debug Messenger & Load Win32 Surface Extension
+        // 2. Register Debug Messenger & Create GLFW Window Surface
         // -------------------------------------------------------------
         if (Vk.TryGetInstanceExtension(Instance, out ExtDebugUtils? debugUtils))
         {
@@ -130,26 +127,12 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         }
         khrSurface = khrSurfaceCreate;
 
-        if (!Vk.TryGetInstanceExtension(Instance, out KhrWin32Surface khrWin32SurfaceCreate))
+        // Create the presentation surface from the GLFW window (glfwCreateWindowSurface)
+        Surface = window.CreateSurface(Instance);
+        if (Surface.Handle == 0)
         {
-            throw new Exception("[Vulkan Context] VK_KHR_win32_surface extension not found.");
+            throw new Exception("[Vulkan Context] GLFW failed to create a Vulkan window surface.");
         }
-        khrWin32Surface = khrWin32SurfaceCreate;
-
-        // Create Win32 Vulkan Surface directly from Avalonia's HWND
-        nint hInstance = Marshal.GetHINSTANCE(typeof(VulkanContext).Module);
-        Win32SurfaceCreateInfoKHR createInfo = new()
-        {
-            SType = StructureType.Win32SurfaceCreateInfoKhr,
-            Hwnd = hwnd,
-            Hinstance = hInstance
-        };
-
-        if (khrWin32Surface.CreateWin32Surface(Instance, &createInfo, null, out var surface) != Result.Success)
-        {
-            throw new Exception("[Vulkan Context] Failed to create Win32 Vulkan Surface.");
-        }
-        Surface = surface;
 
         // -------------------------------------------------------------
         // 3. Select Discrete GPU & Query Queue Families

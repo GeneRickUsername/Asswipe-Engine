@@ -15,6 +15,22 @@ public class VulkanPipelineManager : EngineClass, IDisposable
     [Dependency] private PrototypeManager _proto = default!;
 
     private readonly Dictionary<string, (VulkanPipelineBuilder Builder, Pipeline Pipeline, PipelineLayout Layout)> _pipelines = new();
+    private readonly Dictionary<string, DescriptorSetLayout> _descriptorSetLayouts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>DescriptorSetLayouts compiled from DescriptorSetPrototypes, keyed by prototype id.</summary>
+    public IReadOnlyDictionary<string, DescriptorSetLayout> DescriptorSetLayouts => _descriptorSetLayouts;
+
+    public bool TryGetPipeline(string name, out VulkanPipelineBuilder builder)
+    {
+        if (_pipelines.TryGetValue(name, out var entry))
+        {
+            builder = entry.Builder;
+            return true;
+        }
+
+        builder = null!;
+        return false;
+    }
 
     // Keep legacy properties if needed elsewhere, or fetch from dictionary
     public VulkanPipelineBuilder GBufferPipelineBuilder => _pipelines["gbuffer"].Builder;
@@ -170,6 +186,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
 
             DescriptorSetLayout layout = FoxPipelineFactory.CreateDescriptorSetLayout(_vulkan.Vk, _vulkan.Device, bindings);
             layoutMap[id] = layout;
+            _descriptorSetLayouts[id] = layout;
             LogInfo($"Successfully compiled procedural DescriptorSetLayout: '{id}'");
         }
 
@@ -233,7 +250,15 @@ public class VulkanPipelineManager : EngineClass, IDisposable
                 PushStages: proto.PushStages
             );
 
-            // 6. Build Graphics Pipeline via FoxPipelineFactory
+            // 6. Resolve vertex input layout
+            (VertexInputBindingDescription? binding, VertexInputAttributeDescription[]? attributes) = proto.VertexLayout.ToLowerInvariant() switch
+            {
+                "ui" => (UiVertex.GetBindingDescription(), UiVertex.GetAttributeDescriptions()),
+                "none" => ((VertexInputBindingDescription?)null, (VertexInputAttributeDescription[]?)null),
+                _ => (Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
+            };
+
+            // 7. Build Graphics Pipeline via FoxPipelineFactory
             var builder = FoxPipelineFactory.BuildGraphicsPipeline(
                 vk,
                 device,
@@ -243,20 +268,38 @@ public class VulkanPipelineManager : EngineClass, IDisposable
                 depthFormat,
                 config,
                 resolvedLayouts,
-                Vertex.GetBindingDescription(),
-                Vertex.GetAttributeDescriptions()
+                binding,
+                attributes
             );
 
-            // 7. Register compiled pipeline into PipelineManager under prototype ID
+            // 8. Register compiled pipeline into PipelineManager under prototype ID
             pipelineManager.RegisterPipeline(id, builder);
             LogInfo($"Successfully compiled procedural shader prototype pipeline: '{id}'");
         }
     }
 
-    public void Dispose()
+    public unsafe void Dispose()
     {
-        // Pipeline handles are typically managed/destroyed inside your builders or pass classes,
-        // but you can clear the dictionary mappings here safely.
+        // Destroy every pipeline/layout this manager compiled (deduplicated: a builder may be registered under several names)
+        var destroyedPipelines = new HashSet<ulong>();
+        var destroyedLayouts = new HashSet<ulong>();
+
+        foreach (var (_, pipeline, layout) in _pipelines.Values)
+        {
+            if (pipeline.Handle != 0 && destroyedPipelines.Add(pipeline.Handle))
+                _vulkan.Vk.DestroyPipeline(_vulkan.Device, pipeline, null);
+
+            if (layout.Handle != 0 && destroyedLayouts.Add(layout.Handle))
+                _vulkan.Vk.DestroyPipelineLayout(_vulkan.Device, layout, null);
+        }
+
+        foreach (var layout in _descriptorSetLayouts.Values)
+        {
+            if (layout.Handle != 0)
+                _vulkan.Vk.DestroyDescriptorSetLayout(_vulkan.Device, layout, null);
+        }
+
         _pipelines.Clear();
+        _descriptorSetLayouts.Clear();
     }
 }

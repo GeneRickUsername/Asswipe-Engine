@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Arch.Core;
 
 namespace Asswipe.Shared.Engine;
@@ -15,7 +15,8 @@ public class SystemRegistry : EngineClass
         { ExecutionPhase.Physics, new() },
         { ExecutionPhase.PostPhysics, new() },
         { ExecutionPhase.Render, new() },
-        { ExecutionPhase.Shadow, new() }
+        { ExecutionPhase.Shadow, new() },
+        { ExecutionPhase.Overlay, new() }
     };
 
     public void AutoRegisterAllSystems(Core core, World world)
@@ -107,6 +108,17 @@ public class SystemRegistry : EngineClass
                 LogError($"Failed to register system '{type.Name}': {ex.InnerException?.Message ?? ex.Message}");
             }
         }
+
+        // Stable sort each phase by IEntitySystem.Order so dependent systems (e.g. layout -> hit-testing) run in sequence
+        foreach (var phase in _phaseSystems.Keys.ToList())
+        {
+            _phaseSystems[phase] = _phaseSystems[phase]
+                .Select((system, index) => (system, index))
+                .OrderBy(x => x.system.Order)
+                .ThenBy(x => x.index)
+                .Select(x => x.system)
+                .ToList();
+        }
     }
 
     // --- Execution Phase Runners (Called by Core.cs) ---
@@ -117,6 +129,7 @@ public class SystemRegistry : EngineClass
     public void RunPostPhysics(float deltaTime) => TickPhase(ExecutionPhase.PostPhysics, deltaTime);
     public void RunRender(float deltaTime) => TickPhase(ExecutionPhase.Render, deltaTime);
     public void RunShadow(float deltaTime) => TickPhase(ExecutionPhase.Shadow, deltaTime);
+    public void RunOverlay(float deltaTime) => TickPhase(ExecutionPhase.Overlay, deltaTime);
 
     private void TickPhase(ExecutionPhase phase, float deltaTime)
     {

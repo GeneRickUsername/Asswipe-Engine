@@ -4,7 +4,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Avalonia.Input;
+using Silk.NET.Input;
 
 namespace Asswipe.Client.Systems.Editor;
 

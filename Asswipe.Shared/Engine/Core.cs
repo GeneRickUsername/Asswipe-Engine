@@ -76,6 +76,11 @@ public sealed class Core : EngineClass, IDisposable
         SystemRegistry.RunRender(deltaTime);
     }
 
+    public void TickOverlay(float deltaTime)
+    {
+        SystemRegistry.RunOverlay(deltaTime);
+    }
+
     public void RunShadowPass(float deltaTime)
     {
         SystemRegistry.RunShadow(deltaTime);

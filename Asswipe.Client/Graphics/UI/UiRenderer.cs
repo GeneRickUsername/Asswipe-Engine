@@ -1,0 +1,387 @@
+using System.Numerics;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Client.Managers;
+using FontStashSharp;
+using FontStashSharp.Interfaces;
+using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace Asswipe.Client.Graphics.UI;
+
+/// <summary>
+/// Immediate-mode quad batcher for screen-space widgets, drawn with the "ui" ShaderPrototype pipeline
+/// on top of the swapchain image after the scene has been lit.
+///
+/// Per frame: widget systems call <see cref="BeginFrame"/>, <see cref="DrawRect"/> and <see cref="DrawText"/>
+/// (FontStashSharp emits glyph quads through <see cref="IFontStashRenderer2.DrawQuad"/>), then <see cref="Render"/>
+/// uploads dirty atlas pages, copies vertices and records one dynamic-rendering scope with a draw per
+/// (texture, scissor) batch.
+/// </summary>
+public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDisposable
+{
+    [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private VulkanBufferManager _buffers = default!;
+    [Dependency] private VulkanPipelineManager _pipelines = default!;
+
+    public const string PipelineId = "ui";
+    public const string DescriptorLayoutId = "uiTexture";
+    public const int MaxQuads = 16384;
+
+    private struct Batch
+    {
+        public UiTexture Texture;
+        public Rect2D Scissor;
+        public int FirstQuad;
+        public int QuadCount;
+    }
+
+    public VulkanUiTextureManager TextureManager { get; }
+    public UiTexture WhiteTexture { get; }
+
+    ITexture2DManager IFontStashRenderer2.TextureManager => TextureManager;
+
+    private readonly UiVertex[] _vertices = new UiVertex[MaxQuads * 4];
+    private readonly List<Batch> _batches = new();
+    private int _quadCount;
+    private bool _warnedOverflow;
+    private bool _warnedMissingPipeline;
+
+    private readonly VulkanBuffer[] _vertexBuffers;
+    private readonly VulkanBuffer _indexBuffer;
+    private readonly Sampler _sampler;
+    private readonly DescriptorSetLayout _ownedLayout;
+    private readonly bool _linearizeColors;
+
+    private Vector2 _screenSize;
+    private Rect2D _currentScissor;
+    private bool _disposed;
+
+    public UiRenderer()
+    {
+        uint framesInFlight = _vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight;
+
+        // Descriptor layout comes from the 'uiTexture' DescriptorSetPrototype; fall back to an owned one.
+        if (!_pipelines.DescriptorSetLayouts.TryGetValue(DescriptorLayoutId, out var layout))
+        {
+            LogWarning($"DescriptorSetPrototype '{DescriptorLayoutId}' not found; creating a fallback layout.");
+            _ownedLayout = FoxPipelineFactory.CreateDescriptorSetLayout(_vulkan.Vk, _vulkan.Device,
+                FoxPipelineFactory.Binding(0, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
+            layout = _ownedLayout;
+        }
+
+        SamplerCreateInfo samplerInfo = new()
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Nearest,
+            AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            MaxLod = 0f
+        };
+
+        if (_vulkan.Vk.CreateSampler(_vulkan.Device, &samplerInfo, null, out var sampler) != Result.Success)
+            throw new Exception("[UiRenderer] Failed to create sampler.");
+        _sampler = sampler;
+
+        TextureManager = new VulkanUiTextureManager(_vulkan, _buffers, layout, _sampler, framesInFlight);
+        WhiteTexture = TextureManager.Create(1, 1, stackalloc byte[] { 255, 255, 255, 255 });
+
+        // Per-frame host-visible vertex buffers + one static quad index buffer
+        ulong vertexBytes = (ulong)(_vertices.Length * sizeof(UiVertex));
+        _vertexBuffers = new VulkanBuffer[framesInFlight];
+        for (int i = 0; i < framesInFlight; i++)
+            _vertexBuffers[i] = _buffers.CreateBuffer(vertexBytes, BufferUsageFlags.VertexBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+
+        _indexBuffer = _buffers.CreateBuffer((ulong)(MaxQuads * 6 * sizeof(uint)), BufferUsageFlags.IndexBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        var indices = _indexBuffer.GetMappedSpan<uint>();
+        for (uint q = 0; q < MaxQuads; q++)
+        {
+            int i = (int)q * 6;
+            uint v = q * 4; // TL, TR, BL, BR
+            indices[i + 0] = v + 0;
+            indices[i + 1] = v + 1;
+            indices[i + 2] = v + 2;
+            indices[i + 3] = v + 1;
+            indices[i + 4] = v + 3;
+            indices[i + 5] = v + 2;
+        }
+
+        // An *_SRGB swapchain expects linear values; widget colours are authored in sRGB.
+        _linearizeColors = _vulkan.PrimaryTarget.Swapchain.ImageFormat.ToString().Contains("Srgb", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // =========================================================================
+    // FRAME BUILDING
+    // =========================================================================
+
+    public void BeginFrame(Vector2 screenSize)
+    {
+        _screenSize = screenSize;
+        _quadCount = 0;
+        _batches.Clear();
+        ResetClip();
+    }
+
+    /// <summary>Clip subsequent draws to a rect (x, y, width, height) in framebuffer pixels.</summary>
+    public void SetClip(Vector4 rect)
+    {
+        float x0 = Math.Clamp(rect.X, 0f, _screenSize.X);
+        float y0 = Math.Clamp(rect.Y, 0f, _screenSize.Y);
+        float x1 = Math.Clamp(rect.X + rect.Z, 0f, _screenSize.X);
+        float y1 = Math.Clamp(rect.Y + rect.W, 0f, _screenSize.Y);
+
+        _currentScissor = new Rect2D(
+            new Offset2D((int)MathF.Floor(x0), (int)MathF.Floor(y0)),
+            new Extent2D((uint)Math.Max(0f, MathF.Ceiling(x1) - MathF.Floor(x0)), (uint)Math.Max(0f, MathF.Ceiling(y1) - MathF.Floor(y0))));
+    }
+
+    public void ResetClip() => SetClip(new Vector4(0, 0, _screenSize.X, _screenSize.Y));
+
+    /// <summary>Filled, optionally rounded and bordered rectangle. Colours are sRGB 0..1.</summary>
+    public void DrawRect(Vector2 position, Vector2 size, Vector4 color, float cornerRadius = 0f, float borderThickness = 0f, Vector4 borderColor = default)
+    {
+        if (size.X <= 0f || size.Y <= 0f) return;
+        if (color.W <= 0f && (borderThickness <= 0f || borderColor.W <= 0f)) return;
+        if (!TryAllocateQuad(WhiteTexture, out int baseVertex)) return;
+
+        Vector2 half = size * 0.5f;
+        Vector4 linColor = ToLinear(color);
+        Vector4 linBorder = ToLinear(borderColor);
+        Vector4 shapeParams = new(cornerRadius, borderThickness, UiVertex.ModeShape, 0f);
+
+        WriteVertex(baseVertex + 0, position, Vector2.Zero, linColor, linBorder, new Vector4(-half.X, -half.Y, half.X, half.Y), shapeParams);
+        WriteVertex(baseVertex + 1, position + new Vector2(size.X, 0), Vector2.Zero, linColor, linBorder, new Vector4(half.X, -half.Y, half.X, half.Y), shapeParams);
+        WriteVertex(baseVertex + 2, position + new Vector2(0, size.Y), Vector2.Zero, linColor, linBorder, new Vector4(-half.X, half.Y, half.X, half.Y), shapeParams);
+        WriteVertex(baseVertex + 3, position + size, Vector2.Zero, linColor, linBorder, new Vector4(half.X, half.Y, half.X, half.Y), shapeParams);
+    }
+
+    /// <summary>Draws text with a cached FontStashSharp font. Position is the top-left of the text block.</summary>
+    public void DrawText(SpriteFontBase font, string text, Vector2 position, Vector4 color)
+    {
+        if (string.IsNullOrEmpty(text) || color.W <= 0f) return;
+
+        var fsColor = new FSColor(
+            (byte)Math.Clamp(color.X * 255f, 0f, 255f),
+            (byte)Math.Clamp(color.Y * 255f, 0f, 255f),
+            (byte)Math.Clamp(color.Z * 255f, 0f, 255f),
+            (byte)Math.Clamp(color.W * 255f, 0f, 255f));
+
+        // Snap to whole pixels so glyphs sample the atlas 1:1.
+        font.DrawText(this, text, new Vector2(MathF.Round(position.X), MathF.Round(position.Y)), fsColor);
+    }
+
+    /// <summary>FontStashSharp glyph callback.</summary>
+    public void DrawQuad(object texture, ref VertexPositionColorTexture topLeft, ref VertexPositionColorTexture topRight,
+                         ref VertexPositionColorTexture bottomLeft, ref VertexPositionColorTexture bottomRight)
+    {
+        if (texture is not UiTexture uiTexture) return;
+        if (!TryAllocateQuad(uiTexture, out int baseVertex)) return;
+
+        Vector4 shapeParams = new(0f, 0f, UiVertex.ModeTextured, 0f);
+        WriteVertex(baseVertex + 0, new Vector2(topLeft.Position.X, topLeft.Position.Y), topLeft.TextureCoordinate, ToLinear(topLeft.Color), default, default, shapeParams);
+        WriteVertex(baseVertex + 1, new Vector2(topRight.Position.X, topRight.Position.Y), topRight.TextureCoordinate, ToLinear(topRight.Color), default, default, shapeParams);
+        WriteVertex(baseVertex + 2, new Vector2(bottomLeft.Position.X, bottomLeft.Position.Y), bottomLeft.TextureCoordinate, ToLinear(bottomLeft.Color), default, default, shapeParams);
+        WriteVertex(baseVertex + 3, new Vector2(bottomRight.Position.X, bottomRight.Position.Y), bottomRight.TextureCoordinate, ToLinear(bottomRight.Color), default, default, shapeParams);
+    }
+
+    private bool TryAllocateQuad(UiTexture texture, out int baseVertex)
+    {
+        baseVertex = 0;
+
+        if (_currentScissor.Extent.Width == 0 || _currentScissor.Extent.Height == 0)
+            return false;
+
+        if (_quadCount >= MaxQuads)
+        {
+            if (!_warnedOverflow)
+            {
+                LogWarning($"UI quad budget ({MaxQuads}) exceeded; extra widgets are not drawn.");
+                _warnedOverflow = true;
+            }
+            return false;
+        }
+
+        bool canMerge = _batches.Count > 0
+            && _batches[^1].Texture == texture
+            && _batches[^1].Scissor.Offset.X == _currentScissor.Offset.X
+            && _batches[^1].Scissor.Offset.Y == _currentScissor.Offset.Y
+            && _batches[^1].Scissor.Extent.Width == _currentScissor.Extent.Width
+            && _batches[^1].Scissor.Extent.Height == _currentScissor.Extent.Height;
+
+        if (canMerge)
+        {
+            var last = _batches[^1];
+            last.QuadCount++;
+            _batches[^1] = last;
+        }
+        else
+        {
+            _batches.Add(new Batch { Texture = texture, Scissor = _currentScissor, FirstQuad = _quadCount, QuadCount = 1 });
+        }
+
+        baseVertex = _quadCount * 4;
+        _quadCount++;
+        return true;
+    }
+
+    private void WriteVertex(int index, Vector2 position, Vector2 uv, Vector4 color, Vector4 borderColor, Vector4 shape, Vector4 shapeParams)
+    {
+        _vertices[index] = new UiVertex
+        {
+            Position = position,
+            TexCoord = uv,
+            Color = color,
+            BorderColor = borderColor,
+            Shape = shape,
+            Params = shapeParams
+        };
+    }
+
+    private Vector4 ToLinear(FSColor color) => ToLinear(new Vector4(color.R, color.G, color.B, color.A) / 255f);
+
+    private Vector4 ToLinear(Vector4 srgb)
+    {
+        if (!_linearizeColors) return srgb;
+        return new Vector4(SrgbToLinear(srgb.X), SrgbToLinear(srgb.Y), SrgbToLinear(srgb.Z), srgb.W);
+    }
+
+    private static float SrgbToLinear(float c) => c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+
+    // =========================================================================
+    // RECORDING
+    // =========================================================================
+
+    /// <summary>
+    /// Records atlas uploads and the UI pass into <paramref name="cmd"/>. Expects the current swapchain image
+    /// in PresentSrcKhr (as left by the deferred lighting pass) and leaves it there.
+    /// </summary>
+    public void Render(CommandBuffer cmd, VulkanSwapchain swapchain)
+    {
+        if (_quadCount == 0) return;
+
+        if (!_pipelines.TryGetPipeline(PipelineId, out var pipeline))
+        {
+            if (!_warnedMissingPipeline)
+            {
+                LogError($"Pipeline '{PipelineId}' is not registered (missing Assets/Prototypes/Shaders/Ui.yml?). Widgets will not render.");
+                _warnedMissingPipeline = true;
+            }
+            return;
+        }
+
+        var vk = _vulkan.Vk;
+        uint frame = swapchain.CurrentFrame;
+
+        // 1. Glyph atlas uploads (must happen outside the rendering scope)
+        TextureManager.RecordUploads(cmd, frame);
+
+        // 2. Vertex upload
+        var vertexBuffer = _vertexBuffers[frame % (uint)_vertexBuffers.Length];
+        _vertices.AsSpan(0, _quadCount * 4).CopyTo(vertexBuffer.GetMappedSpan<UiVertex>());
+
+        // 3. Swapchain image: lighting output -> colour attachment (load existing contents)
+        Image image = swapchain.SwapchainImages[swapchain.ImageIndex];
+        TransitionSwapchainImage(cmd, image, ImageLayout.PresentSrcKhr, ImageLayout.ColorAttachmentOptimal);
+
+        RenderingAttachmentInfo colorAttachment = new()
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = swapchain.SwapchainImageViews[swapchain.ImageIndex],
+            ImageLayout = ImageLayout.ColorAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Load,
+            StoreOp = AttachmentStoreOp.Store
+        };
+
+        RenderingInfo renderingInfo = new()
+        {
+            SType = StructureType.RenderingInfo,
+            RenderArea = new Rect2D { Extent = swapchain.Extent },
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            PColorAttachments = &colorAttachment
+        };
+
+        vk.CmdBeginRendering(cmd, &renderingInfo);
+
+        Viewport viewport = new() { Width = swapchain.Extent.Width, Height = swapchain.Extent.Height, MinDepth = 0f, MaxDepth = 1f };
+        vk.CmdSetViewport(cmd, 0, 1, &viewport);
+
+        vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+
+        Vector2 screenSize = new(swapchain.Extent.Width, swapchain.Extent.Height);
+        vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Vector2), &screenSize);
+
+        Buffer vb = vertexBuffer.Handle;
+        ulong offset = 0;
+        vk.CmdBindVertexBuffers(cmd, 0, 1, &vb, &offset);
+        vk.CmdBindIndexBuffer(cmd, _indexBuffer.Handle, 0, IndexType.Uint32);
+
+        UiTexture? boundTexture = null;
+        foreach (var batch in _batches)
+        {
+            Rect2D scissor = batch.Scissor;
+            vk.CmdSetScissor(cmd, 0, 1, &scissor);
+
+            if (batch.Texture != boundTexture)
+            {
+                DescriptorSet set = batch.Texture.DescriptorSet;
+                vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
+                boundTexture = batch.Texture;
+            }
+
+            vk.CmdDrawIndexed(cmd, (uint)(batch.QuadCount * 6), 1, (uint)(batch.FirstQuad * 6), 0, 0);
+        }
+
+        vk.CmdEndRendering(cmd);
+
+        // Restore full-frame scissor for anything recorded later in this command buffer
+        Rect2D fullScissor = new() { Extent = swapchain.Extent };
+        vk.CmdSetScissor(cmd, 0, 1, &fullScissor);
+
+        TransitionSwapchainImage(cmd, image, ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+    }
+
+    private void TransitionSwapchainImage(CommandBuffer cmd, Image image, ImageLayout from, ImageLayout to)
+    {
+        bool toAttachment = to == ImageLayout.ColorAttachmentOptimal;
+
+        ImageMemoryBarrier barrier = new()
+        {
+            SType = StructureType.ImageMemoryBarrier,
+            OldLayout = from,
+            NewLayout = to,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = image,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1),
+            // Write-after-write against the lighting pass, then hand off to present
+            SrcAccessMask = AccessFlags.ColorAttachmentWriteBit,
+            DstAccessMask = toAttachment ? AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit : AccessFlags.None
+        };
+
+        _vulkan.Vk.CmdPipelineBarrier(cmd,
+            PipelineStageFlags.ColorAttachmentOutputBit,
+            toAttachment ? PipelineStageFlags.ColorAttachmentOutputBit : PipelineStageFlags.BottomOfPipeBit,
+            0, 0, null, 0, null, 1, &barrier);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        TextureManager.Dispose();
+
+        foreach (var buffer in _vertexBuffers)
+            buffer.Dispose();
+        _indexBuffer.Dispose();
+
+        _vulkan.Vk.DestroySampler(_vulkan.Device, _sampler, null);
+
+        if (_ownedLayout.Handle != 0)
+            _vulkan.Vk.DestroyDescriptorSetLayout(_vulkan.Device, _ownedLayout, null);
+    }
+}

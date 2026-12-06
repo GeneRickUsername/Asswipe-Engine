@@ -25,7 +25,7 @@ public class WindowTarget : IDisposable
         {
             _width = width;
             _height = height;
-            Swapchain.IsSizeDirty = true;
+            Swapchain.SetDimensions(width, height);
         }
     }
 

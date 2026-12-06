@@ -1,0 +1,7 @@
+- type: descriptorSet
+  id: uiTexture
+  bindings:
+    - binding: 0
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

@@ -1,10 +1,10 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Avalonia.Input;
+using Silk.NET.Input;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -53,7 +53,10 @@ public sealed partial class WeaponEditorViewportSystem : EntitySystem
         Vector2 mouseDelta = Input.MouseDelta;
 
         // --- 1. RIGHT CLICK + DRAG: ORBIT AROUND (0, 0, 0) ---
-        bool rightDown = Input.IsMouseButtonDown(MouseButton.Right); // Adjust if your Input wrapper uses a custom enum
+        // Clicks that land on widgets belong to the UI, not the viewport
+        bool uiCaptured = Input.IsMouseCapturedByUi;
+
+        bool rightDown = Input.IsMouseButtonDown(MouseButton.Right) && !uiCaptured;
         if (rightDown)
         {
             _isOrbiting = true;
@@ -70,7 +73,7 @@ public sealed partial class WeaponEditorViewportSystem : EntitySystem
         }
 
         // --- 2. MIDDLE MOUSE SCROLL: ZOOM IN / OUT ---
-        float scrollDelta = Input.ScrollDelta.Y; // Replace with your scroll accessor if named differently
+        float scrollDelta = uiCaptured ? 0f : Input.ScrollDelta.Y;
         if (MathF.Abs(scrollDelta) > 0.0001f)
         {
             float minDist = cam.MinDistance > 0.01f ? cam.MinDistance : 0.15f;
@@ -116,8 +119,8 @@ public sealed partial class WeaponEditorViewportSystem : EntitySystem
         }
 
         // --- 3. LEFT CLICK + DRAG: SELECT & DRAG OBJECTS ---
-        bool leftDown = Input.IsMouseButtonDown(MouseButton.Left);
-        bool leftPressed = Input.IsMouseButtonPressed(MouseButton.Left);
+        bool leftDown = Input.IsMouseButtonDown(MouseButton.Left) && !uiCaptured;
+        bool leftPressed = Input.IsMouseButtonPressed(MouseButton.Left) && !uiCaptured;
 
         (Vector3 rayOrigin, Vector3 rayDir) = ComputeMouseRay(camTransform);
 

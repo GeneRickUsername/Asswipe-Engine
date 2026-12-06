@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 
 namespace Asswipe.Engine;
 
@@ -112,6 +112,30 @@ public static class IoCManager
         dependency = null;
         return false;
     }
+    /// <summary>
+    /// Disposes every registered IDisposable once (instances registered under several types are disposed a single time),
+    /// skipping <paramref name="keep"/>, and unregisters what it disposed. Lets the owner tear down GPU-backed
+    /// singletons while the device is still alive and dispose the core objects itself afterwards.
+    /// </summary>
+    public static void DisposeAllExcept(params object[] keep)
+    {
+        var skip = new HashSet<object>(keep, ReferenceEqualityComparer.Instance);
+        var disposed = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        foreach (var (type, instance) in _registeredTypes.ToArray())
+        {
+            if (skip.Contains(instance)) continue;
+
+            if (instance is IDisposable disposable && disposed.Add(instance))
+                disposable.Dispose();
+
+            _registeredTypes.Remove(type);
+        }
+    }
+
+    /// <summary>Forgets every registration without disposing anything.</summary>
+    public static void Clear() => _registeredTypes.Clear();
+
     public static void DisposeAll()
     {
         foreach (var instance in _registeredTypes.Values)

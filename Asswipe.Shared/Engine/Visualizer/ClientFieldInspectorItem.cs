@@ -30,7 +30,7 @@ public sealed class ClientFieldInspectorItem : INotifyPropertyChanged
             if (_fieldValue != value)
             {
                 _fieldValue = value;
-                OnPropertyChanged(); // <-- This tells Avalonia to update the UI text instantly!
+                OnPropertyChanged(); // Notifies any bound UI (e.g. widget text) that the value changed
             }
         }
     }
