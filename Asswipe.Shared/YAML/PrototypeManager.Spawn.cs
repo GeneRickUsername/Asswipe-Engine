@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
@@ -38,23 +38,8 @@ public sealed partial class PrototypeManager
         // 1. Instantiate components from blueprint template data via YamlDotNet deserialization
         foreach (var (compTypeName, fieldsData) in bp.Components)
         {
-            if (!ComponentRegistry.TryGetType(compTypeName, out Type compType)) continue;
-
-            try
-            {
-                // Serialize sub-dictionary to YAML and deserialize back into component type.
-                // This automatically triggers all registered IYamlTypeConverters (e.g. for Vector3, colors, etc.)
-                string componentYaml = _serializer.Serialize(fieldsData);
-                object componentInstance = _deserializer.Deserialize(componentYaml, compType);
-                if (componentInstance != null)
-                {
-                    componentsToInstantiate.Add(componentInstance);
-                }
-            }
-            catch (Exception ex)
-            {
-                LogError($"Failed to instantiate component '{compTypeName}' for prototype '{protoName.Id}': {ex.Message}");
-            }
+            if (TryCreateComponent(compTypeName, fieldsData, protoName.Id ?? string.Empty, out object? componentInstance, logUnknownType: false))
+                componentsToInstantiate.Add(componentInstance!);
         }
 
         // 2. Apply runtime component overrides if provided
@@ -92,23 +77,58 @@ public sealed partial class PrototypeManager
             }
         }
 
-        // 3. Create entity in Arch with all components built in a single batch
+        // 3. Create entity in Arch with all components and fire spawn/component events
+        return CreateEntityWithComponents(componentsToInstantiate);
+    }
+
+    /// <summary>
+    /// Builds a component instance from YAML field data using the ComponentRegistry shorthand name
+    /// (type name without the "Component" suffix). Shared by entity and widget prototypes.
+    /// </summary>
+    public bool TryCreateComponent(string compTypeName, Dictionary<string, object> fieldsData, string context, out object? component, bool logUnknownType = true)
+    {
+        component = null;
+
+        if (!ComponentRegistry.TryGetType(compTypeName, out Type compType))
+        {
+            if (logUnknownType)
+                LogWarning($"Unknown component type '{compTypeName}' in '{context}'.");
+            return false;
+        }
+
+        try
+        {
+            // Serialize sub-dictionary to YAML and deserialize back into component type.
+            // This automatically triggers all registered IYamlTypeConverters (e.g. for Vector3, colors, etc.)
+            string componentYaml = _serializer.Serialize(fieldsData);
+            component = _deserializer.Deserialize(componentYaml, compType) ?? Activator.CreateInstance(compType);
+            return component != null;
+        }
+        catch (Exception ex)
+        {
+            LogError($"Failed to instantiate component '{compTypeName}' for prototype '{context}': {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Creates an Arch entity from boxed components and fires EntitySpawned/ComponentAdded/ComponentSet events.</summary>
+    private Entity CreateEntityWithComponents(List<object> components)
+    {
         Entity entity = _world.Create();
-        foreach (var comp in componentsToInstantiate)
+        foreach (var comp in components)
             entity.Add(comp);
 
-        // 4. Fire EntitySpawnedEvent via Arch.Bus (using ref)
         var spawnedEvent = new EntitySpawnedEvent(entity);
         EventBus.Send(ref spawnedEvent);
 
-        // 5. Fire ComponentAddedEvent for each instantiated component via Arch.Bus (using ref)
-        foreach (var component in componentsToInstantiate)
+        foreach (var component in components)
         {
             var addedEvent = new ComponentAddedEvent(entity, component.GetType());
             EventBus.Send(ref addedEvent);
             var setEvent = new ComponentSetEvent(entity, component.GetType());
             EventBus.Send(ref setEvent);
         }
+
         return entity;
     }
 }

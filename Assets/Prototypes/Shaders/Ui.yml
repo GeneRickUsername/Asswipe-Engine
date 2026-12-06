@@ -1,0 +1,19 @@
+- type: shader
+  id: ui
+  vertexShaderPath: Assets/Shaders/ui.vert
+  fragmentShaderPath: Assets/Shaders/ui.frag
+  vertexLayout: Ui
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 16
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - Swapchain
+  depthFormat: None
+  descriptorLayouts:
+    - uiTexture
+  shaderType: Ui

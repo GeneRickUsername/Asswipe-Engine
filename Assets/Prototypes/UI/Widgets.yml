@@ -1,0 +1,86 @@
+# Widget prototypes. Each node becomes an ECS entity; behaviour comes from the components attached.
+# Colours are sRGB [r, g, b, a] in 0..1. Rect sizes of 0 on an axis mean "size to content".
+
+# --- Reusable pieces -------------------------------------------------------
+
+- type: widget
+  id: Button
+  components:
+  - type: WidgetRect
+    size: [0, 40]
+  - type: WidgetPanel
+    cornerRadius: 6
+    borderThickness: 1
+    borderColor: [0.35, 0.35, 0.35, 1.0]
+  - type: WidgetStateColors
+    normal: [0.20, 0.20, 0.20, 1.0]
+    hovered: [0.28, 0.28, 0.28, 1.0]
+    pressed: [0.14, 0.14, 0.14, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetText
+    text: Button
+    fontSize: 18
+    padding: [16, 8, 16, 8]
+
+- type: widget
+  id: DangerButton
+  parent: Button
+  components:
+  - type: WidgetStateColors
+    normal: [0.40, 0.13, 0.13, 1.0]
+    hovered: [0.52, 0.17, 0.17, 1.0]
+    pressed: [0.30, 0.10, 0.10, 1.0]
+
+- type: widget
+  id: Label
+  components:
+  - type: WidgetText
+    text: Label
+    fontSize: 16
+    horizontalAlignment: Start
+    color: [0.85, 0.85, 0.85, 1.0]
+
+# --- Debug overlay: draggable window with frame timings and a quit button ---
+
+- type: widget
+  id: DebugOverlay
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    position: [16, 16]
+    size: [260, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 6
+    padding: [10, 8, 10, 10]
+  - type: WidgetPanel
+    color: [0.07, 0.07, 0.07, 0.88]
+    cornerRadius: 8
+    borderThickness: 1
+    borderColor: [0.25, 0.25, 0.25, 1.0]
+  - type: WidgetInteractable   # blocks clicks from reaching the game underneath
+  children:
+  - name: TitleBar
+    components:
+    - type: WidgetRect
+      size: [0, 26]
+    - type: WidgetText
+      text: Asswipe Engine
+      fontSize: 18
+      horizontalAlignment: Start
+      color: [1.0, 0.78, 0.25, 1.0]
+    - type: WidgetInteractable
+    - type: WidgetDraggable     # drag the title bar to move the whole window
+      moveRoot: true
+  - widget: Label
+    name: LogicLabel
+  - widget: Label
+    name: RenderLabel
+  - widget: DangerButton
+    name: QuitButton
+    components:
+    - type: WidgetText
+      text: Quit
+    - type: WidgetClickAction
+      action: Quit

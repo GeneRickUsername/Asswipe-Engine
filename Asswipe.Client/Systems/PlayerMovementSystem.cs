@@ -4,7 +4,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
-using Avalonia.Input;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems;
@@ -147,7 +147,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
             if (Input.IsKeyDown(Key.D)) moveDir += moveRight;
             if (Input.IsKeyDown(Key.A)) moveDir -= moveRight;
             if (Input.IsKeyDown(Key.Space)) moveDir += localUp;
-            if (Input.IsKeyDown(Key.LeftCtrl)) moveDir -= localUp;
+            if (Input.IsKeyDown(Key.ControlLeft)) moveDir -= localUp;
 
             if (moveDir != Vector3.Zero)
             {

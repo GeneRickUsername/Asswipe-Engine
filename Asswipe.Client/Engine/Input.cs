@@ -1,213 +1,281 @@
 ﻿using System.Numerics;
-using System.Runtime.InteropServices;
-using Avalonia.Input;
-using Avalonia.Threading;
+using Silk.NET.Input;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Engine;
 
+/// <summary>
+/// Frame-coherent input state fed by GLFW callbacks (through Silk.NET.Input).
+///
+/// Lifecycle per frame (driven by <see cref="EngineApp"/>):
+///   1. <see cref="BeginFrame"/>   - rotate "previous" state, reset per-frame deltas.
+///   2. GameWindow.PollEvents()    - glfwPollEvents; key/mouse/scroll/char callbacks write into the current state.
+///   3. Systems query IsKeyDown / IsKeyPressed / MousePosition / ScrollDelta ...
+///
+/// Mouse positions are reported in framebuffer pixels (GLFW cursor position * content scale),
+/// so they match the swapchain extent and widget rects on HiDPI displays.
+/// </summary>
 public static class Input
 {
-    public static nint InstanceHwnd;
+    private static IInputContext? _context;
+    private static IMouse? _primaryMouse;
 
     private static readonly HashSet<Key> KeysDown = new();
-    private static readonly HashSet<Key> KeysDownPrevious = new();
+    private static readonly HashSet<Key> KeysPressedThisFrame = new();
+    private static readonly HashSet<Key> KeysReleasedThisFrame = new();
 
     private static readonly HashSet<MouseButton> MouseButtonsDown = new();
-    private static readonly HashSet<MouseButton> MouseButtonsDownPrevious = new();
+    private static readonly HashSet<MouseButton> MouseButtonsPressedThisFrame = new();
+    private static readonly HashSet<MouseButton> MouseButtonsReleasedThisFrame = new();
 
+    private static readonly List<char> TypedCharsThisFrame = new();
+
+    private static Vector2 _pendingMouseDelta;
+    private static Vector2 _pendingScrollDelta;
+    private static Vector2 _lastCursorPosition;
+    private static bool _hasLastCursorPosition;
+
+    /// <summary>Cursor position in framebuffer pixels, origin top-left.</summary>
     public static Vector2 MousePosition { get; private set; }
+
+    /// <summary>Cursor position in NDC: X [-1 (left) .. 1 (right)], Y [1 (top) .. -1 (bottom)].</summary>
     public static Vector2 NormalizedMouseNDC { get; private set; }
+
+    /// <summary>Accumulated cursor motion since the previous frame, in framebuffer pixels.</summary>
     public static Vector2 MouseDelta { get; private set; }
+
+    /// <summary>Accumulated scroll-wheel offset since the previous frame (GLFW scroll callback units).</summary>
     public static Vector2 ScrollDelta { get; private set; }
 
-    private static bool _isRawInputActive = false;
-    private static Vector2 _pendingScrollDelta;
+    /// <summary>Characters received through the GLFW char callback this frame (for text fields).</summary>
+    public static IReadOnlyList<char> TypedCharacters => TypedCharsThisFrame;
 
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int vKey);
+    /// <summary>Current framebuffer size in pixels (updated from the framebuffer-size callback).</summary>
+    public static Vector2D<int> FramebufferSize { get; private set; }
 
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT lpPoint);
+    /// <summary>Framebuffer pixels per window (screen) coordinate unit. 1.0 on non-HiDPI displays.</summary>
+    public static Vector2 ContentScale { get; private set; } = Vector2.One;
 
-    [DllImport("user32.dll")]
-    private static extern bool SetCursorPos(int x, int y);
+    public static EngineCursorMode CursorMode { get; private set; } = EngineCursorMode.Normal;
 
-    [DllImport("user32.dll")]
-    private static extern bool ScreenToClient(nint hWnd, ref POINT lpPoint);
+    /// <summary>
+    /// Set by the widget interaction system when the cursor is over an input-blocking widget
+    /// (or a widget is being dragged/pressed). Gameplay systems should skip mouse handling while true.
+    /// </summary>
+    public static bool IsMouseCapturedByUi { get; set; }
 
-    [DllImport("user32.dll")]
-    private static extern bool ClientToScreen(nint hWnd, ref POINT lpPoint);
+    /// <summary>Set by the widget system when a focused widget wants keyboard input.</summary>
+    public static bool IsKeyboardCapturedByUi { get; set; }
 
-    [DllImport("user32.dll")]
-    private static extern bool GetClientRect(nint hWnd, out RECT lpRect);
+    // =========================================================================
+    // GLFW CALLBACK WIRING
+    // =========================================================================
 
-    [DllImport("user32.dll")]
-    private static extern int ShowCursor(bool bShow);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
+    /// <summary>Hook the GLFW-backed input context created by <see cref="GameWindow"/>.</summary>
+    public static void Attach(IInputContext context)
     {
-        public int X;
-        public int Y;
+        Detach();
+        _context = context;
+
+        foreach (var keyboard in context.Keyboards)
+            AttachKeyboard(keyboard);
+
+        foreach (var mouse in context.Mice)
+            AttachMouse(mouse);
+
+        context.ConnectionChanged += OnConnectionChanged;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RECT
+    public static void Detach()
     {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
+        if (_context == null) return;
+
+        foreach (var keyboard in _context.Keyboards)
+            DetachKeyboard(keyboard);
+
+        foreach (var mouse in _context.Mice)
+            DetachMouse(mouse);
+
+        _context.ConnectionChanged -= OnConnectionChanged;
+        _context = null;
+        _primaryMouse = null;
     }
 
-    // --- PER-FRAME UPDATE (Polls Win32 Directly) ---
-    public static void Update()
+    private static void OnConnectionChanged(IInputDevice device, bool connected)
     {
-        KeysDownPrevious.Clear();
-        foreach (var key in KeysDown)
-            KeysDownPrevious.Add(key);
-
-        MouseButtonsDownPrevious.Clear();
-        foreach (var btn in MouseButtonsDown)
-            MouseButtonsDownPrevious.Add(btn);
-
-        KeysDown.Clear();
-        MouseButtonsDown.Clear();
-
-        // If instance handle is invalid, skip input polling
-        if (InstanceHwnd == IntPtr.Zero) return;
-
-        // Check if the mouse cursor is currently within the client bounds of our game viewport
-        bool isMouseOverViewport = IsCursorOverViewport();
-
-        // If raw mode is active BUT the user moved their mouse outside the game view (e.g. to the Inspector panel),
-        // we temporarily suspend locking/warping so they can use the editor UI freely.
-        bool shouldProcessGameInput = _isRawInputActive && isMouseOverViewport;
-
-        // 1. Poll Keyboard via Win32 GetAsyncKeyState (only if viewport or editor has focus)
-        CheckKey(Key.W, 0x57);
-        CheckKey(Key.S, 0x53);
-        CheckKey(Key.A, 0x41);
-        CheckKey(Key.D, 0x44);
-        CheckKey(Key.Space, 0x20);      // VK_SPACE
-        CheckKey(Key.LeftCtrl, 0xA2);   // VK_LCONTROL
-        CheckKey(Key.Escape, 0x1B);     // VK_ESCAPE
-
-        // 2. Poll Mouse Buttons
-        CheckMouseButton(MouseButton.Left, 0x01);   // VK_LBUTTON
-        CheckMouseButton(MouseButton.Right, 0x02);  // VK_RBUTTON
-        CheckMouseButton(MouseButton.Middle, 0x04); // VK_MBUTTON
-
-        // 3. Poll Mouse Position & Compute Delta
-        if (GetCursorPos(out POINT pt))
+        switch (device)
         {
-            POINT clientPt = pt;
-            ScreenToClient(InstanceHwnd, ref clientPt);
-            MousePosition = new Vector2(clientPt.X, clientPt.Y);
-
-            if (GetClientRect(InstanceHwnd, out RECT clientRect))
-            {
-                int clientWidth = clientRect.Right - clientRect.Left;
-                int clientHeight = clientRect.Bottom - clientRect.Top;
-
-                if (clientWidth > 0 && clientHeight > 0)
-                {
-                    // Map [0..width] -> [-1..1] (Left to Right)
-                    float ndcX = (2.0f * clientPt.X / clientWidth) - 1.0f;
-
-                    // Map [0..height] -> [1..-1] (Top to Bottom, inverted so +Y is Up)
-                    float ndcY = 1.0f - (2.0f * clientPt.Y / clientHeight);
-
-                    NormalizedMouseNDC = new Vector2(ndcX, ndcY);
-
-                    if (shouldProcessGameInput)
-                    {
-                        POINT centerPoint = new POINT { X = clientWidth / 2, Y = clientHeight / 2 };
-                        ClientToScreen(InstanceHwnd, ref centerPoint);
-
-                        // Compute delta relative to center
-                        MouseDelta = new Vector2(
-                            pt.X - centerPoint.X,
-                            pt.Y - centerPoint.Y
-                        );
-
-                        // Warp back to center
-                        SetCursorPos(centerPoint.X, centerPoint.Y);
-                    }
-                    else
-                    {
-                        MouseDelta = Vector2.Zero;
-                    }
-                }
-            }
+            case IKeyboard keyboard when connected: AttachKeyboard(keyboard); break;
+            case IKeyboard keyboard: DetachKeyboard(keyboard); break;
+            case IMouse mouse when connected: AttachMouse(mouse); break;
+            case IMouse mouse: DetachMouse(mouse); break;
         }
+    }
+
+    private static void AttachKeyboard(IKeyboard keyboard)
+    {
+        keyboard.KeyDown += OnKeyDown;
+        keyboard.KeyUp += OnKeyUp;
+        keyboard.KeyChar += OnKeyChar;
+    }
+
+    private static void DetachKeyboard(IKeyboard keyboard)
+    {
+        keyboard.KeyDown -= OnKeyDown;
+        keyboard.KeyUp -= OnKeyUp;
+        keyboard.KeyChar -= OnKeyChar;
+    }
+
+    private static void AttachMouse(IMouse mouse)
+    {
+        _primaryMouse ??= mouse;
+        mouse.MouseDown += OnMouseDown;
+        mouse.MouseUp += OnMouseUp;
+        mouse.MouseMove += OnMouseMove;
+        mouse.Scroll += OnScroll;
+    }
+
+    private static void DetachMouse(IMouse mouse)
+    {
+        mouse.MouseDown -= OnMouseDown;
+        mouse.MouseUp -= OnMouseUp;
+        mouse.MouseMove -= OnMouseMove;
+        mouse.Scroll -= OnScroll;
+        if (_primaryMouse == mouse) _primaryMouse = null;
+    }
+
+    // --- Key callback ---
+    private static void OnKeyDown(IKeyboard keyboard, Key key, int scancode)
+    {
+        if (key == Key.Unknown) return;
+        if (KeysDown.Add(key))
+            KeysPressedThisFrame.Add(key);
+    }
+
+    private static void OnKeyUp(IKeyboard keyboard, Key key, int scancode)
+    {
+        if (key == Key.Unknown) return;
+        if (KeysDown.Remove(key))
+            KeysReleasedThisFrame.Add(key);
+    }
+
+    // --- Char callback ---
+    private static void OnKeyChar(IKeyboard keyboard, char c) => TypedCharsThisFrame.Add(c);
+
+    // --- Mouse button callback ---
+    private static void OnMouseDown(IMouse mouse, MouseButton button)
+    {
+        if (MouseButtonsDown.Add(button))
+            MouseButtonsPressedThisFrame.Add(button);
+    }
+
+    private static void OnMouseUp(IMouse mouse, MouseButton button)
+    {
+        if (MouseButtonsDown.Remove(button))
+            MouseButtonsReleasedThisFrame.Add(button);
+    }
+
+    // --- Cursor position callback ---
+    private static void OnMouseMove(IMouse mouse, Vector2 windowPosition)
+    {
+        Vector2 position = windowPosition * ContentScale;
+
+        if (_hasLastCursorPosition)
+            _pendingMouseDelta += position - _lastCursorPosition;
+
+        _lastCursorPosition = position;
+        _hasLastCursorPosition = true;
+        SetMousePosition(position);
+    }
+
+    // --- Scroll callback ---
+    private static void OnScroll(IMouse mouse, ScrollWheel wheel)
+    {
+        _pendingScrollDelta += new Vector2(wheel.X, wheel.Y);
+    }
+
+    // =========================================================================
+    // FRAME LIFECYCLE
+    // =========================================================================
+
+    /// <summary>
+    /// Called once per frame before polling window events. Clears the per-frame edge sets
+    /// (pressed/released/typed) and publishes the deltas accumulated during the last poll.
+    /// </summary>
+    public static void BeginFrame()
+    {
+        KeysPressedThisFrame.Clear();
+        KeysReleasedThisFrame.Clear();
+        MouseButtonsPressedThisFrame.Clear();
+        MouseButtonsReleasedThisFrame.Clear();
+        TypedCharsThisFrame.Clear();
+    }
+
+    /// <summary>Called after GameWindow.PollEvents() so deltas reflect this frame's callbacks.</summary>
+    public static void EndPoll()
+    {
+        MouseDelta = _pendingMouseDelta;
         ScrollDelta = _pendingScrollDelta;
+        _pendingMouseDelta = Vector2.Zero;
         _pendingScrollDelta = Vector2.Zero;
     }
 
-    public static void AddScrollDelta(Vector2 delta)
+    /// <summary>Framebuffer-size callback hook (also called once at startup).</summary>
+    public static void SetFramebufferSize(Vector2D<int> framebufferSize, Vector2D<int> windowSize)
     {
-        _pendingScrollDelta += delta;
+        FramebufferSize = framebufferSize;
+
+        if (windowSize.X > 0 && windowSize.Y > 0)
+            ContentScale = new Vector2((float)framebufferSize.X / windowSize.X, (float)framebufferSize.Y / windowSize.Y);
+
+        SetMousePosition(MousePosition);
     }
 
-    private static bool IsCursorOverViewport()
+    private static void SetMousePosition(Vector2 position)
     {
-        if (GetCursorPos(out POINT pt) && GetClientRect(InstanceHwnd, out RECT clientRect))
+        MousePosition = position;
+
+        if (FramebufferSize.X > 0 && FramebufferSize.Y > 0)
         {
-            POINT topLeft = new POINT { X = clientRect.Left, Y = clientRect.Top };
-            POINT bottomRight = new POINT { X = clientRect.Right, Y = clientRect.Bottom };
-
-            ClientToScreen(InstanceHwnd, ref topLeft);
-            ClientToScreen(InstanceHwnd, ref bottomRight);
-
-            return pt.X >= topLeft.X && pt.X <= bottomRight.X &&
-                   pt.Y >= topLeft.Y && pt.Y <= bottomRight.Y;
-        }
-        return false;
-    }
-
-    private static void CheckKey(Key avaloniaKey, int vkCode)
-    {
-        if ((GetAsyncKeyState(vkCode) & 0x8000) != 0)
-        {
-            KeysDown.Add(avaloniaKey);
+            float ndcX = (2.0f * position.X / FramebufferSize.X) - 1.0f;
+            float ndcY = 1.0f - (2.0f * position.Y / FramebufferSize.Y);
+            NormalizedMouseNDC = new Vector2(ndcX, ndcY);
         }
     }
 
-    private static void CheckMouseButton(MouseButton mouseButton, int vkCode)
-    {
-        if ((GetAsyncKeyState(vkCode) & 0x8000) != 0)
-        {
-            MouseButtonsDown.Add(mouseButton);
-        }
-    }
+    // =========================================================================
+    // QUERIES
+    // =========================================================================
 
-    // --- QUERIES ---
     public static bool IsKeyDown(Key key) => KeysDown.Contains(key);
-    public static bool IsKeyPressed(Key key) => KeysDown.Contains(key) && !KeysDownPrevious.Contains(key);
-    public static bool IsKeyReleased(Key key) => !KeysDown.Contains(key) && KeysDownPrevious.Contains(key);
+    public static bool IsKeyPressed(Key key) => KeysPressedThisFrame.Contains(key);
+    public static bool IsKeyReleased(Key key) => KeysReleasedThisFrame.Contains(key);
 
     public static bool IsMouseButtonDown(MouseButton button) => MouseButtonsDown.Contains(button);
-    public static bool IsMouseButtonPressed(MouseButton button) => MouseButtonsDown.Contains(button) && !MouseButtonsDownPrevious.Contains(button);
-    public static bool IsMouseButtonReleased(MouseButton button) => !MouseButtonsDown.Contains(button) && MouseButtonsDownPrevious.Contains(button);
+    public static bool IsMouseButtonPressed(MouseButton button) => MouseButtonsPressedThisFrame.Contains(button);
+    public static bool IsMouseButtonReleased(MouseButton button) => MouseButtonsReleasedThisFrame.Contains(button);
 
+    /// <summary>
+    /// Maps engine cursor modes onto GLFW cursor input modes:
+    /// Normal = GLFW_CURSOR_NORMAL, Hidden = GLFW_CURSOR_HIDDEN, Raw = GLFW_CURSOR_DISABLED + raw mouse motion.
+    /// </summary>
     public static void SetCursorMode(EngineCursorMode mode)
     {
-        _isRawInputActive = (mode == EngineCursorMode.Raw);
+        CursorMode = mode;
 
-        // ShowCursor must be invoked safely on Avalonia's UI thread message queue to apply globally
-        Dispatcher.UIThread.Invoke(() =>
+        if (_primaryMouse == null) return;
+
+        _primaryMouse.Cursor.CursorMode = mode switch
         {
-            if (mode == EngineCursorMode.Raw || mode == EngineCursorMode.Hidden)
-            {
-                // Loop to ensure visibility counter drops below zero if it was incremented multiple times
-                while (ShowCursor(false) >= 0) { }
-            }
-            else
-            {
-                // Loop to restore visibility counter back to visible state
-                while (ShowCursor(true) < 0) { }
-            }
-        });
+            EngineCursorMode.Raw => _primaryMouse.Cursor.IsSupported(Silk.NET.Input.CursorMode.Raw)
+                ? Silk.NET.Input.CursorMode.Raw
+                : Silk.NET.Input.CursorMode.Disabled,
+            EngineCursorMode.Hidden => Silk.NET.Input.CursorMode.Hidden,
+            _ => Silk.NET.Input.CursorMode.Normal
+        };
+
+        // Avoid a large delta spike from the cursor jump when switching modes.
+        _hasLastCursorPosition = false;
+        _pendingMouseDelta = Vector2.Zero;
     }
 }

@@ -1,11 +1,10 @@
-﻿using Asswipe.Client.Engine;
+using Asswipe.Client.Engine;
 
 namespace Asswipe.Client;
 
 public class GameApp : EngineApp
 {
-    // Accept the Avalonia HWND and dimensions from the editor window
-    public GameApp(nint hwnd, int width, int height, string title = "Asswipe Engine") : base(hwnd, width, height, title) { }
+    public GameApp(int width, int height, string title = "Asswipe Engine") : base(width, height, title) { }
 
     protected override void OnStartup()
     {

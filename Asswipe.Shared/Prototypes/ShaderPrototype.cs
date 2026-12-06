@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.YAML;
+using Asswipe.Shared.YAML;
 using Silk.NET.Vulkan;
 using YamlDotNet.Serialization;
 
@@ -60,6 +60,11 @@ public class ShaderPrototype : IPrototype
     public string DepthFormat = "DeviceDefault"; // "DeviceDefault", "None", or specific format name
     public List<string> DescriptorLayouts = new();
     public ShaderTypeProcess ShaderType = ShaderTypeProcess.GBuffer;
+
+    /// <summary>
+    /// Vertex input layout: "Mesh" (default 3D Vertex), "Ui" (screen-space UiVertex) or "None" (no vertex buffer).
+    /// </summary>
+    public string VertexLayout = "Mesh";
 }
 
 

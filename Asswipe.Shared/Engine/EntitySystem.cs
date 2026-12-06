@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Network;
+using Asswipe.Shared.Network;
 using Asswipe.Shared.YAML;
 using LiteNetLib;
 
@@ -18,6 +18,9 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
     public virtual void RegisterSystem() { }
 
     public virtual ExecutionPhase Phase => ExecutionPhase.Main;
+
+    /// <summary>Ordering inside <see cref="Phase"/>. Lower runs first.</summary>
+    public virtual int Order => 0;
 
     public void Register()
     {

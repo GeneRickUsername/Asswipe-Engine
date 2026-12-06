@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Passes;
+using Asswipe.Client.Graphics.UI;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Engine;
@@ -30,19 +31,21 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
     public DescriptorSetLayout ShadowSet1Layout { get; private set; }
 
+    // UI
+    public FontManager FontManager { get; private set; } = null!;
+    public UiRenderer UiRenderer { get; private set; } = null!;
+
     public Core Core { get; private set; } = null!;
+    public GameWindow Window { get; private set; } = null!;
 
     private bool _isClosing = false;
-    private readonly nint _hwnd;
     private readonly int _width;
     private readonly int _height;
     private readonly string _title;
 
-    // Accept the Avalonia host HWND and initial viewport dimensions directly
-    public EngineApp(nint hwnd, int width, int height, string title = "Asswipe Engine")
+    public EngineApp(int width, int height, string title = "Asswipe Engine")
     {
         _title = title;
-        _hwnd = hwnd;
         _width = width;
         _height = height;
     }
@@ -63,9 +66,13 @@ public abstract class EngineApp : EngineClass, IDisposable
             long previousTicks = stopwatch.ElapsedTicks;
             double frequency = Stopwatch.Frequency;
 
-            // High-performance continuous engine loop
-            while (!_isClosing)
+            // GLFW-style main loop: poll events -> update -> render/present
+            while (!_isClosing && !Window.ShouldClose)
             {
+                Input.BeginFrame();
+                Window.PollEvents();
+                Input.EndPoll();
+
                 long currentTicks = stopwatch.ElapsedTicks;
                 long deltaTicks = currentTicks - previousTicks;
                 previousTicks = currentTicks;
@@ -119,8 +126,13 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private unsafe void InternalLoad()
     {
-        // Initialize Vulkan directly  using the Avalonia HWND instead of a Silk Window
-        Vulkan = new VulkanContext(_title, _hwnd, (uint)_width, (uint)_height);
+        // Create the GLFW window first; Vulkan builds its surface from it
+        Window = new GameWindow(_width, _height, _title);
+        Window.Initialize();
+        Window.FramebufferResized += OnFramebufferResized;
+
+        var framebuffer = Window.FramebufferSize;
+        Vulkan = new VulkanContext(_title, Window, (uint)Math.Max(framebuffer.X, 1), (uint)Math.Max(framebuffer.Y, 1));
 
         BufferManager = new VulkanBufferManager();
 
@@ -149,6 +161,11 @@ public abstract class EngineApp : EngineClass, IDisposable
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
 
+        // Fonts (FontStashSharp) + widget renderer: must exist before systems register so [Dependency] resolves
+        FontManager = new FontManager();
+        UiRenderer = new UiRenderer();
+        FontManager.Initialize();
+
         Vulkan.PrimaryTarget.Swapchain.OnSwapchainResized += OnSwapchainResized;
         OnSwapchainResized(Vulkan.PrimaryTarget.Swapchain.Extent);
 
@@ -162,11 +179,13 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core.TickUpdate(deltaTime);
         OnUpdate(deltaTime);
-        Input.Update();
     }
 
     private unsafe void InternalRender(float deltaTime)
     {
+        // Minimized: GLFW reports a 0x0 framebuffer, nothing to present
+        if (Window.FramebufferSize.X <= 0 || Window.FramebufferSize.Y <= 0) return;
+
         var swapchain = Vulkan.PrimaryTarget.Swapchain;
         if (!swapchain.BeginFrame(out CommandBuffer cmd)) return;
 
@@ -197,6 +216,9 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         Core.TickRender(deltaTime);
 
+        // Screen-space overlays (widgets) composite on top of the lit swapchain image
+        Core.TickOverlay(deltaTime);
+
         swapchain.EndFrame(cmd);
         MeshManager.Tick();
         TextureManager.Tick();
@@ -204,12 +226,11 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
-    public void ResizeViewport(int width, int height)
+    /// <summary>GLFW framebuffer-size callback: resize the swapchain to match the framebuffer in pixels.</summary>
+    private void OnFramebufferResized(Silk.NET.Maths.Vector2D<int> size)
     {
-        if (width > 0 && height > 0 && Vulkan?.PrimaryTarget?.Swapchain != null)
-        {
-            Vulkan.PrimaryTarget.Swapchain.IsSizeDirty = true;
-        }
+        if (size.X > 0 && size.Y > 0)
+            Vulkan?.PrimaryTarget?.Resize((uint)size.X, (uint)size.Y);
     }
 
     public void RequestClose()
@@ -222,6 +243,13 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.DeviceWaitIdle(Vulkan.Device);
         OnShutdown();
 
+        // Dispose remaining IoC singletons (systems, compute pipelines, ...) while the device is still alive.
+        // Everything below is disposed explicitly, in dependency order.
+        IoCManager.DisposeAllExcept(
+            this, Window, Core, Vulkan, BufferManager, PipelineManager, SceneRayTracingManager,
+            MeshManager, MaterialManager, TextureManager, ShadowPass, GBufferPass, DeferredPass,
+            UiRenderer, FontManager);
+
         ShadowPass.Dispose();
         GBufferPass.Dispose();
         DeferredPass.Dispose();
@@ -231,6 +259,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferSkinningSet1Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, ShadowSet1Layout, null);
 
+        UiRenderer.Dispose();
+        FontManager.Dispose();
         PipelineManager.Dispose();
         SceneRayTracingManager.Dispose();
         MeshManager.Dispose();
@@ -239,7 +269,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         BufferManager.Dispose();
         Core.Dispose();
         Vulkan.Dispose();
-        IoCManager.DisposeAll();
+        Window.FramebufferResized -= OnFramebufferResized;
+        Window.Dispose();
+        IoCManager.Clear();
     }
 
     protected virtual void OnStartup() { }

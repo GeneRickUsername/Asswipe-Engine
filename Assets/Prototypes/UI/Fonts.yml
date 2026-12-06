@@ -1,0 +1,11 @@
+- type: font
+  id: default
+  path: Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf
+  defaultSize: 18
+  atlasSize: 1024
+
+- type: font
+  id: stencil
+  path: Assets/Fonts/AmericanStencil/AmericanStencil.otf
+  defaultSize: 18
+  atlasSize: 1024
