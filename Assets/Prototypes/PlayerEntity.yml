@@ -10,6 +10,43 @@
   - type: ChildSpawner
     children:
     - childProto
+  - type: FabrikChainSource
+    entries:
+    - chainSpec:
+        sourceBone: "shoulder.L"
+        endEffectorBone: "hand.L"
+        iterations: 10
+        tolerance: 0.001
+        targetPosition: [-0.35, 1.2, 0.0]
+        targetRotation: [0.0, 0.0, 0.0, 1.0]
+        hasTargetRotation: false
+    - chainSpec:
+        sourceBone: "thigh.R"
+        endEffectorBone: "foot.R"
+        iterations: 10
+        tolerance: 0.001
+        targetPosition: [0.15, 0.1, 0.0]
+        targetRotation: [0.0, 0.0, 0.0, 1.0]
+        hasTargetRotation: false
+  - type: ProceduralLocomotion
+    cycleSpeed: 1.5
+    moveSpeed: 2.0
+    moveDirection: [0.0, 0.0, 1.0]
+    limbs:
+    - role: "LeftHand"
+      endEffectorBone: "hand.L"
+      phaseOffset: 0.5
+      strideLength: 0.45
+      strideHeight: 0.08
+      lateralOffset: -0.35
+      restLocalOffset: [-0.35, 0.2, 0.0]
+    - role: "RightFoot"
+      endEffectorBone: "foot.R"
+      phaseOffset: 0.0
+      strideLength: 0.65
+      strideHeight: 0.14
+      lateralOffset: 0.15
+      restLocalOffset: [0.15, -0.9, 0.0]
   # - type: Player
   # - type: IKSetup
   #   chains:

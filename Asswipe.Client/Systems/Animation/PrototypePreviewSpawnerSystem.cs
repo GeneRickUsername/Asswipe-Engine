@@ -7,11 +7,12 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Animation;
 
+
 public sealed class PrototypePreviewSpawnerSystem : EntitySystem
 {
     public Entity CameraEntity { get; private set; } = Entity.Null;
     public Entity LightSun { get; private set; } = Entity.Null;
-
+    /*
     public bool IsEntityAlive(Entity entity) => entity != Entity.Null && entity.IsAlive();
 
     public (Entity Camera, Entity Sun) EnsurePreviewLightingAndCamera()
@@ -260,5 +261,6 @@ public sealed class PrototypePreviewSpawnerSystem : EntitySystem
             Scale = new Vector3(target.Scale.X, target.Scale.Y, target.Scale.Z)
         });
     }
+    */
 }
 

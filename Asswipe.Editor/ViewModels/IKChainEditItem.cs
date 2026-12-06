@@ -12,10 +12,10 @@ public partial class IKChainEditItem : ObservableObject
     [ObservableProperty] private float _targetY = 1.0f;
     [ObservableProperty] private float _targetZ = 0.5f;
 
-    public IKChainData ToChainData() => new()
-    {
-        EndEffectorBone = EndEffectorBone,
-        ChainLength = ChainLength,
-        //TargetEntityName = TargetEntityName
-    };
+    //public IKChainData ToChainData() => new()
+    //{
+    //    EndEffectorBone = EndEffectorBone,
+    //    ChainLength = ChainLength,
+    //    //TargetEntityName = TargetEntityName
+    //};
 }
