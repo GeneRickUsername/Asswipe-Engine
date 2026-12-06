@@ -1,0 +1,538 @@
+# Developer tooling widgets: the ` console and the visualizer windows (frame graph, system profiler,
+# entity profiler). Visualizer windows are opened by UiVisualizerSystem: the window's prototype id is the
+# visualizer id, and its UiVisualizer component carries the title shown in the shared title bar.
+
+# --- Shared window chrome ---------------------------------------------------------------------------
+
+- type: widget
+  id: MonoLabel
+  parent: Label
+  components:
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 13
+
+- type: widget
+  id: DimMonoLabel
+  parent: MonoLabel
+  components:
+  - type: WidgetText
+    color: [0.55, 0.55, 0.60, 1.0]
+
+- type: widget
+  id: SmallButton
+  parent: Button
+  components:
+  - type: WidgetRect
+    size: [0, 26]
+  - type: WidgetText
+    fontSize: 14
+    padding: [10, 4, 10, 4]
+
+- type: widget
+  id: DebugWindow
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    position: [16, 16]
+    size: [420, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 6
+    padding: [10, 6, 10, 10]
+  - type: WidgetPanel
+    color: [0.06, 0.06, 0.07, 0.93]
+    cornerRadius: 8
+    borderThickness: 1
+    borderColor: [0.28, 0.28, 0.30, 1.0]
+  - type: WidgetInteractable   # blocks clicks from reaching the game underneath
+  children:
+  - name: TitleBar
+    components:
+    - type: WidgetRect
+      size: [0, 26]
+    children:
+    - name: Title
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [1, 1]
+        size: [-32, 0]
+      - type: WidgetText
+        text: Window
+        fontSize: 18
+        horizontalAlignment: Start
+        color: [1.0, 0.78, 0.25, 1.0]
+      - type: WidgetInteractable
+      - type: WidgetDraggable     # drag the title to move the whole window
+        moveRoot: true
+    - widget: DangerButton
+      name: CloseButton
+      components:
+      - type: WidgetRect
+        anchorMin: [1, 0.5]
+        anchorMax: [1, 0.5]
+        pivot: [1, 0.5]
+        size: [26, 22]
+      - type: WidgetText
+        text: X
+        font: mono
+        fontSize: 13
+        padding: [0, 0, 0, 0]
+      - type: WidgetClickAction
+        action: visualizer:close
+
+- type: widget
+  id: GraphPanel
+  components:
+  - type: WidgetRect
+    size: [0, 80]
+  - type: WidgetPanel
+    color: [0.03, 0.03, 0.035, 1.0]
+    cornerRadius: 3
+  - type: WidgetGraph
+    targetLine: 16.6
+    warnThreshold: 33.3
+
+# --- Frame graph (F3) -------------------------------------------------------------------------------
+
+- type: widget
+  id: FrameGraph
+  parent: DebugWindow
+  components:
+  - type: WidgetRect
+    size: [440, 0]
+  - type: UiVisualizer
+    visualizerId: FrameGraph
+    title: Frame time
+  children:
+  - widget: MonoLabel
+    name: Stats
+  - widget: GraphPanel
+    name: Graph
+
+# --- System profiler --------------------------------------------------------------------------------
+
+- type: widget
+  id: ProfilerRow
+  components:
+  - type: WidgetRect
+    size: [0, 20]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [6, 0, 6, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.09, 0.09, 0.10, 1.0]
+    hovered: [0.15, 0.15, 0.17, 1.0]
+    pressed: [0.07, 0.07, 0.08, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: profiler:select
+  - type: ListRow
+    list: systems
+  children:
+  - widget: MonoLabel
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [250, 0]
+  - widget: DimMonoLabel
+    name: PhaseCell
+    components:
+    - type: WidgetRect
+      size: [90, 0]
+  - widget: MonoLabel
+    name: LastCell
+    components:
+    - type: WidgetRect
+      size: [62, 0]
+  - widget: MonoLabel
+    name: AvgCell
+    components:
+    - type: WidgetRect
+      size: [62, 0]
+  - widget: MonoLabel
+    name: MaxCell
+    components:
+    - type: WidgetRect
+      size: [62, 0]
+  - widget: MonoLabel
+    name: PercentCell
+    components:
+    - type: WidgetRect
+      size: [56, 0]
+
+- type: widget
+  id: SystemProfiler
+  parent: DebugWindow
+  components:
+  - type: WidgetRect
+    position: [16, 200]
+    size: [620, 0]
+  - type: UiVisualizer
+    visualizerId: SystemProfiler
+    title: System profiler
+  children:
+  - widget: MonoLabel
+    name: Summary
+  - widget: GraphPanel
+    name: FrameGraphView
+    components:
+    - type: WidgetRect
+      size: [0, 70]
+  - widget: DimMonoLabel
+    name: SelectedLabel
+    components:
+    - type: WidgetText
+      text: Click a system to graph it
+  - widget: GraphPanel
+    name: SystemGraph
+    components:
+    - type: WidgetRect
+      size: [0, 50]
+    - type: WidgetGraph
+      barColor: [0.35, 0.6, 0.95, 1.0]
+      targetLine: 0
+      warnThreshold: 4
+  - widget: HRow
+    name: Header
+    components:
+    - type: WidgetLayout
+      spacing: 0
+      padding: [6, 0, 6, 0]
+    children:
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [250, 0]
+      - type: WidgetText
+        text: System
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [90, 0]
+      - type: WidgetText
+        text: Phase
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [62, 0]
+      - type: WidgetText
+        text: Last
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [62, 0]
+      - type: WidgetText
+        text: Avg
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [62, 0]
+      - type: WidgetText
+        text: Max
+    - widget: DimMonoLabel
+      components:
+      - type: WidgetRect
+        size: [56, 0]
+      - type: WidgetText
+        text: "%"
+  - name: Rows
+    components:
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 1
+  - widget: HRow
+    children:
+    - widget: SmallButton
+      name: SortButton
+      components:
+      - type: WidgetText
+        text: "Sort: avg"
+      - type: WidgetClickAction
+        action: profiler:sort
+    - widget: SmallButton
+      name: PauseButton
+      components:
+      - type: WidgetText
+        text: Pause
+      - type: WidgetClickAction
+        action: profiler:pause
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: Reset
+      - type: WidgetClickAction
+        action: profiler:reset
+    - widget: SmallButton
+      name: MoreButton
+      components:
+      - type: WidgetText
+        text: Show all
+      - type: WidgetClickAction
+        action: profiler:more
+
+# --- Entity profiler --------------------------------------------------------------------------------
+
+- type: widget
+  id: EntityRow
+  components:
+  - type: WidgetRect
+    size: [0, 20]
+    clipChildren: true
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.09, 0.09, 0.10, 1.0]
+    hovered: [0.15, 0.15, 0.17, 1.0]
+    pressed: [0.07, 0.07, 0.08, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: entities:select
+  - type: ListRow
+    list: entities
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 13
+    horizontalAlignment: Start
+    padding: [6, 0, 6, 0]
+    color: [0.85, 0.85, 0.85, 1.0]
+
+- type: widget
+  id: InspectorHeader
+  components:
+  - type: WidgetRect
+    size: [0, 24]
+  - type: WidgetPanel
+    color: [0.13, 0.12, 0.08, 1.0]
+    cornerRadius: 2
+  children:
+  - name: Name
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+      position: [6, 0]
+      size: [-80, 0]
+    - type: WidgetText
+      text: Component
+      font: mono
+      fontSize: 13
+      horizontalAlignment: Start
+      color: [1.0, 0.78, 0.25, 1.0]
+  - widget: DangerButton
+    name: RemoveButton
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0.5]
+      anchorMax: [1, 0.5]
+      pivot: [1, 0.5]
+      position: [-2, 0]
+      size: [70, 20]
+    - type: WidgetText
+      text: remove
+      font: mono
+      fontSize: 12
+      padding: [0, 0, 0, 0]
+    - type: WidgetClickAction
+      action: inspector:remove
+    - type: ListRow
+      list: inspector
+
+- type: widget
+  id: InspectorField
+  components:
+  - type: WidgetRect
+    size: [0, 22]
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 6
+    padding: [10, 0, 0, 0]
+  children:
+  - widget: DimMonoLabel
+    name: FieldName
+    components:
+    - type: WidgetRect
+      size: [150, 0]
+  - widget: TextField
+    name: Value
+    components:
+    - type: WidgetRect
+      size: [260, 22]
+    - type: WidgetText
+      fontSize: 13
+      padding: [6, 2, 6, 2]
+    - type: WidgetTextInput
+      placeholder: ""
+      action: inspector:set
+      maxLength: 512
+      selectAllOnFocus: true
+    - type: ListRow
+      list: inspector
+
+- type: widget
+  id: EntityProfiler
+  parent: DebugWindow
+  components:
+  - type: WidgetRect
+    anchorMin: [1, 0]
+    anchorMax: [1, 0]
+    pivot: [1, 0]
+    position: [-16, 16]
+    size: [790, 0]
+  - type: UiVisualizer
+    visualizerId: EntityProfiler
+    title: Entity profiler
+  children:
+  - widget: HRow
+    children:
+    - widget: TextField
+      name: Filter
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        fontSize: 13
+      - type: WidgetTextInput
+        placeholder: "filter: #id, component, widget"
+        action: entities:filter
+    - widget: SmallButton
+      name: UiToggle
+      components:
+      - type: WidgetText
+        text: "UI: hidden"
+      - type: WidgetClickAction
+        action: entities:toggleui
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: "<"
+      - type: WidgetClickAction
+        action: entities:prev
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: ">"
+      - type: WidgetClickAction
+        action: entities:next
+    - widget: DimMonoLabel
+      name: PageLabel
+  - widget: HRow
+    children:
+    - name: EntityList
+      components:
+      - type: WidgetRect
+        size: [300, 430]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [3, 3, 3, 3]
+      - type: WidgetPanel
+        color: [0.03, 0.03, 0.035, 1.0]
+        cornerRadius: 3
+    - name: Inspector
+      components:
+      - type: WidgetRect
+        size: [458, 430]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+        padding: [4, 4, 4, 4]
+      - type: WidgetPanel
+        color: [0.03, 0.03, 0.035, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable   # hover target for wheel scrolling
+        blocksInput: true
+  - widget: HRow
+    children:
+    - widget: TextField
+      name: AddComponent
+      components:
+      - type: WidgetRect
+        size: [300, 28]
+      - type: WidgetText
+        fontSize: 13
+      - type: WidgetTextInput
+        placeholder: Add component (Enter)
+        action: entities:addcomp
+        clearOnSubmit: true
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: Despawn
+      - type: WidgetStateColors
+        normal: [0.40, 0.13, 0.13, 1.0]
+        hovered: [0.52, 0.17, 0.17, 1.0]
+        pressed: [0.30, 0.10, 0.10, 1.0]
+      - type: WidgetClickAction
+        action: entities:despawn
+    - widget: DimMonoLabel
+      name: Status
+
+# --- Developer console ------------------------------------------------------------------------------
+
+- type: widget
+  id: ConsoleLine
+  components:
+  - type: WidgetRect
+    size: [0, 18]
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 14
+    horizontalAlignment: Start
+    color: [0.82, 0.82, 0.82, 1.0]
+
+- type: widget
+  id: DevConsole
+  components:
+  - type: Widget
+    visible: false
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 0]
+    size: [0, 392]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 4
+    padding: [10, 8, 10, 8]
+  - type: WidgetPanel
+    color: [0.02, 0.02, 0.03, 1.0]
+    borderThickness: 1
+    borderColor: [1.0, 0.78, 0.25, 0.6]
+  - type: WidgetInteractable
+  - type: DevConsole
+  children:
+  - name: Output
+    components:
+    - type: WidgetRect
+      size: [0, 306]
+      clipChildren: true
+    - type: WidgetLayout
+      direction: Vertical
+      mainAlignment: End
+  - widget: TextField
+    name: Input
+    components:
+    - type: WidgetRect
+      size: [0, 30]
+    - type: WidgetTextInput
+      placeholder: "Type a command ('help' lists them)"
+      action: console:submit
+      clearOnSubmit: true
+      blockedCharacters: "`~"
+      maxLength: 512
+  - widget: DimMonoLabel
+    name: Hint
+    components:
+    - type: WidgetText
+      fontSize: 12
+      text: "` or Esc: close   Up/Down: history   Tab: complete   PgUp/PgDn or wheel: scroll"

@@ -94,6 +94,9 @@ public sealed class WidgetInteractionSystem : EntitySystem
         if (_pressed != Entity.Null && !_pressed.IsAlive())
             _pressed = Entity.Null;
 
+        if (_focused != Entity.Null && !_focused.IsAlive())
+            _focused = Entity.Null;
+
         Input.IsMouseCapturedByUi = (_hovered != Entity.Null && blocksInput) || _pressed != Entity.Null;
     }
 
@@ -157,9 +160,26 @@ public sealed class WidgetInteractionSystem : EntitySystem
         _dragMoved = false;
     }
 
+    /// <summary>Moves keyboard focus (Entity.Null clears it). Used by text fields and the console.</summary>
+    public void Focus(Entity widget) => SetFocus(widget);
+
+    /// <summary>
+    /// Forgets hover/press/focus. Called when screens switch so no handle to a despawned widget survives
+    /// and no half-finished press carries over to the next screen.
+    /// </summary>
+    public void ResetState()
+    {
+        ReleasePress();
+        SetFocus(Entity.Null);
+        _hovered = Entity.Null;
+        Input.IsMouseCapturedByUi = false;
+        Input.IsKeyboardCapturedByUi = false;
+    }
+
     private void SetFocus(Entity widget)
     {
         if (_focused == widget) return;
+        if (widget != Entity.Null && (!widget.IsAlive() || !widget.Has<WidgetInteractableComponent>())) widget = Entity.Null;
 
         if (_focused != Entity.Null && _focused.IsAlive() && _focused.Has<WidgetInteractableComponent>())
             _focused.Get<WidgetInteractableComponent>().IsFocused = false;

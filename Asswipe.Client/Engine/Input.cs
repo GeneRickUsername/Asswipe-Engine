@@ -29,6 +29,10 @@ public static class Input
     private static readonly HashSet<MouseButton> MouseButtonsReleasedThisFrame = new();
 
     private static readonly List<char> TypedCharsThisFrame = new();
+    private static readonly Dictionary<Key, double> KeyDownTimes = new();
+    private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+    private static double FrameTime;
+    private static double LastFrameDelta;
 
     private static Vector2 _pendingMouseDelta;
     private static Vector2 _pendingScrollDelta;
@@ -66,6 +70,14 @@ public static class Input
 
     /// <summary>Set by the widget system when a focused widget wants keyboard input.</summary>
     public static bool IsKeyboardCapturedByUi { get; set; }
+
+    /// <summary>
+    /// Set by the screen/console systems while a modal UI (menu screen, developer console) owns the game:
+    /// gameplay key queries return false, exactly as if a text field had focus.
+    /// </summary>
+    public static bool IsGameplayBlockedByUi { get; set; }
+
+    private static bool KeyboardBlocked => IsKeyboardCapturedByUi || IsGameplayBlockedByUi;
 
     // =========================================================================
     // GLFW CALLBACK WIRING
@@ -149,7 +161,10 @@ public static class Input
     {
         if (key == Key.Unknown) return;
         if (KeysDown.Add(key))
+        {
             KeysPressedThisFrame.Add(key);
+            KeyDownTimes[key] = Clock.Elapsed.TotalSeconds;
+        }
     }
 
     private static void OnKeyUp(IKeyboard keyboard, Key key, int scancode)
@@ -209,6 +224,19 @@ public static class Input
         MouseButtonsPressedThisFrame.Clear();
         MouseButtonsReleasedThisFrame.Clear();
         TypedCharsThisFrame.Clear();
+
+        double now = Clock.Elapsed.TotalSeconds;
+        LastFrameDelta = now - FrameTime;
+        FrameTime = now;
+    }
+
+    /// <summary>Drops all held/edge key state (e.g. when a screen or text field takes over the keyboard).</summary>
+    public static void ResetKeyboard()
+    {
+        KeysDown.Clear();
+        KeysPressedThisFrame.Clear();
+        KeysReleasedThisFrame.Clear();
+        KeyDownTimes.Clear();
     }
 
     /// <summary>Called after GameWindow.PollEvents() so deltas reflect this frame's callbacks.</summary>
@@ -247,9 +275,32 @@ public static class Input
     // QUERIES
     // =========================================================================
 
-    public static bool IsKeyDown(Key key) => KeysDown.Contains(key);
-    public static bool IsKeyPressed(Key key) => KeysPressedThisFrame.Contains(key);
-    public static bool IsKeyReleased(Key key) => KeysReleasedThisFrame.Contains(key);
+    // Gameplay queries: return false while a UI text field (e.g. the developer console) owns the keyboard.
+    public static bool IsKeyDown(Key key) => !KeyboardBlocked && KeysDown.Contains(key);
+    public static bool IsKeyPressed(Key key) => !KeyboardBlocked && KeysPressedThisFrame.Contains(key);
+    public static bool IsKeyReleased(Key key) => !KeyboardBlocked && KeysReleasedThisFrame.Contains(key);
+
+    // Raw queries: ignore UI keyboard capture. For UI systems (text fields, console toggle).
+    /// <summary>Marks a key press as handled for the rest of this frame (e.g. Escape closing a text field).</summary>
+    public static void ConsumeKeyPress(Key key) => KeysPressedThisFrame.Remove(key);
+
+    public static bool IsKeyDownRaw(Key key) => KeysDown.Contains(key);
+    public static bool IsKeyPressedRaw(Key key) => KeysPressedThisFrame.Contains(key);
+    public static bool IsKeyReleasedRaw(Key key) => KeysReleasedThisFrame.Contains(key);
+
+    /// <summary>Key went down this frame, or is being held long enough to auto-repeat (text editing).</summary>
+    public static bool IsKeyRepeatingRaw(Key key, float initialDelay = 0.4f, float interval = 0.035f)
+    {
+        if (KeysPressedThisFrame.Contains(key)) return true;
+        if (!KeysDown.Contains(key) || !KeyDownTimes.TryGetValue(key, out double downAt)) return false;
+
+        double held = FrameTime - downAt;
+        if (held < initialDelay) return false;
+
+        // Fire once per interval boundary crossed during this frame
+        double previousHeld = held - LastFrameDelta;
+        return Math.Floor((held - initialDelay) / interval) != Math.Floor(Math.Max(0, previousHeld - initialDelay) / interval);
+    }
 
     public static bool IsMouseButtonDown(MouseButton button) => MouseButtonsDown.Contains(button);
     public static bool IsMouseButtonPressed(MouseButton button) => MouseButtonsPressedThisFrame.Contains(button);

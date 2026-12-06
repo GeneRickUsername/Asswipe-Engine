@@ -1,27 +1,17 @@
-﻿using System.Numerics;
+using Asswipe.Client.Services;
 using Asswipe.Shared.Engine;
-using LiteNetLib;
-using LiteNetLib.Utils;
 
 namespace Asswipe.Client.Systems.Networking;
 
-/*
-public class ClientNetworkSystem : EntitySystem
+/// <summary>
+/// Pumps the LiteNetLib client once per frame on the engine thread, before packets are consumed.
+/// </summary>
+public sealed class ClientNetworkSystem : EntitySystem
 {
-    private NetManager _netClient = default!;
-    private NetPeer _serverPeer = default!;
+    [Dependency] private ClientNetworkManager _network = default!;
 
-    private readonly NetDataWriter _writer = new();
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -200; // before ClientPacketConsumerSystem (0) and the widget systems
 
-    public void SendSpawnRequest(string entityPrototypeName, Vector3 spawnPosition)
-    {
-        _writer.Put((byte)PacketType.SpawnEntityRequest); // Packet header
-        _writer.Put(entityPrototypeName);
-        _writer.Put(spawnPosition.X);
-        _writer.Put(spawnPosition.Y);
-        _writer.Put(spawnPosition.Z);
-
-        _serverPeer.Send(_writer, DeliveryMethod.ReliableOrdered);
-    }
+    public override void Update(float deltaTime) => _network.PollEvents();
 }
-*/

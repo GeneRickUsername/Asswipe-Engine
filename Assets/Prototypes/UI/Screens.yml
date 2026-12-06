@@ -1,0 +1,419 @@
+# Full-screen menus. UiScreenSystem spawns the widget whose id matches the screen id and despawns the whole
+# tree when navigating away. Buttons talk to the systems through WidgetClickAction strings:
+#   screen:<Id>                 show another screen (screen: with no id closes all screens)
+#   quit                        close the GLFW window
+#   visualizer:toggle:<Id>      open/close a debug window (SystemProfiler, EntityProfiler, FrameGraph)
+#   server:*                    server browser actions (ServerBrowserSystem)
+
+# --- Shared pieces --------------------------------------------------------------------------------
+
+- type: widget
+  id: ScreenBackdrop
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: WidgetPanel
+    color: [0.03, 0.03, 0.04, 0.86]
+  - type: WidgetInteractable   # swallow clicks so nothing behind the menu reacts
+
+- type: widget
+  id: MenuPanel
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 0.5]
+    anchorMax: [0.5, 0.5]
+    pivot: [0.5, 0.5]
+    size: [380, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 10
+    padding: [24, 18, 24, 24]
+  - type: WidgetPanel
+    color: [0.08, 0.08, 0.09, 0.96]
+    cornerRadius: 10
+    borderThickness: 1
+    borderColor: [0.30, 0.30, 0.32, 1.0]
+
+- type: widget
+  id: ScreenTitle
+  components:
+  - type: WidgetText
+    text: Title
+    font: stencil
+    fontSize: 42
+    color: [1.0, 0.78, 0.25, 1.0]
+    padding: [0, 4, 0, 8]
+
+- type: widget
+  id: Subtitle
+  parent: Label
+  components:
+  - type: WidgetText
+    horizontalAlignment: Center
+    color: [0.62, 0.62, 0.66, 1.0]
+    padding: [0, 0, 0, 8]
+
+- type: widget
+  id: MenuButton
+  parent: Button
+  components:
+  - type: WidgetRect
+    size: [0, 46]
+  - type: WidgetText
+    fontSize: 22
+
+- type: widget
+  id: BackButton
+  parent: Button
+  components:
+  - type: WidgetText
+    text: Back
+  - type: WidgetClickAction
+    action: screen:MainMenu
+
+- type: widget
+  id: TextField
+  components:
+  - type: WidgetRect
+    size: [240, 34]
+  - type: WidgetPanel
+    color: [0.05, 0.05, 0.06, 1.0]
+    cornerRadius: 4
+    borderThickness: 1
+    borderColor: [0.32, 0.32, 0.36, 1.0]
+  - type: WidgetStateColors
+    normal: [0.05, 0.05, 0.06, 1.0]
+    hovered: [0.08, 0.08, 0.10, 1.0]
+    pressed: [0.05, 0.05, 0.06, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 15
+    horizontalAlignment: Start
+    padding: [10, 6, 10, 6]
+  - type: WidgetTextInput
+    placeholder: Type here
+
+- type: widget
+  id: HRow
+  components:
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 8
+    crossAlignment: Stretch
+
+# --- Main menu --------------------------------------------------------------------------------------
+
+- type: widget
+  id: MainMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: MainMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [400, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: ASSWIPE ENGINE
+    - widget: Subtitle
+      name: VersionLabel
+      components:
+      - type: WidgetText
+        text: "Press ` for the developer console"
+    - widget: MenuButton
+      name: ServerBrowserButton
+      components:
+      - type: WidgetText
+        text: Server Browser
+      - type: WidgetClickAction
+        action: screen:ServerBrowser
+    - widget: MenuButton
+      name: EditorSelectorButton
+      components:
+      - type: WidgetText
+        text: Editor Selector
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+    - widget: MenuButton
+      name: OptionsButton
+      components:
+      - type: WidgetText
+        text: Options
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+    - widget: MenuButton
+      name: QuitButton
+      components:
+      - type: WidgetText
+        text: Quit
+      - type: WidgetStateColors
+        normal: [0.40, 0.13, 0.13, 1.0]
+        hovered: [0.52, 0.17, 0.17, 1.0]
+        pressed: [0.30, 0.10, 0.10, 1.0]
+      - type: WidgetClickAction
+        action: quit
+
+# --- Server browser ---------------------------------------------------------------------------------
+
+- type: widget
+  id: ServerRow
+  components:
+  - type: WidgetRect
+    size: [0, 30]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+    padding: [8, 0, 8, 0]
+  - type: WidgetPanel
+    cornerRadius: 3
+  - type: WidgetStateColors
+    normal: [0.11, 0.11, 0.12, 1.0]
+    hovered: [0.17, 0.17, 0.19, 1.0]
+    pressed: [0.09, 0.09, 0.10, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: server:select
+  - type: ListRow
+    list: servers
+  children:
+  - widget: Label
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [270, 0]
+    - type: WidgetText
+      text: ""
+  - widget: Label
+    name: AddressCell
+    components:
+    - type: WidgetRect
+      size: [190, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 14
+  - widget: Label
+    name: PlayersCell
+    components:
+    - type: WidgetRect
+      size: [70, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 14
+  - widget: Label
+    name: PingCell
+    components:
+    - type: WidgetRect
+      size: [60, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 14
+
+- type: widget
+  id: ServerBrowser
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: ServerBrowser
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [640, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: SERVER BROWSER
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: Searching the LAN...
+        color: [0.62, 0.62, 0.66, 1.0]
+    - widget: HRow
+      name: Header
+      components:
+      - type: WidgetLayout
+        spacing: 0
+        padding: [8, 0, 8, 0]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [270, 0]
+        - type: WidgetText
+          text: Name
+          color: [1.0, 0.78, 0.25, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [190, 0]
+        - type: WidgetText
+          text: Address
+          color: [1.0, 0.78, 0.25, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [70, 0]
+        - type: WidgetText
+          text: Players
+          color: [1.0, 0.78, 0.25, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [60, 0]
+        - type: WidgetText
+          text: Ping
+          color: [1.0, 0.78, 0.25, 1.0]
+    - name: ServerList            # rows are pooled into this container by ServerBrowserSystem
+      components:
+      - type: WidgetRect
+        size: [0, 262]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+        padding: [4, 4, 4, 4]
+      - type: WidgetPanel
+        color: [0.05, 0.05, 0.06, 1.0]
+        cornerRadius: 4
+    - widget: Label
+      name: EmptyLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.55, 0.55, 0.58, 1.0]
+        horizontalAlignment: Center
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: AddressInput
+        components:
+        - type: WidgetRect
+          size: [470, 34]
+        - type: WidgetTextInput
+          placeholder: host:port  (Enter to query)
+          action: server:address
+          maxLength: 128
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [114, 34]
+        - type: WidgetText
+          text: Query
+        - type: WidgetClickAction
+          action: server:query
+    - widget: HRow
+      children:
+      - widget: BackButton
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+        - type: WidgetText
+          text: Refresh
+        - type: WidgetClickAction
+          action: server:refresh
+      - widget: Button
+        name: ConnectButton
+        components:
+        - type: WidgetRect
+          size: [296, 40]
+        - type: WidgetText
+          text: Connect
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+          disabled: [0.12, 0.14, 0.12, 0.7]
+        - type: WidgetClickAction
+          action: server:connect
+
+# --- Options (placeholder) --------------------------------------------------------------------------
+
+- type: widget
+  id: OptionsMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: OptionsMenu
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: OPTIONS
+    - widget: Subtitle
+      components:
+      - type: WidgetText
+        text: Settings are not persisted yet.
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Toggle frame graph (F3)
+      - type: WidgetClickAction
+        action: visualizer:toggle:FrameGraph
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Toggle system profiler
+      - type: WidgetClickAction
+        action: visualizer:toggle:SystemProfiler
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Toggle entity profiler
+      - type: WidgetClickAction
+        action: visualizer:toggle:EntityProfiler
+    - widget: BackButton
+
+# --- Editor selector (placeholder) ------------------------------------------------------------------
+
+- type: widget
+  id: EditorSelector
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: EditorSelector
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: EDITORS
+    - widget: Subtitle
+      components:
+      - type: WidgetText
+        text: No editors are hooked up yet.
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Weapon Editor (coming soon)
+      - type: WidgetInteractable
+        enabled: false
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Map Editor (coming soon)
+      - type: WidgetInteractable
+        enabled: false
+    - widget: BackButton
