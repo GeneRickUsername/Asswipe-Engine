@@ -7,9 +7,23 @@ namespace Asswipe.Shared.Physics;
 
 public struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
 {
+    /// <summary>Optional same-group filter (ragdoll self-collision). Null = everything collides.</summary>
+    public BodyCollisionGroups? Groups;
+
+    public SimpleNarrowPhaseCallbacks(BodyCollisionGroups? groups) { Groups = groups; }
+
     public void Initialize(Simulation simulation) { }
 
-    public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin) => true;
+    public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
+    {
+        if (Groups != null && a.Mobility != CollidableMobility.Static && b.Mobility != CollidableMobility.Static)
+        {
+            int group = Groups.Get(a.BodyHandle);
+            if (group != 0 && group == Groups.Get(b.BodyHandle))
+                return false;
+        }
+        return true;
+    }
 
     public readonly bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB) => true;
 

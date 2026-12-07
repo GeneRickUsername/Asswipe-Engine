@@ -11,6 +11,9 @@ public sealed class PhysicsContext : EngineClass, IDisposable
     public ThreadDispatcher ThreadDispatcher { get; }
     public Simulation Simulation { get; }
 
+    /// <summary>Same-group contact filter shared with the narrow phase (ragdoll bodies of one character).</summary>
+    public BodyCollisionGroups CollisionGroups { get; } = new();
+
     // Direct referenceable callbacks struct for direct frame updates
     public PlanetGravityPoseIntegratorCallbacks GravityCallbacks;
 
@@ -25,7 +28,7 @@ public sealed class PhysicsContext : EngineClass, IDisposable
         // but we can query it via the generic PoseIntegrator if using PoseIntegrator<T>
         Simulation = Simulation.Create(
             BufferPool,
-            new SimpleNarrowPhaseCallbacks(),
+            new SimpleNarrowPhaseCallbacks(CollisionGroups),
             GravityCallbacks,
             new SolveDescription(8, 1)
         );

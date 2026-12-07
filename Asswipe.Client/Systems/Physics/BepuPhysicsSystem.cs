@@ -9,6 +9,11 @@ using BepuPhysics.Collidables;
 
 namespace Asswipe.Systems.Physics;
 
+/// <summary>
+/// Owns the Bepu simulation step and the RigidBodyComponent <-> body sync. Ragdoll bodies and joints are created through
+/// the API in BepuPhysicsSystem.Ragdoll.cs (driven by RagdollSystem), and are not RigidBodyComponent entities: their poses
+/// are written back into bone transforms by RagdollPoseWritebackSystem instead of the sync pass below.
+/// </summary>
 public sealed partial class BepuPhysicsSystem : EntitySystem
 {
     [Dependency] private PhysicsContext _physics = default!;
@@ -20,6 +25,38 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         .WithAll<RigidBodyComponent, TransformComponent>();
 
     public override ExecutionPhase Phase => ExecutionPhase.Physics;
+
+    /// <summary>Simulation step length (s). Frames step the simulation 0..<see cref="MaxStepsPerFrame"/> times.</summary>
+    public const float FixedStep = 1f / 60f;
+
+    /// <summary>Upper bound on steps per frame; time beyond it is dropped (slow motion instead of a spiral of death).</summary>
+    public const int MaxStepsPerFrame = 4;
+
+    private float _accumulator;
+
+    /// <summary>Simulated time the next <see cref="Update"/> will advance for a frame of <paramref name="deltaTime"/> (0 when it will not step).</summary>
+    public float PeekStepTime(float deltaTime)
+    {
+        if (deltaTime <= 0f) return 0f;
+        int steps = Math.Min(MaxStepsPerFrame, (int)((_accumulator + deltaTime) / FixedStep));
+        return steps * FixedStep;
+    }
+
+    private int TakeSteps(float deltaTime)
+    {
+        _accumulator += deltaTime;
+        int steps = (int)(_accumulator / FixedStep);
+        if (steps > MaxStepsPerFrame)
+        {
+            steps = MaxStepsPerFrame;
+            _accumulator = 0f;
+        }
+        else
+        {
+            _accumulator -= steps * FixedStep;
+        }
+        return steps;
+    }
 
     public override void RegisterSystem()
     {
@@ -65,7 +102,11 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         // =========================================================================
         if (deltaTime <= 0f) return;
 
-        _physics.Update(deltaTime);
+        // Fixed timestep: ragdoll joints and contacts are only stable with a bounded step, whatever the frame rate.
+        int steps = TakeSteps(deltaTime);
+        for (int i = 0; i < steps; i++)
+            _physics.Update(FixedStep);
+        if (steps == 0) return;
 
         Core.World.Query(in _physicsUpdateQueryDesc, (Entity entity, ref RigidBodyComponent body, ref TransformComponent transform) =>
         {
@@ -109,6 +150,15 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                     float length = dims.Y > 0f ? dims.Y : 1f;
                     body.Dimensions = new Vector3(radius, length, 0f);
                     var shape = new Cylinder(radius, length);
+                    return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
+                }
+
+            case RigidBodyShapeKind.Capsule:
+                {
+                    float radius = dims.X > 0f ? dims.X : 0.3f;
+                    float length = dims.Y > 0f ? dims.Y : 1f;
+                    body.Dimensions = new Vector3(radius, length, 0f);
+                    var shape = new Capsule(radius, length);
                     return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
                 }
 

@@ -7,6 +7,8 @@ public enum RigidBodyShapeKind : byte
 {
     Box = 0,
     Sphere = 1,
-    Cylinder = 2
+    Cylinder = 2,
+    /// <summary>X = radius, Y = segment length (between the cap centres).</summary>
+    Capsule = 3
 }
 

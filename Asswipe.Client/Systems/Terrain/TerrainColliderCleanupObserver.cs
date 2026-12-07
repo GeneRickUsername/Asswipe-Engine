@@ -12,30 +12,12 @@ public sealed partial class TerrainColliderCleanupObserver : EntitySystem
 
     public override void RegisterSystem() { }
 
-    // Now accepts the concrete event type, which plays nicely with the source generator
+    // TerrainPhysicsSystem.OnRemoveComponent owns collider teardown (static, shape, triangle buffer). This observer used
+    // to free the same static and shape as well, depending on handler order: the second Shapes.Remove released a shape
+    // slot twice, so later shapes (ragdoll bodies, editor floors) could share an index with a terrain mesh and objects
+    // fell through the ground. It is kept as an extension point only.
     [Event]
-    public void OnTerrainColliderRemoved(ref ComponentRemovedEvent ev)
-    {
-        if (!(ev.ComponentType == typeof(TerrainColliderComponent) || !ev.Entity.Has(ev.ComponentType)))
-            return;
-
-        var collider = ev.Entity.Get<TerrainColliderComponent>();
-
-        if (!collider.IsCreated) return;
-
-        var simulation = _physics.Simulation;
-        var pool = _physics.BufferPool;
-
-        if (simulation.Statics.StaticExists(collider.StaticHandle))
-            simulation.Statics.Remove(collider.StaticHandle);
-
-        if (collider.ShapeIndex.Exists)
-        {
-            ref var meshShape = ref simulation.Shapes.GetShape<Mesh>(collider.ShapeIndex.Index);
-            meshShape.Dispose(pool);
-            simulation.Shapes.Remove(collider.ShapeIndex);
-        }
-    }
+    public void OnTerrainColliderRemoved(ref ComponentRemovedEvent ev) { }
 
     public override void Update(float deltaTime) { }
 }

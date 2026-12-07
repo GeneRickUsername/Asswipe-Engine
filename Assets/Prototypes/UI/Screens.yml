@@ -411,6 +411,13 @@
         text: Animation Editor
       - type: WidgetClickAction
         action: screen:AnimationEditor
+    - widget: MenuButton
+      name: ColliderEditorButton
+      components:
+      - type: WidgetText
+        text: Skeleton Collider Editor
+      - type: WidgetClickAction
+        action: screen:ColliderEditor
     - widget: Button
       components:
       - type: WidgetText
