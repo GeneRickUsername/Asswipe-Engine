@@ -93,7 +93,10 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 return;
             }
 
-            int chainIndex = FindOrCreateChainIndex(ref chainSource, limb.EndEffectorBone, chainLength: 3);
+            // A limb without an authored chain gets a 3-joint chain: effector + 2 parent hops (foot <- shin <- thigh,
+            // hand <- forearm <- upper_arm). MaxChainLength counts hops, not joints; 3 hops reached the hips/clavicle,
+            // so both leg chains rooted at the hips and every leg solve swung the whole body.
+            int chainIndex = FindOrCreateChainIndex(ref chainSource, limb.EndEffectorBone, parentHops: 2);
 
             float phase = (loco.CurrentPhase + limb.PhaseOffset) % 1f;
             if (phase < 0f) phase += 1f;
@@ -127,9 +130,9 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
     /// <summary>
     /// Reuses a chain (from YAML or an earlier frame) that ends at <paramref name="boneName"/>, or adds an unresolved one
-    /// that FABRIKSolverSystem resolves through the hierarchy (<paramref name="chainLength"/> parent hops).
+    /// that FABRIKSolverSystem resolves through the hierarchy (<paramref name="parentHops"/> parent hops, so <c>parentHops + 1</c> joints).
     /// </summary>
-    private static int FindOrCreateChainIndex(ref FabrikChainSourceComponent source, string boneName, int chainLength)
+    private static int FindOrCreateChainIndex(ref FabrikChainSourceComponent source, string boneName, int parentHops)
     {
         for (int i = 0; i < source.Chains.Count; i++)
         {
@@ -140,12 +143,12 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         source.Chains.Add(new FabrikChainSpec
         {
             EndEffectorBone = boneName,
-            MaxChainLength = chainLength,
+            MaxChainLength = parentHops,
             Iterations = 10,
             Tolerance = 0.001f,
             TargetRotation = Quaternion.Identity,
             HasTargetRotation = false,
-            ResolvedEntities = new List<Entity>(chainLength + 1)
+            ResolvedEntities = new List<Entity>(parentHops + 1)
         });
         return source.Chains.Count - 1;
     }
