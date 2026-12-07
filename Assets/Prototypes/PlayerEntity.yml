@@ -16,6 +16,12 @@
     muscle: 0.6
     balance: 0.5
     strengthScale: 1.0
+  # Same reaction rules as every enemy (see HitReactionRules): flinch < partialThreshold <= partial < knockdownThreshold.
+  - type: HitReaction
+    stability: 1.0
+    partialThreshold: 10
+    knockdownThreshold: 55
+    launchThreshold: 120
   #- type: ChildSpawner
   #  children:
   #  - childProto

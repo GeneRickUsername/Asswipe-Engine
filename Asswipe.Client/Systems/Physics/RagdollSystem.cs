@@ -193,13 +193,20 @@ public sealed class RagdollSystem : EntitySystem
         }
     }
 
-    /// <summary>Rigs currently in <paramref name="mode"/>.</summary>
+    /// <summary>Rigs currently in <paramref name="mode"/> (requested this frame or already simulated).</summary>
     public int CountInMode(RagdollMode mode)
     {
         int n = 0;
-        foreach (var (rig, _) in _instances)
-            if (SkeletonHierarchy.IsAlive(rig) && rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode == mode) n++;
+        Core.World.Query(in _query, (ref RagdollComponent r) => { if (r.Mode == mode) n++; });
         return n;
+    }
+
+    /// <summary>Linear speed of the simulated root body (pelvis), 0 when none.</summary>
+    public float RootBodySpeed(Entity rig)
+    {
+        if (!_instances.TryGetValue(rig, out var instance) || instance.RootSlot < 0) return 0f;
+        var s = instance.Slots[instance.RootSlot];
+        return s.Exists ? _bepu.GetVelocity(s.Body.Handle).Linear.Length() : 0f;
     }
 
     /// <summary>Dynamic bodies a mode would need on <paramref name="rig"/> (whole profile, or a chain).</summary>
