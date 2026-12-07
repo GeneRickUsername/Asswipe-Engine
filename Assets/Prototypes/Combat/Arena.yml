@@ -1,0 +1,38 @@
+# Combat level pieces. Place them in a map (Assets/Maps/*.yml) under "proto: CombatLaneTrack" etc. with a Transform:
+# the track runs along the transform's +X with 5 lanes across its +Z; a FreeRoamZone box opens tank-control 3D
+# movement inside it. The combat camera follows the player-controlled character (console: "combat on").
+- type: entity
+  id: CombatLaneTrack
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: LaneTrack
+    laneCount: 5
+    laneWidth: 1.6
+    halfLength: 0
+
+- type: entity
+  id: FreeRoamZone
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: FreeRoamZone
+    halfExtents: [6.0, 4.0, 6.0]
+
+- type: entity
+  id: CombatCamera
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Camera
+    fieldOfView: 55.0
+    nearClip: 0.1
+    farClip: 10000
+    isActive: false
+  - type: CombatCamera
+    sideDistance: 9
+    sideHeight: 3
+    chaseDistance: 4.5
+    chaseHeight: 2.2
+    smoothing: 6

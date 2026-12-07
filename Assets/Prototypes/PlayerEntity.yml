@@ -22,6 +22,13 @@
     partialThreshold: 10
     knockdownThreshold: 55
     launchThreshold: 120
+  # Lane / free-roam / wall-run movement (CombatMovementSystem). Keyboard drives it while the combat camera is active.
+  - type: CombatMovement
+    playerControlled: true
+    walkSpeed: 2.2
+    runSpeed: 5.5
+    jumpSpeed: 5.2
+    wallRunMaxTime: 1.1
   # Shared damage model (DamageSystem): hit points, and armor plates authored in Editor Selector > Armor Editor.
   - type: Health
     max: 100

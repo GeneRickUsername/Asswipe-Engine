@@ -21,3 +21,9 @@
     max: 160
   - type: Armor
     profile: ArmoredFoeArmor
+  - type: CombatMovement
+    playerControlled: false
+    walkSpeed: 1.6
+    runSpeed: 3.8
+    jumpSpeed: 3.5
+    wallRunMaxTime: 0
