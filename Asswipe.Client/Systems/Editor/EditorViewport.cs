@@ -290,15 +290,8 @@ public sealed class EditorViewport
     // Line overlay
     // ---------------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// The pen the overlay draws with: lines where they can be seen, points where they pass behind a mesh. By default the
-    /// occluders are the scene and every character's bone colliders (the preview included); editors can swap
-    /// <see cref="Occlusion"/> (the Collider Editor tests its working colliders instead of the saved ones).
-    /// </summary>
+    /// <summary>The pen the overlay draws with: plain screen-space lines and dots on top of the 3D view.</summary>
     public OverlayPen Pen { get; } = new();
-
-    /// <summary>Occlusion for this frame's overlay. Null: <see cref="OverlayOcclusion.Scene"/> with every rig.</summary>
-    public OverlayOcclusionTest? Occlusion;
 
     private Entity _penCanvas = Entity.Null;
 
@@ -306,8 +299,7 @@ public sealed class EditorViewport
     public void BeginDots(Entity canvas)
     {
         _penCanvas = canvas;
-        var damage = _owner.Core.SystemRegistry.GetSystem<Asswipe.Client.Systems.Combat.DamageSystem>();
-        Pen.Begin(_owner, canvas, Occlusion ?? OverlayOcclusion.Scene(_owner.Core, damage));
+        Pen.Begin(_owner, canvas);
     }
 
     private bool Ready(Entity parent)
@@ -318,13 +310,13 @@ public sealed class EditorViewport
         return true;
     }
 
-    /// <summary>A point marker at a world position (dimmed when a mesh hides it).</summary>
+    /// <summary>A point marker at a world position.</summary>
     public void Dot(Entity parent, Vector3D<double> world, Vector4 color, float size = 4f)
     {
-        if (Ready(parent)) Pen.Marker(world, color, size);
+        if (Ready(parent)) Pen.Point(world, color, size);
     }
 
-    /// <summary>A world-space segment: a line where visible, points where it runs behind a mesh.</summary>
+    /// <summary>A world-space segment, drawn as a line.</summary>
     public void Line(Entity parent, Vector3D<double> a, Vector3D<double> b, Vector4 color, int segments, float size = 3f)
     {
         if (Ready(parent)) Pen.Line(a, b, color, LineWidth(size));

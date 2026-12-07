@@ -256,8 +256,6 @@ public sealed class TransformGizmo
 
     public void Draw(OverlayPen pen, Vector3D<double> pos, Quaternion rot, Vector3D<double> eye)
     {
-        var saved = pen.Occlusion;
-        pen.Occlusion = null; // the gizmo is always on top
         float size = WorldSize(pos, eye);
         Handle hot = Dragging ? Active : Hover;
 
@@ -281,7 +279,6 @@ public sealed class TransformGizmo
             }
             pen.Point(pos, hot == Handle.MovePlane ? HotColor : CenterColor, 9f);
         }
-        pen.Occlusion = saved;
     }
 
     // -------------------------------------------------------------------------------------------------------------
