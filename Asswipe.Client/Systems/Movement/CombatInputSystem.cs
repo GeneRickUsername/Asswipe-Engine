@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
@@ -44,6 +45,7 @@ public sealed class CombatInputSystem : EntitySystem
         {
             if (!move.PlayerControlled) return;
             Read(ref move);
+            if (e.Has<CombatActionComponent>()) ReadCombat(ref e.Get<CombatActionComponent>());
         });
     }
 
@@ -70,4 +72,27 @@ public sealed class CombatInputSystem : EntitySystem
         }
         move.Intent = intent;
     }
+
+    private static readonly Key[] SlotKeys = { Key.Number1, Key.Number2, Key.Number3, Key.Number4, Key.Number5 };
+
+    /// <summary>J / left mouse attack (hold to draw a bow), K heavy, T throw (during a swing's recovery: cut-to-throw),
+    /// L / right mouse block, C duck, R reload, 1-5 pick a slot, 0 unarmed, X next weapon.</summary>
+    private void ReadCombat(ref CombatActionComponent a)
+    {
+        var intent = a.Intent;
+        bool mouse = !Input.IsMouseCapturedByUi;
+        bool lmb = mouse && Input.IsMouseButtonDown(MouseButton.Left), rmb = mouse && Input.IsMouseButtonDown(MouseButton.Right);
+        if (Input.IsKeyPressed(Key.J) || (mouse && Input.IsMouseButtonPressed(MouseButton.Left))) intent.Attack = true;
+        intent.AttackHeld = Input.IsKeyDown(Key.J) || lmb;
+        if (Input.IsKeyPressed(Key.K)) intent.Heavy = true;
+        if (Input.IsKeyPressed(Key.T)) intent.Throw = true;
+        intent.Block = Input.IsKeyDown(Key.L) || rmb;
+        intent.Duck = Input.IsKeyDown(Key.C);
+        if (Input.IsKeyPressed(Key.R)) intent.Reload = true;
+        for (int i = 0; i < SlotKeys.Length; i++) if (Input.IsKeyPressed(SlotKeys[i])) intent.SwapTo = i;
+        if (Input.IsKeyPressed(Key.Number0)) intent.SwapTo = -1;
+        if (Input.IsKeyPressed(Key.X)) intent.SwapStep = 1;
+        a.Intent = intent;
+    }
+
 }

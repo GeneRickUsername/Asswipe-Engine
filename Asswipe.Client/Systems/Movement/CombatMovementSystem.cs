@@ -145,6 +145,7 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.Grounded && move.Mode != MovementMode.WallRun && MathF.Abs(vUp) < 0.5f) vUp = 0f;
         var intent = move.Intent;
         float speed = intent.Run ? move.RunSpeed : move.WalkSpeed;
+        speed *= ActionSpeedScale(entity, ref intent);
 
         // ------------------------------------------------------------------ bursts (dash, backdash, sidestep)
         bool canAct = move.Mode != MovementMode.WallRun && move.DashTimeLeft <= 0f;
@@ -410,11 +411,28 @@ public sealed class CombatMovementSystem : EntitySystem
         _leftLane[entity] = false;
     }
 
+    /// <summary>Ducking crawls, blocking walks, swinging/shooting slows to a shuffle. Ducking also comes from the combat intent.</summary>
+    private static float ActionSpeedScale(Entity e, ref MovementIntent intent)
+    {
+        if (!e.Has<CombatActionComponent>()) return intent.Duck ? 0.35f : 1f;
+        ref var a = ref e.Get<CombatActionComponent>();
+        if (a.Ducking || intent.Duck) { intent.Run = false; return 0.35f; }
+        if (a.Blocking) { intent.Run = false; return 0.6f; }
+        return a.State switch
+        {
+            CombatActionState.Windup or CombatActionState.Active => 0.35f,
+            CombatActionState.Recovery or CombatActionState.Throwing => 0.6f,
+            CombatActionState.Reloading or CombatActionState.Drawing => 0.7f,
+            _ => 1f,
+        };
+    }
+
     private static bool IsDisabled(Entity e)
     {
         if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return true;
         if (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead)) return true;
         if (e.Has<HealthComponent>() && e.Get<HealthComponent>().Dead) return true;
+        if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().Staggered) return true;
         return false;
     }
 

@@ -1,0 +1,491 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Systems.Physics;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>A thrown weapon in flight.</summary>
+public sealed class ThrownProjectile
+{
+    public Entity Thrower;
+    public string Weapon = string.Empty;
+    public Vector3D<double> Position;
+    public Vector3 Velocity;
+    public DamageInput Input;
+    public float Age;
+    public AppliedHit? Hit;
+}
+
+/// <summary>
+/// Weapons and moves for every character with a <see cref="CombatActionComponent"/> (player and enemies alike):
+///
+/// <list type="bullet">
+/// <item><b>Loadout</b>: swap between slots (firearm, bow, blade, blunt, throwables) with each weapon's draw time; a swap
+/// cancels attack recovery. Thrown or emptied slots fall back to the next weapon or to fists.</item>
+/// <item><b>Melee chains</b>: light attacks run the weapon's combo (windup, active, recovery), an attack pressed during a
+/// swing queues the next link, and heavy attacks hit harder. Each active window sweeps the bone colliders in front
+/// (DamageSystem.Raycast with a sweep radius) and hits each target once.</item>
+/// <item><b>Cut-to-throw</b>: throw pressed during a swing cancels its recovery into a quick throw of the weapon in hand
+/// (bonus speed for chaining). Thrown weapons fly ballistically and hit through the same damage model.</item>
+/// <item><b>Guns and bows</b>: fire the slot's ammo through DamageSystem.Fire (magazines and reloads; bows draw while
+/// attack is held, and a partial draw shoots a slower arrow).</item>
+/// <item><b>Defense</b>: hold block to raise the guard (shield in the offhand, else the weapon or fists); raising it just
+/// before a hit parries it; duck lowers under high attacks. DamageSystem applies these through DefenseRules; this system
+/// staggers attackers on parries and blade recoil, and defenders on guard breaks.</item>
+/// </list>
+///
+/// Runs at Main / -65: after input (-75) and movement (-70), before damage (-56) and hit reactions (-55).
+/// </summary>
+public sealed class CombatActionSystem : EntitySystem
+{
+    [Dependency] private DamageSystem _damage = default!;
+    [Dependency] private HitReactionSystem _reactions = default!;
+    [Dependency] private BepuPhysicsSystem _bepu = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -65;
+
+    public float ThrowWindup = 0.16f;
+    public float ChainedThrowWindup = 0.06f;
+    public float ChainedThrowSpeedBonus = 1.25f;
+    public float SweepRadius = 0.22f;
+    public float Gravity = 9.81f;
+
+    private readonly QueryDescription _query = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
+    private readonly List<Entity> _entities = new();
+
+    public readonly List<ThrownProjectile> Projectiles = new();
+    /// <summary>Recently landed throws (tests, debug).</summary>
+    public readonly List<ThrownProjectile> Landed = new();
+
+    public override void Update(float deltaTime)
+    {
+        float dt = Math.Clamp(deltaTime, 0f, 0.05f);
+        _entities.Clear();
+        Core.World.Query(in _query, (Entity e) => _entities.Add(e));
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e)) continue;
+            if (!e.Has<LoadoutComponent>()) AddComponent(e, new LoadoutComponent());
+            Step(e, dt);
+        }
+        StepProjectiles(dt);
+    }
+
+    // =========================================================================================================
+    // Weapons
+    // =========================================================================================================
+
+    public CombatWeaponPrototype? CurrentWeapon(Entity e)
+    {
+        if (!e.Has<LoadoutComponent>()) return Proto.TryIndex<CombatWeaponPrototype>("Fists");
+        ref var l = ref e.Get<LoadoutComponent>();
+        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false) && l.Slots[l.Current].IsValid)
+            return Proto.TryIndex<CombatWeaponPrototype>(l.Slots[l.Current].Id!);
+        return l.Unarmed.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Unarmed.Id!) : null;
+    }
+
+    private void InitLoadout(ref LoadoutComponent l)
+    {
+        l.Counts = new int[l.Slots.Count];
+        l.Thrown = new bool[l.Slots.Count];
+        for (int i = 0; i < l.Slots.Count; i++)
+        {
+            var w = l.Slots[i].IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) : null;
+            l.Counts[i] = w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
+        }
+        l.Current = l.Start >= 0 && l.Start < l.Slots.Count ? l.Start : -1;
+        l.Initialized = true;
+    }
+
+    // =========================================================================================================
+    // Per character
+    // =========================================================================================================
+
+    private static bool Disabled(Entity e) =>
+        (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
+        || (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead))
+        || (e.Has<HealthComponent>() && e.Get<HealthComponent>().Dead);
+
+    private void Step(Entity e, float dt)
+    {
+        ref var loadout = ref e.Get<LoadoutComponent>();
+        if (!loadout.Initialized) InitLoadout(ref loadout);
+        ref var a = ref e.Get<CombatActionComponent>();
+        var intent = a.Intent;
+        a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
+        a.Intent.SwapTo = null;
+        a.Intent.SwapStep = 0;
+
+        if (Disabled(e))
+        {
+            a.State = CombatActionState.Idle;
+            a.Blocking = a.Ducking = a.ChainQueued = a.ThrowQueued = false;
+            a.DrawAmount = 0f;
+            return;
+        }
+
+        a.FireCooldown = MathF.Max(0f, a.FireCooldown - dt);
+        a.StateTime += dt;
+        var weapon = CurrentWeapon(e);
+
+        // Guard and duck: only from neutral (or while recovering, which the guard cancels).
+        bool canGuard = a.State is CombatActionState.Idle or CombatActionState.Recovery or CombatActionState.Drawing;
+        bool wasBlocking = a.Blocking;
+        a.Blocking = intent.Block && canGuard;
+        a.BlockTime = a.Blocking ? (wasBlocking ? a.BlockTime + dt : 0f) : 0f;
+        a.Ducking = intent.Duck && a.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Staggered);
+        if (a.Blocking && a.State == CombatActionState.Recovery) EndChain(ref a);
+
+        // Queue chain inputs during a swing.
+        if (a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
+        {
+            if (intent.Attack) a.ChainQueued = true;
+            if (intent.Throw) a.ThrowQueued = true;
+        }
+
+        switch (a.State)
+        {
+            case CombatActionState.Staggered:
+                if (a.StateTime >= a.StateLength) a.State = CombatActionState.Idle;
+                return;
+
+            case CombatActionState.Swapping:
+                if (a.StateTime >= a.StateLength) { loadout.Current = a.SwapTarget; a.State = CombatActionState.Idle; }
+                return;
+
+            case CombatActionState.Reloading:
+                if (a.StateTime >= a.StateLength)
+                {
+                    if (weapon != null && loadout.Current >= 0 && loadout.Counts != null) loadout.Counts[loadout.Current] = weapon.MagazineSize;
+                    a.State = CombatActionState.Idle;
+                }
+                return;
+
+            case CombatActionState.Throwing:
+                if (a.StateTime >= a.StateLength) Release(e, ref a, ref loadout);
+                return;
+
+            case CombatActionState.Windup:
+                if (a.StateTime >= a.StateLength)
+                {
+                    var atk = CurrentAttack(weapon, a);
+                    Enter(ref a, CombatActionState.Active, atk?.Active ?? 0.1f);
+                    (a.HitThisSwing ??= new List<Entity>()).Clear();
+                }
+                return;
+
+            case CombatActionState.Active:
+            {
+                var atk = CurrentAttack(weapon, a);
+                if (weapon != null && atk != null)
+                {
+                    Lunge(e, atk.Lunge / MathF.Max(0.01f, atk.Active) * dt);
+                    Sweep(e, ref a, weapon, atk);
+                    a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
+                }
+                if (a.StateTime >= a.StateLength) Enter(ref a, CombatActionState.Recovery, atk?.Recovery ?? 0.2f);
+                return;
+            }
+
+            case CombatActionState.Recovery:
+            {
+                if (intent.SwapTo != null || intent.SwapStep != 0) { EndChain(ref a); StartSwap(ref a, ref loadout, intent); return; }
+                if (a.ThrowQueued && CanThrow(weapon)) { a.ChainCount = a.ComboIndex + 2; StartThrow(ref a, chained: true); return; }
+                if (a.ChainQueued && weapon != null && !a.HeavyAttack && a.ComboIndex + 1 < weapon.Combo.Count && a.StateTime <= a.ChainWindow)
+                {
+                    a.ComboIndex++;
+                    StartAttack(ref a, weapon, heavy: false, keepCombo: true);
+                    return;
+                }
+                if (a.StateTime >= a.StateLength) EndChain(ref a);
+                return;
+            }
+
+            case CombatActionState.Drawing:
+                if (intent.AttackHeld) { a.DrawAmount = MathF.Min(1f, a.DrawAmount + dt / MathF.Max(0.05f, weapon?.DrawSeconds ?? 0.6f)); return; }
+                if (weapon != null) FireRanged(e, ref a, ref loadout, weapon, 0.3f + 0.7f * a.DrawAmount);
+                a.DrawAmount = 0f;
+                a.State = CombatActionState.Idle;
+                return;
+        }
+
+        // Idle.
+        if (intent.SwapTo != null || intent.SwapStep != 0) { StartSwap(ref a, ref loadout, intent); return; }
+        if (weapon == null || a.Blocking) return;
+
+        if (intent.Throw && CanThrow(weapon)) { StartThrow(ref a, chained: false); return; }
+
+        if (weapon.IsRanged)
+        {
+            int count = loadout.Current >= 0 && loadout.Counts != null ? loadout.Counts[loadout.Current] : 0;
+            if (weapon.Kind == WeaponKind.Firearm && (intent.Reload || (intent.Attack && count <= 0)))
+            {
+                Enter(ref a, CombatActionState.Reloading, weapon.ReloadTime);
+                return;
+            }
+            if (weapon.Kind == WeaponKind.Bow && (intent.AttackHeld || intent.Attack) && count > 0)
+            {
+                Enter(ref a, CombatActionState.Drawing, 0f);
+                a.DrawAmount = 0f;
+                return;
+            }
+            if (weapon.Kind == WeaponKind.Firearm && intent.Attack && a.FireCooldown <= 0f && count > 0)
+                FireRanged(e, ref a, ref loadout, weapon, 1f);
+            return;
+        }
+
+        if (intent.Heavy && weapon.Heavy != null) StartAttack(ref a, weapon, heavy: true, keepCombo: false);
+        else if (intent.Attack && weapon.Combo.Count > 0) StartAttack(ref a, weapon, heavy: false, keepCombo: false);
+    }
+
+    private static void Enter(ref CombatActionComponent a, CombatActionState state, float length)
+    {
+        a.State = state;
+        a.StateTime = 0f;
+        a.StateLength = length;
+    }
+
+    private static void EndChain(ref CombatActionComponent a)
+    {
+        if (a.ComboIndex > 0 || a.State != CombatActionState.Idle) a.ChainCount = Math.Max(a.ChainCount, a.ComboIndex + 1);
+        a.State = CombatActionState.Idle;
+        a.ComboIndex = 0;
+        a.HeavyAttack = false;
+        a.ChainQueued = a.ThrowQueued = false;
+    }
+
+    private static AttackDefinition? CurrentAttack(CombatWeaponPrototype? w, in CombatActionComponent a)
+    {
+        if (w == null) return null;
+        if (a.HeavyAttack) return w.Heavy;
+        return w.Combo.Count == 0 ? null : w.Combo[Math.Clamp(a.ComboIndex, 0, w.Combo.Count - 1)];
+    }
+
+    private static void StartAttack(ref CombatActionComponent a, CombatWeaponPrototype w, bool heavy, bool keepCombo)
+    {
+        if (!keepCombo) { a.ComboIndex = 0; a.ChainCount = 0; }
+        a.HeavyAttack = heavy;
+        a.ChainQueued = a.ThrowQueued = false;
+        var atk = CurrentAttack(w, a);
+        Enter(ref a, CombatActionState.Windup, atk?.Windup ?? 0.1f);
+    }
+
+    private static bool CanThrow(CombatWeaponPrototype? w) =>
+        w != null && (w.Throwable || w.Kind is WeaponKind.Blade or WeaponKind.Blunt or WeaponKind.Throwable);
+
+    private void StartThrow(ref CombatActionComponent a, bool chained)
+    {
+        a.ChainQueued = a.ThrowQueued = false;
+        a.HeavyAttack = chained; // reused as "chained" for the release speed bonus
+        Enter(ref a, CombatActionState.Throwing, chained ? ChainedThrowWindup : ThrowWindup);
+    }
+
+    private void StartSwap(ref CombatActionComponent a, ref LoadoutComponent l, in CombatActionIntent intent)
+    {
+        int target = intent.SwapTo ?? NextSlot(l, l.Current, intent.SwapStep);
+        if (target >= l.Slots.Count) return;
+        if (target == l.Current) return;
+        var w = target >= 0 && l.Slots[target].IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[target].Id!) : null;
+        a.SwapTarget = target;
+        a.DrawAmount = 0f;
+        Enter(ref a, CombatActionState.Swapping, w?.DrawTime ?? 0.15f);
+    }
+
+    private static int NextSlot(in LoadoutComponent l, int from, int step)
+    {
+        int n = l.Slots.Count;
+        if (n == 0) return -1;
+        int dir = step < 0 ? -1 : 1;
+        int pos = from + 1; // cycle positions: 0 = unarmed, 1..n = slots
+        for (int k = 1; k <= n + 1; k++)
+        {
+            int i = ((pos + dir * k) % (n + 1) + (n + 1)) % (n + 1) - 1;
+            if (i < 0 || !(l.Thrown?[i] ?? false)) return i;
+        }
+        return -1;
+    }
+
+    // =========================================================================================================
+    // Melee
+    // =========================================================================================================
+
+    private static Vector3 Up(in TransformComponent t) => Vector3.Transform(Vector3.UnitY, t.Rotation);
+    private static Vector3 Facing(in TransformComponent t) => Vector3.Transform(Vector3.UnitZ, t.Rotation);
+
+    private static float HeightOf(AttackHeight h) => h switch { AttackHeight.High => 1.5f, AttackHeight.Low => 0.45f, _ => 1.1f };
+
+    private void Lunge(Entity e, float distance)
+    {
+        if (distance <= 0f) return;
+        ref var t = ref e.Get<TransformComponent>();
+        t.Position += (Facing(t) * distance).ToDouble();
+    }
+
+    private void Sweep(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk)
+    {
+        var t = e.Get<TransformComponent>();
+        Vector3 facing = Facing(t);
+        var origin = t.Position + (Up(t) * HeightOf(atk.Height) - facing * 0.1f).ToDouble();
+        if (!_damage.Raycast(origin, facing, w.Reach + 0.1f, out var hit, e, SweepRadius)) return;
+        a.HitThisSwing ??= new List<Entity>();
+        if (a.HitThisSwing.Contains(hit.Target)) return;
+        a.HitThisSwing.Add(hit.Target);
+
+        float massScale = a.HeavyAttack ? 1.6f : 1f;
+        var input = DamageInput.Melee(w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale, w.BaseDamage * atk.DamageScale, w.Sharpness);
+        input.Height = atk.Height;
+        input = input.WithDirection(facing);
+        _damage.ApplyHit(hit, input, e);
+    }
+
+    // =========================================================================================================
+    // Throws and projectiles
+    // =========================================================================================================
+
+    private void Release(Entity e, ref CombatActionComponent a, ref LoadoutComponent l)
+    {
+        var w = CurrentWeapon(e);
+        bool chained = a.HeavyAttack;
+        EndChain(ref a);
+        if (w == null) return;
+
+        var t = e.Get<TransformComponent>();
+        Vector3 facing = Facing(t), up = Up(t);
+        float speed = w.ThrowSpeed * (chained ? ChainedThrowSpeedBonus : 1f);
+        bool sharp = w.Sharpness >= 0.5f;
+        var input = DamageInput.Melee(DamageType.Throwable, MathF.Max(0.05f, w.Kind == WeaponKind.Throwable ? w.MassKg : w.MassKg * 0.5f), speed, w.BaseDamage, sharp ? MathF.Max(0.5f, w.Sharpness) : 0f);
+        input.IsMelee = false;
+        Projectiles.Add(new ThrownProjectile
+        {
+            Thrower = e,
+            Weapon = w.ID,
+            Position = t.Position + (up * 1.4f + facing * 0.4f).ToDouble(),
+            Velocity = facing * speed + up * 1.2f,
+            Input = input
+        });
+
+        // The hand is now empty (or one knife fewer).
+        if (l.Current >= 0 && l.Current < l.Slots.Count && l.Counts != null && l.Thrown != null)
+        {
+            l.Counts[l.Current]--;
+            if (l.Counts[l.Current] <= 0)
+            {
+                l.Thrown[l.Current] = true;
+                int next = NextSlot(l, l.Current, 1);
+                a.SwapTarget = next;
+                var nw = next >= 0 ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[next].Id ?? string.Empty) : null;
+                Enter(ref a, CombatActionState.Swapping, nw?.DrawTime ?? 0.15f);
+            }
+        }
+        else if (l.Current < 0)
+        {
+            // Unarmed "throw" (a rock picked up, a punch thrown) does not empty anything.
+        }
+    }
+
+    private void StepProjectiles(float dt)
+    {
+        if (Projectiles.Count == 0 || dt <= 0f) return;
+        for (int i = Projectiles.Count - 1; i >= 0; i--)
+        {
+            var p = Projectiles[i];
+            p.Age += dt;
+            Vector3 up = SkeletonHierarchy.IsAlive(p.Thrower) && p.Thrower.Has<TransformComponent>() ? Up(p.Thrower.Get<TransformComponent>()) : Vector3.UnitY;
+            p.Velocity -= up * (Gravity * dt);
+            Vector3 step = p.Velocity * dt;
+            float len = step.Length();
+            if (len < 1e-5f) continue;
+            Vector3 dir = step / len;
+
+            bool done = false;
+            if (_damage.Raycast(p.Position, dir, len, out var hit, p.Thrower, 0.06f))
+            {
+                var input = p.Input;
+                input.VelocityMps = p.Velocity.Length();
+                input = input.WithDirection(dir);
+                p.Hit = _damage.ApplyHit(hit, input, p.Thrower);
+                p.Position = hit.Point;
+                done = true;
+            }
+            else if (_bepu.RaycastWorld(p.Position.ToFloat(), dir, len, out var world))
+            {
+                p.Position += (dir * world.Distance).ToDouble();
+                done = true;
+            }
+            else p.Position += step.ToDouble();
+
+            if (done || p.Age > 6f)
+            {
+                Projectiles.RemoveAt(i);
+                Landed.Add(p);
+                if (Landed.Count > 16) Landed.RemoveAt(0);
+            }
+        }
+    }
+
+    // =========================================================================================================
+    // Ranged
+    // =========================================================================================================
+
+    private void FireRanged(Entity e, ref CombatActionComponent a, ref LoadoutComponent l, CombatWeaponPrototype w, float speedScale)
+    {
+        var ammo = w.Ammo.IsValid ? Proto.TryIndex<AmmoPrototype>(w.Ammo.Id!) : null;
+        if (ammo == null || l.Current < 0 || l.Counts == null || l.Counts[l.Current] <= 0) return;
+        l.Counts[l.Current]--;
+        a.FireCooldown = w.FireInterval;
+        var t = e.Get<TransformComponent>();
+        Vector3 facing = Facing(t), up = Up(t);
+        var origin = t.Position + (up * 1.4f + facing * 0.3f).ToDouble();
+        _damage.Fire(origin, facing, ammo.ToInput(ammo.MuzzleVelocityMps * speedScale), e, 300f);
+    }
+
+    // =========================================================================================================
+    // Parries, recoil and guard breaks
+    // =========================================================================================================
+
+    [Event]
+    public void OnHitDefended(ref HitDefendedEvent ev)
+    {
+        switch (ev.Outcome)
+        {
+            case DefenseOutcome.Parried:
+                Stagger(ev.Attacker, 1f, ev.Force);
+                break;
+            case DefenseOutcome.GuardBroken:
+                Stagger(ev.Target, 1f, 0f);
+                break;
+            case DefenseOutcome.None when ev.Force > 0f:
+                Stagger(ev.Attacker, 0.5f, ev.Force); // blade bounced off hard armor
+                break;
+        }
+    }
+
+    /// <summary>Knocks a character off balance: actions stop for its stagger time and the weapon arm recoils.</summary>
+    public void Stagger(Entity e, float scale, float recoilImpulse)
+    {
+        if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatActionComponent>()) return;
+        ref var a = ref e.Get<CombatActionComponent>();
+        a.Blocking = false;
+        a.ChainQueued = a.ThrowQueued = false;
+        a.ComboIndex = 0;
+        Enter(ref a, CombatActionState.Staggered, a.StaggerTime * scale);
+        if (recoilImpulse > 0f && e.Has<TransformComponent>())
+        {
+            var t = e.Get<TransformComponent>();
+            Vector3 back = -Facing(t);
+            var point = t.Position + (Up(t) * 1.2f).ToDouble();
+            _reactions.React(new CharacterHitEvent(e, "forearm.R", point, back, MathF.Max(recoilImpulse, 12f), 0f, HitFlags.Blocked));
+        }
+    }
+}

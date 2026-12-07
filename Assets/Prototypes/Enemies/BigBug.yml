@@ -28,3 +28,9 @@
     runSpeed: 6.5
     jumpSpeed: 6
     wallRunMaxTime: 0.6
+  - type: Loadout
+    slots: []
+    unarmed: Claws
+    start: -1
+  - type: CombatAction
+    staggerTime: 1.0
