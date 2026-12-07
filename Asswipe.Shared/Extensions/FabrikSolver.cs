@@ -274,6 +274,40 @@ public static class FabrikSolver
     }
 
     /// <summary>Shortest-arc rotation taking <paramref name="from"/> onto <paramref name="to"/>; identity for degenerate input.</summary>
+    /// <summary>
+    /// Turns every middle joint about the line through its two neighbours so it bends toward <paramref name="poleDirection"/>
+    /// (world space). Bone lengths, the root and the effector are unchanged, as is how far each joint is bent; only the plane
+    /// of the bend changes. This is the usual FABRIK pole constraint: run it on the start pose so the solver works in the
+    /// intended plane, and on the result so elbows point back and knees point forward whatever the solve converged to.
+    /// </summary>
+    public static void OrientToPole(Span<Vector3> positions, Vector3 poleDirection)
+    {
+        if (positions.Length < 3 || !(poleDirection.LengthSquared() > EpsilonSq) || !IsFinite(poleDirection))
+            return;
+
+        for (int i = 1; i < positions.Length - 1; i++)
+        {
+            Vector3 a = positions[i - 1];
+            Vector3 axis = positions[i + 1] - a;
+            if (!(axis.LengthSquared() > EpsilonSq)) continue;
+            axis = Vector3.Normalize(axis);
+
+            Vector3 joint = positions[i] - a;
+            Vector3 jointPerp = joint - axis * Vector3.Dot(joint, axis);
+            Vector3 polePerp = poleDirection - axis * Vector3.Dot(poleDirection, axis);
+
+            // A straight joint has no bend plane to turn, and a pole along the limb gives no direction.
+            if (!(jointPerp.LengthSquared() > 1e-10f) || !(polePerp.LengthSquared() > EpsilonSq)) continue;
+
+            jointPerp = Vector3.Normalize(jointPerp);
+            polePerp = Vector3.Normalize(polePerp);
+            float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(jointPerp, polePerp), axis), Vector3.Dot(jointPerp, polePerp));
+            if (!float.IsFinite(angle)) continue;
+
+            positions[i] = a + Vector3.Transform(joint, Quaternion.CreateFromAxisAngle(axis, angle));
+        }
+    }
+
     public static Quaternion FromToRotation(Vector3 from, Vector3 to)
     {
         if (!TryNormalize(from, out Vector3 f) || !TryNormalize(to, out Vector3 t))

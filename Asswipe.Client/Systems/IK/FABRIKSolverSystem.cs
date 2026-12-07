@@ -275,6 +275,12 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         Vector3 target = (spec.TargetPosition - origin).ToFloat();
 
+        // Pole: rig-local bend direction -> world. Seed the start pose in that plane, and enforce it on the result.
+        Vector3 pole = spec.PoleDirection.LengthSquared() > FabrikSolver.EpsilonSq && FabrikSolver.IsFinite(spec.PoleDirection)
+            ? Vector3.Transform(spec.PoleDirection, ComputeWorldRotation(rigEntity))
+            : Vector3.Zero;
+        FabrikSolver.OrientToPole(_positions.AsSpan(0, n), pole);
+
         var result = FabrikSolver.Solve(
             _positions.AsSpan(0, n),
             _lengths.AsSpan(0, n - 1),
@@ -285,6 +291,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         if (result == FabrikSolver.Result.Skipped)
             return;
+
+        FabrikSolver.OrientToPole(_positions.AsSpan(0, n), pole);
 
         ApplySolvedRotations(chain, n, parentOfRootRotation, in spec);
 

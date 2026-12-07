@@ -3,9 +3,9 @@
   components:
   - type: Transform
     position: [0.0, 1.0, 0.0]
-    # character.fbx's skeleton (and, since the bind-space fix, its skinned mesh) is authored in centimetres:
-    # ~206 units tall. 0.01 makes it ~2.06 m. All IK/gait numbers below are in metres, relative to this entity.
-    scale: [0.01, 0.01, 0.01]
+    # The mesh loader converts FBX units to metres (character.fbx is ~2.06 m tall), so no scale is needed here.
+    # All IK/gait numbers below are in metres, relative to this entity.
+    scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
   # - type: RigidBody
@@ -35,14 +35,17 @@
       endEffectorBone: "hand.L"
       iterations: 12
       tolerance: 0.0005
-      targetPosition: [0.30, 1.10, 0.10]
+      targetPosition: [0.31, 1.07, 0.15]
+      poleDirection: [0.25, 0.0, -1.0]  # elbow points back and slightly out, so the forearm bends forward
     - sourceBone: "upper_arm.R"
       endEffectorBone: "hand.R"
       iterations: 12
       tolerance: 0.0005
-      targetPosition: [-0.30, 1.10, 0.10]
-    # Knees and elbows are hinges about the bone's local X axis (checked against the rig: a positive angle bends the
-    # knee backwards and the elbow forwards). The angle is measured between the upper and lower segment; the rest
+      targetPosition: [-0.31, 1.07, 0.15]
+      poleDirection: [-0.25, 0.0, -1.0]
+    # Knees and elbows are hinges about the bone's local X axis (checked against the rig: a positive angle is flexion,
+    # i.e. the lower leg swings back and the forearm swings forward). poleDirection on each chain picks the bend plane.
+    # The angle is measured between the upper and lower segment; the rest
     # pose is ~8 deg at the knees and ~27 deg at the elbows.
     constraints:
     - boneName: "shin.L"
@@ -68,7 +71,7 @@
       maxHingeAngleDegrees: 145.0
       allowTwist: true
   # Walk cycle driving the four chains. restLocalOffset = the effector's rest position relative to this entity, in
-  # metres (feet at the ankles, hands hanging at the sides; the character faces +Z and its left side is +X).
+  # metres (feet at the ankles, hands at the sides slightly in front of the hips; the character faces +Z and its left side is +X).
   # Legs alternate (phase 0 / 0.5) and each arm swings with the opposite leg.
   - type: ProceduralLocomotion
     cycleSpeed: 0.9
@@ -95,12 +98,12 @@
       strideLength: 0.24
       strideHeight: 0.04
       lateralOffset: 0.0
-      restLocalOffset: [0.30, 1.10, 0.10]
+      restLocalOffset: [0.31, 1.07, 0.15]
     - role: RightHand
       endEffectorBone: "hand.R"
       phaseOffset: 0.0
       strideLength: 0.24
       strideHeight: 0.04
       lateralOffset: 0.0
-      restLocalOffset: [-0.30, 1.10, 0.10]
+      restLocalOffset: [-0.31, 1.07, 0.15]
   # - type: Player

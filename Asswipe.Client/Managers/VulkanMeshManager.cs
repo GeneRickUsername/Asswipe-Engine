@@ -150,7 +150,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
         AssimpSkeletonData? skeletonData = null;
         if (mesh->MNumBones > 0)
         {
-            skeletonData = ReadSkeleton(scene, mesh, vertices, filePath);
+            skeletonData = ReadSkeleton(scene, mesh, vertices, filePath); // converts to metres itself
+        }
+        else
+        {
+            SceneUnits.ScaleVertices(vertices, SceneUnits.MetresPerUnit(scene));
         }
 
         _assimp.FreeScene(scene);
@@ -165,7 +169,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
         blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
 
-        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData);
+        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData)
+        {
+            // Kept for SkinnedBlasCache, which re-skins the mesh on the CPU so shadows follow the pose.
+            SkinSourceVertices = skeletonData != null ? vertices : null
+        };
     }
 
     /// <summary>
@@ -228,6 +236,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
             uint index = skeletonData.BoneInfo[name].Index;
             skeletonData.BoneInfo[name] = (index, offsets[index]);
         }
+
+        // Last, once everything is in skeleton space: scene units -> metres for vertices, bind matrices and node tree.
+        float metresPerUnit = SceneUnits.MetresPerUnit(scene);
+        SceneUnits.ScaleVertices(vertices, metresPerUnit);
+        SceneUnits.ScaleSkeleton(skeletonData, metresPerUnit);
 
         return skeletonData;
     }
