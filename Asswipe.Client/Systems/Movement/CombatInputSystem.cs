@@ -1,17 +1,17 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Engine;
-using Silk.NET.Input;
 
 namespace Asswipe.Client.Systems.Movement;
 
 /// <summary>
-/// Keyboard to <see cref="MovementIntent"/> for characters with <see cref="CombatMovementComponent.PlayerControlled"/>, while a
+/// Input actions (<see cref="InputActions"/>, rebindable in Options > Controls) to <see cref="MovementIntent"/> for characters with <see cref="CombatMovementComponent.PlayerControlled"/>, while a
 /// <see cref="CombatCameraComponent"/> camera is active (console: <c>combat on</c>).
 ///
 /// <para>Lane mode (side camera): A/D run along the track, W/S hop a lane away/toward the camera. With the aim camera
@@ -19,7 +19,8 @@ namespace Asswipe.Client.Systems.Movement;
 /// on the body's left/right. Free-roam zones (tank controls):
 /// W/S forward/back, A/D turn. Both: Shift run, Space jump (near a wall in the air: wall run / climb; on a wall: wall
 /// jump), Q/E sidestep (lane hop or strafe, with evasion frames), Alt (or double-tapping S in tank mode): backdash, F dash,
-/// C duck. Keys are ignored while UI has the keyboard (console, text fields).</para>
+/// C duck. Keys are ignored while UI has the keyboard (console, text fields). The keys named here are the defaults; every
+/// one is a <see cref="GameAction"/>, and nothing in this system reads a raw key.</para>
 ///
 /// Runs at Main / -75, before CombatMovementSystem.
 /// </summary>
@@ -39,7 +40,6 @@ public sealed class CombatInputSystem : EntitySystem
     /// <summary>Read the keyboard even without an active combat camera (tests, custom cameras).</summary>
     public bool AlwaysRead;
     private float _sinceBackTap = 10f;
-    private Key _lastBackKey;
 
     public override void Update(float deltaTime)
     {
@@ -60,23 +60,22 @@ public sealed class CombatInputSystem : EntitySystem
     private void Read(ref CombatMovementComponent move)
     {
         var intent = move.Intent;
-        float x = (Input.IsKeyDown(Key.D) ? 1f : 0f) - (Input.IsKeyDown(Key.A) ? 1f : 0f);
-        float y = (Input.IsKeyDown(Key.W) ? 1f : 0f) - (Input.IsKeyDown(Key.S) ? 1f : 0f);
+        float x = InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight);
+        float y = InputActions.Axis(GameAction.MoveBack, GameAction.MoveForward);
         intent.Move = new Vector2(x, y);
-        intent.Run = Input.IsKeyDown(Key.ShiftLeft) || Input.IsKeyDown(Key.ShiftRight);
-        intent.Duck = Input.IsKeyDown(Key.C);
-        if (Input.IsKeyPressed(Key.Space)) intent.Jump = true;
-        if (Input.IsKeyPressed(Key.Q)) intent.Sidestep = -1;
-        if (Input.IsKeyPressed(Key.E)) intent.Sidestep = 1;
-        if (Input.IsKeyPressed(Key.F)) intent.Dash = true;
-        if (Input.IsKeyPressed(Key.AltLeft) || Input.IsKeyPressed(Key.AltRight)) intent.Backdash = true;
+        intent.Run = InputActions.IsDown(GameAction.Run);
+        intent.Duck = InputActions.IsDown(GameAction.Crouch);
+        if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
+        if (InputActions.IsPressed(GameAction.DodgeLeft)) intent.Sidestep = -1;
+        if (InputActions.IsPressed(GameAction.DodgeRight)) intent.Sidestep = 1;
+        if (InputActions.IsPressed(GameAction.QuickDuck)) intent.Dash = true;
+        if (InputActions.IsPressed(GameAction.Backstep)) intent.Backdash = true;
 
-        // Double-tap back (S) in tank mode. In lane mode A/D turn the character around, so backdash is Alt there.
-        Key back = Key.S;
-        if (move.InFreeZone && Input.IsKeyPressed(back))
+        // Double-tap back in tank mode. In lane mode A/D turn the character around, so backstep is its own action there.
+        if (move.InFreeZone && InputActions.IsPressed(GameAction.MoveBack))
         {
-            if (_sinceBackTap < DoubleTapWindow && _lastBackKey == back) { intent.Backdash = true; _sinceBackTap = 10f; }
-            else { _sinceBackTap = 0f; _lastBackKey = back; }
+            if (_sinceBackTap < DoubleTapWindow) { intent.Backdash = true; _sinceBackTap = 10f; }
+            else _sinceBackTap = 0f;
         }
         move.Intent = intent;
     }
@@ -93,7 +92,7 @@ public sealed class CombatInputSystem : EntitySystem
     }
 
     /// <summary>
-    /// Receiver-style handling while the firearm is in hand: left mouse / J pulls the trigger (one press, one hammer fall),
+    /// Receiver-style handling while the firearm is in hand (default keys; all are actions): left mouse / J pulls the trigger (one press, one hammer fall),
     /// G drops the magazine into the pouch, Z seats the fullest one, R racks the slide, B works the slide stop (release a
     /// locked slide, or lock it open), N toggles the safety, H press-checks the chamber, Y thumbs the hammer back. The
     /// combat layer's own attack and reload are taken off those inputs meanwhile.
@@ -103,13 +102,12 @@ public sealed class CombatInputSystem : EntitySystem
         ref var f = ref e.Get<FirearmComponent>();
         var intent = f.Intent;
         intent.Drawn = FirearmInHand(e);
-        bool mouse = !Input.IsMouseCapturedByUi;
-        intent.Trigger = intent.Drawn && (Input.IsKeyDown(Key.J) || (mouse && Input.IsMouseButtonDown(MouseButton.Left)));
-        if (intent.Drawn && (Input.IsKeyPressed(Key.J) || (mouse && Input.IsMouseButtonPressed(MouseButton.Left)))) intent.Pull = true;
+        intent.Trigger = intent.Drawn && InputActions.IsDown(GameAction.Attack);
+        if (intent.Drawn && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
         if (intent.Drawn)
         {
-            foreach (var (key, step) in HandlingKeys)
-                if (Input.IsKeyPressed(key)) intent.Step = step;
+            foreach (var (action, step) in HandlingActions)
+                if (InputActions.IsPressed(action)) intent.Step = step;
         }
         f.Intent = intent;
 
@@ -120,38 +118,37 @@ public sealed class CombatInputSystem : EntitySystem
         }
     }
 
-    public static readonly (Key Key, FirearmStep Step)[] HandlingKeys =
+    public static readonly (GameAction Action, FirearmStep Step)[] HandlingActions =
     {
-        (Key.G, FirearmStep.EjectMagazine),
-        (Key.Z, FirearmStep.InsertMagazine),
-        (Key.R, FirearmStep.RackSlide),
-        (Key.B, FirearmStep.SlideStop),
-        (Key.N, FirearmStep.ToggleSafety),
-        (Key.H, FirearmStep.PressCheck),
-        (Key.Y, FirearmStep.CockHammer),
+        (GameAction.EjectMagazine, FirearmStep.EjectMagazine),
+        (GameAction.InsertMagazine, FirearmStep.InsertMagazine),
+        (GameAction.RackSlide, FirearmStep.RackSlide),
+        (GameAction.SlideStop, FirearmStep.SlideStop),
+        (GameAction.ToggleSafety, FirearmStep.ToggleSafety),
+        (GameAction.PressCheck, FirearmStep.PressCheck),
+        (GameAction.CockHammer, FirearmStep.CockHammer),
     };
 
-    private static readonly Key[] SlotKeys = { Key.Number1, Key.Number2, Key.Number3, Key.Number4, Key.Number5 };
+    private static readonly GameAction[] SlotActions = { GameAction.Slot1, GameAction.Slot2, GameAction.Slot3, GameAction.Slot4, GameAction.Slot5 };
 
     /// <summary>J / left mouse attack (hold to draw a bow), K heavy, T throw (during a swing's recovery: cut-to-throw),
-    /// L / right mouse block, C duck, R reload, 1-5 pick a slot, 0 unarmed, X next weapon.</summary>
+    /// L block (right mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
+    /// 1-5 pick a slot, 0 unarmed, X next weapon. Default keys; all are actions.</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {
         var intent = a.Intent;
-        bool mouse = !Input.IsMouseCapturedByUi;
-        bool lmb = mouse && Input.IsMouseButtonDown(MouseButton.Left);
-        // With the aim camera the right mouse aims down sights (AimCameraSystem); block stays on L.
-        bool rmb = mouse && !_aimCamera.Active && Input.IsMouseButtonDown(MouseButton.Right);
-        if (Input.IsKeyPressed(Key.J) || (mouse && Input.IsMouseButtonPressed(MouseButton.Left))) intent.Attack = true;
-        intent.AttackHeld = Input.IsKeyDown(Key.J) || lmb;
-        if (Input.IsKeyPressed(Key.K)) intent.Heavy = true;
-        if (Input.IsKeyPressed(Key.T)) intent.Throw = true;
-        intent.Block = Input.IsKeyDown(Key.L) || rmb;
-        intent.Duck = Input.IsKeyDown(Key.C);
-        if (Input.IsKeyPressed(Key.R)) intent.Reload = true;
-        for (int i = 0; i < SlotKeys.Length; i++) if (Input.IsKeyPressed(SlotKeys[i])) intent.SwapTo = i;
-        if (Input.IsKeyPressed(Key.Number0)) intent.SwapTo = -1;
-        if (Input.IsKeyPressed(Key.X)) intent.SwapStep = 1;
+        // With the aim camera, aim-down-sights is its own thing (AimCameraSystem); without it, that button blocks.
+        bool adsBlocks = !_aimCamera.Active && InputActions.IsDown(GameAction.AimDownSights);
+        if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = true;
+        intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
+        if (InputActions.IsPressed(GameAction.HeavyAttack)) intent.Heavy = true;
+        if (InputActions.IsPressed(GameAction.Throw)) intent.Throw = true;
+        intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
+        intent.Duck = InputActions.IsDown(GameAction.Crouch);
+        if (InputActions.IsPressed(GameAction.Reload)) intent.Reload = true;
+        for (int i = 0; i < SlotActions.Length; i++) if (InputActions.IsPressed(SlotActions[i])) intent.SwapTo = i;
+        if (InputActions.IsPressed(GameAction.Unarmed)) intent.SwapTo = -1;
+        if (InputActions.IsPressed(GameAction.NextWeapon)) intent.SwapStep = 1;
         a.Intent = intent;
     }
 

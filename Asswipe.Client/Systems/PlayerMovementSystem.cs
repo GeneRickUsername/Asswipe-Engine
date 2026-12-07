@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Planet;
@@ -147,12 +148,12 @@ public sealed partial class PlayerMovementSystem : EntitySystem
 
             Vector3 moveDir = Vector3.Zero;
 
-            if (Input.IsKeyDown(Key.W)) moveDir += moveForward;
-            if (Input.IsKeyDown(Key.S)) moveDir -= moveForward;
-            if (Input.IsKeyDown(Key.D)) moveDir += moveRight;
-            if (Input.IsKeyDown(Key.A)) moveDir -= moveRight;
-            if (Input.IsKeyDown(Key.Space)) moveDir += localUp;
-            if (Input.IsKeyDown(Key.ControlLeft)) moveDir -= localUp;
+            if (InputActions.IsDown(GameAction.MoveForward)) moveDir += moveForward;
+            if (InputActions.IsDown(GameAction.MoveBack)) moveDir -= moveForward;
+            if (InputActions.IsDown(GameAction.MoveRight)) moveDir += moveRight;
+            if (InputActions.IsDown(GameAction.MoveLeft)) moveDir -= moveRight;
+            if (InputActions.IsDown(GameAction.Jump)) moveDir += localUp;
+            if (InputActions.IsDown(GameAction.FlyDown)) moveDir -= localUp;
 
             if (moveDir != Vector3.Zero)
             {

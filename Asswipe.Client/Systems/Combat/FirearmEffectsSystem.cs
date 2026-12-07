@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Client.Engine.Actions;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
@@ -106,6 +107,8 @@ public sealed class FirearmEffectsSystem : EntitySystem
         {
             _hud = Proto.SpawnWidget("FirearmHud", layer: 5);
             _hudState = Proto.FindWidget(_hud, "State");
+            _hudKeys = Proto.FindWidget(_hud, "Keys");
+            _keysRevision = -1;
         }
         if (!SkeletonHierarchy.IsAlive(_hud)) return;
 
@@ -115,5 +118,22 @@ public sealed class FirearmEffectsSystem : EntitySystem
         HudText = FirearmMechanics.Describe(f);
         if (SkeletonHierarchy.IsAlive(_hudState) && _hudState.Has<WidgetTextComponent>())
             _hudState.Get<WidgetTextComponent>().Text = HudText;
+        if (_keysRevision != InputActions.Revision && SkeletonHierarchy.IsAlive(_hudKeys) && _hudKeys.Has<WidgetTextComponent>())
+        {
+            _keysRevision = InputActions.Revision;
+            _hudKeys.Get<WidgetTextComponent>().Text = KeyHints();
+        }
+    }
+
+    private Entity _hudKeys = Entity.Null;
+    private int _keysRevision = -1;
+
+    /// <summary>The HUD's key line, from the current bindings (Options > Controls).</summary>
+    public static string KeyHints()
+    {
+        static string S(GameAction a) => InputActions.Short(a);
+        return $"{S(GameAction.Attack)} fire | {S(GameAction.EjectMagazine)} drop mag | {S(GameAction.InsertMagazine)} insert mag | " +
+               $"{S(GameAction.RackSlide)} rack | {S(GameAction.SlideStop)} slide stop | {S(GameAction.ToggleSafety)} safety | " +
+               $"{S(GameAction.PressCheck)} press check | {S(GameAction.CockHammer)} cock | {S(GameAction.AimDownSights)} aim";
     }
 }

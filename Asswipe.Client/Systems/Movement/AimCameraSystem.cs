@@ -1,6 +1,7 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Components.Graphics;
@@ -8,7 +9,6 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
-using Silk.NET.Input;
 
 namespace Asswipe.Client.Systems.Movement;
 
@@ -16,7 +16,7 @@ namespace Asswipe.Client.Systems.Movement;
 /// The local player's over-the-shoulder aim camera: makes the camera at the end of the player's
 /// <see cref="CharacterRigComponent"/> pole the active camera, locks the cursor while no menu or console is up, and turns
 /// mouse motion into <see cref="AimComponent"/> yaw/pitch (world space, so it never touches the body's tank-control yaw).
-/// Right mouse aims down sights. V swaps between this camera and the side-view combat camera.
+/// The AimDownSights action (right mouse) aims down sights. ToggleCamera (V) swaps between this camera and the side-view combat camera.
 ///
 /// <para>The local player is the player-controlled rigged character: in single player the one Single Player spawned, when
 /// connected the one the server assigned (<see cref="PredictedLocallyComponent"/>). While this camera is on, the player
@@ -71,12 +71,12 @@ public sealed class AimCameraSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         bool inGame = _screens.CurrentScreen.Length == 0 && !_console.IsOpen;
-        if (Enabled && inGame && !Input.IsKeyboardCapturedByUi && Input.IsKeyPressed(Key.V))
+        if (Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera))
         {
             if (Active) { Deactivate(); if (!_combatCamera.IsActive) _combatCamera.Activate(out _); Enabled = false; }
             return;
         }
-        if (!Enabled && inGame && !Input.IsKeyboardCapturedByUi && Input.IsKeyPressed(Key.V) && _combatCamera.IsActive && FindLocalPlayer() != Entity.Null)
+        if (!Enabled && inGame && !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.ToggleCamera) && _combatCamera.IsActive && FindLocalPlayer() != Entity.Null)
         {
             _combatCamera.Deactivate();
             Enabled = true;
@@ -103,7 +103,7 @@ public sealed class AimCameraSystem : EntitySystem
         float sens = rig.LookSensitivity * (aim.Aiming ? 0.6f : 1f);
         aim.Yaw -= look.X * sens;
         aim.Pitch -= look.Y * sens;
-        aim.Aiming = InjectedAds ?? (inGame && Input.IsMouseButtonDown(MouseButton.Right));
+        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
     }
 
     private void Activate(Entity camera)
