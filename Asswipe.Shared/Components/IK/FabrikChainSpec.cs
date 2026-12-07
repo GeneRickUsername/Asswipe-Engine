@@ -15,6 +15,12 @@ public struct FabrikChainSpec
     /// <summary>Joints in the resolved chain (0 until resolved).</summary>
     public readonly int ChainLength => ResolvedEntities?.Count ?? 0;
 
+    /// <summary>
+    /// Direction the chain's middle joints bend toward, in the rig entity's local space (e.g. [0, 0, -1] so elbows point
+    /// back on a +Z-facing character, [0, 0, 1] so knees point forward). Zero keeps whatever bend plane the pose has.
+    /// </summary>
+    public Vector3 PoleDirection;
+
     public int Iterations;
     public float Tolerance;
 

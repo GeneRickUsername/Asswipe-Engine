@@ -150,7 +150,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
         AssimpSkeletonData? skeletonData = null;
         if (mesh->MNumBones > 0)
         {
-            skeletonData = ReadSkeleton(scene, mesh, vertices, filePath);
+            skeletonData = ReadSkeleton(scene, mesh, vertices, filePath); // converts to metres itself
+        }
+        else
+        {
+            SceneUnits.ScaleVertices(vertices, SceneUnits.MetresPerUnit(scene));
         }
 
         _assimp.FreeScene(scene);
@@ -165,7 +169,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
         blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
 
-        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData);
+        return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData)
+        {
+            // Kept for SkinnedBlasCache, which re-skins the mesh on the CPU so shadows follow the pose.
+            SkinSourceVertices = skeletonData != null ? vertices : null
+        };
     }
 
     /// <summary>
@@ -213,7 +221,43 @@ public class VulkanMeshManager : EngineClass, IDisposable
                        $"{weights.DroppedInfluences} excess (>4) bone influences.");
         }
 
+        // Move the bind pose into skeleton space (see SkinBindSpace) and rewrite the inverse bind matrices to match.
+        var offsets = new Matrix4x4[boneCount];
+        foreach (var (_, (index, invBind)) in skeletonData.BoneInfo)
+            offsets[index] = invBind;
+
+        Matrix4x4 meshNodeGlobal = FindMeshNodeGlobal(scene->MRootNode, meshIndex: 0, Matrix4x4.Identity) ?? Matrix4x4.Identity;
+        var convention = SkinBindSpace.Bake(vertices, meshNodeGlobal, skeletonData.RootNode.Transformation, offsets);
+        if (convention == SkinBindSpace.OffsetConvention.SceneSpace)
+            LogInfo($"'{filePath}': bone offsets are scene-space; baked the mesh node transform into the bind pose.");
+
+        foreach (var name in skeletonData.BoneInfo.Keys.ToList())
+        {
+            uint index = skeletonData.BoneInfo[name].Index;
+            skeletonData.BoneInfo[name] = (index, offsets[index]);
+        }
+
+        // Last, once everything is in skeleton space: scene units -> metres for vertices, bind matrices and node tree.
+        float metresPerUnit = SceneUnits.MetresPerUnit(scene);
+        SceneUnits.ScaleVertices(vertices, metresPerUnit);
+        SceneUnits.ScaleSkeleton(skeletonData, metresPerUnit);
+
         return skeletonData;
+    }
+
+    /// <summary>Global (scene root to node, row-vector) transform of the first node that references <paramref name="meshIndex"/>.</summary>
+    private static unsafe Matrix4x4? FindMeshNodeGlobal(Node* node, uint meshIndex, Matrix4x4 parentGlobal)
+    {
+        Matrix4x4 global = Matrix4x4.Transpose(node->MTransformation) * parentGlobal;
+        for (uint i = 0; i < node->MNumMeshes; i++)
+            if (node->MMeshes[i] == meshIndex) return global;
+
+        for (uint i = 0; i < node->MNumChildren; i++)
+        {
+            var found = FindMeshNodeGlobal(node->MChildren[i], meshIndex, global);
+            if (found.HasValue) return found;
+        }
+        return null;
     }
 
     private static unsafe AssimpNodeData ReadNodeHierarchy(Node* node)

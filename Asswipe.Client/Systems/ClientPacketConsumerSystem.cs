@@ -1,5 +1,6 @@
 ﻿using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Components.Networking;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
@@ -52,9 +53,35 @@ public class ClientPacketConsumerSystem : EntitySystem
         }
     }
 
+    private readonly QueryDescription _localMapQuery = new QueryDescription().WithAll<LocalMapEntityComponent>();
+    private readonly List<Entity> _localMapEntities = new();
+
+    /// <summary>
+    /// A standalone client loads the map itself; a server replicates the same map entities under NetIds, which
+    /// <see cref="HandleEntitySpawn"/> can't match to the local ones. Keeping both put two copies of every map entity on
+    /// top of each other (two player meshes per spot, each running its own locomotion and IK toward the same targets).
+    /// Drop the local copies (children cascade via ParentCleanupSystem) once the server starts sending entities.
+    /// </summary>
+    private void DropLocalMapCopy()
+    {
+        _localMapEntities.Clear();
+        Core.World.Query(in _localMapQuery, (Entity entity) => _localMapEntities.Add(entity));
+        if (_localMapEntities.Count == 0) return;
+
+        foreach (var entity in _localMapEntities)
+        {
+            if (entity.IsAlive())
+                DespawnEntity(entity);
+        }
+
+        LogInfo($"Server is replicating the world; despawned {_localMapEntities.Count} entities from the local standalone map.");
+    }
+
     private void HandleEntitySpawn(NetDataReader reader)
     {
         ushort count = reader.GetUShort();
+        if (count > 0)
+            DropLocalMapCopy();
         LogInfo($"Processing {count} spawning entities...");
 
         for (int i = 0; i < count; i++)

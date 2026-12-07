@@ -3,6 +3,8 @@
   components:
   - type: Transform
     position: [0.0, 1.0, 0.0]
+    # The mesh loader converts FBX units to metres (character.fbx is ~2.06 m tall), so no scale is needed here.
+    # All IK/gait numbers below are in metres, relative to this entity.
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
@@ -10,75 +12,98 @@
   - type: ChildSpawner
     children:
     - childProto
+  # Humanoid IK. Bone names are the character's Rigify-style metarig:
+  #   hips > spine > chest > neck > head
+  #   chest > shoulder.X > upper_arm.X > forearm.X > hand.X
+  #   hips > thigh.X > shin.X > foot.X > toe.X
+  # (shin.X.001 / thigh.X.001 directly under the metarig are unused helper bones.)
+  # Each chain runs from the source bone down to the effector through ParentComponent links. Targets are written
+  # every frame by ProceduralLocomotion below; the targetPosition here is only the value before the first frame.
   - type: FabrikChainSource
     chains:
-    - sourceBone: "shoulder.L"
-      endEffectorBone: "hand.L"
-      iterations: 10
-      tolerance: 0.001
-      targetPosition: [-0.35, 1.2, 0.0]
-      targetRotation: [0.0, 0.0, 0.0, 1.0]
-      hasTargetRotation: false
+    - sourceBone: "thigh.L"          # hip -> knee -> ankle
+      endEffectorBone: "foot.L"
+      iterations: 12
+      tolerance: 0.0005
+      targetPosition: [0.20, 0.17, -0.03]
     - sourceBone: "thigh.R"
       endEffectorBone: "foot.R"
-      iterations: 10
-      tolerance: 0.001
-      targetPosition: [0.15, 0.1, 0.0]
-      targetRotation: [0.0, 0.0, 0.0, 1.0]
-      hasTargetRotation: false
+      iterations: 12
+      tolerance: 0.0005
+      targetPosition: [-0.20, 0.17, -0.03]
+    - sourceBone: "upper_arm.L"      # shoulder joint -> elbow -> wrist (the clavicle bone stays animated, not IK'd)
+      endEffectorBone: "hand.L"
+      iterations: 12
+      tolerance: 0.0005
+      targetPosition: [0.31, 1.07, 0.15]
+      poleDirection: [0.25, 0.0, -1.0]  # elbow points back and slightly out, so the forearm bends forward
+    - sourceBone: "upper_arm.R"
+      endEffectorBone: "hand.R"
+      iterations: 12
+      tolerance: 0.0005
+      targetPosition: [-0.31, 1.07, 0.15]
+      poleDirection: [-0.25, 0.0, -1.0]
+    # Knees and elbows are hinges about the bone's local X axis (checked against the rig: a positive angle is flexion,
+    # i.e. the lower leg swings back and the forearm swings forward). poleDirection on each chain picks the bend plane.
+    # The angle is measured between the upper and lower segment; the rest
+    # pose is ~8 deg at the knees and ~27 deg at the elbows.
+    constraints:
+    - boneName: "shin.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 150.0
+    - boneName: "shin.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 150.0
+    - boneName: "forearm.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 145.0
+      allowTwist: true             # the free shoulder sets the elbow's plane; only bend side and amount are limited
+    - boneName: "forearm.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 145.0
+      allowTwist: true
+  # Walk cycle driving the four chains. restLocalOffset = the effector's rest position relative to this entity, in
+  # metres (feet at the ankles, hands at the sides slightly in front of the hips; the character faces +Z and its left side is +X).
+  # Legs alternate (phase 0 / 0.5) and each arm swings with the opposite leg.
   - type: ProceduralLocomotion
-    cycleSpeed: 1.5
-    moveSpeed: 2.0
+    cycleSpeed: 0.9
+    moveSpeed: 1.4
     moveDirection: [0.0, 0.0, 1.0]
     limbs:
-    - role: "LeftHand"
+    - role: LeftFoot
+      endEffectorBone: "foot.L"
+      phaseOffset: 0.0
+      strideLength: 0.40
+      strideHeight: 0.12
+      lateralOffset: 0.0
+      restLocalOffset: [0.20, 0.17, -0.03]
+    - role: RightFoot
+      endEffectorBone: "foot.R"
+      phaseOffset: 0.5
+      strideLength: 0.40
+      strideHeight: 0.12
+      lateralOffset: 0.0
+      restLocalOffset: [-0.20, 0.17, -0.03]
+    - role: LeftHand
       endEffectorBone: "hand.L"
       phaseOffset: 0.5
-      strideLength: 0.45
-      strideHeight: 0.08
-      lateralOffset: -0.35
-      restLocalOffset: [-0.35, 0.2, 0.0]
-    - role: "RightFoot"
-      endEffectorBone: "foot.R"
+      strideLength: 0.24
+      strideHeight: 0.04
+      lateralOffset: 0.0
+      restLocalOffset: [0.31, 1.07, 0.15]
+    - role: RightHand
+      endEffectorBone: "hand.R"
       phaseOffset: 0.0
-      strideLength: 0.65
-      strideHeight: 0.14
-      lateralOffset: 0.15
-      restLocalOffset: [0.15, -0.9, 0.0]
+      strideLength: 0.24
+      strideHeight: 0.04
+      lateralOffset: 0.0
+      restLocalOffset: [-0.31, 1.07, 0.15]
   # - type: Player
-  # - type: IKSetup
-  #   chains:
-  #   - endEffectorBone: "hand.L"
-  #     chainLength: 3
-  #     targetEntityName: "LeftHandTarget"
-  #   - endEffectorBone: "foot.R"
-  #     chainLength: 3
-  #     targetEntityName: "RightFootTarget"
-  #   constraints:
-  #   - boneName: "upper_arm.L"
-  #     type: "Hinge"
-  #     hingeAxis: [1.0, 0.0, 0.0]
-  #     minAngle: 0.0
-  #     maxAngle: 140.0
-  #   - boneName: "shoulder.L"
-  #     type: "Cone"
-  #     maxAngle: 60.0
-  # - type: ProceduralLocomotion
-  #   cycleSpeed: 1.5
-  #   moveSpeed: 2.0
-  #   moveDirection: [0.0, 0.0, 1.0]
-  #   limbs:
-  #   - role: "LeftHand"
-  #     endEffectorBone: "hand.L"
-  #     phaseOffset: 0.5
-  #     strideLength: 0.45
-  #     strideHeight: 0.08
-  #     lateralOffset: -0.35
-  #     restLocalOffset: [-0.35, 0.2, 0.0]
-  #   - role: "RightFoot"
-  #     endEffectorBone: "foot.R"
-  #     phaseOffset: 0.0
-  #     strideLength: 0.65
-  #     strideHeight: 0.14
-  #      lateralOffset: 0.15
-  #     restLocalOffset: [0.15, -0.9, 0.0]

@@ -6,84 +6,71 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems;
 
+/// <summary>
+/// Recomputes <see cref="TransformComponent.WorldMatrix"/> for every entity tagged with <see cref="TransformDirtyComponent"/>
+/// and its whole subtree (via <see cref="ChildrenComponent"/>), then clears the tags.
+///
+/// Dirty entities are collected first and the tags removed last. Removing a component moves the entity to another
+/// archetype, and Arch fills the hole it leaves with another entity, so any <c>ref TransformComponent</c> held across that
+/// call (or across a <see cref="EntitySystem.SetComponent{T}"/>, whose event used to re-tag children as dirty) silently points
+/// at a different entity's data. The old version read the parent world matrix for the children back through such a ref,
+/// so whole subtrees (e.g. every bone of a skeleton) were propagated from another entity's matrix.
+/// WorldMatrix is derived data, so it is written in place without a ComponentSetEvent.
+/// </summary>
 public sealed partial class TransformRecursionSystem : EntitySystem
 {
-    // Arch: Declarative query description matching entities with a transform and dirty flag
     private readonly QueryDescription _transformQueryDesc = new QueryDescription()
         .WithAll<TransformComponent, TransformDirtyComponent>();
 
+    private readonly List<Entity> _dirty = new();
+
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
-    public override void RegisterSystem()
-    {
-        // Initialization if needed
-    }
+    public override void RegisterSystem() { }
 
     public override void Update(float deltaTime)
     {
-        Core.World.Query(in _transformQueryDesc, (Entity entity, ref TransformComponent transform) =>
+        _dirty.Clear();
+        Core.World.Query(in _transformQueryDesc, (Entity entity) => _dirty.Add(entity));
+        if (_dirty.Count == 0) return;
+
+        foreach (var entity in _dirty)
         {
-            // Skip if an ancestor is also dirty. 
-            // The ancestor's top-down traversal will process this child automatically.
+            if (!SkeletonHierarchy.IsAlive(entity) || !entity.Has<TransformComponent>())
+                continue;
+
+            // A dirty ancestor's pass covers this entity (tags are still in place, so this check is reliable).
             if (HasDirtyAncestor(entity))
-                return;
+                continue;
 
-            // 1. Fetch parent world matrix (if parent exists via explicit ParentComponent)
-            Matrix4X4<double> parentWorldMatrix = Matrix4X4<double>.Identity;
-            if (entity.Has<ParentComponent>())
-            {
-                Entity parent = entity.Get<ParentComponent>().Parent;
-                if (parent.IsAlive() && parent.Has<TransformComponent>())
-                {
-                    // Safe to read parent's WorldMatrix (it is either clean or processed earlier)
-                    parentWorldMatrix = parent.Get<TransformComponent>().WorldMatrix;
-                }
-            }
+            Matrix4X4<double> parentWorld = Matrix4X4<double>.Identity;
+            if (SkeletonHierarchy.TryGetParent(entity, out Entity parent) && parent.Has<TransformComponent>())
+                parentWorld = parent.Get<TransformComponent>().WorldMatrix;
 
-            // 2. Descend down this entity's subtree recursively
-            UpdateSubtree(entity, ref transform, parentWorldMatrix);
-        });
+            SkeletonHierarchy.PropagateWorldMatrices(entity, parentWorld);
+        }
+
+        // Structural changes only after every matrix has been written.
+        foreach (var entity in _dirty)
+        {
+            if (SkeletonHierarchy.IsAlive(entity) && entity.Has<TransformDirtyComponent>())
+                RemoveComponent<TransformDirtyComponent>(entity);
+        }
     }
 
     private static bool HasDirtyAncestor(Entity entity)
     {
         Entity current = entity;
-        while (current.Has<ParentComponent>())
+        for (int depth = 0; depth <= SkeletonHierarchy.MaxDepth; depth++)
         {
-            current = current.Get<ParentComponent>().Parent;
-            if (!current.IsAlive()) break;
+            if (!SkeletonHierarchy.TryGetParent(current, out Entity parent))
+                return false;
 
-            if (current.Has<TransformDirtyComponent>())
+            if (parent.Has<TransformDirtyComponent>())
                 return true;
+
+            current = parent;
         }
         return false;
-    }
-
-    private void UpdateSubtree(Entity entity, ref TransformComponent transform, Matrix4X4<double> parentWorldMatrix)
-    {
-        // Calculate new World Matrix using parent's World Matrix
-        transform.WorldMatrix = transform.LocalMatrix * parentWorldMatrix;
-        SetComponent(entity, transform);
-
-        // Clear dirty flag so this entity isn't re-processed in the current frame
-        if (entity.Has<TransformDirtyComponent>())
-            RemoveComponent<TransformDirtyComponent>(entity);
-
-        // Propagate to all direct children recursively using ChildrenComponent
-        Matrix4X4<double> currentWorldMatrix = transform.WorldMatrix;
-        if (entity.Has<ChildrenComponent>())
-        {
-            ref var childrenComp = ref entity.Get<ChildrenComponent>();
-            if (childrenComp.Entities != null)
-            {
-                foreach (var child in childrenComp.Entities)
-                {
-                    if (!child.IsAlive() || !child.Has<TransformComponent>()) continue;
-
-                    ref var childTransform = ref child.Get<TransformComponent>();
-                    UpdateSubtree(child, ref childTransform, currentWorldMatrix);
-                }
-            }
-        }
     }
 }

@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Components.Networking;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.UI;
@@ -59,7 +61,14 @@ public abstract class EngineApp : EngineClass, IDisposable
             InternalLoad();
 
             if (standalone)
-                Core.SpawnMapFromFilePath("Assets/Maps/test.yml");
+            {
+                // Tag the offline copy so it can be dropped when a server replicates its own (see ClientPacketConsumerSystem).
+                foreach (var entity in Core.SpawnMapFromFilePath("Assets/Maps/test.yml").Values)
+                {
+                    if (entity.IsAlive() && !entity.Has<LocalMapEntityComponent>())
+                        entity.Add(new LocalMapEntityComponent());
+                }
+            }
 
             Stopwatch stopwatch = Stopwatch.StartNew();
             Stopwatch logicStopwatch = new();

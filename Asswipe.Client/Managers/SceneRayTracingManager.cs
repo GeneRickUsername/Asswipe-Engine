@@ -3,6 +3,7 @@ using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -14,6 +15,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     [Dependency] private VulkanContext _vulkan = default!;
     public KhrAccelerationStructure KhrAccel { get; }
     public VulkanTLAS Tlas { get; }
+    private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
     public uint TerrainId = 0;
 
@@ -31,6 +33,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 
         KhrAccel = khrAccel;
         Tlas = new VulkanTLAS(_vulkan.Vk, _vulkan.Device, _vulkan.PhysicalDevice, KhrAccel);
+        _skinnedBlas = new SkinnedBlasCache(_vulkan.Vk, _vulkan.Device, KhrAccel);
     }
 
     public void Initialize(VulkanMeshManager meshManager)
@@ -41,7 +44,9 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
     {
-        AccelerationStructureInstanceKHR[] instances = GetSceneInstances(world);
+        _skinnedBlas.BeginFrame();
+        AccelerationStructureInstanceKHR[] instances = GetSceneInstances(world, cmd, bufferManager);
+        _skinnedBlas.EndFrame(cmd); // barrier: skinned BLAS builds -> TLAS build
         if (instances.Length == 0) return;
 
         // 1. Upload instances and trigger TLAS build commands into the command buffer
@@ -66,7 +71,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         );
     }
 
-    protected AccelerationStructureInstanceKHR[] GetSceneInstances(World world)
+    protected AccelerationStructureInstanceKHR[] GetSceneInstances(World world, CommandBuffer cmd, VulkanBufferManager bufferManager)
     {
         var instances = new List<AccelerationStructureInstanceKHR>();
 
@@ -76,6 +81,20 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
 
+            // The shared BLAS holds the mesh's bind-pose vertices. A posed skinned mesh (valid palette) is drawn deformed
+            // by the G-buffer vertex shader, so it gets its own BLAS skinned with the same palette; tracing the shared one
+            // would shadow from a second, bind-pose body. An unposed skinned mesh draws in bind pose, so the shared one fits.
+            ulong blasAddress = mesh.BlasDeviceAddress;
+            if (world.Has<SkinnedMeshComponent>(e))
+            {
+                ref var skinned = ref world.Get<SkinnedMeshComponent>(e);
+                if (skinned.PaletteValid && skinned.FinalBoneMatrices != null)
+                {
+                    blasAddress = _skinnedBlas.GetOrUpdate(cmd, e, meshComp.MeshId, mesh, skinned.FinalBoneMatrices, bufferManager);
+                    if (blasAddress == 0) return; // can't follow the pose; better no shadow than a wrong one
+                }
+            }
+
             instances.Add(new AccelerationStructureInstanceKHR
             {
                 Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
@@ -83,7 +102,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 Mask = 0xFF,
                 InstanceShaderBindingTableRecordOffset = 0,
                 Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
-                AccelerationStructureReference = mesh.BlasDeviceAddress
+                AccelerationStructureReference = blasAddress
             });
         });
 
@@ -122,6 +141,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
 
     public void Dispose()
     {
+        _skinnedBlas?.Dispose();
         Tlas?.Dispose();
         KhrAccel?.Dispose();
     }

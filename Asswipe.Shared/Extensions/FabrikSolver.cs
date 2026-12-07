@@ -70,6 +70,8 @@ public static class FabrikSolver
             return Result.Unreachable;
         }
 
+        PreBendHinges(positions, limits);
+
         for (int iter = 0; iter < iterations; iter++)
         {
             if (Vector3.Distance(positions[n - 1], target) <= tolerance)
@@ -84,6 +86,8 @@ public static class FabrikSolver
                     dir = -FallbackDirection(positions, i);
                 positions[i] = positions[i + 1] + dir * lengths[i];
             }
+
+            UnfoldHinges(positions, limits);
 
             // Forward: root -> effector, applying joint limits.
             positions[0] = root;
@@ -104,6 +108,38 @@ public static class FabrikSolver
         }
 
         return Vector3.Distance(positions[n - 1], target) <= tolerance ? Result.Reached : Result.MaxIterations;
+    }
+
+    /// <summary>
+    /// After the backward pass, a hinge joint can end up folded the wrong way (a knee bending forwards). The forward
+    /// pass only turns child segments, so it would pin such a joint straight at its limit and never reach the target.
+    /// Instead the joint is reflected across the line through its two neighbours, which keeps both segment lengths and
+    /// both neighbours where they are and puts the bend on the allowed side.
+    /// </summary>
+    private static void UnfoldHinges(Span<Vector3> positions, ReadOnlySpan<FabrikJointLimit> limits)
+    {
+        for (int j = 1; j < positions.Length - 1 && j < limits.Length; j++)
+        {
+            ref readonly var limit = ref limits[j];
+            if (limit.Type != IKConstraintType.Hinge || limit.MinHingeRadians < 0f)
+                continue; // only hinges that cannot bend both ways have a "wrong" side
+
+            if (!TryNormalize(positions[j] - positions[j - 1], out Vector3 parentDir) ||
+                !TryNormalize(positions[j + 1] - positions[j], out Vector3 childDir))
+                continue;
+
+            Vector3 axis = limit.HingeAxis;
+            float sin = Vector3.Dot(Vector3.Cross(parentDir, childDir), axis);
+            if (sin >= -1e-4f)
+                continue;
+
+            Vector3 a = positions[j - 1];
+            if (!TryNormalize(positions[j + 1] - a, out Vector3 line))
+                continue;
+
+            Vector3 foot = a + line * Vector3.Dot(positions[j] - a, line);
+            positions[j] = 2f * foot - positions[j];
+        }
     }
 
     /// <summary>Constrains segment <paramref name="i"/> -> i+1 relative to the parent segment i-1 -> i.</summary>
@@ -149,8 +185,50 @@ public static class FabrikSolver
     /// Keeps the child in the hinge plane (perpendicular to the axis) and clamps its signed angle from the parent
     /// direction to [min, max]. Always re-projects, so an in-range but off-plane child is flattened onto the plane.
     /// </summary>
+    /// <summary>
+    /// FABRIK keeps whatever bend direction the chain starts with, and a straight chain has none, so after an
+    /// unreachable frame (fully extended) a knee or elbow would bend whichever way rounding pushes it, typically past
+    /// its hinge limit, where the clamp then pins it straight and the target is never reached. Hinge joints sitting at
+    /// (or beyond) their lower limit are therefore pre-bent a few degrees into their allowed range before iterating,
+    /// rotating the rest of the chain rigidly about that joint.
+    /// </summary>
+    private static void PreBendHinges(Span<Vector3> positions, ReadOnlySpan<FabrikJointLimit> limits)
+    {
+        const float minBend = 5f * MathF.PI / 180f;
+        int n = positions.Length;
+
+        for (int i = 1; i < n - 1 && i < limits.Length; i++)
+        {
+            ref readonly var limit = ref limits[i];
+            if (limit.Type != IKConstraintType.Hinge || limit.MaxHingeRadians <= limit.MinHingeRadians)
+                continue;
+
+            if (!TryNormalize(positions[i] - positions[i - 1], out Vector3 parentDir) ||
+                !TryNormalize(positions[i + 1] - positions[i], out Vector3 childDir))
+                continue;
+
+            Vector3 axis = limit.HingeAxis;
+            if (!TryNormalize(parentDir - axis * Vector3.Dot(parentDir, axis), out Vector3 refDir) ||
+                !TryNormalize(childDir - axis * Vector3.Dot(childDir, axis), out Vector3 childProj))
+                continue;
+
+            float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(refDir, childProj), axis), Math.Clamp(Vector3.Dot(refDir, childProj), -1f, 1f));
+            float floor = limit.MinHingeRadians + MathF.Min(minBend, 0.5f * (limit.MaxHingeRadians - limit.MinHingeRadians));
+            if (angle >= floor)
+                continue;
+
+            Quaternion turn = Quaternion.CreateFromAxisAngle(axis, floor - angle);
+            Vector3 pivot = positions[i];
+            for (int k = i + 1; k < n; k++)
+                positions[k] = pivot + Vector3.Transform(positions[k] - pivot, turn);
+        }
+    }
+
     public static Vector3 ConstrainHinge(Vector3 parentDir, Vector3 childDir, in FabrikJointLimit limit)
     {
+        if (limit.AllowTwist)
+            return ConstrainTwistingHinge(parentDir, childDir, limit);
+
         Vector3 axis = limit.HingeAxis;
 
         if (!TryNormalize(parentDir - axis * Vector3.Dot(parentDir, axis), out Vector3 refDir))
@@ -168,7 +246,68 @@ public static class FabrikSolver
         return Vector3.Normalize(Vector3.Transform(refDir, Quaternion.CreateFromAxisAngle(axis, clamped)));
     }
 
+    /// <summary>
+    /// <see cref="FabrikJointLimit.AllowTwist"/> hinge: keep the child in the plane it already spans with the parent,
+    /// put it on the side <see cref="FabrikJointLimit.HingeAxis"/> allows (mirroring within that plane), and clamp the
+    /// bend angle to [min, max].
+    /// </summary>
+    public static Vector3 ConstrainTwistingHinge(Vector3 parentDir, Vector3 childDir, in FabrikJointLimit limit)
+    {
+        Vector3 axis = limit.HingeAxis;
+        Vector3 normal = Vector3.Cross(parentDir, childDir);
+        if (!TryNormalize(normal, out normal))
+        {
+            // Straight (or fully folded): bend about the hinge axis made perpendicular to the parent.
+            if (!TryNormalize(axis - parentDir * Vector3.Dot(axis, parentDir), out normal))
+                return childDir;
+        }
+        else if (Vector3.Dot(normal, axis) < 0f)
+        {
+            normal = -normal; // bent to the forbidden side: same plane, other side
+        }
+
+        float bend = MathF.Acos(Math.Clamp(Vector3.Dot(parentDir, childDir), -1f, 1f));
+        if (Vector3.Dot(Vector3.Cross(parentDir, childDir), normal) < 0f) bend = -bend;
+
+        float clamped = Math.Clamp(MathF.Abs(bend), MathF.Max(0f, limit.MinHingeRadians), MathF.Max(0f, limit.MaxHingeRadians));
+        return Vector3.Normalize(Vector3.Transform(parentDir, Quaternion.CreateFromAxisAngle(normal, clamped)));
+    }
+
     /// <summary>Shortest-arc rotation taking <paramref name="from"/> onto <paramref name="to"/>; identity for degenerate input.</summary>
+    /// <summary>
+    /// Turns every middle joint about the line through its two neighbours so it bends toward <paramref name="poleDirection"/>
+    /// (world space). Bone lengths, the root and the effector are unchanged, as is how far each joint is bent; only the plane
+    /// of the bend changes. This is the usual FABRIK pole constraint: run it on the start pose so the solver works in the
+    /// intended plane, and on the result so elbows point back and knees point forward whatever the solve converged to.
+    /// </summary>
+    public static void OrientToPole(Span<Vector3> positions, Vector3 poleDirection)
+    {
+        if (positions.Length < 3 || !(poleDirection.LengthSquared() > EpsilonSq) || !IsFinite(poleDirection))
+            return;
+
+        for (int i = 1; i < positions.Length - 1; i++)
+        {
+            Vector3 a = positions[i - 1];
+            Vector3 axis = positions[i + 1] - a;
+            if (!(axis.LengthSquared() > EpsilonSq)) continue;
+            axis = Vector3.Normalize(axis);
+
+            Vector3 joint = positions[i] - a;
+            Vector3 jointPerp = joint - axis * Vector3.Dot(joint, axis);
+            Vector3 polePerp = poleDirection - axis * Vector3.Dot(poleDirection, axis);
+
+            // A straight joint has no bend plane to turn, and a pole along the limb gives no direction.
+            if (!(jointPerp.LengthSquared() > 1e-10f) || !(polePerp.LengthSquared() > EpsilonSq)) continue;
+
+            jointPerp = Vector3.Normalize(jointPerp);
+            polePerp = Vector3.Normalize(polePerp);
+            float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(jointPerp, polePerp), axis), Vector3.Dot(jointPerp, polePerp));
+            if (!float.IsFinite(angle)) continue;
+
+            positions[i] = a + Vector3.Transform(joint, Quaternion.CreateFromAxisAngle(axis, angle));
+        }
+    }
+
     public static Quaternion FromToRotation(Vector3 from, Vector3 to)
     {
         if (!TryNormalize(from, out Vector3 f) || !TryNormalize(to, out Vector3 t))
