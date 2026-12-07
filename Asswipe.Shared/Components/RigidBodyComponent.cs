@@ -14,6 +14,7 @@ public struct RigidBodyComponent : IComponent
     // For Box: X = width, Y = height, Z = depth
     // For Sphere: X = radius (Y/Z unused)
     // For Cylinder: X = radius, Y = length (Z unused)
+    // For Capsule: X = radius, Y = segment length between the cap centres (Z unused)
     public Vector3 Dimensions;
     public float Mass;
     public float SpeculativeMargin;

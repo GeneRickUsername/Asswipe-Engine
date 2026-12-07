@@ -9,6 +9,13 @@
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
   # - type: RigidBody
+  # Bone colliders (hit zones) and ragdoll joints, authored in Editor Selector > Skeleton Collider Editor.
+  # Bodies only exist while a hit reaction or knockdown simulates part or all of the skeleton.
+  - type: Ragdoll
+    profile: PlayerRagdoll
+    muscle: 0.6
+    balance: 0.5
+    strengthScale: 1.0
   - type: ChildSpawner
     children:
     - childProto

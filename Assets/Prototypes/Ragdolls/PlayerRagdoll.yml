@@ -1,0 +1,219 @@
+# Authored with the Skeleton Collider Editor. Offsets/sizes are metres in the bone's rotation frame (bone scale ignored).
+- type: ragdollProfile
+  id: "PlayerRagdoll"
+  skeleton: "PlayerEntity"
+  totalMass: 75
+  friction: 0.8
+  bodies:
+  - bone: "hips"
+    shape: Box
+    zone: Pelvis
+    size: [0.35744, 0.31073, 0.24574]
+    offset: [0, 0.15536, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.142
+    joint:
+      kind: None
+  - bone: "spine"
+    shape: Box
+    zone: Abdomen
+    size: [0.3351, 0.1701, 0.2234]
+    offset: [0, 0.08505, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.139
+    joint:
+      kind: Ball
+      swingLimitDegrees: 25
+      twistMinDegrees: -20
+      twistMaxDegrees: 20
+  - bone: "chest"
+    shape: Box
+    zone: Chest
+    size: [0.37978, 0.2713, 0.24574]
+    offset: [0, 0.13565, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.216
+    joint:
+      kind: Ball
+      swingLimitDegrees: 20
+      twistMinDegrees: -20
+      twistMaxDegrees: 20
+  - bone: "neck"
+    shape: Capsule
+    zone: Neck
+    radius: 0.06143
+    length: 0.04134
+    offset: [0, 0.05139, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.011
+    joint:
+      kind: Ball
+      swingLimitDegrees: 30
+      twistMinDegrees: -40
+      twistMaxDegrees: 40
+  - bone: "head"
+    shape: Sphere
+    zone: Head
+    radius: 0.11728
+    offset: [0, 0.11728, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.07
+    joint:
+      kind: Ball
+      swingLimitDegrees: 35
+      twistMinDegrees: -45
+      twistMaxDegrees: 45
+  - bone: "upper_arm.L"
+    shape: Capsule
+    zone: UpperArm
+    radius: 0.05585
+    length: 0.22041
+    offset: [0, 0.13813, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.028
+    joint:
+      kind: Ball
+      swingLimitDegrees: 85
+      twistMinDegrees: -60
+      twistMaxDegrees: 60
+  - bone: "forearm.L"
+    shape: Capsule
+    zone: LowerArm
+    radius: 0.04691
+    length: 0.28678
+    offset: [0, 0.16685, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.016
+    joint:
+      kind: Hinge
+      hingeAxis: [1, 0, 0]
+      hingeMinDegrees: -10
+      hingeMaxDegrees: 130
+  - bone: "hand.L"
+    shape: Capsule
+    zone: Hand
+    radius: 0.04468
+    length: 0.05585
+    offset: [0, 0.05026, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.006
+    joint:
+      kind: Ball
+      swingLimitDegrees: 60
+      twistMinDegrees: -30
+      twistMaxDegrees: 30
+  - bone: "upper_arm.R"
+    shape: Capsule
+    zone: UpperArm
+    radius: 0.05585
+    length: 0.22041
+    offset: [0, 0.13813, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.028
+    joint:
+      kind: Ball
+      swingLimitDegrees: 85
+      twistMinDegrees: -60
+      twistMaxDegrees: 60
+  - bone: "forearm.R"
+    shape: Capsule
+    zone: LowerArm
+    radius: 0.04691
+    length: 0.28678
+    offset: [0, 0.16685, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.016
+    joint:
+      kind: Hinge
+      hingeAxis: [1, 0, 0]
+      hingeMinDegrees: -10
+      hingeMaxDegrees: 130
+  - bone: "hand.R"
+    shape: Capsule
+    zone: Hand
+    radius: 0.04468
+    length: 0.05585
+    offset: [0, 0.05026, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.006
+    joint:
+      kind: Ball
+      swingLimitDegrees: 60
+      twistMinDegrees: -30
+      twistMaxDegrees: 30
+  - bone: "thigh.L"
+    shape: Capsule
+    zone: UpperLeg
+    radius: 0.08377
+    length: 0.26171
+    offset: [0, 0.17274, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.1
+    joint:
+      kind: Ball
+      swingLimitDegrees: 75
+      twistMinDegrees: -30
+      twistMaxDegrees: 30
+  - bone: "shin.L"
+    shape: Capsule
+    zone: LowerLeg
+    radius: 0.06143
+    length: 0.45041
+    offset: [0, 0.25592, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.0465
+    joint:
+      kind: Hinge
+      hingeAxis: [1, 0, 0]
+      hingeMinDegrees: -5
+      hingeMaxDegrees: 140
+  - bone: "foot.L"
+    shape: Box
+    zone: Foot
+    size: [0.1117, 0.13914, 0.07819]
+    offset: [0, 0.06957, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.0145
+    joint:
+      kind: Ball
+      swingLimitDegrees: 35
+      twistMinDegrees: -15
+      twistMaxDegrees: 15
+  - bone: "thigh.R"
+    shape: Capsule
+    zone: UpperLeg
+    radius: 0.08377
+    length: 0.26171
+    offset: [0, 0.17274, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.1
+    joint:
+      kind: Ball
+      swingLimitDegrees: 75
+      twistMinDegrees: -30
+      twistMaxDegrees: 30
+  - bone: "shin.R"
+    shape: Capsule
+    zone: LowerLeg
+    radius: 0.06143
+    length: 0.45041
+    offset: [0, 0.25592, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.0465
+    joint:
+      kind: Hinge
+      hingeAxis: [1, 0, 0]
+      hingeMinDegrees: -5
+      hingeMaxDegrees: 140
+  - bone: "foot.R"
+    shape: Box
+    zone: Foot
+    size: [0.1117, 0.13914, 0.07819]
+    offset: [0, 0.06957, 0]
+    rotation: [0, 0, 0, 1]
+    massFraction: 0.0145
+    joint:
+      kind: Ball
+      swingLimitDegrees: 35
+      twistMinDegrees: -15
+      twistMaxDegrees: 15

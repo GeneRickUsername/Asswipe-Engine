@@ -1,0 +1,393 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Context;
+using Asswipe.Client.Engine;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Physics;
+using Asswipe.Shared.YAML;
+using Silk.NET.Input;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Editor;
+
+/// <summary>
+/// Shared 3D stage for the editor screens (Skeleton Collider Editor, Armor Editor): an isolated preview of one entity
+/// prototype at <see cref="Origin"/>, an orbit camera (RMB orbit, MMB pan, wheel zoom) that parks the game's cameras while
+/// open, projection/unprojection helpers, and a pool of screen-space dot widgets for drawing wire overlays (collider
+/// outlines, armor plates, bone joints) on top of the 3D view.
+/// </summary>
+public sealed class EditorViewport
+{
+    private readonly EntitySystem _owner;
+    private readonly PrototypeManager _proto;
+    private readonly string _dotWidget;
+
+    /// <summary>Stage position (see <see cref="PlaceStage"/>).</summary>
+    public Vector3D<double> Origin { get; private set; }
+    public Entity Preview { get; private set; } = Entity.Null;
+    public string PreviewPrototype { get; private set; } = string.Empty;
+    public Entity Camera { get; private set; } = Entity.Null;
+
+    private readonly List<Entity> _suspendedCameras = new();
+    private readonly List<Entity> _dots = new();
+    private int _dotsUsed;
+
+    public float Yaw, Pitch = 0.15f, Distance = 3.2f;
+    public Vector3 FocusOffset = new(0f, 1.0f, 0f);
+
+    private const float OrbitSensitivity = 0.008f;
+    private const float PanSensitivity = 0.0015f;
+
+    public EditorViewport(EntitySystem owner, PrototypeManager proto, Vector3D<double> origin, string dotWidget)
+    {
+        _owner = owner;
+        _proto = proto;
+        Origin = origin;
+        _dotWidget = dotWidget;
+    }
+
+    /// <summary>
+    /// Puts the stage straight above the nearest planet's centre (clear of its terrain), so planet gravity points exactly
+    /// down -Y there and physics tests (ragdoll drops) fall onto a level floor. Without a planet the default origin stays.
+    /// </summary>
+    public void PlaceStage(Vector3D<double> fallback)
+    {
+        Origin = fallback;
+        double best = double.MaxValue;
+        var query = new QueryDescription().WithAll<Asswipe.Shared.Components.Planet.PlanetComponent, TransformComponent>();
+        _owner.Core.World.Query(in query, (ref Asswipe.Shared.Components.Planet.PlanetComponent planet, ref TransformComponent transform) =>
+        {
+            var center = transform.WorldMatrix.GetTranslation();
+            if (center.LengthSquared < 1e-6) center = transform.Position;
+            double d = (center - fallback).Length;
+            if (d >= best) return;
+            best = d;
+            Origin = center + new Vector3D<double>(0, planet.Radius + planet.MaxElevationInMeters + 2000.0, 0);
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Camera
+    // ---------------------------------------------------------------------------------------------------------
+
+    public void EnsureCamera()
+    {
+        if (SkeletonHierarchy.IsAlive(Camera)) return;
+
+        _suspendedCameras.Clear();
+        var query = new QueryDescription().WithAll<CameraComponent>();
+        _owner.Core.World.Query(in query, (Entity entity, ref CameraComponent camera) =>
+        {
+            if (!camera.IsActive) return;
+            camera.IsActive = false;
+            _suspendedCameras.Add(entity);
+        });
+
+        Camera = _owner.SpawnEntity();
+        _owner.AddComponent(Camera, new TransformComponent());
+        _owner.AddComponent(Camera, new CameraComponent { FieldOfView = 45f, NearClip = 0.05f, FarClip = 5000f, IsActive = true });
+        Yaw = 0f;
+        Pitch = 0.15f;
+        Distance = 3.2f;
+        FocusOffset = new Vector3(0f, 1.0f, 0f);
+    }
+
+    /// <summary>Despawns preview + camera and gives the game its cameras back. Dot widgets died with the screen.</summary>
+    public void Close()
+    {
+        DespawnPreview();
+        if (SkeletonHierarchy.IsAlive(Camera)) _owner.DespawnEntity(Camera);
+        Camera = Entity.Null;
+        foreach (var camera in _suspendedCameras)
+            if (SkeletonHierarchy.IsAlive(camera) && camera.Has<CameraComponent>())
+                camera.Get<CameraComponent>().IsActive = true;
+        _suspendedCameras.Clear();
+        _dots.Clear();
+        _dotsUsed = 0;
+    }
+
+    public Vector3D<double> Focus =>
+        (SkeletonHierarchy.IsAlive(Preview) ? PoseAuthoring.GetRigFrame(Preview).Origin : Origin) + FocusOffset.ToDouble();
+
+    public void UpdateCamera(bool blockMouse = false)
+    {
+        if (!SkeletonHierarchy.IsAlive(Camera)) return;
+
+        bool captured = blockMouse || Input.IsMouseCapturedByUi;
+        Vector2 delta = Input.MouseDelta;
+
+        if (!captured && Input.IsMouseButtonDown(MouseButton.Right))
+        {
+            Yaw -= delta.X * OrbitSensitivity;
+            Pitch = Math.Clamp(Pitch + delta.Y * OrbitSensitivity, -1.45f, 1.45f);
+        }
+
+        if (!captured && Input.IsMouseButtonDown(MouseButton.Middle))
+        {
+            Basis(out _, out Vector3 right, out Vector3 up);
+            FocusOffset += (-right * delta.X + up * delta.Y) * (PanSensitivity * Distance);
+        }
+
+        if (!captured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
+            Distance = Math.Clamp(Distance * MathF.Max(0.1f, 1f - Input.ScrollDelta.Y * 0.12f), 0.3f, 40f);
+
+        Basis(out Vector3 forward, out Vector3 r, out Vector3 u);
+        var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
+
+        ref var transform = ref Camera.Get<TransformComponent>();
+        transform.Position = Focus - (forward * Distance).ToDouble();
+        transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
+        transform.Scale = Vector3.One;
+        transform.WorldMatrix = transform.LocalMatrix;
+    }
+
+    public void Basis(out Vector3 forward, out Vector3 right, out Vector3 up)
+    {
+        float cosPitch = MathF.Cos(Pitch);
+        Vector3 offset = new(cosPitch * MathF.Sin(Yaw), MathF.Sin(Pitch), cosPitch * MathF.Cos(Yaw));
+        forward = Vector3.Normalize(-offset);
+        right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        up = Vector3.Cross(right, forward);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Preview entity
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Spawns <paramref name="id"/> on the stage facing +Z with gameplay drivers (locomotion, sneak, fight, combat movement)
+    /// stripped, so only its rest pose (plus whatever the editor adds) shows.
+    /// </summary>
+    public bool LoadPreview(string id, out string error)
+    {
+        error = string.Empty;
+        if (!_proto.HasEntityPrototype(id)) { error = $"Unknown entity prototype '{id}'."; return false; }
+
+        DespawnPreview();
+        Entity spawned = _proto.SpawnFromPrototype(id);
+        if (!SkeletonHierarchy.IsAlive(spawned)) { error = $"Could not spawn '{id}'."; return false; }
+
+        Preview = spawned;
+        PreviewPrototype = id;
+
+        var transform = Preview.Has<TransformComponent>() ? Preview.Get<TransformComponent>() : new TransformComponent();
+        transform.Position = Origin;
+        transform.Rotation = Quaternion.Identity;
+        if (Preview.Has<TransformComponent>()) Preview.Get<TransformComponent>() = transform;
+        else _owner.AddComponent(Preview, transform);
+        if (!Preview.Has<TransformDirtyComponent>()) _owner.AddComponent(Preview, new TransformDirtyComponent());
+
+        if (Preview.Has<ProceduralLocomotionComponent>()) _owner.RemoveComponent<ProceduralLocomotionComponent>(Preview);
+        if (Preview.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(Preview);
+        if (Preview.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(Preview);
+        if (Preview.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(Preview);
+        if (Preview.Has<FabrikChainSourceComponent>())
+            Preview.Get<FabrikChainSourceComponent>().Chains = new List<FabrikChainSpec>();
+        // A base-pose layer makes AnimationEvaluationSystem re-seed the rest pose every frame (ragdoll motor targets,
+        // and the preview stands back up after a physics test).
+        if (!Preview.Has<AnimationComponent>()) _owner.AddComponent(Preview, new AnimationComponent());
+        return true;
+    }
+
+    public void DespawnPreview()
+    {
+        if (SkeletonHierarchy.IsAlive(Preview)) _owner.DespawnEntity(Preview);
+        Preview = Entity.Null;
+    }
+
+    /// <summary>Entity prototypes with a mesh (the editors' prototype pickers).</summary>
+    public List<string> MeshPrototypeIds()
+    {
+        var ids = new List<string>();
+        foreach (var id in _proto.EntityPrototypeIds)
+        {
+            var proto = _proto.TryGetEntityPrototype(id);
+            if (proto != null && proto.Components.Keys.Any(k => string.Equals(k, "LoadMesh", StringComparison.OrdinalIgnoreCase)))
+                ids.Add(id);
+        }
+        ids.Sort(StringComparer.OrdinalIgnoreCase);
+        return ids;
+    }
+
+    /// <summary>The ragdoll profile named by a prototype's <c>Ragdoll</c> component, if any.</summary>
+    public string? PrototypeRagdollProfile(string id)
+    {
+        var proto = _proto.TryGetEntityPrototype(id);
+        if (proto == null) return null;
+        foreach (var (key, fields) in proto.Components)
+        {
+            if (!string.Equals(key, "Ragdoll", StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var (field, value) in fields)
+                if (string.Equals(field, "profile", StringComparison.OrdinalIgnoreCase)) return value?.ToString();
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Projection
+    // ---------------------------------------------------------------------------------------------------------
+
+    public static bool TryProject(Vector3D<double> world, out Vector2 screen, float margin = 1.2f)
+    {
+        screen = default;
+        Vector2 viewport = new(Input.FramebufferSize.X, Input.FramebufferSize.Y);
+        if (viewport.X <= 0 || viewport.Y <= 0) return false;
+
+        Vector4 clip = Vector4.Transform(new Vector4(world.ToFloat(), 1f), RenderFrameContext.ViewProjectionMatrix);
+        if (clip.W <= 1e-4f || !float.IsFinite(clip.W)) return false;
+
+        float x = clip.X / clip.W, y = clip.Y / clip.W;
+        if (MathF.Abs(x) > margin || MathF.Abs(y) > margin) return false;
+
+        screen = new Vector2((x + 1f) * 0.5f * viewport.X, (y + 1f) * 0.5f * viewport.Y);
+        return true;
+    }
+
+    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction)
+    {
+        origin = default;
+        direction = default;
+        var size = Input.FramebufferSize;
+        if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out var inverse))
+            return false;
+
+        float x = 2f * Input.MousePosition.X / size.X - 1f;
+        float y = 2f * Input.MousePosition.Y / size.Y - 1f;
+        Vector4 near = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);
+        Vector4 far = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
+        if (MathF.Abs(near.W) < 1e-9f || MathF.Abs(far.W) < 1e-9f) return false;
+
+        Vector3 n = new Vector3(near.X, near.Y, near.Z) / near.W;
+        Vector3 f = new Vector3(far.X, far.Y, far.Z) / far.W;
+        Vector3 d = f - n;
+        if (d.LengthSquared() < 1e-12f || !float.IsFinite(d.X)) return false;
+
+        origin = n.ToDouble();
+        direction = Vector3.Normalize(d);
+        return true;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Dot overlay
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>Starts a frame of overlay drawing.</summary>
+    public void BeginDots() => _dotsUsed = 0;
+
+    /// <summary>Draws one dot at a world position (pooled widgets under <paramref name="parent"/>).</summary>
+    public void Dot(Entity parent, Vector3D<double> world, Vector4 color, float size = 4f)
+    {
+        if (!TryProject(world, out Vector2 screen, 1.05f)) return;
+        if (_dotsUsed >= _dots.Count)
+        {
+            if (!parent.IsAlive()) return;
+            Entity dot = _proto.SpawnWidget(_dotWidget, parent: parent);
+            if (dot == Entity.Null) return;
+            _dots.Add(dot);
+        }
+
+        Entity w = _dots[_dotsUsed++];
+        if (!w.IsAlive()) return;
+        w.Get<WidgetComponent>().Visible = true;
+        ref var rect = ref w.Get<WidgetRectComponent>();
+        rect.Position = screen;
+        rect.Size = new Vector2(size, size);
+        ref var panel = ref w.Get<WidgetPanelComponent>();
+        panel.Color = color;
+        panel.CornerRadius = size * 0.5f;
+    }
+
+    /// <summary>Dots along a world-space segment.</summary>
+    public void Line(Entity parent, Vector3D<double> a, Vector3D<double> b, Vector4 color, int segments, float size = 3f)
+    {
+        for (int i = 0; i <= segments; i++)
+            Dot(parent, a + (b - a) * (i / (double)Math.Max(1, segments)), color, size);
+    }
+
+    /// <summary>Dots on a circle of <paramref name="radius"/> around <paramref name="center"/> in the plane spanned by u/v.</summary>
+    public void Circle(Entity parent, Vector3D<double> center, Vector3 u, Vector3 v, float radius, Vector4 color, int points, float size = 3f, float arcStart = 0f, float arc = MathF.Tau)
+    {
+        bool closed = arc >= MathF.Tau - 1e-3f;
+        int n = Math.Max(3, points);
+        for (int i = 0; i < n + (closed ? 0 : 1); i++)
+        {
+            float a = arcStart + arc * i / n;
+            Dot(parent, center + ((MathF.Cos(a) * u + MathF.Sin(a) * v) * radius).ToDouble(), color, size);
+        }
+    }
+
+    /// <summary>Outline of a bone collider (rings, edges or great circles depending on the shape).</summary>
+    public void Collider(Entity parent, BoneColliderDefinition def, in Asswipe.Shared.Physics.ColliderPose pose, Vector4 color, bool detailed)
+    {
+        Vector3 ax = Vector3.Transform(Vector3.UnitX, pose.Rotation);
+        Vector3 ay = Vector3.Transform(Vector3.UnitY, pose.Rotation);
+        Vector3 az = Vector3.Transform(Vector3.UnitZ, pose.Rotation);
+        float r = Asswipe.Shared.Physics.BoneColliderMath.ScaledRadius(def);
+        float size = detailed ? 4f : 3f;
+        int ring = detailed ? 16 : 10;
+
+        switch (def.Shape)
+        {
+            case ColliderShapeKind.Sphere:
+                Circle(parent, pose.Center, ax, az, r, color, ring, size);
+                Circle(parent, pose.Center, ax, ay, r, color, ring, size);
+                if (detailed) Circle(parent, pose.Center, ay, az, r, color, ring, size);
+                break;
+
+            case ColliderShapeKind.Box:
+            {
+                Vector3 h = Asswipe.Shared.Physics.BoneColliderMath.ScaledSize(def) * 0.5f;
+                int seg = detailed ? 5 : 2;
+                for (int i = 0; i < 4; i++)
+                {
+                    float sx = (i & 1) == 0 ? -1 : 1, sz = (i & 2) == 0 ? -1 : 1;
+                    Vector3 corner = ax * (sx * h.X) + az * (sz * h.Z);
+                    Line(parent, pose.Center + (corner - ay * h.Y).ToDouble(), pose.Center + (corner + ay * h.Y).ToDouble(), color, seg, size);
+                    foreach (float sy in new[] { -1f, 1f })
+                    {
+                        Vector3 baseY = ay * (sy * h.Y);
+                        Line(parent, pose.Center + (baseY + ax * (sx * h.X) - az * h.Z).ToDouble(), pose.Center + (baseY + ax * (sx * h.X) + az * h.Z).ToDouble(), color, seg, size);
+                        Line(parent, pose.Center + (baseY - ax * h.X + az * (sz * h.Z)).ToDouble(), pose.Center + (baseY + ax * h.X + az * (sz * h.Z)).ToDouble(), color, seg, size);
+                    }
+                }
+                break;
+            }
+
+            default: // capsule, cylinder
+            {
+                float half = Asswipe.Shared.Physics.BoneColliderMath.ScaledLength(def) * 0.5f;
+                var top = pose.Center + (ay * half).ToDouble();
+                var bottom = pose.Center - (ay * half).ToDouble();
+                Circle(parent, top, ax, az, r, color, ring, size);
+                Circle(parent, bottom, ax, az, r, color, ring, size);
+                int seg = detailed ? 6 : 2;
+                foreach (var side in new[] { ax, -ax, az, -az })
+                    Line(parent, bottom + (side * r).ToDouble(), top + (side * r).ToDouble(), color, seg, size);
+                if (def.Shape == ColliderShapeKind.Capsule)
+                {
+                    int cap = detailed ? 6 : 3;
+                    Circle(parent, top, ax, ay, r, color, cap * 2, size, 0f, MathF.PI);
+                    Circle(parent, top, az, ay, r, color, cap * 2, size, 0f, MathF.PI);
+                    Circle(parent, bottom, ax, -ay, r, color, cap * 2, size, 0f, MathF.PI);
+                    Circle(parent, bottom, az, -ay, r, color, cap * 2, size, 0f, MathF.PI);
+                }
+                break;
+            }
+        }
+    }
+
+    /// <summary>Hides the dots not used this frame.</summary>
+    public void EndDots()
+    {
+        for (int i = _dotsUsed; i < _dots.Count; i++)
+            if (_dots[i].IsAlive()) _dots[i].Get<WidgetComponent>().Visible = false;
+    }
+}
