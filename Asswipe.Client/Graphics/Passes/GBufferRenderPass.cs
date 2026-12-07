@@ -21,22 +21,44 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
+    /// <summary>Instances one frame can draw through <see cref="InstanceSsbo"/>.</summary>
+    public const int MaxInstancesPerFrame = 4096;
+
+    /// <summary>Bone matrices one frame can upload (slot 0 of each frame region is a reserved identity).</summary>
+    public const int MaxBoneMatricesPerFrame = 16384;
+
+    /// <summary>
+    /// The host-visible instance and bone SSBOs are split into one region per frame in flight, so the CPU never
+    /// overwrites matrices the GPU is still reading for the previous frame.
+    /// </summary>
+    public uint FrameRegionCount { get; private set; } = 1;
+
+    public int InstanceRegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxInstancesPerFrame;
+    public int BoneRegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxBoneMatricesPerFrame;
+
     public GBufferRenderPass() { }
 
-    public unsafe void Initialize(DescriptorSetLayout skinningLayout) // Accept a single combined layout
+    public unsafe void Initialize(DescriptorSetLayout skinningLayout, uint framesInFlight = 2) // Accept a single combined layout
     {
+        FrameRegionCount = Math.Max(1u, framesInFlight);
+
         // 1. Create SSBO Buffers
         InstanceSsbo = _buffer.CreateBuffer(
-            size: 4096 * (ulong)Marshal.SizeOf<InstanceData>(),
+            size: FrameRegionCount * MaxInstancesPerFrame * (ulong)Marshal.SizeOf<InstanceData>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
 
         GlobalBoneSsbo = _buffer.CreateBuffer(
-            size: 10000 * (ulong)Marshal.SizeOf<Matrix4x4>(),
+            size: FrameRegionCount * MaxBoneMatricesPerFrame * (ulong)Marshal.SizeOf<Matrix4x4>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );
+
+        // Reserved identity at slot 0 of every frame region: an offset of 0 means "not skinned".
+        var bones = GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
+        for (uint frame = 0; frame < FrameRegionCount; frame++)
+            bones[BoneRegionBase(frame)] = Matrix4x4.Identity;
 
         TerrainInstanceSsbo = _buffer.CreateBuffer(
             size: 4096 * (ulong)Marshal.SizeOf<TerrainInstanceData>(),

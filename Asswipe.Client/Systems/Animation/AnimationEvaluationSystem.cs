@@ -18,11 +18,15 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
     private readonly Dictionary<string, AnimationPoseGraphAsset> _graphCache = new();
     private readonly Dictionary<string, BonePoseSample> _workingBones = new();
+    private readonly List<Entity> _bones = new();
 
     private readonly QueryDescription _animatedQuery = new QueryDescription()
         .WithAll<AnimationComponent, ChildrenComponent>();
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
+
+    /// <summary>Before TransformRecursionSystem (Order 0) so committed bone poses propagate the same frame.</summary>
+    public override int Order => -50;
 
     public override void Update(float deltaTime)
     {
@@ -79,8 +83,11 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             }
 
             // 3. Seed _workingBones from current child transforms, then apply base pose / locomotion
+            // Bones are found through the parent-child hierarchy (any depth), not just the root's direct children.
             _workingBones.Clear();
-            SeedFromCurrentSkeleton(children);
+            _bones.Clear();
+            SkeletonHierarchy.CollectSubtree(rootEntity, _bones, includeRoot: false, bonesOnly: true);
+            SeedFromCurrentSkeleton(_bones);
 
             var fromPose = FindPose(graph, anim.CurrentPoseName);
             var toPose = !string.IsNullOrEmpty(anim.TargetPoseName) ? FindPose(graph, anim.TargetPoseName) : null;
@@ -104,21 +111,17 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             EventBus.Send(ref evalEvent);
 
             // 5. Commit resolved working bones back to child entities
-            CommitToSkeleton(children);
+            CommitToSkeleton(_bones);
         });
     }
 
     public PoseDefinition CaptureCurrentSnapshot(Entity rootEntity, string snapshotName, float blendDuration = 0.2f)
     {
         var pose = new PoseDefinition { Name = snapshotName, BlendDuration = blendDuration };
-        if (!rootEntity.Has<ChildrenComponent>())
-            return pose;
+        var bones = new List<Entity>();
+        SkeletonHierarchy.CollectSubtree(rootEntity, bones, includeRoot: false, bonesOnly: true);
 
-        var children = rootEntity.Get<ChildrenComponent>();
-        if (children.Entities == null)
-            return pose;
-
-        foreach (var child in children.Entities)
+        foreach (var child in bones)
         {
             if (!child.IsAlive() || !child.Has<BoneComponent>() || !child.Has<TransformComponent>())
                 continue;
@@ -144,14 +147,17 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         return pose;
     }
 
-    private void SeedFromCurrentSkeleton(in ChildrenComponent children)
+    private void SeedFromCurrentSkeleton(List<Entity> bones)
     {
-        foreach (var child in children.Entities!)
+        foreach (var child in bones)
         {
             if (!child.IsAlive() || !child.Has<BoneComponent>() || !child.Has<TransformComponent>())
                 continue;
 
             string boneName = child.Get<BoneComponent>().BoneName;
+            if (string.IsNullOrEmpty(boneName) || _workingBones.ContainsKey(boneName))
+                continue; // first bone in hierarchy order owns a duplicated name
+
             var tr = child.Get<TransformComponent>();
 
             _workingBones[boneName] = new BonePoseSample
@@ -199,9 +205,9 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         }
     }
 
-    private void CommitToSkeleton(in ChildrenComponent children)
+    private void CommitToSkeleton(List<Entity> bones)
     {
-        foreach (var child in children.Entities!)
+        foreach (var child in bones)
         {
             if (!child.IsAlive() || !child.Has<BoneComponent>() || !child.Has<TransformComponent>())
                 continue;

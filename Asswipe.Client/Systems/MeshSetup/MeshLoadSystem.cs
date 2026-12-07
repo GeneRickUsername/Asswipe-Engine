@@ -29,68 +29,99 @@ public sealed partial class MeshLoadSystem : EntitySystem
         // Initialization if needed
     }
 
+    private readonly List<Entity> _pending = new();
+
     public override void Update(float deltaTime)
     {
-        Core.World.Query(in _meshLoadQueryDesc, (Entity entity, ref LoadMeshComponent meshComp) =>
+        // Collect first: loading adds/removes components (and spawns bone entities), which must not happen while Arch
+        // is iterating the archetype chunks of the query.
+        _pending.Clear();
+        Core.World.Query(in _meshLoadQueryDesc, (Entity entity) => _pending.Add(entity));
+
+        foreach (var entity in _pending)
         {
-            if (string.IsNullOrEmpty(meshComp.MeshPath))
-            {
-                LogError($"Mesh path is empty for entity #{entity.Id}");
-                return;
-            }
+            if (!entity.IsAlive() || !entity.Has<LoadMeshComponent>()) continue;
+            LoadMesh(entity, entity.Get<LoadMeshComponent>());
+        }
+    }
 
-            uint loadedId = _mesh.GetOrLoadMesh(meshComp.MeshPath);
-            bool isMeshChanged = false;
+    private void LoadMesh(Entity entity, LoadMeshComponent meshComp)
+    {
+        if (string.IsNullOrEmpty(meshComp.MeshPath))
+        {
+            LogError($"Mesh path is empty for entity #{entity.Id}");
+            RemoveComponent<LoadMeshComponent>(entity);
+            return;
+        }
 
-            if (!Core.World.Has<RenderMeshComponent>(entity))
+        uint loadedId;
+        try
+        {
+            loadedId = _mesh.GetOrLoadMesh(meshComp.MeshPath);
+        }
+        catch (Exception ex)
+        {
+            LogError($"Failed to load mesh '{meshComp.MeshPath}' for entity #{entity.Id}: {ex.Message}");
+            RemoveComponent<LoadMeshComponent>(entity);
+            return;
+        }
+
+        bool isMeshChanged = false;
+
+        if (!Core.World.Has<RenderMeshComponent>(entity))
+        {
+            AddComponent(entity, new RenderMeshComponent { MeshId = loadedId });
+            isMeshChanged = true;
+        }
+        else
+        {
+            ref var mesh = ref Core.World.Get<RenderMeshComponent>(entity);
+            if (mesh.MeshId != loadedId)
             {
-                AddComponent(entity, new RenderMeshComponent { MeshId = loadedId });
+                _mesh.UnloadMesh(mesh.MeshId);
+                mesh.MeshId = loadedId;
                 isMeshChanged = true;
             }
             else
             {
-                ref var mesh = ref Core.World.Get<RenderMeshComponent>(entity);
-                if (mesh.MeshId != loadedId)
-                {
-                    _mesh.UnloadMesh(mesh.MeshId);
-                    mesh.MeshId = loadedId;
-                    isMeshChanged = true;
-                }
+                // Same mesh requested again: GetOrLoadMesh took another reference we don't need.
+                _mesh.UnloadMesh(loadedId);
             }
+        }
 
-            // If mesh changed, clean up old skeleton and rebuild
-            if (isMeshChanged)
-            {
-                ClearSkeletonHierarchy(entity);
-                RebuildSkeletonHierarchy(_mesh, entity, loadedId);
-            }
+        // If mesh changed, clean up old skeleton and rebuild
+        if (isMeshChanged)
+        {
+            ClearSkeletonHierarchy(entity);
+            RebuildSkeletonHierarchy(entity, loadedId);
+        }
 
-            LogInfo($"Loaded Mesh ID {loadedId} for entity #{entity.Id}");
+        LogInfo($"Loaded Mesh ID {loadedId} for entity #{entity.Id}");
 
-            // RemoveOneShot / Persistent watcher toggle:
-            RemoveComponent<LoadMeshComponent>(entity);
-        });
+        // RemoveOneShot / Persistent watcher toggle:
+        RemoveComponent<LoadMeshComponent>(entity);
     }
 
     /// <summary>
-    /// Destroys all child entities (bones) tracked by the SkeletonComponent and clears component data.
+    /// Despawns the whole bone hierarchy (root node and everything below it, bones or not) and removes the skeleton
+    /// components. ParentCleanupSystem cascades the despawn and unlinks the root from the mesh entity's children.
     /// </summary>
     private void ClearSkeletonHierarchy(Entity entity)
     {
         if (entity.Has<SkeletonComponent>())
         {
-            ref var skeleton = ref entity.Get<SkeletonComponent>();
+            var skeleton = entity.Get<SkeletonComponent>();
 
-            // Arch: Iterate and destroy tracked child bone entities explicitly
+            if (SkeletonHierarchy.IsAlive(skeleton.RootBone))
+                DespawnEntity(skeleton.RootBone);
+
+            // Anything that was re-parented out of the tree but still listed as a palette bone.
             if (skeleton.BoneEntities != null)
             {
                 foreach (var boneEntity in skeleton.BoneEntities)
                 {
-                    if (boneEntity.IsAlive())
-                    {
-                        // Despawn through base class/hierarchy pipeline to trigger cleanups
+                    if (SkeletonHierarchy.IsAlive(boneEntity))
                         DespawnEntity(boneEntity);
-                    }
                 }
             }
 
@@ -101,73 +132,101 @@ public sealed partial class MeshLoadSystem : EntitySystem
             RemoveComponent<SkinnedMeshComponent>(entity);
     }
 
-    private void RebuildSkeletonHierarchy(VulkanMeshManager meshManager, Entity entity, uint meshId)
+    private void RebuildSkeletonHierarchy(Entity entity, uint meshId)
     {
-        VulkanMeshAsset? meshAsset = meshManager.GetMesh(meshId);
-        if (meshAsset?.SkeletonData == null) return;
+        AssimpSkeletonData? skeletonData = _mesh.GetMesh(meshId)?.SkeletonData;
+        if (skeletonData == null || skeletonData.BoneCount == 0) return;
 
-        SkeletonComponent? skeleton = SpawnSkeletonHierarchy(meshAsset.SkeletonData, entity);
-        if (skeleton.HasValue)
+        // Only spawn nodes that are bones or ancestors of bones: they are the ones whose transforms reach the palette.
+        var needed = new HashSet<AssimpNodeData>(ReferenceEqualityComparer.Instance);
+        MarkBoneAncestry(skeletonData.RootNode, skeletonData.BoneInfo, needed);
+
+        Entity rootBone = BuildBoneEntityTree(skeletonData.RootNode, skeletonData.BoneInfo, needed, entity);
+        if (!SkeletonHierarchy.IsAlive(rootBone))
         {
-            if (entity.Has<SkeletonComponent>())
-                SetComponent(entity, skeleton.Value);
-            else
-                AddComponent(entity, skeleton.Value);
-
-            var skinnedMesh = new SkinnedMeshComponent
-            {
-                BoneTexelOffset = 0,
-                FinalBoneMatrices = new Matrix4x4[meshAsset.SkeletonData.BoneCount]
-            };
-
-            if (entity.Has<SkinnedMeshComponent>())
-                SetComponent(entity, skinnedMesh);
-            else
-                AddComponent(entity, skinnedMesh);
+            LogError($"Skeleton for entity #{entity.Id} has {skeletonData.BoneCount} bones but none were found in the node tree.");
+            return;
         }
+
+        var inverseBind = new Matrix4x4[skeletonData.BoneCount];
+        Array.Fill(inverseBind, Matrix4x4.Identity);
+        foreach (var (_, (index, invBind)) in skeletonData.BoneInfo)
+        {
+            if (index < inverseBind.Length)
+                inverseBind[index] = invBind;
+        }
+
+        if (!Matrix4x4.Invert(skeletonData.RootNode.Transformation, out Matrix4x4 globalInverse) || !SkeletonHierarchy.IsFinite(globalInverse))
+            globalInverse = Matrix4x4.Identity;
+
+        var skeleton = new SkeletonComponent
+        {
+            RootBone = rootBone,
+            InverseBindPoses = inverseBind,
+            GlobalInverseTransform = globalInverse
+        };
+
+        int assigned = SkeletonHierarchy.RebuildBoneTable(ref skeleton, out int conflicts);
+        if (assigned != skeleton.BoneCount || conflicts > 0)
+            LogWarning($"Skeleton for entity #{entity.Id}: {assigned}/{skeleton.BoneCount} palette slots bound to bones, {conflicts} conflicts.");
+
+        AddComponent(entity, skeleton);
+        AddComponent(entity, new SkinnedMeshComponent
+        {
+            BoneMatrixOffset = 0,
+            FinalBoneMatrices = new Matrix4x4[skeleton.BoneCount],
+            PaletteValid = false
+        });
+
+        // Let TransformRecursionSystem compute world matrices for the freshly spawned bones.
+        if (!rootBone.Has<TransformDirtyComponent>())
+            AddComponent(rootBone, new TransformDirtyComponent());
     }
 
-    private SkeletonComponent? SpawnSkeletonHierarchy(
-        AssimpSkeletonData skeletonData,
-        Entity rootEntity)
+    /// <summary>Marks every node that is a bone or has a bone somewhere below it. Returns whether <paramref name="node"/> was marked.</summary>
+    private static bool MarkBoneAncestry(
+        AssimpNodeData node,
+        Dictionary<string, (uint Index, Matrix4x4 InvBindPose)> boneIndexMap,
+        HashSet<AssimpNodeData> needed)
     {
-        if (skeletonData.BoneCount == 0) return null;
+        bool keep = boneIndexMap.ContainsKey(node.Name);
+        foreach (var child in node.Children)
+            keep |= MarkBoneAncestry(child, boneIndexMap, needed);
 
-        var boneEntities = new Entity[skeletonData.BoneCount];
-
-        Entity rootBoneEntity = BuildBoneEntityTree(
-            skeletonData.RootNode,
-            skeletonData.BoneInfo,
-            boneEntities,
-            rootEntity
-        );
-
-        return new SkeletonComponent
-        {
-            RootBone = rootBoneEntity,
-            BoneEntities = boneEntities
-        };
+        if (keep) needed.Add(node);
+        return keep;
     }
 
     private Entity BuildBoneEntityTree(
         AssimpNodeData node,
         Dictionary<string, (uint Index, Matrix4x4 InvBindPose)> boneIndexMap,
-        Entity[] boneEntities,
+        HashSet<AssimpNodeData> needed,
         Entity parentEntity)
     {
-        // 1. Create bone entity in Arch
+        if (!needed.Contains(node))
+            return Entity.Null;
+
         Entity boneEntity = SpawnEntity();
 
-        // 2. Attach using explicit ParentComponent / ChildrenComponent via EntityHierarchySystem
+        // Parent-child link is the source of truth for the skeleton's shape.
         _hierarchy.AttachChild(parentEntity, boneEntity);
 
-        // Decompose local transformation matrix into TRS parameters
-        Matrix4x4.Decompose(node.Transformation, out Vector3 scale, out Quaternion rotation, out Vector3 translation);
+        // Decompose the local transform into TRS. Shear or a degenerate matrix can't be represented by
+        // TransformComponent; fall back to translation only rather than writing NaNs.
+        if (!Matrix4x4.Decompose(node.Transformation, out Vector3 scale, out Quaternion rotation, out Vector3 translation) ||
+            !float.IsFinite(rotation.X) || !float.IsFinite(rotation.Y) || !float.IsFinite(rotation.Z) || !float.IsFinite(rotation.W) ||
+            !float.IsFinite(scale.X) || !float.IsFinite(scale.Y) || !float.IsFinite(scale.Z))
+        {
+            LogWarning($"Node '{node.Name}' has a non-TRS transform; using its translation only.");
+            translation = node.Transformation.Translation;
+            rotation = Quaternion.Identity;
+            scale = Vector3.One;
+        }
 
         AddComponent(boneEntity, new TransformComponent
         {
             Position = translation.ToDouble(),
-            Rotation = rotation,
+            Rotation = Quaternion.Normalize(rotation),
             Scale = scale,
             WorldMatrix = Matrix4X4<double>.Identity
         });
@@ -180,14 +239,11 @@ public sealed partial class MeshLoadSystem : EntitySystem
                 InverseBindMatrix = boneData.InvBindPose,
                 BoneName = node.Name
             });
-
-            boneEntities[boneData.Index] = boneEntity;
         }
 
+        // Children are attached in import order, so ChildrenComponent preserves the authored sibling order.
         foreach (var childNode in node.Children)
-        {
-            BuildBoneEntityTree(childNode, boneIndexMap, boneEntities, boneEntity);
-        }
+            BuildBoneEntityTree(childNode, boneIndexMap, needed, boneEntity);
 
         return boneEntity;
     }

@@ -161,7 +161,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass = new ShadowRenderPass();
         ShadowPass.Initialize(ShadowSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         GBufferPass = new GBufferRenderPass();
-        GBufferPass.Initialize(GBufferSkinningSet1Layout);
+        GBufferPass.Initialize(GBufferSkinningSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);

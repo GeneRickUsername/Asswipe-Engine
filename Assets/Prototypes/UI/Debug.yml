@@ -168,6 +168,54 @@
       size: [56, 0]
 
 - type: widget
+  id: ProfilerLegendRow
+  components:
+  - type: WidgetRect
+    size: [0, 18]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 6
+    crossAlignment: Center
+    padding: [4, 0, 4, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.06, 0.06, 0.07, 0.0]
+    hovered: [0.15, 0.15, 0.17, 1.0]
+    pressed: [0.07, 0.07, 0.08, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: profiler:select
+  - type: ListRow
+    list: legend
+  children:
+  - name: Swatch
+    components:
+    - type: WidgetRect
+      size: [12, 12]
+    - type: WidgetPanel
+      color: [0.5, 0.5, 0.5, 1.0]
+      cornerRadius: 2
+  - widget: MonoLabel
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [330, 18]
+  - widget: DimMonoLabel
+    name: PhaseCell
+    components:
+    - type: WidgetRect
+      size: [90, 18]
+  - widget: MonoLabel
+    name: MaxCell
+    components:
+    - type: WidgetRect
+      size: [130, 18]
+    - type: WidgetText
+      horizontalAlignment: End
+
+- type: widget
   id: SystemProfiler
   parent: DebugWindow
   components:
@@ -184,7 +232,18 @@
     name: FrameGraphView
     components:
     - type: WidgetRect
-      size: [0, 70]
+      size: [0, 110]
+  - widget: DimMonoLabel
+    name: LegendHeader
+    components:
+    - type: WidgetText
+      text: "Each column = one frame, stacked by EntitySystem.Update(); max = peak shown"
+      fontSize: 12
+  - name: Legend
+    components:
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 0
   - widget: DimMonoLabel
     name: SelectedLabel
     components:

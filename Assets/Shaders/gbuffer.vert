@@ -42,21 +42,21 @@ void main() {
 
     mat4 modelMatrix;
 
-    // Check if instance uses skinning (non-zero bone offset)
-    if (instance.boneBufferOffset > 0) {
+    // boneBufferOffset is an absolute index into globalBones[]. 0 is a reserved identity slot, so 0 means unskinned
+    // (static meshes, or a skinned mesh whose palette was not uploaded this frame and should draw in bind pose).
+    float totalWeight = inBoneWeights.x + inBoneWeights.y + inBoneWeights.z + inBoneWeights.w;
+    if (instance.boneBufferOffset > 0u && totalWeight > 0.001) {
         uint baseOffset = instance.boneBufferOffset;
+        vec4 w = inBoneWeights / totalWeight; // renormalise in case the importer left a small drift
 
-        mat4 skinMatrix = 
-            globalBones[baseOffset + inBoneIndices.x] * inBoneWeights.x +
-            globalBones[baseOffset + inBoneIndices.y] * inBoneWeights.y +
-            globalBones[baseOffset + inBoneIndices.z] * inBoneWeights.z +
-            globalBones[baseOffset + inBoneIndices.w] * inBoneWeights.w;
+        mat4 skinMatrix =
+            globalBones[baseOffset + inBoneIndices.x] * w.x +
+            globalBones[baseOffset + inBoneIndices.y] * w.y +
+            globalBones[baseOffset + inBoneIndices.z] * w.z +
+            globalBones[baseOffset + inBoneIndices.w] * w.w;
 
-        float totalWeight = inBoneWeights.x + inBoneWeights.y + inBoneWeights.z + inBoneWeights.w;
-        if (totalWeight < 0.001) {
-            skinMatrix = mat4(1.0);
-        }
-
+        // Skin in mesh space first, then place the mesh in the world (C# row-vector matrices upload as GLSL column-major,
+        // so worldMatrix * skinMatrix * v == v * skin * world on the CPU side).
         modelMatrix = instance.worldMatrix * skinMatrix;
     } else {
         modelMatrix = instance.worldMatrix;

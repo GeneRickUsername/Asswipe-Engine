@@ -5,6 +5,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.IK;
@@ -14,9 +15,16 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     private readonly QueryDescription _locoQueryDesc = new QueryDescription()
         .WithAll<TransformComponent, SkeletonComponent, ProceduralLocomotionComponent>();
 
+    /// <summary>After MeshLoadSystem has spawned the skeleton this frame.</summary>
+    public override int Order => 10;
+
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
     public override void RegisterSystem() { }
+
+    private readonly List<Entity> _rigs = new();
+    private readonly List<Entity> _invalidRigs = new();
+    private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
 
     public override void Update(float deltaTime)
     {
@@ -24,102 +32,104 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             return;
 
         float dt = MathF.Min(deltaTime, 0.1f);
-        var invalidRigs = new List<Entity>();
 
-        Core.World.Query(in _locoQueryDesc, (Entity rootEntity, ref TransformComponent rootTransform, ref SkeletonComponent skeleton, ref ProceduralLocomotionComponent loco) =>
+        // Collect first: adding FabrikChainSourceComponent / removing the gait are structural changes.
+        _rigs.Clear();
+        _invalidRigs.Clear();
+        Core.World.Query(in _locoQueryDesc, (Entity rig) => _rigs.Add(rig));
+
+        foreach (var rootEntity in _rigs)
         {
-            if (loco.Limbs == null || loco.Limbs.Count == 0)
-                return;
+            if (!SkeletonHierarchy.IsAlive(rootEntity)) continue;
+            if (!rootEntity.Has<FabrikChainSourceComponent>())
+                AddComponent(rootEntity, new FabrikChainSourceComponent { Chains = new List<FabrikChainSpec>() });
 
-            bool isMoving = loco.MoveSpeed > 0.01f;
-            float speedRate = isMoving ? loco.CycleSpeed * MathF.Max(0.25f, loco.MoveSpeed) : 0f;
-            loco.CurrentPhase = (loco.CurrentPhase + dt * speedRate) % 1f;
-            if (loco.CurrentPhase < 0f)
-                loco.CurrentPhase += 1f;
+            UpdateRig(rootEntity, dt);
+        }
 
-            Vector3 moveDir = loco.MoveDirection.LengthSquared() > 1e-6f
-                ? Vector3.Normalize(new Vector3(loco.MoveDirection.X, 0f, loco.MoveDirection.Z))
-                : Vector3.UnitZ;
-            if (moveDir.LengthSquared() < 1e-6f)
-                moveDir = Vector3.UnitZ;
+        foreach (var rig in _invalidRigs)
+            RemoveComponent<ProceduralLocomotionComponent>(rig);
+    }
 
-            Vector3 rightDir = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, moveDir));
-            Vector3 rootPos = rootTransform.WorldMatrix.GetTranslation().ToFloat();
-            Quaternion<double> rootRotD = rootTransform.Rotation.ToDouble();
-            Quaternion rootRot = new Quaternion((float)rootRotD.X, (float)rootRotD.Y, (float)rootRotD.Z, (float)rootRotD.W);
+    private void UpdateRig(Entity rootEntity, float dt)
+    {
+        ref var loco = ref rootEntity.Get<ProceduralLocomotionComponent>();
+        if (loco.Limbs == null || loco.Limbs.Count == 0)
+            return;
 
-            if (!float.IsFinite(rootPos.X) || !float.IsFinite(rootPos.Y) || !float.IsFinite(rootPos.Z))
-                return;
+        bool isMoving = loco.MoveSpeed > 0.01f;
+        float speedRate = isMoving ? loco.CycleSpeed * MathF.Max(0.25f, loco.MoveSpeed) : 0f;
+        loco.CurrentPhase = (loco.CurrentPhase + dt * speedRate) % 1f;
+        if (loco.CurrentPhase < 0f || !float.IsFinite(loco.CurrentPhase))
+            loco.CurrentPhase = float.IsFinite(loco.CurrentPhase) ? loco.CurrentPhase + 1f : 0f;
 
-            Dictionary<string, Entity>? boneLookup = null;
-            if (skeleton.BoneEntities != null && skeleton.BoneEntities.Length > 0)
-            {
-                boneLookup = new Dictionary<string, Entity>(skeleton.BoneEntities.Length, StringComparer.Ordinal);
-                foreach (var bone in skeleton.BoneEntities)
-                {
-                    if (!bone.IsAlive() || !bone.Has<BoneComponent>())
-                        continue;
+        Vector3 flatMove = new(loco.MoveDirection.X, 0f, loco.MoveDirection.Z);
+        Vector3 moveDir = flatMove.LengthSquared() > 1e-6f ? Vector3.Normalize(flatMove) : Vector3.UnitZ;
+        Vector3 rightDir = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, moveDir));
 
-                    string name = bone.Get<BoneComponent>().BoneName;
-                    if (!string.IsNullOrEmpty(name))
-                        boneLookup[name] = bone;
-                }
-            }
+        // Fresh world transform of the rig (WorldMatrix is only propagated later in Main), kept in double.
+        Matrix4X4<double> rootWorld = SkeletonHierarchy.ComputeWorldMatrix(rootEntity);
+        if (!SkeletonHierarchy.IsFinite(rootWorld))
+            return;
 
-            if (!Core.World.Has<FabrikChainSourceComponent>(rootEntity))
-            {
-                Core.World.Add(rootEntity, new FabrikChainSourceComponent
-                {
-                    Chains = new List<FabrikChainSpec>(loco.Limbs.Count)
-                });
-            }
+        Vector3D<double> rootPos = rootWorld.GetTranslation();
+        Quaternion rootRot = WorldRotation(rootEntity);
 
-            ref var chainSource = ref Core.World.Get<FabrikChainSourceComponent>(rootEntity);
-            chainSource.Chains ??= new List<FabrikChainSpec>(loco.Limbs.Count);
+        // Bones by name through the parent-child hierarchy.
+        SkeletonHierarchy.BuildBoneNameMap(rootEntity, _boneLookup);
 
-            foreach (var limb in loco.Limbs)
-            {
-                if (string.IsNullOrWhiteSpace(limb.EndEffectorBone))
-                    continue;
+        ref var chainSource = ref rootEntity.Get<FabrikChainSourceComponent>();
+        chainSource.Chains ??= new List<FabrikChainSpec>(loco.Limbs.Count);
 
-                if (boneLookup == null || !boneLookup.TryGetValue(limb.EndEffectorBone, out Entity effector) || !effector.IsAlive())
-                {
-                    LogError($"[ProceduralLocomotionSystem] Missing bone '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
-                    invalidRigs.Add(rootEntity);
-                    return;
-                }
-
-                int chainIndex = FindOrCreateChainIndex(ref chainSource, effector, limb.EndEffectorBone, chainLength: 3);
-                if (chainIndex < 0)
-                {
-                    LogError($"[ProceduralLocomotionSystem] Could not create FABRIK chain for '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
-                    invalidRigs.Add(rootEntity);
-                    return;
-                }
-
-                float phase = (loco.CurrentPhase + limb.PhaseOffset) % 1f;
-                Vector3 targetWorldPos = EvaluateStridePoint(rootPos, moveDir, rightDir, rootRot, limb, phase, isMoving);
-
-                if (float.IsFinite(targetWorldPos.X) && float.IsFinite(targetWorldPos.Y) && float.IsFinite(targetWorldPos.Z))
-                {
-                    var spec = chainSource.Chains[chainIndex];
-                    spec.TargetPosition = targetWorldPos.ToDouble();
-                    chainSource.Chains[chainIndex] = spec;
-                }
-            }
-        });
-
-        for (int i = 0; i < invalidRigs.Count; i++)
+        foreach (var limb in loco.Limbs)
         {
-            Entity rig = invalidRigs[i];
-            if (rig.IsAlive() && Core.World.Has<ProceduralLocomotionComponent>(rig))
+            if (string.IsNullOrWhiteSpace(limb.EndEffectorBone))
+                continue;
+
+            if (!_boneLookup.TryGetValue(limb.EndEffectorBone, out Entity effector) || !effector.IsAlive())
             {
-                Core.World.Remove<ProceduralLocomotionComponent>(rig);
+                LogError($"[ProceduralLocomotionSystem] Missing bone '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
+                _invalidRigs.Add(rootEntity);
+                return;
+            }
+
+            int chainIndex = FindOrCreateChainIndex(ref chainSource, limb.EndEffectorBone, chainLength: 3);
+
+            float phase = (loco.CurrentPhase + limb.PhaseOffset) % 1f;
+            if (phase < 0f) phase += 1f;
+            Vector3 offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, isMoving);
+
+            if (FabrikSolver.IsFinite(offset))
+            {
+                var spec = chainSource.Chains[chainIndex];
+                spec.TargetPosition = rootPos + offset.ToDouble(); // offset in float, absolute position in double
+                chainSource.Chains[chainIndex] = spec;
             }
         }
     }
 
-    private static int FindOrCreateChainIndex(ref FabrikChainSourceComponent source, Entity effector, string boneName, int chainLength)
+    private static Quaternion WorldRotation(Entity entity)
+    {
+        Quaternion q = Quaternion.Identity;
+        Entity current = entity;
+        for (int depth = 0; depth <= SkeletonHierarchy.MaxDepth && SkeletonHierarchy.IsAlive(current); depth++)
+        {
+            if (current.Has<TransformComponent>())
+            {
+                Quaternion local = current.Get<TransformComponent>().Rotation;
+                if (local.LengthSquared() > 1e-12f) q = Quaternion.Concatenate(q, Quaternion.Normalize(local));
+            }
+            if (!SkeletonHierarchy.TryGetParent(current, out Entity parent)) break;
+            current = parent;
+        }
+        return q;
+    }
+
+    /// <summary>
+    /// Reuses a chain (from YAML or an earlier frame) that ends at <paramref name="boneName"/>, or adds an unresolved one
+    /// that FABRIKSolverSystem resolves through the hierarchy (<paramref name="chainLength"/> parent hops).
+    /// </summary>
+    private static int FindOrCreateChainIndex(ref FabrikChainSourceComponent source, string boneName, int chainLength)
     {
         for (int i = 0; i < source.Chains.Count; i++)
         {
@@ -127,50 +137,21 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 return i;
         }
 
-        if (!effector.Has<TransformComponent>())
-            return -1;
-
-        var resolved = new List<Entity>(chainLength + 1);
-        Entity current = effector;
-        for (int i = 0; i <= chainLength; i++)
-        {
-            if (current == Entity.Null || !current.IsAlive() || !current.Has<TransformComponent>())
-                break;
-
-            resolved.Add(current);
-
-            if (!current.Has<ParentComponent>())
-                break;
-
-            Entity parent = current.Get<ParentComponent>().Parent;
-            if (parent == Entity.Null || parent == current || resolved.Contains(parent))
-                break;
-
-            current = parent;
-        }
-
-        resolved.Reverse();
-        if (resolved.Count < 2)
-            return -1;
-
-        var effectorTransform = effector.Get<TransformComponent>();
-        var newSpec = new FabrikChainSpec
+        source.Chains.Add(new FabrikChainSpec
         {
             EndEffectorBone = boneName,
+            MaxChainLength = chainLength,
             Iterations = 10,
             Tolerance = 0.001f,
-            TargetPosition = effectorTransform.Position,
-            TargetRotation = effectorTransform.Rotation,
+            TargetRotation = Quaternion.Identity,
             HasTargetRotation = false,
-            ResolvedEntities = resolved
-        };
-
-        source.Chains.Add(newSpec);
+            ResolvedEntities = new List<Entity>(chainLength + 1)
+        });
         return source.Chains.Count - 1;
     }
 
-    private static Vector3 EvaluateStridePoint(
-        Vector3 rootPos,
+    /// <summary>Stride target relative to the rig's world position.</summary>
+    private static Vector3 EvaluateStrideOffset(
         Vector3 forwardDir,
         Vector3 rightDir,
         Quaternion rootRot,
@@ -181,7 +162,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         Vector3 baseOffset = Vector3.Transform(limb.RestLocalOffset, rootRot) + rightDir * limb.LateralOffset;
 
         if (!isMoving)
-            return rootPos + baseOffset;
+            return baseOffset;
 
         // [0.0 .. 0.5] = stance phase (foot slides back along ground)
         // [0.5 .. 1.0] = swing phase (foot lifts in an arc and steps forward)
@@ -200,6 +181,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             lift = MathF.Sin(t * MathF.PI) * limb.StrideHeight;
         }
 
-        return rootPos + baseOffset + forwardDir * stridePos + Vector3.UnitY * lift;
+        return baseOffset + forwardDir * stridePos + Vector3.UnitY * lift;
     }
 }

@@ -117,22 +117,26 @@ public class VulkanMeshManager : EngineClass, IDisposable
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Mesh not found: '{filePath}'");
 
-        Scene* scene = _assimp.ImportFile(filePath, (uint)(PostProcessSteps.Triangulate | PostProcessSteps.GenerateNormals | PostProcessSteps.FlipUVs));
-        if (scene == null || (scene->MFlags & (uint)SceneFlags.Incomplete) != 0 || scene->MRootNode == null)
+        Scene* scene = _assimp.ImportFile(filePath, (uint)(PostProcessSteps.Triangulate | PostProcessSteps.GenerateNormals | PostProcessSteps.FlipUVs | PostProcessSteps.LimitBoneWeights));
+        if (scene == null || (scene->MFlags & (uint)SceneFlags.Incomplete) != 0 || scene->MRootNode == null || scene->MNumMeshes == 0)
             throw new Exception($"[Assimp Error] Failed to parse: {_assimp.GetErrorStringS()}");
 
+        if (scene->MNumMeshes > 1)
+            LogWarning($"'{filePath}' has {scene->MNumMeshes} meshes; only the first is loaded.");
+
         Mesh* mesh = scene->MMeshes[0];
-        List<Vertex> vertices = new();
+        var vertices = new Vertex[mesh->MNumVertices];
         List<uint> indices = new();
 
         for (uint i = 0; i < mesh->MNumVertices; i++)
         {
-            vertices.Add(new Vertex
+            vertices[i] = new Vertex
             {
                 Position = new Vector3(mesh->MVertices[i].X, mesh->MVertices[i].Y, mesh->MVertices[i].Z),
                 Normal = mesh->MNormals != null ? new Vector3(mesh->MNormals[i].X, mesh->MNormals[i].Y, mesh->MNormals[i].Z) : Vector3.Zero,
-                UV = mesh->MTextureCoords[0] != null ? new Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : Vector2.Zero
-            });
+                UV = mesh->MTextureCoords[0] != null ? new Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : Vector2.Zero,
+                Color = Vector4.One
+            };
         }
 
         for (uint i = 0; i < mesh->MNumFaces; i++)
@@ -142,26 +146,11 @@ public class VulkanMeshManager : EngineClass, IDisposable
                 indices.Add(face.MIndices[j]);
         }
 
-        // Extract skeletal hierarchy before releasing the unmanaged scene pointer
+        // Extract skeleton + per-vertex influences before releasing the unmanaged scene pointer.
         AssimpSkeletonData? skeletonData = null;
         if (mesh->MNumBones > 0)
         {
-            skeletonData = new AssimpSkeletonData
-            {
-                BoneCount = mesh->MNumBones,
-                RootNode = ReadNodeHierarchy(scene->MRootNode)
-            };
-
-            for (uint i = 0; i < mesh->MNumBones; i++)
-            {
-                Bone* bone = mesh->MBones[i];
-                string boneName = bone->MName.AsString;
-
-                Matrix4x4 invBindPose = Unsafe.As<Matrix4x4, Matrix4x4>(ref Unsafe.AsRef<Matrix4x4>(&bone->MOffsetMatrix));
-                invBindPose = Matrix4x4.Transpose(invBindPose);
-
-                skeletonData.BoneInfo[boneName] = (i, invBindPose);
-            }
+            skeletonData = ReadSkeleton(scene, mesh, vertices, filePath);
         }
 
         _assimp.FreeScene(scene);
@@ -170,19 +159,66 @@ public class VulkanMeshManager : EngineClass, IDisposable
         BufferUsageFlags vertexUsage = BufferUsageFlags.VertexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
         BufferUsageFlags indexUsage = BufferUsageFlags.IndexBufferBit | BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr;
 
-        CreateGpuBuffer(vertices.ToArray(), vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
+        CreateGpuBuffer(vertices, vertexUsage, out Buffer vBuffer, out DeviceMemory vMemory);
         CreateGpuBuffer(indices.ToArray(), indexUsage, out Buffer iBuffer, out DeviceMemory iMemory);
 
         var blas = new VulkanBLAS(_vk, _device, _khrAccel);
-        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Count, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
+        blas.Build(_physicalDevice, vBuffer, (uint)vertices.Length, (uint)sizeof(Vertex), iBuffer, (uint)indices.Count, _buffer);
 
         return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData);
     }
 
+    /// <summary>
+    /// Reads bone names, inverse bind matrices and the node tree, and writes the strongest four normalised influences
+    /// into each vertex. Palette slot = Assimp bone index (the order <c>mesh->MBones</c> lists them in).
+    /// </summary>
+    private unsafe AssimpSkeletonData ReadSkeleton(Scene* scene, Mesh* mesh, Vertex[] vertices, string filePath)
+    {
+        uint boneCount = mesh->MNumBones;
+        var skeletonData = new AssimpSkeletonData
+        {
+            BoneCount = boneCount,
+            BoneNames = new string[boneCount],
+            RootNode = ReadNodeHierarchy(scene->MRootNode)
+        };
+
+        var weights = new SkinWeights(vertices.Length, boneCount);
+
+        for (uint i = 0; i < boneCount; i++)
+        {
+            Bone* bone = mesh->MBones[i];
+            string boneName = bone->MName.AsString;
+
+            // Assimp matrices are row-major with column vectors; System.Numerics uses row vectors, hence the transpose.
+            Matrix4x4 invBindPose = Matrix4x4.Transpose(bone->MOffsetMatrix);
+
+            if (skeletonData.BoneInfo.ContainsKey(boneName))
+                LogWarning($"'{filePath}': duplicate bone name '{boneName}'; slot {i} will not be driven.");
+            else
+                skeletonData.BoneInfo[boneName] = (i, invBindPose);
+
+            skeletonData.BoneNames[i] = boneName;
+
+            for (uint w = 0; w < bone->MNumWeights; w++)
+            {
+                VertexWeight vw = bone->MWeights[w];
+                weights.Add(vw.MVertexId, i, vw.MWeight);
+            }
+        }
+
+        int unweighted = weights.WriteTo(vertices);
+        if (unweighted > 0 || weights.RejectedInfluences > 0 || weights.DroppedInfluences > 0)
+        {
+            LogWarning($"'{filePath}': {unweighted} unweighted vertices, {weights.RejectedInfluences} invalid and " +
+                       $"{weights.DroppedInfluences} excess (>4) bone influences.");
+        }
+
+        return skeletonData;
+    }
+
     private static unsafe AssimpNodeData ReadNodeHierarchy(Node* node)
     {
-        Matrix4x4 transform = Unsafe.As<Matrix4x4, Matrix4x4>(ref Unsafe.AsRef<Matrix4x4>(&node->MTransformation));
-        transform = Matrix4x4.Transpose(transform);
+        Matrix4x4 transform = Matrix4x4.Transpose(node->MTransformation);
 
         var nodeData = new AssimpNodeData
         {
