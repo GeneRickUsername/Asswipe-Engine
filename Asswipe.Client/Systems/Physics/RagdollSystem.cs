@@ -166,6 +166,50 @@ public sealed class RagdollSystem : EntitySystem
         });
 
         TotalDynamicBodies = dynamicBodies;
+        FlushPendingImpulses();
+    }
+
+    private readonly List<(Entity Rig, string Bone, Vector3 Impulse, Vector3D<double> Point, int FramesLeft)> _pendingImpulses = new();
+
+    /// <summary>
+    /// Like <see cref="ApplyImpulse"/>, but if the body is about to exist (a partial chain or knockdown requested this frame,
+    /// whose bodies are created in this system's next update) the impulse waits for it, for a few frames at most.
+    /// </summary>
+    public void QueueImpulse(Entity rig, string bone, Vector3 impulse, Vector3D<double> worldPoint)
+    {
+        if (!ApplyImpulse(rig, bone, impulse, worldPoint))
+            _pendingImpulses.Add((rig, bone, impulse, worldPoint, 3));
+    }
+
+    private void FlushPendingImpulses()
+    {
+        for (int i = _pendingImpulses.Count - 1; i >= 0; i--)
+        {
+            var p = _pendingImpulses[i];
+            if (ApplyImpulse(p.Rig, p.Bone, p.Impulse, p.Point) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
+                _pendingImpulses.RemoveAt(i);
+            else
+                _pendingImpulses[i] = p with { FramesLeft = p.FramesLeft - 1 };
+        }
+    }
+
+    /// <summary>Rigs currently in <paramref name="mode"/>.</summary>
+    public int CountInMode(RagdollMode mode)
+    {
+        int n = 0;
+        foreach (var (rig, _) in _instances)
+            if (SkeletonHierarchy.IsAlive(rig) && rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode == mode) n++;
+        return n;
+    }
+
+    /// <summary>Dynamic bodies a mode would need on <paramref name="rig"/> (whole profile, or a chain).</summary>
+    public int BodiesFor(Entity rig, int chainDepth = -1)
+    {
+        if (!rig.Has<RagdollComponent>()) return 0;
+        var r = rig.Get<RagdollComponent>();
+        var profile = r.Profile.IsValid ? Proto.TryIndex<RagdollProfilePrototype>(r.Profile.Id!) : null;
+        if (profile == null) return 0;
+        return chainDepth < 0 ? profile.Bodies.Count : Math.Min(profile.Bodies.Count, chainDepth + 1);
     }
 
     // =========================================================================================================
@@ -221,10 +265,9 @@ public sealed class RagdollSystem : EntitySystem
     /// </summary>
     public void ExitRagdoll(Entity rig, float recoverySeconds = 0.4f)
     {
-        if (!TryGetRagdoll(rig, out _)) return;
-        ref var ragdoll = ref rig.Get<RagdollComponent>();
-        if (ragdoll.Mode == RagdollMode.Animated) return;
+        if (!TryGetRagdoll(rig, out var current) || current.Mode == RagdollMode.Animated) return;
 
+        // Structural changes first (they move the entity to another archetype); component refs are taken afterwards.
         if (recoverySeconds > 0f && SkeletonHierarchy.IsAlive(rig))
         {
             var snapshot = _evaluation.CaptureCurrentSnapshot(rig, "ragdoll-recovery", recoverySeconds);
@@ -240,6 +283,7 @@ public sealed class RagdollSystem : EntitySystem
         // the rest pose is restored next frame instead of leaving the bones where the ragdoll dropped them.
         if (!rig.Has<AnimationComponent>()) AddComponent(rig, new AnimationComponent());
 
+        ref var ragdoll = ref rig.Get<RagdollComponent>();
         ragdoll.Mode = RagdollMode.Animated;
         ragdoll.PhysicsWeight = 0f;
         ragdoll.ModeTime = 0f;
