@@ -43,11 +43,17 @@ public class MapLoader : EngineClass
     public virtual Dictionary<int, Entity> LoadMapFromYaml(string mapYamlContent)
     {
         var mapFile = _deserializer.Deserialize<MapFile>(mapYamlContent);
+        return LoadGroups(mapFile?.Entities);
+    }
+
+    /// <summary>Spawns format-1 entity groups (also the <c>entities:</c> section of a format-2 map).</summary>
+    public Dictionary<int, Entity> LoadGroups(List<EntityGroup>? groups)
+    {
         var spawnedUidToEntityMap = new Dictionary<int, Entity>();
 
-        if (mapFile?.Entities == null) return spawnedUidToEntityMap;
+        if (groups == null) return spawnedUidToEntityMap;
 
-        foreach (var group in mapFile.Entities)
+        foreach (var group in groups)
         {
             string protoName = group.Proto;
 
@@ -100,11 +106,11 @@ public class MapLoader : EngineClass
         // Base implementation does nothing. Overridden on the server.
     }
 
-    protected Dictionary<Type, Dictionary<string, object>> ParseComponentOverrides(List<Dictionary<string, object>> rawComponents)
+    public Dictionary<Type, Dictionary<string, object>> ParseComponentOverrides(List<Dictionary<string, object>> rawComponents)
     {
         // ... (keep your existing ParseComponentOverrides logic here)
         var overrides = new Dictionary<Type, Dictionary<string, object>>();
-        foreach (var compDict in rawComponents)
+        foreach (var compDict in rawComponents ?? new List<Dictionary<string, object>>())
         {
             if (!compDict.TryGetValue("type", out var typeObj) || typeObj is not string typeName)
                 continue;

@@ -326,6 +326,13 @@ public sealed partial class BepuPhysicsSystem
         return _physics.Simulation.Statics.Add(new StaticDescription(center, shape));
     }
 
+    /// <summary>A rotated static box (map geometry).</summary>
+    public StaticHandle AddStaticBox(Vector3 center, Quaternion rotation, Vector3 size)
+    {
+        var shape = _physics.Simulation.Shapes.Add(new Box(size.X, size.Y, size.Z));
+        return _physics.Simulation.Statics.Add(new StaticDescription(new RigidPose(center, Quaternion.Normalize(rotation)), shape));
+    }
+
     public void RemoveStatic(StaticHandle handle)
     {
         if (!_physics.Simulation.Statics.StaticExists(handle)) return;

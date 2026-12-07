@@ -4,6 +4,7 @@
 #   quit                        close the GLFW window
 #   visualizer:toggle:<Id>      open/close a debug window (SystemProfiler, EntityProfiler, FrameGraph)
 #   server:*                    server browser actions (ServerBrowserSystem)
+#   sp:*                        single player map list and pause menu (SinglePlayerSystem)
 
 # --- Shared pieces --------------------------------------------------------------------------------
 
@@ -127,6 +128,13 @@
       components:
       - type: WidgetText
         text: "Press ` for the developer console"
+    - widget: MenuButton
+      name: SinglePlayerButton
+      components:
+      - type: WidgetText
+        text: Single Player
+      - type: WidgetClickAction
+        action: screen:SinglePlayer
     - widget: MenuButton
       name: ServerBrowserButton
       components:
@@ -343,6 +351,199 @@
           disabled: [0.12, 0.14, 0.12, 0.7]
         - type: WidgetClickAction
           action: server:connect
+
+# --- Single player ----------------------------------------------------------------------------------
+
+- type: widget
+  id: MapRow
+  components:
+  - type: WidgetRect
+    size: [0, 30]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 0
+    padding: [8, 0, 8, 0]
+  - type: WidgetPanel
+    cornerRadius: 3
+  - type: WidgetStateColors
+    normal: [0.11, 0.11, 0.12, 1.0]
+    hovered: [0.17, 0.17, 0.19, 1.0]
+    pressed: [0.09, 0.09, 0.10, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: sp:select
+  - type: ListRow
+    list: maps
+  children:
+  - widget: Label
+    name: NameCell
+    components:
+    - type: WidgetRect
+      size: [250, 0]
+    - type: WidgetText
+      text: ""
+  - widget: Label
+    name: FileCell
+    components:
+    - type: WidgetRect
+      size: [200, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 14
+  - widget: Label
+    name: InfoCell
+    components:
+    - type: WidgetRect
+      size: [130, 0]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 14
+
+- type: widget
+  id: SinglePlayer
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: SinglePlayer
+    back: MainMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [640, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: SINGLE PLAYER
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: Scanning Assets/Maps...
+        color: [0.62, 0.62, 0.66, 1.0]
+        font: mono
+        fontSize: 13
+    - widget: HRow
+      name: Header
+      components:
+      - type: WidgetLayout
+        spacing: 0
+        padding: [8, 0, 8, 0]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [250, 0]
+        - type: WidgetText
+          text: Map
+          color: [1.0, 0.78, 0.25, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [200, 0]
+        - type: WidgetText
+          text: File
+          color: [1.0, 0.78, 0.25, 1.0]
+      - widget: Label
+        components:
+        - type: WidgetRect
+          size: [130, 0]
+        - type: WidgetText
+          text: Info
+          color: [1.0, 0.78, 0.25, 1.0]
+    - name: MapList               # rows are pooled into this container by SinglePlayerSystem
+      components:
+      - type: WidgetRect
+        size: [0, 292]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+        padding: [4, 4, 4, 4]
+      - type: WidgetPanel
+        color: [0.05, 0.05, 0.06, 1.0]
+        cornerRadius: 4
+    - widget: Label
+      name: EmptyLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.55, 0.55, 0.58, 1.0]
+        horizontalAlignment: Center
+    - widget: Label
+      name: DetailsLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.80, 0.80, 0.84, 1.0]
+    - widget: HRow
+      children:
+      - widget: BackButton
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [140, 40]
+        - type: WidgetText
+          text: Refresh
+        - type: WidgetClickAction
+          action: sp:refresh
+      - widget: Button
+        name: PlayButton
+        components:
+        - type: WidgetRect
+          size: [296, 40]
+        - type: WidgetText
+          text: Play
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+          disabled: [0.12, 0.14, 0.12, 0.7]
+        - type: WidgetClickAction
+          action: sp:play
+
+- type: widget
+  id: SinglePlayerPause
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: SinglePlayerPause
+  children:
+  - widget: MenuPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: PAUSED
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Resume
+      - type: WidgetClickAction
+        action: sp:resume
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Restart map
+      - type: WidgetClickAction
+        action: sp:restart
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Quit to main menu
+      - type: WidgetStateColors
+        normal: [0.40, 0.13, 0.13, 1.0]
+        hovered: [0.52, 0.17, 0.17, 1.0]
+        pressed: [0.30, 0.10, 0.10, 1.0]
+      - type: WidgetClickAction
+        action: sp:quit
 
 # --- Options (placeholder) --------------------------------------------------------------------------
 
