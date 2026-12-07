@@ -632,10 +632,11 @@
         text: Weapon Editor (coming soon)
       - type: WidgetInteractable
         enabled: false
-    - widget: Button
+    - widget: MenuButton
+      name: MapEditorButton
       components:
       - type: WidgetText
-        text: Map Editor (coming soon)
-      - type: WidgetInteractable
-        enabled: false
+        text: Map Editor
+      - type: WidgetClickAction
+        action: screen:MapEditor
     - widget: BackButton

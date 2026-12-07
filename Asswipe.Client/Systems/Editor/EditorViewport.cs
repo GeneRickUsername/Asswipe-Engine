@@ -42,6 +42,8 @@ public sealed class EditorViewport
 
     public float Yaw, Pitch = 0.15f, Distance = 3.2f;
     public Vector3 FocusOffset = new(0f, 1.0f, 0f);
+    /// <summary>Furthest zoom (m). The Map Editor raises it to frame whole levels.</summary>
+    public float MaxDistance = 40f;
 
     private const float OrbitSensitivity = 0.008f;
     private const float PanSensitivity = 0.0015f;
@@ -137,7 +139,7 @@ public sealed class EditorViewport
         }
 
         if (!captured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
-            Distance = Math.Clamp(Distance * MathF.Max(0.1f, 1f - Input.ScrollDelta.Y * 0.12f), 0.3f, 40f);
+            Distance = Math.Clamp(Distance * MathF.Max(0.1f, 1f - Input.ScrollDelta.Y * 0.12f), 0.3f, MaxDistance);
 
         Basis(out Vector3 forward, out Vector3 r, out Vector3 u);
         var look = new Matrix4x4(r.X, r.Y, r.Z, 0, u.X, u.Y, u.Z, 0, -forward.X, -forward.Y, -forward.Z, 0, 0, 0, 0, 1);
