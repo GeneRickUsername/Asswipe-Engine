@@ -30,10 +30,12 @@ public sealed partial class CombatConsoleCommands : EntitySystem
             "Hit a bone from the front with an impulse; prints the reaction tier the shared rules picked.", Hit);
         RegisterMoreCommands();
         RegisterMovementCommands();
+        RegisterWeaponCommands();
     }
 
     partial void RegisterMoreCommands();
     partial void RegisterMovementCommands();
+    partial void RegisterWeaponCommands();
 
     public bool TryGetTarget(ConsoleContext ctx, int index, out Entity entity)
     {

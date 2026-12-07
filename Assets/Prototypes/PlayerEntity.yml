@@ -164,3 +164,9 @@
       lateralOffset: 0.0
       restLocalOffset: [-0.31, 1.07, 0.15]
   # - type: Player
+  - type: Loadout
+    slots: [Sword, ThrowingKnives, Pistol, Bow, Hammer]
+    offhand: RoundShield
+    unarmed: Fists
+    start: 0
+  - type: CombatAction

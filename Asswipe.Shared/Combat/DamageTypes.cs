@@ -20,6 +20,22 @@ public enum DamageType : byte
     Throwable
 }
 
+/// <summary>What the defender's guard, footwork or posture did with a hit before armor.</summary>
+public enum DefenseOutcome : byte
+{
+    None = 0,
+    /// <summary>Sidestep/backdash evasion frames: the hit passes through.</summary>
+    Evaded,
+    /// <summary>A high attack (or a head/neck shot) over a ducking defender.</summary>
+    Ducked,
+    /// <summary>Guard raised just in time: no damage, the attacker is knocked off balance.</summary>
+    Parried,
+    /// <summary>Taken on the guard or shield: chip damage and reduced impulse; shields resolve projectiles as armor.</summary>
+    Blocked,
+    /// <summary>Blocked, but the impulse beat the guard: reduced absorption and the defender staggers.</summary>
+    GuardBroken
+}
+
 /// <summary>What happened at the armor.</summary>
 public enum PenetrationOutcome : byte
 {
@@ -51,6 +67,10 @@ public struct DamageInput
     /// <summary>Projectile data for Ballistic/Arrow hits.</summary>
     public AmmunitionComponent Ammo;
     public bool HasAmmo;
+    /// <summary>Melee/throw height band: high attacks miss a ducking defender.</summary>
+    public Asswipe.Shared.Prototypes.Combat.AttackHeight Height;
+    /// <summary>A swing or thrust (as opposed to a projectile). Guards without a shield only stop melee.</summary>
+    public bool IsMelee;
 
     public static DamageInput Projectile(DamageType type, in AmmunitionComponent ammo, float velocityMps, float baseDamage) => new()
     {
@@ -71,7 +91,8 @@ public struct DamageInput
         VelocityMps = velocityMps,
         BaseDamage = baseDamage,
         Sharpness = sharpness,
-        Direction = -Vector3.UnitZ
+        Direction = -Vector3.UnitZ,
+        IsMelee = type is DamageType.Blade or DamageType.Blunt or DamageType.Unarmed
     };
 
     public readonly DamageInput WithDirection(Vector3 direction)

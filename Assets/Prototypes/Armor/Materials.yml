@@ -76,3 +76,14 @@
   ricochetAngleDegrees: 65
   density: 1300
   wearRate: 0.12
+
+# Shield boards. Stops pistol rounds only with a steel facing; arrows stick, blades bite but rarely cut through.
+- type: armorMaterial
+  id: Wood
+  utsMpa: 40
+  hardness: 0.25
+  cutResistance: 12
+  bluntTransfer: 0.3
+  ricochetAngleDegrees: 85
+  density: 600
+  wearRate: 0.1

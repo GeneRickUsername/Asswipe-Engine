@@ -1,0 +1,199 @@
+# Combat weapons (CombatWeaponPrototype). Every hit goes through the shared damage model (Asswipe.Shared/Combat):
+#   melee momentum  = massKg * swingSpeed  (N*s; heavy attacks swing 1.6x the mass)
+#   guardStrength   = biggest momentum the guard holds before it breaks
+#   parryWindow     = seconds after raising the guard in which a melee or thrown hit is deflected (attacker staggers)
+#   shieldLayers    = what a blocked bullet, arrow or blade has to get through first (outermost first)
+# Combo attacks: windup / active / recovery seconds. Pressing attack in the chain window plays the next one; pressing
+# throw during recovery chains a cut into a throw (cut-to-throw) with a short windup and a faster release.
+
+- type: combatWeapon
+  id: Fists
+  kind: Unarmed
+  damageType: Unarmed
+  massKg: 3
+  swingSpeed: 8
+  baseDamage: 10
+  reach: 0.9
+  drawTime: 0.1
+  guardArcDegrees: 80
+  guardAbsorb: 0.35
+  guardStrength: 14
+  parryWindow: 0.12
+  combo:
+  - { name: Jab, windup: 0.06, active: 0.06, recovery: 0.14, speedScale: 0.9, damageScale: 0.8, lunge: 0.1 }
+  - { name: Cross, windup: 0.08, active: 0.07, recovery: 0.18, damageScale: 1.0, lunge: 0.15 }
+  - { name: Hook, windup: 0.12, active: 0.08, recovery: 0.25, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2 }
+  heavy: { name: Kick, windup: 0.2, active: 0.1, recovery: 0.35, speedScale: 1.1, damageScale: 1.8, lunge: 0.3 }
+  throwable: false
+
+- type: combatWeapon
+  id: Claws
+  kind: Unarmed
+  damageType: Blade
+  massKg: 4
+  swingSpeed: 7
+  baseDamage: 18
+  sharpness: 0.6
+  reach: 1.4
+  guardArcDegrees: 60
+  guardAbsorb: 0.2
+  guardStrength: 12
+  parryWindow: 0
+  combo:
+  - { name: Swipe, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.3 }
+  - { name: Swipe2, windup: 0.2, active: 0.12, recovery: 0.5, damageScale: 1.2, lunge: 0.3 }
+  heavy: { name: Pounce, windup: 0.45, active: 0.15, recovery: 0.7, speedScale: 1.3, damageScale: 1.8, lunge: 1.2 }
+
+- type: combatWeapon
+  id: Sword
+  kind: Blade
+  damageType: Blade
+  massKg: 1.5
+  swingSpeed: 12
+  baseDamage: 40
+  sharpness: 0.9
+  reach: 1.5
+  drawTime: 0.3
+  guardArcDegrees: 110
+  guardAbsorb: 0.6
+  guardStrength: 30
+  parryWindow: 0.18
+  throwable: true
+  throwSpeed: 13
+  combo:
+  - { name: Slash, windup: 0.1, active: 0.1, recovery: 0.22, lunge: 0.2 }
+  - { name: Backslash, windup: 0.1, active: 0.1, recovery: 0.24, damageScale: 1.05, lunge: 0.2 }
+  - { name: Thrust, windup: 0.16, active: 0.1, recovery: 0.32, speedScale: 1.1, damageScale: 1.3, lunge: 0.45 }
+  heavy: { name: Overhead, windup: 0.32, active: 0.12, recovery: 0.45, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3 }
+
+- type: combatWeapon
+  id: Knife
+  kind: Blade
+  damageType: Blade
+  massKg: 0.6
+  swingSpeed: 13
+  baseDamage: 25
+  sharpness: 0.95
+  reach: 1.0
+  drawTime: 0.15
+  guardArcDegrees: 70
+  guardAbsorb: 0.3
+  guardStrength: 12
+  parryWindow: 0.12
+  throwable: true
+  throwSpeed: 17
+  combo:
+  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, lunge: 0.15 }
+  - { name: Slash, windup: 0.07, active: 0.07, recovery: 0.16, lunge: 0.15 }
+
+# Stack of throwing knives: each throw spends one; empty means the slot falls back to fists.
+- type: combatWeapon
+  id: ThrowingKnives
+  kind: Throwable
+  damageType: Blade
+  massKg: 0.25
+  swingSpeed: 13
+  baseDamage: 25
+  sharpness: 0.9
+  reach: 0.9
+  drawTime: 0.1
+  throwSpeed: 18
+  count: 6
+  throwable: true
+  guardStrength: 8
+  combo:
+  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, lunge: 0.1 }
+
+- type: combatWeapon
+  id: Hammer
+  twoHanded: true
+  kind: Blunt
+  damageType: Blunt
+  massKg: 5
+  swingSpeed: 9
+  baseDamage: 50
+  reach: 1.4
+  drawTime: 0.45
+  guardArcDegrees: 90
+  guardAbsorb: 0.5
+  guardStrength: 45
+  parryWindow: 0.1
+  throwable: true
+  throwSpeed: 9
+  combo:
+  - { name: Swing, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.2 }
+  - { name: Upswing, windup: 0.28, active: 0.12, recovery: 0.45, damageScale: 1.1, lunge: 0.2 }
+  heavy: { name: Slam, windup: 0.55, active: 0.15, recovery: 0.7, speedScale: 1.2, damageScale: 1.6, height: High, lunge: 0.35 }
+
+# Offhand shield: steel boss and facing over a wooden board. Stops pistol rounds and arrows (not rifle rounds),
+# absorbs most melee, and its bash is a short blunt shove.
+- type: combatWeapon
+  id: RoundShield
+  kind: Shield
+  damageType: Blunt
+  massKg: 4
+  swingSpeed: 5
+  baseDamage: 8
+  reach: 0.9
+  drawTime: 0.3
+  guardArcDegrees: 140
+  guardAbsorb: 0.85
+  guardStrength: 60
+  parryWindow: 0.15
+  shieldLayers:
+  - { material: MildSteel, thicknessMm: 2.5 }
+  - { material: Wood, thicknessMm: 18 }
+  combo:
+  - { name: Bash, windup: 0.12, active: 0.1, recovery: 0.3, lunge: 0.35 }
+
+- type: combatWeapon
+  id: Pistol
+  kind: Firearm
+  ammo: Pistol9mm
+  magazineSize: 15
+  fireInterval: 0.18
+  reloadTime: 1.3
+  drawTime: 0.25
+  massKg: 1
+  swingSpeed: 7
+  baseDamage: 12
+  damageType: Blunt
+  guardStrength: 10
+  combo:
+  - { name: PistolWhip, windup: 0.1, active: 0.08, recovery: 0.25, lunge: 0.15 }
+
+- type: combatWeapon
+  id: Rifle
+  twoHanded: true
+  kind: Firearm
+  ammo: Rifle556
+  magazineSize: 30
+  fireInterval: 0.1
+  reloadTime: 2.2
+  drawTime: 0.5
+  massKg: 3.5
+  swingSpeed: 7
+  baseDamage: 20
+  damageType: Blunt
+  guardStrength: 20
+  combo:
+  - { name: ButtStroke, windup: 0.18, active: 0.1, recovery: 0.35, lunge: 0.2 }
+
+- type: combatWeapon
+  id: Bow
+  twoHanded: true
+  kind: Bow
+  ammo: Arrow
+  magazineSize: 1
+  fireInterval: 0.2
+  reloadTime: 0.35
+  drawSeconds: 0.6
+  drawTime: 0.3
+  massKg: 1
+  swingSpeed: 6
+  baseDamage: 8
+  damageType: Blunt
+  guardStrength: 8
+  count: 20
+  combo:
+  - { name: BowSwat, windup: 0.12, active: 0.08, recovery: 0.3, lunge: 0.1 }

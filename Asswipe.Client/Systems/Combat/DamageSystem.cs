@@ -4,6 +4,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
@@ -19,7 +20,7 @@ namespace Asswipe.Client.Systems.Combat;
 public readonly record struct CharacterRayHit(Entity Target, string Bone, BoneColliderDefinition Collider, Vector3D<double> Point, Vector3 Normal, float Distance);
 
 /// <summary>One character hit by <see cref="DamageSystem.Fire"/> or <see cref="DamageSystem.Strike"/>.</summary>
-public readonly record struct AppliedHit(CharacterRayHit Hit, DamageResult Result, bool Lethal);
+public readonly record struct AppliedHit(CharacterRayHit Hit, DamageResult Result, bool Lethal, DefenseOutcome Defense = DefenseOutcome.None);
 
 /// <summary>
 /// The shared damage pipeline for players and enemies.
@@ -170,10 +171,68 @@ public sealed class DamageSystem : EntitySystem
     public AppliedHit ApplyHit(in CharacterRayHit hit, DamageInput input, Entity attacker = default)
     {
         Entity target = hit.Target;
-        var stack = ArmorAt(target, hit.Bone, hit.Collider.Zone, hit.Normal);
-        var result = Evaluate(input, hit.Normal, stack, hit.Collider.Zone);
+        HitZone zone = hit.Collider.Zone;
 
-        // Wear the plates that took it.
+        // 1. Defense: evasion, ducking, guard (see DefenseRules).
+        var defender = DefenderOf(target, out var guard);
+        var defense = DefenseRules.Resolve(defender, input, zone);
+        if (defense != DefenseOutcome.None)
+        {
+            var defended = new HitDefendedEvent(target, attacker, hit.Bone, defense, input.Type, input.Momentum);
+            EventBus.Send(ref defended);
+        }
+
+        if (defense is DefenseOutcome.Evaded or DefenseOutcome.Ducked or DefenseOutcome.Parried)
+            return Record(new AppliedHit(hit, new DamageResult { Outcome = PenetrationOutcome.Stopped, PlateWear = Array.Empty<float>() }, false, defense));
+
+        DamageResult result;
+        IReadOnlyList<ArmorStackEntry> stack = Array.Empty<ArmorStackEntry>();
+        HitFlags flags = HitFlags.None;
+        bool resolved = false;
+        result = default;
+
+        if (defense is DefenseOutcome.Blocked or DefenseOutcome.GuardBroken && guard != null)
+        {
+            float absorb = defense == DefenseOutcome.GuardBroken ? guard.GuardAbsorb * 0.5f : guard.GuardAbsorb;
+            if (guard.ShieldLayers.Count > 0 && input.Type != DamageType.Unarmed && input.Type != DamageType.Blunt)
+            {
+                // The shield is armor in front of the body: run the hit through its layers first.
+                var shieldPlate = new ArmorPlateDefinition { Name = guard.ID, CoverageDegrees = 180f, Layers = guard.ShieldLayers };
+                var shieldResult = Evaluate(input, -input.Direction, new[] { new ArmorStackEntry(shieldPlate, 1f) }, zone);
+                if (shieldResult.Outcome == PenetrationOutcome.Full)
+                {
+                    // Punched through the shield: continue into the body with what is left.
+                    float keep = shieldResult.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps);
+                    input.BaseDamage *= keep;
+                    input.VelocityMps = shieldResult.ResidualVelocityMps;
+                }
+                else
+                {
+                    result = shieldResult;
+                    result.BodyDamage *= 1f - absorb;
+                    result.Impulse = input.Momentum * (defense == DefenseOutcome.GuardBroken ? 1f : 1f - absorb * 0.6f);
+                    result.PlateWear = Array.Empty<float>();
+                    resolved = true;
+                }
+            }
+            if (!resolved)
+            {
+                stack = ArmorAt(target, hit.Bone, zone, hit.Normal);
+                result = Evaluate(input, hit.Normal, stack, zone);
+                result.BodyDamage *= 1f - absorb;
+                if (defense == DefenseOutcome.Blocked) result.Impulse *= 1f - absorb * 0.6f;
+                resolved = true;
+            }
+            if (defense == DefenseOutcome.Blocked) flags |= HitFlags.Blocked;
+        }
+
+        if (!resolved)
+        {
+            stack = ArmorAt(target, hit.Bone, zone, hit.Normal);
+            result = Evaluate(input, hit.Normal, stack, zone);
+        }
+
+        // 2. Wear the plates that took it.
         if (target.Has<ArmorComponent>() && result.PlateWear is { Length: > 0 })
         {
             ref var armor = ref target.Get<ArmorComponent>();
@@ -186,7 +245,7 @@ public sealed class DamageSystem : EntitySystem
                 }
         }
 
-        // Health (structural add first, then refs).
+        // 3. Health (structural add first, then refs).
         if (!target.Has<HealthComponent>()) AddComponent(target, new HealthComponent());
         ref var health = ref target.Get<HealthComponent>();
         if (!health.Initialized) { health.Current = health.Max; health.Initialized = true; }
@@ -195,21 +254,59 @@ public sealed class DamageSystem : EntitySystem
         bool lethal = !wasDead && health.Current <= 0f;
         float healthLeft = health.Current;
 
-        HitFlags flags = HitFlags.None;
         if (lethal || wasDead) flags |= HitFlags.Lethal;
         if (result.Glancing) flags |= HitFlags.Glancing;
 
+        // 4. Reaction and events.
         Vector3 pushDir = result.Outcome == PenetrationOutcome.Ricochet ? -hit.Normal : input.Direction;
         var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags);
         if (!wasDead || result.Impulse > 0f) EventBus.Send(ref reactionEvent);
 
-        var dealt = new DamageDealtEvent(target, attacker, hit.Bone, hit.Collider.Zone, input.Type, result, healthLeft, lethal);
+        var dealt = new DamageDealtEvent(target, attacker, hit.Bone, zone, input.Type, result, healthLeft, lethal);
         EventBus.Send(ref dealt);
 
-        var applied = new AppliedHit(hit, result, lethal);
+        // Blades that bounce off hard armor (or a shield) jar the attacker.
+        if (result.Recoil >= 0.5f && SkeletonHierarchy.IsAlive(attacker))
+        {
+            var recoil = new HitDefendedEvent(target, attacker, hit.Bone, DefenseOutcome.None, input.Type, input.Momentum * result.Recoil);
+            EventBus.Send(ref recoil);
+        }
+
+        return Record(new AppliedHit(hit, result, lethal, defense));
+    }
+
+    private AppliedHit Record(AppliedHit applied)
+    {
         RecentHits.Add(applied);
         if (RecentHits.Count > 32) RecentHits.RemoveAt(0);
         return applied;
+    }
+
+    /// <summary>Guard, duck and evasion state of a character (from CombatAction, CombatMovement and Loadout).</summary>
+    public DefenderState DefenderOf(Entity target, out CombatWeaponPrototype? guard)
+    {
+        guard = null;
+        var state = new DefenderState { Facing = Vector3.Transform(Vector3.UnitZ, target.Get<TransformComponent>().Rotation) };
+        if (target.Has<CombatMovementComponent>()) state.Evading = target.Get<CombatMovementComponent>().Evading;
+        if (target.Has<CombatActionComponent>())
+        {
+            ref var action = ref target.Get<CombatActionComponent>();
+            state.Ducking = action.Ducking;
+            state.Blocking = action.Blocking && !action.Staggered;
+            state.BlockTime = action.BlockTime;
+        }
+        if (target.Has<LoadoutComponent>())
+        {
+            ref var loadout = ref target.Get<LoadoutComponent>();
+            CombatWeaponPrototype? inHand = null;
+            if (loadout.Current >= 0 && loadout.Current < loadout.Slots.Count && !(loadout.Thrown?[loadout.Current] ?? false))
+                inHand = Proto.TryIndex<CombatWeaponPrototype>(loadout.Slots[loadout.Current].Id ?? string.Empty);
+            if (loadout.Offhand.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(loadout.Offhand.Id!);
+            guard ??= inHand;
+            if (guard == null && loadout.Unarmed.IsValid) guard = Proto.TryIndex<CombatWeaponPrototype>(loadout.Unarmed.Id!);
+        }
+        state.Guard = guard;
+        return state;
     }
 
     /// <summary>

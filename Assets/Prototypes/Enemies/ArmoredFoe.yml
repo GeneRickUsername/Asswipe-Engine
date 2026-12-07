@@ -27,3 +27,10 @@
     runSpeed: 3.8
     jumpSpeed: 3.5
     wallRunMaxTime: 0
+  - type: Loadout
+    slots: [Sword]
+    offhand: RoundShield
+    unarmed: Fists
+    start: 0
+  - type: CombatAction
+    staggerTime: 0.6
