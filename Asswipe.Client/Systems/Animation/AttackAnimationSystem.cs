@@ -26,7 +26,7 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item><b>Timing</b> follows the action state: the windup pose eases in over the windup, the strike pose snaps in over
 /// the active window, the strike overshoots for follow-through at the start of the recovery, and everything eases back
 /// to locomotion by the recovery's end. Chained combo links blend straight from one strike into the next windup.</item>
-/// <item><b>IK</b>: at the IkTargets stage, the striking limb's FABRIK target (and the other limbs the override poses) is
+/// <item><b>IK</b>: at the IkOverrides stage, the striking limb's FABRIK target (and the other limbs the override poses) is
 /// moved onto the posed effector, so the solver extends the arm or leg to the strike instead of pulling it back to the
 /// walk cycle's target.</item>
 /// </list>
@@ -71,7 +71,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 Last = (windup, strike * (1f + follow * (attack.Upper?.Overshoot ?? attack.Lower?.Overshoot ?? 0f)), attack.Upper != null, attack.Lower != null);
                 break;
 
-            case PoseEvaluationStage.IkTargets:
+            case PoseEvaluationStage.IkOverrides:
                 PlaceTargets(rig, attack, ev);
                 break;
         }

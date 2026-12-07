@@ -76,6 +76,27 @@ public static class RigPoseMath
         CharMatrix(rig, bone, working).Translation;
 
     /// <summary>
+    /// Turns one bone by a character-space rotation about its own joint (twisting the spine toward the look, tilting the
+    /// neck): the working sample's local rotation is rewritten so the bone's character-space rotation gains
+    /// <paramref name="charRotation"/> on top. Everything below it follows.
+    /// </summary>
+    public static void RotateBoneInCharSpace(Entity rig, Entity bone, Dictionary<string, BonePoseSample> working, Quaternion charRotation)
+    {
+        if (!SkeletonHierarchy.IsAlive(bone) || !bone.Has<BoneComponent>()) return;
+        string name = bone.Get<BoneComponent>().BoneName;
+        if (!working.TryGetValue(name, out var sample)) return;
+        if (!SkeletonHierarchy.TryGetParent(bone, out Entity parent)) return;
+        Matrix4x4 parentChar = parent == rig ? Matrix4x4.Identity : CharMatrix(rig, parent, working);
+        if (!Matrix4x4.Decompose(parentChar, out _, out Quaternion parentRot, out _)) return;
+        parentRot = Quaternion.Normalize(parentRot);
+        Quaternion charRot = Quaternion.Concatenate(Quaternion.Normalize(sample.Rotation), parentRot);
+        Quaternion local = Quaternion.Concatenate(Quaternion.Concatenate(charRot, charRotation), Quaternion.Inverse(parentRot));
+        if (!float.IsFinite(local.X) || !float.IsFinite(local.W)) return;
+        sample.Rotation = Quaternion.Normalize(local);
+        working[name] = sample;
+    }
+
+    /// <summary>
     /// Rotates the whole body by a character-space rotation about a pivot and then moves it by an offset, by rewriting the
     /// root bone's local sample. Everything below the root follows.
     /// </summary>

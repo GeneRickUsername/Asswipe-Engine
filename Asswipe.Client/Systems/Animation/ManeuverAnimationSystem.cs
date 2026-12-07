@@ -28,7 +28,7 @@ namespace Asswipe.Client.Systems.Animation;
 ///
 /// <para>The body is kept on the ground by foot planting: after the pose is blended, the root bone is lowered so the
 /// lower foot sits at its rest height, which is what makes a deep crouch bend the knees instead of sinking the model.
-/// At the IkTargets stage the limbs' FABRIK targets are moved onto the posed limbs, so the solver follows the maneuver
+/// At the IkOverrides stage the limbs' FABRIK targets are moved onto the posed limbs, so the solver follows the maneuver
 /// rather than the walk cycle's targets.</para>
 ///
 /// Poses are cached <see cref="PosePrototype"/> assets (<c>Assets/Prototypes/Poses</c>), fetched through the event's pose
@@ -74,7 +74,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         switch (ev.Stage)
         {
             case PoseEvaluationStage.Overlay: Pose(rig, ref move, ev); break;
-            case PoseEvaluationStage.IkTargets: PlaceTargets(rig, in move, ev); break;
+            case PoseEvaluationStage.IkOverrides: PlaceTargets(rig, in move, ev); break;
         }
     }
 

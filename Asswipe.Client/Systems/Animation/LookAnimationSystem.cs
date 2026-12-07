@@ -1,0 +1,73 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Animation;
+using Asswipe.Shared.Movement;
+
+namespace Asswipe.Client.Systems.Animation;
+
+/// <summary>
+/// Upper-body aim: the spine, chest and neck turn toward the character's <see cref="AimComponent"/> look on top of
+/// whatever the body is doing (Overlay stage). In free roam (tank mode) this is the twist the body makes before its feet
+/// catch up: once the look is past <see cref="CombatMovementComponent.TurnInPlaceThreshold"/> the body turns and the
+/// feet step round (<see cref="TurnStepAnimationSystem"/>). On a lane (side view) the body faces whichever way along the
+/// track the cursor is and this bends the chest and head up or down toward it. Fades out for maneuvers.
+/// </summary>
+public sealed partial class LookAnimationSystem : EntitySystem
+{
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+
+    /// <summary>Largest yaw the upper body takes up (degrees); the body turns for the rest.</summary>
+    public float MaxYaw = 70f;
+    /// <summary>Largest pitch the chest and head take up (degrees).</summary>
+    public float MaxPitch = 55f;
+    /// <summary>How fast the twist follows the look (1/s).</summary>
+    public float Response = 14f;
+
+    // Share of the twist per bone: spine, chest, neck.
+    private static readonly (string Bone, float Yaw, float Pitch)[] Chain = { ("spine", 0.25f, 0.2f), ("chest", 0.4f, 0.35f), ("neck", 0.35f, 0.45f) };
+
+    private readonly Dictionary<Entity, (float Yaw, float Pitch, float Weight)> _state = new();
+    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+
+    /// <summary>Last applied twist for a rig (degrees; tests, debug).</summary>
+    public (float Yaw, float Pitch) LastTwist(Entity rig) =>
+        _state.TryGetValue(rig, out var s) ? (s.Yaw * s.Weight * 180f / MathF.PI, s.Pitch * s.Weight * 180f / MathF.PI) : (0f, 0f);
+
+    [Event]
+    public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
+    {
+        if (ev.Stage != PoseEvaluationStage.Overlay) return;
+        Entity rig = ev.RootEntity;
+        if (!rig.Has<AimComponent>() || !rig.Has<CombatMovementComponent>()) return;
+        var aim = rig.Get<AimComponent>();
+        var move = rig.Get<CombatMovementComponent>();
+        if (!aim.Initialized || (move.PlayerControlled && !move.FollowLook)) { _state.Remove(rig); return; }
+
+        const float deg = MathF.PI / 180f;
+        float yaw = Math.Clamp(LaneMath.WrapAngle(aim.Yaw - move.Yaw), -MaxYaw * deg, MaxYaw * deg);
+        float pitch = Math.Clamp(aim.Pitch, -MaxPitch * deg, MaxPitch * deg);
+        float weight = move.Maneuver == Maneuver.None ? 1f : 0f;
+
+        float k = 1f - MathF.Exp(-Response * MathF.Max(0f, ev.DeltaTime));
+        (float Yaw, float Pitch, float Weight) s = _state.TryGetValue(rig, out var prev) ? prev : (yaw, pitch, weight);
+        s = (s.Yaw + (yaw - s.Yaw) * k, s.Pitch + (pitch - s.Pitch) * k, s.Weight + (weight - s.Weight) * k);
+        _state[rig] = s;
+        if (s.Weight < 0.01f || (MathF.Abs(s.Yaw) < 1e-3f && MathF.Abs(s.Pitch) < 1e-3f)) return;
+
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        foreach (var (name, yawShare, pitchShare) in Chain)
+        {
+            if (!_bones.TryGetValue(name, out var bone)) continue;
+            // Character space: +Y up (a positive yaw turns forward toward the character's left, like AimComponent.Yaw),
+            // +X left (a negative turn about it tips forward up, so the look rises).
+            var rot = Quaternion.Concatenate(
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, -s.Pitch * pitchShare * s.Weight),
+                Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Yaw * yawShare * s.Weight));
+            RigPoseMath.RotateBoneInCharSpace(rig, bone, ev.WorkingBones, rot);
+        }
+    }
+}

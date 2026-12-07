@@ -20,7 +20,13 @@ public enum PoseEvaluationStage : byte
     /// The pose is final: place IK effector targets from it (ProceduralLocomotionSystem writes FabrikChainSource targets).
     /// Do not change <see cref="PoseEvaluationEvent.WorkingBones"/> here. FABRIKSolverSystem solves them in PostPhysics.
     /// </summary>
-    IkTargets
+    IkTargets,
+
+    /// <summary>
+    /// After every IkTargets handler: override layers (maneuvers, attacks, turn stepping) move the targets locomotion placed.
+    /// Handlers within one stage run in reflection order, so anything that must win over the gait's targets goes here.
+    /// </summary>
+    IkOverrides
 }
 
 /// <summary>

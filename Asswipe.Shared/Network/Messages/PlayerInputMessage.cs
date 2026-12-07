@@ -24,6 +24,8 @@ public enum PlayerButtons : uint
     FirearmDrawn = 1 << 15,
     Trigger = 1 << 16,
     TriggerPull = 1 << 17, // edge
+    FollowLook = 1 << 18,  // the body follows the aim (aim camera on)
+    LaneControls = 1 << 19, // side-view lane controls (the camera frames the lane from the side); off = tank controls
 }
 
 /// <summary>
