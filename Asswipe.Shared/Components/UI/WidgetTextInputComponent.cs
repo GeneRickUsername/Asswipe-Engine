@@ -1,4 +1,4 @@
-namespace Asswipe.Shared.Components.UI;
+﻿namespace Asswipe.Shared.Components.UI;
 
 /// <summary>
 /// Editable single-line text field. Needs WidgetText (draws the value) and WidgetInteractable (focus by click).
@@ -39,4 +39,4 @@ public struct WidgetTextInputComponent : IComponent
     }
 }
 
-public readonly record struct WidgetTextSubmittedEvent(Entity Widget, string Action, string Text);
+

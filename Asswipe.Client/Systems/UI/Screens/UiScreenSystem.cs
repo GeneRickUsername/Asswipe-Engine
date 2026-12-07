@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.UI.DevTools;
@@ -156,5 +156,4 @@ public sealed class UiScreenSystem : EntitySystem
     }
 }
 
-/// <summary>Raised after a screen was spawned (or with an empty id when all screens closed).</summary>
-public readonly record struct UiScreenChangedEvent(string ScreenId, Entity Root);
+

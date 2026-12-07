@@ -184,3 +184,4 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         return baseOffset + forwardDir * stridePos + Vector3.UnitY * lift;
     }
 }
+

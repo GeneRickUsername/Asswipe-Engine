@@ -1,12 +1,4 @@
-namespace Asswipe.Shared.Components.UI;
-
-public enum ConsoleLineKind : byte
-{
-    Input,
-    Output,
-    Success,
-    Error
-}
+﻿namespace Asswipe.Shared.Components.UI;
 
 /// <summary>
 /// State of the developer console, stored on its root widget. The console stays spawned and is shown/hidden
@@ -32,3 +24,4 @@ public struct DevConsoleComponent : IComponent
         Dirty = true;
     }
 }
+

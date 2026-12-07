@@ -1,4 +1,4 @@
-namespace Asswipe.Shared.Components.UI;
+﻿namespace Asswipe.Shared.Components.UI;
 
 /// <summary>
 /// Raises a <see cref="WidgetClickedEvent"/> carrying <see cref="Action"/> when the widget is clicked,
@@ -14,4 +14,4 @@ public struct WidgetClickActionComponent : IComponent
     }
 }
 
-public readonly record struct WidgetClickedEvent(Entity Widget, string Action);
+

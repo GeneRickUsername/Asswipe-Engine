@@ -1,20 +1,6 @@
-using System.Numerics;
+﻿using System.Numerics;
 
 namespace Asswipe.Shared.Components.UI;
-
-public enum WidgetLayoutDirection : byte
-{
-    Vertical,
-    Horizontal
-}
-
-public enum WidgetAlignment : byte
-{
-    Start,
-    Center,
-    End,
-    Stretch
-}
 
 /// <summary>
 /// Turns a widget into a stacking container: visible children are placed one after another along
@@ -43,3 +29,4 @@ public struct WidgetLayoutComponent : IComponent
         MainAlignment = WidgetAlignment.Start;
     }
 }
+
