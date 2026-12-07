@@ -1,15 +1,32 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.IK;
 
+/// <summary>
+/// Procedural locomotion in the spirit of <i>Animation Bootcamp: An Indie Approach to Procedural Animation</i>:
+/// gameplay movement stays authoritative and responsive, and the animation follows it.
+///
+/// <para><b>Update (PrePhysics / 10)</b> owns time: a spring makes the animation's speed estimate follow gameplay
+/// <see cref="ProceduralLocomotionComponent.MoveSpeed"/>, the two speed tiers around it are picked and eased, and the
+/// cycle phase advances by <em>ground distance</em> (one cycle = two steps of the tier-blended stride), so planted feet
+/// move exactly with the ground.</para>
+///
+/// <para><b>PoseEvaluationEvent</b> (raised by AnimationEvaluationSystem, Main / -50) owns the pose:
+/// <see cref="PoseEvaluationStage.Locomotion"/> blends the gait pose sequences into the working bones (cached
+/// <c>PosePrototype</c>s, non-linear curves), and <see cref="PoseEvaluationStage.IkTargets"/> places each limb's
+/// FABRIK target from the final committed pose. FABRIKSolverSystem (PostPhysics / 0) solves on top of it.
+/// No pose data is evaluated anywhere else, so there is one pose pipeline, not two.</para>
+/// </summary>
 public sealed partial class ProceduralLocomotionSystem : EntitySystem
 {
     private readonly QueryDescription _locoQueryDesc = new QueryDescription()
@@ -24,7 +41,9 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
     private readonly List<Entity> _rigs = new();
     private readonly List<Entity> _invalidRigs = new();
-    private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
+    private readonly Dictionary<Entity, (Entity SkeletonRoot, Dictionary<string, Entity> Bones)> _boneLookups = new();
+    private readonly List<Entity> _deadLookups = new();
+    private readonly GaitSequenceSampler _sampler = new();
 
     public override void Update(float deltaTime)
     {
@@ -33,10 +52,24 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
         float dt = MathF.Min(deltaTime, 0.1f);
 
-        // Collect first: adding FabrikChainSourceComponent / removing the gait are structural changes.
-        _rigs.Clear();
+        // Structural changes (chain source added, invalid gaits removed) only happen here, never inside the event.
+        foreach (var rig in _invalidRigs)
+        {
+            if (SkeletonHierarchy.IsAlive(rig) && rig.Has<ProceduralLocomotionComponent>())
+                RemoveComponent<ProceduralLocomotionComponent>(rig);
+        }
         _invalidRigs.Clear();
+
+        _rigs.Clear();
         Core.World.Query(in _locoQueryDesc, (Entity rig) => _rigs.Add(rig));
+
+        if (_boneLookups.Count > 0)
+        {
+            _deadLookups.Clear();
+            foreach (var rig in _boneLookups.Keys)
+                if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<ProceduralLocomotionComponent>()) _deadLookups.Add(rig);
+            foreach (var rig in _deadLookups) _boneLookups.Remove(rig);
+        }
 
         foreach (var rootEntity in _rigs)
         {
@@ -44,30 +77,100 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             if (!rootEntity.Has<FabrikChainSourceComponent>())
                 AddComponent(rootEntity, new FabrikChainSourceComponent { Chains = new List<FabrikChainSpec>() });
 
-            UpdateRig(rootEntity, dt);
+            AdvanceCycle(ref rootEntity.Get<ProceduralLocomotionComponent>(), dt);
         }
-
-        foreach (var rig in _invalidRigs)
-            RemoveComponent<ProceduralLocomotionComponent>(rig);
     }
 
-    private void UpdateRig(Entity rootEntity, float dt)
+    /// <summary>Speed spring, tier selection and the ground-synced phase ("locomotion wheel"). Public for tests/tools.</summary>
+    public static void AdvanceCycle(ref ProceduralLocomotionComponent loco, float dt)
+    {
+        float speed = float.IsFinite(loco.MoveSpeed) ? MathF.Max(0f, loco.MoveSpeed) : 0f;
+        bool isMoving = speed > 0.01f;
+
+        // Animation-side speed estimate: eases between tiers instead of popping when gameplay speed jumps.
+        SpringDamper.Step(ref loco.SmoothedSpeed, ref loco.SpeedVelocity, speed, loco.TierBlend.Frequency, loco.TierBlend.DampingRatio, dt);
+        if (loco.SmoothedSpeed < 0f) loco.SmoothedSpeed = 0f;
+
+        // Stride amount: 1 while moving, eases to 0 at a stop so the feet settle into the rest stance.
+        float idle = MathF.Max(loco.IdleSpeed, 1e-3f);
+        float amountTarget = isMoving ? 1f : 0f;
+        SpringDamper.Step(ref loco.StrideAmount, ref loco.StrideAmountVelocity, amountTarget, MathF.Max(loco.TierBlend.Frequency, 1f) * 1.5f, 1f, dt);
+        loco.StrideAmount = Math.Clamp(loco.StrideAmount, 0f, 1f);
+        if (!isMoving && loco.SmoothedSpeed < idle && loco.StrideAmount < 0.001f) loco.StrideAmount = 0f;
+
+        // Tiers
+        if (GaitSequenceSampler.ResolveTiers(loco.Gaits, loco.SmoothedSpeed, loco.TierBlend, out int a, out int b, out float w))
+        {
+            loco.TierA = a;
+            loco.TierB = b;
+            loco.TierWeight = w;
+            float scaleA = SafeScale(loco.Gaits[a].StrideScale);
+            float scaleB = SafeScale(loco.Gaits[b].StrideScale);
+            loco.StrideScale = scaleA + (scaleB - scaleA) * Math.Clamp(w, 0f, 1f);
+        }
+        else
+        {
+            loco.TierA = loco.TierB = -1;
+            loco.TierWeight = 0f;
+            loco.StrideScale = 1f;
+        }
+
+        // Phase
+        float rate;
+        float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
+        if (loco.SyncPhaseToGroundTravel && stride > 1e-3f)
+            rate = speed / (2f * stride); // stance covers half a cycle and the planted foot sweeps one stride
+        else
+            rate = isMoving ? loco.CycleSpeed * MathF.Max(0.25f, speed) : 0f;
+
+        loco.CurrentPhase = GaitSequenceSampler.Wrap01(loco.CurrentPhase + dt * rate);
+    }
+
+    private static float SafeScale(float s) => float.IsFinite(s) && s > 0f ? s : 1f;
+
+    /// <summary>The longest foot stride (feet carry the body; arms just swing along).</summary>
+    private static float ReferenceStride(List<ProceduralGaitLimbData>? limbs)
+    {
+        float stride = 0f;
+        if (limbs == null) return stride;
+        foreach (var limb in limbs)
+        {
+            if ((limb.Role is GaitLimbRole.LeftFoot or GaitLimbRole.RightFoot) && float.IsFinite(limb.StrideLength))
+                stride = MathF.Max(stride, limb.StrideLength);
+        }
+        return stride;
+    }
+
+    [Event]
+    public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
+    {
+        if (!ev.RootEntity.Has<ProceduralLocomotionComponent>())
+            return;
+
+        switch (ev.Stage)
+        {
+            case PoseEvaluationStage.Locomotion:
+                _sampler.Apply(ev.Poses, in ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
+                break;
+
+            case PoseEvaluationStage.IkTargets:
+                if (ev.RootEntity.Has<FabrikChainSourceComponent>() && ev.RootEntity.Has<TransformComponent>())
+                    PlaceIkTargets(ev.RootEntity);
+                break;
+        }
+    }
+
+    private void PlaceIkTargets(Entity rootEntity)
     {
         ref var loco = ref rootEntity.Get<ProceduralLocomotionComponent>();
         if (loco.Limbs == null || loco.Limbs.Count == 0)
             return;
 
-        bool isMoving = loco.MoveSpeed > 0.01f;
-        float speedRate = isMoving ? loco.CycleSpeed * MathF.Max(0.25f, loco.MoveSpeed) : 0f;
-        loco.CurrentPhase = (loco.CurrentPhase + dt * speedRate) % 1f;
-        if (loco.CurrentPhase < 0f || !float.IsFinite(loco.CurrentPhase))
-            loco.CurrentPhase = float.IsFinite(loco.CurrentPhase) ? loco.CurrentPhase + 1f : 0f;
-
         Vector3 flatMove = new(loco.MoveDirection.X, 0f, loco.MoveDirection.Z);
         Vector3 moveDir = flatMove.LengthSquared() > 1e-6f ? Vector3.Normalize(flatMove) : Vector3.UnitZ;
         Vector3 rightDir = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, moveDir));
 
-        // Fresh world transform of the rig (WorldMatrix is only propagated later in Main), kept in double.
+        // Fresh world transform of the rig, kept in double.
         Matrix4X4<double> rootWorld = SkeletonHierarchy.ComputeWorldMatrix(rootEntity);
         if (!SkeletonHierarchy.IsFinite(rootWorld))
             return;
@@ -75,18 +178,24 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         Vector3D<double> rootPos = rootWorld.GetTranslation();
         Quaternion rootRot = WorldRotation(rootEntity);
 
-        // Bones by name through the parent-child hierarchy.
-        SkeletonHierarchy.BuildBoneNameMap(rootEntity, _boneLookup);
+        // Bones by name through the parent-child hierarchy (cached per rig, rebuilt when the skeleton changes).
+        var boneLookup = GetBoneLookup(rootEntity);
 
         ref var chainSource = ref rootEntity.Get<FabrikChainSourceComponent>();
         chainSource.Chains ??= new List<FabrikChainSpec>(loco.Limbs.Count);
+
+        float strideScale = loco.StrideScale > 0f ? loco.StrideScale : 1f;
+        float amount = Math.Clamp(loco.StrideAmount, 0f, 1f);
 
         foreach (var limb in loco.Limbs)
         {
             if (string.IsNullOrWhiteSpace(limb.EndEffectorBone))
                 continue;
 
-            if (!_boneLookup.TryGetValue(limb.EndEffectorBone, out Entity effector) || !effector.IsAlive())
+            if (!boneLookup.TryGetValue(limb.EndEffectorBone, out Entity effector) || !effector.IsAlive())
+                boneLookup = GetBoneLookup(rootEntity, forceRebuild: true);
+
+            if (!boneLookup.TryGetValue(limb.EndEffectorBone, out effector) || !effector.IsAlive())
             {
                 LogError($"Missing bone '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
                 _invalidRigs.Add(rootEntity);
@@ -98,9 +207,8 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             // so both leg chains rooted at the hips and every leg solve swung the whole body.
             int chainIndex = FindOrCreateChainIndex(ref chainSource, limb.EndEffectorBone, parentHops: 2);
 
-            float phase = (loco.CurrentPhase + limb.PhaseOffset) % 1f;
-            if (phase < 0f) phase += 1f;
-            Vector3 offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, isMoving);
+            float phase = GaitSequenceSampler.Wrap01(loco.CurrentPhase + limb.PhaseOffset);
+            Vector3 offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, amount, strideScale);
 
             if (FabrikSolver.IsFinite(offset))
             {
@@ -109,6 +217,18 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 chainSource.Chains[chainIndex] = spec;
             }
         }
+    }
+
+    private Dictionary<string, Entity> GetBoneLookup(Entity rig, bool forceRebuild = false)
+    {
+        Entity skeletonRoot = rig.Has<SkeletonComponent>() ? rig.Get<SkeletonComponent>().RootBone : Entity.Null;
+        if (!forceRebuild && _boneLookups.TryGetValue(rig, out var cached) && cached.SkeletonRoot == skeletonRoot)
+            return cached.Bones;
+
+        var bones = _boneLookups.TryGetValue(rig, out cached) ? cached.Bones : new Dictionary<string, Entity>(StringComparer.Ordinal);
+        SkeletonHierarchy.BuildBoneNameMap(rig, bones);
+        _boneLookups[rig] = (skeletonRoot, bones);
+        return bones;
     }
 
     private static Quaternion WorldRotation(Entity entity)
@@ -153,38 +273,45 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         return source.Chains.Count - 1;
     }
 
-    /// <summary>Stride target relative to the rig's world position.</summary>
-    private static Vector3 EvaluateStrideOffset(
+    /// <summary>
+    /// Stride target relative to the rig's world position.
+    /// Stance [0, 0.5): the foot moves back <em>linearly</em>, because it is planted and the body moves at constant
+    /// speed (any easing here would make it slide). Swing [0.5, 1): the foot accelerates forward and decelerates into
+    /// the next contact (SmootherStep) while lifting on a sine arc, instead of the old constant-velocity swing.
+    /// </summary>
+    public static Vector3 EvaluateStrideOffset(
         Vector3 forwardDir,
         Vector3 rightDir,
         Quaternion rootRot,
         in ProceduralGaitLimbData limb,
         float phase,
-        bool isMoving)
+        float amount,
+        float strideScale)
     {
         Vector3 baseOffset = Vector3.Transform(limb.RestLocalOffset, rootRot) + rightDir * limb.LateralOffset;
 
-        if (!isMoving)
+        if (amount <= 0.0001f)
             return baseOffset;
 
-        // [0.0 .. 0.5] = stance phase (foot slides back along ground)
-        // [0.5 .. 1.0] = swing phase (foot lifts in an arc and steps forward)
+        float strideLength = limb.StrideLength * strideScale * amount;
+        float strideHeight = limb.StrideHeight * MathF.Sqrt(strideScale) * amount;
+
         float stridePos;
         float lift = 0f;
 
         if (phase < 0.5f)
         {
             float t = phase / 0.5f; // 0 -> 1
-            stridePos = float.Lerp(limb.StrideLength * 0.5f, -limb.StrideLength * 0.5f, t);
+            stridePos = float.Lerp(strideLength * 0.5f, -strideLength * 0.5f, t);
         }
         else
         {
             float t = (phase - 0.5f) / 0.5f; // 0 -> 1
-            stridePos = float.Lerp(-limb.StrideLength * 0.5f, limb.StrideLength * 0.5f, t);
-            lift = MathF.Sin(t * MathF.PI) * limb.StrideHeight;
+            float eased = t * t * t * (t * (t * 6f - 15f) + 10f);
+            stridePos = float.Lerp(-strideLength * 0.5f, strideLength * 0.5f, eased);
+            lift = MathF.Sin(t * MathF.PI) * strideHeight;
         }
 
         return baseOffset + forwardDir * stridePos + Vector3.UnitY * lift;
     }
 }
-

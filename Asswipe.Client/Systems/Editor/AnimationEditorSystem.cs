@@ -1,0 +1,971 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Context;
+using Asswipe.Client.Engine;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Animation;
+using Silk.NET.Input;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Editor;
+
+/// <summary>
+/// Drives the "AnimationEditor" screen (Editor Selector > Animation Editor).
+///
+/// <para>Loads any entity prototype with a mesh into a preview at <see cref="PreviewOrigin"/>, with its own orbit
+/// camera, and turns the prototype's IK chains (<see cref="FabrikChainSourceComponent"/>) into editable
+/// <em>effectors</em>. Effectors are stored rig-relative (metres, root rotation frame) and written into the preview's
+/// chain targets every frame, so FABRIKSolverSystem solves towards them live. Effectors can be added on any bone,
+/// selected from the list or by clicking their screen marker, dragged in the camera plane or nudged.</para>
+///
+/// <para>The preview goes through the normal pose pipeline: an <see cref="AnimationComponent"/> holds the loaded base
+/// pose, AnimationEvaluationSystem re-seeds rest + base pose every frame and FABRIK solves on top. "Save pose" captures
+/// the solved local bone transforms (only bones that differ from rest), writes a <see cref="PosePrototype"/> YAML into
+/// <c>Assets/Prototypes/Poses</c> and registers it in the <see cref="PoseCache"/>, so running rigs pick it up at once.</para>
+///
+/// Runs at Main / -60: before AnimationEvaluationSystem (-50), so a capture sees last frame's post-IK pose.
+/// </summary>
+public sealed class AnimationEditorSystem : EntitySystem
+{
+    [Dependency] private UiScreenSystem _screens = default!;
+    [Dependency] private PoseCache _poses = default!;
+    [Dependency] private AnimationEvaluationSystem _evaluation = default!;
+
+    public const string ScreenId = "AnimationEditor";
+    public const string DefaultPrototype = "PlayerEntity";
+
+    /// <summary>Preview stage, well above the test planet so terrain never intersects the rig.</summary>
+    public static readonly Vector3D<double> PreviewOrigin = new(0.0, 5000.0, 0.0);
+
+    private const float NudgeStep = 0.02f;
+    private const float OrbitSensitivity = 0.008f;
+    private const float PanSensitivity = 0.0015f;
+    private const int DefaultHops = 2;
+
+    private static readonly Vector4 MarkerColor = new(0.20f, 0.75f, 1.0f, 0.9f);
+    private static readonly Vector4 MarkerSelectedColor = new(1.0f, 0.78f, 0.25f, 1.0f);
+    private static readonly Vector4 MarkerDisabledColor = new(0.45f, 0.45f, 0.48f, 0.7f);
+    private static readonly Vector4 RowNormal = new(0.10f, 0.10f, 0.11f, 1f);
+    private static readonly Vector4 RowSelected = new(0.16f, 0.30f, 0.20f, 1f);
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -60;
+
+    private sealed class Effector
+    {
+        public string Bone = string.Empty;
+        public string SourceBone = string.Empty;
+        public int ParentHops = DefaultHops;
+        public Vector3 Local;          // rig frame, metres
+        public bool Enabled = true;
+    }
+
+    // --- Screen widgets ---
+    private Entity _root = Entity.Null;
+    private Entity _status = Entity.Null, _protoLabel = Entity.Null, _protoInput = Entity.Null, _boneLabel = Entity.Null,
+        _hopsLabel = Entity.Null, _effectorList = Entity.Null, _selectedLabel = Entity.Null, _poseLabel = Entity.Null,
+        _poseInput = Entity.Null;
+    private readonly List<Entity> _rows = new();
+    private readonly List<Entity> _markers = new();
+
+    // --- Preview ---
+    private Entity _preview = Entity.Null;
+    private Entity _camera = Entity.Null;
+    private readonly List<Entity> _suspendedCameras = new();
+    private string _previewPrototype = string.Empty;
+    private bool _rigReady;
+    private List<FabrikChainSpec> _authoredChains = new();
+    private readonly List<string> _boneNames = new();
+    private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BonePoseSample> _capture = new(StringComparer.Ordinal);
+
+    // --- Editing state ---
+    private readonly List<Effector> _effectors = new();
+    private int _selected = -1;
+    private int _boneIndex;
+    private int _hops = DefaultHops;
+    private bool _chainsDirty;
+    private int _resnapStage; // 2 = clear chains this frame, 1 = snap to the un-IK'd pose next frame
+    private readonly List<string> _protoIds = new();
+    private int _protoIndex;
+    private readonly List<string> _poseIds = new();
+    private int _poseIndex = -1;
+    private int _shownPoseRevision = -1;
+    private string _statusText = string.Empty;
+    private bool _uiDirty = true;
+
+    // --- Camera / drag ---
+    private float _yaw, _pitch = 0.15f, _distance = 3.2f;
+    private Vector3 _focusOffset = new(0f, 1.0f, 0f);
+    private int _dragEffector = -1;
+    private Vector3 _dragPlaneNormal;
+    private Vector3D<double> _dragPlanePoint;
+    private Vector3D<double> _dragOffset;
+
+    private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
+
+    /// <summary>The previewed rig root (Entity.Null when the editor is closed).</summary>
+    public Entity PreviewEntity => _preview;
+
+    public override void Update(float deltaTime)
+    {
+        if (_screens.CurrentScreen != ScreenId || !_screens.CurrentRoot.IsAlive())
+        {
+            if (_root != Entity.Null || _preview != Entity.Null) Detach();
+            _pending.Clear();
+            return;
+        }
+
+        if (_root != _screens.CurrentRoot)
+            Attach(_screens.CurrentRoot);
+
+        while (_pending.Count > 0)
+        {
+            var (action, widget, text) = _pending.Dequeue();
+            Handle(action, widget, text);
+        }
+
+        if (SkeletonHierarchy.IsAlive(_preview))
+        {
+            if (!_rigReady) TryInitializeRig();
+            if (_rigReady)
+            {
+                UpdateResnap();
+                UpdateDrag();
+                WriteChainTargets();
+            }
+        }
+
+        UpdateCamera();
+        UpdateMarkers();
+
+        if (_poses.Revision != _shownPoseRevision)
+            RefreshPoseList();
+
+        if (_uiDirty) RefreshUi();
+    }
+
+    // =====================================================================================================
+    // Attach / detach
+    // =====================================================================================================
+
+    private void Attach(Entity root)
+    {
+        _root = root;
+        _status = Proto.FindWidget(root, "StatusLabel");
+        _protoLabel = Proto.FindWidget(root, "ProtoLabel");
+        _protoInput = Proto.FindWidget(root, "ProtoInput");
+        _boneLabel = Proto.FindWidget(root, "BoneLabel");
+        _hopsLabel = Proto.FindWidget(root, "HopsLabel");
+        _effectorList = Proto.FindWidget(root, "EffectorList");
+        _selectedLabel = Proto.FindWidget(root, "SelectedLabel");
+        _poseLabel = Proto.FindWidget(root, "PoseLabel");
+        _poseInput = Proto.FindWidget(root, "PoseIdInput");
+        _rows.Clear();
+        _markers.Clear();
+
+        _protoIds.Clear();
+        foreach (var id in Proto.EntityPrototypeIds)
+        {
+            var proto = Proto.TryGetEntityPrototype(id);
+            if (proto != null && proto.Components.Keys.Any(k => string.Equals(k, "LoadMesh", StringComparison.OrdinalIgnoreCase)))
+                _protoIds.Add(id);
+        }
+        _protoIds.Sort(StringComparer.OrdinalIgnoreCase);
+
+        _shownPoseRevision = -1;
+        EnsureCamera();
+
+        string initial = _previewPrototype.Length > 0 ? _previewPrototype
+            : _protoIds.Contains(DefaultPrototype) ? DefaultPrototype
+            : _protoIds.FirstOrDefault() ?? string.Empty;
+
+        if (initial.Length > 0) LoadPrototype(initial);
+        else SetStatus("No entity prototype with a LoadMesh component is loaded.");
+
+        _uiDirty = true;
+    }
+
+    private void Detach()
+    {
+        DespawnPreview();
+
+        if (SkeletonHierarchy.IsAlive(_camera)) DespawnEntity(_camera);
+        _camera = Entity.Null;
+        foreach (var camera in _suspendedCameras)
+        {
+            if (SkeletonHierarchy.IsAlive(camera) && camera.Has<CameraComponent>())
+                camera.Get<CameraComponent>().IsActive = true;
+        }
+        _suspendedCameras.Clear();
+
+        // The widgets died with the screen; forget the handles.
+        _root = _status = _protoLabel = _protoInput = _boneLabel = _hopsLabel = _effectorList = _selectedLabel = _poseLabel = _poseInput = Entity.Null;
+        _rows.Clear();
+        _markers.Clear();
+        _dragEffector = -1;
+    }
+
+    private void EnsureCamera()
+    {
+        if (SkeletonHierarchy.IsAlive(_camera)) return;
+
+        // Only one camera may be active (CameraSystem takes the first); park the game's cameras while editing.
+        _suspendedCameras.Clear();
+        var query = new QueryDescription().WithAll<CameraComponent>();
+        Core.World.Query(in query, (Entity entity, ref CameraComponent camera) =>
+        {
+            if (!camera.IsActive) return;
+            camera.IsActive = false;
+            _suspendedCameras.Add(entity);
+        });
+
+        _camera = SpawnEntity();
+        AddComponent(_camera, new TransformComponent());
+        AddComponent(_camera, new CameraComponent { FieldOfView = 45f, NearClip = 0.05f, FarClip = 5000f, IsActive = true });
+        _yaw = 0f;
+        _pitch = 0.15f;
+        _distance = 3.2f;
+        _focusOffset = new Vector3(0f, 1.0f, 0f);
+    }
+
+    // =====================================================================================================
+    // Preview rig
+    // =====================================================================================================
+
+    private void LoadPrototype(string id)
+    {
+        if (!Proto.HasEntityPrototype(id))
+        {
+            SetStatus($"Unknown entity prototype '{id}'.");
+            return;
+        }
+
+        DespawnPreview();
+
+        Entity spawned = Proto.SpawnFromPrototype(id);
+        if (!SkeletonHierarchy.IsAlive(spawned))
+        {
+            SetStatus($"Could not spawn '{id}'.");
+            return;
+        }
+
+        _preview = spawned;
+        _previewPrototype = id;
+        _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
+
+        // Place it on the stage, facing the camera (+Z), keeping the prototype's scale (unit conversion).
+        var transform = _preview.Has<TransformComponent>() ? _preview.Get<TransformComponent>() : new TransformComponent();
+        transform.Position = PreviewOrigin;
+        transform.Rotation = Quaternion.Identity;
+        if (_preview.Has<TransformComponent>()) _preview.Get<TransformComponent>() = transform;
+        else AddComponent(_preview, transform);
+        if (!_preview.Has<TransformDirtyComponent>()) AddComponent(_preview, new TransformDirtyComponent());
+
+        // The editor owns the pose: no gameplay-driven layers, only the base pose + editor IK.
+        if (_preview.Has<ProceduralLocomotionComponent>()) RemoveComponent<ProceduralLocomotionComponent>(_preview);
+        if (_preview.Has<AnimationSneakComponent>()) RemoveComponent<AnimationSneakComponent>(_preview);
+        if (_preview.Has<AnimationFightComponent>()) RemoveComponent<AnimationFightComponent>(_preview);
+        if (!_preview.Has<AnimationComponent>()) AddComponent(_preview, new AnimationComponent());
+        ref var anim = ref _preview.Get<AnimationComponent>();
+        anim.Graph = default;
+        anim.TargetPose = default;
+        anim.Weight = 1f;
+
+        // Keep the authored chains as effector templates; their YAML targets are not world positions, so the solver
+        // must not see them before the effectors are built from the live skeleton.
+        _authoredChains = new List<FabrikChainSpec>();
+        if (_preview.Has<FabrikChainSourceComponent>())
+        {
+            ref var source = ref _preview.Get<FabrikChainSourceComponent>();
+            if (source.Chains != null) _authoredChains.AddRange(source.Chains);
+            source.Chains = new List<FabrikChainSpec>();
+        }
+        else
+        {
+            AddComponent(_preview, new FabrikChainSourceComponent { Chains = new List<FabrikChainSpec>(), Constraints = new List<IKBoneConstraint>() });
+        }
+
+        _rigReady = false;
+        _effectors.Clear();
+        _selected = -1;
+        _boneNames.Clear();
+        _boneIndex = 0;
+        _resnapStage = 0;
+        _dragEffector = -1;
+
+        SetStatus($"Loading '{id}'...");
+        _uiDirty = true;
+    }
+
+    private void DespawnPreview()
+    {
+        if (SkeletonHierarchy.IsAlive(_preview))
+        {
+            _evaluation.InvalidateRig(_preview);
+            DespawnEntity(_preview);
+        }
+
+        _preview = Entity.Null;
+        _rigReady = false;
+        _effectors.Clear();
+        _selected = -1;
+    }
+
+    /// <summary>Once the skeleton exists and has been evaluated once: list bones and build effectors from the authored chains.</summary>
+    private void TryInitializeRig()
+    {
+        if (_evaluation.GetRestPose(_preview) == null) return; // skeleton not spawned / not evaluated yet
+
+        SkeletonHierarchy.BuildBoneNameMap(_preview, _boneLookup);
+        var ordered = new List<Entity>();
+        SkeletonHierarchy.CollectSubtree(_preview, ordered, includeRoot: false, bonesOnly: true);
+        _boneNames.Clear();
+        foreach (var bone in ordered)
+        {
+            string name = bone.Get<BoneComponent>().BoneName;
+            if (!string.IsNullOrEmpty(name) && !_boneNames.Contains(name)) _boneNames.Add(name);
+        }
+
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        _effectors.Clear();
+        foreach (var chain in _authoredChains)
+        {
+            if (string.IsNullOrWhiteSpace(chain.EndEffectorBone) || !_boneLookup.ContainsKey(chain.EndEffectorBone)) continue;
+            _effectors.Add(new Effector
+            {
+                Bone = chain.EndEffectorBone,
+                SourceBone = chain.SourceBone ?? string.Empty,
+                ParentHops = chain.MaxChainLength > 0 ? chain.MaxChainLength : DefaultHops,
+                Local = frame.ToLocal(BoneWorldPosition(chain.EndEffectorBone)),
+                Enabled = true
+            });
+        }
+
+        // Apply effectors stored with the current base pose (if it has any).
+        ref var anim = ref _preview.Get<AnimationComponent>();
+        if (anim.CurrentPose.IsValid && Proto.TryIndex<PosePrototype>(anim.CurrentPose.Id!) is { Effectors.Count: > 0 } pose)
+            ApplyPoseEffectors(pose);
+
+        _selected = _effectors.Count > 0 ? 0 : -1;
+        _boneIndex = _effectors.Count > 0 ? Math.Max(0, _boneNames.IndexOf(_effectors[0].Bone)) : 0;
+        _chainsDirty = true;
+        _rigReady = true;
+        SetStatus($"{_previewPrototype}: {_boneNames.Count} bones, {_effectors.Count} effectors");
+        _uiDirty = true;
+    }
+
+    private Vector3D<double> BoneWorldPosition(string bone)
+    {
+        if (!_boneLookup.TryGetValue(bone, out var entity) || !SkeletonHierarchy.IsAlive(entity))
+            return PreviewOrigin;
+        return SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation();
+    }
+
+    private void ApplyPoseEffectors(PosePrototype pose)
+    {
+        _effectors.Clear();
+        foreach (var e in pose.Effectors)
+        {
+            if (string.IsNullOrWhiteSpace(e.Bone) || !_boneLookup.ContainsKey(e.Bone)) continue;
+            _effectors.Add(new Effector { Bone = e.Bone, SourceBone = e.SourceBone ?? string.Empty, ParentHops = Math.Max(1, e.ParentHops), Local = e.Target, Enabled = true });
+        }
+        _selected = _effectors.Count > 0 ? 0 : -1;
+        _chainsDirty = true;
+    }
+
+    /// <summary>Rebuilds the preview's chain list from the enabled effectors, then writes their world targets every frame.</summary>
+    private void WriteChainTargets()
+    {
+        if (_resnapStage > 0 || !_preview.Has<FabrikChainSourceComponent>()) return;
+
+        ref var source = ref _preview.Get<FabrikChainSourceComponent>();
+        if (_chainsDirty || source.Chains == null)
+        {
+            var chains = new List<FabrikChainSpec>(_effectors.Count);
+            foreach (var e in _effectors)
+            {
+                if (!e.Enabled) continue;
+                bool hasSource = !string.IsNullOrWhiteSpace(e.SourceBone);
+                chains.Add(new FabrikChainSpec
+                {
+                    EndEffectorBone = e.Bone,
+                    SourceBone = hasSource ? e.SourceBone : string.Empty,
+                    MaxChainLength = hasSource ? 0 : Math.Max(1, e.ParentHops),
+                    PoleDirection = AuthoredPole(e.Bone),
+                    Iterations = 16,
+                    Tolerance = 0.0005f,
+                    TargetRotation = Quaternion.Identity,
+                    HasTargetRotation = false,
+                    ResolvedEntities = new List<Entity>(8)
+                });
+            }
+            source.Chains = chains;
+            _chainsDirty = false;
+        }
+
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        int c = 0;
+        foreach (var e in _effectors)
+        {
+            if (!e.Enabled) continue;
+            if (c >= source.Chains.Count) break;
+            var spec = source.Chains[c];
+            spec.TargetPosition = frame.ToWorld(e.Local);
+            source.Chains[c] = spec;
+            c++;
+        }
+    }
+
+    /// <summary>Keeps the prototype's elbow/knee bend plane for bones that have an authored chain.</summary>
+    private Vector3 AuthoredPole(string bone)
+    {
+        foreach (var chain in _authoredChains)
+            if (chain.EndEffectorBone == bone) return chain.PoleDirection;
+        return Vector3.Zero;
+    }
+
+    /// <summary>Two-frame reset: drop IK for one evaluation, then snap every effector onto its bone in the plain pose.</summary>
+    private void UpdateResnap()
+    {
+        if (_resnapStage == 2)
+        {
+            if (_preview.Has<FabrikChainSourceComponent>())
+                _preview.Get<FabrikChainSourceComponent>().Chains = new List<FabrikChainSpec>();
+            _resnapStage = 1;
+        }
+        else if (_resnapStage == 1)
+        {
+            var frame = PoseAuthoring.GetRigFrame(_preview);
+            foreach (var e in _effectors)
+                e.Local = frame.ToLocal(BoneWorldPosition(e.Bone));
+            _resnapStage = 0;
+            _chainsDirty = true;
+            _uiDirty = true;
+        }
+    }
+
+    // =====================================================================================================
+    // Actions
+    // =====================================================================================================
+
+    [Event]
+    public void OnWidgetClicked(ref WidgetClickedEvent ev)
+    {
+        if (ev.Action.StartsWith("anim:", StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    [Event]
+    public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
+    {
+        if (ev.Action.StartsWith("anim:", StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
+    }
+
+    private void Handle(string action, Entity widget, string text)
+    {
+        _uiDirty = true;
+
+        if (action.StartsWith("anim:nudge:", StringComparison.Ordinal))
+        {
+            Nudge(action["anim:nudge:".Length..]);
+            return;
+        }
+
+        switch (action)
+        {
+            case "anim:proto-prev":
+            case "anim:proto-next":
+                if (_protoIds.Count == 0) break;
+                _protoIndex = (_protoIndex + (action.EndsWith("next") ? 1 : -1) + _protoIds.Count) % _protoIds.Count;
+                LoadPrototype(_protoIds[_protoIndex]);
+                break;
+
+            case "anim:proto-input":
+            case "anim:proto-load":
+            {
+                string id = (action == "anim:proto-input" ? text : GetText(_protoInput)).Trim();
+                LoadPrototype(id.Length > 0 ? id : _previewPrototype);
+                break;
+            }
+
+            case "anim:bone-prev":
+            case "anim:bone-next":
+                if (_boneNames.Count == 0) break;
+                _boneIndex = (_boneIndex + (action.EndsWith("next") ? 1 : -1) + _boneNames.Count) % _boneNames.Count;
+                break;
+
+            case "anim:hops-dec": _hops = Math.Max(1, _hops - 1); break;
+            case "anim:hops-inc": _hops = Math.Min(16, _hops + 1); break;
+
+            case "anim:effector-add":
+                AddEffector();
+                break;
+
+            case "anim:effector-select":
+                if (widget.IsAlive() && widget.Has<ListRowComponent>())
+                    Select(widget.Get<ListRowComponent>().Index);
+                break;
+
+            case "anim:effector-remove":
+                if (!HasSelection()) break;
+                SetStatus($"Removed effector '{_effectors[_selected].Bone}'.");
+                _effectors.RemoveAt(_selected);
+                _selected = Math.Min(_selected, _effectors.Count - 1);
+                _chainsDirty = true;
+                break;
+
+            case "anim:effector-toggle":
+                if (!HasSelection()) break;
+                _effectors[_selected].Enabled = !_effectors[_selected].Enabled;
+                _chainsDirty = true;
+                break;
+
+            case "anim:effector-snap":
+                if (!HasSelection() || !_rigReady) break;
+                _effectors[_selected].Local = PoseAuthoring.GetRigFrame(_preview).ToLocal(BoneWorldPosition(_effectors[_selected].Bone));
+                break;
+
+            case "anim:effectors-reset":
+                if (_rigReady) _resnapStage = 2;
+                SetStatus("Effectors reset to the pose without IK.");
+                break;
+
+            case "anim:pose-prev":
+            case "anim:pose-next":
+                if (_poseIds.Count == 0) break;
+                _poseIndex = (_poseIndex + (action.EndsWith("next") ? 1 : -1) + _poseIds.Count) % _poseIds.Count;
+                break;
+
+            case "anim:pose-load":
+                if (_poseIndex >= 0 && _poseIndex < _poseIds.Count) LoadPose(_poseIds[_poseIndex]);
+                break;
+
+            case "anim:pose-rest":
+                LoadPose(null);
+                break;
+
+            case "anim:pose-save":
+            {
+                string id = (text.Length > 0 ? text : GetText(_poseInput)).Trim();
+                SavePose(id);
+                break;
+            }
+        }
+    }
+
+    private bool HasSelection() => _selected >= 0 && _selected < _effectors.Count;
+
+    private void Select(int index)
+    {
+        if (index < 0 || index >= _effectors.Count) return;
+        _selected = index;
+        int bone = _boneNames.IndexOf(_effectors[index].Bone);
+        if (bone >= 0) _boneIndex = bone;
+    }
+
+    private void AddEffector()
+    {
+        if (!_rigReady || _boneNames.Count == 0)
+        {
+            SetStatus("The preview skeleton is not ready yet.");
+            return;
+        }
+
+        string bone = _boneNames[Math.Clamp(_boneIndex, 0, _boneNames.Count - 1)];
+        int existing = _effectors.FindIndex(e => e.Bone == bone);
+        if (existing >= 0)
+        {
+            _selected = existing;
+            SetStatus($"'{bone}' already has an effector; selected it.");
+            return;
+        }
+
+        // Reuse the prototype's authored chain for that bone when there is one (source bone, joint limits).
+        var authored = _authoredChains.FirstOrDefault(c => c.EndEffectorBone == bone);
+        _effectors.Add(new Effector
+        {
+            Bone = bone,
+            SourceBone = authored.EndEffectorBone == bone ? authored.SourceBone ?? string.Empty : string.Empty,
+            ParentHops = _hops,
+            Local = PoseAuthoring.GetRigFrame(_preview).ToLocal(BoneWorldPosition(bone)),
+            Enabled = true
+        });
+        _selected = _effectors.Count - 1;
+        _chainsDirty = true;
+        SetStatus($"Added effector '{bone}' ({_hops} parent hops). Drag its marker to pose.");
+    }
+
+    private void Nudge(string axis)
+    {
+        if (!HasSelection() || axis.Length != 2) return;
+        float sign = axis[1] == '-' ? -1f : 1f;
+        Vector3 delta = axis[0] switch
+        {
+            'x' => Vector3.UnitX,
+            'y' => Vector3.UnitY,
+            'z' => Vector3.UnitZ,
+            _ => Vector3.Zero
+        } * (NudgeStep * sign);
+        _effectors[_selected].Local += delta;
+    }
+
+    private void LoadPose(string? id)
+    {
+        if (!SkeletonHierarchy.IsAlive(_preview) || !_preview.Has<AnimationComponent>()) return;
+
+        ref var anim = ref _preview.Get<AnimationComponent>();
+        anim.CurrentPose = id;
+        anim.TargetPose = default;
+        anim.BlendAlpha = 0f;
+
+        var pose = id != null ? Proto.TryIndex<PosePrototype>(id) : null;
+        if (pose != null && pose.Effectors.Count > 0 && _rigReady)
+        {
+            ApplyPoseEffectors(pose);
+            SetStatus($"Loaded pose '{id}' with {pose.Effectors.Count} effectors.");
+        }
+        else
+        {
+            if (_rigReady) _resnapStage = 2; // effectors follow the new base pose
+            SetStatus(id == null ? "Back to the rest pose." : $"Loaded pose '{id}' as the base pose.");
+        }
+    }
+
+    private void SavePose(string id)
+    {
+        if (!PoseAuthoring.IsValidPoseId(id))
+        {
+            SetStatus("Pose ids may use letters, digits, '_', '-' and '.'.");
+            return;
+        }
+
+        var rest = SkeletonHierarchy.IsAlive(_preview) ? _evaluation.GetRestPose(_preview) : null;
+        if (!_rigReady || rest == null)
+        {
+            SetStatus("Nothing to save: the preview skeleton is not ready.");
+            return;
+        }
+
+        PoseAuthoring.CaptureLocal(_preview, _capture);
+        var effectors = _effectors.Where(e => e.Enabled).Select(e => new PoseEffectorEntry
+        {
+            Bone = e.Bone,
+            SourceBone = e.SourceBone,
+            ParentHops = e.ParentHops,
+            Target = e.Local
+        });
+
+        var pose = PoseAuthoring.BuildPrototype(id, _previewPrototype, _capture, rest, effectors);
+
+        try
+        {
+            string sourcePath = PoseAuthoring.Save(pose, PoseAuthoring.ResolveSourcePrototypesDirectory());
+            // Keep the copy next to the executable in step too, so a restart without a rebuild still sees it.
+            string runtimeDir = Path.GetFullPath("Assets/Prototypes");
+            if (Directory.Exists(runtimeDir) && !string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(sourcePath)), runtimeDir, StringComparison.Ordinal))
+                PoseAuthoring.Save(pose, runtimeDir);
+
+            _poses.Register(pose);
+            SetStatus($"Saved '{id}' ({pose.Bones.Count} bones) to {sourcePath}");
+        }
+        catch (Exception ex)
+        {
+            LogError($"Saving pose '{id}' failed: {ex.Message}");
+            SetStatus($"Save failed: {ex.Message}");
+        }
+    }
+
+    // =====================================================================================================
+    // Viewport: camera, markers, dragging
+    // =====================================================================================================
+
+    private Vector3D<double> Focus =>
+        (SkeletonHierarchy.IsAlive(_preview) ? PoseAuthoring.GetRigFrame(_preview).Origin : PreviewOrigin) + _focusOffset.ToDouble();
+
+    private void UpdateCamera()
+    {
+        if (!SkeletonHierarchy.IsAlive(_camera)) return;
+
+        bool uiCaptured = Input.IsMouseCapturedByUi || _dragEffector >= 0;
+        Vector2 mouseDelta = Input.MouseDelta;
+
+        if (!uiCaptured && Input.IsMouseButtonDown(MouseButton.Right))
+        {
+            _yaw -= mouseDelta.X * OrbitSensitivity;
+            _pitch = Math.Clamp(_pitch + mouseDelta.Y * OrbitSensitivity, -1.45f, 1.45f);
+        }
+
+        if (!uiCaptured && Input.IsMouseButtonDown(MouseButton.Middle))
+        {
+            CameraBasis(out _, out Vector3 right, out Vector3 up);
+            _focusOffset += (-right * mouseDelta.X + up * mouseDelta.Y) * (PanSensitivity * _distance);
+        }
+
+        if (!uiCaptured && MathF.Abs(Input.ScrollDelta.Y) > 0.0001f)
+            _distance = Math.Clamp(_distance * MathF.Max(0.1f, 1f - Input.ScrollDelta.Y * 0.12f), 0.3f, 40f);
+
+        CameraBasis(out Vector3 forward, out Vector3 r, out Vector3 u);
+        Vector3D<double> eye = Focus - (forward * _distance).ToDouble();
+
+        // Rows are the camera's basis vectors (row-vector convention); the camera looks down its local -Z.
+        var look = new Matrix4x4(
+            r.X, r.Y, r.Z, 0,
+            u.X, u.Y, u.Z, 0,
+            -forward.X, -forward.Y, -forward.Z, 0,
+            0, 0, 0, 1);
+
+        ref var transform = ref _camera.Get<TransformComponent>();
+        transform.Position = eye;
+        transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
+        transform.Scale = Vector3.One;
+        transform.WorldMatrix = transform.LocalMatrix; // no parent: world = local, visible to CameraSystem this frame
+    }
+
+    private void CameraBasis(out Vector3 forward, out Vector3 right, out Vector3 up)
+    {
+        float cosPitch = MathF.Cos(_pitch);
+        // Camera sits at +Z of the focus for yaw 0 (the rig faces +Z), looking back towards it.
+        Vector3 offset = new(cosPitch * MathF.Sin(_yaw), MathF.Sin(_pitch), cosPitch * MathF.Cos(_yaw));
+        forward = Vector3.Normalize(-offset);
+        right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        up = Vector3.Cross(right, forward);
+    }
+
+    private void UpdateMarkers()
+    {
+        if (!_root.IsAlive()) return;
+
+        // Grow the pool on demand (markers are children of the screen root and die with it).
+        while (_markers.Count < _effectors.Count)
+        {
+            Entity marker = Proto.SpawnWidget("AnimEditorEffectorMarker", parent: _root);
+            if (marker == Entity.Null) break;
+            _markers.Add(marker);
+        }
+
+        var frame = SkeletonHierarchy.IsAlive(_preview) ? PoseAuthoring.GetRigFrame(_preview) : default;
+        Vector2 viewport = new(Input.FramebufferSize.X, Input.FramebufferSize.Y);
+
+        for (int i = 0; i < _markers.Count; i++)
+        {
+            Entity marker = _markers[i];
+            if (!marker.IsAlive()) continue;
+
+            bool visible = i < _effectors.Count && _rigReady && TryProject(frame.ToWorld(_effectors[i].Local), viewport, out Vector2 screen)
+                ? SetMarkerPosition(marker, screen)
+                : false;
+
+            marker.Get<WidgetComponent>().Visible = visible;
+            if (!visible) continue;
+
+            marker.Get<ListRowComponent>().Index = i;
+            marker.Get<WidgetPanelComponent>().Color = !_effectors[i].Enabled ? MarkerDisabledColor
+                : i == _selected ? MarkerSelectedColor
+                : MarkerColor;
+        }
+    }
+
+    private static bool SetMarkerPosition(Entity marker, Vector2 screen)
+    {
+        marker.Get<WidgetRectComponent>().Position = screen;
+        return true;
+    }
+
+    private void UpdateDrag()
+    {
+        // Start: a marker went down this frame.
+        if (_dragEffector < 0)
+        {
+            for (int i = 0; i < _markers.Count && i < _effectors.Count; i++)
+            {
+                Entity marker = _markers[i];
+                if (!marker.IsAlive() || !marker.Get<WidgetComponent>().Visible) continue;
+                if (!marker.Get<WidgetInteractableComponent>().IsPressed) continue;
+
+                var frame = PoseAuthoring.GetRigFrame(_preview);
+                CameraBasis(out Vector3 forward, out _, out _);
+                _dragEffector = i;
+                _selected = i;
+                _dragPlaneNormal = forward;
+                _dragPlanePoint = frame.ToWorld(_effectors[i].Local);
+                _dragOffset = TryMouseRay(out var origin, out var dir) && IntersectPlane(origin, dir, _dragPlanePoint, _dragPlaneNormal, out var hit)
+                    ? _dragPlanePoint - hit
+                    : Vector3D<double>.Zero;
+                _uiDirty = true;
+                break;
+            }
+            return;
+        }
+
+        bool stillPressed = _dragEffector < _markers.Count && _markers[_dragEffector].IsAlive() &&
+                            _markers[_dragEffector].Get<WidgetInteractableComponent>().IsPressed &&
+                            Input.IsMouseButtonDown(MouseButton.Left);
+
+        if (!stillPressed || _dragEffector >= _effectors.Count)
+        {
+            _dragEffector = -1;
+            _uiDirty = true;
+            return;
+        }
+
+        if (TryMouseRay(out var rayOrigin, out var rayDir) && IntersectPlane(rayOrigin, rayDir, _dragPlanePoint, _dragPlaneNormal, out var planeHit))
+        {
+            var frame = PoseAuthoring.GetRigFrame(_preview);
+            _effectors[_dragEffector].Local = frame.ToLocal(planeHit + _dragOffset);
+            _uiDirty = true;
+        }
+    }
+
+    private static bool TryProject(Vector3D<double> world, Vector2 viewport, out Vector2 screen)
+    {
+        screen = default;
+        if (viewport.X <= 0 || viewport.Y <= 0) return false;
+
+        Vector4 clip = Vector4.Transform(new Vector4(world.ToFloat(), 1f), RenderFrameContext.ViewProjectionMatrix);
+        if (clip.W <= 1e-4f || !float.IsFinite(clip.W)) return false;
+
+        float x = clip.X / clip.W, y = clip.Y / clip.W;
+        if (MathF.Abs(x) > 1.2f || MathF.Abs(y) > 1.2f) return false;
+
+        // Vulkan clip space (projection Y already flipped): y = -1 is the top of the framebuffer.
+        screen = new Vector2((x + 1f) * 0.5f * viewport.X, (y + 1f) * 0.5f * viewport.Y);
+        return true;
+    }
+
+    private static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction)
+    {
+        origin = default;
+        direction = default;
+
+        var size = Input.FramebufferSize;
+        if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out var inverse))
+            return false;
+
+        float x = 2f * Input.MousePosition.X / size.X - 1f;
+        float y = 2f * Input.MousePosition.Y / size.Y - 1f;
+
+        Vector4 near = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);
+        Vector4 far = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
+        if (MathF.Abs(near.W) < 1e-9f || MathF.Abs(far.W) < 1e-9f) return false;
+
+        Vector3 n = new Vector3(near.X, near.Y, near.Z) / near.W;
+        Vector3 f = new Vector3(far.X, far.Y, far.Z) / far.W;
+        Vector3 d = f - n;
+        if (d.LengthSquared() < 1e-12f || !float.IsFinite(d.X)) return false;
+
+        origin = n.ToDouble();
+        direction = Vector3.Normalize(d);
+        return true;
+    }
+
+    private static bool IntersectPlane(Vector3D<double> origin, Vector3 dir, Vector3D<double> planePoint, Vector3 normal, out Vector3D<double> hit)
+    {
+        hit = planePoint;
+        float denom = Vector3.Dot(normal, dir);
+        if (MathF.Abs(denom) < 1e-5f) return false;
+
+        double t = Vector3D.Dot(planePoint - origin, normal.ToDouble()) / denom;
+        if (t < 0) return false;
+
+        hit = origin + dir.ToDouble() * t;
+        return true;
+    }
+
+    // =====================================================================================================
+    // Panel
+    // =====================================================================================================
+
+    private void RefreshPoseList()
+    {
+        _shownPoseRevision = _poses.Revision;
+        string? current = _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : null;
+
+        _poseIds.Clear();
+        _poseIds.AddRange(_poses.EnumerateIds().OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
+
+        // After a save, select the pose that was just written.
+        string? latest = _statusText.StartsWith("Saved '", StringComparison.Ordinal) ? _statusText.Split('\'')[1] : current;
+        _poseIndex = latest != null ? _poseIds.IndexOf(latest) : -1;
+        if (_poseIndex < 0 && _poseIds.Count > 0) _poseIndex = 0;
+        _uiDirty = true;
+    }
+
+    private void RefreshUi()
+    {
+        _uiDirty = false;
+
+        SetText(_status, _statusText);
+        SetText(_protoLabel, _previewPrototype.Length > 0 ? _previewPrototype : "(none)");
+        SetText(_boneLabel, _boneNames.Count > 0 ? _boneNames[Math.Clamp(_boneIndex, 0, _boneNames.Count - 1)] : "(no skeleton yet)");
+        SetText(_hopsLabel, $"{_hops} hops");
+        SetText(_poseLabel, _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : "(no poses)");
+
+        if (HasSelection())
+        {
+            var e = _effectors[_selected];
+            SetText(_selectedLabel, $"{e.Bone}  [{e.Local.X:0.00}, {e.Local.Y:0.00}, {e.Local.Z:0.00}] m{(e.Enabled ? "" : "  (off)")}");
+        }
+        else
+        {
+            SetText(_selectedLabel, "No effector selected.");
+        }
+
+        // Effector rows (pooled; hidden when unused).
+        while (_rows.Count < _effectors.Count && _effectorList.IsAlive())
+        {
+            Entity row = Proto.SpawnWidget("AnimEditorEffectorRow", parent: _effectorList);
+            if (row == Entity.Null) break;
+            _rows.Add(row);
+        }
+
+        for (int i = 0; i < _rows.Count; i++)
+        {
+            Entity row = _rows[i];
+            if (!row.IsAlive()) continue;
+
+            bool used = i < _effectors.Count;
+            row.Get<WidgetComponent>().Visible = used;
+            if (!used) continue;
+
+            var e = _effectors[i];
+            ref var listRow = ref row.Get<ListRowComponent>();
+            listRow.Index = i;
+            listRow.Key = e.Bone;
+            listRow.Selected = i == _selected;
+
+            ref var colors = ref row.Get<WidgetStateColorsComponent>();
+            colors.Normal = listRow.Selected ? RowSelected : RowNormal;
+
+            SetText(Proto.FindWidget(row, "BoneCell"), (e.Enabled ? "" : "(off) ") + e.Bone);
+            SetText(Proto.FindWidget(row, "ChainCell"), e.SourceBone.Length > 0 ? $"from {e.SourceBone}" : $"{e.ParentHops} hops");
+        }
+    }
+
+    private void SetStatus(string text)
+    {
+        _statusText = text;
+        _uiDirty = true;
+        LogInfo(text);
+    }
+
+    private static string GetText(Entity widget) =>
+        widget.IsAlive() && widget.Has<WidgetTextComponent>() ? widget.Get<WidgetTextComponent>().Text ?? string.Empty : string.Empty;
+
+    private static void SetText(Entity widget, string text)
+    {
+        if (widget.IsAlive() && widget.Has<WidgetTextComponent>())
+            widget.Get<WidgetTextComponent>().Text = text;
+    }
+}

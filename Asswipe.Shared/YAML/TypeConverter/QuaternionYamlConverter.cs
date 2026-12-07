@@ -11,10 +11,17 @@ public class QuaternionYamlConverter : IYamlTypeConverter
     private const float Deg2Rad = MathF.PI / 180f;
     private const float Rad2Deg = 180f / MathF.PI;
 
-    public bool Accepts(Type type) => type == typeof(Quaternion);
+    // Nullable too, so optional fields (e.g. PoseBoneEntry channels) can be left out or set to null.
+    public bool Accepts(Type type) => type == typeof(Quaternion) || type == typeof(Quaternion?);
 
     public object ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
     {
+        if (type == typeof(Quaternion?) && parser.Accept<Scalar>(out var nullScalar) && IsNull(nullScalar))
+        {
+            parser.MoveNext();
+            return null!;
+        }
+
         if (!parser.TryConsume<SequenceStart>(out _))
             throw new YamlException("Expected sequence [pitch, yaw, roll] or [x, y, z, w] for Quaternion.");
 
@@ -46,6 +53,12 @@ public class QuaternionYamlConverter : IYamlTypeConverter
 
     public void WriteYaml(IEmitter emitter, object? value, Type type, ObjectSerializer serializer)
     {
+        if (value == null)
+        {
+            emitter.Emit(new Scalar("null"));
+            return;
+        }
+
         if (value is Quaternion q)
         {
             // Writes back as clean 3-element Euler degrees [X (Pitch), Y (Yaw), Z (Roll)]
@@ -58,4 +71,7 @@ public class QuaternionYamlConverter : IYamlTypeConverter
             emitter.Emit(new SequenceEnd());
         }
     }
+
+    private static bool IsNull(Scalar scalar) =>
+        scalar.Style == ScalarStyle.Plain && (scalar.Value is "" or "~" or "null" or "Null" or "NULL");
 }

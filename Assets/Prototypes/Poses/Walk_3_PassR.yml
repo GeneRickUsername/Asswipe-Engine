@@ -1,0 +1,47 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Walk_3_PassR"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.067323, 0, 0, 0.997731]
+  - bone: "forearm.L"
+    rotation: [0.126081, 0.203427, -0.039502, 0.970134]
+  - bone: "forearm.R"
+    rotation: [0.126069, -0.203428, 0.039499, 0.970136]
+  - bone: "head"
+    rotation: [0.103365, -0, -0, 0.994644]
+  - bone: "hips"
+    position: [0, -0.001313, 0.028878]
+  - bone: "shin.L"
+    rotation: [0.448296, -0.00516, -0.036063, 0.893143]
+  - bone: "shin.R"
+    rotation: [-0.000005, -0.00236, 0.001972, 0.999995]
+  - bone: "spine"
+    rotation: [0.047988, -0, 0, 0.998848]
+  - bone: "thigh.L"
+    rotation: [0.967163, 0.00803, -0.003505, 0.254006]
+  - bone: "thigh.R"
+    rotation: [0.998917, -0.040497, 0.015437, -0.016945]
+  - bone: "upper_arm.L"
+    rotation: [-0.403989, 0.567922, -0.403199, 0.593034]
+  - bone: "upper_arm.R"
+    rotation: [-0.403987, -0.567917, 0.403205, 0.593035]
+  effectors:
+  - bone: "foot.L"
+    sourceBone: "thigh.L"
+    parentHops: 2
+    target: [0.21372, 0.216916, -0.046434]
+  - bone: "foot.R"
+    sourceBone: "thigh.R"
+    parentHops: 2
+    target: [-0.21372, 0.116915, -0.046434]
+  - bone: "hand.L"
+    sourceBone: "upper_arm.L"
+    parentHops: 2
+    target: [0.335084, 1.040954, 0.104828]
+  - bone: "hand.R"
+    sourceBone: "upper_arm.R"
+    parentHops: 2
+    target: [-0.335083, 1.040954, 0.104828]

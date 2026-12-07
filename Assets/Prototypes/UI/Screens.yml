@@ -384,7 +384,7 @@
         action: visualizer:toggle:EntityProfiler
     - widget: BackButton
 
-# --- Editor selector (placeholder) ------------------------------------------------------------------
+# --- Editor selector --------------------------------------------------------------------------------
 
 - type: widget
   id: EditorSelector
@@ -403,7 +403,14 @@
     - widget: Subtitle
       components:
       - type: WidgetText
-        text: No editors are hooked up yet.
+        text: Pick a tool.
+    - widget: MenuButton
+      name: AnimationEditorButton
+      components:
+      - type: WidgetText
+        text: Animation Editor
+      - type: WidgetClickAction
+        action: screen:AnimationEditor
     - widget: Button
       components:
       - type: WidgetText

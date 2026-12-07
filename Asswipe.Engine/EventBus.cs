@@ -65,24 +65,26 @@ public static class EventBus
         Subscribers[eventType].Add((target, method));
     }
 
+    /// <summary>
+    /// Invokes every subscriber in registration order. Handlers take the event by <c>ref</c>: the value a handler leaves
+    /// is what the next handler receives and what the caller sees afterwards (one boxed copy per send, not per handler).
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Send<T>(ref T ev) where T : struct
     {
-        if (Subscribers.TryGetValue(typeof(T), out var list))
-        {
-            object[] invokeArgs = new object[] { ev! };
+        if (!Subscribers.TryGetValue(typeof(T), out var list) || list.Count == 0)
+            return;
 
-            foreach (var (target, method) in list)
-            {
-                if (method.IsStatic)
-                {
-                    method.Invoke(null, new object[] { ev });
-                }
-                else if (target != null)
-                {
-                    method.Invoke(target, new object[] { ev });
-                }
-            }
+        object[] args = { ev };
+
+        foreach (var (target, method) in list)
+        {
+            if (method.IsStatic)
+                method.Invoke(null, args);
+            else if (target != null)
+                method.Invoke(target, args);
         }
+
+        ev = (T)args[0];
     }
 }
