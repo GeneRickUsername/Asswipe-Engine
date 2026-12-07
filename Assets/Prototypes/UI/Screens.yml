@@ -418,6 +418,13 @@
         text: Skeleton Collider Editor
       - type: WidgetClickAction
         action: screen:ColliderEditor
+    - widget: MenuButton
+      name: ArmorEditorButton
+      components:
+      - type: WidgetText
+        text: Armor Editor
+      - type: WidgetClickAction
+        action: screen:ArmorEditor
     - widget: Button
       components:
       - type: WidgetText

@@ -1,0 +1,23 @@
+# Armored foe: the player's skeleton and colliders in full plate. Bullets below rifle class and blades mostly stop on the
+# breastplate (blunt trauma, blade recoil), steep hits ricochet, and its stability means only big blunt hits or lethal
+# shots ragdoll it. Same damage and hit-reaction rules as the player.
+- type: entity
+  id: ArmoredFoe
+  parent: PlayerEntity
+  components:
+  - type: Ragdoll
+    profile: PlayerRagdoll
+    muscle: 0.8
+    balance: 0.7
+    strengthScale: 1.3
+  - type: HitReaction
+    stability: 2.2
+    partialThreshold: 10
+    knockdownThreshold: 55
+    launchThreshold: 120
+    maxFlinchDegrees: 14
+    getUpDelay: 1.4
+  - type: Health
+    max: 160
+  - type: Armor
+    profile: ArmoredFoeArmor

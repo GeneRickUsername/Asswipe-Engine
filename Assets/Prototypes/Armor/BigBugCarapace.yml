@@ -1,0 +1,145 @@
+# Authored with the Armor Editor. Plate normals are in the bone's rotation frame; layers are outermost first.
+- type: armorProfile
+  id: "BigBugCarapace"
+  skeleton: "BigBug"
+  plates:
+  - name: "Dorsal shell (hips)"
+    bone: "hips"
+    normal: [0, -0.07954, -0.99683]
+    coverageDegrees: 110
+    angleDegrees: 20
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 3
+  - name: "Dorsal shell (spine)"
+    bone: "spine"
+    normal: [0, -0.14372, -0.98962]
+    coverageDegrees: 110
+    angleDegrees: 20
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 3
+  - name: "Dorsal shell (chest)"
+    bone: "chest"
+    normal: [0, 0.01147, -0.99993]
+    coverageDegrees: 110
+    angleDegrees: 20
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 3
+  - name: "Leg shell (neck)"
+    bone: "neck"
+    normal: [0, 0.15413, 0.98805]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Head shell (head)"
+    bone: "head"
+    normal: [0, 0.92164, -0.38804]
+    coverageDegrees: 180
+    angleDegrees: 10
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 2.5
+  - name: "Leg shell (upper_arm.L)"
+    bone: "upper_arm.L"
+    normal: [0.27572, -0.12341, 0.95328]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (forearm.L)"
+    bone: "forearm.L"
+    normal: [-0.12783, 0.34555, 0.92965]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (hand.L)"
+    bone: "hand.L"
+    normal: [-0.93555, 0.33594, -0.10904]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (upper_arm.R)"
+    bone: "upper_arm.R"
+    normal: [-0.27572, -0.12341, 0.95328]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (forearm.R)"
+    bone: "forearm.R"
+    normal: [0.12783, 0.34555, 0.92965]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (hand.R)"
+    bone: "hand.R"
+    normal: [0.93555, 0.33594, -0.10904]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (thigh.L)"
+    bone: "thigh.L"
+    normal: [-0.02314, -0.03138, -0.99924]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (shin.L)"
+    bone: "shin.L"
+    normal: [-0.01776, -0.17234, -0.98488]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (foot.L)"
+    bone: "foot.L"
+    normal: [-0.2722, 0.72706, -0.63031]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (thigh.R)"
+    bone: "thigh.R"
+    normal: [0.02314, -0.03138, -0.99924]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (shin.R)"
+    bone: "shin.R"
+    normal: [0.01776, -0.17234, -0.98488]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2
+  - name: "Leg shell (foot.R)"
+    bone: "foot.R"
+    normal: [0.2722, 0.72706, -0.63031]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Chitin"
+      thicknessMm: 1.2

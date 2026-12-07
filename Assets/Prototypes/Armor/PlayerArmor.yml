@@ -1,0 +1,69 @@
+# Authored with the Armor Editor. Plate normals are in the bone's rotation frame; layers are outermost first.
+- type: armorProfile
+  id: "PlayerArmor"
+  skeleton: "PlayerEntity"
+  plates:
+  - name: "Vest (spine)"
+    bone: "spine"
+    normal: [0, 0.14372, 0.98962]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Aramid"
+      thicknessMm: 6
+  - name: "Front plate (chest)"
+    bone: "chest"
+    normal: [0, -0.01147, 0.99993]
+    coverageDegrees: 55
+    order: 2
+    layers:
+    - material: "Ceramic"
+      thicknessMm: 8
+    - material: "Aramid"
+      thicknessMm: 2
+  - name: "Vest (chest)"
+    bone: "chest"
+    normal: [0, -0.01147, 0.99993]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "Aramid"
+      thicknessMm: 6
+  - name: "Helmet (head)"
+    bone: "head"
+    normal: [0, 0.92164, -0.38804]
+    coverageDegrees: 100
+    order: 1
+    layers:
+    - material: "Aramid"
+      thicknessMm: 8
+  - name: "Gloves (hand.L)"
+    bone: "hand.L"
+    normal: [-0.93555, 0.33594, -0.10904]
+    coverageDegrees: 180
+    layers:
+    - material: "Leather"
+      thicknessMm: 1.5
+  - name: "Gloves (hand.R)"
+    bone: "hand.R"
+    normal: [0.93555, 0.33594, -0.10904]
+    coverageDegrees: 180
+    layers:
+    - material: "Leather"
+      thicknessMm: 1.5
+  - name: "Shin guard (shin.L)"
+    bone: "shin.L"
+    normal: [-0.01776, -0.17234, -0.98488]
+    coverageDegrees: 70
+    order: 1
+    layers:
+    - material: "Aramid"
+      thicknessMm: 3
+  - name: "Shin guard (shin.R)"
+    bone: "shin.R"
+    normal: [0.01776, -0.17234, -0.98488]
+    coverageDegrees: 70
+    order: 1
+    layers:
+    - material: "Aramid"
+      thicknessMm: 3
