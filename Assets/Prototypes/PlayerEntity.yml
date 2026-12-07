@@ -204,6 +204,9 @@
       lateralOffset: 0.0
       restLocalOffset: [-0.31, 1.07, 0.15]
   # - type: Player
+  # Weapons carried, swapped with the number keys in slot order (1 Sword, 2 ThrowingKnives, 3 Pistol, 4 Bow, 5 Hammer).
+  # Each slot is a combatWeapon (Combat/Weapons.yml: damage, combo, draw time) whose weaponDefinition of the same id
+  # (Weapons/<id>.yml: parts, sockets, actions, preferred holster) is what is drawn in the hand and on the belt or back.
   - type: Loadout
     slots: [Sword, ThrowingKnives, Pistol, Bow, Hammer]
     offhand: RoundShield
@@ -229,6 +232,7 @@
     - { name: "Holster.R", bone: "hips", position: [-0.21, 0.04, -0.08], rotation: [90, 0, 0], accepts: [Firearm] }
     - { name: "Belt.Front", bone: "hips", position: [-0.1, 0.08, 0.11], rotation: [90, 0, 0], accepts: [Throwable] }
     - { name: "Back", bone: "chest", position: [0.0, 0.0, -0.17], rotation: [-120, 0, 0], oneHandedOnly: false }
+    - { name: "Back.Bow", bone: "chest", position: [0.06, 0.02, -0.2], rotation: [0, 0, -35], accepts: [Bow], oneHandedOnly: false }
     - { name: "Shield.Back", bone: "chest", position: [0.0, -0.02, -0.17], rotation: [0, 180, 0], accepts: [Shield], oneHandedOnly: false }
   # Guard zones (rig frame: +X left, +Y up, +Z forward). While blocking, the zone nearest the aim is covered: the right
   # hand takes the weapon's grip to guardHand with its +Z along guardForward (blade across the zone) and +Y along guardUp
