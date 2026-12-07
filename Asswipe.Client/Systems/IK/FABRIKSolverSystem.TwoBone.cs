@@ -54,9 +54,13 @@ public sealed partial class FABRIKSolverSystem
             LimbRadius = MathF.Max(0f, spec.LimbRadius),
         };
 
-        // The middle joint's limit becomes a bend range; a hinge's axis keeps the bend plane when there is no pole.
+        // The middle joint's limit becomes a bend range. A fixed-plane hinge (no twist) also decides the bend plane and
+        // side by itself: the joint flexes about its own hinge axis (carried by the pose above it), positive angles only,
+        // so editing the axis, the range or the twist flag changes the solved pose. Chain-level bend axes and poles only
+        // steer joints whose limit leaves the plane free (twisting hinges, cones, no limit).
         ref readonly var limit = ref _limits[1];
         Vector3 hingeLocal = Vector3.Zero;
+        bool hingeDecidesPlane = false;
         switch (limit.Type)
         {
             case IKConstraintType.Hinge:
@@ -67,13 +71,16 @@ public sealed partial class FABRIKSolverSystem
                     hingeLocal = Vector3.Normalize(c.HingeAxis);
                 else
                     hingeLocal = Vector3.UnitX;
+                hingeDecidesPlane = !limit.AllowTwist && limit.HingeAxis.LengthSquared() > FabrikSolver.EpsilonSq;
                 break;
             case IKConstraintType.Cone:
                 settings.MaxBend = limit.MaxConeRadians;
                 break;
         }
 
-        if (spec.BendAxis.LengthSquared() > FabrikSolver.EpsilonSq && FabrikSolver.IsFinite(spec.BendAxis))
+        if (hingeDecidesPlane)
+            settings.Pole = Vector3.Zero;
+        else if (spec.BendAxis.LengthSquared() > FabrikSolver.EpsilonSq && FabrikSolver.IsFinite(spec.BendAxis))
             settings.HintNormal = Vector3.Normalize(Vector3.Transform(spec.BendAxis, rigRotation));
 
         _capsules.Clear();
@@ -81,7 +88,7 @@ public sealed partial class FABRIKSolverSystem
         var avoid = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_capsules);
 
         Quaternion? effectorWorld = EffectorTargetRotation(in spec);
-        if (effectorWorld.HasValue && spec.PoleFromEffectorWeight > 0f && spec.PoleFromEffector.LengthSquared() > FabrikSolver.EpsilonSq)
+        if (!hingeDecidesPlane && effectorWorld.HasValue && spec.PoleFromEffectorWeight > 0f && spec.PoleFromEffector.LengthSquared() > FabrikSolver.EpsilonSq)
         {
             Vector3 fromHand = Vector3.Normalize(Vector3.Transform(spec.PoleFromEffector, effectorWorld.Value));
             float w = Math.Clamp(spec.PoleFromEffectorWeight, 0f, 1f);
@@ -124,9 +131,16 @@ public sealed partial class FABRIKSolverSystem
         _positions[1] = _tbPositions[1];
         _positions[2] = _tbPositions[2];
 
-        if (watchIndex >= 0) Record(watchIndex, chain, 3, origin, target, settings.Pole, totalLength, result);
-
         WriteTwoBoneRotations(chain, parentOfRootRotation, hingeLocal, bendNormal, effectorWorld);
+
+        if (watchIndex >= 0)
+        {
+            // The write twists the upper bone so the hinge lies on the bend normal: record the limit in that solved frame,
+            // so the editor's arc and angle readout show the constraint the pose actually has.
+            if (limit.Type != IKConstraintType.None && TryGetConstraint(rigEntity, chain[1], out var solvedConstraint))
+                _limits[1] = FabrikJointLimit.From(solvedConstraint, ComputeWorldRotation(chain[1]));
+            Record(watchIndex, chain, 3, origin, target, settings.Pole, totalLength, result);
+        }
 
         Matrix4X4<double> rootParentWorld = SkeletonHierarchy.IsAlive(rootParent)
             ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
