@@ -15,6 +15,10 @@
   - { name: "Blade", role: Frame, position: [0, 0, 0.45], rotation: [0, 0, 0, 1], size: [0.008, 0.05, 0.7], color: [0.72, 0.74, 0.78, 1] }
   - { name: "Guard", role: Frame, position: [0, 0, 0.09], rotation: [0, 0, 0, 1], size: [0.02, 0.16, 0.02], color: [0.2, 0.2, 0.22, 1] }
   - { name: "Hilt", role: Frame, position: [0, 0, -0.02], rotation: [0, 0, 0, 1], size: [0.025, 0.025, 0.18], color: [0.42, 0.27, 0.15, 1] }
+  holster: "Hip.R"
+  blockRails:
+  - { name: "Blade", start: [0, 0, 0.12], end: [0, 0, 0.8], radius: 0.03 }
+  - { name: "Crossguard", start: [0, -0.08, 0.09], end: [0, 0.08, 0.09], radius: 0.02, absorb: 1.1, canParry: false }
   actions:
   - name: "Swing"
     loop: true

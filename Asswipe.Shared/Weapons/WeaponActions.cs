@@ -176,6 +176,20 @@ public static class WeaponActions
               .Append(", rotation: ").Append(Q(Quaternion.Normalize(p.Rotation))).Append(", size: ").Append(V(p.Size))
               .Append(", color: [").Append(F(p.Color.X)).Append(", ").Append(F(p.Color.Y)).Append(", ").Append(F(p.Color.Z)).Append(", ").Append(F(p.Color.W)).Append("] }\n");
 
+        if (d.Holster.Length > 0) sb.Append("  holster: ").Append(Quote(d.Holster)).Append('\n');
+        if (d.BlockRails.Count > 0)
+        {
+            sb.Append("  blockRails:\n");
+            foreach (var r in d.BlockRails)
+            {
+                sb.Append("  - { name: ").Append(Quote(r.Name)).Append(", start: ").Append(V(r.Start)).Append(", end: ").Append(V(r.End))
+                  .Append(", radius: ").Append(F(r.Radius));
+                if (r.Absorb != 1f) sb.Append(", absorb: ").Append(F(r.Absorb));
+                if (!r.CanParry) sb.Append(", canParry: false");
+                sb.Append(" }\n");
+            }
+        }
+
         sb.Append(d.Actions.Count == 0 ? "  actions: []\n" : "  actions:\n");
         foreach (var a in d.Actions)
         {

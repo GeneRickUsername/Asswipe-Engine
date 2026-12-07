@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -37,6 +37,11 @@ public readonly record struct AppliedHit(CharacterRayHit Hit, DamageResult Resul
 /// </summary>
 public sealed class DamageSystem : EntitySystem
 {
+    [Dependency] private HeldWeaponViewSystem _heldWeapons = default!;
+
+    /// <summary>How the last defended hit was stopped (rail name, inside the zone): tests and debug readouts.</summary>
+    public DefenseDetail LastDefense { get; private set; }
+
     [Dependency] private BallisticPenetrationCalculatorSystem _ballistics = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -176,8 +181,9 @@ public sealed class DamageSystem : EntitySystem
         HitZone zone = hit.Collider.Zone;
 
         // 1. Defense: evasion, ducking, guard (see DefenseRules).
-        var defender = DefenderOf(target, out var guard);
-        var defense = DefenseRules.Resolve(defender, input, zone);
+        var defender = DefenderOf(target, out var guard, hit.Point.ToFloat());
+        var defense = DefenseRules.Resolve(defender, input, zone, out var detail);
+        LastDefense = detail;
         if (defense != DefenseOutcome.None)
         {
             var defended = new HitDefendedEvent(target, attacker, hit.Bone, defense, input.Type, input.Momentum);
@@ -196,6 +202,7 @@ public sealed class DamageSystem : EntitySystem
         if (defense is DefenseOutcome.Blocked or DefenseOutcome.GuardBroken && guard != null)
         {
             float absorb = defense == DefenseOutcome.GuardBroken ? guard.GuardAbsorb * 0.5f : guard.GuardAbsorb;
+            if (detail.Rail != null) absorb = Math.Clamp(absorb * detail.RailAbsorb, 0f, 1f);
             if (guard.ShieldLayers.Count > 0 && input.Type != DamageType.Unarmed && input.Type != DamageType.Blunt)
             {
                 // The shield is armor in front of the body: run the hit through its layers first.
@@ -285,10 +292,25 @@ public sealed class DamageSystem : EntitySystem
     }
 
     /// <summary>Guard, duck and evasion state of a character (from CombatAction, CombatMovement and Loadout).</summary>
-    public DefenderState DefenderOf(Entity target, out CombatWeaponPrototype? guard)
+    public DefenderState DefenderOf(Entity target, out CombatWeaponPrototype? guard, Vector3? hitPoint = null)
     {
         guard = null;
         var state = new DefenderState { Facing = Vector3.Transform(Vector3.UnitZ, target.Get<TransformComponent>().Rotation) };
+        if (hitPoint.HasValue)
+        {
+            // Physical guard: the active block zone and the guarding weapons' rails (see DefenseRules).
+            state.HasHitPoint = true;
+            state.HitPoint = hitPoint.Value;
+            var frame = Asswipe.Shared.Animation.PoseAuthoring.GetRigFrame(target);
+            state.RigOrigin = frame.Origin.ToFloat();
+            state.RigRotation = frame.Rotation;
+            if (target.Has<BlockZonesComponent>())
+            {
+                ref var zones = ref target.Get<BlockZonesComponent>();
+                if (zones.Active >= 0 && zones.Active < zones.Zones.Count) state.ActiveZone = zones.Zones[zones.Active];
+            }
+            state.Rails = _heldWeapons.Rails(target);
+        }
         if (target.Has<CombatMovementComponent>())
         {
             ref var m = ref target.Get<CombatMovementComponent>();
