@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Asswipe.Shared.Components.IK;
 
 namespace Asswipe.Shared.Extensions;
@@ -15,6 +15,13 @@ public struct FabrikJointLimit
     public Vector3 HingeAxis;
     public float MinHingeRadians;
     public float MaxHingeRadians;
+
+    /// <summary>
+    /// Hinge: let the bend plane turn with the limb. Only the bend amount and its side (relative to
+    /// <see cref="HingeAxis"/>) are limited. Use for joints under a ball joint whose plane is set by that ball joint
+    /// (elbows under a free shoulder); a strict, world-fixed plane would make off-plane targets unreachable.
+    /// </summary>
+    public bool AllowTwist;
 
     public static FabrikJointLimit From(in IKJointConstraintComponent c, Quaternion jointWorldRotation)
     {
@@ -37,6 +44,7 @@ public struct FabrikJointLimit
                 if (minDeg > maxDeg) (minDeg, maxDeg) = (maxDeg, minDeg);
                 limit.MinHingeRadians = minDeg * degToRad;
                 limit.MaxHingeRadians = maxDeg * degToRad;
+                limit.AllowTwist = c.AllowTwist;
                 break;
         }
 

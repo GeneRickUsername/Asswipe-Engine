@@ -360,8 +360,35 @@
     font: mono
     fontSize: 13
     horizontalAlignment: Start
-    padding: [6, 0, 6, 0]
+    padding: [26, 0, 6, 0]          # left padding is set per row from the tree depth
     color: [0.85, 0.85, 0.85, 1.0]
+  children:
+  - name: Toggle                    # expand/collapse arrow; moved right by the tree depth, hidden on leaves
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0.5]
+      anchorMax: [0, 0.5]
+      pivot: [0, 0.5]
+      position: [4, 0]
+      size: [18, 18]
+    - type: WidgetPanel
+      cornerRadius: 3
+    - type: WidgetStateColors
+      normal: [0.0, 0.0, 0.0, 0.0]
+      hovered: [0.25, 0.25, 0.28, 1.0]
+      pressed: [0.12, 0.12, 0.14, 1.0]
+    - type: WidgetInteractable
+    - type: WidgetClickAction
+      action: entities:toggle
+    - type: ListRow
+      list: entities
+    - type: WidgetText
+      text: "+"
+      font: mono
+      fontSize: 13
+      horizontalAlignment: Center
+      padding: [0, 0, 0, 0]
+      color: [1.0, 0.78, 0.25, 1.0]
 
 - type: widget
   id: InspectorHeader
@@ -480,6 +507,12 @@
         text: ">"
       - type: WidgetClickAction
         action: entities:next
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: "Collapse"
+      - type: WidgetClickAction
+        action: entities:collapseall
     - widget: DimMonoLabel
       name: PageLabel
   - widget: HRow

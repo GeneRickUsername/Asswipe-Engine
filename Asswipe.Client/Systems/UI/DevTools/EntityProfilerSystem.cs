@@ -2,14 +2,18 @@ using System.Numerics;
 using System.Reflection;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.UI.DevTools;
 
 /// <summary>
-/// Feeds the "EntityProfiler" visualizer: a filtered, paged list of live entities and an inspector for the
-/// selected one. Every public field is shown; editable ones (numbers, bools, enums, strings, vectors,
+/// Feeds the "EntityProfiler" visualizer: a filtered, paged tree of live entities and an inspector for the
+/// selected one. The tree follows <see cref="ParentComponent"/> / <see cref="ChildrenComponent"/>: root entities
+/// (no live parent) come first, and each parent's toggle expands or collapses its children in place. Any row,
+/// parent or child, can be selected for the inspector. Every public field is shown; editable ones (numbers, bools, enums, strings, vectors,
 /// quaternions) are text fields that write straight back to the component on Enter through
 /// <see cref="ComponentEditor"/>. Components can be added by name and removed where that is safe.
 ///
@@ -45,7 +49,11 @@ public sealed class EntityProfilerSystem : EntitySystem
     private float _refreshTimer;
 
     private readonly List<Entity> _entityRows = new();
-    private readonly List<Entity> _matches = new();
+    private readonly List<(Entity Entity, int Depth, int ChildCount)> _matches = new();
+    private readonly HashSet<Entity> _expanded = new();
+    private readonly HashSet<Entity> _visibleSet = new();
+    private readonly HashSet<Entity> _revealed = new();
+    private const float IndentPerLevel = 12f;
     private readonly List<Entity> _inspectorRows = new();
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
@@ -103,9 +111,23 @@ public sealed class EntityProfilerSystem : EntitySystem
             Select(entity);
     }
 
-    /// <summary>Selects an entity in the inspector (used by the console's 'ents &lt;id&gt;').</summary>
+    private bool TryRowEntity(Entity widget, out Entity entity)
+    {
+        entity = Entity.Null;
+        return widget.IsAlive() && widget.Has<ListRowComponent>() &&
+               int.TryParse(widget.Get<ListRowComponent>().Key, out int id) &&
+               ComponentEditor.TryFindEntity(Core.World, id, out entity);
+    }
+
+    /// <summary>
+    /// Selects an entity in the inspector (used by the console's 'ents &lt;id&gt;'), expanding its ancestors so the
+    /// row is visible in the tree.
+    /// </summary>
     public void Select(Entity entity)
     {
+        int guard = 0;
+        for (Entity p = ParentOf(entity); p != Entity.Null && guard++ < 256; p = ParentOf(p))
+            _expanded.Add(p);
         _selected = entity;
         _inspectorScroll = 0;
         _inspectorSignature = "?";
@@ -135,10 +157,16 @@ public sealed class EntityProfilerSystem : EntitySystem
                 _page = 0;
                 break;
             case "entities:select":
-                if (widget.IsAlive() && widget.Has<ListRowComponent>() &&
-                    int.TryParse(widget.Get<ListRowComponent>().Key, out int id) &&
-                    ComponentEditor.TryFindEntity(Core.World, id, out var entity))
+                if (TryRowEntity(widget, out var entity))
                     Select(entity);
+                break;
+            case "entities:toggle":
+                if (TryRowEntity(widget, out var parent) && !_expanded.Remove(parent))
+                    _expanded.Add(parent);
+                break;
+            case "entities:collapseall":
+                _expanded.Clear();
+                _page = 0;
                 break;
             case "entities:despawn":
                 Despawn();
@@ -233,18 +261,52 @@ public sealed class EntityProfilerSystem : EntitySystem
     {
         string filter = GetText(Proto.FindWidget(_window, "Filter")).Trim();
 
-        _matches.Clear();
+        // 1. Candidate set (UI toggle) and, with a filter, the matches plus every ancestor of a match so the path
+        //    to it stays visible and is forced open.
+        _visibleSet.Clear();
+        _revealed.Clear();
         Core.World.Query(in AllEntities, (Entity entity) =>
         {
             if (_hideUi && IsUiEntity(entity)) return;
             if (filter.Length > 0 && !Matches(entity, filter)) return;
-            _matches.Add(entity);
+            _visibleSet.Add(entity);
         });
-        _matches.Sort((a, b) => a.Id.CompareTo(b.Id));
+
+        if (filter.Length > 0)
+        {
+            foreach (var match in _visibleSet.ToArray())
+            {
+                int guard = 0;
+                for (Entity p = ParentOf(match); p != Entity.Null && guard++ < 256; p = ParentOf(p))
+                {
+                    if (_hideUi && IsUiEntity(p)) break;
+                    _visibleSet.Add(p);
+                    _revealed.Add(p);
+                }
+            }
+        }
+
+        // 2. Roots: entities whose parent is missing, dead or filtered out. Sorted by id.
+        var roots = new List<Entity>();
+        foreach (var entity in _visibleSet)
+        {
+            Entity parent = ParentOf(entity);
+            if (parent == Entity.Null || !_visibleSet.Contains(parent))
+                roots.Add(entity);
+        }
+        roots.Sort((a, b) => a.Id.CompareTo(b.Id));
+
+        // 3. Flatten depth-first; children appear (in ChildrenComponent order) only under expanded parents.
+        _matches.Clear();
+        var onPath = new HashSet<Entity>();
+        foreach (var root in roots)
+            AppendTree(root, 0, onPath);
+
+        _expanded.RemoveWhere(e => !e.IsAlive());
 
         int pages = Math.Max(1, (_matches.Count + PageSize - 1) / PageSize);
         _page = Math.Clamp(_page, 0, pages - 1);
-        SetText(_window, "PageLabel", $"page {_page + 1}/{pages}  ({_matches.Count} entities)");
+        SetText(_window, "PageLabel", $"page {_page + 1}/{pages}  ({_visibleSet.Count} entities, {roots.Count} roots)");
 
         Entity list = Proto.FindWidget(_window, "EntityList");
         if (!list.IsAlive()) return;
@@ -268,15 +330,69 @@ public sealed class EntityProfilerSystem : EntitySystem
             row.Get<WidgetComponent>().Visible = used;
             if (!used) continue;
 
-            Entity entity = _matches[start + i];
+            var (entity, depth, childCount) = _matches[start + i];
             ref var listRow = ref row.Get<ListRowComponent>();
             listRow.Index = start + i;
             listRow.Key = entity.Id.ToString();
             listRow.Selected = entity == _selected;
 
+            float indent = depth * IndentPerLevel;
             row.Get<WidgetStateColorsComponent>().Normal = listRow.Selected ? RowSelected : RowNormal;
-            row.Get<WidgetTextComponent>().Text = $"#{entity.Id,-5} {Describe(entity)}";
+            ref var text = ref row.Get<WidgetTextComponent>();
+            text.Text = $"#{entity.Id,-5} {Describe(entity)}{(childCount > 0 ? $"  ({childCount})" : "")}";
+            text.Padding = text.Padding with { X = 26f + indent };
+
+            Entity toggle = Proto.FindWidget(row, "Toggle");
+            if (toggle.IsAlive())
+            {
+                toggle.Get<WidgetComponent>().Visible = childCount > 0;
+                toggle.Get<ListRowComponent>().Key = listRow.Key;
+                toggle.Get<WidgetRectComponent>().Position = new Vector2(4f + indent, 0f);
+                toggle.Get<WidgetTextComponent>().Text = IsOpen(entity) ? "-" : "+";
+            }
         }
+    }
+
+    private bool IsOpen(Entity entity) => _expanded.Contains(entity) || _revealed.Contains(entity);
+
+    private void AppendTree(Entity entity, int depth, HashSet<Entity> onPath)
+    {
+        if (!onPath.Add(entity)) return; // cycle guard
+
+        var children = VisibleChildren(entity);
+        _matches.Add((entity, depth, children.Count));
+
+        if (children.Count > 0 && IsOpen(entity) && depth < 64)
+        {
+            foreach (var child in children)
+                AppendTree(child, depth + 1, onPath);
+        }
+
+        onPath.Remove(entity);
+    }
+
+    private List<Entity> VisibleChildren(Entity entity)
+    {
+        var result = new List<Entity>();
+        if (!entity.Has<ChildrenComponent>()) return result;
+
+        var children = entity.Get<ChildrenComponent>().Entities;
+        if (children == null) return result;
+
+        foreach (var child in children)
+        {
+            // Only children that really point back at this parent (stale lists are ignored).
+            if (child.IsAlive() && _visibleSet.Contains(child) && ParentOf(child) == entity)
+                result.Add(child);
+        }
+        return result;
+    }
+
+    private static Entity ParentOf(Entity entity)
+    {
+        if (entity == Entity.Null || !entity.IsAlive() || !entity.Has<ParentComponent>()) return Entity.Null;
+        Entity parent = entity.Get<ParentComponent>().Parent;
+        return parent != entity && parent != Entity.Null && parent.IsAlive() ? parent : Entity.Null;
     }
 
     private static bool IsUiEntity(Entity entity) => entity.Has<WidgetComponent>() || entity.Has<UiRequestComponent>();
@@ -316,6 +432,8 @@ public sealed class EntityProfilerSystem : EntitySystem
 
         var names = entity.GetComponentTypes().Components.ToArray().Select(t => ComponentEditor.ShortName(t.Type)).OrderBy(n => n);
         string joined = string.Join(", ", names);
+        if (entity.Has<BoneComponent>() && entity.Get<BoneComponent>().BoneName is { Length: > 0 } bone)
+            joined = $"bone {bone}";
         return joined.Length > 40 ? joined[..39] + "…" : joined;
     }
 

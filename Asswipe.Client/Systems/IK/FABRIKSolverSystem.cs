@@ -258,8 +258,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             _worldRotations[i] = Quaternion.Concatenate(local, parentRotation);
             parentRotation = _worldRotations[i];
 
-            _limits[i] = chain[i].Has<IKJointConstraintComponent>()
-                ? FabrikJointLimit.From(chain[i].Get<IKJointConstraintComponent>(), _worldRotations[i])
+            _limits[i] = TryGetConstraint(rigEntity, chain[i], out var constraint)
+                ? FabrikJointLimit.From(constraint, _worldRotations[i])
                 : default;
         }
 
@@ -295,6 +295,31 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
             : Matrix4X4<double>.Identity;
         SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
+    }
+
+    /// <summary>Per-bone <see cref="IKJointConstraintComponent"/> first, then the rig's name-keyed list.</summary>
+    private static bool TryGetConstraint(Entity rigEntity, Entity bone, out IKJointConstraintComponent constraint)
+    {
+        if (bone.Has<IKJointConstraintComponent>())
+        {
+            constraint = bone.Get<IKJointConstraintComponent>();
+            return true;
+        }
+
+        constraint = default;
+        var list = rigEntity.Get<FabrikChainSourceComponent>().Constraints;
+        if (list == null || list.Count == 0 || !bone.Has<BoneComponent>()) return false;
+
+        string name = bone.Get<BoneComponent>().BoneName;
+        foreach (var entry in list)
+        {
+            if (string.Equals(entry.BoneName, name, StringComparison.Ordinal))
+            {
+                constraint = entry.ToComponent();
+                return true;
+            }
+        }
+        return false;
     }
 
     private void ApplySolvedRotations(List<Entity> chain, int n, Quaternion parentOfRootRotation, in FabrikChainSpec spec)
