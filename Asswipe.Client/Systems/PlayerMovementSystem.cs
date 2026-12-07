@@ -45,7 +45,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
 
         if (!_isCursorLocked) return;
 
-        float moveSpeed = 500.0f * deltaTime;
+        float moveSpeed = 5.0f * deltaTime;
 
         // Arch query execution for player entities
         Core.World.Query(in _playerQueryDesc, (Entity entity, ref TransformComponent transform) =>
