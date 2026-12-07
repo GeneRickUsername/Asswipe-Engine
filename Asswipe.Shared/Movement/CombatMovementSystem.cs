@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -110,6 +110,7 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Mode = MovementMode.Disabled;
             move.Velocity = Vector3.Zero;
             move.Intent = default;
+            move.Maneuver = Maneuver.None;
             if (hasLoco) entity.Get<ProceduralLocomotionComponent>().MoveSpeed = 0f;
             return;
         }
@@ -147,35 +148,70 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.Grounded && move.Mode != MovementMode.WallRun && MathF.Abs(vUp) < 0.5f) vUp = 0f;
         var intent = move.Intent;
         float speed = intent.Run ? move.RunSpeed : move.WalkSpeed;
-        speed *= ActionSpeedScale(entity, ref intent);
+        speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
 
-        // ------------------------------------------------------------------ bursts (dash, backdash, sidestep)
-        bool canAct = move.Mode != MovementMode.WallRun && move.DashTimeLeft <= 0f;
+        // ------------------------------------------------------------------ maneuvers (dodge leaps, quick duck, roll / handstand)
+        bool canAct = move.Mode != MovementMode.WallRun && move.Maneuver == Maneuver.None && move.DashCooldownLeft <= 0f;
         if (canAct && move.Grounded)
         {
             Vector3 facingDir = free ? forward : frame.Along * move.Facing;
-            if (intent.Backdash && move.DashCooldownLeft <= 0f)
-                StartBurst(ref move, -facingDir, move.BackdashSpeed, move.BackdashTime, evade: true);
-            else if (intent.Dash && move.DashCooldownLeft <= 0f)
-                StartBurst(ref move, InputDirection(intent, free, forward, right, frame, move.Facing, move.TankLaneControls) is { } d && d != Vector3.Zero ? d : facingDir, move.DashSpeed, move.DashTime, evade: false);
-            else if (intent.Sidestep != 0 && free && move.DashCooldownLeft <= 0f)
-                StartBurst(ref move, right * intent.Sidestep, move.SidestepSpeed, 0.16f, evade: true);
-            else if (intent.Sidestep != 0 && !free)
+            if (intent.Backstep)
             {
-                // Classic: Q/E are screen up/down lanes. Tank: the lane on the body's left/right (+Z is right of +X).
-                int hop = move.TankLaneControls ? intent.Sidestep * move.Facing : intent.Sidestep;
-                int target = frame.ClampLane(move.TargetLane + hop);
-                if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = move.SidestepSpeed; move.EvadeTime = move.SidestepEvadeTime; }
+                // Crouch held: roll back and stay low. Standing: back handspring through a handstand, back on the feet.
+                bool roll = intent.Duck || move.Crouch > 0.6f;
+                StartManeuver(ref move, roll ? Maneuver.BackRoll : Maneuver.Handstand, -facingDir,
+                    roll ? move.RollDistance : move.HandstandDistance, roll ? move.RollTime : move.HandstandTime);
+                move.EvadeTime = MathF.Max(move.EvadeTime, move.ManeuverLength * (roll ? 0.6f : 0.55f));
+            }
+            else if (intent.Dodge != 0)
+            {
+                // A leap, not a slide: up and across in an arc, knees tucked (ManeuverAnimationSystem), evasive in the air.
+                float vLeap = MathF.Sqrt(2f * move.Gravity * MathF.Max(0.05f, move.LeapHeight));
+                float air = 2f * vLeap / move.Gravity;
+                var kind = intent.Dodge < 0 ? Maneuver.LeapLeft : Maneuver.LeapRight;
+                if (free)
+                {
+                    // +X is the body's left, so Cross(forward, up) points right.
+                    Vector3 side = right * intent.Dodge;
+                    StartManeuver(ref move, kind, side, move.LeapDistance, air);
+                    hVel = side * (move.LeapDistance / air);
+                }
+                else
+                {
+                    // Classic side view: Q/E are screen up/down lanes. Tank: the lane on the body's left/right (+Z is right of +X).
+                    int hop = move.TankLaneControls ? intent.Dodge * move.Facing : intent.Dodge;
+                    int target = frame.ClampLane(move.TargetLane + hop);
+                    float across = frame.LaneOffset(target) - frame.LaneOffset(move.TargetLane);
+                    StartManeuver(ref move, kind, frame.Across * MathF.Sign(across == 0f ? hop : across), MathF.Abs(across), air);
+                    if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = MathF.Max(move.LaneSwitchSpeed, MathF.Abs(across) / (air * 0.85f)); }
+                    hVel -= frame.Along * Vector3.Dot(hVel, frame.Along) * 0.5f; // a leap trades half the run for height
+                }
+                vUp = vLeap;
+                move.Grounded = false;
+                move.Mode = MovementMode.Airborne;
+                move.EvadeTime = MathF.Max(move.EvadeTime, air * 0.8f);
+            }
+            else if (intent.QuickDuck)
+            {
+                StartManeuver(ref move, Maneuver.QuickDuck, facingDir, move.QuickDuckSlip * move.QuickDuckTime * 0.5f, move.QuickDuckTime);
             }
         }
 
         // ------------------------------------------------------------------ horizontal intent
         float acrossVel = 0f;
-        if (move.DashTimeLeft > 0f)
+        if (move.Maneuver is Maneuver.BackRoll or Maneuver.Handstand or Maneuver.QuickDuck)
         {
-            move.DashTimeLeft -= dt;
-            hVel = move.DashDirection * move.DashSpeedNow;
-            if (move.DashTimeLeft <= 0f) hVel *= 0.35f;
+            // Scripted path: speed follows (pi/2) sin(pi p), so it eases out of the start and into the end and covers the
+            // maneuver's distance exactly; no input steering, no turning.
+            float p = move.ManeuverProgress;
+            float along = move.ManeuverDistance / MathF.Max(0.05f, move.ManeuverLength) * MathF.PI * 0.5f * MathF.Sin(MathF.PI * p);
+            Vector3 dir = move.ManeuverDirection;
+            if (!free) dir = frame.Along * MathF.Sign(Vector3.Dot(dir, frame.Along));
+            hVel = dir * along + (free ? Vector3.Zero : frame.Across * Vector3.Dot(hVel, frame.Across));
+        }
+        else if (move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight && !move.Grounded)
+        {
+            // Ballistic: keep the take-off velocity (the lane glide below carries the across part on lanes).
         }
         else if (move.Mode == MovementMode.WallRun)
         {
@@ -330,6 +366,7 @@ public sealed class CombatMovementSystem : EntitySystem
 
         // Ground.
         bool wasGrounded = move.Grounded;
+        float fallSpeed = MathF.Max(0f, -vUp);
         float probeStart = move.StepHeight + 0.5f;
         var probeOrigin = pos + (up * probeStart).ToDouble();
         if (Core.WorldQuery.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
@@ -360,6 +397,15 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Grounded = true;
             if (vUp < 0f) vUp = 0f;
         }
+
+        if (move.Grounded && !wasGrounded)
+        {
+            // Landing: the knees take it (crouch spring kick), then spring back up.
+            move.CrouchVelocity += fallSpeed * move.LandingCompression * move.CrouchFrequency;
+            if (move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight) EndManeuver(ref move);
+        }
+        StepManeuver(ref move, dt);
+        StepCrouch(ref move, intent, dt);
 
         if (move.Grounded)
         {
@@ -397,7 +443,7 @@ public sealed class CombatMovementSystem : EntitySystem
         if (hasLoco)
         {
             ref var loco = ref entity.Get<ProceduralLocomotionComponent>();
-            bool feetMoving = move.Grounded || (move.Mode == MovementMode.WallRun && !move.WallIsFront);
+            bool feetMoving = (move.Grounded && move.Maneuver is Maneuver.None or Maneuver.QuickDuck) || (move.Mode == MovementMode.WallRun && !move.WallIsFront);
             float groundSpeed = hVel.Length();
             loco.MoveSpeed = feetMoving ? groundSpeed : 0f;
             if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
@@ -406,9 +452,52 @@ public sealed class CombatMovementSystem : EntitySystem
 
         // Edge-triggered intents are consumed.
         move.Intent.Jump = false;
-        move.Intent.Sidestep = 0;
-        move.Intent.Backdash = false;
-        move.Intent.Dash = false;
+        move.Intent.Dodge = 0;
+        move.Intent.Backstep = false;
+        move.Intent.QuickDuck = false;
+    }
+
+    private static void StartManeuver(ref CombatMovementComponent move, Maneuver kind, Vector3 direction, float distance, float length)
+    {
+        move.Maneuver = kind;
+        move.ManeuverTime = 0f;
+        move.ManeuverLength = MathF.Max(0.05f, length);
+        move.ManeuverDirection = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.Zero;
+        move.ManeuverDistance = distance;
+    }
+
+    private static void EndManeuver(ref CombatMovementComponent move)
+    {
+        move.Maneuver = Maneuver.None;
+        move.ManeuverTime = 0f;
+        move.DashCooldownLeft = move.DashCooldown;
+    }
+
+    private static void StepManeuver(ref CombatMovementComponent move, float dt)
+    {
+        if (move.Maneuver == Maneuver.None) return;
+        move.ManeuverTime += dt;
+        // Leaps end on landing; a leap that lands nowhere (off a ledge) gives up after a while.
+        float limit = move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight ? move.ManeuverLength * 2.5f : move.ManeuverLength;
+        if (move.ManeuverTime >= limit) EndManeuver(ref move);
+    }
+
+    /// <summary>The crouch spring's target: held crouch, a quick duck's dip (deeper than a crouch, then back up), a roll.</summary>
+    public static float CrouchTarget(in CombatMovementComponent move, bool duckHeld) => move.Maneuver switch
+    {
+        Maneuver.QuickDuck => move.ManeuverProgress < 0.55f ? 1.15f : (duckHeld ? 1f : 0f),
+        Maneuver.BackRoll => 1f,
+        Maneuver.Handstand => 0f,
+        Maneuver.LeapLeft or Maneuver.LeapRight => 0f,
+        _ => duckHeld ? 1f : 0f,
+    };
+
+    private static void StepCrouch(ref CombatMovementComponent move, in MovementIntent intent, float dt)
+    {
+        float target = CrouchTarget(move, intent.Duck);
+        float freq = move.Maneuver == Maneuver.QuickDuck ? move.CrouchFrequency * 1.8f : move.CrouchFrequency;
+        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, freq, move.CrouchDamping, dt);
+        move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);
     }
 
     private void Initialize(Entity entity, ref CombatMovementComponent move, in TransformComponent transform, Vector3 up)
@@ -431,12 +520,18 @@ public sealed class CombatMovementSystem : EntitySystem
         _leftLane[entity] = false;
     }
 
-    /// <summary>Ducking crawls, blocking walks, swinging/shooting slows to a shuffle. Ducking also comes from the combat intent.</summary>
-    private static float ActionSpeedScale(Entity e, ref MovementIntent intent)
+    /// <summary>
+    /// Crouching crawls (eased by the crouch spring, so speed follows the body down instead of snapping), blocking walks,
+    /// swinging/shooting slows to a shuffle.
+    /// </summary>
+    private static float ActionSpeedScale(Entity e, ref MovementIntent intent, float crouch)
     {
-        if (!e.Has<CombatActionComponent>()) return intent.Duck ? 0.35f : 1f;
+        float low = Math.Clamp(crouch, 0f, 1f);
+        float crouchScale = 1f - 0.65f * low;
+        if (intent.Duck || low > 0.5f) intent.Run = false;
+        if (!e.Has<CombatActionComponent>()) return crouchScale;
         ref var a = ref e.Get<CombatActionComponent>();
-        if (a.Ducking || intent.Duck) { intent.Run = false; return 0.35f; }
+        if (a.Ducking || intent.Duck || low > 0.05f) return crouchScale;
         if (a.Blocking) { intent.Run = false; return 0.6f; }
         return a.State switch
         {
@@ -454,16 +549,6 @@ public sealed class CombatMovementSystem : EntitySystem
         if (e.Has<HealthComponent>() && e.Get<HealthComponent>().Dead) return true;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().Staggered) return true;
         return false;
-    }
-
-    private static void StartBurst(ref CombatMovementComponent move, Vector3 dir, float speed, float time, bool evade)
-    {
-        if (dir.LengthSquared() < 1e-6f) return;
-        move.DashDirection = Vector3.Normalize(dir);
-        move.DashSpeedNow = speed;
-        move.DashTimeLeft = time;
-        move.DashCooldownLeft = move.DashCooldown + time;
-        if (evade) move.EvadeTime = MathF.Max(move.EvadeTime, time);
     }
 
     private void StartWallRun(Entity entity, ref CombatMovementComponent move, Vector3 normal, bool isFront, ref Vector3 hVel, ref float vUp)
@@ -513,14 +598,6 @@ public sealed class CombatMovementSystem : EntitySystem
             hVel += hit.Normal * MathF.Max(0f, into - allowed);
         }
         return hVel;
-    }
-
-    private Vector3? InputDirection(in MovementIntent intent, bool free, Vector3 forward, Vector3 right, in TrackFrame frame, int facing, bool tank)
-    {
-        if (intent.Move.LengthSquared() < 0.01f) return null;
-        if (!free && tank) return MathF.Abs(intent.Move.Y) > 0.1f ? frame.Along * (facing * MathF.Sign(intent.Move.Y)) : null;
-        return free ? Vector3.Normalize(forward * intent.Move.Y + right * intent.Move.X)
-                    : Vector3.Normalize(frame.Along * intent.Move.X - frame.Across * intent.Move.Y);
     }
 
     // =========================================================================================================

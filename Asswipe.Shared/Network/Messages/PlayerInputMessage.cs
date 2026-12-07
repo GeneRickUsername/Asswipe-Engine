@@ -9,10 +9,10 @@ public enum PlayerButtons : uint
     Run = 1 << 0,
     Duck = 1 << 1,
     Jump = 1 << 2,         // edge
-    Dash = 1 << 3,         // edge
-    Backdash = 1 << 4,     // edge
-    SidestepLeft = 1 << 5, // edge
-    SidestepRight = 1 << 6,// edge
+    QuickDuck = 1 << 3,    // edge
+    Backstep = 1 << 4,     // edge (roll if Duck is held, else handstand)
+    DodgeLeft = 1 << 5,    // edge
+    DodgeRight = 1 << 6,   // edge
     Aiming = 1 << 7,
     Attack = 1 << 8,       // edge
     AttackHeld = 1 << 9,

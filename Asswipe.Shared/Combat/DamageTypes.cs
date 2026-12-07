@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Shared.Combat;
@@ -24,7 +24,7 @@ public enum DamageType : byte
 public enum DefenseOutcome : byte
 {
     None = 0,
-    /// <summary>Sidestep/backdash evasion frames: the hit passes through.</summary>
+    /// <summary>Dodge leap / back roll / handstand evasion frames: the hit passes through.</summary>
     Evaded,
     /// <summary>A high attack (or a head/neck shot) over a ducking defender.</summary>
     Ducked,

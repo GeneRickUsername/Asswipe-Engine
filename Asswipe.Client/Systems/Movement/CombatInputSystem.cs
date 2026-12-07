@@ -18,8 +18,8 @@ namespace Asswipe.Client.Systems.Movement;
 /// (<see cref="AimCameraSystem"/>) lanes use tank controls too: W/S drive along the facing, A/D turn round, Q/E hop to the lane
 /// on the body's left/right. Free-roam zones (tank controls):
 /// W/S forward/back, A/D turn. Both: Shift run, Space jump (near a wall in the air: wall run / climb; on a wall: wall
-/// jump), Q/E sidestep (lane hop or strafe, with evasion frames), Alt (or double-tapping S in tank mode): backdash, F dash,
-/// C duck. Keys are ignored while UI has the keyboard (console, text fields). The keys named here are the defaults; every
+/// jump), Q/E dodge leap (to the lane on that side, or sideways in free roam, with evasion frames), Alt (or double-tapping
+/// S in tank mode): backstep (with C held a back roll that stays low, else a back handspring), F quick duck, C crouch. Keys are ignored while UI has the keyboard (console, text fields). The keys named here are the defaults; every
 /// one is a <see cref="GameAction"/>, and nothing in this system reads a raw key.</para>
 ///
 /// Runs at Main / -75, before CombatMovementSystem.
@@ -66,15 +66,15 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Run = InputActions.IsDown(GameAction.Run);
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
-        if (InputActions.IsPressed(GameAction.DodgeLeft)) intent.Sidestep = -1;
-        if (InputActions.IsPressed(GameAction.DodgeRight)) intent.Sidestep = 1;
-        if (InputActions.IsPressed(GameAction.QuickDuck)) intent.Dash = true;
-        if (InputActions.IsPressed(GameAction.Backstep)) intent.Backdash = true;
+        if (InputActions.IsPressed(GameAction.DodgeLeft)) intent.Dodge = -1;
+        if (InputActions.IsPressed(GameAction.DodgeRight)) intent.Dodge = 1;
+        if (InputActions.IsPressed(GameAction.QuickDuck)) intent.QuickDuck = true;
+        if (InputActions.IsPressed(GameAction.Backstep)) intent.Backstep = true;
 
         // Double-tap back in tank mode. In lane mode A/D turn the character around, so backstep is its own action there.
         if (move.InFreeZone && InputActions.IsPressed(GameAction.MoveBack))
         {
-            if (_sinceBackTap < DoubleTapWindow) { intent.Backdash = true; _sinceBackTap = 10f; }
+            if (_sinceBackTap < DoubleTapWindow) { intent.Backstep = true; _sinceBackTap = 10f; }
             else _sinceBackTap = 0f;
         }
         move.Intent = intent;

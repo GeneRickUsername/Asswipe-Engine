@@ -1,0 +1,30 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Leap_Tuck"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.008032, 0, 0, 0.999968]
+  - bone: "foot.L"
+    rotation: [-0.336826, -0.119406, -0.064525, 0.931733]
+  - bone: "foot.R"
+    rotation: [-0.336826, 0.119408, 0.064523, 0.931733]
+  - bone: "forearm.L"
+    rotation: [0.54538, 0.177035, -0.098406, 0.813349]
+  - bone: "forearm.R"
+    rotation: [0.54538, -0.177035, 0.098406, 0.813349]
+  - bone: "shin.L"
+    rotation: [0.83445, -0.001447, -0.004052, 0.551067]
+  - bone: "shin.R"
+    rotation: [0.783246, 0.001088, 0.004163, 0.621697]
+  - bone: "spine"
+    rotation: [0.153858, -0, 0, 0.988093]
+  - bone: "thigh.L"
+    rotation: [0.71982, 0.038376, 0.016486, 0.692903]
+  - bone: "thigh.R"
+    rotation: [0.804104, -0.040199, -0.011337, 0.59302]
+  - bone: "upper_arm.L"
+    rotation: [-0.23703, 0.703815, -0.166978, 0.648521]
+  - bone: "upper_arm.R"
+    rotation: [-0.23703, -0.703815, 0.166978, 0.648521]

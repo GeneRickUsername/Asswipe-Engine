@@ -1,0 +1,32 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Crouch_Low"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [0.009421, 0, -0, 0.999956]
+  - bone: "foot.L"
+    rotation: [-0.699035, -0.08095, -0.108943, 0.702089]
+  - bone: "foot.R"
+    rotation: [-0.699036, 0.080951, 0.108942, 0.702088]
+  - bone: "forearm.L"
+    rotation: [0.737306, 0.145533, -0.140873, 0.64448]
+  - bone: "forearm.R"
+    rotation: [0.737307, -0.145534, 0.140873, 0.64448]
+  - bone: "neck"
+    rotation: [-0.073903, 0, 0, 0.997266]
+  - bone: "shin.L"
+    rotation: [0.866536, -0.001691, -0.003956, 0.499097]
+  - bone: "shin.R"
+    rotation: [0.839227, 0.001482, 0.00404, 0.543764]
+  - bone: "spine"
+    rotation: [0.222409, -0, 0, 0.974953]
+  - bone: "thigh.L"
+    rotation: [0.737711, 0.038794, 0.015476, 0.673823]
+  - bone: "thigh.R"
+    rotation: [0.771966, -0.039551, -0.013425, 0.634291]
+  - bone: "upper_arm.L"
+    rotation: [-0.246554, 0.465667, -0.51828, 0.673611]
+  - bone: "upper_arm.R"
+    rotation: [-0.246554, -0.465667, 0.51828, 0.673611]
