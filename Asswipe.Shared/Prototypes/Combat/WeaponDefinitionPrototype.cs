@@ -1,0 +1,200 @@
+using System.Numerics;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.YAML;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Prototypes.Combat;
+
+/// <summary>How a firearm's action cycles (Receiver-style: every mechanism is its own step).</summary>
+public enum FirearmActionType : byte { SemiAuto = 0, Revolver, BoltAction, PumpAction, LeverAction, BreakAction }
+
+/// <summary>Where the rounds wait.</summary>
+public enum FirearmFeedType : byte { DetachableMagazine = 0, InternalMagazine, Cylinder, SingleShot }
+
+/// <summary>What the trigger has to do.</summary>
+public enum FirearmTriggerType : byte { SingleAction = 0, DoubleAction, Striker }
+
+/// <summary>A named anchor on the weapon: where a hand holds it, where a shot leaves, where a magazine seats, and so on.</summary>
+public enum WeaponSocketKind : byte
+{
+    Custom = 0,
+    /// <summary>The firing hand holds the weapon here (the weapon is placed so this socket sits in that hand).</summary>
+    Grip,
+    /// <summary>Where the off hand rests while just holding (foregrip, bow riser, shield strap).</summary>
+    SupportHand,
+    /// <summary>Shots leave here, along the socket's +Z.</summary>
+    Muzzle,
+    /// <summary>The magazine well (reloads bring the magazine here).</summary>
+    Magazine,
+    /// <summary>Spent cases and racked-out rounds leave here.</summary>
+    EjectionPort,
+    /// <summary>The line of sight for aiming down sights.</summary>
+    Sight,
+    /// <summary>Thrown weapons leave the hand here.</summary>
+    ThrowRelease,
+    /// <summary>Where the off hand works the action (slide serrations, bolt handle, pump).</summary>
+    ActionHandle,
+    /// <summary>Optics, lights, bayonets: overrides an attachment's location.</summary>
+    Attachment,
+    /// <summary>The cutting / striking edge (melee hit sweeps run along it).</summary>
+    Edge,
+}
+
+/// <summary>What a part of the weapon model does in the action loop.</summary>
+public enum WeaponPartRole : byte
+{
+    /// <summary>Fixed to the weapon.</summary>
+    Frame = 0,
+    /// <summary>Moves back along -Z with the action's Slide channel (slide, bolt, pump).</summary>
+    Slide,
+    /// <summary>Drops along -Y with the Magazine channel, hidden when the gun has no magazine in.</summary>
+    Magazine,
+    /// <summary>Tips back with the Hammer channel.</summary>
+    Hammer,
+    /// <summary>Bends with the Draw channel (bow limbs, string).</summary>
+    String,
+}
+
+/// <summary>
+/// One weapon's model, anchors and working parts (<c>- type: weaponDefinition</c>, Editor Selector > Weapon Editor). Its id
+/// is the <see cref="CombatWeaponPrototype"/> it describes. The weapon's own frame: +Z out the muzzle, +Y up, +X right,
+/// metres.
+///
+/// <list type="bullet">
+/// <item><see cref="Function"/>: how the weapon works (firearm action/feed/trigger, capacity, recoil; bow draw; throw;
+/// melee reach). FirearmSystem takes a firearm's capacity, chambering, cycle time, recoil and the length of each handling
+/// step (from the actions bound to steps) from here.</item>
+/// <item><see cref="Sockets"/>: anchors and override locations. In game the gun is placed so <c>Grip</c> sits at the
+/// firing hand, the off hand goes to <c>SupportHand</c> (or wherever an action key sends it) and shots leave at
+/// <c>Muzzle</c>.</item>
+/// <item><see cref="Parts"/>: box parts that make up the model, each with a role in the action loop.</item>
+/// <item><see cref="Actions"/>: firing, reloading, checking the chamber and any custom action, as keyed channels (slide,
+/// hammer, cant, magazine drop, draw, off-hand target) plus events that run the weapon's mechanics.</item>
+/// </list>
+/// </summary>
+public sealed class WeaponDefinitionPrototype : IPrototype
+{
+    [YamlMember(Alias = "id")]
+    public string ID { get; set; } = string.Empty;
+
+    /// <summary>Skeleton (entity prototype) the editor previews it on.</summary>
+    public string Preview = "PlayerEntity";
+    /// <summary>The firing hand's bone.</summary>
+    public string HandBone = "hand.R";
+    /// <summary>The off hand's bone.</summary>
+    public string SupportBone = "hand.L";
+
+    public WeaponFunction Function = new();
+    public List<WeaponSocketDefinition> Sockets = new();
+    public List<WeaponPartDefinition> Parts = new();
+    public List<WeaponActionDefinition> Actions = new();
+
+    public WeaponSocketDefinition? FindSocket(string name) =>
+        Sockets.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public WeaponSocketDefinition? FindSocket(WeaponSocketKind kind) => Sockets.FirstOrDefault(s => s.Kind == kind);
+
+    public WeaponActionDefinition? FindAction(string name) =>
+        Actions.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The action that plays while a firearm handling step runs (bound with <see cref="WeaponActionDefinition.Step"/>).</summary>
+    public WeaponActionDefinition? ActionFor(FirearmStep step) =>
+        step == FirearmStep.None ? null : Actions.FirstOrDefault(a => a.Step == step);
+}
+
+/// <summary>How a weapon works.</summary>
+public sealed class WeaponFunction
+{
+    public WeaponKind Kind = WeaponKind.Firearm;
+
+    // --- Firearms (Receiver-style) ---
+    public FirearmActionType Action = FirearmActionType.SemiAuto;
+    public FirearmFeedType Feed = FirearmFeedType.DetachableMagazine;
+    public FirearmTriggerType Trigger = FirearmTriggerType.SingleAction;
+    /// <summary>Rounds the magazine / tube / cylinder holds.</summary>
+    public int Capacity = 15;
+    public int SpareMagazines = 2;
+    public bool ManualSafety = true;
+    /// <summary>The slide / bolt locks open on the last round.</summary>
+    public bool LockOpenOnEmpty = true;
+    public bool StartChambered;
+    /// <summary>Seconds the action takes to cycle after a shot.</summary>
+    public float CycleTime = 0.08f;
+    /// <summary>Recoil on the aim (radians up / sideways per shot).</summary>
+    public float RecoilPitch = 0.05f;
+    public float RecoilYaw = 0.02f;
+    /// <summary>Weapon kick in its own frame (m/s impulse: x right, y up, z forward) and muzzle rise (rad/s impulse) for the view spring.</summary>
+    public Vector3 Kick = new(0f, 0.25f, -1.6f);
+    public float Rise = 9f;
+
+    // --- Bows ---
+    /// <summary>Seconds of draw for a full-power arrow.</summary>
+    public float DrawSeconds = 0.6f;
+    /// <summary>How far the string comes back at full draw (m).</summary>
+    public float DrawLength = 0.55f;
+
+    // --- Thrown / melee ---
+    public float ThrowSpeed = 16f;
+    public float Reach = 1.3f;
+    /// <summary>Shields and parrying weapons: guard arc (degrees, total).</summary>
+    public float GuardArcDegrees = 100f;
+}
+
+public sealed class WeaponSocketDefinition
+{
+    public string Name = "Socket";
+    public WeaponSocketKind Kind = WeaponSocketKind.Custom;
+    /// <summary>In the weapon's frame (m).</summary>
+    public Vector3 Position;
+    /// <summary>In the weapon's frame. Quaternion [x, y, z, w] or Euler degrees [pitch, yaw, roll].</summary>
+    public Quaternion Rotation = Quaternion.Identity;
+}
+
+public sealed class WeaponPartDefinition
+{
+    public string Name = "Part";
+    public WeaponPartRole Role = WeaponPartRole.Frame;
+    /// <summary>Box centre in the weapon's frame (m).</summary>
+    public Vector3 Position;
+    public Quaternion Rotation = Quaternion.Identity;
+    /// <summary>Full box size (m).</summary>
+    public Vector3 Size = new(0.03f, 0.03f, 0.1f);
+    public Vector4 Color = new(0.15f, 0.15f, 0.16f, 1f);
+}
+
+/// <summary>
+/// One action of the weapon, as a loop of keys. Channels are eased between keys; each key's <see cref="WeaponActionKey.Event"/>
+/// fires once when playback passes it (and runs the weapon's mechanics: a trigger pull, dropping or seating a magazine,
+/// racking, checking the chamber...).
+/// </summary>
+public sealed class WeaponActionDefinition
+{
+    public string Name = "Action";
+    /// <summary>Firearm handling step this action animates in game (its duration sets the step's length). None = editor/custom only.</summary>
+    public FirearmStep Step = FirearmStep.None;
+    /// <summary>Plays the trigger pull and the action cycling (the first key's time is the trigger break).</summary>
+    public bool OnFire;
+    public bool Loop;
+    public float Duration = 0.5f;
+    public List<WeaponActionKey> Keys = new();
+}
+
+public sealed class WeaponActionKey
+{
+    /// <summary>Seconds from the start of the action.</summary>
+    public float Time;
+    /// <summary>How far the slide / bolt is back (m).</summary>
+    public float Slide;
+    /// <summary>Hammer back (0 down .. 1 cocked).</summary>
+    public float Hammer;
+    /// <summary>Roll of the weapon about its barrel (degrees, + = top to the left).</summary>
+    public float Cant;
+    /// <summary>How far the magazine has dropped out of the well (m).</summary>
+    public float Magazine;
+    /// <summary>Bow draw (0 rest .. 1 full).</summary>
+    public float Draw;
+    /// <summary>Where the off hand is: a socket name, "Pouch" (the belt), or empty for the SupportHand socket.</summary>
+    public string Support = string.Empty;
+    /// <summary>Fired when playback passes this key: a FirearmStep name, TriggerPull, Nock, Loose, Release, Strike, or any custom tag.</summary>
+    public string Event = string.Empty;
+}
