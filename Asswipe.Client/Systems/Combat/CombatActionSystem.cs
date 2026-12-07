@@ -51,6 +51,7 @@ public sealed class CombatActionSystem : EntitySystem
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
+    [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnim = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -65;
@@ -182,6 +183,7 @@ public sealed class CombatActionSystem : EntitySystem
                     var atk = CurrentAttack(weapon, a);
                     Enter(ref a, CombatActionState.Active, atk?.Active ?? 0.1f);
                     (a.HitThisSwing ??= new List<Entity>()).Clear();
+                    _lastTip.Remove(e);
                 }
                 return;
 
@@ -268,7 +270,8 @@ public sealed class CombatActionSystem : EntitySystem
         a.ChainQueued = a.ThrowQueued = false;
     }
 
-    private static AttackDefinition? CurrentAttack(CombatWeaponPrototype? w, in CombatActionComponent a)
+    /// <summary>The attack the action state is running (heavy or the current combo link), or null.</summary>
+    public static AttackDefinition? CurrentAttack(CombatWeaponPrototype? w, in CombatActionComponent a)
     {
         if (w == null) return null;
         if (a.HeavyAttack) return w.Heavy;
@@ -335,14 +338,60 @@ public sealed class CombatActionSystem : EntitySystem
         t.Position += (Facing(t) * distance).ToDouble();
     }
 
+    /// <summary>Where the last limb sweep's tip was (per attacker), so the next frame sweeps the arc between.</summary>
+    private readonly Dictionary<Entity, Vector3D<double>> _lastTip = new();
+
+    /// <summary>
+    /// The active window's hit test. An attack with animation overrides sweeps its striking limb: from the shoulder (or
+    /// hip) out to the hand (or foot) plus the weapon's length past the hand, and along the arc the tip travelled since the
+    /// last frame, with the limb placed where the strike pose has it at this point of the active window. An attack without
+    /// overrides (or a rig without that limb) falls back to a straight cast in front of the chest at the attack's height.
+    /// </summary>
     private void Sweep(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk)
     {
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t);
+
+        if ((atk.Upper != null || atk.Lower != null)
+            && _attackAnim.TryStrikeLimb(e, atk, StrikeProgress(a), out var root, out var tip))
+        {
+            Vector3 limb = (tip - root).ToFloat();
+            float limbLength = limb.Length();
+            Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
+            var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
+            bool hit = Cast(e, ref a, w, atk, root, tipOut, facing);
+            if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing);
+            _lastTip[e] = tipOut;
+            return;
+        }
+
         var origin = t.Position + (Up(t) * HeightOf(atk.Height) - facing * 0.1f).ToDouble();
-        if (!_damage.Raycast(origin, facing, w.Reach + 0.1f, out var hit, e, SweepRadius)) return;
+        Cast(e, ref a, w, atk, origin, origin + (facing * (w.Reach + 0.1f)).ToDouble(), facing);
+    }
+
+    /// <summary>How far through the strike the limb is during the active window (the animation's strike weight).</summary>
+    private static float StrikeProgress(in CombatActionComponent a)
+    {
+        Asswipe.Client.Systems.Animation.AttackAnimationSystem.Weights(a, out _, out float strike, out _);
+        return strike;
+    }
+
+    /// <summary>How far past the hand a weapon reaches (none for fists and kicks).</summary>
+    public static float WeaponLength(CombatWeaponPrototype w, AttackLimb limb) =>
+        limb is AttackLimb.FootL or AttackLimb.FootR || w.Kind == WeaponKind.Unarmed ? 0.08f : MathF.Max(0.1f, w.Reach - 0.7f);
+
+    /// <summary>Last limb sweep segments (tests, debug): from, to.</summary>
+    public readonly List<(Vector3D<double> From, Vector3D<double> To)> LastSweeps = new();
+
+    private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing)
+    {
+        Vector3 seg = (to - from).ToFloat();
+        float length = seg.Length();
+        if (LastSweeps.Count > 64) LastSweeps.RemoveAt(0);
+        LastSweeps.Add((from, to));
+        if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, SweepRadius)) return false;
         a.HitThisSwing ??= new List<Entity>();
-        if (a.HitThisSwing.Contains(hit.Target)) return;
+        if (a.HitThisSwing.Contains(hit.Target)) return true;
         a.HitThisSwing.Add(hit.Target);
 
         float massScale = a.HeavyAttack ? 1.6f : 1f;
@@ -350,6 +399,7 @@ public sealed class CombatActionSystem : EntitySystem
         input.Height = atk.Height;
         input = input.WithDirection(facing);
         _damage.ApplyHit(hit, input, e);
+        return true;
     }
 
     // =========================================================================================================

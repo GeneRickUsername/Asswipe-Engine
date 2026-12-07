@@ -1,0 +1,16 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_KickExtend"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "foot.R"
+    rotation: [-0.212329, 0.126808, 0.048386, 0.967727]
+  - bone: "shin.L"
+    rotation: [0.191825, 0.001876, -0.003872, 0.98142]
+  - bone: "shin.R"
+    rotation: [0.105559, -0.002207, 0.003694, 0.994404]
+  - bone: "thigh.L"
+    rotation: [0.994679, 0.040296, -0.010988, 0.094173]
+  - bone: "thigh.R"
+    rotation: [0.676177, -0.037297, -0.018799, 0.735555]

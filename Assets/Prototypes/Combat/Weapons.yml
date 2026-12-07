@@ -5,6 +5,10 @@
 #   shieldLayers    = what a blocked bullet, arrow or blade has to get through first (outermost first)
 # Combo attacks: windup / active / recovery seconds. Pressing attack in the chain window plays the next one; pressing
 # throw during recovery chains a cut into a throw (cut-to-throw) with a short windup and a faster release.
+# Attack animation: upper / lower are pose overrides for the arms and spine / the legs (Assets/Prototypes/Poses), each a
+# windup pose eased in over the windup and a strike pose snapped to over the active window. Leave one out to keep the
+# locomotion's half (a jab on the move keeps the walking legs). limb (HandR, HandL, FootR, FootL; default HandR) is what
+# lands the blow: the hit sweep follows that limb (plus the weapon's length past the hand) instead of a cast ahead.
 
 - type: combatWeapon
   id: Fists
@@ -20,10 +24,10 @@
   guardStrength: 14
   parryWindow: 0.12
   combo:
-  - { name: Jab, windup: 0.06, active: 0.06, recovery: 0.14, speedScale: 0.9, damageScale: 0.8, lunge: 0.1 }
-  - { name: Cross, windup: 0.08, active: 0.07, recovery: 0.18, damageScale: 1.0, lunge: 0.15 }
-  - { name: Hook, windup: 0.12, active: 0.08, recovery: 0.25, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2 }
-  heavy: { name: Kick, windup: 0.2, active: 0.1, recovery: 0.35, speedScale: 1.1, damageScale: 1.8, lunge: 0.3 }
+  - { name: Jab, windup: 0.06, active: 0.06, recovery: 0.14, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, limb: HandL, upper: { windup: Atk_Guard, strike: Atk_Jab } }
+  - { name: Cross, windup: 0.08, active: 0.07, recovery: 0.18, damageScale: 1.0, lunge: 0.15, upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
+  - { name: Hook, windup: 0.12, active: 0.08, recovery: 0.25, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
+  heavy: { name: Kick, windup: 0.2, active: 0.1, recovery: 0.35, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
   throwable: false
 
 - type: combatWeapon
@@ -40,9 +44,9 @@
   guardStrength: 12
   parryWindow: 0
   combo:
-  - { name: Swipe, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.3 }
-  - { name: Swipe2, windup: 0.2, active: 0.12, recovery: 0.5, damageScale: 1.2, lunge: 0.3 }
-  heavy: { name: Pounce, windup: 0.45, active: 0.15, recovery: 0.7, speedScale: 1.3, damageScale: 1.8, lunge: 1.2 }
+  - { name: Swipe, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.3, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
+  - { name: Swipe2, windup: 0.2, active: 0.12, recovery: 0.5, damageScale: 1.2, lunge: 0.3, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
+  heavy: { name: Pounce, windup: 0.45, active: 0.15, recovery: 0.7, speedScale: 1.3, damageScale: 1.8, lunge: 1.2, upper: { windup: Atk_OverheadWindup, strike: Atk_Overhead }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
 
 - type: combatWeapon
   id: Sword
@@ -61,10 +65,10 @@
   throwable: true
   throwSpeed: 13
   combo:
-  - { name: Slash, windup: 0.1, active: 0.1, recovery: 0.22, lunge: 0.2 }
-  - { name: Backslash, windup: 0.1, active: 0.1, recovery: 0.24, damageScale: 1.05, lunge: 0.2 }
-  - { name: Thrust, windup: 0.16, active: 0.1, recovery: 0.32, speedScale: 1.1, damageScale: 1.3, lunge: 0.45 }
-  heavy: { name: Overhead, windup: 0.32, active: 0.12, recovery: 0.45, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3 }
+  - { name: Slash, windup: 0.1, active: 0.1, recovery: 0.22, lunge: 0.2, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
+  - { name: Backslash, windup: 0.1, active: 0.1, recovery: 0.24, damageScale: 1.05, lunge: 0.2, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
+  - { name: Thrust, windup: 0.16, active: 0.1, recovery: 0.32, speedScale: 1.1, damageScale: 1.3, lunge: 0.45, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
+  heavy: { name: Overhead, windup: 0.32, active: 0.12, recovery: 0.45, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3, upper: { windup: Atk_OverheadWindup, strike: Atk_Overhead }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
 
 - type: combatWeapon
   id: Knife
@@ -83,8 +87,8 @@
   throwable: true
   throwSpeed: 17
   combo:
-  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, lunge: 0.15 }
-  - { name: Slash, windup: 0.07, active: 0.07, recovery: 0.16, lunge: 0.15 }
+  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, lunge: 0.15, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust } }
+  - { name: Slash, windup: 0.07, active: 0.07, recovery: 0.16, lunge: 0.15, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
 
 # Stack of throwing knives: each throw spends one; empty means the slot falls back to fists.
 - type: combatWeapon
@@ -102,7 +106,7 @@
   throwable: true
   guardStrength: 8
   combo:
-  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, lunge: 0.1 }
+  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, lunge: 0.1, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust } }
 
 - type: combatWeapon
   id: Hammer
@@ -121,9 +125,9 @@
   throwable: true
   throwSpeed: 9
   combo:
-  - { name: Swing, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.2 }
-  - { name: Upswing, windup: 0.28, active: 0.12, recovery: 0.45, damageScale: 1.1, lunge: 0.2 }
-  heavy: { name: Slam, windup: 0.55, active: 0.15, recovery: 0.7, speedScale: 1.2, damageScale: 1.6, height: High, lunge: 0.35 }
+  - { name: Swing, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.2, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
+  - { name: Upswing, windup: 0.28, active: 0.12, recovery: 0.45, damageScale: 1.1, lunge: 0.2, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
+  heavy: { name: Slam, windup: 0.55, active: 0.15, recovery: 0.7, speedScale: 1.2, damageScale: 1.6, height: High, lunge: 0.35, upper: { windup: Atk_OverheadWindup, strike: Atk_Overhead }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
 
 # Offhand shield: steel boss and facing over a wooden board. Stops pistol rounds and arrows (not rifle rounds),
 # absorbs most melee, and its bash is a short blunt shove.
@@ -144,7 +148,7 @@
   - { material: MildSteel, thicknessMm: 2.5 }
   - { material: Wood, thicknessMm: 18 }
   combo:
-  - { name: Bash, windup: 0.12, active: 0.1, recovery: 0.3, lunge: 0.35 }
+  - { name: Bash, windup: 0.12, active: 0.1, recovery: 0.3, lunge: 0.35, limb: HandL, upper: { windup: Atk_BashWindup, strike: Atk_Bash } }
 
 - type: combatWeapon
   id: Pistol
@@ -160,7 +164,7 @@
   damageType: Blunt
   guardStrength: 10
   combo:
-  - { name: PistolWhip, windup: 0.1, active: 0.08, recovery: 0.25, lunge: 0.15 }
+  - { name: PistolWhip, windup: 0.1, active: 0.08, recovery: 0.25, lunge: 0.15, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
 
 - type: combatWeapon
   id: Rifle
@@ -177,7 +181,7 @@
   damageType: Blunt
   guardStrength: 20
   combo:
-  - { name: ButtStroke, windup: 0.18, active: 0.1, recovery: 0.35, lunge: 0.2 }
+  - { name: ButtStroke, windup: 0.18, active: 0.1, recovery: 0.35, lunge: 0.2, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust } }
 
 - type: combatWeapon
   id: Bow
@@ -196,4 +200,4 @@
   guardStrength: 8
   count: 20
   combo:
-  - { name: BowSwat, windup: 0.12, active: 0.08, recovery: 0.3, lunge: 0.1 }
+  - { name: BowSwat, windup: 0.12, active: 0.08, recovery: 0.3, lunge: 0.1, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }

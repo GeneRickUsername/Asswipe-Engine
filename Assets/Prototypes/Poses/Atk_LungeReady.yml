@@ -1,0 +1,14 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_LungeReady"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "shin.L"
+    rotation: [0.326546, 0.001319, -0.004096, 0.945172]
+  - bone: "shin.R"
+    rotation: [0.285007, -0.001497, 0.004034, 0.958516]
+  - bone: "thigh.L"
+    rotation: [0.979387, 0.041224, -0.006715, 0.19763]
+  - bone: "thigh.R"
+    rotation: [0.997165, -0.038081, 0.017155, -0.062588]

@@ -1,0 +1,16 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_Guard"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "forearm.L"
+    rotation: [0.951586, 0.064042, -0.192155, 0.23121]
+  - bone: "forearm.R"
+    rotation: [0.960766, -0.055599, 0.194766, 0.189483]
+  - bone: "spine"
+    rotation: [0.084557, -0, 0, 0.996419]
+  - bone: "upper_arm.L"
+    rotation: [-0.216937, 0.442616, -0.538099, 0.683725]
+  - bone: "upper_arm.R"
+    rotation: [-0.246554, -0.465667, 0.51828, 0.673611]

@@ -1,0 +1,16 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_HookWindup"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.076068, -0.207282, 0.016169, 0.975185]
+  - bone: "forearm.L"
+    rotation: [0.951586, 0.064042, -0.192155, 0.23121]
+  - bone: "forearm.R"
+    rotation: [0.878987, -0.104114, 0.173739, 0.431691]
+  - bone: "upper_arm.L"
+    rotation: [-0.216937, 0.442616, -0.538099, 0.683725]
+  - bone: "upper_arm.R"
+    rotation: [-0.01244, -0.458376, 0.24948, 0.852934]
