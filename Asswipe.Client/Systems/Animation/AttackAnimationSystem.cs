@@ -60,7 +60,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         var weapon = _combat.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
-        if (attack == null || (attack.Upper == null && attack.Lower == null)) return;
+        if (attack == null || (attack.Upper == null && attack.Lower == null && !attack.HasChain)) return;
+
+        if (attack.HasChain)
+        {
+            if (ev.Stage == PoseEvaluationStage.Overlay) ApplyChain(rig, ev, attack, action);
+            else if (ev.Stage == PoseEvaluationStage.IkOverrides) PlaceTargets(rig, attack, ev);
+            return;
+        }
 
         switch (ev.Stage)
         {
@@ -142,6 +149,29 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// over the rig's rest pose. Worked from the pose assets rather than last frame's bones, so the hit follows the strike
     /// exactly whatever the frame rate. False if the rig has no rest pose or no such limb.
     /// </summary>
+    public bool TryStrikeLimb(Entity rig, AttackDefinition attack, in CombatActionComponent action, out Vector3D<double> root, out Vector3D<double> tip)
+    {
+        if (!attack.HasChain)
+        {
+            Weights(action, out _, out float strike, out _);
+            return TryStrikeLimb(rig, attack, strike, out root, out tip);
+        }
+        root = tip = default;
+        var rest = _evaluation.GetRestPose(rig);
+        if (rest == null || rest.Count == 0) return false;
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        if (!_bones.TryGetValue(RootBone(attack.Limb), out Entity rootBone) || !_bones.TryGetValue(EffectorBone(attack.Limb), out Entity tipBone))
+            return false;
+        PoseMath.CopyInto(_strikeWorking, rest);
+        float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
+        AttackChain.Sample(attack, time, out int from, out int to, out float w);
+        BlendChain(_strikeWorking, _poses, attack, from, to, w, default);
+        root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
+        tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
+        return IsFinite(root) && IsFinite(tip);
+    }
+
     public bool TryStrikeLimb(Entity rig, AttackDefinition attack, float strike, out Vector3D<double> root, out Vector3D<double> tip)
     {
         root = tip = default;
@@ -180,7 +210,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             string name = chains[i].EndEffectorBone;
             bool arm = name is "hand.L" or "hand.R", leg = name is "foot.L" or "foot.R";
-            bool posed = name == striker || (arm && attack.Upper != null) || (leg && attack.Lower != null);
+            bool upper = attack.Upper != null, lower = attack.Lower != null;
+            if (attack.HasChain)
+                foreach (var step in attack.Steps)
+                {
+                    upper |= step.Body != AttackBody.Lower;
+                    lower |= step.Body != AttackBody.Upper || step.Legs.IsValid;
+                }
+            bool posed = name == striker || (arm && upper) || (leg && lower);
             if (!posed || !_bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
@@ -188,5 +225,84 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local);
             chains[i] = spec;
         }
+    }
+
+    // =========================================================================================================
+    // Pose chains
+    // =========================================================================================================
+
+    /// <summary>Last evaluated chain point (tests, debug): the step blended from (-1 = locomotion), to (-1 = back to
+    /// locomotion), the eased weight, and the authored chain time.</summary>
+    public (int From, int To, float Weight, float Time) LastChain = (-1, -1, 0f, 0f);
+
+    /// <summary>The pose a rig's previous chain was leaving when a new attack took over, faded out under the new chain's first step.</summary>
+    private readonly record struct Carry(AttackPoseStep Step, float Weight);
+
+    private readonly Dictionary<Entity, (AttackDefinition Attack, int From, int To, float Weight)> _lastChain = new();
+    private readonly Dictionary<Entity, Carry> _carry = new();
+
+    private static Func<string, bool> MaskOf(AttackBody body) => body switch
+    {
+        AttackBody.Upper => RigPoseMath.IsUpperBody,
+        AttackBody.Lower => RigPoseMath.IsLowerBody,
+        _ => FullBody,
+    };
+
+    private static readonly Func<string, bool> FullBody = b => RigPoseMath.IsUpperBody(b) || RigPoseMath.IsLowerBody(b);
+
+    /// <summary>
+    /// Plays the attack's pose chain over the working pose. Each step blends in from the step before it (the first from
+    /// locomotion) over its own duration and ease; after the last step the chain eases back to locomotion over
+    /// <see cref="AttackDefinition.Return"/>. A combo link that starts while the previous chain is still showing fades the
+    /// previous pose out under the new first step instead of snapping to locomotion.
+    /// </summary>
+    private void ApplyChain(Entity rig, in PoseEvaluationEvent ev, AttackDefinition attack, in CombatActionComponent action)
+    {
+        float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
+        AttackChain.Sample(attack, time, out int from, out int to, out float w);
+
+        if (_lastChain.TryGetValue(rig, out var last) && !ReferenceEquals(last.Attack, attack))
+        {
+            // A new attack took over: carry what the old chain was showing.
+            var steps = last.Attack.Steps;
+            if (last.To >= 0 && last.To < steps.Count) _carry[rig] = new Carry(steps[last.To], last.Weight);
+            else if (last.To < 0 && last.From >= 0 && last.From < steps.Count) _carry[rig] = new Carry(steps[last.From], 1f - last.Weight);
+            else _carry.Remove(rig);
+        }
+        if (from >= 0) _carry.Remove(rig);
+        Carry carry = _carry.TryGetValue(rig, out var c) ? c : default;
+
+        BlendChain(ev.WorkingBones, ev.Poses, attack, from, to, w, carry);
+        _lastChain[rig] = (attack, from, to, w);
+        if (_lastChain.Count > 256) { _lastChain.Clear(); _carry.Clear(); }
+        LastChain = (from, to, w, time);
+        Last = (0f, to >= 0 && attack.Steps[to].Strike ? w : 0f, true, true);
+    }
+
+    private static void BlendChain(Dictionary<string, BonePoseSample> working, PoseCache poses, AttackDefinition attack, int from, int to, float w, Carry carry)
+    {
+        var steps = attack.Steps;
+        if (to >= 0)
+        {
+            if (from >= 0) BlendStep(working, poses, steps[from], 1f);
+            else if (carry.Step != null) BlendStep(working, poses, carry.Step, carry.Weight * (1f - w));
+            BlendStep(working, poses, steps[to], w);
+        }
+        else if (from >= 0)
+        {
+            BlendStep(working, poses, steps[from], 1f - w);
+        }
+    }
+
+    private static void BlendStep(Dictionary<string, BonePoseSample> working, PoseCache poses, AttackPoseStep step, float weight)
+    {
+        if (weight <= 0f) return;
+        if (step.Legs.IsValid)
+        {
+            if (step.Pose.IsValid && poses.TryGet(step.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight * step.Weight, RigPoseMath.IsUpperBody);
+            if (poses.TryGet(step.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight * step.Weight, RigPoseMath.IsLowerBody);
+            return;
+        }
+        if (step.Pose.IsValid && poses.TryGet(step.Pose, out var pose)) RigPoseMath.BlendMasked(working, pose, weight * step.Weight, MaskOf(step.Body));
     }
 }
