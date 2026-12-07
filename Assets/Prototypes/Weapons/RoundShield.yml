@@ -13,6 +13,8 @@
   - { name: "Strap", kind: SupportHand, position: [0, 0.12, 0], rotation: [0, 0, 0, 1] }
   parts:
   - { name: "Face", role: Frame, position: [0, 0.05, 0.06], rotation: [0, 0, 0, 1], size: [0.55, 0.6, 0.03], color: [0.42, 0.27, 0.15, 1] }
+  blockRails:
+  - { name: "Face", start: [0, -0.22, 0.06], end: [0, 0.32, 0.06], radius: 0.27, absorb: 1.2 }
   actions:
   - name: "Guard"
     loop: true

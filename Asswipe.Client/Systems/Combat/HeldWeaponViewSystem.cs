@@ -1,0 +1,196 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Maps;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Combat;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>
+/// Shows every loadout weapon that has a <see cref="WeaponDefinitionPrototype"/>, built from its box parts: the one in the
+/// drawing hand at that hand's grip socket (after IK has solved), the offhand shield on the other hand, and the rest in
+/// their holster slots. A drawn firearm is left to FirearmViewSystem, which animates its slide and magazine; holstered,
+/// it shows here. It also keeps each character's block rails in world space for DamageSystem.
+/// PostPhysics / 40: after FABRIKSolverSystem (0), so the weapon sits where the hand ended up this frame.
+/// </summary>
+public sealed class HeldWeaponViewSystem : EntitySystem
+{
+    [Dependency] private MapBrushSystem _brushes = default!;
+    [Dependency] private HolsterSystem _holsters = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 40;
+
+    /// <summary>Index used for the offhand in <see cref="Placed"/>.</summary>
+    public const int OffhandSlot = -2;
+
+    public enum Where : byte { Hidden, InHand, InOffhand, Holstered }
+
+    /// <summary>Where each shown weapon is this frame.</summary>
+    public readonly record struct Placement(int Slot, string Weapon, Where Where, Vector3 Position, Quaternion Rotation);
+
+    private readonly QueryDescription _query = new QueryDescription().WithAll<LoadoutComponent, TransformComponent>();
+    private readonly List<Entity> _entities = new();
+    private readonly Dictionary<(Entity Rig, int Slot), (string Def, List<Entity> Parts)> _models = new();
+    private readonly Dictionary<Entity, List<BlockRailWorld>> _rails = new();
+    private readonly Dictionary<Entity, List<Placement>> _placed = new();
+    private readonly List<(Entity, int)> _stale = new();
+
+    public IReadOnlyList<Placement> Placed(Entity rig) => _placed.TryGetValue(rig, out var l) ? l : Array.Empty<Placement>();
+
+    /// <summary>Block rails of the weapons this character is guarding with (hand and offhand), in world space.</summary>
+    public List<BlockRailWorld>? Rails(Entity rig) => _rails.TryGetValue(rig, out var l) && l.Count > 0 ? l : null;
+
+    public override void Update(float deltaTime)
+    {
+        _entities.Clear();
+        Core.World.Query(in _query, (Entity e) => _entities.Add(e));
+        foreach (var e in _entities)
+            if (SkeletonHierarchy.IsAlive(e)) Show(e);
+
+        _stale.Clear();
+        foreach (var key in _models.Keys)
+            if (!SkeletonHierarchy.IsAlive(key.Rig)) _stale.Add(key);
+        foreach (var key in _stale)
+        {
+            foreach (var part in _models[key].Parts) if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
+            _models.Remove(key);
+            _rails.Remove(key.Item1);
+            _placed.Remove(key.Item1);
+        }
+    }
+
+    private void Show(Entity e)
+    {
+        ref var loadout = ref e.Get<LoadoutComponent>();
+        if (!_rails.TryGetValue(e, out var rails)) _rails[e] = rails = new List<BlockRailWorld>();
+        if (!_placed.TryGetValue(e, out var placed)) _placed[e] = placed = new List<Placement>();
+        rails.Clear();
+        placed.Clear();
+
+        var frame = PoseAuthoring.GetRigFrame(e);
+        int held = _holsters.HeldSlot(e);
+        var holster = e.Has<HolsterComponent>() ? e.Get<HolsterComponent>() : default;
+        bool firearmDrawn = e.Has<FirearmComponent>() && e.Get<FirearmComponent>().Drawn;
+        CombatWeaponPrototype? heldWeapon = null;
+
+        for (int i = 0; i < loadout.Slots.Count; i++)
+        {
+            string? id = loadout.Slots[i].Id;
+            var weapon = id != null ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
+            var def = id != null ? Proto.TryIndex<WeaponDefinitionPrototype>(id) : null;
+            if (i == held) heldWeapon = weapon;
+            if (def == null || weapon == null) { Hide(e, i); continue; }
+
+            bool thrown = loadout.Thrown != null && i < loadout.Thrown.Length && loadout.Thrown[i];
+            bool emptyStack = weapon.Count > 0 && loadout.Counts != null && i < loadout.Counts.Length && loadout.Counts[i] <= 0;
+            if (thrown || emptyStack) { Hide(e, i); continue; }
+
+            if (i == held)
+            {
+                if (weapon.Kind == WeaponKind.Firearm && firearmDrawn) { Hide(e, i); continue; } // FirearmViewSystem has it
+                if (HolsterSystem.TryHandSocket(e, def.HandBone, out var hp, out var hr))
+                {
+                    Place(e, i, def, hp, hr, Where.InHand, placed);
+                    AddRails(def, hp, hr, rails);
+                    continue;
+                }
+            }
+
+            int h = holster.Assigned != null && i < holster.Assigned.Length ? holster.Assigned[i] : -1;
+            if (h >= 0 && holster.Slots != null && HolsterSystem.TryHolsterWorld(e, frame, holster.Slots[h], out var sp, out var sr))
+                Place(e, i, def, sp, sr, Where.Holstered, placed);
+            else
+                Hide(e, i);
+        }
+
+        // Offhand (shield): on the off hand unless the weapon in hand needs both hands.
+        string? off = loadout.Offhand.IsValid ? loadout.Offhand.Id : null;
+        var offDef = off != null ? Proto.TryIndex<WeaponDefinitionPrototype>(off) : null;
+        if (offDef != null && !(heldWeapon?.TwoHanded ?? false) && HolsterSystem.TryHandSocket(e, offDef.SupportBone, out var op, out var or))
+        {
+            Place(e, OffhandSlot, offDef, op, or, Where.InOffhand, placed);
+            AddRails(offDef, op, or, rails);
+        }
+        else Hide(e, OffhandSlot);
+    }
+
+    /// <summary>Places the weapon so its Grip socket sits on <paramref name="gripPos"/> with the grip's frame at <paramref name="gripRot"/>.</summary>
+    private void Place(Entity rig, int slot, WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, Where where, List<Placement> placed)
+    {
+        var grip = def.FindSocket(WeaponSocketKind.Grip);
+        Quaternion gripLocalRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
+        // gripWorld = gripLocal then weaponWorld  =>  weaponWorld = inverse(gripLocal) then gripWorld.
+        Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(gripLocalRot), gripRot));
+        Vector3 origin = gripPos - Vector3.Transform(grip?.Position ?? Vector3.Zero, rot);
+
+        var parts = EnsureModel(rig, slot, def);
+        for (int i = 0; i < def.Parts.Count && i < parts.Count; i++)
+        {
+            var part = def.Parts[i];
+            if (!SkeletonHierarchy.IsAlive(parts[i])) continue;
+            ref var t = ref parts[i].Get<TransformComponent>();
+            t.Position = (origin + Vector3.Transform(part.Position, rot)).ToDouble();
+            t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(part.Rotation, rot));
+            t.Scale = part.Size;
+            t.WorldMatrix = t.LocalMatrix;
+        }
+        placed.Add(new Placement(slot, def.ID, where, origin, rot));
+    }
+
+    private static void AddRails(WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, List<BlockRailWorld> into)
+    {
+        var grip = def.FindSocket(WeaponSocketKind.Grip);
+        Quaternion gripLocalRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
+        Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(gripLocalRot), gripRot));
+        Vector3 origin = gripPos - Vector3.Transform(grip?.Position ?? Vector3.Zero, rot);
+        foreach (var r in def.BlockRails)
+            into.Add(new BlockRailWorld
+            {
+                Name = def.ID + "/" + r.Name,
+                A = origin + Vector3.Transform(r.Start, rot),
+                B = origin + Vector3.Transform(r.End, rot),
+                Radius = r.Radius,
+                Absorb = r.Absorb,
+                CanParry = r.CanParry,
+            });
+    }
+
+    private List<Entity> EnsureModel(Entity rig, int slot, WeaponDefinitionPrototype def)
+    {
+        string key = def.ID + "#" + def.Parts.Count + "#" + string.Join(",", def.Parts.Select(p => p.Color.GetHashCode()));
+        if (_models.TryGetValue((rig, slot), out var model) && model.Def == key) return model.Parts;
+        if (model.Parts != null)
+            foreach (var p in model.Parts) if (SkeletonHierarchy.IsAlive(p)) DespawnEntity(p);
+        var parts = new List<Entity>(def.Parts.Count);
+        foreach (var part in def.Parts)
+        {
+            var ent = SpawnEntity();
+            AddComponent(ent, new TransformComponent { Scale = Vector3.Zero });
+            uint mesh = _brushes.CubeMesh(part.Color);
+            if (mesh != 0) AddComponent(ent, new RenderMeshComponent { MeshId = mesh });
+            parts.Add(ent);
+        }
+        _models[(rig, slot)] = (key, parts);
+        return parts;
+    }
+
+    private void Hide(Entity rig, int slot)
+    {
+        if (!_models.TryGetValue((rig, slot), out var model)) return;
+        foreach (var p in model.Parts)
+        {
+            if (!SkeletonHierarchy.IsAlive(p)) continue;
+            ref var t = ref p.Get<TransformComponent>();
+            t.Scale = Vector3.Zero;
+            t.WorldMatrix = t.LocalMatrix;
+        }
+    }
+}

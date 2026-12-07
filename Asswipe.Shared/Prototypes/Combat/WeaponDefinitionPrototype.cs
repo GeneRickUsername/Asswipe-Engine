@@ -88,6 +88,13 @@ public sealed class WeaponDefinitionPrototype : IPrototype
     public List<WeaponSocketDefinition> Sockets = new();
     public List<WeaponPartDefinition> Parts = new();
     public List<WeaponActionDefinition> Actions = new();
+    /// <summary>
+    /// Segments along the weapon where blocks and parries physically land (the flat of a blade, a staff's haft, a shield's
+    /// face): a guarded hit whose path crosses one is stopped there.
+    /// </summary>
+    public List<WeaponBlockRail> BlockRails = new();
+    /// <summary>Holster slot (by name) the weapon prefers when stowed; empty = the first slot that takes it.</summary>
+    public string Holster = string.Empty;
 
     public WeaponSocketDefinition? FindSocket(string name) =>
         Sockets.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -197,4 +204,18 @@ public sealed class WeaponActionKey
     public string Support = string.Empty;
     /// <summary>Fired when playback passes this key: a FirearmStep name, TriggerPull, Nock, Loose, Release, Strike, or any custom tag.</summary>
     public string Event = string.Empty;
+}
+
+/// <summary>A blocking surface along the weapon: a capsule from <see cref="Start"/> to <see cref="End"/> in the weapon's frame.</summary>
+public sealed class WeaponBlockRail
+{
+    public string Name = "Blade";
+    public Vector3 Start;
+    public Vector3 End = new(0f, 0f, 0.5f);
+    /// <summary>Half-thickness of the rail (m).</summary>
+    public float Radius = 0.03f;
+    /// <summary>Scales how much of a blocked hit the guard absorbs here (1 = the weapon's GuardAbsorb).</summary>
+    public float Absorb = 1f;
+    /// <summary>A hit taken on this rail in the parry window is parried (false for e.g. a grip that can only block).</summary>
+    public bool CanParry = true;
 }

@@ -97,8 +97,8 @@
     # Body volumes the arms keep out of (bone position + rig-oriented offset, metres).
     avoidCapsules:
     - name: torso
-      startBone: "hips"
-      startOffset: [0.0, 0.06, 0.0]
+      startBone: "spine"
+      startOffset: [0.0, -0.12, 0.0]     # the belly; below it the hands are free to reach the belt
       endBone: "chest"
       endOffset: [0.0, 0.10, -0.01]
       radius: 0.13
@@ -209,4 +209,24 @@
     offhand: RoundShield
     unarmed: Fists
     start: 0
+  # Where the weapons not in hand are carried (bone + rig-oriented offset in metres; rotation = the stowed weapon's own
+  # frame, Euler degrees [pitch, yaw, roll], its +Z being the blade or barrel). Swapping weapons sends the right hand to
+  # the old weapon's slot, then to the new one's, so belt slots sit where the right arm reaches without twisting the body
+  # (grips about 0.6 m from the shoulder). A weapon definition's "holster" picks its slot by name.
+  - type: Holster
+    slots:
+    - { name: "Hip.R", bone: "hips", position: [-0.21, 0.05, 0.06], rotation: [127, 0, 0], accepts: [Blade, Blunt] }
+    - { name: "Holster.R", bone: "hips", position: [-0.21, 0.04, -0.08], rotation: [90, 0, 0], accepts: [Firearm] }
+    - { name: "Belt.Front", bone: "hips", position: [-0.1, 0.08, 0.11], rotation: [90, 0, 0], accepts: [Throwable] }
+    - { name: "Back", bone: "chest", position: [0.0, 0.0, -0.17], rotation: [-120, 0, 0], oneHandedOnly: false }
+  # Guard zones (rig frame: +X left, +Y up, +Z forward). While blocking, the zone nearest the aim is covered: the right
+  # hand takes the weapon's grip to guardHand with its +Z along guardForward (blade across the zone) and +Y along guardUp
+  # (the edge toward the attack). Hits crossing a block rail on the weapon, or landing inside the zone, are blocked.
+  - type: BlockZones
+    zones:
+    - { name: "High", center: [0.0, 1.70, 0.30], halfExtents: [0.32, 0.18, 0.30], guardHand: [-0.18, 1.72, 0.32], guardForward: [1.0, 0.15, 0.0], guardUp: [0.0, 1.0, 0.2] }
+    - { name: "Mid", center: [0.0, 1.25, 0.32], halfExtents: [0.32, 0.22, 0.30], guardHand: [-0.15, 1.12, 0.36], guardForward: [0.25, 1.0, 0.05], guardUp: [0.0, 0.0, 1.0] }
+    - { name: "Low", center: [0.0, 0.75, 0.30], halfExtents: [0.32, 0.28, 0.30], guardHand: [-0.15, 1.0, 0.35], guardForward: [0.2, -1.0, 0.15], guardUp: [0.0, 0.0, 1.0] }
+    - { name: "Left", center: [0.38, 1.20, 0.12], halfExtents: [0.14, 0.45, 0.28], guardHand: [0.12, 1.18, 0.32], guardForward: [0.15, 1.0, 0.0], guardUp: [1.0, 0.0, 0.2] }
+    - { name: "Right", center: [-0.38, 1.20, 0.12], halfExtents: [0.14, 0.45, 0.28], guardHand: [-0.36, 1.18, 0.26], guardForward: [0.0, 1.0, 0.1], guardUp: [-1.0, 0.0, 0.2] }
   - type: CombatAction
