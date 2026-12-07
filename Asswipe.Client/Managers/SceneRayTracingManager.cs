@@ -3,6 +3,7 @@ using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
@@ -75,6 +76,12 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         {
             VulkanMeshAsset? mesh = MeshManager.GetMesh(meshComp.MeshId);
             if (mesh == null || mesh.BlasDeviceAddress == 0) return;
+
+            // The BLAS holds the mesh's static bind-pose vertices. A skinned mesh that is being posed (valid palette) is
+            // drawn deformed by the G-buffer vertex shader, so tracing its BLAS would cast shadows from a second,
+            // bind-pose copy of the body that doesn't line up with the visible one. Leave it out until skinned meshes get
+            // a per-entity BLAS refitted from the posed vertices. An unposed skinned mesh draws in bind pose, so it stays.
+            if (world.Has<SkinnedMeshComponent>(e) && world.Get<SkinnedMeshComponent>(e).PaletteValid) return;
 
             instances.Add(new AccelerationStructureInstanceKHR
             {

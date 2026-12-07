@@ -31,7 +31,8 @@ entities:
     components:
     - type: Transform
       position: [4, 6, 20]
-      scale: [3, 5, 2]
+      # A map Transform replaces the prototype's scale field, so keep PlayerEntity's 0.01 (cm -> m) folded in.
+      scale: [0.03, 0.05, 0.02]
 
 - proto: Light
   entities:
