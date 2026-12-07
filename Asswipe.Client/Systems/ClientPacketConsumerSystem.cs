@@ -4,7 +4,11 @@ using Asswipe.Client.Components.Networking;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Player;
 using LiteNetLib.Utils;
+using System.Numerics;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems;
 
@@ -36,7 +40,8 @@ public class ClientPacketConsumerSystem : EntitySystem
     public void HandleQueuedPacket(NetDataReader reader, byte packetTypeByte)
     {
         var packetType = (PacketType)packetTypeByte;
-        LogInfo($"Received Packet - {packetType}");
+        if (packetType != PacketType.WorldStateSync && packetType != PacketType.Message)
+            LogInfo($"Received Packet - {packetType}");
         switch (packetType)
         {
             case PacketType.EntitySpawnSync:
@@ -49,6 +54,10 @@ public class ClientPacketConsumerSystem : EntitySystem
 
             case PacketType.EntityDespawnSync:
                 HandleEntityDespawn(reader);
+                break;
+
+            case PacketType.Message:
+                Core.NetworkMessageManager.InvokeHandler(null, reader);
                 break;
         }
     }
@@ -89,10 +98,10 @@ public class ClientPacketConsumerSystem : EntitySystem
             uint netIdValue = reader.GetUInt();
             var netEntity = new NetEntity(netIdValue);
 
-            // 1. Check if we already spawned this entity locally
-            if (_net.TryGetEntity(netEntity, out Entity existingEntity))
+            // 1. Already known (e.g. it left and re-entered view): refresh its components instead of dropping the payload.
+            if (_net.TryGetEntity(netEntity, out Entity existingEntity) && existingEntity.IsAlive())
             {
-                SkipComponentPayload(reader);
+                ReadComponents(existingEntity, reader);
                 continue;
             }
 
@@ -107,24 +116,85 @@ public class ClientPacketConsumerSystem : EntitySystem
             AddComponent(localEntity, new ReplicatedTag());
 
             // 5. Read component count and deserialize attached components sent by the server
-            ushort componentCount = reader.GetUShort();
-            for (int c = 0; c < componentCount; c++)
+            ushort componentCount = ReadComponents(localEntity, reader);
+
+            // The rig's pole/camera are per-machine entities: the server's ids mean nothing here, so the client builds its own.
+            if (localEntity.Has<CharacterRigComponent>())
             {
-                string componentTypeName = reader.GetString();
-                DeserializeAndAddComponent(localEntity, componentTypeName, reader);
+                ref var rig = ref localEntity.Get<CharacterRigComponent>();
+                rig.Pole = Entity.Null;
+                rig.Camera = Entity.Null;
             }
 
+            EntityReplicated?.Invoke(localEntity, netIdValue);
             LogInfo($"Spawned Replicated Entity #{localEntity.Id} (NetId: {netIdValue}) with {componentCount} components.");
         }
     }
 
-    private void SkipComponentPayload(NetDataReader reader)
+    /// <summary>Fired after a new replicated entity has all its components (the local player binds here).</summary>
+    public event Action<Entity, uint>? EntityReplicated;
+
+    /// <summary>Simulation state the client predicts for its own character; the server's copy is not applied over it.</summary>
+    private static readonly HashSet<Type> PredictedOwned = new()
+    {
+        typeof(Asswipe.Shared.Components.Movement.CombatMovementComponent),
+        typeof(AimComponent),
+        typeof(CharacterRigComponent),
+        typeof(Asswipe.Shared.Components.IK.ProceduralLocomotionComponent),
+    };
+
+    /// <summary>
+    /// The server's transform for the predicted character, raised after the whole entity is read (so its
+    /// <see cref="InputAckComponent"/> is current). NetworkPlayerSystem reconciles against its input history.
+    /// </summary>
+    public event Action<Entity, TransformComponent>? PredictedTransformReceived;
+    public int WorldStateUpdates { get; private set; }
+
+    private ushort ReadComponents(Entity entity, NetDataReader reader)
     {
         ushort componentCount = reader.GetUShort();
+        bool predicted = entity.Has<PredictedLocallyComponent>();
+        TransformComponent? serverTransform = null;
         for (int c = 0; c < componentCount; c++)
         {
-            reader.GetString(); // Read and discard type name
+            string componentTypeName = reader.GetString();
+            Type? type = ResolveType(componentTypeName);
+            if (type == null)
+            {
+                // Can't size the payload of an unknown type, so the rest of this packet is unreadable.
+                LogWarning($"Unknown replicated component '{componentTypeName}'; dropping the rest of the packet.");
+                reader.SetPosition(reader.RawDataSize);
+                return componentCount;
+            }
+
+            if (predicted && PredictedOwned.Contains(type))
+            {
+                EntityComponentHelper.ReadComponentBoxed(type, reader); // consume, keep the local prediction
+                continue;
+            }
+
+            if (predicted && type == typeof(TransformComponent))
+            {
+                serverTransform = (TransformComponent)EntityComponentHelper.ReadComponentBoxed(type, reader);
+                continue;
+            }
+
+            if (type == typeof(CharacterRigComponent) && entity.Has<CharacterRigComponent>())
+            {
+                // Tuning may change, but keep this machine's own pole/camera entities.
+                var keep = entity.Get<CharacterRigComponent>();
+                EntityComponentHelper.DeserializeComponentDynamic(Core.World, entity, type, reader);
+                ref var rig = ref entity.Get<CharacterRigComponent>();
+                rig.Pole = keep.Pole;
+                rig.Camera = keep.Camera;
+                continue;
+            }
+
+            EntityComponentHelper.DeserializeComponentDynamic(Core.World, entity, type, reader);
         }
+        if (serverTransform is { } st)
+            PredictedTransformReceived?.Invoke(entity, st);
+        return componentCount;
     }
 
     private void HandleWorldStateSync(NetDataReader reader)
@@ -136,16 +206,21 @@ public class ClientPacketConsumerSystem : EntitySystem
             uint netIdValue = reader.GetUInt();
             var netEntity = new NetEntity(netIdValue);
 
-            float posX = reader.GetFloat();
-            float posY = reader.GetFloat();
-            float posZ = reader.GetFloat();
-
-            // Look up local client entity via NetId
             if (_net.TryGetEntity(netEntity, out Entity localEntity) && localEntity.IsAlive())
             {
-                // Update transform or position component directly using Arch reference lookup
-                // ref var transform = ref Core.World.Get<TransformComponent>(localEntity);
-                // transform.Position = new Vector3(posX, posY, posZ).ToDouble();
+                ReadComponents(localEntity, reader);
+                WorldStateUpdates++;
+            }
+            else
+            {
+                // Unknown entity: still consume its payload so the following entities line up.
+                ushort componentCount = reader.GetUShort();
+                for (int c = 0; c < componentCount; c++)
+                {
+                    Type? type = ResolveType(reader.GetString());
+                    if (type == null) return;
+                    EntityComponentHelper.ReadComponentBoxed(type, reader);
+                }
             }
         }
     }
@@ -171,8 +246,11 @@ public class ClientPacketConsumerSystem : EntitySystem
         }
     }
 
-    private void DeserializeAndAddComponent(Entity entity, string componentTypeName, NetDataReader reader)
+    private static readonly Dictionary<string, Type?> TypeCache = new();
+
+    private static Type? ResolveType(string componentTypeName)
     {
+        if (TypeCache.TryGetValue(componentTypeName, out var cached)) return cached;
         Type? compType = Type.GetType(componentTypeName);
         if (compType == null)
         {
@@ -182,10 +260,7 @@ public class ClientPacketConsumerSystem : EntitySystem
                 if (compType != null) break;
             }
         }
-
-        if (compType == null) return;
-
-        // Use EntityComponentHelper updated for Arch to deserialize and assign dynamic components
-        EntityComponentHelper.DeserializeComponentDynamic(Core.World, entity, compType, reader);
+        TypeCache[componentTypeName] = compType;
+        return compType;
     }
 }

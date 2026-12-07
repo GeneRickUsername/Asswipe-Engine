@@ -74,18 +74,34 @@ public class ServerEntityManager : EngineClass
     }
 
     /// <summary>
-    /// Despawns a replicated entity and cleans up network registries.
+    /// Gives an already spawned entity (map objects, characters spawned by MapSystem) a NetEntity, the ReplicatedTag and a
+    /// registry entry, so ServerPvsSystem streams it to clients. Idempotent.
     /// </summary>
-    public void DespawnReplicated(World world, Entity entity)
+    public NetEntity RegisterReplicated(Entity entity)
     {
-        if (entity == default || !world.IsAlive(entity)) return;
+        if (!entity.IsAlive()) return NetEntity.Invalid;
+        if (_netEntityRegistry.TryGetNetId(entity, out NetEntity existing)) return existing;
 
-        if (_netEntityRegistry.TryGetNetId(entity, out NetEntity netEntity))
-        {
+        NetEntity netEntity = new NetEntity(NextNetEntityId++);
+        var netIdComp = new NetworkIdComponent { NetId = netEntity };
+        if (entity.Has<NetworkIdComponent>()) entity.Set(netIdComp);
+        else entity.Add(netIdComp);
+        if (!entity.Has<ReplicatedTag>()) entity.Add(new ReplicatedTag());
+        _netEntityRegistry.Register(entity, netEntity);
+        return netEntity;
+    }
+
+    /// <summary>
+    /// Despawns a replicated entity (through <paramref name="despawner"/>, so EntityBeforeDeletedEvent fires and owned
+    /// parts such as a character's rig go with it) and cleans up network registries. PVS sends the despawn.
+    /// </summary>
+    public void DespawnReplicated(EntitySystem despawner, Entity entity)
+    {
+        if (entity == default || !entity.IsAlive()) return;
+
+        if (_netEntityRegistry.TryGetNetId(entity, out _))
             _netEntityRegistry.Unregister(entity);
-        }
 
-        // Arch world deletion call
-        world.Destroy(entity);
+        despawner.DespawnEntity(entity);
     }
 }

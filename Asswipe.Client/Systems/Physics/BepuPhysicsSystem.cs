@@ -60,7 +60,22 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        // Initialization if needed
+        // Character movement, the aim rig and weapons ray-cast static geometry through Core.WorldQuery (shared code);
+        // on the client that is this simulation's statics (terrain chunks and map boxes).
+        Core.WorldQuery = new BepuWorldQuery(this);
+    }
+
+    private sealed class BepuWorldQuery : Asswipe.Shared.Physics.IWorldQuery
+    {
+        private readonly BepuPhysicsSystem _bepu;
+        public BepuWorldQuery(BepuPhysicsSystem bepu) => _bepu = bepu;
+
+        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out Asswipe.Shared.Physics.WorldHit hit)
+        {
+            bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h);
+            hit = new Asswipe.Shared.Physics.WorldHit { Distance = h.Distance, Normal = h.Normal };
+            return ok;
+        }
     }
 
     [Event]

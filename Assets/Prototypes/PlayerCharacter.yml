@@ -1,0 +1,29 @@
+# The playable character: PlayerEntity plus the camera rig. CharacterRigSystem hangs a pole (boom) from the neck and a
+# camera at its end; the camera turns with the mouse (Aim), independently of the body, which keeps tank controls
+# (W/S drive along the facing, A/D turn, Q/E sidestep / hop to the lane on that side). Spawned by Single Player at a map's
+# player spawn, and by the dedicated server for every connecting client.
+- type: entity
+  id: PlayerCharacter
+  parent: PlayerEntity
+  components:
+  - type: CombatMovement
+    playerControlled: true
+    tankLaneControls: true
+    walkSpeed: 2.2
+    runSpeed: 5.5
+    jumpSpeed: 5.2
+    wallRunMaxTime: 1.1
+  - type: CharacterRig
+    poleHeight: 1.55
+    poleLength: 2.6
+    adsPoleLength: 1.0
+    shoulderOffset: 0.5
+    cameraLift: 0.15
+    fieldOfView: 70
+    adsFieldOfView: 48
+    minPitch: -70
+    maxPitch: 75
+    aimRange: 300
+    lookSensitivity: 0.0025
+    shoulderHeight: 1.42
+  - type: Aim

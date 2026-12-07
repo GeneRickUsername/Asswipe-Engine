@@ -177,6 +177,15 @@ public static class EntityComponentHelper
         }
     }
 
+    /// <summary>Reads one serialized component into a boxed value without touching any entity (prediction filters).</summary>
+    public static object ReadComponentBoxed(Type componentType, NetDataReader reader)
+    {
+        object box = Activator.CreateInstance(componentType)!;
+        foreach (var field in componentType.GetFields(BindingFlags.Public | BindingFlags.Instance))
+            field.SetValue(box, ReadFieldData(reader, field.FieldType));
+        return box;
+    }
+
     private static object? ReadFieldData(NetDataReader reader, Type type)
     {
         if (type == typeof(float)) return reader.GetFloat();

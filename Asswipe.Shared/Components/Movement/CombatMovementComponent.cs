@@ -40,6 +40,12 @@ public struct CombatMovementComponent : IComponent
 {
     /// <summary>Read keyboard input (the local player). Off: AI or script fills <see cref="Intent"/>.</summary>
     public bool PlayerControlled;
+    /// <summary>
+    /// Tank controls on lanes too (player characters with an aim camera): forward/back drive along the body's facing,
+    /// left/right turn the body round, sidesteps hop to the lane on the body's left/right. Off: the classic side-view
+    /// scheme (left/right run along the track, up/down change lane).
+    /// </summary>
+    public bool TankLaneControls;
 
     public float WalkSpeed;
     public float RunSpeed;
@@ -94,6 +100,7 @@ public struct CombatMovementComponent : IComponent
     public CombatMovementComponent()
     {
         PlayerControlled = false;
+        TankLaneControls = false;
         WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f;
         LaneSwitchSpeed = 5f; SidestepSpeed = 11f; SidestepEvadeTime = 0.22f;
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;

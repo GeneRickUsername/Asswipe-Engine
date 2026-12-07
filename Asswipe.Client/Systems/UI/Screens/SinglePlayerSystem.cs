@@ -28,6 +28,7 @@ public sealed class SinglePlayerSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private MapSystem _maps = default!;
     [Dependency] private CombatCameraSystem _combatCamera = default!;
+    [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
 
@@ -235,6 +236,7 @@ public sealed class SinglePlayerSystem : EntitySystem
     public bool Play(string mapId)
     {
         LastError = string.Empty;
+        _aimCamera.Disable();
         if (_network.IsConnected || _network.IsConnecting) _network.Disconnect();
 
         DropStandaloneMap();
@@ -259,7 +261,9 @@ public sealed class SinglePlayerSystem : EntitySystem
             return false;
         }
 
-        if (!_combatCamera.IsActive && !_combatCamera.Activate(out error)) LogWarning(error);
+        // Rigged characters get the over-the-shoulder aim camera (pole + independent mouse look); others the side view.
+        if (PlayerEntity.Has<Asswipe.Shared.Components.Player.CharacterRigComponent>()) _aimCamera.Enable();
+        else if (!_combatCamera.IsActive && !_combatCamera.Activate(out error)) LogWarning(error);
         ActiveMap = _maps.CurrentMapId;
         UiRequests.ShowScreen(Core.World, string.Empty);
         LogInfo($"Single player: '{ActiveMap}', player #{PlayerEntity.Id} ({proto}) at {site.Position}.");
@@ -270,6 +274,7 @@ public sealed class SinglePlayerSystem : EntitySystem
     public void Leave()
     {
         if (ActiveMap.Length == 0) return;
+        _aimCamera.Disable();
         _maps.Unload();
         _combatCamera.Deactivate();
         ActiveMap = string.Empty;

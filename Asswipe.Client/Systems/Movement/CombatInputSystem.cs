@@ -12,7 +12,9 @@ namespace Asswipe.Client.Systems.Movement;
 /// Keyboard to <see cref="MovementIntent"/> for characters with <see cref="CombatMovementComponent.PlayerControlled"/>, while a
 /// <see cref="CombatCameraComponent"/> camera is active (console: <c>combat on</c>).
 ///
-/// <para>Lane mode: A/D run along the track, W/S hop a lane away/toward the camera. Free-roam zones (tank controls):
+/// <para>Lane mode (side camera): A/D run along the track, W/S hop a lane away/toward the camera. With the aim camera
+/// (<see cref="AimCameraSystem"/>) lanes use tank controls too: W/S drive along the facing, A/D turn round, Q/E hop to the lane
+/// on the body's left/right. Free-roam zones (tank controls):
 /// W/S forward/back, A/D turn. Both: Shift run, Space jump (near a wall in the air: wall run / climb; on a wall: wall
 /// jump), Q/E sidestep (lane hop or strafe, with evasion frames), Alt (or double-tapping S in tank mode): backdash, F dash,
 /// C duck. Keys are ignored while UI has the keyboard (console, text fields).</para>
@@ -21,6 +23,8 @@ namespace Asswipe.Client.Systems.Movement;
 /// </summary>
 public sealed class CombatInputSystem : EntitySystem
 {
+    [Dependency] private AimCameraSystem _aimCamera = default!;
+
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -75;
 
@@ -40,6 +44,7 @@ public sealed class CombatInputSystem : EntitySystem
         _sinceBackTap += deltaTime;
         bool combatCamera = AlwaysRead;
         Core.World.Query(in _combatCameras, (ref Asswipe.Shared.Components.Graphics.CameraComponent c) => combatCamera |= c.IsActive);
+        combatCamera |= _aimCamera.Active;
         if (!combatCamera) return; // the dev fly camera owns WASD
         Core.World.Query(in _query, (Entity e, ref CombatMovementComponent move) =>
         {
@@ -81,7 +86,9 @@ public sealed class CombatInputSystem : EntitySystem
     {
         var intent = a.Intent;
         bool mouse = !Input.IsMouseCapturedByUi;
-        bool lmb = mouse && Input.IsMouseButtonDown(MouseButton.Left), rmb = mouse && Input.IsMouseButtonDown(MouseButton.Right);
+        bool lmb = mouse && Input.IsMouseButtonDown(MouseButton.Left);
+        // With the aim camera the right mouse aims down sights (AimCameraSystem); block stays on L.
+        bool rmb = mouse && !_aimCamera.Active && Input.IsMouseButtonDown(MouseButton.Right);
         if (Input.IsKeyPressed(Key.J) || (mouse && Input.IsMouseButtonPressed(MouseButton.Left))) intent.Attack = true;
         intent.AttackHeld = Input.IsKeyDown(Key.J) || lmb;
         if (Input.IsKeyPressed(Key.K)) intent.Heavy = true;

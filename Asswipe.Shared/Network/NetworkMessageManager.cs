@@ -73,6 +73,8 @@ public class NetworkMessageManager : EngineClass
         }
 
         var writer = new NetDataWriter();
+        // Same framing both ways: a PacketType byte first (the receivers route on it), then the message id.
+        writer.Put((byte)PacketType.Message);
         writer.Put(messageId);
         message.Serialize(writer);
 
@@ -82,6 +84,11 @@ public class NetworkMessageManager : EngineClass
             netManager.SendToAll(writer, deliveryMethod);
     }
 
+    /// <summary>Sends to one peer (the client's connection to its server).</summary>
+    public void SendMessage<T>(NetPeer peer, T message, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered) where T : INetworkMessage
+        => SendMessage(null!, peer, message, deliveryMethod);
+
+    /// <summary>Dispatches a message; <paramref name="reader"/> is positioned after the <see cref="PacketType.Message"/> byte.</summary>
     public void InvokeHandler(NetPeer? peer, NetDataReader reader)
     {
         if (reader.AvailableBytes < sizeof(ushort)) return;

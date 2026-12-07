@@ -10,6 +10,9 @@ public sealed class Core : EngineClass, IDisposable
     public static Core Instance { get; private set; } = null!;
     public PhysicsContext PhysicsContext { get; private set; } = null!;
 
+    /// <summary>Static-geometry ray casts (map boxes by default; the client's Bepu system swaps in its statics).</summary>
+    public IWorldQuery WorldQuery { get; set; } = null!;
+
     public World World { get; }
     public IComponentRegistry ComponentRegistry { get; }
     public PrototypeManager PrototypeManager { get; }
@@ -42,6 +45,7 @@ public sealed class Core : EngineClass, IDisposable
         NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
+        WorldQuery = new MapCollisionQuery(World);
     }
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")

@@ -9,10 +9,11 @@ using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
-using Asswipe.Systems.Physics;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Components.Networking;
 using Silk.NET.Maths;
 
-namespace Asswipe.Client.Systems.Movement;
+namespace Asswipe.Shared.Movement;
 
 /// <summary>
 /// Moves every character with a <see cref="CombatMovementComponent"/> (player and enemies alike) and feeds the result to
@@ -29,14 +30,12 @@ namespace Asswipe.Client.Systems.Movement;
 /// head-on wall climbs that end in a flip off the wall.</item>
 /// </list>
 ///
-/// Ground, steps and walls come from <see cref="BepuPhysicsSystem.RaycastWorld"/> against static geometry (terrain chunks,
-/// level boxes). Characters that are ragdolled, knocked down or dead do not move. Runs at Main / -70: after input
+/// Ground, steps and walls come from <see cref="Core.WorldQuery"/> (the client's Bepu statics: terrain chunks and map
+/// boxes; the server's map boxes), so the dedicated server simulates the same movement. Characters that are ragdolled, knocked down or dead do not move. Runs at Main / -70: after input
 /// (-75), before hit reactions and animation evaluation, so the pose is built from this frame's position.
 /// </summary>
 public sealed class CombatMovementSystem : EntitySystem
 {
-    [Dependency] private BepuPhysicsSystem _bepu = default!;
-
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -70;
 
@@ -83,6 +82,9 @@ public sealed class CombatMovementSystem : EntitySystem
         foreach (var entity in _entities)
         {
             if (!SkeletonHierarchy.IsAlive(entity)) continue;
+            // A client only simulates what it owns: replicated characters move by server snapshots, except the one it
+            // controls (predicted locally, corrected by ClientPacketConsumerSystem).
+            if (!Core.IsServer && entity.Has<NetworkIdComponent>() && !entity.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>()) continue;
             Step(entity, dt);
             // Structural change last, after every ref into the entity is done.
             if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
@@ -155,12 +157,14 @@ public sealed class CombatMovementSystem : EntitySystem
             if (intent.Backdash && move.DashCooldownLeft <= 0f)
                 StartBurst(ref move, -facingDir, move.BackdashSpeed, move.BackdashTime, evade: true);
             else if (intent.Dash && move.DashCooldownLeft <= 0f)
-                StartBurst(ref move, InputDirection(intent, free, forward, right, frame, move.Facing) is { } d && d != Vector3.Zero ? d : facingDir, move.DashSpeed, move.DashTime, evade: false);
+                StartBurst(ref move, InputDirection(intent, free, forward, right, frame, move.Facing, move.TankLaneControls) is { } d && d != Vector3.Zero ? d : facingDir, move.DashSpeed, move.DashTime, evade: false);
             else if (intent.Sidestep != 0 && free && move.DashCooldownLeft <= 0f)
                 StartBurst(ref move, right * intent.Sidestep, move.SidestepSpeed, 0.16f, evade: true);
             else if (intent.Sidestep != 0 && !free)
             {
-                int target = frame.ClampLane(move.TargetLane + intent.Sidestep);
+                // Classic: Q/E are screen up/down lanes. Tank: the lane on the body's left/right (+Z is right of +X).
+                int hop = move.TankLaneControls ? intent.Sidestep * move.Facing : intent.Sidestep;
+                int target = frame.ClampLane(move.TargetLane + hop);
                 if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = move.SidestepSpeed; move.EvadeTime = move.SidestepEvadeTime; }
             }
         }
@@ -187,6 +191,22 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 target = forward * drive;
             float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
             hVel = LaneMath.MoveTowards(hVel, target, accel * dt);
+        }
+        else if (move.TankLaneControls)
+        {
+            // Tank controls on a lane: Y drives along the body's facing (back slower), an X press turns the body round.
+            bool turnHeld = _laneAxisHeld.GetValueOrDefault(entity);
+            if (MathF.Abs(intent.Move.X) > 0.5f && !turnHeld) move.Facing = -move.Facing;
+            _laneAxisHeld[entity] = MathF.Abs(intent.Move.X) > 0.5f;
+
+            float drive = intent.Move.Y >= 0f ? intent.Move.Y * speed : intent.Move.Y * move.WalkSpeed * 0.7f;
+            float alongNow = Vector3.Dot(hVel, frame.Along);
+            float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
+            float along = LaneMath.MoveTowards(alongNow, drive * move.Facing, accel * dt);
+            hVel = frame.Along * along + frame.Across * Vector3.Dot(hVel, frame.Across);
+
+            float targetYaw = YawOf(up, frame.Along * move.Facing);
+            move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -12f * dt, 12f * dt);
         }
         else
         {
@@ -312,7 +332,7 @@ public sealed class CombatMovementSystem : EntitySystem
         bool wasGrounded = move.Grounded;
         float probeStart = move.StepHeight + 0.5f;
         var probeOrigin = pos + (up * probeStart).ToDouble();
-        if (_bepu.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
+        if (Core.WorldQuery.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
         {
             float height = probeStart - ground.Distance; // + = feet below the surface
             float snap = wasGrounded && vUp <= 0.1f ? move.StepHeight : 0.02f;
@@ -466,13 +486,13 @@ public sealed class CombatMovementSystem : EntitySystem
         _leftLane[entity] = !move.InFreeZone;
     }
 
-    private bool TryWall(Vector3D<double> chest, Vector3 dir, out WorldRayHit hit)
+    private bool TryWall(Vector3D<double> chest, Vector3 dir, out WorldHit hit)
     {
         hit = default;
         if (dir.LengthSquared() < 1e-6f) return false;
         Vector3 d = Vector3.Normalize(dir);
         float reach = BodyRadius + 0.45f;
-        return _bepu.RaycastWorld(chest.ToFloat(), d, reach, out hit) && MathF.Abs(hit.Normal.Y) < 0.7f;
+        return Core.WorldQuery.RaycastWorld(chest.ToFloat(), d, reach, out hit) && MathF.Abs(hit.Normal.Y) < 0.7f;
     }
 
     /// <summary>Removes the part of the velocity that would push the body into a wall (knee and chest probes).</summary>
@@ -485,7 +505,7 @@ public sealed class CombatMovementSystem : EntitySystem
         foreach (float h in new[] { 0.45f, ProbeHeight })
         {
             var origin = (pos + (up * h).ToDouble()).ToFloat();
-            if (!_bepu.RaycastWorld(origin, dir, reach, out var hit)) continue;
+            if (!Core.WorldQuery.RaycastWorld(origin, dir, reach, out var hit)) continue;
             if (MathF.Abs(Vector3.Dot(hit.Normal, up)) > 0.7f) continue; // a slope/floor, not a wall
             float into = Vector3.Dot(hVel, -hit.Normal);
             if (into <= 0f) continue;
@@ -495,9 +515,10 @@ public sealed class CombatMovementSystem : EntitySystem
         return hVel;
     }
 
-    private Vector3? InputDirection(in MovementIntent intent, bool free, Vector3 forward, Vector3 right, in TrackFrame frame, int facing)
+    private Vector3? InputDirection(in MovementIntent intent, bool free, Vector3 forward, Vector3 right, in TrackFrame frame, int facing, bool tank)
     {
         if (intent.Move.LengthSquared() < 0.01f) return null;
+        if (!free && tank) return MathF.Abs(intent.Move.Y) > 0.1f ? frame.Along * (facing * MathF.Sign(intent.Move.Y)) : null;
         return free ? Vector3.Normalize(forward * intent.Move.Y + right * intent.Move.X)
                     : Vector3.Normalize(frame.Along * intent.Move.X - frame.Across * intent.Move.Y);
     }
