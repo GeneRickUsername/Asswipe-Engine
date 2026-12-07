@@ -41,6 +41,7 @@ public sealed class ColliderEditorSystem : EntitySystem
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private RagdollSystem _ragdolls = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
+    [Dependency] private Asswipe.Client.Systems.Combat.DamageSystem _damage = default!;
 
     public const string ScreenId = "ColliderEditor";
     public const string DefaultPrototype = "PlayerEntity";
@@ -91,6 +92,9 @@ public sealed class ColliderEditorSystem : EntitySystem
     public Entity PreviewEntity => _view?.Preview ?? Entity.Null;
     public Vector3D<double> StageOrigin => _view?.Origin ?? PreviewOrigin;
     public int SelectedBody => _selected;
+
+    /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
+    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
 
     public override void RegisterSystem()
     {
@@ -635,7 +639,10 @@ public sealed class ColliderEditorSystem : EntitySystem
     private void DrawOverlay()
     {
         if (!_overlay.IsAlive()) return;
-        _view.BeginDots();
+        // Hidden-line test against the colliders being edited (not the saved profile the rig was spawned with).
+        _view.Occlusion = Asswipe.Client.Graphics.Overlay.OverlayOcclusion.Scene(Core, _damage, ignoreRig: _view.Preview,
+            extra: Asswipe.Client.Graphics.Overlay.OverlayOcclusion.Profile(_rigReady ? _working : null, _boneLookup));
+        _view.BeginDots(_overlay);
 
         if (_rigReady)
         {

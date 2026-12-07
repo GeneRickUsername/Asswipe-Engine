@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
+using Asswipe.Client.Graphics.Overlay;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -37,8 +38,6 @@ public sealed class EditorViewport
     public Entity Camera { get; private set; } = Entity.Null;
 
     private readonly List<Entity> _suspendedCameras = new();
-    private readonly List<Entity> _dots = new();
-    private int _dotsUsed;
 
     public float Yaw, Pitch = 0.15f, Distance = 3.2f;
     public Vector3 FocusOffset = new(0f, 1.0f, 0f);
@@ -112,8 +111,6 @@ public sealed class EditorViewport
             if (SkeletonHierarchy.IsAlive(camera) && camera.Has<CameraComponent>())
                 camera.Get<CameraComponent>().IsActive = true;
         _suspendedCameras.Clear();
-        _dots.Clear();
-        _dotsUsed = 0;
     }
 
     public Vector3D<double> Focus =>
@@ -283,52 +280,56 @@ public sealed class EditorViewport
     }
 
     // ---------------------------------------------------------------------------------------------------------
-    // Dot overlay
+    // Line overlay
     // ---------------------------------------------------------------------------------------------------------
 
-    /// <summary>Starts a frame of overlay drawing.</summary>
-    public void BeginDots() => _dotsUsed = 0;
+    /// <summary>
+    /// The pen the overlay draws with: lines where they can be seen, points where they pass behind a mesh. By default the
+    /// occluders are the scene and every character's bone colliders (the preview included); editors can swap
+    /// <see cref="Occlusion"/> (the Collider Editor tests its working colliders instead of the saved ones).
+    /// </summary>
+    public OverlayPen Pen { get; } = new();
 
-    /// <summary>Draws one dot at a world position (pooled widgets under <paramref name="parent"/>).</summary>
+    /// <summary>Occlusion for this frame's overlay. Null: <see cref="OverlayOcclusion.Scene"/> with every rig.</summary>
+    public OverlayOcclusionTest? Occlusion;
+
+    private Entity _penCanvas = Entity.Null;
+
+    /// <summary>Starts a frame of overlay drawing on <paramref name="canvas"/> (usually the screen's full-screen "Overlay" widget).</summary>
+    public void BeginDots(Entity canvas)
+    {
+        _penCanvas = canvas;
+        var damage = _owner.Core.SystemRegistry.GetSystem<Asswipe.Client.Systems.Combat.DamageSystem>();
+        Pen.Begin(_owner, canvas, Occlusion ?? OverlayOcclusion.Scene(_owner.Core, damage));
+    }
+
+    private bool Ready(Entity parent)
+    {
+        if (_penCanvas == parent && Pen.Canvas == parent) return true;
+        if (!parent.IsAlive()) return false;
+        BeginDots(parent);
+        return true;
+    }
+
+    /// <summary>A point marker at a world position (dimmed when a mesh hides it).</summary>
     public void Dot(Entity parent, Vector3D<double> world, Vector4 color, float size = 4f)
     {
-        if (!TryProject(world, out Vector2 screen, 1.05f)) return;
-        if (_dotsUsed >= _dots.Count)
-        {
-            if (!parent.IsAlive()) return;
-            Entity dot = _proto.SpawnWidget(_dotWidget, parent: parent);
-            if (dot == Entity.Null) return;
-            _dots.Add(dot);
-        }
-
-        Entity w = _dots[_dotsUsed++];
-        if (!w.IsAlive()) return;
-        w.Get<WidgetComponent>().Visible = true;
-        ref var rect = ref w.Get<WidgetRectComponent>();
-        rect.Position = screen;
-        rect.Size = new Vector2(size, size);
-        ref var panel = ref w.Get<WidgetPanelComponent>();
-        panel.Color = color;
-        panel.CornerRadius = size * 0.5f;
+        if (Ready(parent)) Pen.Marker(world, color, size);
     }
 
-    /// <summary>Dots along a world-space segment.</summary>
+    /// <summary>A world-space segment: a line where visible, points where it runs behind a mesh.</summary>
     public void Line(Entity parent, Vector3D<double> a, Vector3D<double> b, Vector4 color, int segments, float size = 3f)
     {
-        for (int i = 0; i <= segments; i++)
-            Dot(parent, a + (b - a) * (i / (double)Math.Max(1, segments)), color, size);
+        if (Ready(parent)) Pen.Line(a, b, color, LineWidth(size));
     }
 
-    /// <summary>Dots on a circle of <paramref name="radius"/> around <paramref name="center"/> in the plane spanned by u/v.</summary>
+    /// <summary>Old dot sizes (3-5 px) map to line widths of about 2-3 px.</summary>
+    public static float LineWidth(float dotSize) => Math.Clamp(dotSize * 0.6f, 1.5f, 4f);
+
+    /// <summary>A circle (or arc) of <paramref name="radius"/> around <paramref name="center"/> in the plane spanned by u/v.</summary>
     public void Circle(Entity parent, Vector3D<double> center, Vector3 u, Vector3 v, float radius, Vector4 color, int points, float size = 3f, float arcStart = 0f, float arc = MathF.Tau)
     {
-        bool closed = arc >= MathF.Tau - 1e-3f;
-        int n = Math.Max(3, points);
-        for (int i = 0; i < n + (closed ? 0 : 1); i++)
-        {
-            float a = arcStart + arc * i / n;
-            Dot(parent, center + ((MathF.Cos(a) * u + MathF.Sin(a) * v) * radius).ToDouble(), color, size);
-        }
+        if (Ready(parent)) Pen.Circle(center, u, v, radius, color, Math.Max(8, points * 2), LineWidth(size), arcStart, arc);
     }
 
     /// <summary>Outline of a bone collider (rings, edges or great circles depending on the shape).</summary>
@@ -352,18 +353,19 @@ public sealed class EditorViewport
             case ColliderShapeKind.Box:
             {
                 Vector3 h = Asswipe.Shared.Physics.BoneColliderMath.ScaledSize(def) * 0.5f;
-                int seg = detailed ? 5 : 2;
                 for (int i = 0; i < 4; i++)
                 {
                     float sx = (i & 1) == 0 ? -1 : 1, sz = (i & 2) == 0 ? -1 : 1;
                     Vector3 corner = ax * (sx * h.X) + az * (sz * h.Z);
-                    Line(parent, pose.Center + (corner - ay * h.Y).ToDouble(), pose.Center + (corner + ay * h.Y).ToDouble(), color, seg, size);
-                    foreach (float sy in new[] { -1f, 1f })
-                    {
-                        Vector3 baseY = ay * (sy * h.Y);
-                        Line(parent, pose.Center + (baseY + ax * (sx * h.X) - az * h.Z).ToDouble(), pose.Center + (baseY + ax * (sx * h.X) + az * h.Z).ToDouble(), color, seg, size);
-                        Line(parent, pose.Center + (baseY - ax * h.X + az * (sz * h.Z)).ToDouble(), pose.Center + (baseY + ax * h.X + az * (sz * h.Z)).ToDouble(), color, seg, size);
-                    }
+                    Line(parent, pose.Center + (corner - ay * h.Y).ToDouble(), pose.Center + (corner + ay * h.Y).ToDouble(), color, 1, size);
+                }
+                foreach (float sy in new[] { -1f, 1f })
+                {
+                    Vector3 baseY = ay * (sy * h.Y);
+                    foreach (float sx in new[] { -1f, 1f })
+                        Line(parent, pose.Center + (baseY + ax * (sx * h.X) - az * h.Z).ToDouble(), pose.Center + (baseY + ax * (sx * h.X) + az * h.Z).ToDouble(), color, 1, size);
+                    foreach (float sz in new[] { -1f, 1f })
+                        Line(parent, pose.Center + (baseY - ax * h.X + az * (sz * h.Z)).ToDouble(), pose.Center + (baseY + ax * h.X + az * (sz * h.Z)).ToDouble(), color, 1, size);
                 }
                 break;
             }
@@ -375,9 +377,8 @@ public sealed class EditorViewport
                 var bottom = pose.Center - (ay * half).ToDouble();
                 Circle(parent, top, ax, az, r, color, ring, size);
                 Circle(parent, bottom, ax, az, r, color, ring, size);
-                int seg = detailed ? 6 : 2;
                 foreach (var side in new[] { ax, -ax, az, -az })
-                    Line(parent, bottom + (side * r).ToDouble(), top + (side * r).ToDouble(), color, seg, size);
+                    Line(parent, bottom + (side * r).ToDouble(), top + (side * r).ToDouble(), color, 1, size);
                 if (def.Shape == ColliderShapeKind.Capsule)
                 {
                     int cap = detailed ? 6 : 3;
@@ -391,10 +392,6 @@ public sealed class EditorViewport
         }
     }
 
-    /// <summary>Hides the dots not used this frame.</summary>
-    public void EndDots()
-    {
-        for (int i = _dotsUsed; i < _dots.Count; i++)
-            if (_dots[i].IsAlive()) _dots[i].Get<WidgetComponent>().Visible = false;
-    }
+    /// <summary>Ends the frame's overlay (the canvas is refilled every frame, so there is nothing to hide).</summary>
+    public void EndDots() => _penCanvas = Entity.Null;
 }

@@ -628,3 +628,13 @@
     - type: WidgetText
       fontSize: 12
       text: "` or Esc: close   Up/Down: history   Tab: complete   PgUp/PgDn or wheel: scroll"
+
+# Full-screen canvas for the in-game debug overlay (console: overlay). DebugOverlaySystem fills its WidgetCanvas with
+# lines every frame (points where a line passes behind a mesh). No WidgetInteractable, so it never takes clicks.
+- type: widget
+  id: DebugOverlayCanvas
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: WidgetCanvas

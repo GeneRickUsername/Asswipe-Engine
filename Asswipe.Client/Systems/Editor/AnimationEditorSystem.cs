@@ -40,6 +40,7 @@ public sealed class AnimationEditorSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private PoseCache _poses = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
+    [Dependency] private Asswipe.Client.Systems.Combat.DamageSystem _damage = default!;
 
     public const string ScreenId = "AnimationEditor";
     public const string DefaultPrototype = "PlayerEntity";
@@ -148,6 +149,7 @@ public sealed class AnimationEditorSystem : EntitySystem
 
         UpdateCamera();
         UpdateMarkers();
+        DrawOverlay();
 
         if (_poses.Revision != _shownPoseRevision)
             RefreshPoseList();
@@ -774,6 +776,42 @@ public sealed class AnimationEditorSystem : EntitySystem
             marker.Get<WidgetPanelComponent>().Color = !_effectors[i].Enabled ? MarkerDisabledColor
                 : i == _selected ? MarkerSelectedColor
                 : MarkerColor;
+        }
+    }
+
+    private static readonly Vector4 BoneLinkColor = new(0.75f, 0.8f, 0.9f, 0.6f);
+    private static readonly Vector4 EffectorLinkColor = new(0.20f, 0.75f, 1.0f, 0.9f);
+
+    /// <summary>Overlay drawing for tests / tools.</summary>
+    public Asswipe.Client.Graphics.Overlay.OverlayPen Pen { get; } = new();
+    private readonly List<Entity> _overlayBones = new();
+
+    /// <summary>
+    /// Skeleton links (x-ray: the preview's own body does not hide them) and a line from each effector's bone to its
+    /// target, which turns into points where the target sits behind the body.
+    /// </summary>
+    private void DrawOverlay()
+    {
+        if (!_root.IsAlive()) return;
+        var bodyHides = Asswipe.Client.Graphics.Overlay.OverlayOcclusion.Scene(Core, _damage);
+        Pen.Begin(this, _root, Asswipe.Client.Graphics.Overlay.OverlayOcclusion.Scene(Core, _damage, ignoreRig: _preview));
+        if (!_rigReady || !SkeletonHierarchy.IsAlive(_preview)) return;
+
+        _overlayBones.Clear();
+        SkeletonHierarchy.CollectSubtree(_preview, _overlayBones, includeRoot: false, bonesOnly: true);
+        foreach (var bone in _overlayBones)
+        {
+            if (!SkeletonHierarchy.TryGetParent(bone, out var parent) || !parent.Has<BoneComponent>()) continue;
+            Pen.Line(parent.Get<TransformComponent>().WorldMatrix.GetTranslation(), bone.Get<TransformComponent>().WorldMatrix.GetTranslation(), BoneLinkColor, 1.5f);
+        }
+
+        Pen.Occlusion = bodyHides;
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        for (int i = 0; i < _effectors.Count; i++)
+        {
+            var e = _effectors[i];
+            if (!e.Enabled) continue;
+            Pen.Line(BoneWorldPosition(e.Bone), frame.ToWorld(e.Local), i == _selected ? MarkerSelectedColor : EffectorLinkColor, i == _selected ? 2.5f : 1.5f);
         }
     }
 
