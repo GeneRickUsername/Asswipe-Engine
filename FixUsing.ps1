@@ -11,13 +11,17 @@ if ($null -eq $projFiles -or $projFiles.Count -eq 0) {
     exit 1
 }
 
-Write-Host "Found $($projFiles.Count) project(s). Running Roslyn code cleanup..." -ForegroundColor Cyan
+Write-Host "Found $($projFiles.Count) project(s). Building and running Roslyn code cleanup..." -ForegroundColor Cyan
 
 foreach ($proj in $projFiles) {
-    Write-Host "Cleaning usings for: $($proj.Name)..." -ForegroundColor Yellow
+    Write-Host "Processing: $($proj.Name)..." -ForegroundColor Yellow
     
-    # Executes dotnet format on the specific project file to organize imports and sort/strip usings
-    dotnet format $proj.FullName
+    # 1. Build first so generated GlobalUsings.g.cs and source generators exist in obj/
+    dotnet build $proj.FullName --nologo -v quiet
+    
+    # 2. Explicitly target IDE0005 (remove unused/duplicate global usings) and format/sort
+    dotnet format style $proj.FullName --diagnostics IDE0005 --severity info --no-restore
+    dotnet format whitespace $proj.FullName --no-restore
 }
 
 Write-Host "Done! Usings cleaned and sorted successfully for all projects." -ForegroundColor Green
