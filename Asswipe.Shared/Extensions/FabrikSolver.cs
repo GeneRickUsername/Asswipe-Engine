@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Asswipe.Shared.Components.IK;
 
 namespace Asswipe.Shared.Extensions;
@@ -242,8 +242,29 @@ public static class FabrikSolver
             signedAngle = MathF.Atan2(sin, cos);
         }
 
-        float clamped = Math.Clamp(signedAngle, limit.MinHingeRadians, limit.MaxHingeRadians);
+        float clamped = ClampAngleToRange(signedAngle, limit.MinHingeRadians, limit.MaxHingeRadians);
         return Vector3.Normalize(Vector3.Transform(refDir, Quaternion.CreateFromAxisAngle(axis, clamped)));
+    }
+
+    /// <summary>
+    /// Clamps an angle in (-pi, pi] to [min, max], picking the limit that is nearer <em>around the circle</em>. A plain
+    /// clamp sends a knee folded just past 180 deg (atan2 wraps it to about -179 deg) to the 0 deg limit, snapping the leg
+    /// straight in one frame, when the 150 deg limit is only 30 deg away.
+    /// </summary>
+    public static float ClampAngleToRange(float angle, float min, float max)
+    {
+        if (angle >= min && angle <= max) return angle;
+        float toMin = MathF.Abs(WrapPi(angle - min));
+        float toMax = MathF.Abs(WrapPi(angle - max));
+        return toMin <= toMax ? min : max;
+    }
+
+    public static float WrapPi(float a)
+    {
+        a %= 2f * MathF.PI;
+        if (a > MathF.PI) a -= 2f * MathF.PI;
+        else if (a <= -MathF.PI) a += 2f * MathF.PI;
+        return a;
     }
 
     /// <summary>
@@ -306,6 +327,281 @@ public static class FabrikSolver
 
             positions[i] = a + Vector3.Transform(joint, Quaternion.CreateFromAxisAngle(axis, angle));
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Analytic two-bone solve (hip-knee-ankle, shoulder-elbow-wrist)
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>A capsule a limb keeps out of (torso, head), in solver space. A == B makes it a sphere.</summary>
+    public struct Capsule
+    {
+        public Vector3 A, B;
+        public float Radius;
+    }
+
+    public struct TwoBoneSettings
+    {
+        /// <summary>Direction the middle joint bends toward (solver space). Zero = use <see cref="HintNormal"/>.</summary>
+        public Vector3 Pole;
+        /// <summary>Used instead of <see cref="Pole"/> as the root-to-target line turns parallel to it (where a pole gives no direction).</summary>
+        public Vector3 PoleFallback;
+        /// <summary>
+        /// Without a pole: the axis the middle joint should flex about (e.g. the pelvis's side axis for knees). The bend
+        /// plane is the one through the limb that is most nearly perpendicular to it, so the joint can never fold the wrong
+        /// way and the bone above it never has to twist round.
+        /// </summary>
+        public Vector3 HintNormal;
+        /// <summary>Bend range of the middle joint in radians: 0 = straight.</summary>
+        public float MinBend, MaxBend;
+        /// <summary>Distance (m) before full extension where reach starts to ease out instead of snapping straight.</summary>
+        public float SoftReach;
+        /// <summary>Limb thickness (m) added to every avoided capsule's radius.</summary>
+        public float LimbRadius;
+    }
+
+    /// <summary>
+    /// Closed-form two-bone IK: the middle joint lies in the plane through the root, the target and the pole, at the one
+    /// place both bone lengths allow. Unlike iterating FABRIK it has no previous-frame state, no convergence to miss and
+    /// no second basin to fall into, so the same target always gives the same pose.
+    /// <list type="bullet">
+    /// <item>The bend amount is limited by clamping the root-to-effector distance (law of cosines), so hinge limits
+    /// can never flip the joint to its other side.</item>
+    /// <item>Near full extension the reach eases out over <see cref="TwoBoneSettings.SoftReach"/>, so the limb does not
+    /// pop straight when a target crosses its length (the source of arm jitter with hands raised past the head).</item>
+    /// <item>The pole is blended into its fallback as the limb lines up with it, so the bend plane never spins.</item>
+    /// <item>With capsules, a target inside one is pushed to its surface, and the bend plane is turned about the
+    /// root-to-target line by the smallest angle that takes both bones out of every capsule (elbows swing out
+    /// around the torso instead of cutting through it).</item>
+    /// </list>
+    /// </summary>
+    /// <param name="positions">Three joints; [0] is the fixed root, [1] and [2] are written.</param>
+    /// <param name="bendNormal">Unit normal of the solved bend plane: cross(pole side, root-to-effector), the direction a
+    /// positive hinge rotation turns about.</param>
+    public static Result SolveTwoBone(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, in TwoBoneSettings s,
+        ReadOnlySpan<Capsule> avoid, float tolerance, out Vector3 bendNormal)
+    {
+        float turn = 0f;
+        return SolveTwoBone(positions, lengths, target, s, avoid, tolerance, out bendNormal, ref turn);
+    }
+
+    /// <param name="avoidTurn">In: last frame's capsule-avoidance turn (radians) for this limb; out: this frame's.</param>
+    public static Result SolveTwoBone(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, in TwoBoneSettings s,
+        ReadOnlySpan<Capsule> avoid, float tolerance, out Vector3 bendNormal, ref float avoidTurn)
+    {
+        bendNormal = Vector3.UnitX;
+        if (positions.Length != 3 || lengths.Length < 2 || !IsFinite(target)) return Result.Skipped;
+        float l1 = lengths[0], l2 = lengths[1];
+        if (!(l1 > Epsilon) || !(l2 > Epsilon)) return Result.Skipped;
+
+        Vector3 root = positions[0];
+        Vector3 wanted = target;
+        // Effector is pushed out by twice the limb radius: a forearm lying from an elbow outside a convex capsule to a hand
+        // exactly on its (padded) surface would otherwise dip into it along the chord.
+        for (int c = 0; c < avoid.Length; c++)
+            target = PushOutOfCapsule(target, root, avoid[c], 2f * s.LimbRadius);
+
+        Vector3 d = target - root;
+        float dist = d.Length();
+        Vector3 axis = dist > Epsilon ? d / dist
+            : TryNormalize(positions[2] - root, out var cur) ? cur : -Vector3.UnitY;
+
+        float minBend = Math.Clamp(MathF.Min(s.MinBend, s.MaxBend), 0f, MathF.PI);
+        float maxBend = Math.Clamp(MathF.Max(s.MinBend, s.MaxBend), 0f, MathF.PI - 1e-3f);
+        float maxReach = MathF.Sqrt(MathF.Max(0f, l1 * l1 + l2 * l2 + 2f * l1 * l2 * MathF.Cos(minBend)));
+        float minReach = MathF.Max(MathF.Abs(l1 - l2), MathF.Sqrt(MathF.Max(0f, l1 * l1 + l2 * l2 + 2f * l1 * l2 * MathF.Cos(maxBend))));
+        minReach = MathF.Max(minReach, 1e-4f);
+
+        float reach = dist;
+        float soft = MathF.Min(MathF.Max(0f, s.SoftReach), 0.5f * maxReach);
+        if (soft > 0f && reach > maxReach - soft)
+        {
+            float start = maxReach - soft;
+            reach = start + soft * (1f - MathF.Exp(-(reach - start) / soft));
+        }
+        reach = Math.Clamp(reach, minReach, maxReach);
+
+        Vector3 side = PoleSide(axis, s, positions);
+        float a = (l1 * l1 - l2 * l2 + reach * reach) / (2f * reach);
+        float h = MathF.Sqrt(MathF.Max(0f, l1 * l1 - a * a));
+
+        float turn = 0f;
+        if (avoid.Length > 0 && (avoidTurn != 0f || Penetration(root, axis, side, a, h, reach, avoid, s.LimbRadius) > 0f))
+        {
+            turn = TurnOutOfCapsules(root, axis, side, a, h, reach, avoid, s.LimbRadius, avoidTurn);
+            side = Vector3.Transform(side, Quaternion.CreateFromAxisAngle(axis, turn));
+        }
+        avoidTurn = turn;
+
+        positions[1] = root + axis * a + side * h;
+        positions[2] = root + axis * reach;
+        if (!TryNormalize(Vector3.Cross(side, axis), out bendNormal)) bendNormal = AnyPerpendicular(axis);
+        if (!IsFinite(positions[1]) || !IsFinite(positions[2])) return Result.Skipped;
+
+        float tol = tolerance > 0f ? tolerance : 1e-3f;
+        return Vector3.Distance(positions[2], wanted) <= tol ? Result.Reached : Result.Unreachable;
+    }
+
+    /// <summary>Unit direction, perpendicular to <paramref name="axis"/>, the middle joint goes toward.</summary>
+    private static Vector3 PoleSide(Vector3 axis, in TwoBoneSettings s, ReadOnlySpan<Vector3> current)
+    {
+        Vector3 Perp(Vector3 v) => v - axis * Vector3.Dot(v, axis);
+
+        float poleLen = s.Pole.Length();
+        if (poleLen > Epsilon)
+        {
+            Vector3 p = Perp(s.Pole / poleLen);
+            float w = SmoothStep(0.15f, 0.45f, p.Length()); // 1 = the pole alone is well defined
+            Vector3 blended = p;
+            if (w < 1f)
+            {
+                Vector3 f = s.PoleFallback.LengthSquared() > EpsilonSq ? Perp(Vector3.Normalize(s.PoleFallback)) : Vector3.Zero;
+                if (f.LengthSquared() > EpsilonSq)
+                {
+                    blended = p * w + Vector3.Normalize(f) * (1f - w) * MathF.Max(p.Length(), 0.15f);
+                }
+            }
+            if (TryNormalize(blended, out var side)) return side;
+        }
+
+        if (TryNormalize(s.HintNormal, out var n))
+        {
+            // side = axis x n makes the bend normal n's component across the limb, so the joint flexes about n.
+            Vector3 h = Vector3.Cross(axis, n);
+            float w = SmoothStep(0.15f, 0.45f, h.Length());
+            Vector3 blended = h;
+            if (w < 1f && s.PoleFallback.LengthSquared() > EpsilonSq)
+            {
+                Vector3 f = Perp(Vector3.Normalize(s.PoleFallback));
+                if (TryNormalize(f, out f)) blended = h * w + f * (1f - w) * MathF.Max(h.Length(), 0.15f);
+            }
+            if (TryNormalize(blended, out var fromHint)) return fromHint;
+        }
+
+        if (current.Length == 3 && TryNormalize(Perp(current[1] - current[0]), out var kept))
+            return kept;
+
+        return AnyPerpendicular(axis);
+    }
+
+    private static float SmoothStep(float e0, float e1, float x)
+    {
+        float t = Math.Clamp((x - e0) / (e1 - e0), 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    public static Vector3 ClosestOnSegment(Vector3 p, Vector3 a, Vector3 b)
+    {
+        Vector3 ab = b - a;
+        float len2 = ab.LengthSquared();
+        if (len2 < EpsilonSq) return a;
+        return a + ab * Math.Clamp(Vector3.Dot(p - a, ab) / len2, 0f, 1f);
+    }
+
+    /// <summary>A point inside the capsule (grown by <paramref name="pad"/>) moved straight out to its surface.</summary>
+    public static Vector3 PushOutOfCapsule(Vector3 p, Vector3 root, in Capsule c, float pad)
+    {
+        float r = c.Radius + pad;
+        Vector3 q = ClosestOnSegment(p, c.A, c.B);
+        Vector3 off = p - q;
+        float dist = off.Length();
+        if (dist >= r) return p;
+        if (!TryNormalize(off, out var dir))
+        {
+            // On the capsule's axis: push toward the limb's root side.
+            Vector3 toRoot = root - q;
+            Vector3 capAxis = c.B - c.A;
+            if (capAxis.LengthSquared() > EpsilonSq) toRoot -= Vector3.Normalize(capAxis) * Vector3.Dot(toRoot, Vector3.Normalize(capAxis));
+            dir = TryNormalize(toRoot, out var t) ? t : Vector3.UnitX;
+        }
+        return q + dir * r;
+    }
+
+    /// <summary>Deepest intrusion (m) of either bone into any capsule for a bend toward <paramref name="side"/>.</summary>
+    private static float Penetration(Vector3 root, Vector3 axis, Vector3 side, float a, float h, float reach, ReadOnlySpan<Capsule> avoid, float pad)
+    {
+        Vector3 mid = root + axis * a + side * h;
+        Vector3 end = root + axis * reach;
+        float worst = 0f;
+        // Samples along both bones; the root itself is skipped (a shoulder may sit at the torso's edge).
+        for (int k = 1; k <= 8; k++)
+        {
+            float t = k / 8f;
+            Vector3 p = k <= 4 ? Vector3.Lerp(root, mid, t * 2f) : Vector3.Lerp(mid, end, (t - 0.5f) * 2f);
+            for (int c = 0; c < avoid.Length; c++)
+            {
+                float depth = avoid[c].Radius + pad - Vector3.Distance(p, ClosestOnSegment(p, avoid[c].A, avoid[c].B));
+                if (depth > worst) worst = depth;
+            }
+        }
+        return worst;
+    }
+
+    /// <summary>Most the avoidance turn eases back toward the plain pole side per solve (radians).</summary>
+    public const float AvoidRelaxPerSolve = 6f * MathF.PI / 180f;
+
+    /// <summary>
+    /// Most the avoidance turn may swing per solve to get clear (radians). When a limb has to go round to the other side
+    /// of the head or torso, it takes a few frames to get there (brushing the capsule on the way) instead of popping.
+    /// </summary>
+    public const float AvoidEscapePerSolve = 8f * MathF.PI / 180f;
+
+    /// <summary>
+    /// Turn of the bend side about the root-to-target line that keeps both bones out of every capsule, continuing from
+    /// last frame's turn (<paramref name="previousTurn"/>): when that is blocked, the nearest clear angle on either side
+    /// of it (5 deg steps, then refined); when it is clear, it eases back toward the pole's own side by at most
+    /// <see cref="AvoidRelaxPerSolve"/>, as far as stays clear. The elbow therefore slides around the torso instead of
+    /// jumping between the two ways round. When nothing clears, the least-penetrating turn is used.
+    /// </summary>
+    private static float TurnOutOfCapsules(Vector3 root, Vector3 axis, Vector3 side, float a, float h, float reach, ReadOnlySpan<Capsule> avoid, float pad, float previousTurn)
+    {
+        const float step = 5f * MathF.PI / 180f;
+        float Depth(float angle, ReadOnlySpan<Capsule> caps) =>
+            Penetration(root, axis, Vector3.Transform(side, Quaternion.CreateFromAxisAngle(axis, angle)), a, h, reach, caps, pad);
+
+        float prev = float.IsFinite(previousTurn) ? WrapPi(previousTurn) : 0f;
+        if (Depth(prev, avoid) <= 0f)
+        {
+            if (prev == 0f) return 0f;
+            float goal = MathF.Abs(prev) <= AvoidRelaxPerSolve ? 0f : prev - MathF.Sign(prev) * AvoidRelaxPerSolve;
+            if (Depth(goal, avoid) <= 0f) return goal;
+            float clearAt = prev, blockedAt = goal;
+            for (int it = 0; it < 10; it++)
+            {
+                float m = 0.5f * (clearAt + blockedAt);
+                if (Depth(m, avoid) <= 0f) clearAt = m; else blockedAt = m;
+            }
+            return clearAt;
+        }
+
+        float bestAngle = prev, bestDepth = Depth(prev, avoid);
+        for (int k = 1; k <= 72; k++)
+        {
+            float up = prev + k * step, down = prev - k * step;
+            float du = Depth(up, avoid), dd = Depth(down, avoid);
+            if (du <= 0f || dd <= 0f)
+            {
+                // Both open at once: take the one leaning back toward the pole's own side.
+                bool useUp = du <= 0f && (dd > 0f || MathF.Abs(WrapPi(up)) <= MathF.Abs(WrapPi(down)));
+                float blockedAt = useUp ? up - step : down + step, clearAt = useUp ? up : down;
+                for (int it = 0; it < 10; it++)
+                {
+                    float m = 0.5f * (clearAt + blockedAt);
+                    if (Depth(m, avoid) <= 0f) clearAt = m; else blockedAt = m;
+                }
+                return Escape(prev, clearAt);
+            }
+            if (du < bestDepth) { bestDepth = du; bestAngle = up; }
+            if (dd < bestDepth) { bestDepth = dd; bestAngle = down; }
+        }
+        return Escape(prev, bestAngle);
+    }
+
+    private static float Escape(float prev, float wanted)
+    {
+        float move = WrapPi(wanted - prev);
+        if (prev != 0f && MathF.Abs(move) > AvoidEscapePerSolve) move = MathF.Sign(move) * AvoidEscapePerSolve;
+        return WrapPi(prev + move);
     }
 
     public static Quaternion FromToRotation(Vector3 from, Vector3 to)

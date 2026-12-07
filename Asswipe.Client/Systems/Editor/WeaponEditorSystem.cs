@@ -717,12 +717,20 @@ public sealed class WeaponEditorSystem : EntitySystem
         source.Chains ??= new List<FabrikChainSpec>();
         if (!_hands) { source.Chains.Clear(); return; }
         int gripIdx = _def.Sockets.FindIndex(s => s.Kind == WeaponSocketKind.Grip);
-        var gripPos = gripIdx >= 0 && TryGetSocketWorld(gripIdx, out var gp, out _) ? gp : origin;
-        SetHandChain(ref source, _def.HandBone, gripPos);
-        SetHandChain(ref source, _def.SupportBone, SupportTarget());
+        Quaternion gripRot = rot;
+        var gripPos = origin;
+        if (gripIdx >= 0 && TryGetSocketWorld(gripIdx, out var gp, out var gr)) { gripPos = gp; gripRot = gr; }
+        int supportIdx = _def.Sockets.FindIndex(s => s.Kind == WeaponSocketKind.SupportHand);
+        Quaternion supportRot = supportIdx >= 0 && TryGetSocketWorld(supportIdx, out _, out var sr) ? sr : gripRot;
+        SetHandChain(ref source, _def.HandBone, gripPos, gripRot);
+        SetHandChain(ref source, _def.SupportBone, SupportTarget(), supportRot);
     }
 
-    private void SetHandChain(ref FabrikChainSourceComponent source, string bone, Vector3D<double> target)
+    /// <summary>
+    /// The hand's grip socket goes to the weapon socket's full transform when the rig gives the hand one (the authored
+    /// chain's effector socket), so the preview's hands turn with the weapon as they do in game.
+    /// </summary>
+    private void SetHandChain(ref FabrikChainSourceComponent source, string bone, Vector3D<double> target, Quaternion rotation)
     {
         int i = source.Chains.FindIndex(c => c.EndEffectorBone == bone);
         if (i < 0)
@@ -741,9 +749,18 @@ public sealed class WeaponEditorSystem : EntitySystem
                 ResolvedEntities = new List<Entity>(4),
             });
             i = source.Chains.Count - 1;
+            if (has)
+            {
+                var added = source.Chains[i];
+                FabrikChainSpec.CopyTuning(authored, ref added);
+                source.Chains[i] = added;
+            }
         }
         var spec = source.Chains[i];
         spec.TargetPosition = target;
+        spec.TargetRotation = rotation;
+        spec.HasTargetRotation = spec.HasEffectorSocket;
+        spec.TargetIsSocket = spec.HasEffectorSocket;
         source.Chains[i] = spec;
     }
 

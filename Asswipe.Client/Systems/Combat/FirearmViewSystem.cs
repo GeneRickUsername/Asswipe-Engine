@@ -257,8 +257,9 @@ public sealed class FirearmViewSystem : EntitySystem
         }
 
         // ------------------------------------------------------------------ hands
-        SetHand(e, "hand.R", followed, rot);
-        SetHand(e, "hand.L", support, rot);
+        var gripSocket = def?.FindSocket(WeaponSocketKind.Grip);
+        SetHand(e, def?.HandBone ?? "hand.R", followed, gripSocket == null ? rot : Quaternion.Normalize(Quaternion.Concatenate(gripSocket.Rotation, rot)));
+        SetHand(e, def?.SupportBone ?? "hand.L", support, SupportRotation(def, rot));
         v.HandsOverridden = true;
     }
 
@@ -325,8 +326,12 @@ public sealed class FirearmViewSystem : EntitySystem
             if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
             var spec = chains[i];
             spec.TargetPosition = position.ToDouble();
-            // Positions only: the hand keeps its animated local rotation (the rig's hand axes don't follow the gun's).
-            spec.HasTargetRotation = false;
+            // Full transform when the rig gives the hand a grip socket (the socket's +Z/+Y line up with the gun's), so the
+            // hand turns with the weapon; otherwise position only and the hand keeps its animated rotation.
+            bool socket = spec.EffectorSocketRotation.LengthSquared() > 1e-8f;
+            spec.TargetRotation = rotation;
+            spec.HasTargetRotation = socket;
+            spec.TargetIsSocket = socket;
             chains[i] = spec;
         }
     }
@@ -341,8 +346,16 @@ public sealed class FirearmViewSystem : EntitySystem
             if (chains[i].EndEffectorBone is not ("hand.R" or "hand.L")) continue;
             var spec = chains[i];
             spec.HasTargetRotation = false;
+            spec.TargetIsSocket = false;
             chains[i] = spec;
         }
+    }
+
+    /// <summary>The off hand's grip: the SupportHand socket's rotation on the weapon when it has one, else the weapon's.</summary>
+    private static Quaternion SupportRotation(WeaponDefinitionPrototype? def, Quaternion weapon)
+    {
+        var sock = def?.FindSocket(WeaponSocketKind.SupportHand);
+        return sock == null ? weapon : Quaternion.Normalize(Quaternion.Concatenate(sock.Rotation, weapon));
     }
 
     /// <summary>Rotation taking +Z to <paramref name="forward"/> and +Y toward <paramref name="up"/>.</summary>
