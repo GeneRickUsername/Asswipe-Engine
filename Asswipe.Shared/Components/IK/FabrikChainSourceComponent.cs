@@ -14,4 +14,7 @@ public struct FabrikChainSourceComponent : IComponent
     /// middle of a chain (knee, elbow), not to the chain's first bone or its end effector.
     /// </summary>
     public List<IKBoneConstraint> Constraints;
+
+    /// <summary>Body volumes (torso, head) that chains with <see cref="FabrikChainSpec.AvoidBody"/> keep their bones out of.</summary>
+    public List<IKAvoidCapsule> AvoidCapsules;
 }

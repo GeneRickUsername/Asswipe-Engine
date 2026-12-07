@@ -414,7 +414,7 @@ public sealed class AnimationEditorSystem : EntitySystem
             {
                 if (!e.Enabled) continue;
                 bool hasSource = !string.IsNullOrWhiteSpace(e.SourceBone);
-                chains.Add(new FabrikChainSpec
+                var spec = new FabrikChainSpec
                 {
                     EndEffectorBone = e.Bone,
                     SourceBone = hasSource ? e.SourceBone : string.Empty,
@@ -425,7 +425,10 @@ public sealed class AnimationEditorSystem : EntitySystem
                     TargetRotation = Quaternion.Identity,
                     HasTargetRotation = e.UseRotation,
                     ResolvedEntities = new List<Entity>(8)
-                });
+                };
+                foreach (var authored in _authoredChains)
+                    if (authored.EndEffectorBone == e.Bone) { FabrikChainSpec.CopyTuning(authored, ref spec); break; }
+                chains.Add(spec);
             }
             source.Chains = chains;
             _chainsDirty = false;

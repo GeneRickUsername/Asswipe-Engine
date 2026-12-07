@@ -312,6 +312,17 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         Vector3 pole = spec.PoleDirection.LengthSquared() > FabrikSolver.EpsilonSq && FabrikSolver.IsFinite(spec.PoleDirection)
             ? Vector3.Transform(spec.PoleDirection, ComputeWorldRotation(rigEntity))
             : Vector3.Zero;
+        if (n == 3 && spec.Solver != IKSolverKind.Fabrik)
+        {
+            SolveTwoBoneChain(rigEntity, ref spec, chain, origin, target, pole, parentOfRootRotation, rootParent, totalLength, watchIndex);
+            return;
+        }
+
+        // FABRIK path: a socket target still moves the effector so its socket lands on the target.
+        Quaternion? effectorWorld = EffectorTargetRotation(in spec);
+        if (effectorWorld.HasValue && spec.TargetIsSocket)
+            target -= Vector3.Transform(spec.EffectorSocketPosition, effectorWorld.Value);
+
         FabrikSolver.OrientToPole(_positions.AsSpan(0, n), pole);
 
         var result = FabrikSolver.Solve(
@@ -329,7 +340,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         if (watchIndex >= 0) Record(watchIndex, chain, n, origin, target, pole, totalLength, result);
 
-        ApplySolvedRotations(chain, n, parentOfRootRotation, in spec);
+        ApplySolvedRotations(chain, n, parentOfRootRotation, effectorWorld);
 
         // Make the solved pose visible to everything after us this frame by refreshing the chain root's whole subtree
         // (fingers/toes included). This replaces tagging TransformDirtyComponent, which cost an archetype move per bone
@@ -392,7 +403,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         return false;
     }
 
-    private void ApplySolvedRotations(List<Entity> chain, int n, Quaternion parentOfRootRotation, in FabrikChainSpec spec)
+    private void ApplySolvedRotations(List<Entity> chain, int n, Quaternion parentOfRootRotation, Quaternion? effectorWorld)
     {
         Quaternion solvedParentWorld = parentOfRootRotation;
 
@@ -409,9 +420,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                 Quaternion delta = FabrikSolver.FromToRotation(oldDir, newDir);
                 newWorld = Quaternion.Concatenate(_worldRotations[i], delta);
             }
-            else if (spec.HasTargetRotation && FabrikSolver.IsFinite(spec.TargetRotation) && spec.TargetRotation.LengthSquared() > 1e-8f)
+            else if (effectorWorld.HasValue)
             {
-                newWorld = Quaternion.Normalize(spec.TargetRotation);
+                newWorld = effectorWorld.Value;
             }
             else
             {
@@ -429,7 +440,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     }
 
     /// <summary>World rotation from local rotations up the hierarchy (ignores scale, robust to shear).</summary>
-    private static Quaternion ComputeWorldRotation(Entity entity)
+    internal static Quaternion ComputeWorldRotation(Entity entity)
     {
         Quaternion q = Quaternion.Identity;
         Entity current = entity;
@@ -444,7 +455,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         return SafeNormalize(q);
     }
 
-    private static Quaternion SafeNormalize(Quaternion q)
+    internal static Quaternion SafeNormalize(Quaternion q)
     {
         float lenSq = q.LengthSquared();
         return lenSq > 1e-12f && float.IsFinite(lenSq) ? Quaternion.Normalize(q) : Quaternion.Identity;
