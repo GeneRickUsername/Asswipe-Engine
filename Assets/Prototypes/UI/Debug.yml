@@ -431,6 +431,42 @@
     - type: ListRow
       list: inspector
 
+# Inspector table: Field | Type | Value columns under each component header (rows striped by the system).
+- type: widget
+  id: InspectorColumns
+  components:
+  - type: WidgetRect
+    size: [0, 18]
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 6
+    padding: [10, 0, 0, 0]
+  children:
+  - widget: DimMonoLabel
+    components:
+    - type: WidgetRect
+      size: [130, 18]
+    - type: WidgetText
+      text: "Field"
+      fontSize: 12
+      horizontalAlignment: Start
+  - widget: DimMonoLabel
+    components:
+    - type: WidgetRect
+      size: [92, 18]
+    - type: WidgetText
+      text: "Type"
+      fontSize: 12
+      horizontalAlignment: Start
+  - widget: DimMonoLabel
+    components:
+    - type: WidgetRect
+      size: [200, 18]
+    - type: WidgetText
+      text: "Value (Enter applies)"
+      fontSize: 12
+      horizontalAlignment: Start
+
 - type: widget
   id: InspectorField
   components:
@@ -440,17 +476,33 @@
     direction: Horizontal
     spacing: 6
     padding: [10, 0, 0, 0]
+  - type: WidgetPanel
+    color: [0.06, 0.06, 0.065, 1.0]
+    cornerRadius: 2
   children:
-  - widget: DimMonoLabel
+  - widget: MonoLabel
     name: FieldName
     components:
     - type: WidgetRect
-      size: [150, 0]
+      size: [130, 0]
+      clipChildren: true
+    - type: WidgetText
+      horizontalAlignment: Start
+      color: [0.78, 0.78, 0.82, 1.0]
+  - widget: DimMonoLabel
+    name: FieldType
+    components:
+    - type: WidgetRect
+      size: [92, 0]
+      clipChildren: true
+    - type: WidgetText
+      fontSize: 12
+      horizontalAlignment: Start
   - widget: TextField
     name: Value
     components:
     - type: WidgetRect
-      size: [260, 22]
+      size: [200, 22]
     - type: WidgetText
       fontSize: 13
       padding: [6, 2, 6, 2]

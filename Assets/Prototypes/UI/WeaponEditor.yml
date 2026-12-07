@@ -10,6 +10,7 @@
 #   wpn:sock-prev / wpn:sock-next / wpn:sock-add / wpn:sock-remove
 #   wpn:part-prev / wpn:part-next / wpn:part-add / wpn:part-remove
 #   wpn:gizmo-space / wpn:snap                                         gizmo local/world, snap off/5mm 5deg/1cm 15deg
+#   wpn:prop-select / wpn:prop-set (text) / wpn:prop-dec / wpn:prop-inc   property table rows of the current tab
 #   wpn:prop-prev / wpn:prop-next / wpn:val-dec / wpn:val-inc / wpn:step / wpn:rename (text)
 #   wpn:action-prev / wpn:action-next / wpn:action-add / wpn:action-remove
 #   wpn:play / wpn:rewind / wpn:loop / wpn:speed / wpn:time-dec / wpn:time-inc / wpn:key-prev / wpn:key-next
@@ -271,57 +272,6 @@
             text: "Snap off"
           - type: WidgetClickAction
             action: wpn:snap
-      - widget: AnimEditorSection
-        components:
-        - type: WidgetText
-          text: "Properties"
-      - widget: HRow
-        children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "<"
-          - type: WidgetClickAction
-            action: wpn:prop-prev
-        - widget: AnimEditorValue
-          name: PropLabel
-          components:
-          - type: WidgetRect
-            size: [232, 26]
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: ">"
-          - type: WidgetClickAction
-            action: wpn:prop-next
-      - widget: HRow
-        children:
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "-"
-          - type: WidgetClickAction
-            action: wpn:val-dec
-        - widget: AnimEditorValue
-          name: ValueLabel
-          components:
-          - type: WidgetRect
-            size: [176, 26]
-        - widget: AnimEditorArrow
-          components:
-          - type: WidgetText
-            text: "+"
-          - type: WidgetClickAction
-            action: wpn:val-inc
-        - widget: SmallButton
-          name: StepButton
-          components:
-          - type: WidgetRect
-            size: [48, 26]
-          - type: WidgetText
-            text: "fine"
-          - type: WidgetClickAction
-            action: wpn:step
       - widget: HRow
         children:
         - widget: TextField
@@ -336,6 +286,57 @@
             placeholder: rename selected
             action: wpn:rename
             maxLength: 64
+  # Property table (PropertyTable.cs): every property of the selection as a row. Name (click selects) | value (type,
+  # Enter applies; mm/cm/deg read in the unit shown) | - | +. Wheel over the table scrolls it.
+  - name: PropPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [344, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: HRow
+      children:
+      - widget: AnimEditorSection
+        components:
+        - type: WidgetRect
+          size: [244, 24]
+        - type: WidgetText
+          text: "Properties"
+      - widget: SmallButton
+        name: StepButton
+        components:
+        - type: WidgetRect
+          size: [48, 24]
+        - type: WidgetText
+          text: "fine"
+        - type: WidgetClickAction
+          action: wpn:step
+    - name: PropTable
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable
+        blocksInput: true
   - name: ActionPanel
     components:
     - type: WidgetRect

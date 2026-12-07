@@ -10,7 +10,7 @@ using Asswipe.Shared.Engine;
 namespace Asswipe.Client.Systems.UI.DevTools;
 
 /// <summary>
-/// Feeds the "EntityProfiler" visualizer: a filtered, paged tree of live entities and an inspector for the
+/// Feeds the "EntityProfiler" visualizer: a filtered tree of live entities (scrolls by rows: wheel, or a page with &lt; &gt;) and a table inspector (Field | Type | Value) for the
 /// selected one. The tree follows <see cref="ParentComponent"/> / <see cref="ChildrenComponent"/>: root entities
 /// (no live parent) come first, and each parent's toggle expands or collapses its children in place. Any row,
 /// parent or child, can be selected for the inspector. Every public field is shown; editable ones (numbers, bools, enums, strings, vectors,
@@ -33,6 +33,8 @@ public sealed class EntityProfilerSystem : EntitySystem
     private static readonly Vector4 RowSelected = new(0.14f, 0.20f, 0.32f, 1f);
     private static readonly Vector4 ValueEditable = new(0.90f, 0.90f, 0.90f, 1f);
     private static readonly Vector4 ValueReadOnly = new(0.50f, 0.50f, 0.54f, 1f);
+    private static readonly Vector4 StripeEven = new(0.06f, 0.06f, 0.065f, 1f);
+    private static readonly Vector4 StripeOdd = new(0.085f, 0.085f, 0.095f, 1f);
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -30;
@@ -42,7 +44,9 @@ public sealed class EntityProfilerSystem : EntitySystem
     private Entity _window = Entity.Null;
     private Entity _selected = Entity.Null;
     private bool _hideUi = true;
-    private int _page;
+    /// <summary>First entity row shown (the list scrolls by rows: wheel over it, or a page with &lt; &gt;).</summary>
+    private int _first;
+    private Entity _inspectorColumns = Entity.Null;
     private int _inspectorScroll;
     private string _status = string.Empty;
     private string _inspectorSignature = "?";
@@ -144,17 +148,17 @@ public sealed class EntityProfilerSystem : EntitySystem
         {
             case "entities:toggleui":
                 _hideUi = !_hideUi;
-                _page = 0;
+                _first = 0;
                 SetText(_window, "UiToggle", _hideUi ? "UI: hidden" : "UI: shown");
                 break;
             case "entities:prev":
-                _page = Math.Max(0, _page - 1);
+                _first = Math.Max(0, _first - PageSize);
                 break;
             case "entities:next":
-                _page++;
+                _first += PageSize;
                 break;
             case "entities:filter":
-                _page = 0;
+                _first = 0;
                 break;
             case "entities:select":
                 if (TryRowEntity(widget, out var entity))
@@ -166,7 +170,7 @@ public sealed class EntityProfilerSystem : EntitySystem
                 break;
             case "entities:collapseall":
                 _expanded.Clear();
-                _page = 0;
+                _first = 0;
                 break;
             case "entities:despawn":
                 Despawn();
@@ -245,6 +249,14 @@ public sealed class EntityProfilerSystem : EntitySystem
         float wheel = Input.ScrollDelta.Y;
         if (wheel == 0f) return false;
 
+        Entity list = Proto.FindWidget(_window, "EntityList");
+        if (list.IsAlive() && list.Get<WidgetRectComponent>().Contains(Input.MousePosition))
+        {
+            int was = _first;
+            _first = Math.Max(0, _first - (int)MathF.Round(wheel) * 3);
+            return was != _first;
+        }
+
         Entity inspector = Proto.FindWidget(_window, "Inspector");
         if (!inspector.IsAlive() || !inspector.Get<WidgetRectComponent>().Contains(Input.MousePosition)) return false;
 
@@ -304,14 +316,14 @@ public sealed class EntityProfilerSystem : EntitySystem
 
         _expanded.RemoveWhere(e => !e.IsAlive());
 
-        int pages = Math.Max(1, (_matches.Count + PageSize - 1) / PageSize);
-        _page = Math.Clamp(_page, 0, pages - 1);
-        SetText(_window, "PageLabel", $"page {_page + 1}/{pages}  ({_visibleSet.Count} entities, {roots.Count} roots)");
+        _first = Math.Clamp(_first, 0, Math.Max(0, _matches.Count - PageSize));
+        int last = Math.Min(_matches.Count, _first + PageSize);
+        SetText(_window, "PageLabel", _matches.Count == 0 ? "no matches" : $"rows {_first + 1}-{last} of {_matches.Count}  ({_visibleSet.Count} entities, {roots.Count} roots)");
 
         Entity list = Proto.FindWidget(_window, "EntityList");
         if (!list.IsAlive()) return;
 
-        int start = _page * PageSize;
+        int start = _first;
         int shown = Math.Clamp(_matches.Count - start, 0, PageSize);
 
         while (_entityRows.Count < shown)
@@ -474,6 +486,8 @@ public sealed class EntityProfilerSystem : EntitySystem
         foreach (var row in _inspectorRows)
             Proto.DespawnWidget(row);
         _inspectorRows.Clear();
+        if (_inspectorColumns.IsAlive()) Proto.DespawnWidget(_inspectorColumns);
+        _inspectorColumns = Entity.Null;
 
         // Focus may have pointed at a field we just destroyed.
         if (_interaction.FocusedWidget != Entity.Null && !_interaction.FocusedWidget.IsAlive())
@@ -487,9 +501,14 @@ public sealed class EntityProfilerSystem : EntitySystem
             return;
         }
 
+        // Column headings stay put while the rows below them scroll.
+        _inspectorColumns = Proto.SpawnWidget("InspectorColumns", parent: inspector);
+        int stripe = 0;
+
         foreach (var component in components)
         {
             Type type = component.GetType();
+            stripe = 0;
 
             Entity header = Proto.SpawnWidget("InspectorHeader", parent: inspector);
             SetText(header, "Name", ComponentEditor.ShortName(type));
@@ -501,6 +520,8 @@ public sealed class EntityProfilerSystem : EntitySystem
             {
                 Entity row = Proto.SpawnWidget("InspectorField", parent: inspector);
                 SetText(row, "FieldName", field.Name);
+                SetText(row, "FieldType", TypeName(field.FieldType));
+                if (row.Has<WidgetPanelComponent>()) row.Get<WidgetPanelComponent>().Color = stripe++ % 2 == 0 ? StripeEven : StripeOdd;
 
                 Entity value = Proto.FindWidget(row, "Value");
                 if (value.IsAlive())
@@ -564,6 +585,23 @@ public sealed class EntityProfilerSystem : EntitySystem
     {
         if (ev.Action.StartsWith("entities:", StringComparison.Ordinal) || ev.Action.StartsWith("inspector:", StringComparison.Ordinal))
             _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
+    }
+
+    /// <summary>Short C#-style name of a field type for the inspector's Type column (float, Vector3, List&lt;Entity&gt;...).</summary>
+    public static string TypeName(Type t)
+    {
+        if (Nullable.GetUnderlyingType(t) is { } inner) return TypeName(inner) + "?";
+        if (t.IsArray) return TypeName(t.GetElementType()!) + "[]";
+        if (t.IsGenericType)
+        {
+            string name = t.Name;
+            int tick = name.IndexOf('`');
+            if (tick > 0) name = name[..tick];
+            return name + "<" + string.Join(", ", t.GetGenericArguments().Select(TypeName)) + ">";
+        }
+        return t == typeof(float) ? "float" : t == typeof(double) ? "double" : t == typeof(int) ? "int" : t == typeof(uint) ? "uint"
+            : t == typeof(bool) ? "bool" : t == typeof(string) ? "string" : t == typeof(byte) ? "byte" : t == typeof(long) ? "long"
+            : t == typeof(short) ? "short" : t.Name;
     }
 
     private static string GetText(Entity widget) =>

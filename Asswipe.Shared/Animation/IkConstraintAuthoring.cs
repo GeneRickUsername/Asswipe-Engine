@@ -115,6 +115,25 @@ public static class IkConstraintAuthoring
                     added += SetItemValue(lines, ref item, "poleDirection", V(spec.PoleDirection));
                 if (spec.Iterations > 0) added += SetItemValue(lines, ref item, "iterations", spec.Iterations.ToString(CultureInfo.InvariantCulture));
                 if (spec.Tolerance > 0f) added += SetItemValue(lines, ref item, "tolerance", PrototypeFileWriter.F(spec.Tolerance));
+                // Two-bone tuning: written when set, or when the item already has the key (so it can be cleared). A key
+                // whose value already reads the same is left as written (keeps the author's formatting and comments).
+                void Put(string key, string value, bool set, Func<string, bool> same)
+                {
+                    string? old = ReadItemValue(lines, item, key);
+                    if (old != null ? same(old) : !set) return;
+                    added += SetItemValue(lines, ref item, key, value);
+                }
+                void Vec(string key, Vector3 v) => Put(key, V(v), v.LengthSquared() > 1e-10f, old => TryParseVector(old, out var o) && Vector3.DistanceSquared(o, v) < 1e-10f);
+                void Num(string key, float v) => Put(key, PrototypeFileWriter.F(v), v != 0f,
+                    old => float.TryParse(StripComment(old), NumberStyles.Float, CultureInfo.InvariantCulture, out float o) && MathF.Abs(o - v) < 1e-6f);
+                Put("solver", spec.Solver.ToString(), spec.Solver != IKSolverKind.Auto, old => string.Equals(StripComment(old), spec.Solver.ToString(), StringComparison.OrdinalIgnoreCase));
+                Vec("poleFallback", spec.PoleFallback);
+                Vec("bendAxis", spec.BendAxis);
+                Num("softReach", spec.SoftReach);
+                Put("avoidBody", spec.AvoidBody ? "true" : "false", spec.AvoidBody, old => string.Equals(StripComment(old), spec.AvoidBody ? "true" : "false", StringComparison.OrdinalIgnoreCase));
+                Num("limbRadius", spec.LimbRadius);
+                Num("effectorConeDegrees", spec.EffectorConeDegrees);
+                Num("poleFromEffectorWeight", spec.PoleFromEffectorWeight);
                 totalAdded += added;
             }
             // Re-find (line numbers shifted by any inserted keys) for the constraints step below.
@@ -192,6 +211,24 @@ public static class IkConstraintAuthoring
             }
         }
         return output;
+    }
+
+    private static string StripComment(string value)
+    {
+        int hash = value.IndexOf('#');
+        return (hash >= 0 ? value[..hash] : value).Trim().Trim('"');
+    }
+
+    private static bool TryParseVector(string value, out Vector3 v)
+    {
+        v = default;
+        var parts = StripComment(value).Trim('[', ']', ' ').Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3) return false;
+        var f = new float[3];
+        for (int i = 0; i < 3; i++)
+            if (!float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out f[i])) return false;
+        v = new Vector3(f[0], f[1], f[2]);
+        return true;
     }
 
     /// <summary>A vector the way the prototype files write them ([1.0, 0.0, -0.25]).</summary>
