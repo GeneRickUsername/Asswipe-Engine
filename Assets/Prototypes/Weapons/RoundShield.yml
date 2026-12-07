@@ -4,6 +4,7 @@
   preview: "PlayerEntity"
   handBone: "hand.R"
   supportBone: "hand.L"
+  holster: "Shield.Back"
   function:
     kind: Shield
     reach: 1.3

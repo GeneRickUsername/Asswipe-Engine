@@ -219,6 +219,7 @@
     - { name: "Holster.R", bone: "hips", position: [-0.21, 0.04, -0.08], rotation: [90, 0, 0], accepts: [Firearm] }
     - { name: "Belt.Front", bone: "hips", position: [-0.1, 0.08, 0.11], rotation: [90, 0, 0], accepts: [Throwable] }
     - { name: "Back", bone: "chest", position: [0.0, 0.0, -0.17], rotation: [-120, 0, 0], oneHandedOnly: false }
+    - { name: "Shield.Back", bone: "chest", position: [0.0, -0.02, -0.17], rotation: [0, 180, 0], accepts: [Shield], oneHandedOnly: false }
   # Guard zones (rig frame: +X left, +Y up, +Z forward). While blocking, the zone nearest the aim is covered: the right
   # hand takes the weapon's grip to guardHand with its +Z along guardForward (blade across the zone) and +Y along guardUp
   # (the edge toward the attack). Hits crossing a block rail on the weapon, or landing inside the zone, are blocked.
