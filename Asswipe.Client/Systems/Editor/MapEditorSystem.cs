@@ -1,3 +1,5 @@
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Movement;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -45,6 +47,8 @@ public sealed class MapEditorSystem : EntitySystem
 
     private static readonly Vector4 LaneColor = new(1.0f, 0.78f, 0.25f, 0.9f);
     private static readonly Vector4 ZoneColor = new(0.3f, 0.9f, 0.5f, 0.85f);
+    private static readonly Vector4 BlockEndColor = new(1f, 0.35f, 0.3f, 0.95f);
+    private static readonly Vector4 ArenaEndColor = new(0.4f, 1f, 0.45f, 0.95f);
     private static readonly Vector4 PlayerSpawnColor = new(0.35f, 0.75f, 1.0f, 1f);
     private static readonly Vector4 EnemySpawnColor = new(1.0f, 0.3f, 0.25f, 1f);
     private static readonly Vector4 ItemSpawnColor = new(0.9f, 0.9f, 0.3f, 1f);
@@ -371,6 +375,22 @@ public sealed class MapEditorSystem : EntitySystem
         }
     }
 
+    private static LaneEndMode NextEnd(LaneEndMode m, float step) => (LaneEndMode)(((int)m + (step >= 0 ? 1 : 2)) % 3);
+
+    /// <summary>A lane end with Auto resolved against the document's zones (what the game will do there).</summary>
+    private LaneEndMode ResolvedEnd(MapLane l, int side)
+    {
+        var track = new LaneTrackComponent { LaneCount = l.LaneCount, LaneWidth = l.LaneWidth, HalfLength = l.HalfLength, EndMin = l.EndMin, EndMax = l.EndMax };
+        var zones = _doc.Zones.Select(z => (z.Position, MapMath.Yaw(z.Yaw), z.HalfExtents)).ToList();
+        return LaneMath.ResolveEnd(track, l.Position, MapMath.Yaw(l.Yaw), side, zones);
+    }
+
+    private string EndLabel(MapLane l, int side)
+    {
+        var m = side < 0 ? l.EndMin : l.EndMax;
+        return m == LaneEndMode.Auto ? $"Auto ({ResolvedEnd(l, side)})" : m.ToString();
+    }
+
     private static string UniqueId(string prefix, IEnumerable<string> existing)
     {
         var set = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
@@ -477,7 +497,7 @@ public sealed class MapEditorSystem : EntitySystem
                 break;
             case MapObjectKind.Lane:
                 var l = _doc.Lanes[_selIndex];
-                _doc.Lanes.Add(new MapLane { Id = UniqueId("lane", _doc.Lanes.Select(x => x.Id)), Position = l.Position + offset, Yaw = l.Yaw, LaneCount = l.LaneCount, LaneWidth = l.LaneWidth, HalfLength = l.HalfLength });
+                _doc.Lanes.Add(new MapLane { Id = UniqueId("lane", _doc.Lanes.Select(x => x.Id)), Position = l.Position + offset, Yaw = l.Yaw, LaneCount = l.LaneCount, LaneWidth = l.LaneWidth, HalfLength = l.HalfLength, EndMin = l.EndMin, EndMax = l.EndMax });
                 Added(MapObjectKind.Lane, _doc.Lanes.Count - 1);
                 break;
             case MapObjectKind.Zone:
@@ -736,6 +756,16 @@ public sealed class MapEditorSystem : EntitySystem
                 _view.Line(_overlay, (c - along * half).ToDouble(), (c + along * half).ToDouble(), sel ? SelectColor : LaneColor, (int)Math.Clamp(half * 2, 8, 60), sel ? 3f : 2f);
             }
             _view.Dot(_overlay, l.Position.ToDouble(), sel ? SelectColor : LaneColor, 9f);
+            if (l.HalfLength <= 0) continue;
+            float width = l.LaneCount * l.LaneWidth * 0.5f;
+            foreach (int side in new[] { -1, 1 })
+            {
+                Vector3 c = l.Position + along * (half * side) + Vector3.UnitY * 0.05f;
+                bool arena = ResolvedEnd(l, side) == LaneEndMode.Arena;
+                var color = arena ? ArenaEndColor : BlockEndColor;
+                _view.Line(_overlay, (c - across * width).ToDouble(), (c + across * width).ToDouble(), color, 12, 3f);
+                if (arena) _view.Line(_overlay, c.ToDouble(), (c + along * (side * 1.5f)).ToDouble(), color, 6, 2f);
+            }
         }
 
         for (int i = 0; i < _doc.Zones.Count; i++)
@@ -834,6 +864,8 @@ public sealed class MapEditorSystem : EntitySystem
                 _props.Add(new Prop("Lanes", () => l.LaneCount.ToString(), s => l.LaneCount = Math.Clamp(l.LaneCount + Math.Sign(s), 1, 9)));
                 _props.Add(new Prop("Lane width", () => F(l.LaneWidth), s => l.LaneWidth = MathF.Max(0.4f, l.LaneWidth + s * 0.1f)));
                 _props.Add(new Prop("Half length", () => l.HalfLength <= 0 ? "endless" : F(l.HalfLength), s => l.HalfLength = MathF.Max(0f, l.HalfLength + s * g())));
+                _props.Add(new Prop("-X end", () => EndLabel(l, -1), s => l.EndMin = NextEnd(l.EndMin, s)));
+                _props.Add(new Prop("+X end", () => EndLabel(l, +1), s => l.EndMax = NextEnd(l.EndMax, s)));
                 break;
             }
             case MapObjectKind.Zone:

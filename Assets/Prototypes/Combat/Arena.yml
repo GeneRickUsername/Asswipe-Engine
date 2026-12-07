@@ -10,6 +10,8 @@
     laneCount: 5
     laneWidth: 1.6
     halfLength: 0
+    endMin: Auto   # with a halfLength: Block stops at the end, Arena walks off into free movement,
+    endMax: Auto   # Auto = Arena when a FreeRoamZone is just past that end, otherwise Block
 
 - type: entity
   id: FreeRoamZone

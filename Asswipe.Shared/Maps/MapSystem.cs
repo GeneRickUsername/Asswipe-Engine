@@ -98,7 +98,7 @@ public sealed class MapSystem : EntitySystem
         {
             var l = doc.Lanes[i];
             var e = NewEntity(mapId, MapObjectKind.Lane, i, l.Position, MapMath.Yaw(l.Yaw), Vector3.One);
-            AddComponent(e, new LaneTrackComponent { LaneCount = Math.Max(1, l.LaneCount), LaneWidth = MathF.Max(0.1f, l.LaneWidth), HalfLength = MathF.Max(0f, l.HalfLength) });
+            AddComponent(e, new LaneTrackComponent { LaneCount = Math.Max(1, l.LaneCount), LaneWidth = MathF.Max(0.1f, l.LaneWidth), HalfLength = MathF.Max(0f, l.HalfLength), EndMin = l.EndMin, EndMax = l.EndMax });
             spawned.Add(e);
         }
 

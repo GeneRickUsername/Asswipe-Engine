@@ -67,6 +67,9 @@ public sealed class DebugOverlaySystem : EntitySystem
     private static readonly Vector4 AimColor = new(1f, 0.25f, 0.3f, 0.95f);
     private static readonly Vector4 LaneColor = new(0.3f, 0.85f, 1f, 0.55f);
     private static readonly Vector4 LaneEndColor = new(1f, 0.35f, 0.3f, 0.95f);
+    /// <summary>An Arena end (walk off into free movement): green, with an arrow pointing out of the track.</summary>
+    private static readonly Vector4 LaneArenaEndColor = new(0.4f, 1f, 0.45f, 0.95f);
+    private readonly List<(Vector3 Center, Quaternion Rotation, Vector3 HalfExtents)> _laneZones = new();
     private static readonly Vector4 ZoneColor = new(0.6f, 1f, 0.4f, 0.75f);
     private static readonly Vector4 TrajectoryColor = new(0.85f, 0.5f, 1f, 0.95f);
 
@@ -186,6 +189,8 @@ public sealed class DebugOverlaySystem : EntitySystem
 
     private void DrawLanes()
     {
+        _laneZones.Clear();
+        Core.World.Query(in Zones, (ref FreeRoamZoneComponent zone, ref TransformComponent t) => _laneZones.Add((t.Position.ToFloat(), t.Rotation, zone.HalfExtents)));
         Core.World.Query(in Tracks, (ref LaneTrackComponent track, ref TransformComponent t) =>
         {
             var frame = TrackFrame.From(t.Rotation, track);
@@ -201,7 +206,9 @@ public sealed class DebugOverlaySystem : EntitySystem
             foreach (int end in new[] { -1, 1 })
             {
                 var c = origin + (frame.Along * (half * end) + frame.Up * 0.04f).ToDouble();
-                Pen.Line(c - (frame.Across * width).ToDouble(), c + (frame.Across * width).ToDouble(), LaneEndColor, 3f);
+                bool arena = LaneMath.ResolveEnd(track, origin.ToFloat(), t.Rotation, end, _laneZones) == LaneEndMode.Arena;
+                Pen.Line(c - (frame.Across * width).ToDouble(), c + (frame.Across * width).ToDouble(), arena ? LaneArenaEndColor : LaneEndColor, 3f);
+                if (arena) Pen.Arrow(c, c + (frame.Along * (end * 1.5f)).ToDouble(), LaneArenaEndColor, 2f);
             }
         });
         Core.World.Query(in Zones, (ref FreeRoamZoneComponent zone, ref TransformComponent t) =>
