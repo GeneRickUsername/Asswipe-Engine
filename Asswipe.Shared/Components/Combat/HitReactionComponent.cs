@@ -1,0 +1,71 @@
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Components.Combat;
+
+/// <summary>
+/// How a character (player or enemy alike) reacts physically to hits. Thresholds are impulses in N·s after dividing by
+/// <see cref="Stability"/>, plus the stagger (<see cref="Poise"/>) built up by recent hits, so a flurry of light blows can
+/// still knock a character down. See <see cref="Asswipe.Shared.Combat.HitReactionRules"/> for the tiers.
+/// </summary>
+public struct HitReactionComponent : IComponent
+{
+    /// <summary>Divides incoming impulse (big squishy bugs ~0.6, armored brutes ~2).</summary>
+    public float Stability;
+
+    /// <summary>At or above: the hit limb/spine chain is simulated (partial ragdoll). Below: procedural flinch only.</summary>
+    public float PartialThreshold;
+
+    /// <summary>At or above: full active ragdoll (knockdown), then get up.</summary>
+    public float KnockdownThreshold;
+
+    /// <summary>At or above (or with the Launch flag): knockdown with near-zero muscle (flies, tumbles).</summary>
+    public float LaunchThreshold;
+
+    /// <summary>Scales flinch rotation (0 = never flinches).</summary>
+    public float FlinchStrength;
+
+    /// <summary>Largest flinch rotation per bone (degrees).</summary>
+    public float MaxFlinchDegrees;
+
+    /// <summary>Muscle right after a knockdown; recovers towards the rig's RagdollComponent.Muscle.</summary>
+    public float KnockdownMuscle;
+
+    /// <summary>Seconds lying still before getting up.</summary>
+    public float GetUpDelay;
+
+    /// <summary>Stagger lost per second.</summary>
+    public float PoiseRecovery;
+
+    /// <summary>Share of each hit's impulse that stays as stagger.</summary>
+    public float PoiseBuildUp;
+
+    [YamlIgnore] public float Poise;
+    [YamlIgnore] public bool Dead;
+    [YamlIgnore] public bool KnockedDown;
+    [YamlIgnore] public float StillTime;
+    [YamlIgnore] public float DownTime;
+    /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>
+    [YamlIgnore] public float RestoreMuscle;
+    [YamlIgnore] public float RestoreBalance;
+
+    public HitReactionComponent()
+    {
+        Stability = 1f;
+        PartialThreshold = 10f;
+        KnockdownThreshold = 55f;
+        LaunchThreshold = 120f;
+        FlinchStrength = 1f;
+        MaxFlinchDegrees = 28f;
+        KnockdownMuscle = 0.15f;
+        GetUpDelay = 1.0f;
+        PoiseRecovery = 25f;
+        PoiseBuildUp = 0.5f;
+        Poise = 0f;
+        Dead = false;
+        KnockedDown = false;
+        StillTime = 0f;
+        DownTime = 0f;
+        RestoreMuscle = 0.6f;
+        RestoreBalance = 0.5f;
+    }
+}

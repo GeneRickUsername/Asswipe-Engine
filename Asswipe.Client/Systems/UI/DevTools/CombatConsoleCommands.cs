@@ -4,6 +4,11 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Systems.Physics;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Engine.Extensions;
+using System.Numerics;
 
 namespace Asswipe.Client.Systems.UI.DevTools;
 
@@ -15,11 +20,14 @@ public sealed partial class CombatConsoleCommands : EntitySystem
 {
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private RagdollSystem _ragdolls = default!;
+    [Dependency] private HitReactionSystem _reactions = default!;
 
     public override void RegisterSystem()
     {
         _console.Commands.Register("ragdoll", "ragdoll <entity|player|rig> <limp|active [muscle]|partial <bone> [depth] [seconds]|off|status>",
             "Switch a rig between animation, partial, active and limp ragdoll.", Ragdoll);
+        _console.Commands.Register("hit", "hit <entity|player|rig> <bone> <impulse N*s> [lethal|knockdown|launch|blocked|glancing]",
+            "Hit a bone from the front with an impulse; prints the reaction tier the shared rules picked.", Hit);
         RegisterMoreCommands();
     }
 
@@ -73,5 +81,24 @@ public sealed partial class CombatConsoleCommands : EntitySystem
                 ctx.Print($"#{rig.Id} profile '{r.Profile}' mode {r.Mode} weight {r.PhysicsWeight:0.00} muscle {r.Muscle:0.00}; {_ragdolls.TotalDynamicBodies} dynamic ragdoll bodies in the world.");
                 break;
         }
+    }
+
+    private void Hit(ConsoleContext ctx)
+    {
+        if (!TryGetTarget(ctx, 0, out var rig)) return;
+        if (ctx.Args.Length < 3) { ctx.Error("Usage: hit <entity> <bone> <impulse> [flags]"); return; }
+        var lookup = new Dictionary<string, Entity>(StringComparer.Ordinal);
+        SkeletonHierarchy.BuildBoneNameMap(rig, lookup);
+        if (!lookup.TryGetValue(ctx.Args[1], out var bone)) { ctx.Error($"No bone '{ctx.Args[1]}' on #{rig.Id}."); return; }
+
+        HitFlags flags = HitFlags.None;
+        for (int i = 3; i < ctx.Args.Length; i++)
+            if (Enum.TryParse<HitFlags>(ctx.Args[i], true, out var f)) flags |= f;
+
+        var rootRot = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(SkeletonHierarchy.ComputeWorldMatrix(rig));
+        Vector3 dir = Vector3.Transform(-Vector3.UnitZ, rootRot); // from the front, pushing back
+        var point = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation() - (dir * 0.08f).ToDouble();
+        var tier = _reactions.React(new CharacterHitEvent(rig, ctx.Args[1], point, dir, ParseFloat(ctx, 2, 10f), 0f, flags));
+        ctx.Success($"#{rig.Id} '{ctx.Args[1]}' {ParseFloat(ctx, 2, 10f):0.#} N*s -> {tier}");
     }
 }
