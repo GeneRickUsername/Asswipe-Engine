@@ -1,4 +1,4 @@
-using Asswipe.Shared.Animation;
+﻿using Asswipe.Shared.Animation;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.YAML;
@@ -12,6 +12,8 @@ public sealed class Core : EngineClass, IDisposable
 
     /// <summary>Static-geometry ray casts (map boxes by default; the client's Bepu system swaps in its statics).</summary>
     public IWorldQuery WorldQuery { get; set; } = null!;
+    /// <summary>Ray against characters (aim traces). Null until a system provides one.</summary>
+    public CharacterRaycast? CharacterQuery { get; set; }
 
     public World World { get; }
     public IComponentRegistry ComponentRegistry { get; }

@@ -149,12 +149,15 @@ public class ClientPacketConsumerSystem : EntitySystem
     /// </summary>
     public event Action<Entity, TransformComponent>? PredictedTransformReceived;
     public int WorldStateUpdates { get; private set; }
+    /// <summary>The server's firearm state for the predicted character (NetworkPlayerSystem decides when to adopt it).</summary>
+    public event Action<Entity, Asswipe.Shared.Components.Weapons.FirearmComponent>? PredictedFirearmReceived;
 
     private ushort ReadComponents(Entity entity, NetDataReader reader)
     {
         ushort componentCount = reader.GetUShort();
         bool predicted = entity.Has<PredictedLocallyComponent>();
         TransformComponent? serverTransform = null;
+        object? serverFirearm = null;
         for (int c = 0; c < componentCount; c++)
         {
             string componentTypeName = reader.GetString();
@@ -170,6 +173,12 @@ public class ClientPacketConsumerSystem : EntitySystem
             if (predicted && PredictedOwned.Contains(type))
             {
                 EntityComponentHelper.ReadComponentBoxed(type, reader); // consume, keep the local prediction
+                continue;
+            }
+
+            if (predicted && type == typeof(Asswipe.Shared.Components.Weapons.FirearmComponent))
+            {
+                serverFirearm = EntityComponentHelper.ReadComponentBoxed(type, reader);
                 continue;
             }
 
@@ -194,6 +203,8 @@ public class ClientPacketConsumerSystem : EntitySystem
         }
         if (serverTransform is { } st)
             PredictedTransformReceived?.Invoke(entity, st);
+        if (serverFirearm is Asswipe.Shared.Components.Weapons.FirearmComponent sf)
+            PredictedFirearmReceived?.Invoke(entity, sf);
         return componentCount;
     }
 

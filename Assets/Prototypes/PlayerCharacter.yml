@@ -27,3 +27,15 @@
     lookSensitivity: 0.0025
     shoulderHeight: 1.42
   - type: Aim
+  # Receiver-style handgun (FirearmSystem): every part of its state is explicit and each handling step is its own key
+  # while the Pistol slot is in hand (3): LMB fire, G drop the magazine, Z seat one, R rack, B slide stop, N safety,
+  # H press check, Y cock the hammer. Spawns with a full magazine in and an empty chamber: rack before the first shot.
+  - type: Firearm
+    ammo: Pistol9mm
+    magazineCapacity: 15
+    spareMagazines: 2
+    startChambered: false
+    recoilPitch: 0.05
+    recoilYaw: 0.02
+    adsRecoilScale: 0.6
+    range: 300

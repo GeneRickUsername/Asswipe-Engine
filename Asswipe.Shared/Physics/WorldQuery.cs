@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -13,6 +13,12 @@ public struct WorldHit
     public float Distance;
     public Vector3 Normal;
 }
+
+/// <summary>
+/// Ray against characters (not level geometry): distance to the nearest character along the ray, skipping
+/// <paramref name="ignore"/>. The client answers with DamageSystem's bone colliders, the server with FirearmSystem's capsules.
+/// </summary>
+public delegate bool CharacterRaycast(Vector3 origin, Vector3 direction, float maxDistance, Entity ignore, out float distance);
 
 /// <summary>
 /// Ray queries against static level geometry, shared by character movement, the aim rig and weapons so the same code runs

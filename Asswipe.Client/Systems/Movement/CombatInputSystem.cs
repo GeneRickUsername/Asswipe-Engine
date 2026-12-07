@@ -1,8 +1,10 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
 
@@ -51,6 +53,7 @@ public sealed class CombatInputSystem : EntitySystem
             if (!move.PlayerControlled) return;
             Read(ref move);
             if (e.Has<CombatActionComponent>()) ReadCombat(ref e.Get<CombatActionComponent>());
+            if (e.Has<FirearmComponent>()) ReadFirearm(e);
         });
     }
 
@@ -77,6 +80,56 @@ public sealed class CombatInputSystem : EntitySystem
         }
         move.Intent = intent;
     }
+
+    /// <summary>The character's current loadout slot is a firearm and it is not mid-swap.</summary>
+    public bool FirearmInHand(Entity e)
+    {
+        if (!e.Has<LoadoutComponent>()) return true; // a firearm without a loadout is always in hand
+        var l = e.Get<LoadoutComponent>();
+        if (l.Current < 0 || l.Slots == null || l.Current >= l.Slots.Count) return false;
+        if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Swapping) return false;
+        var id = l.Slots[l.Current].Id;
+        return id != null && Proto.TryIndex<CombatWeaponPrototype>(id)?.Kind == WeaponKind.Firearm;
+    }
+
+    /// <summary>
+    /// Receiver-style handling while the firearm is in hand: left mouse / J pulls the trigger (one press, one hammer fall),
+    /// G drops the magazine into the pouch, Z seats the fullest one, R racks the slide, B works the slide stop (release a
+    /// locked slide, or lock it open), N toggles the safety, H press-checks the chamber, Y thumbs the hammer back. The
+    /// combat layer's own attack and reload are taken off those inputs meanwhile.
+    /// </summary>
+    private void ReadFirearm(Entity e)
+    {
+        ref var f = ref e.Get<FirearmComponent>();
+        var intent = f.Intent;
+        intent.Drawn = FirearmInHand(e);
+        bool mouse = !Input.IsMouseCapturedByUi;
+        intent.Trigger = intent.Drawn && (Input.IsKeyDown(Key.J) || (mouse && Input.IsMouseButtonDown(MouseButton.Left)));
+        if (intent.Drawn && (Input.IsKeyPressed(Key.J) || (mouse && Input.IsMouseButtonPressed(MouseButton.Left)))) intent.Pull = true;
+        if (intent.Drawn)
+        {
+            foreach (var (key, step) in HandlingKeys)
+                if (Input.IsKeyPressed(key)) intent.Step = step;
+        }
+        f.Intent = intent;
+
+        if (intent.Drawn && e.Has<CombatActionComponent>())
+        {
+            ref var a = ref e.Get<CombatActionComponent>().Intent;
+            a.Attack = a.AttackHeld = a.Reload = false;
+        }
+    }
+
+    public static readonly (Key Key, FirearmStep Step)[] HandlingKeys =
+    {
+        (Key.G, FirearmStep.EjectMagazine),
+        (Key.Z, FirearmStep.InsertMagazine),
+        (Key.R, FirearmStep.RackSlide),
+        (Key.B, FirearmStep.SlideStop),
+        (Key.N, FirearmStep.ToggleSafety),
+        (Key.H, FirearmStep.PressCheck),
+        (Key.Y, FirearmStep.CockHammer),
+    };
 
     private static readonly Key[] SlotKeys = { Key.Number1, Key.Number2, Key.Number3, Key.Number4, Key.Number5 };
 

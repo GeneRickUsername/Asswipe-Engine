@@ -9,7 +9,9 @@ namespace Asswipe.Server.Systems;
 
 /// <summary>
 /// Simulated characters change every tick; marks their transform, movement state and aim dirty so ServerPvsSystem sends
-/// them in WorldStateSync (the next PrePhysics). Health is included so damage shows up on every client.
+/// them in WorldStateSync (the next PrePhysics). Health is included so damage shows up on every client, and the firearm so
+/// every client agrees on its rounds, chamber, slide, hammer and safety. Also publishes the input ack: only here, after the
+/// tick has simulated the inputs received before it, does InputAck.Sequence move on.
 /// </summary>
 public sealed class CharacterReplicationSystem : EntitySystem
 {
@@ -28,7 +30,14 @@ public sealed class CharacterReplicationSystem : EntitySystem
             _dirty.MarkDirty<TransformComponent>(e);
             _dirty.MarkDirty<CombatMovementComponent>(e);
             if (Core.World.Has<AimComponent>(e)) _dirty.MarkDirty<AimComponent>(e);
-            if (Core.World.Has<InputAckComponent>(e)) _dirty.MarkDirty<InputAckComponent>(e);
+            if (Core.World.Has<InputAckComponent>(e))
+            {
+                // Inputs received before this tick have now been simulated: the state sent next includes them.
+                ref var ack = ref Core.World.Get<InputAckComponent>(e);
+                ack.Sequence = ack.Received;
+                _dirty.MarkDirty<InputAckComponent>(e);
+            }
+            if (Core.World.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>(e)) _dirty.MarkDirty<Asswipe.Shared.Components.Weapons.FirearmComponent>(e);
             if (Core.World.Has<Asswipe.Shared.Components.Combat.HealthComponent>(e)) _dirty.MarkDirty<Asswipe.Shared.Components.Combat.HealthComponent>(e);
         });
     }

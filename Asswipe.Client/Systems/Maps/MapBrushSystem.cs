@@ -125,7 +125,8 @@ public sealed class MapBrushSystem : EntitySystem
     // Cube mesh
     // =========================================================================================================
 
-    private uint CubeMesh(Vector4 color)
+    /// <summary>A unit cube in one vertex colour, cached (map brushes, weapon parts).</summary>
+    public uint CubeMesh(Vector4 color)
     {
         uint key = Pack(color);
         if (_cubeByColor.TryGetValue(key, out uint id) && _meshes.GetMesh(id) != null) return id;

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -137,16 +137,16 @@ public sealed class CharacterRigSystem : EntitySystem
         // Aim trace: from the camera through the crosshair; the shot leaves the shoulder toward that point.
         aim.LookDirection = fwd;
         float range = MathF.Max(1f, rig.AimRange);
-        if (Core.WorldQuery.RaycastWorld(cam, fwd, range, out var hit))
+        // The crosshair stops at a character as well as at level geometry, so the shot converges on what is under it.
+        float targetDist = range;
+        aim.HasTarget = false;
+        if (Core.WorldQuery.RaycastWorld(cam, fwd, range, out var hit)) { targetDist = hit.Distance; aim.HasTarget = true; }
+        if (Core.CharacterQuery is { } chars && chars(cam, fwd, targetDist, e, out float charDist) && charDist < targetDist)
         {
-            aim.Target = cam + fwd * hit.Distance;
+            targetDist = charDist;
             aim.HasTarget = true;
         }
-        else
-        {
-            aim.Target = cam + fwd * range;
-            aim.HasTarget = false;
-        }
+        aim.Target = cam + fwd * targetDist;
         Vector3 bodyRight = Vector3.Normalize(Vector3.Cross(Vector3.Transform(Vector3.UnitZ, body.Rotation), up) + new Vector3(0, 1e-6f, 0));
         aim.Origin = bodyPos + up * rig.ShoulderHeight + (Vector3.Dot(bodyRight, right) >= 0f ? bodyRight : -bodyRight) * 0.2f;
         Vector3 toTarget = aim.Target - aim.Origin;

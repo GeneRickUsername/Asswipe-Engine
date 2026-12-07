@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Player;
@@ -109,5 +109,8 @@ public struct PredictedLocallyComponent : IComponent { }
 /// </summary>
 public struct InputAckComponent : IComponent
 {
+    /// <summary>Last input whose effects are in this tick's simulated state (set after the simulation ran).</summary>
     public uint Sequence;
+    /// <summary>Last input received (applied to the intents, not yet simulated).</summary>
+    public uint Received;
 }

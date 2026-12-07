@@ -1,8 +1,9 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Components.Weapons;
 using System.Numerics;
 
 namespace Asswipe.Shared.Network;
@@ -49,8 +50,20 @@ public static class PlayerInputApplier
             if (c.SwapStep > 0) msg.Buttons |= PlayerButtons.SwapNext;
             if (c.SwapTo is { } slot) msg.SwapTo = (sbyte)Math.Clamp(slot, -1, 100);
         }
+        if (e.Has<FirearmComponent>())
+        {
+            var f = e.Get<FirearmComponent>().Intent;
+            if (f.Drawn) msg.Buttons |= PlayerButtons.FirearmDrawn;
+            if (f.Trigger) msg.Buttons |= PlayerButtons.Trigger;
+            if (f.Pull) msg.Buttons |= PlayerButtons.TriggerPull;
+            msg.HandlingStep = f.Step;
+        }
         return msg;
     }
+
+    /// <summary>The message starts a firearm step or presses the trigger (the client waits for the server to ack these).</summary>
+    public static bool HasHandling(in PlayerInputMessage msg) =>
+        msg.HandlingStep != FirearmStep.None || (msg.Buttons & PlayerButtons.TriggerPull) != 0;
 
     public static void Apply(Entity e, in PlayerInputMessage msg)
     {
@@ -89,6 +102,17 @@ public static class PlayerInputApplier
             if ((b & PlayerButtons.SwapNext) != 0) c.SwapStep = 1;
             if (msg.SwapTo != sbyte.MinValue) c.SwapTo = msg.SwapTo;
         }
+        ApplyFirearm(e, msg);
+    }
+
+    private static void ApplyFirearm(Entity e, in PlayerInputMessage msg)
+    {
+        if (!e.Has<FirearmComponent>()) return;
+        ref var f = ref e.Get<FirearmComponent>().Intent;
+        f.Drawn = (msg.Buttons & PlayerButtons.FirearmDrawn) != 0;
+        f.Trigger = (msg.Buttons & PlayerButtons.Trigger) != 0;
+        f.Pull |= (msg.Buttons & PlayerButtons.TriggerPull) != 0; // edge: kept until the next tick consumes it
+        if (msg.HandlingStep != FirearmStep.None && Enum.IsDefined(msg.HandlingStep)) f.Step = msg.HandlingStep;
     }
 
     private static float Finite(float v) => float.IsFinite(v) ? v : 0f;
