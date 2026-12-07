@@ -19,10 +19,10 @@
     - desert
     - grassland
     - mediterranean
-    # - polar
-    # - savannah
+    - polar
+    - savannah
     - steppe
     - taiga
     - temperate_forest
     - tropical_rainforest
-    # - tundra
+    - tundra

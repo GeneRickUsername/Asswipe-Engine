@@ -1,4 +1,4 @@
-- type: Biome
+- type: biome
   id: savannah
   color: [0.70, 0.68, 0.38, 1.0]
   percipitation: 0.50

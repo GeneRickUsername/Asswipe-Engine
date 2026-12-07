@@ -9,9 +9,9 @@
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
   # - type: RigidBody
-  - type: ChildSpawner
-    children:
-    - childProto
+  # - type: ChildSpawner
+  #   children:
+  #   - childProto
   # Humanoid IK. Bone names are the character's Rigify-style metarig:
   #   hips > spine > chest > neck > head
   #   chest > shoulder.X > upper_arm.X > forearm.X > hand.X
