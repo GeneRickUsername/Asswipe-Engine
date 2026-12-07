@@ -1,0 +1,352 @@
+using System.Text;
+using Silk.NET.Input;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Client.Engine.Actions;
+
+/// <summary>
+/// The action-based input layer: logical <see cref="GameAction"/>s mapped to up to <see cref="SlotsPerAction"/> keys or
+/// mouse buttons each. Gameplay, movement and combat systems read actions (<see cref="IsDown"/>, <see cref="IsPressed"/>,
+/// <see cref="IsReleased"/>, <see cref="Axis"/>) and never raw keys, so Options > Controls can rebind everything.
+///
+/// <para>Queries follow the same rules as <see cref="Input"/>'s gameplay queries: keys read as up while a text field,
+/// a menu or the console has the keyboard; mouse buttons read as up while the cursor is over a widget or a menu is open.</para>
+///
+/// <para>Bindings are loaded lazily from <see cref="ConfigPath"/> (YAML, written by <see cref="Save"/>), falling back to
+/// the defaults for any action the file leaves out or can't parse. <see cref="Revision"/> changes on every edit so views
+/// (the Controls menu, HUD key hints) can refresh.</para>
+/// </summary>
+public static class InputActions
+{
+    public const int SlotsPerAction = 2;
+    public const int FileVersion = 1;
+
+    private static readonly ActionInfo[] Infos = BuildInfos();
+    private static readonly InputBinding[,] Bindings = new InputBinding[Infos.Length, SlotsPerAction];
+    private static bool _loaded;
+    private static string? _configPath;
+
+    /// <summary>Every action in menu order.</summary>
+    public static IReadOnlyList<ActionInfo> All => Infos;
+
+    /// <summary>Menu categories in order.</summary>
+    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera" };
+
+    /// <summary>Bumped on every change (rebind, clear, reset, load).</summary>
+    public static int Revision { get; private set; }
+
+    /// <summary>Last load/save problem (empty when fine).</summary>
+    public static string LastError { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Where the bindings are saved: <c>&lt;user config&gt;/AsswipeEngine/keybinds.yml</c> (~/.config on Linux, %APPDATA% on
+    /// Windows) unless set (tests point it at a temporary file). Setting it reloads from the new path on next use.
+    /// </summary>
+    public static string ConfigPath
+    {
+        get => _configPath ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "AsswipeEngine", "keybinds.yml");
+        set { _configPath = value; _loaded = false; }
+    }
+
+    public static ActionInfo Info(GameAction action) => Infos[(int)action];
+
+    // =========================================================================================================
+    // Queries
+    // =========================================================================================================
+
+    public static bool IsDown(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (Down(Bindings[(int)action, s])) return true;
+        return false;
+    }
+
+    public static bool IsPressed(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (Pressed(Bindings[(int)action, s])) return true;
+        return false;
+    }
+
+    public static bool IsReleased(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (Released(Bindings[(int)action, s])) return true;
+        return false;
+    }
+
+    /// <summary>-1, 0 or +1 from a pair of held actions.</summary>
+    public static float Axis(GameAction negative, GameAction positive) => (IsDown(positive) ? 1f : 0f) - (IsDown(negative) ? 1f : 0f);
+
+    private static bool MouseBlocked => Input.IsMouseCapturedByUi || Input.IsGameplayBlockedByUi;
+
+    private static bool Down(InputBinding b) => b.Kind switch
+    {
+        BindingKind.Key => Input.IsKeyDown(b.Key),
+        BindingKind.Mouse => !MouseBlocked && Input.IsMouseButtonDown(b.Button),
+        _ => false,
+    };
+
+    private static bool Pressed(InputBinding b) => b.Kind switch
+    {
+        BindingKind.Key => Input.IsKeyPressed(b.Key),
+        BindingKind.Mouse => !MouseBlocked && Input.IsMouseButtonPressed(b.Button),
+        _ => false,
+    };
+
+    private static bool Released(InputBinding b) => b.Kind switch
+    {
+        BindingKind.Key => Input.IsKeyReleased(b.Key),
+        BindingKind.Mouse => !MouseBlocked && Input.IsMouseButtonReleased(b.Button),
+        _ => false,
+    };
+
+    // =========================================================================================================
+    // Bindings
+    // =========================================================================================================
+
+    public static InputBinding Get(GameAction action, int slot)
+    {
+        EnsureLoaded();
+        return slot is >= 0 and < SlotsPerAction ? Bindings[(int)action, slot] : InputBinding.None;
+    }
+
+    public static IEnumerable<InputBinding> GetAll(GameAction action)
+    {
+        EnsureLoaded();
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (!Bindings[(int)action, s].IsNone) yield return Bindings[(int)action, s];
+    }
+
+    /// <summary>"LMB / J", or "unbound".</summary>
+    public static string Describe(GameAction action)
+    {
+        var names = GetAll(action).Select(b => b.DisplayName).ToList();
+        return names.Count == 0 ? "unbound" : string.Join(" / ", names);
+    }
+
+    /// <summary>The first binding's name (HUD hints), or "-".</summary>
+    public static string Short(GameAction action) => GetAll(action).FirstOrDefault() is { IsNone: false } b ? b.DisplayName : "-";
+
+    /// <summary>
+    /// Puts <paramref name="binding"/> in <paramref name="slot"/> of <paramref name="action"/>. Any other action of the same
+    /// <see cref="ActionContext"/> that had it loses it (returned, so the menu can say so). The same input already in the
+    /// action's other slot moves here.
+    /// </summary>
+    public static List<GameAction> Rebind(GameAction action, int slot, InputBinding binding)
+    {
+        EnsureLoaded();
+        var taken = new List<GameAction>();
+        if (slot is < 0 or >= SlotsPerAction) return taken;
+        if (!binding.IsNone)
+        {
+            var context = Info(action).Context;
+            for (int a = 0; a < Infos.Length; a++)
+            {
+                for (int s = 0; s < SlotsPerAction; s++)
+                {
+                    if (Bindings[a, s] != binding || (a == (int)action && s == slot)) continue;
+                    if (a != (int)action && Infos[a].Context != context) continue;
+                    Bindings[a, s] = InputBinding.None;
+                    if (a != (int)action) taken.Add((GameAction)a);
+                }
+            }
+        }
+        Bindings[(int)action, slot] = binding;
+        Compact((int)action);
+        Revision++;
+        return taken;
+    }
+
+    public static void Clear(GameAction action, int slot) => Rebind(action, slot, InputBinding.None);
+
+    /// <summary>Other actions (any context) that also use <paramref name="binding"/>: shown as a note, not a conflict.</summary>
+    public static List<GameAction> SharedWith(GameAction action, InputBinding binding)
+    {
+        EnsureLoaded();
+        var list = new List<GameAction>();
+        if (binding.IsNone) return list;
+        for (int a = 0; a < Infos.Length; a++)
+        {
+            if (a == (int)action) continue;
+            for (int s = 0; s < SlotsPerAction; s++)
+                if (Bindings[a, s] == binding) { list.Add((GameAction)a); break; }
+        }
+        return list;
+    }
+
+    public static void ResetToDefaults()
+    {
+        for (int a = 0; a < Infos.Length; a++) ApplyDefaults(a);
+        _loaded = true;
+        Revision++;
+    }
+
+    public static void ResetAction(GameAction action)
+    {
+        EnsureLoaded();
+        ApplyDefaults((int)action);
+        Revision++;
+    }
+
+    public static bool IsDefault(GameAction action)
+    {
+        EnsureLoaded();
+        var d = Infos[(int)action].Defaults;
+        for (int s = 0; s < SlotsPerAction; s++)
+            if (Bindings[(int)action, s] != (s < d.Length ? d[s] : InputBinding.None)) return false;
+        return true;
+    }
+
+    private static void ApplyDefaults(int a)
+    {
+        var d = Infos[a].Defaults;
+        for (int s = 0; s < SlotsPerAction; s++) Bindings[a, s] = s < d.Length ? d[s] : InputBinding.None;
+    }
+
+    /// <summary>Keeps bindings in the first slots (an empty primary with a set secondary reads oddly).</summary>
+    private static void Compact(int a)
+    {
+        if (Bindings[a, 0].IsNone && !Bindings[a, 1].IsNone) { Bindings[a, 0] = Bindings[a, 1]; Bindings[a, 1] = InputBinding.None; }
+    }
+
+    // =========================================================================================================
+    // Persistence
+    // =========================================================================================================
+
+    private static void EnsureLoaded()
+    {
+        if (_loaded) return;
+        _loaded = true;
+        Load();
+    }
+
+    /// <summary>Reads <see cref="ConfigPath"/>: defaults first, then every action the file names. A missing file is not an error.</summary>
+    public static bool Load()
+    {
+        _loaded = true;
+        for (int a = 0; a < Infos.Length; a++) ApplyDefaults(a);
+        LastError = string.Empty;
+        Revision++;
+
+        string path = ConfigPath;
+        if (!File.Exists(path)) return true;
+        try
+        {
+            var doc = new DeserializerBuilder().IgnoreUnmatchedProperties().Build().Deserialize<KeybindFile>(File.ReadAllText(path));
+            if (doc?.Bindings == null) return true;
+            foreach (var (name, list) in doc.Bindings)
+            {
+                if (!Enum.TryParse(name, ignoreCase: true, out GameAction action) || !Enum.IsDefined(action)) continue;
+                int a = (int)action;
+                for (int s = 0; s < SlotsPerAction; s++)
+                    Bindings[a, s] = list != null && s < list.Count && InputBinding.TryParse(list[s], out var b) ? b : InputBinding.None;
+                Compact(a);
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = $"Could not read '{path}': {ex.Message.TrimEnd('.')}. Using the default bindings.";
+            for (int a = 0; a < Infos.Length; a++) ApplyDefaults(a);
+            return false;
+        }
+    }
+
+    /// <summary>Writes every action's bindings to <see cref="ConfigPath"/>.</summary>
+    public static bool Save()
+    {
+        EnsureLoaded();
+        string path = ConfigPath;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var sb = new StringBuilder();
+            sb.AppendLine("# Asswipe Engine key bindings, written by Options > Controls. Delete this file to restore the defaults.");
+            sb.AppendLine("# Values are Silk.NET key names (W, ShiftLeft, Number1, ...) or Mouse:Left / Mouse:Right / Mouse:Middle.");
+            sb.AppendLine($"version: {FileVersion}");
+            sb.AppendLine("bindings:");
+            for (int a = 0; a < Infos.Length; a++)
+            {
+                var values = new List<string>();
+                for (int s = 0; s < SlotsPerAction; s++)
+                    if (!Bindings[a, s].IsNone) values.Add("\"" + Bindings[a, s].Serialize() + "\"");
+                sb.AppendLine($"  {Infos[a].Action}: [{string.Join(", ", values)}]");
+            }
+            File.WriteAllText(path, sb.ToString());
+            LastError = string.Empty;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = $"Could not save '{path}': {ex.Message}";
+            return false;
+        }
+    }
+
+    private sealed class KeybindFile
+    {
+        [YamlMember(Alias = "version")] public int Version { get; set; }
+        [YamlMember(Alias = "bindings")] public Dictionary<string, List<string>>? Bindings { get; set; }
+    }
+
+    // =========================================================================================================
+    // Defaults
+    // =========================================================================================================
+
+    private static ActionInfo[] BuildInfos()
+    {
+        static InputBinding K(Key k) => InputBinding.Of(k);
+        static InputBinding M(MouseButton b) => InputBinding.Of(b);
+        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera";
+        const ActionContext G = ActionContext.Gameplay;
+
+        var list = new List<ActionInfo>
+        {
+            new(GameAction.MoveForward, "Move forward / lane up", Mv, G, new[] { K(Key.W) }),
+            new(GameAction.MoveBack, "Move back / lane down (double-tap: backstep)", Mv, G, new[] { K(Key.S) }),
+            new(GameAction.MoveLeft, "Turn left / run left", Mv, G, new[] { K(Key.A) }),
+            new(GameAction.MoveRight, "Turn right / run right", Mv, G, new[] { K(Key.D) }),
+            new(GameAction.Run, "Run", Mv, G, new[] { K(Key.ShiftLeft), K(Key.ShiftRight) }),
+            new(GameAction.Jump, "Jump / wall run (fly camera: up)", Mv, G, new[] { K(Key.Space) }),
+            new(GameAction.Crouch, "Crouch (hold)", Mv, G, new[] { K(Key.C) }),
+
+            new(GameAction.DodgeLeft, "Dodge leap left", Mn, G, new[] { K(Key.Q) }),
+            new(GameAction.DodgeRight, "Dodge leap right", Mn, G, new[] { K(Key.E) }),
+            new(GameAction.QuickDuck, "Quick duck", Mn, G, new[] { K(Key.F) }),
+            new(GameAction.Backstep, "Backstep (roll / handstand)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
+
+            new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
+            new(GameAction.HeavyAttack, "Heavy attack", Cb, G, new[] { K(Key.K) }),
+            new(GameAction.Throw, "Throw (during a swing: cut to throw)", Cb, G, new[] { K(Key.T) }),
+            new(GameAction.Block, "Block / parry", Cb, G, new[] { K(Key.L) }),
+            new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
+            new(GameAction.NextWeapon, "Next weapon", Cb, G, new[] { K(Key.X) }),
+            new(GameAction.Slot1, "Weapon slot 1", Cb, G, new[] { K(Key.Number1) }),
+            new(GameAction.Slot2, "Weapon slot 2", Cb, G, new[] { K(Key.Number2) }),
+            new(GameAction.Slot3, "Weapon slot 3", Cb, G, new[] { K(Key.Number3) }),
+            new(GameAction.Slot4, "Weapon slot 4", Cb, G, new[] { K(Key.Number4) }),
+            new(GameAction.Slot5, "Weapon slot 5", Cb, G, new[] { K(Key.Number5) }),
+            new(GameAction.Unarmed, "Unarmed", Cb, G, new[] { K(Key.Number0) }),
+
+            new(GameAction.EjectMagazine, "Drop magazine", Fa, ActionContext.Firearm, new[] { K(Key.G) }),
+            new(GameAction.InsertMagazine, "Insert magazine", Fa, ActionContext.Firearm, new[] { K(Key.Z) }),
+            new(GameAction.RackSlide, "Rack slide", Fa, ActionContext.Firearm, new[] { K(Key.R) }),
+            new(GameAction.SlideStop, "Slide stop", Fa, ActionContext.Firearm, new[] { K(Key.B) }),
+            new(GameAction.ToggleSafety, "Safety", Fa, ActionContext.Firearm, new[] { K(Key.N) }),
+            new(GameAction.PressCheck, "Press check", Fa, ActionContext.Firearm, new[] { K(Key.H) }),
+            new(GameAction.CockHammer, "Cock hammer", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
+
+            new(GameAction.AimDownSights, "Aim down sights (side camera: block)", Cam, G, new[] { M(MouseButton.Right) }),
+            new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
+            new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
+        };
+        list.Sort((x, y) => x.Action.CompareTo(y.Action));
+        for (int i = 0; i < list.Count; i++)
+            if ((int)list[i].Action != i) throw new InvalidOperationException($"Action table is missing {(GameAction)i}.");
+        return list.ToArray();
+    }
+}

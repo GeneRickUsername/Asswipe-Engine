@@ -302,6 +302,39 @@ public static class Input
         return Math.Floor((held - initialDelay) / interval) != Math.Floor(Math.Max(0, previousHeld - initialDelay) / interval);
     }
 
+    /// <summary>The first key that went down this frame, ignoring UI capture (key rebinding listens with this).</summary>
+    public static bool TryGetPressedKeyRaw(out Key key)
+    {
+        foreach (var k in KeysPressedThisFrame) { key = k; return true; }
+        key = Key.Unknown;
+        return false;
+    }
+
+    /// <summary>The first mouse button that went down this frame (key rebinding listens with this).</summary>
+    public static bool TryGetPressedMouseButton(out MouseButton button)
+    {
+        foreach (var b in MouseButtonsPressedThisFrame) { button = b; return true; }
+        button = MouseButton.Unknown;
+        return false;
+    }
+
+    /// <summary>Feeds a key event as if GLFW had reported it (automation and headless tests; edges clear at the next frame).</summary>
+    public static void InjectKey(Key key, bool down)
+    {
+        if (down) OnKeyDown(null!, key, 0);
+        else OnKeyUp(null!, key, 0);
+    }
+
+    /// <summary>Feeds a mouse button event as if GLFW had reported it (automation and headless tests).</summary>
+    public static void InjectMouseButton(MouseButton button, bool down)
+    {
+        if (down) OnMouseDown(null!, button);
+        else OnMouseUp(null!, button);
+    }
+
+    /// <summary>Moves the cursor as if GLFW had reported it, in framebuffer pixels (automation and headless tests).</summary>
+    public static void InjectCursor(Vector2 framebufferPosition) => SetMousePosition(framebufferPosition);
+
     public static bool IsMouseButtonDown(MouseButton button) => MouseButtonsDown.Contains(button);
     public static bool IsMouseButtonPressed(MouseButton button) => MouseButtonsPressedThisFrame.Contains(button);
     public static bool IsMouseButtonReleased(MouseButton button) => MouseButtonsReleasedThisFrame.Contains(button);
