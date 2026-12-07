@@ -88,7 +88,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
             if (!_boneLookup.TryGetValue(limb.EndEffectorBone, out Entity effector) || !effector.IsAlive())
             {
-                LogError($"[ProceduralLocomotionSystem] Missing bone '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
+                LogError($"Missing bone '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
                 _invalidRigs.Add(rootEntity);
                 return;
             }
