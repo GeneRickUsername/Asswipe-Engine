@@ -91,6 +91,7 @@ public sealed class AnimationEditorSystem : EntitySystem
     private Entity _preview = Entity.Null;
     private Entity _camera = Entity.Null;
     private readonly List<Entity> _suspendedCameras = new();
+    private Entity _sun = Entity.Null; // EditorSun, alive with _camera
     private string _previewPrototype = string.Empty;
     private bool _rigReady;
     private List<FabrikChainSpec> _authoredChains = new();
@@ -226,6 +227,7 @@ public sealed class AnimationEditorSystem : EntitySystem
 
         if (SkeletonHierarchy.IsAlive(_camera)) DespawnEntity(_camera);
         _camera = Entity.Null;
+        EditorSun.Despawn(this, ref _sun);
         foreach (var camera in _suspendedCameras)
         {
             if (SkeletonHierarchy.IsAlive(camera) && camera.Has<CameraComponent>())
@@ -256,6 +258,7 @@ public sealed class AnimationEditorSystem : EntitySystem
             _suspendedCameras.Add(entity);
         });
 
+        if (!_sun.IsAlive()) _sun = EditorSun.Spawn(this, Proto);
         _camera = SpawnEntity();
         AddComponent(_camera, new TransformComponent());
         AddComponent(_camera, new CameraComponent { FieldOfView = 45f, NearClip = 0.05f, FarClip = 5000f, IsActive = true });
@@ -908,6 +911,7 @@ public sealed class AnimationEditorSystem : EntitySystem
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix; // no parent: world = local, visible to CameraSystem this frame
+        EditorSun.Follow(_sun, transform.Rotation);
     }
 
     private void CameraBasis(out Vector3 forward, out Vector3 right, out Vector3 up)

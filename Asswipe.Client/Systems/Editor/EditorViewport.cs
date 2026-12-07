@@ -36,6 +36,9 @@ public sealed class EditorViewport
     public Entity Preview { get; private set; } = Entity.Null;
     public string PreviewPrototype { get; private set; } = string.Empty;
     public Entity Camera { get; private set; } = Entity.Null;
+    /// <summary>The editor's key light (<see cref="EditorSun"/>), alive while the camera is.</summary>
+    public Entity Sun => _sun;
+    private Entity _sun = Entity.Null;
     /// <summary>The previewed prototype's own IK chains (cleared on the preview; editors re-add the ones they drive).</summary>
     public List<FabrikChainSpec> AuthoredChains { get; private set; } = new();
 
@@ -94,6 +97,7 @@ public sealed class EditorViewport
             _suspendedCameras.Add(entity);
         });
 
+        if (!_sun.IsAlive()) _sun = EditorSun.Spawn(_owner, _proto);
         Camera = _owner.SpawnEntity();
         _owner.AddComponent(Camera, new TransformComponent());
         _owner.AddComponent(Camera, new CameraComponent { FieldOfView = 45f, NearClip = 0.05f, FarClip = 5000f, IsActive = true });
@@ -109,6 +113,7 @@ public sealed class EditorViewport
         DespawnPreview();
         if (SkeletonHierarchy.IsAlive(Camera)) _owner.DespawnEntity(Camera);
         Camera = Entity.Null;
+        EditorSun.Despawn(_owner, ref _sun);
         foreach (var camera in _suspendedCameras)
             if (SkeletonHierarchy.IsAlive(camera) && camera.Has<CameraComponent>())
                 camera.Get<CameraComponent>().IsActive = true;
@@ -148,6 +153,7 @@ public sealed class EditorViewport
         transform.Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(look));
         transform.Scale = Vector3.One;
         transform.WorldMatrix = transform.LocalMatrix;
+        EditorSun.Follow(_sun, transform.Rotation);
     }
 
     public void Basis(out Vector3 forward, out Vector3 right, out Vector3 up)
