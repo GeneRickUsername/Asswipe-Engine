@@ -1,110 +1,127 @@
-using System;
-using System.Collections.Generic;
 using System.Numerics;
-using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 
 namespace Asswipe.Systems.IK;
 
+/// <summary>
+/// Solves every <see cref="FabrikChainSpec"/> on rigs with a <see cref="FabrikChainSourceComponent"/>.
+///
+/// Per chain:
+/// <list type="number">
+/// <item>Resolve bones by name through the rig's parent-child hierarchy, then walk <see cref="ParentComponent"/> links from the
+/// effector up to the source bone (or <see cref="FabrikChainSpec.MaxChainLength"/> hops).</item>
+/// <item>Compute fresh world positions/rotations from local transforms (WorldMatrix may be a frame old here) and express
+/// positions relative to the chain root, so the float solver keeps precision far from the origin.</item>
+/// <item>Run <see cref="FabrikSolver"/>, with joint limits in the forward pass.</item>
+/// <item>Write the result back as <em>local rotations</em> only: each bone is turned by the shortest arc that takes its old
+/// child direction onto the solved one, then converted into its (already solved) parent's space. Local positions are never
+/// rewritten, so bone lengths, scale and the chain root's attachment are preserved exactly.</item>
+/// <item>Propagate world matrices for the chain root's subtree immediately.</item>
+/// </list>
+/// Chains that cannot be resolved (skeleton not loaded yet, bone renamed, entity dead) are skipped and retried, never removed.
+/// </summary>
 public sealed partial class FABRIKSolverSystem : EntitySystem
 {
-    private const float Epsilon = 1e-6f;
-    private const float EpsilonSq = 1e-10f;
+    private const int MaxDefaultChainHops = 16;
 
     private readonly QueryDescription _sourceQueryDesc = new QueryDescription()
         .WithAll<FabrikChainSourceComponent, TransformComponent>();
 
-    // Per-rig bone name -> Entity cache to avoid re-scanning SkeletonComponent
-    private readonly Dictionary<int, Dictionary<string, Entity>> _rigBoneCaches = new();
+    private sealed class RigCache
+    {
+        public Entity SkeletonRoot = Entity.Null;
+        public readonly Dictionary<string, Entity> Bones = new(StringComparer.Ordinal);
+    }
+
+    // Keyed by Entity (id + version) so a recycled id never reads another rig's bones.
+    private readonly Dictionary<Entity, RigCache> _rigCaches = new();
+    private readonly HashSet<string> _reportedFailures = new(StringComparer.Ordinal);
+    private readonly List<Entity> _rigs = new();
     private readonly List<Entity> _tempChain = new(16);
+    private readonly List<Entity> _deadRigs = new();
 
     private Vector3[] _positions = new Vector3[16];
-    private float[] _lengths = new float[15];
-    private Matrix4X4<double>[] _solvedWorldMatrices = new Matrix4X4<double>[16];
+    private Vector3[] _initialPositions = new Vector3[16];
+    private float[] _lengths = new float[16];
+    private Quaternion[] _worldRotations = new Quaternion[16];
+    private FabrikJointLimit[] _limits = new FabrikJointLimit[16];
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
-    public override void RegisterSystem()
-    {
-    }
-
     public override void Update(float deltaTime)
     {
-        Core.World.Query(in _sourceQueryDesc, (Entity rigEntity, ref FabrikChainSourceComponent source, ref TransformComponent _) =>
-        {
-            if (source.Chains == null || source.Chains.Count == 0)
-                return;
+        // Collect first so nothing a solve triggers can disturb the query iteration.
+        _rigs.Clear();
+        Core.World.Query(in _sourceQueryDesc, (Entity rig) => _rigs.Add(rig));
 
-            for (int i = source.Chains.Count - 1; i >= 0; i--)
+        foreach (var rigEntity in _rigs)
+        {
+            if (!SkeletonHierarchy.IsAlive(rigEntity)) continue;
+
+            ref var source = ref rigEntity.Get<FabrikChainSourceComponent>();
+            if (source.Chains == null || source.Chains.Count == 0) continue;
+
+            for (int i = 0; i < source.Chains.Count; i++)
             {
                 var spec = source.Chains[i];
 
                 if (!TryEnsureResolvedChain(rigEntity, ref spec))
                 {
-                    LogError($"[FABRIKSolverSystem] Removing invalid IK chain ('{spec.SourceBone}' -> '{spec.EndEffectorBone}') on entity #{rigEntity.Id}.");
-                    source.Chains.RemoveAt(i);
+                    ReportOnce(rigEntity, spec, "could not be resolved (missing bones or no parent link between them); retrying");
+                    source.Chains[i] = spec;
                     continue;
                 }
 
-                SolveChain(ref spec);
+                SolveChain(rigEntity, ref spec);
                 source.Chains[i] = spec;
             }
-        });
+        }
+
+        PurgeDeadRigs();
     }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Chain resolution
+    // ---------------------------------------------------------------------------------------------------------
 
     private bool TryEnsureResolvedChain(Entity rigEntity, ref FabrikChainSpec spec)
     {
-        spec.ResolvedEntities ??= new List<Entity>(Math.Max(2, spec.ChainLength > 0 ? spec.ChainLength + 1 : 8));
+        spec.ResolvedEntities ??= new List<Entity>(8);
 
-        if (spec.IsResolved && IsChainAlive(spec.ResolvedEntities))
+        if (spec.IsResolved && IsChainValid(spec.ResolvedEntities))
             return true;
+
+        spec.IsResolved = false;
+        spec.ResolvedEntities.Clear();
 
         if (string.IsNullOrWhiteSpace(spec.EndEffectorBone))
             return false;
 
-        if (!_rigBoneCaches.TryGetValue(rigEntity.Id, out var boneMap))
-        {
-            boneMap = BuildRigBoneCache(rigEntity);
-            if (boneMap == null)
-                return false;
+        var cache = GetRigCache(rigEntity);
+        bool hasSourceBone = !string.IsNullOrWhiteSpace(spec.SourceBone);
 
-            _rigBoneCaches[rigEntity.Id] = boneMap;
-        }
-
-        if (!boneMap.TryGetValue(spec.EndEffectorBone, out Entity effectorBone) ||
-            effectorBone == Entity.Null ||
-            !effectorBone.IsAlive() ||
-            !effectorBone.Has<TransformComponent>())
-        {
+        if (!TryLookup(rigEntity, cache, spec.EndEffectorBone, out Entity effectorBone))
             return false;
-        }
 
         Entity sourceBone = Entity.Null;
-        bool hasSourceBone = !string.IsNullOrWhiteSpace(spec.SourceBone);
-        if (hasSourceBone)
-        {
-            if (!boneMap.TryGetValue(spec.SourceBone, out sourceBone) ||
-                sourceBone == Entity.Null ||
-                !sourceBone.IsAlive() ||
-                !sourceBone.Has<TransformComponent>())
-            {
-                return false;
-            }
-        }
+        if (hasSourceBone && !TryLookup(rigEntity, cache, spec.SourceBone, out sourceBone))
+            return false;
 
+        // Walk ParentComponent links from the effector towards the source bone.
         _tempChain.Clear();
         Entity current = effectorBone;
-        int maxSteps = spec.ChainLength > 0 ? spec.ChainLength : 16;
+        int maxHops = spec.MaxChainLength > 0 ? spec.MaxChainLength : MaxDefaultChainHops;
 
-        for (int i = 0; i <= maxSteps; i++)
+        for (int hop = 0; hop <= maxHops; hop++)
         {
-            if (current == Entity.Null || !current.IsAlive() || !current.Has<TransformComponent>())
+            if (!SkeletonHierarchy.IsAlive(current) || !current.Has<TransformComponent>() || current == rigEntity)
                 break;
 
             _tempChain.Add(current);
@@ -112,365 +129,241 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             if (hasSourceBone && current == sourceBone)
                 break;
 
-            if (!current.Has<ParentComponent>())
-                break;
-
-            Entity parent = current.Get<ParentComponent>().Parent;
-            if (parent == Entity.Null || parent == current || _tempChain.Contains(parent))
+            if (!SkeletonHierarchy.TryGetParent(current, out Entity parent) || _tempChain.Contains(parent))
                 break;
 
             current = parent;
         }
 
         if (hasSourceBone && (_tempChain.Count == 0 || _tempChain[^1] != sourceBone))
-            return false;
+            return false; // source is not an ancestor of the effector (within the hop budget)
 
         if (_tempChain.Count < 2)
             return false;
 
         _tempChain.Reverse(); // Source/Root (0) -> End-Effector (N-1)
-        spec.ResolvedEntities.Clear();
         spec.ResolvedEntities.AddRange(_tempChain);
         spec.IsResolved = true;
         return true;
     }
 
-    private static Dictionary<string, Entity>? BuildRigBoneCache(Entity rigEntity)
+    private RigCache GetRigCache(Entity rigEntity)
     {
-        if (!rigEntity.IsAlive() || !rigEntity.Has<SkeletonComponent>())
-            return null;
-
-        var skeleton = rigEntity.Get<SkeletonComponent>();
-        if (skeleton.BoneEntities == null || skeleton.BoneEntities.Length == 0)
-            return null;
-
-        var map = new Dictionary<string, Entity>(skeleton.BoneEntities.Length, StringComparer.Ordinal);
-        foreach (var bone in skeleton.BoneEntities)
+        if (!_rigCaches.TryGetValue(rigEntity, out var cache))
         {
-            if (bone == Entity.Null || !bone.IsAlive() || !bone.Has<BoneComponent>() || !bone.Has<TransformComponent>())
-                continue;
-
-            string name = bone.Get<BoneComponent>().BoneName;
-            if (!string.IsNullOrEmpty(name))
-                map[name] = bone;
+            cache = new RigCache();
+            _rigCaches[rigEntity] = cache;
         }
 
-        return map.Count > 0 ? map : null;
+        // Rebuild when the skeleton was replaced (e.g. mesh reload) or never built.
+        Entity skeletonRoot = rigEntity.Has<SkeletonComponent>() ? rigEntity.Get<SkeletonComponent>().RootBone : Entity.Null;
+        if (cache.Bones.Count == 0 || cache.SkeletonRoot != skeletonRoot || !SkeletonHierarchy.IsAlive(cache.SkeletonRoot) && skeletonRoot != Entity.Null)
+            Rebuild(rigEntity, cache, skeletonRoot);
+
+        return cache;
     }
 
-    private static bool IsChainAlive(List<Entity> chain)
+    private void Rebuild(Entity rigEntity, RigCache cache, Entity skeletonRoot)
     {
-        if (chain.Count < 2)
-            return false;
+        cache.SkeletonRoot = skeletonRoot;
+        int duplicates = SkeletonHierarchy.BuildBoneNameMap(rigEntity, cache.Bones);
+        if (duplicates > 0)
+            LogWarning($"Rig #{rigEntity.Id} has {duplicates} duplicate bone names; IK uses the first in hierarchy order.");
+    }
+
+    private bool TryLookup(Entity rigEntity, RigCache cache, string boneName, out Entity bone)
+    {
+        if (cache.Bones.TryGetValue(boneName, out bone) && IsUsableBone(bone, rigEntity))
+            return true;
+
+        // Stale entry (bone despawned / re-parented away): rebuild once from the hierarchy and retry.
+        Rebuild(rigEntity, cache, cache.SkeletonRoot);
+        return cache.Bones.TryGetValue(boneName, out bone) && IsUsableBone(bone, rigEntity);
+    }
+
+    private static bool IsUsableBone(Entity bone, Entity rigEntity) =>
+        SkeletonHierarchy.IsAlive(bone) && bone != rigEntity && bone.Has<TransformComponent>() && bone.Has<BoneComponent>();
+
+    private static bool IsChainValid(List<Entity> chain)
+    {
+        if (chain.Count < 2) return false;
 
         for (int i = 0; i < chain.Count; i++)
         {
             Entity e = chain[i];
-            if (e == Entity.Null || !e.IsAlive() || !e.Has<TransformComponent>())
+            if (!SkeletonHierarchy.IsAlive(e) || !e.Has<TransformComponent>())
+                return false;
+
+            // The chain must still be linked parent -> child; a re-parented bone invalidates it.
+            if (i > 0 && (!SkeletonHierarchy.TryGetParent(e, out Entity parent) || parent != chain[i - 1]))
                 return false;
         }
 
         return true;
     }
 
-    private void SolveChain(ref FabrikChainSpec spec)
+    private void PurgeDeadRigs()
+    {
+        if (_rigCaches.Count == 0) return;
+
+        _deadRigs.Clear();
+        foreach (var rig in _rigCaches.Keys)
+        {
+            if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<FabrikChainSourceComponent>())
+                _deadRigs.Add(rig);
+        }
+
+        foreach (var rig in _deadRigs)
+            _rigCaches.Remove(rig);
+    }
+
+    private void ReportOnce(Entity rig, in FabrikChainSpec spec, string what)
+    {
+        string key = $"{rig.Id}:{rig.Version}:{spec.SourceBone}->{spec.EndEffectorBone}";
+        if (_reportedFailures.Add(key))
+            LogWarning($"IK chain '{spec.SourceBone}' -> '{spec.EndEffectorBone}' on entity #{rig.Id} {what}.");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Solve
+    // ---------------------------------------------------------------------------------------------------------
+
+    private void SolveChain(Entity rigEntity, ref FabrikChainSpec spec)
     {
         var chain = spec.ResolvedEntities;
-        int boneCount = chain.Count;
-        EnsureCapacity(boneCount);
+        int n = chain.Count;
+        EnsureCapacity(n);
 
-        float totalLength = 0f;
-        for (int i = 0; i < boneCount; i++)
+        // Fresh world transforms (do not trust WorldMatrix: animation may have changed locals this frame).
+        Matrix4X4<double> rootWorld = SkeletonHierarchy.ComputeWorldMatrix(chain[0]);
+        if (!SkeletonHierarchy.IsFinite(rootWorld)) return;
+
+        Vector3D<double> origin = rootWorld.GetTranslation();
+        Quaternion parentOfRootRotation = SkeletonHierarchy.TryGetParent(chain[0], out Entity rootParent)
+            ? ComputeWorldRotation(rootParent)
+            : Quaternion.Identity;
+
+        Quaternion parentRotation = parentOfRootRotation;
+        Matrix4X4<double> world = rootWorld;
+        for (int i = 0; i < n; i++)
         {
-            var worldMat = chain[i].Get<TransformComponent>().WorldMatrix;
-            if (!IsFinite(worldMat))
-                return;
+            // Chain entities are linked parent -> child, so each world matrix builds on the previous one.
+            if (i > 0) world = chain[i].Get<TransformComponent>().LocalMatrix * world;
+            if (!SkeletonHierarchy.IsFinite(world)) return;
 
-            _positions[i] = worldMat.GetTranslation().ToFloat();
-            if (!IsFinite(_positions[i]))
-                return;
+            _positions[i] = (world.GetTranslation() - origin).ToFloat();
+            _initialPositions[i] = _positions[i];
 
-            if (i > 0)
-            {
-                float d = Vector3.Distance(_positions[i - 1], _positions[i]);
-                _lengths[i - 1] = d;
-                totalLength += d;
-            }
+            Quaternion local = SafeNormalize(chain[i].Get<TransformComponent>().Rotation);
+            _worldRotations[i] = Quaternion.Concatenate(local, parentRotation);
+            parentRotation = _worldRotations[i];
+
+            _limits[i] = chain[i].Has<IKJointConstraintComponent>()
+                ? FabrikJointLimit.From(chain[i].Get<IKJointConstraintComponent>(), _worldRotations[i])
+                : default;
         }
 
-        if (totalLength <= Epsilon)
+        float totalLength = FabrikSolver.MeasureLengths(_positions.AsSpan(0, n), _lengths);
+        if (totalLength <= FabrikSolver.Epsilon)
+        {
+            ReportOnce(rigEntity, spec, "has zero length (all joints coincide); skipped");
+            return;
+        }
+
+        if (!double.IsFinite(spec.TargetPosition.X) || !double.IsFinite(spec.TargetPosition.Y) || !double.IsFinite(spec.TargetPosition.Z))
             return;
 
-        Vector3 target = spec.TargetPosition.ToFloat();
-        Vector3 rootInitial = _positions[0];
-        if (!IsFinite(target) || !IsFinite(rootInitial))
+        Vector3 target = (spec.TargetPosition - origin).ToFloat();
+
+        var result = FabrikSolver.Solve(
+            _positions.AsSpan(0, n),
+            _lengths.AsSpan(0, n - 1),
+            target,
+            spec.Iterations,
+            spec.Tolerance,
+            _limits.AsSpan(0, n));
+
+        if (result == FabrikSolver.Result.Skipped)
             return;
 
-        float dist = Vector3.Distance(rootInitial, target);
-        int iterations = spec.Iterations > 0 ? spec.Iterations : 10;
-        float tol = spec.Tolerance > 0f ? spec.Tolerance : 0.001f;
+        ApplySolvedRotations(chain, n, parentOfRootRotation, in spec);
 
-        // Unreachable case (Algorithm 1, lines 1.4-1.12)
-        if (dist >= totalLength)
-        {
-            for (int i = 0; i < boneCount - 1; i++)
-            {
-                float r = Vector3.Distance(target, _positions[i]);
-                if (r > Epsilon)
-                {
-                    float k = _lengths[i] / r;
-                    _positions[i + 1] = (1f - k) * _positions[i] + k * target;
-                }
-            }
-        }
-        else
-        {
-            // Reachable case (Algorithm 1, lines 1.15-1.40)
-            for (int iter = 0; iter < iterations; iter++)
-            {
-                float difA = Vector3.Distance(_positions[boneCount - 1], target);
-                if (difA <= tol)
-                    break;
-
-                // Stage 1: Backward / End-Effector -> Root
-                _positions[boneCount - 1] = target;
-                for (int i = boneCount - 2; i >= 0; i--)
-                {
-                    float r = Vector3.Distance(_positions[i + 1], _positions[i]);
-                    if (r > Epsilon)
-                    {
-                        float k = _lengths[i] / r;
-                        _positions[i] = (1f - k) * _positions[i + 1] + k * _positions[i];
-                    }
-
-                    ApplyJointConstraint(chain, _positions, i);
-                }
-
-                // Stage 2: Forward / Root -> End-Effector
-                _positions[0] = rootInitial;
-                for (int i = 0; i < boneCount - 1; i++)
-                {
-                    float r = Vector3.Distance(_positions[i + 1], _positions[i]);
-                    if (r > Epsilon)
-                    {
-                        float k = _lengths[i] / r;
-                        _positions[i + 1] = (1f - k) * _positions[i] + k * _positions[i + 1];
-                    }
-
-                    ApplyJointConstraint(chain, _positions, i);
-                }
-            }
-        }
-
-        ApplySolvedTransforms(chain, _positions, boneCount);
+        // Make the solved pose visible to everything after us this frame by refreshing the chain root's whole subtree
+        // (fingers/toes included). This replaces tagging TransformDirtyComponent, which cost an archetype move per bone
+        // per frame and only took effect next frame.
+        Matrix4X4<double> rootParentWorld = SkeletonHierarchy.IsAlive(rootParent)
+            ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
+            : Matrix4X4<double>.Identity;
+        SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
     }
 
-    private static void ApplyJointConstraint(List<Entity> chain, Vector3[] positions, int index)
+    private void ApplySolvedRotations(List<Entity> chain, int n, Quaternion parentOfRootRotation, in FabrikChainSpec spec)
     {
-        if (index <= 0 || index >= chain.Count - 1)
-            return;
+        Quaternion solvedParentWorld = parentOfRootRotation;
 
-        Entity entity = chain[index];
-        if (!entity.IsAlive() || !entity.Has<IKJointConstraintComponent>())
-            return;
-
-        ref readonly var constraint = ref entity.Get<IKJointConstraintComponent>();
-        if (constraint.Type == IKConstraintType.None)
-            return;
-
-        Vector3 parentVec = positions[index] - positions[index - 1];
-        Vector3 childVec = positions[index + 1] - positions[index];
-
-        float parentLenSq = parentVec.LengthSquared();
-        float childLenSq = childVec.LengthSquared();
-        if (parentLenSq <= EpsilonSq || childLenSq <= EpsilonSq)
-            return;
-
-        float segLength = MathF.Sqrt(childLenSq);
-        Vector3 parentDir = parentVec / MathF.Sqrt(parentLenSq);
-        Vector3 currentDir = childVec / segLength;
-
-        if (constraint.Type == IKConstraintType.Cone)
+        for (int i = 0; i < n; i++)
         {
-            float maxRad = MathF.Max(0f, constraint.MaxAngleDegrees) * (MathF.PI / 180f);
-            float dot = Math.Clamp(Vector3.Dot(parentDir, currentDir), -1f, 1f);
-            float angle = MathF.Acos(dot);
+            ref var transform = ref chain[i].Get<TransformComponent>();
+            Quaternion newWorld;
 
-            if (angle > maxRad)
+            if (i < n - 1)
             {
-                Vector3 axis = Vector3.Cross(parentDir, currentDir);
-                if (axis.LengthSquared() <= EpsilonSq)
-                    return;
-
-                Quaternion rot = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), maxRad);
-                Vector3 clampedDir = Vector3.Transform(parentDir, rot);
-                if (IsFinite(clampedDir))
-                    positions[index + 1] = positions[index] + clampedDir * segLength;
+                // Turn the bone by the shortest arc from its old child direction to the solved one (both world-aligned).
+                Vector3 oldDir = _initialPositions[i + 1] - _initialPositions[i];
+                Vector3 newDir = _positions[i + 1] - _positions[i];
+                Quaternion delta = FabrikSolver.FromToRotation(oldDir, newDir);
+                newWorld = Quaternion.Concatenate(_worldRotations[i], delta);
             }
-        }
-        else if (constraint.Type == IKConstraintType.Hinge)
-        {
-            Vector3 hingeAxis = constraint.HingeAxis.LengthSquared() > EpsilonSq
-                ? Vector3.Normalize(constraint.HingeAxis)
-                : Vector3.UnitX;
-
-            Vector3 refDir = parentDir - hingeAxis * Vector3.Dot(parentDir, hingeAxis);
-            Vector3 childProj = currentDir - hingeAxis * Vector3.Dot(currentDir, hingeAxis);
-
-            if (refDir.LengthSquared() <= EpsilonSq || childProj.LengthSquared() <= EpsilonSq)
-                return;
-
-            refDir = Vector3.Normalize(refDir);
-            childProj = Vector3.Normalize(childProj);
-
-            float cosAngle = Math.Clamp(Vector3.Dot(refDir, childProj), -1f, 1f);
-            float sign = Math.Sign(Vector3.Dot(Vector3.Cross(refDir, childProj), hingeAxis));
-            float signedDeg = MathF.Acos(cosAngle) * sign * (180f / MathF.PI);
-
-            float maxDeg = constraint.MaxHingeAngleDegrees != 0f
-                ? constraint.MaxHingeAngleDegrees
-                : constraint.MaxAngleDegrees;
-            float minDeg = constraint.MinAngleDegrees;
-            if (minDeg > maxDeg)
-                (minDeg, maxDeg) = (maxDeg, minDeg);
-
-            float clampedDeg = Math.Clamp(signedDeg, minDeg, maxDeg);
-            if (MathF.Abs(clampedDeg - signedDeg) > 1e-4f)
+            else if (spec.HasTargetRotation && FabrikSolver.IsFinite(spec.TargetRotation) && spec.TargetRotation.LengthSquared() > 1e-8f)
             {
-                Quaternion rot = Quaternion.CreateFromAxisAngle(hingeAxis, clampedDeg * (MathF.PI / 180f));
-                Vector3 clampedDir = Vector3.Transform(refDir, rot);
-                if (IsFinite(clampedDir))
-                    positions[index + 1] = positions[index] + clampedDir * segLength;
-            }
-        }
-    }
-
-    private void ApplySolvedTransforms(List<Entity> chain, Vector3[] worldPositions, int boneCount)
-    {
-        for (int i = 0; i < boneCount; i++)
-        {
-            Entity entity = chain[i];
-            if (entity == Entity.Null || !entity.IsAlive() || !entity.Has<TransformComponent>())
-                continue;
-
-            ref var transform = ref entity.Get<TransformComponent>();
-            Vector3D<double> posD = worldPositions[i].ToDouble();
-            if (!IsFinite(posD) || !IsFinite(transform.Scale))
-                continue;
-
-            if (i == 0)
-            {
-                if (entity.TryGet<ParentComponent>(out var p) &&
-                    p.Parent != Entity.Null &&
-                    p.Parent.IsAlive() &&
-                    p.Parent.Has<TransformComponent>())
-                {
-                    var parentWorld = p.Parent.Get<TransformComponent>().WorldMatrix;
-                    if (IsFinite(parentWorld) && Matrix4X4.Invert(parentWorld, out var invParent))
-                    {
-                        var localPos = Vector3D.Transform(posD, invParent);
-                        if (IsFinite(localPos))
-                            transform.Position = localPos;
-                    }
-                    else
-                    {
-                        transform.Position = posD;
-                    }
-                }
-                else
-                {
-                    transform.Position = posD;
-                }
+                newWorld = Quaternion.Normalize(spec.TargetRotation);
             }
             else
             {
-                Entity parentBone = chain[i - 1];
-                if (parentBone.IsAlive() && parentBone.Has<TransformComponent>())
-                {
-                    var parentWorld = parentBone.Get<TransformComponent>().WorldMatrix;
-                    if (IsFinite(parentWorld) && Matrix4X4.Invert(parentWorld, out var invParent))
-                    {
-                        var localPos = Vector3D.Transform(posD, invParent);
-                        if (IsFinite(localPos))
-                            transform.Position = localPos;
-                    }
-                    else
-                    {
-                        transform.Position = posD;
-                    }
-                }
-
-                if (i < boneCount - 1)
-                {
-                    Vector3 toChildWorld = worldPositions[i + 1] - worldPositions[i];
-                    if (toChildWorld.LengthSquared() > EpsilonSq)
-                    {
-                        Quaternion aimRot = SafeFromToRotation(Vector3.UnitZ, toChildWorld);
-                        if (IsFinite(aimRot))
-                            transform.Rotation = aimRot;
-                    }
-                }
+                // Effector keeps its local rotation; its world rotation follows the solved parent.
+                newWorld = Quaternion.Concatenate(SafeNormalize(transform.Rotation), solvedParentWorld);
             }
 
-            if (!entity.Has<TransformDirtyComponent>())
-                AddComponent(entity, new TransformDirtyComponent());
+            // local = world relative to the already-solved parent: world = local then parentWorld.
+            Quaternion local = SafeNormalize(Quaternion.Concatenate(newWorld, Quaternion.Inverse(solvedParentWorld)));
+            if (FabrikSolver.IsFinite(local))
+                transform.Rotation = local;
+
+            solvedParentWorld = Quaternion.Concatenate(SafeNormalize(transform.Rotation), solvedParentWorld);
         }
     }
 
-    private static Quaternion SafeFromToRotation(Vector3 fromDir, Vector3 toDir)
+    /// <summary>World rotation from local rotations up the hierarchy (ignores scale, robust to shear).</summary>
+    private static Quaternion ComputeWorldRotation(Entity entity)
     {
-        float fromLenSq = fromDir.LengthSquared();
-        float toLenSq = toDir.LengthSquared();
-        if (fromLenSq <= EpsilonSq || toLenSq <= EpsilonSq)
-            return Quaternion.Identity;
-
-        Vector3 f = fromDir / MathF.Sqrt(fromLenSq);
-        Vector3 t = toDir / MathF.Sqrt(toLenSq);
-        float dot = Math.Clamp(Vector3.Dot(f, t), -1f, 1f);
-
-        if (dot > 0.99999f)
-            return Quaternion.Identity;
-
-        if (dot < -0.99999f)
+        Quaternion q = Quaternion.Identity;
+        Entity current = entity;
+        for (int depth = 0; depth <= SkeletonHierarchy.MaxDepth && SkeletonHierarchy.IsAlive(current); depth++)
         {
-            Vector3 ortho = MathF.Abs(f.Y) < 0.9f
-                ? Vector3.Cross(f, Vector3.UnitY)
-                : Vector3.Cross(f, Vector3.UnitX);
-            return Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.Normalize(ortho), MathF.PI));
-        }
+            if (current.Has<TransformComponent>())
+                q = Quaternion.Concatenate(q, SafeNormalize(current.Get<TransformComponent>().Rotation));
 
-        Vector3 axis = Vector3.Normalize(Vector3.Cross(f, t));
-        Quaternion q = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(axis, MathF.Acos(dot)));
-        return IsFinite(q) ? q : Quaternion.Identity;
+            if (!SkeletonHierarchy.TryGetParent(current, out Entity parent)) break;
+            current = parent;
+        }
+        return SafeNormalize(q);
+    }
+
+    private static Quaternion SafeNormalize(Quaternion q)
+    {
+        float lenSq = q.LengthSquared();
+        return lenSq > 1e-12f && float.IsFinite(lenSq) ? Quaternion.Normalize(q) : Quaternion.Identity;
     }
 
     private void EnsureCapacity(int count)
     {
-        if (_positions.Length < count)
-        {
-            int newSize = Math.Max(count, _positions.Length * 2);
-            _positions = new Vector3[newSize];
-            _solvedWorldMatrices = new Matrix4X4<double>[newSize];
-        }
+        if (_positions.Length >= count) return;
 
-        if (_lengths.Length < Math.Max(1, count - 1))
-        {
-            _lengths = new float[Math.Max(1, count - 1) * 2];
-        }
+        int size = Math.Max(count, _positions.Length * 2);
+        _positions = new Vector3[size];
+        _initialPositions = new Vector3[size];
+        _lengths = new float[size];
+        _worldRotations = new Quaternion[size];
+        _limits = new FabrikJointLimit[size];
     }
-
-    private static bool IsFinite(in Vector3 v) =>
-        float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
-
-    private static bool IsFinite(in Quaternion q) =>
-        float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W);
-
-    private static bool IsFinite(in Vector3D<double> v) =>
-        double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
-
-    private static bool IsFinite(in Matrix4X4<double> m) =>
-        double.IsFinite(m.M11) && double.IsFinite(m.M12) && double.IsFinite(m.M13) && double.IsFinite(m.M14) &&
-        double.IsFinite(m.M21) && double.IsFinite(m.M22) && double.IsFinite(m.M23) && double.IsFinite(m.M24) &&
-        double.IsFinite(m.M31) && double.IsFinite(m.M32) && double.IsFinite(m.M33) && double.IsFinite(m.M34) &&
-        double.IsFinite(m.M41) && double.IsFinite(m.M42) && double.IsFinite(m.M43) && double.IsFinite(m.M44);
 }

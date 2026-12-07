@@ -124,31 +124,68 @@ public sealed class WidgetRenderSystem : EntitySystem
 
     private void DrawGraph(in WidgetGraphComponent graph, in WidgetRectComponent rect)
     {
-        int count = Math.Min(graph.SampleCount, graph.Samples.Length);
+        int count = Math.Min(graph.SampleCount, graph.Samples?.Length ?? 0);
+        int layers = graph.StackSamples != null && graph.StackColors != null
+            ? Math.Min(graph.StackLayers, graph.StackColors.Length)
+            : 0;
+        if (layers > 0 && (graph.StackStride < count || graph.StackSamples!.Length < layers * graph.StackStride))
+            layers = 0; // malformed stack data: fall back to the plain bars
+
         if (count <= 0 || rect.ComputedSize.X <= 0f || rect.ComputedSize.Y <= 0f) return;
 
         float max = graph.MaxValue;
         if (max <= 0f)
         {
             max = graph.TargetLine;
-            for (int i = 0; i < count; i++) max = MathF.Max(max, graph.Samples[i]);
+            for (int i = 0; i < count; i++)
+            {
+                max = MathF.Max(max, SafeValue(graph.Samples![i]));
+                if (layers > 0) max = MathF.Max(max, ColumnStackTotal(graph, layers, i));
+            }
             max = MathF.Max(max * 1.1f, 0.001f);
         }
 
         _renderer.SetClip(WidgetTree.Intersect(rect.ClipRect, new Vector4(rect.ComputedPosition, rect.ComputedSize.X, rect.ComputedSize.Y)));
 
         float barWidth = rect.ComputedSize.X / count;
+        float drawWidth = MathF.Max(1f, barWidth - (barWidth > 3f ? 1f : 0f));
         float bottom = rect.ComputedPosition.Y + rect.ComputedSize.Y;
+        float pxPerUnit = rect.ComputedSize.Y / max;
 
         for (int i = 0; i < count; i++)
         {
-            float value = graph.Samples[i];
-            float height = MathF.Min(value / max, 1f) * rect.ComputedSize.Y;
-            if (height < 0.5f) continue;
-
-            Vector4 color = value > graph.WarnThreshold ? graph.WarnColor : graph.BarColor;
             float x = rect.ComputedPosition.X + i * barWidth;
-            _renderer.DrawRect(new Vector2(x, bottom - height), new Vector2(MathF.Max(1f, barWidth - (barWidth > 3f ? 1f : 0f)), height), color);
+            float value = SafeValue(graph.Samples![i]);
+            float height = MathF.Min(value / max, 1f) * rect.ComputedSize.Y;
+
+            if (layers == 0)
+            {
+                if (height < 0.5f) continue;
+                Vector4 color = value > graph.WarnThreshold ? graph.WarnColor : graph.BarColor;
+                _renderer.DrawRect(new Vector2(x, bottom - height), new Vector2(drawWidth, height), color);
+                continue;
+            }
+
+            // Neutral, faint total behind the stack: time no system accounts for (present, waits) is the grey above
+            // the coloured layers. Kept colourless so it never reads as one of the series.
+            if (height >= 0.5f)
+                _renderer.DrawRect(new Vector2(x, bottom - height), new Vector2(drawWidth, height), new Vector4(0.55f, 0.55f, 0.58f, 0.22f));
+
+            // Stack bottom-up; segments accumulate in float so sub-pixel layers still push the next one up.
+            float y = bottom;
+            float top = rect.ComputedPosition.Y;
+            for (int l = 0; l < layers; l++)
+            {
+                float v = SafeValue(graph.StackSamples![l * graph.StackStride + i]);
+                float h = v * pxPerUnit;
+                if (h <= 0f) continue;
+
+                float segTop = MathF.Max(top, y - h);
+                if (y - segTop >= 0.5f)
+                    _renderer.DrawRect(new Vector2(x, segTop), new Vector2(drawWidth, y - segTop), graph.StackColors![l]);
+                y = segTop;
+                if (y <= top) break;
+            }
         }
 
         if (graph.TargetLine > 0f && graph.TargetLine < max)
@@ -158,6 +195,16 @@ public sealed class WidgetRenderSystem : EntitySystem
         }
 
         _renderer.SetClip(rect.ClipRect);
+    }
+
+    private static float SafeValue(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
+
+    private static float ColumnStackTotal(in WidgetGraphComponent graph, int layers, int column)
+    {
+        float sum = 0f;
+        for (int l = 0; l < layers; l++)
+            sum += SafeValue(graph.StackSamples[l * graph.StackStride + column]);
+        return sum;
     }
 
     private void DrawText(in WidgetTextComponent text, in WidgetRectComponent rect)

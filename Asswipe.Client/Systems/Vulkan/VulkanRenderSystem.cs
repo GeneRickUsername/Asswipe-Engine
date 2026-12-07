@@ -32,6 +32,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     private const int MaxInstancesPerBatch = 512;
 
+    private bool _boneOverflowWarned;
+    private bool _instanceOverflowWarned;
+
     // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
     private readonly QueryDescription _renderQueryDesc = new QueryDescription()
         .WithAll<RenderMeshComponent, TransformComponent>();
@@ -57,7 +60,14 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // =========================================================================
             // 1. UPDATE BONES & COLLECT / HIERARCHICALLY SORT BATCH ITEMS VIA QUERY
             // =========================================================================
-            uint currentBoneMatrixOffset = 0;
+            uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
+            int boneRegionBase = _gbuffer.BoneRegionBase(frameIndex);
+            int instanceRegionBase = _gbuffer.InstanceRegionBase(frameIndex);
+
+            // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
+            uint currentBoneMatrixOffset = 1;
+            _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()[boneRegionBase] = Matrix4x4.Identity;
+
             List<RenderBatchItem> items = new();
 
             Core.World.Query(in _renderQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
@@ -65,17 +75,28 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 uint meshId = meshComp.MeshId;
                 if (_mesh.GetMesh(meshId) == null) return;
 
-                // Update bones if entity is skinned
+                // Upload this frame's palette. Offsets are absolute indices into the bone SSBO (frame region base
+                // included) so the shader can index globalBones[] directly.
                 if (e.Has<SkinnedMeshComponent>())
                 {
                     ref var skinned = ref e.Get<SkinnedMeshComponent>();
-                    ReadOnlySpan<Matrix4x4> boneMatrices = skinned.FinalBoneMatrices;
+                    skinned.BoneMatrixOffset = 0;
 
-                    if (boneMatrices.Length > 0)
+                    Matrix4x4[]? palette = skinned.FinalBoneMatrices;
+                    if (skinned.PaletteValid && palette != null && palette.Length > 0)
                     {
-                        skinned.BoneTexelOffset = currentBoneMatrixOffset;
-                        boneMatrices.CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>().Slice((int)currentBoneMatrixOffset));
-                        currentBoneMatrixOffset += (uint)boneMatrices.Length;
+                        if (currentBoneMatrixOffset + (uint)palette.Length <= GBufferRenderPass.MaxBoneMatricesPerFrame)
+                        {
+                            palette.AsSpan().CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()
+                                .Slice(boneRegionBase + (int)currentBoneMatrixOffset, palette.Length));
+                            skinned.BoneMatrixOffset = (uint)boneRegionBase + currentBoneMatrixOffset;
+                            currentBoneMatrixOffset += (uint)palette.Length;
+                        }
+                        else if (!_boneOverflowWarned)
+                        {
+                            _boneOverflowWarned = true;
+                            LogWarning($"Bone SSBO full ({GBufferRenderPass.MaxBoneMatricesPerFrame} matrices per frame); extra skinned meshes draw in bind pose.");
+                        }
                     }
                 }
 
@@ -145,6 +166,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             string currentPipelineId = string.Empty;
             VulkanPipelineBuilder? currentPipeline = null;
             var itemSpan = CollectionsMarshal.AsSpan(items);
+            DescriptorSet* descriptorSets = stackalloc DescriptorSet[2]; // hoisted: stackalloc inside the loop grows the stack per batch
 
             while (batchStart < items.Count)
             {
@@ -160,7 +182,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 VulkanMeshAsset mesh = _mesh.GetMesh(firstItem.MeshId)!;
 
                 int batchSize = 0;
-                while (batchStart + batchSize < items.Count && batchSize < MaxInstancesPerBatch)
+                while (batchStart + batchSize < items.Count && batchSize < MaxInstancesPerBatch &&
+                       RenderFrameContext.GlobalInstanceOffset + batchSize < GBufferRenderPass.MaxInstancesPerFrame)
                 {
                     ref readonly var nextItem = ref itemSpan[batchStart + batchSize];
                     if (nextItem.PipelineId != firstItem.PipelineId ||
@@ -173,9 +196,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                     uint boneOffset = 0;
                     if (e.Has<SkinnedMeshComponent>())
-                        boneOffset = e.Get<SkinnedMeshComponent>().BoneTexelOffset;
+                        boneOffset = e.Get<SkinnedMeshComponent>().BoneMatrixOffset;
 
-                    mappedInstanceSsbo[(int)(RenderFrameContext.GlobalInstanceOffset + batchSize)] = new InstanceData
+                    mappedInstanceSsbo[instanceRegionBase + (int)(RenderFrameContext.GlobalInstanceOffset + batchSize)] = new InstanceData
                     {
                         WorldMatrix = transform.WorldMatrix.ToFloat(),
                         BoneBufferOffset = boneOffset
@@ -183,12 +206,21 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     batchSize++;
                 }
 
+                if (batchSize == 0)
+                {
+                    if (!_instanceOverflowWarned)
+                    {
+                        _instanceOverflowWarned = true;
+                        LogWarning($"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
+                    }
+                    break;
+                }
+
                 Buffer vBuffer = mesh.VertexBuffer;
                 ulong offset = 0;
                 _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
                 _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
 
-                DescriptorSet* descriptorSets = stackalloc DescriptorSet[2];
                 descriptorSets[0] = _material.DefaultMaterialDescriptorSet;
                 descriptorSets[1] = _gbuffer.SkinningDescriptorSet;
 
@@ -219,7 +251,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     instanceCount: (uint)batchSize,
                     firstIndex: 0,
                     vertexOffset: 0,
-                    firstInstance: RenderFrameContext.GlobalInstanceOffset
+                    firstInstance: (uint)instanceRegionBase + RenderFrameContext.GlobalInstanceOffset
                 );
 
                 RenderFrameContext.GlobalInstanceOffset += (uint)batchSize;

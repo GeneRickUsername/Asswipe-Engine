@@ -25,6 +25,36 @@ public sealed class SystemProfilerViewSystem : EntitySystem
 
     private enum SortMode { Average, Last, Max, Name }
 
+    // --- Stacked frame graph -------------------------------------------------------------------------------
+    // Each column is one frame; it stacks the Update() time of the systems with the largest on-screen peak, one
+    // colour each, plus an "Other" layer for the rest. Colours are the validated 8-slot categorical palette (dark
+    // steps) and stick to a system for as long as it stays in the top set, so a colour never jumps to another system
+    // just because the ranking moved. A ninth system folds into "Other" rather than getting a generated hue.
+
+    private const int StackSeries = 8;
+    private const int OtherLayer = StackSeries;
+    private const string OtherKey = "(other systems)";
+
+    private static readonly Vector4[] SeriesColors =
+    {
+        Hex(0x338ced), // blue
+        Hex(0xe76624), // orange
+        Hex(0x00a888), // aqua
+        Hex(0xd28e05), // yellow
+        Hex(0xe24d8b), // magenta
+        Hex(0x0aac23), // green
+        Hex(0x9887ef), // violet
+        Hex(0xeb6263), // red
+    };
+    private static readonly Vector4 OtherColor = Hex(0x6b6b6b);
+
+    private readonly float[] _stack = new float[(StackSeries + 1) * SystemProfiler.WindowSize];
+    private readonly Vector4[] _stackColors = new Vector4[StackSeries + 1];
+    private readonly string?[] _slotOwner = new string?[StackSeries];
+    private readonly Dictionary<SystemProfiler.SystemStats, float[]> _histories = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(SystemProfiler.SystemStats Stats, float ScreenMax)> _ranked = new();
+    private readonly List<Entity> _legendRows = new();
+
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -30;
 
@@ -46,6 +76,7 @@ public sealed class SystemProfilerViewSystem : EntitySystem
         {
             _window = Entity.Null;
             _rows.Clear();
+            _legendRows.Clear();
             _pending.Clear();
             return;
         }
@@ -54,6 +85,7 @@ public sealed class SystemProfilerViewSystem : EntitySystem
         {
             _window = window;
             _rows.Clear();
+            _legendRows.Clear();
             _refreshTimer = 0f;
 
             // 'profiler <SystemName>' opens with that system selected.
@@ -99,6 +131,8 @@ public sealed class SystemProfilerViewSystem : EntitySystem
                 break;
             case "profiler:reset":
                 profiler.Reset();
+                _histories.Clear();
+                Array.Clear(_slotOwner);
                 break;
             case "profiler:more":
                 _showAll = !_showAll;
@@ -116,6 +150,7 @@ public sealed class SystemProfilerViewSystem : EntitySystem
         int frameCount = profiler.CopyFrameHistory(_frameSamples);
         SetText("Summary", $"{FrameGraphSystem.Describe(_frameSamples.AsSpan(0, frameCount))}  [{profiler.Systems.Count} systems{(profiler.Enabled ? "" : ", paused")}]");
         SetGraph("FrameGraphView", _frameSamples, frameCount);
+        UpdateStackedGraph(profiler, frameCount);
 
         // Rank
         _sorted.Clear();
@@ -181,6 +216,133 @@ public sealed class SystemProfilerViewSystem : EntitySystem
             SetCell(row, "PercentCell", $"{stats.PercentOfFrame:F1}", null);
         }
     }
+
+    /// <summary>Builds the stacked layers for FrameGraphView and refreshes the legend.</summary>
+    private void UpdateStackedGraph(SystemProfiler profiler, int frameCount)
+    {
+        int n = frameCount;
+        Array.Clear(_stack);
+
+        // Per-system history aligned with the frame history (oldest first), and the peak among those columns.
+        _ranked.Clear();
+        foreach (var stats in profiler.Systems)
+        {
+            if (!_histories.TryGetValue(stats, out var history))
+            {
+                history = new float[SystemProfiler.WindowSize];
+                _histories[stats] = history;
+            }
+
+            int copied = stats.CopyHistory(history, profiler.Head, n);
+            float peak = 0f;
+            for (int i = 0; i < copied; i++)
+                if (float.IsFinite(history[i]) && history[i] > peak) peak = history[i];
+
+            _ranked.Add((stats, peak));
+        }
+
+        _ranked.Sort((a, b) => b.ScreenMax.CompareTo(a.ScreenMax));
+
+        // Top set: systems that actually show up (peak > 0), at most StackSeries of them.
+        int topCount = 0;
+        while (topCount < _ranked.Count && topCount < StackSeries && _ranked[topCount].ScreenMax > 0f) topCount++;
+
+        // Sticky colour slots: free the slots of systems that left the top set, then give newcomers the lowest free slot.
+        for (int slot = 0; slot < StackSeries; slot++)
+        {
+            string? owner = _slotOwner[slot];
+            if (owner == null) continue;
+            bool stillTop = false;
+            for (int r = 0; r < topCount; r++)
+                if (_ranked[r].Stats.Name == owner) { stillTop = true; break; }
+            if (!stillTop) _slotOwner[slot] = null;
+        }
+
+        var slotOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int slot = 0; slot < StackSeries; slot++)
+            if (_slotOwner[slot] != null) slotOf[_slotOwner[slot]!] = slot;
+
+        for (int r = 0; r < topCount; r++)
+        {
+            string name = _ranked[r].Stats.Name;
+            if (slotOf.ContainsKey(name)) continue;
+            int free = Array.IndexOf(_slotOwner, null);
+            if (free < 0) break;
+            _slotOwner[free] = name;
+            slotOf[name] = free;
+        }
+
+        // Layers: slot l = palette colour l (stacked bottom-up in slot order), last layer = everything else.
+        float otherPeak = 0f;
+        foreach (var (stats, _) in _ranked)
+        {
+            var history = _histories[stats];
+            int layer = slotOf.TryGetValue(stats.Name, out int slot) ? slot : OtherLayer;
+            int baseIndex = layer * SystemProfiler.WindowSize;
+            for (int i = 0; i < n; i++)
+                if (float.IsFinite(history[i]) && history[i] > 0f) _stack[baseIndex + i] += history[i];
+        }
+
+        for (int i = 0; i < n; i++)
+            otherPeak = MathF.Max(otherPeak, _stack[OtherLayer * SystemProfiler.WindowSize + i]);
+
+        for (int l = 0; l < StackSeries; l++) _stackColors[l] = SeriesColors[l];
+        _stackColors[OtherLayer] = OtherColor;
+
+        Entity graphWidget = Proto.FindWidget(_window, "FrameGraphView");
+        if (graphWidget.IsAlive() && graphWidget.Has<WidgetGraphComponent>())
+        {
+            ref var graph = ref graphWidget.Get<WidgetGraphComponent>();
+            graph.StackSamples = _stack;
+            graph.StackColors = _stackColors;
+            graph.StackLayers = StackSeries + 1;
+            graph.StackStride = SystemProfiler.WindowSize;
+        }
+
+        // Legend: one row per coloured system, largest on-screen peak first, then "Other".
+        Entity legend = Proto.FindWidget(_window, "Legend");
+        if (!legend.IsAlive()) return;
+
+        int rowsNeeded = topCount + (otherPeak > 0f ? 1 : 0);
+        while (_legendRows.Count < rowsNeeded)
+        {
+            Entity row = Proto.SpawnWidget("ProfilerLegendRow", parent: legend);
+            if (row == Entity.Null) break;
+            _legendRows.Add(row);
+        }
+
+        for (int i = 0; i < _legendRows.Count; i++)
+        {
+            Entity row = _legendRows[i];
+            if (!row.IsAlive()) continue;
+
+            bool used = i < rowsNeeded;
+            row.Get<WidgetComponent>().Visible = used;
+            if (!used) continue;
+
+            bool isOther = i >= topCount;
+            string key = isOther ? OtherKey : _ranked[i].Stats.Name;
+            Vector4 swatch = isOther ? OtherColor : SeriesColors[slotOf[key]];
+            float peak = isOther ? otherPeak : _ranked[i].ScreenMax;
+            int otherCount = Math.Max(0, _ranked.Count - topCount);
+
+            ref var listRow = ref row.Get<ListRowComponent>();
+            listRow.Index = i;
+            listRow.Key = isOther ? string.Empty : key;
+            listRow.Selected = !isOther && key == _selected;
+
+            Entity swatchWidget = Proto.FindWidget(row, "Swatch");
+            if (swatchWidget.IsAlive() && swatchWidget.Has<WidgetPanelComponent>())
+                swatchWidget.Get<WidgetPanelComponent>().Color = swatch;
+
+            SetCell(row, "NameCell", isOther ? $"Other ({otherCount} systems)" : $"{key}.Update()", listRow.Selected ? TextHot : TextNormal);
+            SetCell(row, "PhaseCell", isOther ? "" : _ranked[i].Stats.Phase.ToString(), null);
+            SetCell(row, "MaxCell", $"max {peak:F3} ms", null);
+        }
+    }
+
+    private static Vector4 Hex(int rgb) =>
+        new(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
 
     private void SetCell(Entity row, string name, string text, Vector4? color)
     {

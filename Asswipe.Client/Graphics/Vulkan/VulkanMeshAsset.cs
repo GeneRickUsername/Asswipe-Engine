@@ -63,7 +63,14 @@ public sealed class AssimpNodeData
 
 public sealed class AssimpSkeletonData
 {
+    /// <summary>Scene root of the imported node tree; local transforms are in System.Numerics (row-vector) form.</summary>
     public AssimpNodeData RootNode = null!;
+
+    /// <summary>Bone name -> (palette slot, inverse bind matrix).</summary>
     public Dictionary<string, (uint Index, Matrix4x4 InvBindPose)> BoneInfo = new();
+
+    /// <summary>Palette slot -> bone name.</summary>
+    public string[] BoneNames = Array.Empty<string>();
+
     public uint BoneCount;
 }

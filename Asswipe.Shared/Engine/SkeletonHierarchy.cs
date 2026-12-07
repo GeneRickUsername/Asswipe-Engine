@@ -1,0 +1,191 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Engine;
+
+/// <summary>
+/// Helpers for skeletons that are assembled purely from the entity hierarchy (<see cref="ParentComponent"/> /
+/// <see cref="ChildrenComponent"/>). Everything that needs "the bones of this rig" (skinning, animation, IK, gait)
+/// walks the hierarchy through here instead of trusting a flat array, so re-parented, despawned or rebuilt bones are
+/// picked up without stale caches.
+/// </summary>
+public static class SkeletonHierarchy
+{
+    /// <summary>Guard against cycles or runaway hierarchies.</summary>
+    public const int MaxDepth = 256;
+
+    /// <summary>
+    /// Depth-first, pre-order walk of <paramref name="root"/>'s subtree (parents always before their children, siblings in
+    /// <see cref="ChildrenComponent"/> order). <paramref name="root"/> itself is included when <paramref name="includeRoot"/>.
+    /// Dead entities and cycles are skipped.
+    /// </summary>
+    public static void CollectSubtree(Entity root, List<Entity> output, bool includeRoot = true, bool bonesOnly = false)
+    {
+        if (!IsAlive(root)) return;
+
+        var visited = new HashSet<Entity>();
+        var stack = new Stack<(Entity Entity, int Depth)>();
+        stack.Push((root, 0));
+
+        while (stack.Count > 0)
+        {
+            var (entity, depth) = stack.Pop();
+            if (!IsAlive(entity) || !visited.Add(entity) || depth > MaxDepth)
+                continue;
+
+            bool emit = (includeRoot || entity != root) && (!bonesOnly || entity.Has<BoneComponent>());
+            if (emit) output.Add(entity);
+
+            if (!entity.Has<ChildrenComponent>()) continue;
+            var children = entity.Get<ChildrenComponent>().Entities;
+            if (children == null) continue;
+
+            // Push in reverse so the first child is visited first.
+            for (int i = children.Count - 1; i >= 0; i--)
+                stack.Push((children[i], depth + 1));
+        }
+    }
+
+    /// <summary>
+    /// Fills <paramref name="map"/> with bone name -> bone entity for every <see cref="BoneComponent"/> under
+    /// <paramref name="root"/>. The first bone in hierarchy order wins on duplicate names; the count of duplicates is returned.
+    /// </summary>
+    public static int BuildBoneNameMap(Entity root, Dictionary<string, Entity> map)
+    {
+        map.Clear();
+        var bones = new List<Entity>();
+        CollectSubtree(root, bones, includeRoot: true, bonesOnly: true);
+
+        int duplicates = 0;
+        foreach (var bone in bones)
+        {
+            string name = bone.Get<BoneComponent>().BoneName;
+            if (string.IsNullOrEmpty(name)) continue;
+            if (!map.TryAdd(name, bone)) duplicates++;
+        }
+
+        return duplicates;
+    }
+
+    /// <summary>
+    /// Rebuilds <see cref="SkeletonComponent.BoneEntities"/> (palette slot -> entity) from the hierarchy under
+    /// <see cref="SkeletonComponent.RootBone"/>. Returns the number of slots that have a live bone.
+    /// Bones whose index is out of range or already taken are ignored (and counted in <paramref name="conflicts"/>).
+    /// </summary>
+    public static int RebuildBoneTable(ref SkeletonComponent skeleton, out int conflicts)
+    {
+        conflicts = 0;
+        int count = skeleton.BoneCount;
+        if (skeleton.BoneEntities == null || skeleton.BoneEntities.Length != count)
+            skeleton.BoneEntities = new Entity[count];
+
+        // default(Entity) is a valid id (0), not Entity.Null, so empty slots must be filled explicitly.
+        Array.Fill(skeleton.BoneEntities, Entity.Null);
+
+        var bones = new List<Entity>();
+        CollectSubtree(skeleton.RootBone, bones, includeRoot: true, bonesOnly: true);
+
+        int assigned = 0;
+        foreach (var bone in bones)
+        {
+            uint index = bone.Get<BoneComponent>().BoneIndex;
+            if (index >= (uint)count || skeleton.BoneEntities[index] != Entity.Null)
+            {
+                conflicts++;
+                continue;
+            }
+
+            skeleton.BoneEntities[index] = bone;
+            assigned++;
+        }
+
+        return assigned;
+    }
+
+    /// <summary>Returns the live parent of <paramref name="entity"/>, if any.</summary>
+    public static bool TryGetParent(Entity entity, out Entity parent)
+    {
+        parent = Entity.Null;
+        if (!IsAlive(entity) || !entity.Has<ParentComponent>()) return false;
+
+        parent = entity.Get<ParentComponent>().Parent;
+        return IsAlive(parent) && parent != entity;
+    }
+
+    /// <summary>
+    /// World matrix computed fresh from the local transforms of <paramref name="entity"/> and all its ancestors, so it is
+    /// correct even when <see cref="TransformComponent.WorldMatrix"/> has not been propagated yet this frame.
+    /// </summary>
+    public static Matrix4X4<double> ComputeWorldMatrix(Entity entity) => ComputeMatrixRelativeTo(entity, Entity.Null);
+
+    /// <summary>
+    /// Product of local matrices from <paramref name="entity"/> up to, but excluding, <paramref name="ancestor"/>
+    /// (row-vector order: <c>local(entity) * local(parent) * ...</c>). With <see cref="Entity.Null"/> this is the world matrix.
+    /// </summary>
+    public static Matrix4X4<double> ComputeMatrixRelativeTo(Entity entity, Entity ancestor)
+    {
+        Matrix4X4<double> result = Matrix4X4<double>.Identity;
+        Entity current = entity;
+
+        for (int depth = 0; depth <= MaxDepth && IsAlive(current) && current != ancestor; depth++)
+        {
+            if (current.Has<TransformComponent>())
+                result *= current.Get<TransformComponent>().LocalMatrix;
+
+            if (!TryGetParent(current, out Entity parent)) break;
+            current = parent;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Writes <see cref="TransformComponent.WorldMatrix"/> for <paramref name="root"/> and its whole subtree, given the
+    /// parent's world matrix. Used after IK so the rest of the frame (render, debug draws) sees the solved pose immediately.
+    /// </summary>
+    public static void PropagateWorldMatrices(Entity root, in Matrix4X4<double> parentWorld)
+    {
+        if (!IsAlive(root)) return;
+
+        var stack = new Stack<(Entity Entity, Matrix4X4<double> ParentWorld, int Depth)>();
+        stack.Push((root, parentWorld, 0));
+
+        while (stack.Count > 0)
+        {
+            var (entity, parent, depth) = stack.Pop();
+            if (!IsAlive(entity) || depth > MaxDepth) continue;
+
+            Matrix4X4<double> world = parent;
+            if (entity.Has<TransformComponent>())
+            {
+                ref var transform = ref entity.Get<TransformComponent>();
+                world = transform.LocalMatrix * parent;
+                transform.WorldMatrix = world;
+            }
+
+            if (!entity.Has<ChildrenComponent>()) continue;
+            var children = entity.Get<ChildrenComponent>().Entities;
+            if (children == null) continue;
+
+            for (int i = children.Count - 1; i >= 0; i--)
+                stack.Push((children[i], world, depth + 1));
+        }
+    }
+
+    public static bool IsAlive(Entity entity) => entity != Entity.Null && entity.IsAlive();
+
+    public static bool IsFinite(in Matrix4x4 m) =>
+        float.IsFinite(m.M11) && float.IsFinite(m.M12) && float.IsFinite(m.M13) && float.IsFinite(m.M14) &&
+        float.IsFinite(m.M21) && float.IsFinite(m.M22) && float.IsFinite(m.M23) && float.IsFinite(m.M24) &&
+        float.IsFinite(m.M31) && float.IsFinite(m.M32) && float.IsFinite(m.M33) && float.IsFinite(m.M34) &&
+        float.IsFinite(m.M41) && float.IsFinite(m.M42) && float.IsFinite(m.M43) && float.IsFinite(m.M44);
+
+    public static bool IsFinite(in Matrix4X4<double> m) =>
+        double.IsFinite(m.M11) && double.IsFinite(m.M12) && double.IsFinite(m.M13) && double.IsFinite(m.M14) &&
+        double.IsFinite(m.M21) && double.IsFinite(m.M22) && double.IsFinite(m.M23) && double.IsFinite(m.M24) &&
+        double.IsFinite(m.M31) && double.IsFinite(m.M32) && double.IsFinite(m.M33) && double.IsFinite(m.M34) &&
+        double.IsFinite(m.M41) && double.IsFinite(m.M42) && double.IsFinite(m.M43) && double.IsFinite(m.M44);
+}

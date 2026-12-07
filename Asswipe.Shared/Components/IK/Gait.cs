@@ -32,20 +32,29 @@ public struct ProceduralLocomotionComponent : IComponent
 }
 public struct FabrikChainSpec
 {
+    /// <summary>Topmost bone of the chain. Empty = walk up <see cref="MaxChainLength"/> parents from the effector.</summary>
     public string SourceBone;
     public string EndEffectorBone;
-    public readonly int ChainLength => ResolvedEntities.Count;
+
+    /// <summary>Most parent hops from the effector when resolving the chain (0 = up to 16, or until <see cref="SourceBone"/>).</summary>
+    public int MaxChainLength;
+
+    /// <summary>Joints in the resolved chain (0 until resolved).</summary>
+    public readonly int ChainLength => ResolvedEntities?.Count ?? 0;
+
     public int Iterations;
     public float Tolerance;
 
     // Target transform data in world space
     public Vector3D<double> TargetPosition;
+
+    /// <summary>World rotation for the end effector when <see cref="HasTargetRotation"/>; otherwise it keeps its local rotation.</summary>
     public Quaternion TargetRotation;
     public bool HasTargetRotation;
 
-    // Cached chain entities from Source/Root (0) to End-Effector (N-1)
-    public bool IsResolved;
-    public List<Entity> ResolvedEntities;
+    // Cached chain entities from Source/Root (0) to End-Effector (N-1), linked by ParentComponent.
+    [YamlDotNet.Serialization.YamlIgnore] public bool IsResolved;
+    [YamlDotNet.Serialization.YamlIgnore] public List<Entity> ResolvedEntities;
 }
 
 public struct FabrikChainSourceComponent : IComponent
@@ -65,10 +74,10 @@ public struct IKJointConstraintComponent : IComponent
     public IKConstraintType Type;
 
     // Cone Constraint Parameters
-    public float MaxAngleDegrees;   // Max deflection from parent direction (e.g., 45Ã‚Â°)
+    public float MaxAngleDegrees;   // Max deflection from parent direction, degrees (e.g. 45)
 
     // Hinge Constraint Parameters
-    public Vector3 HingeAxis;       // Local axis allowed to rotate around (e.g., Vector3.UnitX)
-    public float MinAngleDegrees;   // Min limit (e.g., 0Ã‚Â°)
-    public float MaxHingeAngleDegrees; // Max limit (e.g., 140Ã‚Â°)
+    public Vector3 HingeAxis;       // Axis in the joint bone's local space (rotated to world by the bone's pre-solve world rotation)
+    public float MinAngleDegrees;   // Min limit, degrees (e.g. 0)
+    public float MaxHingeAngleDegrees; // Max limit, degrees (e.g. 140)
 }
