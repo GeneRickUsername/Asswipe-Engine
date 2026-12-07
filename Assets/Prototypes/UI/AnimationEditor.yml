@@ -5,6 +5,9 @@
 #   anim:bone-prev / anim:bone-next / anim:hops-dec / anim:hops-inc / anim:effector-add
 #   anim:effector-select (rows and markers) / anim:effector-remove / anim:effector-toggle / anim:effector-snap
 #   anim:nudge:<axis><sign>  e.g. anim:nudge:x+ (moves the selected effector 2 cm in rig space)
+#   anim:turn:<axis><sign>   e.g. anim:turn:y- (turns the selected effector 15 deg about a gizmo axis; switches its rotation on)
+#   anim:rot-toggle (effector drives the bone's rotation too, or position only) / anim:gizmo-space (local / world axes)
+# The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
 #   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset
 
 - type: widget
@@ -296,7 +299,73 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [96, 26]
+          size: [38, 26]
+        - type: WidgetText
+          text: RX-
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:turn:x-
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [38, 26]
+        - type: WidgetText
+          text: RX+
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:turn:x+
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [38, 26]
+        - type: WidgetText
+          text: RY-
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:turn:y-
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [38, 26]
+        - type: WidgetText
+          text: RY+
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:turn:y+
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [38, 26]
+        - type: WidgetText
+          text: RZ-
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:turn:z-
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [38, 26]
+        - type: WidgetText
+          text: RZ+
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:turn:z+
+      - widget: SmallButton
+        name: GizmoSpaceButton
+        components:
+        - type: WidgetRect
+          size: [44, 26]
+        - type: WidgetText
+          text: Local
+          padding: [2, 4, 2, 4]
+        - type: WidgetClickAction
+          action: anim:gizmo-space
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [62, 26]
         - type: WidgetText
           text: On / off
         - type: WidgetClickAction
@@ -304,15 +373,24 @@
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [96, 26]
+          size: [62, 26]
         - type: WidgetText
-          text: Snap to bone
+          text: Snap
         - type: WidgetClickAction
           action: anim:effector-snap
+      - widget: SmallButton
+        name: RotationButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: Rotation off
+        - type: WidgetClickAction
+          action: anim:rot-toggle
       - widget: DangerButton
         components:
         - type: WidgetRect
-          size: [92, 26]
+          size: [70, 26]
         - type: WidgetText
           text: Remove
           fontSize: 14
@@ -407,4 +485,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB drag a marker: move effector   Esc: back"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB drag a marker: move effector   arrows/rings: move/rotate   Esc: back"

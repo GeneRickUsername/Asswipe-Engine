@@ -68,6 +68,10 @@ public sealed class AnimationEditorSystem : EntitySystem
         public string SourceBone = string.Empty;
         public int ParentHops = DefaultHops;
         public Vector3 Local;          // rig frame, metres
+        /// <summary>Target rotation of the bone in the rig frame (used when <see cref="UseRotation"/>).</summary>
+        public Quaternion Rotation = Quaternion.Identity;
+        /// <summary>The solver turns the effector bone to <see cref="Rotation"/>; off = position only.</summary>
+        public bool UseRotation;
         public bool Enabled = true;
     }
 
@@ -75,7 +79,7 @@ public sealed class AnimationEditorSystem : EntitySystem
     private Entity _root = Entity.Null;
     private Entity _status = Entity.Null, _protoLabel = Entity.Null, _protoInput = Entity.Null, _boneLabel = Entity.Null,
         _hopsLabel = Entity.Null, _effectorList = Entity.Null, _selectedLabel = Entity.Null, _poseLabel = Entity.Null,
-        _poseInput = Entity.Null;
+        _poseInput = Entity.Null, _rotationButton = Entity.Null, _gizmoSpaceButton = Entity.Null;
     private readonly List<Entity> _rows = new();
     private readonly List<Entity> _markers = new();
 
@@ -115,6 +119,10 @@ public sealed class AnimationEditorSystem : EntitySystem
 
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
+    /// <summary>Move/rotate widget on the selected effector.</summary>
+    public TransformGizmo Gizmo { get; } = new();
+    private const float TurnStep = 15f;
+
     /// <summary>The previewed rig root (Entity.Null when the editor is closed).</summary>
     public Entity PreviewEntity => _preview;
 
@@ -143,6 +151,7 @@ public sealed class AnimationEditorSystem : EntitySystem
             {
                 UpdateResnap();
                 UpdateDrag();
+                UpdateGizmo();
                 WriteChainTargets();
             }
         }
@@ -173,6 +182,8 @@ public sealed class AnimationEditorSystem : EntitySystem
         _selectedLabel = Proto.FindWidget(root, "SelectedLabel");
         _poseLabel = Proto.FindWidget(root, "PoseLabel");
         _poseInput = Proto.FindWidget(root, "PoseIdInput");
+        _rotationButton = Proto.FindWidget(root, "RotationButton");
+        _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
         _rows.Clear();
         _markers.Clear();
 
@@ -212,7 +223,8 @@ public sealed class AnimationEditorSystem : EntitySystem
         _suspendedCameras.Clear();
 
         // The widgets died with the screen; forget the handles.
-        _root = _status = _protoLabel = _protoInput = _boneLabel = _hopsLabel = _effectorList = _selectedLabel = _poseLabel = _poseInput = Entity.Null;
+        _root = _status = _protoLabel = _protoInput = _boneLabel = _hopsLabel = _effectorList = _selectedLabel = _poseLabel = _poseInput =
+            _rotationButton = _gizmoSpaceButton = Entity.Null;
         _rows.Clear();
         _markers.Clear();
         _dragEffector = -1;
@@ -380,7 +392,11 @@ public sealed class AnimationEditorSystem : EntitySystem
         foreach (var e in pose.Effectors)
         {
             if (string.IsNullOrWhiteSpace(e.Bone) || !_boneLookup.ContainsKey(e.Bone)) continue;
-            _effectors.Add(new Effector { Bone = e.Bone, SourceBone = e.SourceBone ?? string.Empty, ParentHops = Math.Max(1, e.ParentHops), Local = e.Target, Enabled = true });
+            _effectors.Add(new Effector
+            {
+                Bone = e.Bone, SourceBone = e.SourceBone ?? string.Empty, ParentHops = Math.Max(1, e.ParentHops), Local = e.Target, Enabled = true,
+                UseRotation = e.Rotation.HasValue, Rotation = e.Rotation is { } r ? Quaternion.Normalize(r) : Quaternion.Identity
+            });
         }
         _selected = _effectors.Count > 0 ? 0 : -1;
         _chainsDirty = true;
@@ -408,7 +424,7 @@ public sealed class AnimationEditorSystem : EntitySystem
                     Iterations = 16,
                     Tolerance = 0.0005f,
                     TargetRotation = Quaternion.Identity,
-                    HasTargetRotation = false,
+                    HasTargetRotation = e.UseRotation,
                     ResolvedEntities = new List<Entity>(8)
                 });
             }
@@ -424,6 +440,9 @@ public sealed class AnimationEditorSystem : EntitySystem
             if (c >= source.Chains.Count) break;
             var spec = source.Chains[c];
             spec.TargetPosition = frame.ToWorld(e.Local);
+            // Effector rotations are stored in the rig frame; the solver wants world.
+            spec.HasTargetRotation = e.UseRotation;
+            spec.TargetRotation = e.UseRotation ? Quaternion.Normalize(Quaternion.Concatenate(e.Rotation, frame.Rotation)) : Quaternion.Identity;
             source.Chains[c] = spec;
             c++;
         }
@@ -450,7 +469,10 @@ public sealed class AnimationEditorSystem : EntitySystem
         {
             var frame = PoseAuthoring.GetRigFrame(_preview);
             foreach (var e in _effectors)
+            {
                 e.Local = frame.ToLocal(BoneWorldPosition(e.Bone));
+                e.Rotation = BoneRigRotation(e.Bone, frame);
+            }
             _resnapStage = 0;
             _chainsDirty = true;
             _uiDirty = true;
@@ -482,6 +504,12 @@ public sealed class AnimationEditorSystem : EntitySystem
         if (action.StartsWith("anim:nudge:", StringComparison.Ordinal))
         {
             Nudge(action["anim:nudge:".Length..]);
+            return;
+        }
+
+        if (action.StartsWith("anim:turn:", StringComparison.Ordinal))
+        {
+            Turn(action["anim:turn:".Length..]);
             return;
         }
 
@@ -536,7 +564,28 @@ public sealed class AnimationEditorSystem : EntitySystem
 
             case "anim:effector-snap":
                 if (!HasSelection() || !_rigReady) break;
-                _effectors[_selected].Local = PoseAuthoring.GetRigFrame(_preview).ToLocal(BoneWorldPosition(_effectors[_selected].Bone));
+                {
+                    var frame = PoseAuthoring.GetRigFrame(_preview);
+                    _effectors[_selected].Local = frame.ToLocal(BoneWorldPosition(_effectors[_selected].Bone));
+                    _effectors[_selected].Rotation = BoneRigRotation(_effectors[_selected].Bone, frame);
+                }
+                break;
+
+            case "anim:rot-toggle":
+                if (!HasSelection() || !_rigReady) break;
+                {
+                    var e = _effectors[_selected];
+                    // Turning it on starts from where the bone is now, so nothing jumps.
+                    if (!e.UseRotation) e.Rotation = BoneRigRotation(e.Bone, PoseAuthoring.GetRigFrame(_preview));
+                    e.UseRotation = !e.UseRotation;
+                    _chainsDirty = true;
+                    SetStatus(e.UseRotation ? $"'{e.Bone}' now follows its effector's rotation too." : $"'{e.Bone}' effector is position-only.");
+                }
+                break;
+
+            case "anim:gizmo-space":
+                Gizmo.Local = !Gizmo.Local;
+                SetStatus(Gizmo.Local ? "Gizmo axes follow the effector's rotation." : "Gizmo axes are the world axes.");
                 break;
 
             case "anim:effectors-reset":
@@ -623,6 +672,107 @@ public sealed class AnimationEditorSystem : EntitySystem
         _effectors[_selected].Local += delta;
     }
 
+    /// <summary>Turns the selected effector about one of the gizmo's axes (rotation buttons), switching its rotation on.</summary>
+    private void Turn(string axis)
+    {
+        if (!HasSelection() || !_rigReady || axis.Length != 2) return;
+        int i = axis[0] switch { 'x' => 0, 'y' => 1, 'z' => 2, _ => -1 };
+        if (i < 0) return;
+        var e = _effectors[_selected];
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        if (!e.UseRotation) { e.Rotation = BoneRigRotation(e.Bone, frame); e.UseRotation = true; _chainsDirty = true; }
+        Quaternion world = Quaternion.Concatenate(e.Rotation, frame.Rotation);
+        world = Gizmo.Turn(world, i, axis[1] == '-' ? -TurnStep : TurnStep);
+        e.Rotation = Quaternion.Normalize(Quaternion.Concatenate(world, Quaternion.Inverse(frame.Rotation)));
+    }
+
+    /// <summary>World rotation of a bone (local rotations up the hierarchy, like the solver).</summary>
+    private Quaternion BoneWorldRotation(string bone)
+    {
+        if (!_boneLookup.TryGetValue(bone, out var entity) || !SkeletonHierarchy.IsAlive(entity)) return Quaternion.Identity;
+        Quaternion q = Quaternion.Identity;
+        Entity current = entity;
+        for (int depth = 0; depth <= SkeletonHierarchy.MaxDepth && SkeletonHierarchy.IsAlive(current); depth++)
+        {
+            if (current.Has<TransformComponent>())
+            {
+                var r = current.Get<TransformComponent>().Rotation;
+                if (r.LengthSquared() > 1e-12f) q = Quaternion.Concatenate(q, Quaternion.Normalize(r));
+            }
+            if (!SkeletonHierarchy.TryGetParent(current, out var parent)) break;
+            current = parent;
+        }
+        return Quaternion.Normalize(q);
+    }
+
+    /// <summary>A bone's current rotation in the rig frame (what an effector rotation is stored as).</summary>
+    private Quaternion BoneRigRotation(string bone, PoseAuthoring.RigFrame frame) =>
+        Quaternion.Normalize(Quaternion.Concatenate(BoneWorldRotation(bone), Quaternion.Inverse(frame.Rotation)));
+
+    /// <summary>World pose the gizmo shows for an effector: its target, and its target rotation (or the bone's when off).</summary>
+    public bool TryGetEffectorWorldPose(int index, out Vector3D<double> position, out Quaternion rotation)
+    {
+        position = default;
+        rotation = Quaternion.Identity;
+        if (!_rigReady || index < 0 || index >= _effectors.Count) return false;
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        var e = _effectors[index];
+        position = frame.ToWorld(e.Local);
+        rotation = e.UseRotation ? Quaternion.Normalize(Quaternion.Concatenate(e.Rotation, frame.Rotation)) : BoneWorldRotation(e.Bone);
+        return true;
+    }
+
+    /// <summary>World position of the editor camera (gizmo sizing).</summary>
+    public Vector3D<double> CameraPosition => SkeletonHierarchy.IsAlive(_camera) ? _camera.Get<TransformComponent>().Position : PreviewOrigin;
+
+    /// <summary>Selected effector index, its bone, and whether it drives rotation (tests, tools).</summary>
+    public int SelectedEffector => _selected;
+    public string SelectedBone => HasSelection() ? _effectors[_selected].Bone : string.Empty;
+    public bool SelectedUsesRotation => HasSelection() && _effectors[_selected].UseRotation;
+
+    /// <summary>Runs an editor action by name (buttons, console and tests use the same path).</summary>
+    public void Run(string action, string text = "") => Handle(action, Entity.Null, text);
+
+    /// <summary>World rotation of a bone in the preview (tests).</summary>
+    public Quaternion PreviewBoneRotation(string bone) => BoneWorldRotation(bone);
+
+    /// <summary>The pose picked in the pose list (tests).</summary>
+    public string CurrentPoseLabel => _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : string.Empty;
+
+    /// <summary>Selects the effector on a bone (tests).</summary>
+    public bool SelectEffector(string bone)
+    {
+        int i = _effectors.FindIndex(x => x.Bone == bone);
+        if (i < 0) return false;
+        Select(i);
+        _uiDirty = true;
+        return true;
+    }
+
+    /// <summary>
+    /// The gizmo on the selected effector: arrows move the target along an axis, rings turn it (and switch the effector's
+    /// rotation on). The centre is the marker, which keeps its camera-plane drag.
+    /// </summary>
+    private void UpdateGizmo()
+    {
+        if (!HasSelection() || !_effectors[_selected].Enabled) { return; }
+        if (!TryGetEffectorWorldPose(_selected, out var pos, out var rot)) return;
+        bool allow = _dragEffector < 0 && !Input.IsMouseCapturedByUi;
+        Gizmo.ShowMove = true;
+        var before = rot;
+        if (!Gizmo.Update(ref pos, ref rot, CameraPosition, allow)) return;
+
+        var e = _effectors[_selected];
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        e.Local = frame.ToLocal(pos);
+        if (Gizmo.Active is TransformGizmo.Handle.RotateX or TransformGizmo.Handle.RotateY or TransformGizmo.Handle.RotateZ)
+        {
+            if (!e.UseRotation) { e.UseRotation = true; _chainsDirty = true; }
+            e.Rotation = Quaternion.Normalize(Quaternion.Concatenate(rot, Quaternion.Inverse(frame.Rotation)));
+        }
+        _uiDirty = true;
+    }
+
     private void LoadPose(string? id)
     {
         if (!SkeletonHierarchy.IsAlive(_preview) || !_preview.Has<AnimationComponent>()) return;
@@ -666,7 +816,8 @@ public sealed class AnimationEditorSystem : EntitySystem
             Bone = e.Bone,
             SourceBone = e.SourceBone,
             ParentHops = e.ParentHops,
-            Target = e.Local
+            Target = e.Local,
+            Rotation = e.UseRotation ? e.Rotation : null
         });
 
         var pose = PoseAuthoring.BuildPrototype(id, _previewPrototype, _capture, rest, effectors);
@@ -700,7 +851,7 @@ public sealed class AnimationEditorSystem : EntitySystem
     {
         if (!SkeletonHierarchy.IsAlive(_camera)) return;
 
-        bool uiCaptured = Input.IsMouseCapturedByUi || _dragEffector >= 0;
+        bool uiCaptured = Input.IsMouseCapturedByUi || _dragEffector >= 0 || Gizmo.Dragging;
         Vector2 mouseDelta = Input.MouseDelta;
 
         if (!uiCaptured && Input.IsMouseButtonDown(MouseButton.Right))
@@ -813,6 +964,9 @@ public sealed class AnimationEditorSystem : EntitySystem
             if (!e.Enabled) continue;
             Pen.Line(BoneWorldPosition(e.Bone), frame.ToWorld(e.Local), i == _selected ? MarkerSelectedColor : EffectorLinkColor, i == _selected ? 2.5f : 1.5f);
         }
+
+        if (HasSelection() && _effectors[_selected].Enabled && TryGetEffectorWorldPose(_selected, out var gp, out var gr))
+            Gizmo.Draw(Pen, gp, gr, CameraPosition);
     }
 
     private static bool SetMarkerPosition(Entity marker, Vector2 screen)
@@ -948,12 +1102,16 @@ public sealed class AnimationEditorSystem : EntitySystem
         SetText(_protoLabel, _previewPrototype.Length > 0 ? _previewPrototype : "(none)");
         SetText(_boneLabel, _boneNames.Count > 0 ? _boneNames[Math.Clamp(_boneIndex, 0, _boneNames.Count - 1)] : "(no skeleton yet)");
         SetText(_hopsLabel, $"{_hops} hops");
+        SetText(_rotationButton, SelectedUsesRotation ? "Rotation on" : "Rotation off");
+        SetText(_gizmoSpaceButton, Gizmo.Local ? "Local" : "World");
         SetText(_poseLabel, _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : "(no poses)");
 
         if (HasSelection())
         {
             var e = _effectors[_selected];
-            SetText(_selectedLabel, $"{e.Bone}  [{e.Local.X:0.00}, {e.Local.Y:0.00}, {e.Local.Z:0.00}] m{(e.Enabled ? "" : "  (off)")}");
+            var euler = EulerDegrees(e.Rotation);
+            string rot = e.UseRotation ? $"\nrot [{euler.X:0} {euler.Y:0} {euler.Z:0}] deg" : "\nrot: bone's own (position only)";
+            SetText(_selectedLabel, $"{e.Bone}  [{e.Local.X:0.00}, {e.Local.Y:0.00}, {e.Local.Z:0.00}] m{(e.Enabled ? "" : "  (off)")}{rot}  gizmo {(Gizmo.Local ? "local" : "world")}");
         }
         else
         {
@@ -989,6 +1147,17 @@ public sealed class AnimationEditorSystem : EntitySystem
             SetText(Proto.FindWidget(row, "BoneCell"), (e.Enabled ? "" : "(off) ") + e.Bone);
             SetText(Proto.FindWidget(row, "ChainCell"), e.SourceBone.Length > 0 ? $"from {e.SourceBone}" : $"{e.ParentHops} hops");
         }
+    }
+
+    /// <summary>Pitch (X), yaw (Y), roll (Z) in degrees, for display.</summary>
+    private static Vector3 EulerDegrees(Quaternion q)
+    {
+        q = Quaternion.Normalize(q);
+        float sinp = 2f * (q.W * q.X - q.Y * q.Z);
+        float pitch = MathF.Abs(sinp) >= 1f ? MathF.CopySign(MathF.PI / 2f, sinp) : MathF.Asin(sinp);
+        float yaw = MathF.Atan2(2f * (q.W * q.Y + q.X * q.Z), 1f - 2f * (q.X * q.X + q.Y * q.Y));
+        float roll = MathF.Atan2(2f * (q.W * q.Z + q.X * q.Y), 1f - 2f * (q.X * q.X + q.Z * q.Z));
+        return new Vector3(pitch, yaw, roll) * (180f / MathF.PI);
     }
 
     private void SetStatus(string text)
