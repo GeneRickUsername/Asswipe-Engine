@@ -1,0 +1,410 @@
+# Animation Editor (Editor Selector > Animation Editor). AnimationEditorSystem drives every named widget below.
+# The screen root has no backdrop so the 3D preview stays visible; only the side panel and the effector markers
+# take clicks. Actions:
+#   anim:proto-prev / anim:proto-next / anim:proto-load     pick and (re)load the previewed entity prototype
+#   anim:bone-prev / anim:bone-next / anim:hops-dec / anim:hops-inc / anim:effector-add
+#   anim:effector-select (rows and markers) / anim:effector-remove / anim:effector-toggle / anim:effector-snap
+#   anim:nudge:<axis><sign>  e.g. anim:nudge:x+ (moves the selected effector 2 cm in rig space)
+#   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset
+
+- type: widget
+  id: AnimEditorSection
+  parent: Label
+  components:
+  - type: WidgetText
+    text: Section
+    fontSize: 15
+    color: [1.0, 0.78, 0.25, 1.0]
+    padding: [0, 6, 0, 0]
+
+- type: widget
+  id: AnimEditorArrow
+  parent: SmallButton
+  components:
+  - type: WidgetRect
+    size: [30, 26]
+  - type: WidgetText
+    text: "<"
+    padding: [0, 4, 0, 4]
+
+- type: widget
+  id: AnimEditorValue
+  parent: MonoLabel
+  components:
+  - type: WidgetRect
+    size: [232, 26]
+    clipChildren: true
+  - type: WidgetPanel
+    color: [0.05, 0.05, 0.06, 1.0]
+    cornerRadius: 3
+  - type: WidgetText
+    horizontalAlignment: Center
+    padding: [6, 4, 6, 4]
+
+- type: widget
+  id: AnimEditorEffectorRow
+  components:
+  - type: WidgetRect
+    size: [0, 22]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [6, 0, 6, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.10, 0.10, 0.11, 1.0]
+    hovered: [0.16, 0.16, 0.18, 1.0]
+    pressed: [0.08, 0.08, 0.09, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: anim:effector-select
+  - type: ListRow
+    list: effectors
+  children:
+  - widget: MonoLabel
+    name: BoneCell
+    components:
+    - type: WidgetRect
+      size: [150, 0]
+  - widget: DimMonoLabel
+    name: ChainCell
+    components:
+    - type: WidgetRect
+      size: [150, 0]
+
+# Screen-space marker drawn over each IK effector; press and drag to move the target in the camera plane.
+- type: widget
+  id: AnimEditorEffectorMarker
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    pivot: [0.5, 0.5]
+    size: [14, 14]
+  - type: WidgetPanel
+    color: [0.20, 0.75, 1.0, 0.9]
+    cornerRadius: 7
+    borderThickness: 1
+    borderColor: [0.0, 0.0, 0.0, 0.9]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: anim:effector-select
+  - type: ListRow
+    list: markers
+
+- type: widget
+  id: AnimationEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: AnimationEditor
+    back: EditorSelector
+  children:
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 5
+      padding: [12, 10, 12, 12]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable   # clicks on the panel never reach the viewport
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: ANIMATION EDITOR
+        font: stencil
+        fontSize: 26
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+
+    # --- Entity -------------------------------------------------------------------------------------
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: Entity prototype
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetClickAction
+          action: anim:proto-prev
+      - widget: AnimEditorValue
+        name: ProtoLabel
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: anim:proto-next
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: ProtoInput
+        components:
+        - type: WidgetRect
+          size: [214, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: prototype id (Enter)
+          action: anim:proto-input
+          maxLength: 96
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [86, 28]
+        - type: WidgetText
+          text: Load
+        - type: WidgetClickAction
+          action: anim:proto-load
+
+    # --- Effectors ----------------------------------------------------------------------------------
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: IK effectors
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetClickAction
+          action: anim:bone-prev
+      - widget: AnimEditorValue
+        name: BoneLabel
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: anim:bone-next
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: anim:hops-dec
+      - widget: AnimEditorValue
+        name: HopsLabel
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: anim:hops-inc
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [124, 26]
+        - type: WidgetText
+          text: Add effector
+        - type: WidgetClickAction
+          action: anim:effector-add
+    - name: EffectorList            # rows are pooled in here by AnimationEditorSystem
+      components:
+      - type: WidgetRect
+        size: [0, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+        padding: [3, 3, 3, 3]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.05, 1.0]
+        cornerRadius: 4
+    - widget: DimMonoLabel
+      name: SelectedLabel
+      components:
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [46, 26]
+        - type: WidgetText
+          text: X-
+        - type: WidgetClickAction
+          action: anim:nudge:x-
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [46, 26]
+        - type: WidgetText
+          text: X+
+        - type: WidgetClickAction
+          action: anim:nudge:x+
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [46, 26]
+        - type: WidgetText
+          text: Y-
+        - type: WidgetClickAction
+          action: anim:nudge:y-
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [46, 26]
+        - type: WidgetText
+          text: Y+
+        - type: WidgetClickAction
+          action: anim:nudge:y+
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [46, 26]
+        - type: WidgetText
+          text: Z-
+        - type: WidgetClickAction
+          action: anim:nudge:z-
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [46, 26]
+        - type: WidgetText
+          text: Z+
+        - type: WidgetClickAction
+          action: anim:nudge:z+
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: On / off
+        - type: WidgetClickAction
+          action: anim:effector-toggle
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: Snap to bone
+        - type: WidgetClickAction
+          action: anim:effector-snap
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [92, 26]
+        - type: WidgetText
+          text: Remove
+          fontSize: 14
+          padding: [10, 4, 10, 4]
+        - type: WidgetClickAction
+          action: anim:effector-remove
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: Reset all effectors to the current pose
+      - type: WidgetClickAction
+        action: anim:effectors-reset
+
+    # --- Pose ---------------------------------------------------------------------------------------
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: Pose
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetClickAction
+          action: anim:pose-prev
+      - widget: AnimEditorValue
+        name: PoseLabel
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: anim:pose-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: Load as base
+        - type: WidgetClickAction
+          action: anim:pose-load
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: Rest pose
+        - type: WidgetClickAction
+          action: anim:pose-rest
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: PoseIdInput
+        components:
+        - type: WidgetRect
+          size: [196, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: new pose id
+          action: anim:pose-save
+          maxLength: 64
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [104, 28]
+        - type: WidgetText
+          text: Save pose
+          fontSize: 15
+          padding: [8, 4, 8, 4]
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: anim:pose-save
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 32]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB drag a marker: move effector   Esc: back"

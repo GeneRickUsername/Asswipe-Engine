@@ -8,10 +8,17 @@ namespace Asswipe.Shared.YAML.TypeConverter;
 
 public class Vector3YamlConverter : IYamlTypeConverter
 {
-    public bool Accepts(Type type) => type == typeof(Vector3);
+    // Nullable too, so optional fields (e.g. PoseBoneEntry channels) can be left out or set to null.
+    public bool Accepts(Type type) => type == typeof(Vector3) || type == typeof(Vector3?);
 
     public object ReadYaml(IParser parser, Type type, ObjectDeserializer rootDeserializer)
     {
+        if (type == typeof(Vector3?) && parser.Accept<Scalar>(out var nullScalar) && IsNull(nullScalar))
+        {
+            parser.MoveNext();
+            return null!;
+        }
+
         if (parser.TryConsume<SequenceStart>(out _))
         {
             float x = float.Parse(parser.Consume<Scalar>().Value);
@@ -26,6 +33,12 @@ public class Vector3YamlConverter : IYamlTypeConverter
 
     public void WriteYaml(IEmitter emitter, object? value, Type type, ObjectSerializer serializer)
     {
+        if (value == null)
+        {
+            emitter.Emit(new Scalar("null"));
+            return;
+        }
+
         if (value is Vector3 v)
         {
             emitter.Emit(new SequenceStart(AnchorName.Empty, TagName.Empty, isImplicit: true, SequenceStyle.Flow));
@@ -35,4 +48,7 @@ public class Vector3YamlConverter : IYamlTypeConverter
             emitter.Emit(new SequenceEnd());
         }
     }
+
+    private static bool IsNull(Scalar scalar) =>
+        scalar.Style == ScalarStyle.Plain && (scalar.Value is "" or "~" or "null" or "Null" or "NULL");
 }

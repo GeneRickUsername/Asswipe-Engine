@@ -1,10 +1,13 @@
 ﻿using System.Numerics;
-using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components.Animation;
-using Asswipe.Shared.Definitions.Animation;
 
 namespace Asswipe.Shared.Extensions;
 
+/// <summary>
+/// Blending on working-bone dictionaries (bone name -> local transform). All blends are "towards": the working value
+/// moves towards the pose by <c>weight</c> (unclamped, so overshooting curves extrapolate along the shortest arc).
+/// </summary>
 public static class PoseMath
 {
     public static Vector3 LerpUnclamped(Vector3 a, Vector3 b, float t) => a + (b - a) * t;
@@ -41,26 +44,84 @@ public static class PoseMath
         return Quaternion.Normalize(scaledDelta * a);
     }
 
-    public static void BlendPoseIntoWorking(
-        Dictionary<string, BonePoseSample> workingBones,
-        PoseDefinition overlayPose,
-        float weight)
+    /// <summary>Blends a cached pose into the working bones. Only the channels the pose drives are touched.</summary>
+    public static void BlendPoseIntoWorking(Dictionary<string, BonePoseSample> workingBones, CompiledPose? pose, float weight)
     {
-        if (MathF.Abs(weight) < 0.0001f)
+        if (pose == null || MathF.Abs(weight) < 0.0001f || !float.IsFinite(weight))
             return;
 
-        foreach (var target in overlayPose.Bones)
+        var names = pose.BoneNames;
+        for (int i = 0; i < names.Length; i++)
         {
-            if (string.IsNullOrWhiteSpace(target.Item1.BoneName))
+            if (!workingBones.TryGetValue(names[i], out var current))
                 continue;
 
-            if (!workingBones.TryGetValue(target.Item1.BoneName, out var current))
-                continue;
+            float w = weight * pose.Weights[i];
+            if (MathF.Abs(w) < 0.0001f) continue;
 
-            current.Position = LerpUnclamped(current.Position, target.Item2.Position.ToFloat(), weight);
-            current.Rotation = SlerpUnclamped(current.Rotation, target.Item2.Rotation, weight);
-            current.Scale = LerpUnclamped(current.Scale, target.Item2.Scale, weight);
-            workingBones[target.Item1.BoneName] = current;
+            workingBones[names[i]] = BlendSample(current, pose.Samples[i], pose.Channels[i], w);
         }
+    }
+
+    /// <summary>Blends every bone of <paramref name="source"/> that also exists in <paramref name="workingBones"/>.</summary>
+    public static void BlendInto(Dictionary<string, BonePoseSample> workingBones, Dictionary<string, BonePoseSample> source, float weight)
+    {
+        if (MathF.Abs(weight) < 0.0001f || !float.IsFinite(weight))
+            return;
+
+        foreach (var (name, target) in source)
+        {
+            if (!workingBones.TryGetValue(name, out var current))
+                continue;
+
+            workingBones[name] = BlendSample(current, target, PoseChannels.All, weight);
+        }
+    }
+
+    /// <summary>Overwrites <paramref name="destination"/> with <paramref name="source"/> without reallocating once warmed up.</summary>
+    public static void CopyInto(Dictionary<string, BonePoseSample> destination, Dictionary<string, BonePoseSample> source)
+    {
+        destination.Clear();
+        foreach (var (name, sample) in source) // struct enumerator: no allocation
+            destination[name] = sample;
+    }
+
+    /// <inheritdoc cref="CopyInto(Dictionary{string, BonePoseSample}, Dictionary{string, BonePoseSample})"/>
+    public static void CopyInto(Dictionary<string, BonePoseSample> destination, IReadOnlyDictionary<string, BonePoseSample> source)
+    {
+        destination.Clear();
+        foreach (var (name, sample) in source)
+            destination[name] = sample;
+    }
+
+    public static BonePoseSample BlendSample(in BonePoseSample current, in BonePoseSample target, PoseChannels channels, float weight)
+    {
+        BonePoseSample result = current;
+        if ((channels & PoseChannels.Position) != 0)
+            result.Position = LerpUnclamped(current.Position, target.Position, weight);
+        if ((channels & PoseChannels.Rotation) != 0)
+            result.Rotation = SlerpUnclamped(current.Rotation, target.Rotation, weight);
+        if ((channels & PoseChannels.Scale) != 0)
+            result.Scale = LerpUnclamped(current.Scale, target.Scale, weight);
+        return result;
+    }
+
+    /// <summary>Weighted quaternion average (weights may be negative, e.g. spline bases), hemisphere-aligned to <paramref name="reference"/>.</summary>
+    public static Quaternion WeightedRotation(Quaternion reference, ReadOnlySpan<Quaternion> rotations, ReadOnlySpan<float> weights)
+    {
+        Vector4 sum = Vector4.Zero;
+        for (int i = 0; i < rotations.Length; i++)
+        {
+            Quaternion q = rotations[i];
+            if (Quaternion.Dot(q, reference) < 0f) q = Quaternion.Negate(q);
+            sum += new Vector4(q.X, q.Y, q.Z, q.W) * weights[i];
+        }
+
+        float lenSq = sum.LengthSquared();
+        if (lenSq < 1e-12f || !float.IsFinite(lenSq))
+            return reference;
+
+        sum /= MathF.Sqrt(lenSq);
+        return new Quaternion(sum.X, sum.Y, sum.Z, sum.W);
     }
 }

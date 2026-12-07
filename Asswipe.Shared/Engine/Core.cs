@@ -1,3 +1,4 @@
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.YAML;
@@ -12,6 +13,9 @@ public sealed class Core : EngineClass, IDisposable
     public World World { get; }
     public IComponentRegistry ComponentRegistry { get; }
     public PrototypeManager PrototypeManager { get; }
+
+    /// <summary>Compiled <c>PosePrototype</c> cache shared by every animation system (and the Animation Editor).</summary>
+    public PoseCache PoseCache { get; }
     public SystemRegistry SystemRegistry { get; }
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
@@ -31,6 +35,7 @@ public sealed class Core : EngineClass, IDisposable
 
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
+        PoseCache = new PoseCache(PrototypeManager);
         SystemRegistry = new SystemRegistry();
         NetworkEntityRegistry = new NetworkEntityRegistry();
         NetworkMessageManager = new NetworkMessageManager();

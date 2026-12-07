@@ -1,0 +1,68 @@
+using System.Numerics;
+using Asswipe.Shared.YAML;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Prototypes.Animation;
+
+/// <summary>
+/// A single authored skeleton pose (<c>- type: pose</c> in YAML), referenced everywhere through
+/// <c>ProtoId&lt;PosePrototype&gt;</c>. Bone values are <em>local</em> transforms (relative to the parent bone), the same
+/// space <see cref="Components.TransformComponent"/> uses on bone entities, so a pose applies to any rig with matching
+/// bone names regardless of where it stands.
+///
+/// Only the channels a bone entry sets are driven: leave <see cref="PoseBoneEntry.Position"/> out and the bone keeps its
+/// rest position. Bones not listed keep their rest transform. The Animation Editor writes only bones that differ from rest.
+///
+/// Prototypes are compiled once into flat arrays by <see cref="Asswipe.Shared.Animation.PoseCache"/>; never read this
+/// class per frame.
+/// </summary>
+public sealed class PosePrototype : IPrototype
+{
+    [YamlMember(Alias = "id")]
+    public string ID { get; set; } = string.Empty;
+
+    /// <summary>Entity prototype the pose was authored on (the editor opens it by default). Informational at runtime.</summary>
+    public ProtoId<EntityPrototype> Skeleton = default;
+
+    /// <summary>Default crossfade (seconds) when something switches to this pose without its own duration.</summary>
+    public float BlendDuration = 0.15f;
+
+    public List<PoseBoneEntry> Bones = new();
+
+    /// <summary>IK effector targets the pose was authored with (editor round-trip; see <see cref="PoseEffectorEntry"/>).</summary>
+    public List<PoseEffectorEntry> Effectors = new();
+}
+
+public sealed class PoseBoneEntry
+{
+    public string Bone = string.Empty;
+
+    /// <summary>Local rotation. Quaternion [x, y, z, w] or Euler degrees [pitch, yaw, roll].</summary>
+    public Quaternion? Rotation;
+
+    /// <summary>Local position, in the parent bone's units. Omit to keep the rest position.</summary>
+    public Vector3? Position;
+
+    /// <summary>Local scale. Omit to keep the rest scale.</summary>
+    public Vector3? Scale;
+
+    /// <summary>Per-bone influence 0..1 (masks, partial poses).</summary>
+    public float Weight = 1f;
+}
+
+/// <summary>
+/// An IK target stored with a pose. <see cref="Target"/> is in metres relative to the rig root, in the root's rotation
+/// frame but <em>not</em> its scale (the same convention as <c>ProceduralGaitLimbData.RestLocalOffset</c>), so it is
+/// independent of the model's import units.
+/// </summary>
+public sealed class PoseEffectorEntry
+{
+    public string Bone = string.Empty;
+
+    /// <summary>Top bone of the IK chain. Empty = <see cref="ParentHops"/> parents above <see cref="Bone"/>.</summary>
+    public string SourceBone = string.Empty;
+
+    public int ParentHops = 2;
+
+    public Vector3 Target;
+}

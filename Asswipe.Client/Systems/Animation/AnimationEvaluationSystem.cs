@@ -1,232 +1,315 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
-using Asswipe.Shared.Definitions.Animation;
+using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
-using Asswipe.Shared.YAML;
+using Asswipe.Shared.Prototypes.Animation;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Animation;
 
+/// <summary>
+/// The single place a rig's skeleton pose is evaluated each frame. Per rig:
+/// <list type="number">
+/// <item>Seed the working bones from the rig's cached <em>rest</em> pose (captured once when the skeleton appears), so
+/// last frame's IK result never feeds back into this frame's pose.</item>
+/// <item>Base layer: <see cref="AnimationComponent"/>'s current pose crossfading to its target pose (cached
+/// <see cref="PosePrototype"/>s from <see cref="PoseCache"/>, non-linear <see cref="PoseBlendSettings"/>).</item>
+/// <item><see cref="PoseEvaluationEvent"/> per <see cref="PoseEvaluationStage"/>: Locomotion (gait pose sequences),
+/// Overlay (sneak, fight), IkTargets (locomotion places FABRIK targets from the final pose).</item>
+/// <item>Commit the working bones as local transforms and refresh the rig's world matrices directly.</item>
+/// </list>
+/// Order: Main / -50, i.e. after ProceduralLocomotionSystem advanced phases (PrePhysics) and before
+/// TransformRecursionSystem (Main / 0); FABRIKSolverSystem (PostPhysics / 0) then solves on top of the committed pose,
+/// and SkinningPaletteSystem (PostPhysics / 100) builds the palette from the result.
+/// </summary>
 public sealed partial class AnimationEvaluationSystem : EntitySystem
 {
-    [Dependency] private AnimationGraphRepository _graphs = default!;
+    [Dependency] private PoseCache _poses = default!;
 
-    private readonly Dictionary<string, AnimationPoseGraphAsset> _graphCache = new();
-    private readonly Dictionary<string, BonePoseSample> _workingBones = new();
-    private readonly List<Entity> _bones = new();
+    private sealed class RigState
+    {
+        public Entity SkeletonRoot = Entity.Null;
+        public readonly List<Entity> Bones = new();
+        public readonly List<string> BoneNames = new();
+        public readonly Dictionary<string, BonePoseSample> Rest = new(StringComparer.Ordinal);
+    }
+
+    private readonly Dictionary<Entity, RigState> _rigStates = new();
+    private readonly Dictionary<string, BonePoseSample> _workingBones = new(StringComparer.Ordinal);
+    private readonly List<Entity> _rigs = new();
+    private readonly List<Entity> _deadRigs = new();
+    private readonly List<Entity> _scratch = new();
+    private readonly HashSet<Entity> _ikBones = new();
+
+    /// <summary>
+    /// How much of last frame's solved rotation an IK-driven bone keeps as the solver's starting point (0 = start every
+    /// frame from the evaluated pose, 1 = pure warm start). FABRIK converges far better from its previous solution
+    /// (from-scratch solves out of a near-straight limb miss targets by decimetres), while the remainder keeps steering
+    /// the chain towards the animated pose, e.g. which way the knee bends. Bones outside active chains are always
+    /// written from the pose, so nothing else can accumulate drift.
+    /// </summary>
+    public float IkWarmStart { get; set; } = 0.85f;
 
     private readonly QueryDescription _animatedQuery = new QueryDescription()
-        .WithAll<AnimationComponent, ChildrenComponent>();
+        .WithAll<ChildrenComponent>()
+        .WithAny<AnimationComponent, ProceduralLocomotionComponent, AnimationSneakComponent, AnimationFightComponent>();
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
     /// <summary>Before TransformRecursionSystem (Order 0) so committed bone poses propagate the same frame.</summary>
     public override int Order => -50;
 
+    /// <summary>Number of rigs evaluated last frame (profiling / tests).</summary>
+    public int EvaluatedRigs { get; private set; }
+
     public override void Update(float deltaTime)
     {
-        if (deltaTime <= 0f) return;
+        EvaluatedRigs = 0;
+        if (deltaTime <= 0f || !float.IsFinite(deltaTime)) return;
 
-        Core.World.Query(in _animatedQuery, (Entity rootEntity, ref AnimationComponent anim, ref ChildrenComponent children) =>
+        // Collect first: event handlers may add components (structural changes) to the rig.
+        _rigs.Clear();
+        Core.World.Query(in _animatedQuery, (Entity rig) => _rigs.Add(rig));
+
+        foreach (var rig in _rigs)
         {
-            if (string.IsNullOrWhiteSpace(anim.GraphId) || children.Entities == null)
-                return;
+            if (SkeletonHierarchy.IsAlive(rig))
+                EvaluateRig(rig, deltaTime);
+        }
 
-            if (!_graphCache.TryGetValue(anim.GraphId, out var graph))
+        PurgeDeadRigs();
+    }
+
+    /// <summary>Evaluates one rig now (also used by the Animation Editor preview and tests).</summary>
+    public bool EvaluateRig(Entity rootEntity, float deltaTime)
+    {
+        var state = GetRigState(rootEntity);
+        if (state == null) return false;
+
+        // 1. Rest pose
+        PoseMath.CopyInto(_workingBones, state.Rest);
+
+        // 2. Base layer
+        AnimationGraphPrototype? graph = null;
+        if (rootEntity.Has<AnimationComponent>())
+        {
+            ref var anim = ref rootEntity.Get<AnimationComponent>();
+            graph = anim.Graph.IsValid ? Proto.TryIndex<AnimationGraphPrototype>(anim.Graph.Id!) : null;
+            EvaluateBaseLayer(ref anim, graph, deltaTime);
+        }
+
+        // 3. Layers through the event, in a fixed order
+        var ev = new PoseEvaluationEvent(rootEntity, deltaTime, PoseEvaluationStage.Locomotion, _poses, _workingBones, state.Rest, graph);
+        EventBus.Send(ref ev);
+        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+
+        ev = ev with { Stage = PoseEvaluationStage.Overlay };
+        EventBus.Send(ref ev);
+        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+
+        // 4. Commit before IK targets are placed, so target code reading bone transforms sees the final pose.
+        Commit(rootEntity, state);
+
+        ev = ev with { Stage = PoseEvaluationStage.IkTargets };
+        EventBus.Send(ref ev);
+
+        EvaluatedRigs++;
+        return true;
+    }
+
+    private void EvaluateBaseLayer(ref AnimationComponent anim, AnimationGraphPrototype? graph, float deltaTime)
+    {
+        if (!anim.CurrentPose.IsValid && graph != null)
+            anim.CurrentPose = graph.EntryPose;
+
+        // Graph trigger -> transition
+        if (!string.IsNullOrEmpty(anim.PendingTrigger))
+        {
+            var node = graph?.FindNode(anim.CurrentPose);
+            var trigger = anim.PendingTrigger;
+            var transition = node?.Transitions.Find(t => string.Equals(t.Trigger, trigger, StringComparison.OrdinalIgnoreCase));
+            if (transition != null)
+                anim.Play(transition.TargetPose, transition.BlendDuration, transition.OverrideBlend ? transition.Blend : null);
+            anim.PendingTrigger = null;
+        }
+
+        if (anim.IsPlaying)
+        {
+            anim.Phase += deltaTime * (graph?.FindNode(anim.CurrentPose)?.PhaseSpeed ?? 1f);
+
+            if (anim.TargetPose.IsValid && !anim.TargetPose.Equals(anim.CurrentPose))
             {
-                graph = _graphs.Load(anim.GraphId);
-                _graphCache[anim.GraphId] = graph;
-            }
-
-            if (string.IsNullOrEmpty(anim.CurrentPoseName))
-                anim.CurrentPoseName = graph.EntryPose;
-
-            // 1. Evaluate graph trigger transitions
-            if (!string.IsNullOrEmpty(anim.PendingTrigger))
-            {
-                var currentPoseName = anim.CurrentPoseName;
-                var pendingTrigger = anim.PendingTrigger;
-                var node = graph.Nodes.Find(n => string.Equals(n.PoseName, currentPoseName, StringComparison.OrdinalIgnoreCase));
-                var transition = node?.Transitions.Find(t => string.Equals(t.Trigger, pendingTrigger, StringComparison.OrdinalIgnoreCase));
-                if (transition != null)
+                bool done;
+                if (anim.ActiveBlend.IsTimeDomain)
                 {
-                    anim.TargetPoseName = transition.TargetPose;
-                    anim.BlendDuration = MathF.Max(transition.BlendDuration, 0.001f);
-                    anim.BlendAlpha = 0f;
-                    anim.IsPlaying = true;
+                    // Spring towards 1: eases in, may overshoot (damping < 1), and settles; finish once at rest near 1.
+                    SpringDamper.Step(ref anim.BlendAlpha, ref anim.BlendVelocity, 1f, anim.ActiveBlend.Frequency, anim.ActiveBlend.DampingRatio, deltaTime);
+                    done = MathF.Abs(1f - anim.BlendAlpha) < 0.002f && MathF.Abs(anim.BlendVelocity) < 0.01f;
                 }
-                anim.PendingTrigger = null;
-            }
-
-            // 2. Advance blend & phase
-            if (anim.IsPlaying)
-            {
-                var currentPoseName = anim.CurrentPoseName;
-                var currentNode = graph.Nodes.Find(n => string.Equals(n.PoseName, currentPoseName, StringComparison.OrdinalIgnoreCase));
-                anim.Phase += deltaTime * (currentNode?.PhaseSpeed ?? 1f);
-
-                if (!string.IsNullOrEmpty(anim.TargetPoseName) && anim.TargetPoseName != currentPoseName)
+                else
                 {
                     anim.BlendAlpha = Math.Clamp(anim.BlendAlpha + deltaTime / MathF.Max(anim.BlendDuration, 0.001f), 0f, 1f);
-                    if (anim.BlendAlpha >= 1f)
-                    {
-                        anim.CurrentPoseName = anim.TargetPoseName;
-                        anim.TargetPoseName = string.Empty;
-                        anim.BlendAlpha = 0f;
-                    }
+                    done = anim.BlendAlpha >= 1f;
+                }
+
+                if (done)
+                {
+                    anim.CurrentPose = anim.TargetPose;
+                    anim.TargetPose = default;
+                    anim.BlendAlpha = 0f;
+                    anim.BlendVelocity = 0f;
                 }
             }
+        }
 
-            // 3. Seed _workingBones from current child transforms, then apply base pose / locomotion
-            // Bones are found through the parent-child hierarchy (any depth), not just the root's direct children.
-            _workingBones.Clear();
-            _bones.Clear();
-            SkeletonHierarchy.CollectSubtree(rootEntity, _bones, includeRoot: false, bonesOnly: true);
-            SeedFromCurrentSkeleton(_bones);
+        float baseWeight = Math.Clamp(anim.Weight, 0f, 1f);
+        if (baseWeight <= 0.0001f) return;
 
-            var fromPose = FindPose(graph, anim.CurrentPoseName);
-            var toPose = !string.IsNullOrEmpty(anim.TargetPoseName) ? FindPose(graph, anim.TargetPoseName) : null;
+        if (_poses.TryGet(anim.CurrentPose, out var fromPose))
+            PoseMath.BlendPoseIntoWorking(_workingBones, fromPose, baseWeight);
 
-            if (fromPose != null)
+        if (anim.TargetPose.IsValid && anim.BlendAlpha != 0f && _poses.TryGet(anim.TargetPose, out var toPose))
+        {
+            float w = anim.ActiveBlend.IsTimeDomain ? anim.BlendAlpha : anim.ActiveBlend.Evaluate(anim.BlendAlpha);
+            PoseMath.BlendPoseIntoWorking(_workingBones, toPose, w * baseWeight);
+        }
+    }
+
+    /// <summary>Captures the rig's current local bone transforms as a pose (e.g. a hit-recovery snapshot).</summary>
+    public CompiledPose CaptureCurrentSnapshot(Entity rootEntity, string snapshotName, float blendDuration = 0.2f)
+    {
+        var samples = new Dictionary<string, BonePoseSample>(StringComparer.Ordinal);
+        PoseAuthoring.CaptureLocal(rootEntity, samples);
+        return CompiledPose.FromSamples(snapshotName, samples, blendDuration);
+    }
+
+    /// <summary>The rest pose cached for <paramref name="rootEntity"/> (null before its skeleton exists).</summary>
+    public IReadOnlyDictionary<string, BonePoseSample>? GetRestPose(Entity rootEntity) => GetRigState(rootEntity)?.Rest;
+
+    /// <summary>Forgets the cached rest pose so it is re-captured from the skeleton's current locals (editor "reset").</summary>
+    public void InvalidateRig(Entity rootEntity) => _rigStates.Remove(rootEntity);
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Rig state: bone list + rest pose, rebuilt only when the skeleton changes
+    // ---------------------------------------------------------------------------------------------------------
+
+    private RigState? GetRigState(Entity rootEntity)
+    {
+        Entity skeletonRoot = rootEntity.Has<SkeletonComponent>() ? rootEntity.Get<SkeletonComponent>().RootBone : Entity.Null;
+
+        if (_rigStates.TryGetValue(rootEntity, out var state) && state.SkeletonRoot == skeletonRoot && AreBonesAlive(state))
+            return state;
+
+        if (rootEntity.Has<SkeletonComponent>() && !SkeletonHierarchy.IsAlive(skeletonRoot))
+            return null; // skeleton component without a live hierarchy yet
+
+        state ??= new RigState();
+        state.SkeletonRoot = skeletonRoot;
+        state.Bones.Clear();
+        state.BoneNames.Clear();
+        state.Rest.Clear();
+
+        _scratch.Clear();
+        SkeletonHierarchy.CollectSubtree(rootEntity, _scratch, includeRoot: false, bonesOnly: true);
+        foreach (var bone in _scratch)
+        {
+            if (!bone.Has<TransformComponent>()) continue;
+            string name = bone.Get<BoneComponent>().BoneName;
+            if (string.IsNullOrEmpty(name) || state.Rest.ContainsKey(name)) continue; // first bone in hierarchy order owns a duplicated name
+
+            state.Bones.Add(bone);
+            state.BoneNames.Add(name);
+            state.Rest[name] = PoseAuthoring.ToSample(bone.Get<TransformComponent>());
+        }
+
+        if (state.Bones.Count == 0)
+        {
+            _rigStates.Remove(rootEntity);
+            return null;
+        }
+
+        _rigStates[rootEntity] = state;
+        return state;
+    }
+
+    private static bool AreBonesAlive(RigState state)
+    {
+        if (state.Bones.Count == 0) return false;
+        foreach (var bone in state.Bones)
+            if (!SkeletonHierarchy.IsAlive(bone)) return false;
+        return true;
+    }
+
+    private void Commit(Entity rootEntity, RigState state)
+    {
+        CollectIkBones(rootEntity);
+        float warm = Math.Clamp(IkWarmStart, 0f, 1f);
+
+        for (int i = 0; i < state.Bones.Count; i++)
+        {
+            if (!_workingBones.TryGetValue(state.BoneNames[i], out var sample))
+                continue;
+
+            Entity bone = state.Bones[i];
+            ref var tr = ref bone.Get<TransformComponent>();
+            if (IsFinite(sample.Position))
+                tr.Position = new Vector3D<double>(sample.Position.X, sample.Position.Y, sample.Position.Z);
+            if (IsFinite(sample.Rotation) && sample.Rotation.LengthSquared() > 1e-12f)
             {
-                PoseMath.BlendPoseIntoWorking(_workingBones, fromPose, 1f);
-                if (toPose != null && anim.BlendAlpha > 0f)
-                    PoseMath.BlendPoseIntoWorking(_workingBones, toPose, anim.BlendAlpha);
+                Quaternion posed = Quaternion.Normalize(sample.Rotation);
+                Quaternion solved = tr.Rotation;
+                tr.Rotation = warm > 0f && _ikBones.Contains(bone) && IsFinite(solved) && solved.LengthSquared() > 1e-12f
+                    ? Quaternion.Normalize(Quaternion.Slerp(posed, Quaternion.Normalize(solved), warm))
+                    : posed;
             }
+            if (IsFinite(sample.Scale))
+                tr.Scale = sample.Scale;
+        }
 
-            // Overlay speed-driven walk/run stride cycle if AnimationMoveComponent is present
-            if (rootEntity.Has<AnimationMoveComponent>())
-            {
-                ref var move = ref rootEntity.Get<AnimationMoveComponent>();
-                ApplyLocomotionCycle(graph, ref move, deltaTime, _workingBones);
-            }
-
-            // 4. Fire first-come-first-served modifier event (Sneak, Fight, Hit Recovery, etc.)
-            var evalEvent = new PoseEvaluationEvent(rootEntity, deltaTime, graph, _workingBones);
-            EventBus.Send(ref evalEvent);
-
-            // 5. Commit resolved working bones back to child entities
-            CommitToSkeleton(_bones);
-        });
+        // Refresh world matrices of the whole rig now instead of tagging every bone with TransformDirtyComponent
+        // (an archetype move per bone per frame). If the rig root itself is dirty, TransformRecursionSystem still
+        // re-propagates it at Order 0 with identical results.
+        Matrix4X4<double> parentWorld = SkeletonHierarchy.TryGetParent(rootEntity, out Entity parent)
+            ? SkeletonHierarchy.ComputeWorldMatrix(parent)
+            : Matrix4X4<double>.Identity;
+        SkeletonHierarchy.PropagateWorldMatrices(rootEntity, parentWorld);
     }
 
-    public PoseDefinition CaptureCurrentSnapshot(Entity rootEntity, string snapshotName, float blendDuration = 0.2f)
+    /// <summary>Bones FABRIK solved last frame on this rig (resolved chains only).</summary>
+    private void CollectIkBones(Entity rootEntity)
     {
-        var pose = new PoseDefinition { Name = snapshotName, BlendDuration = blendDuration };
-        var bones = new List<Entity>();
-        SkeletonHierarchy.CollectSubtree(rootEntity, bones, includeRoot: false, bonesOnly: true);
+        _ikBones.Clear();
+        if (!rootEntity.Has<FabrikChainSourceComponent>()) return;
 
-        foreach (var child in bones)
+        var chains = rootEntity.Get<FabrikChainSourceComponent>().Chains;
+        if (chains == null) return;
+
+        foreach (var chain in chains)
         {
-            if (!child.IsAlive() || !child.Has<BoneComponent>() || !child.Has<TransformComponent>())
-                continue;
-
-            string boneName = child.Get<BoneComponent>().BoneName;
-            if (string.IsNullOrWhiteSpace(boneName))
-                continue;
-
-            var tr = child.Get<TransformComponent>();
-
-            pose.Bones.Add((new BoneComponent
-            {
-                BoneName = boneName
-            },
-            new TransformComponent
-            {
-                Position = new Vector3D<double>((float)tr.Position.X, (float)tr.Position.Y, (float)tr.Position.Z),
-                Rotation = new Quaternion((float)tr.Rotation.X, (float)tr.Rotation.Y, (float)tr.Rotation.Z, (float)tr.Rotation.W),
-                Scale = new Vector3((float)tr.Scale.X, (float)tr.Scale.Y, (float)tr.Scale.Z)
-            }));
+            if (!chain.IsResolved || chain.ResolvedEntities == null) continue;
+            foreach (var bone in chain.ResolvedEntities)
+                _ikBones.Add(bone);
         }
-
-        return pose;
     }
 
-    private void SeedFromCurrentSkeleton(List<Entity> bones)
+    private void PurgeDeadRigs()
     {
-        foreach (var child in bones)
-        {
-            if (!child.IsAlive() || !child.Has<BoneComponent>() || !child.Has<TransformComponent>())
-                continue;
+        if (_rigStates.Count == 0) return;
 
-            string boneName = child.Get<BoneComponent>().BoneName;
-            if (string.IsNullOrEmpty(boneName) || _workingBones.ContainsKey(boneName))
-                continue; // first bone in hierarchy order owns a duplicated name
+        _deadRigs.Clear();
+        foreach (var rig in _rigStates.Keys)
+            if (!SkeletonHierarchy.IsAlive(rig)) _deadRigs.Add(rig);
 
-            var tr = child.Get<TransformComponent>();
-
-            _workingBones[boneName] = new BonePoseSample
-            {
-                Position = new Vector3((float)tr.Position.X, (float)tr.Position.Y, (float)tr.Position.Z),
-                Rotation = new Quaternion((float)tr.Rotation.X, (float)tr.Rotation.Y, (float)tr.Rotation.Z, (float)tr.Rotation.W),
-                Scale = new Vector3((float)tr.Scale.X, (float)tr.Scale.Y, (float)tr.Scale.Z)
-            };
-        }
+        foreach (var rig in _deadRigs)
+            _rigStates.Remove(rig);
     }
 
-    private void ApplyLocomotionCycle(
-        AnimationPoseGraphAsset graph,
-        ref AnimationMoveComponent move,
-        float deltaTime,
-        Dictionary<string, BonePoseSample> workingBones)
-    {
-        if (move.CurrentSpeed <= 0.05f) return;
-
-        float runFactor = move.RunSpeed > move.WalkSpeed
-            ? Math.Clamp((move.CurrentSpeed - move.WalkSpeed) / (move.RunSpeed - move.WalkSpeed), 0f, 1f)
-            : 0f;
-
-        float freq = MathF.Max(move.StrideFrequency, 0.1f) * (1f + runFactor * 0.65f);
-        float cycleAlpha = 0.5f - 0.5f * MathF.Cos(move.CurrentSpeed * freq * deltaTime * MathF.Tau);
-
-        var walkA = FindPose(graph, move.WalkPoseA);
-        var walkB = FindPose(graph, move.WalkPoseB);
-        if (walkA != null && walkB != null)
-        {
-            float moveWeight = Math.Clamp(move.CurrentSpeed / MathF.Max(move.WalkSpeed, 0.1f), 0f, 1f);
-            PoseMath.BlendPoseIntoWorking(workingBones, walkA, moveWeight * (1f - cycleAlpha));
-            PoseMath.BlendPoseIntoWorking(workingBones, walkB, moveWeight * cycleAlpha);
-        }
-
-        if (runFactor > 0.01f)
-        {
-            var runA = FindPose(graph, move.RunPoseA);
-            var runB = FindPose(graph, move.RunPoseB);
-            if (runA != null && runB != null)
-            {
-                PoseMath.BlendPoseIntoWorking(workingBones, runA, runFactor * (1f - cycleAlpha));
-                PoseMath.BlendPoseIntoWorking(workingBones, runB, runFactor * cycleAlpha);
-            }
-        }
-    }
-
-    private void CommitToSkeleton(List<Entity> bones)
-    {
-        foreach (var child in bones)
-        {
-            if (!child.IsAlive() || !child.Has<BoneComponent>() || !child.Has<TransformComponent>())
-                continue;
-
-            string boneName = child.Get<BoneComponent>().BoneName;
-            if (!_workingBones.TryGetValue(boneName, out var sample))
-                continue;
-
-            ref var tr = ref child.Get<TransformComponent>();
-            tr.Position = new Vector3D<double>(sample.Position.X, sample.Position.Y, sample.Position.Z);
-            Quaternion q = Quaternion.Normalize(sample.Rotation);
-            tr.Rotation = new Quaternion(q.X, q.Y, q.Z, q.W);
-            tr.Scale = new Vector3(sample.Scale.X, sample.Scale.Y, sample.Scale.Z);
-
-            if (!child.Has<TransformDirtyComponent>())
-                AddComponent(child, new TransformDirtyComponent());
-        }
-    }
-
-    private static PoseDefinition? FindPose(AnimationPoseGraphAsset graph, string name) => graph.Poses.Find(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+    private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+    private static bool IsFinite(Quaternion q) => float.IsFinite(q.X) && float.IsFinite(q.Y) && float.IsFinite(q.Z) && float.IsFinite(q.W);
 }
-

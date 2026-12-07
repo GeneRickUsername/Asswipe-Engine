@@ -1,4 +1,3 @@
-﻿using System;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Engine;
@@ -7,6 +6,10 @@ using Asswipe.Shared.Extensions;
 
 namespace Asswipe.Client.Systems.Animation;
 
+/// <summary>
+/// Overlay layer: strike/flinch poses with a follow-through overshoot, plus temporary recovery snapshots. Poses come from
+/// the shared <see cref="Asswipe.Shared.Animation.PoseCache"/> carried by the event; nothing is looked up by name per frame.
+/// </summary>
 public sealed partial class AnimationFightSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -14,31 +17,23 @@ public sealed partial class AnimationFightSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (!ev.RootEntity.Has<AnimationFightComponent>())
+        if (ev.Stage != PoseEvaluationStage.Overlay || !ev.RootEntity.Has<AnimationFightComponent>())
             return;
 
         ref var fight = ref ev.RootEntity.Get<AnimationFightComponent>();
         if (fight.Weight <= 0.0001f)
             return;
 
-        string? actionPoseName = fight.ActiveActionPoseName;
         float weight = fight.Weight;
-        float overshootPeak = fight.OvershootPeak;
 
-        // Apply active strike/flinch pose with optional overshoot peak
-        if (!string.IsNullOrEmpty(actionPoseName))
+        // Active strike/flinch pose; the sine bump peaks mid-decay for follow-through past the pose, then settles.
+        if (ev.Poses.TryGet(fight.ActiveActionPose, out var actionPose))
         {
-            var actionPose = ev.Graph.Poses.Find(p =>
-                string.Equals(p.Name, actionPoseName, StringComparison.OrdinalIgnoreCase));
-
-            if (actionPose != null)
-            {
-                float effectiveWeight = weight * (1f + overshootPeak * MathF.Sin(weight * MathF.PI));
-                PoseMath.BlendPoseIntoWorking(ev.WorkingBones, actionPose, effectiveWeight);
-            }
+            float effectiveWeight = weight * (1f + fight.OvershootPeak * MathF.Sin(weight * MathF.PI));
+            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, actionPose, effectiveWeight);
         }
 
-        // Apply stored temporary recovery snapshot (e.g., hit reaction / ragdoll exit)
+        // Stored temporary recovery snapshot (e.g., hit reaction / ragdoll exit)
         if (fight.TemporaryRecoveryPose != null)
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, weight);
 

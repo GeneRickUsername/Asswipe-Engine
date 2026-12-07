@@ -1,11 +1,11 @@
-﻿using System.Numerics;
+using Asswipe.Shared.Prototypes.Animation;
+using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Definitions.Animation;
 
 public sealed class AnimationGraphNode
 {
-    public string PoseName = string.Empty;
+    public ProtoId<PosePrototype> Pose;
     public float PhaseSpeed = 1.0f;
     public List<AnimationGraphTransition> Transitions = new();
 }
-

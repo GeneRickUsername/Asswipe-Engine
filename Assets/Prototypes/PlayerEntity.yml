@@ -73,10 +73,42 @@
   # Walk cycle driving the four chains. restLocalOffset = the effector's rest position relative to this entity, in
   # metres (feet at the ankles, hands at the sides slightly in front of the hips; the character faces +Z and its left side is +X).
   # Legs alternate (phase 0 / 0.5) and each arm swings with the opposite leg.
+  #
+  # The phase advances with ground travel (syncPhaseToGroundTravel): one cycle = two steps of the foot strideLength x
+  # the active tier's strideScale, so planted feet move exactly with the ground at any moveSpeed. cycleSpeed is only
+  # the fallback when that is off.
+  #
+  # gaits: speed tiers, each a looping pose sequence (any length) played over one cycle, starting at the left-foot
+  # contact (phase 0) with the right contact half-way. AnimationEvaluationSystem blends them through PoseEvaluationEvent
+  # (Locomotion stage) before the IK targets are placed. Neighbouring tiers crossfade by speed with tierBlend; the
+  # animation's speed estimate follows moveSpeed through a spring with tierBlend's frequency/dampingRatio.
+  # poseBlend is the curve between consecutive poses (CatmullRom keeps velocity through the keys); a tier can override
+  # it with overrideBlend + blend. Poses live in Assets/Prototypes/Poses (made with the Animation Editor's pipeline).
   - type: ProceduralLocomotion
     cycleSpeed: 0.9
     moveSpeed: 1.4
     moveDirection: [0.0, 0.0, 1.0]
+    syncPhaseToGroundTravel: true
+    idleSpeed: 0.15
+    gaitWeight: 1.0
+    poseBlend: { curve: CatmullRom }
+    tierBlend: { curve: SmoothStep, frequency: 1.2, dampingRatio: 1.0 }
+    gaits:
+    - name: Walk
+      speed: 1.4
+      strideScale: 1.0
+      poses: [Walk_0_ContactL, Walk_1_PassL, Walk_2_ContactR, Walk_3_PassR]
+    - name: Jog
+      speed: 3.2
+      strideScale: 1.6
+      poses: [Jog_0_ContactL, Jog_1_PushL, Jog_2_FlightL, Jog_3_ContactR, Jog_4_PushR, Jog_5_FlightR]
+    - name: Run
+      speed: 5.5
+      strideScale: 2.2
+      poses: [Run_0_StrideL, Run_1_StrideR]
+      # Two keys can't carry a spline: ease out of the push-off and arrive into the next stride still moving.
+      overrideBlend: true
+      blend: { curve: Hermite, tangentIn: 0.6, tangentOut: 1.4 }
     limbs:
     - role: LeftFoot
       endEffectorBone: "foot.L"

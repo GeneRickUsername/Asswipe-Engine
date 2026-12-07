@@ -1,0 +1,48 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Jog_5_FlightR"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.050051, 0.051444, -0.010238, 0.997368]
+  - bone: "forearm.L"
+    rotation: [0.59208, 0.142733, -0.207776, 0.765439]
+  - bone: "forearm.R"
+    rotation: [0.656312, -0.113312, 0.146825, 0.73134]
+  - bone: "head"
+    rotation: [0.073062, -0.001601, -0.003036, 0.997322]
+  - bone: "hips"
+    rotation: [0.734579, -0.012822, -0.01184, 0.678299]
+    position: [0, -0.001313, 0.029118]
+  - bone: "shin.L"
+    rotation: [0.522494, 0.010868, 0.047103, 0.851272]
+  - bone: "shin.R"
+    rotation: [0.000038, -0.003831, -0.009973, 0.999943]
+  - bone: "spine"
+    rotation: [0.074093, -0.000163, -0.001452, 0.99725]
+  - bone: "thigh.L"
+    rotation: [0.90691, 0.091921, 0.001468, 0.411172]
+  - bone: "thigh.R"
+    rotation: [0.985061, -0.050509, 0.021268, -0.163256]
+  - bone: "upper_arm.L"
+    rotation: [-0.435346, 0.735454, -0.096711, 0.510126]
+  - bone: "upper_arm.R"
+    rotation: [-0.429342, -0.685972, 0.209272, 0.54892]
+  effectors:
+  - bone: "foot.L"
+    sourceBone: "thigh.L"
+    parentHops: 2
+    target: [0.21372, 0.256916, 0.133566]
+  - bone: "foot.R"
+    sourceBone: "thigh.R"
+    parentHops: 2
+    target: [-0.21372, 0.176915, -0.306434]
+  - bone: "hand.L"
+    sourceBone: "upper_arm.L"
+    parentHops: 2
+    target: [0.335084, 1.180954, 0.004828]
+  - bone: "hand.R"
+    sourceBone: "upper_arm.R"
+    parentHops: 2
+    target: [-0.335083, 1.220953, 0.204828]
