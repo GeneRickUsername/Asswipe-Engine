@@ -289,11 +289,16 @@ public sealed class DamageSystem : EntitySystem
     {
         guard = null;
         var state = new DefenderState { Facing = Vector3.Transform(Vector3.UnitZ, target.Get<TransformComponent>().Rotation) };
-        if (target.Has<CombatMovementComponent>()) state.Evading = target.Get<CombatMovementComponent>().Evading;
+        if (target.Has<CombatMovementComponent>())
+        {
+            ref var m = ref target.Get<CombatMovementComponent>();
+            state.Evading = m.Evading;
+            state.Ducking = m.IsLow; // crouched past half way, a quick duck or a back roll
+        }
         if (target.Has<CombatActionComponent>())
         {
             ref var action = ref target.Get<CombatActionComponent>();
-            state.Ducking = action.Ducking;
+            state.Ducking |= action.Ducking;
             state.Blocking = action.Blocking && !action.Staggered;
             state.BlockTime = action.BlockTime;
         }

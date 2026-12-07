@@ -26,10 +26,10 @@ public static class PlayerInputApplier
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
             if (i.Duck) msg.Buttons |= PlayerButtons.Duck;
             if (i.Jump) msg.Buttons |= PlayerButtons.Jump;
-            if (i.Dash) msg.Buttons |= PlayerButtons.Dash;
-            if (i.Backdash) msg.Buttons |= PlayerButtons.Backdash;
-            if (i.Sidestep < 0) msg.Buttons |= PlayerButtons.SidestepLeft;
-            if (i.Sidestep > 0) msg.Buttons |= PlayerButtons.SidestepRight;
+            if (i.QuickDuck) msg.Buttons |= PlayerButtons.QuickDuck;
+            if (i.Backstep) msg.Buttons |= PlayerButtons.Backstep;
+            if (i.Dodge < 0) msg.Buttons |= PlayerButtons.DodgeLeft;
+            if (i.Dodge > 0) msg.Buttons |= PlayerButtons.DodgeRight;
         }
         if (e.Has<AimComponent>())
         {
@@ -77,10 +77,10 @@ public static class PlayerInputApplier
             i.Run = (b & PlayerButtons.Run) != 0;
             i.Duck = (b & PlayerButtons.Duck) != 0;
             i.Jump |= (b & PlayerButtons.Jump) != 0;
-            i.Dash |= (b & PlayerButtons.Dash) != 0;
-            i.Backdash |= (b & PlayerButtons.Backdash) != 0;
-            if ((b & PlayerButtons.SidestepLeft) != 0) i.Sidestep = -1;
-            if ((b & PlayerButtons.SidestepRight) != 0) i.Sidestep = 1;
+            i.QuickDuck |= (b & PlayerButtons.QuickDuck) != 0;
+            i.Backstep |= (b & PlayerButtons.Backstep) != 0;
+            if ((b & PlayerButtons.DodgeLeft) != 0) i.Dodge = -1;
+            if ((b & PlayerButtons.DodgeRight) != 0) i.Dodge = 1;
         }
         if (e.Has<AimComponent>())
         {
