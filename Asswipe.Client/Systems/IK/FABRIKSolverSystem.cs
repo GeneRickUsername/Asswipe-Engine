@@ -55,8 +55,41 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
+    /// <summary>
+    /// What the solver did on one chain of <see cref="WatchedRig"/> this frame, in its own solver frame (world-aligned,
+    /// relative to <see cref="Origin"/>): the joint limits it used (hinge axes already turned into that frame), the pose
+    /// it started from and the one it produced. Read-only diagnostics for the IK Constraints Editor; recording it does
+    /// not change the solve.
+    /// </summary>
+    public sealed class ChainSolveRecord
+    {
+        public int Count;
+        public Vector3D<double> Origin;
+        public Vector3[] Start = Array.Empty<Vector3>();
+        public Vector3[] Solved = Array.Empty<Vector3>();
+        public FabrikJointLimit[] Limits = Array.Empty<FabrikJointLimit>();
+        public Entity[] Bones = Array.Empty<Entity>();
+        public Vector3 Target;
+        public Vector3 Pole;
+        public float TotalLength;
+        public FabrikSolver.Result Result;
+        /// <summary><see cref="FABRIKSolverSystem.SolveCount"/> when this was recorded (stale when older).</summary>
+        public long Frame;
+
+        public Vector3D<double> World(int i, bool solved = true) => Origin + (solved ? Solved[i] : Start[i]).ToDouble();
+    }
+
+    /// <summary>Rig whose chain solves are recorded into <see cref="WatchedChains"/> (Entity.Null = none).</summary>
+    public Entity WatchedRig = Entity.Null;
+    private readonly List<ChainSolveRecord> _watched = new();
+    /// <summary>One record per chain of <see cref="WatchedRig"/>, by chain index.</summary>
+    public IReadOnlyList<ChainSolveRecord> WatchedChains => _watched;
+    /// <summary>Counts solver updates (frames).</summary>
+    public long SolveCount { get; private set; }
+
     public override void Update(float deltaTime)
     {
+        SolveCount++;
         // Collect first so nothing a solve triggers can disturb the query iteration.
         _rigs.Clear();
         Core.World.Query(in _sourceQueryDesc, (Entity rig) => _rigs.Add(rig));
@@ -79,7 +112,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                     continue;
                 }
 
-                SolveChain(rigEntity, ref spec);
+                SolveChain(rigEntity, ref spec, rigEntity == WatchedRig ? i : -1);
                 source.Chains[i] = spec;
             }
         }
@@ -228,7 +261,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     // Solve
     // ---------------------------------------------------------------------------------------------------------
 
-    private void SolveChain(Entity rigEntity, ref FabrikChainSpec spec)
+    private void SolveChain(Entity rigEntity, ref FabrikChainSpec spec, int watchIndex = -1)
     {
         var chain = spec.ResolvedEntities;
         int n = chain.Count;
@@ -294,6 +327,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         FabrikSolver.OrientToPole(_positions.AsSpan(0, n), pole);
 
+        if (watchIndex >= 0) Record(watchIndex, chain, n, origin, target, pole, totalLength, result);
+
         ApplySolvedRotations(chain, n, parentOfRootRotation, in spec);
 
         // Make the solved pose visible to everything after us this frame by refreshing the chain root's whole subtree
@@ -303,6 +338,33 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             ? SkeletonHierarchy.ComputeWorldMatrix(rootParent)
             : Matrix4X4<double>.Identity;
         SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
+    }
+
+    private void Record(int index, List<Entity> chain, int n, Vector3D<double> origin, Vector3 target, Vector3 pole, float totalLength, FabrikSolver.Result result)
+    {
+        while (_watched.Count <= index) _watched.Add(new ChainSolveRecord());
+        var r = _watched[index];
+        if (r.Solved.Length < n)
+        {
+            r.Start = new Vector3[n];
+            r.Solved = new Vector3[n];
+            r.Limits = new FabrikJointLimit[n];
+            r.Bones = new Entity[n];
+        }
+        r.Count = n;
+        r.Origin = origin;
+        for (int i = 0; i < n; i++)
+        {
+            r.Start[i] = _initialPositions[i];
+            r.Solved[i] = _positions[i];
+            r.Limits[i] = _limits[i];
+            r.Bones[i] = chain[i];
+        }
+        r.Target = target;
+        r.Pole = pole;
+        r.TotalLength = totalLength;
+        r.Result = result;
+        r.Frame = SolveCount;
     }
 
     /// <summary>Per-bone <see cref="IKJointConstraintComponent"/> first, then the rig's name-keyed list.</summary>

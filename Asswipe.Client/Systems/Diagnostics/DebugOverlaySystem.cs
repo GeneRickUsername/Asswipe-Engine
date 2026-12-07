@@ -34,19 +34,15 @@ public enum DebugOverlayLayers
 }
 
 /// <summary>
-/// In-game debug drawing on a full-screen canvas over the game view, with the line-first <see cref="OverlayPen"/>:
-/// every link, target, aim, lane and trajectory is drawn as a <b>line</b>, and turns into <b>points</b> only where it
-/// passes behind a mesh (map geometry and terrain, or a character's body via its bone colliders).
-///
-/// <para>A rig's own body does not hide its own skeleton and IK lines by default (they live inside it, so it would turn
-/// all of them into points); <c>overlay self</c> toggles that.</para>
+/// In-game debug drawing on a full-screen canvas over the game view with <see cref="OverlayPen"/>: every link, target,
+/// aim, lane and trajectory is drawn directly as a <b>line</b> (targets as dots), on top of the scene, with no
+/// per-frame occlusion queries.
 ///
 /// Overlay / -10: after the frame's camera and final pose, just before WidgetRenderSystem draws the widgets.
 /// </summary>
 public sealed class DebugOverlaySystem : EntitySystem
 {
     [Dependency] private DevConsoleSystem _console = default!;
-    [Dependency] private DamageSystem _damage = default!;
     [Dependency] private CombatMovementSystem _movement = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
@@ -55,8 +51,6 @@ public sealed class DebugOverlaySystem : EntitySystem
     public const string CanvasWidget = "DebugOverlayCanvas";
 
     public DebugOverlayLayers Layers;
-    /// <summary>A rig's own body hides its own skeleton / IK lines.</summary>
-    public bool SelfOcclusion;
 
     public OverlayPen Pen { get; } = new();
     private Entity _canvas = Entity.Null;
@@ -87,24 +81,23 @@ public sealed class DebugOverlaySystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|all|off|self]",
-            "Toggle debug drawing over the game: lines, with points only where a line passes behind a mesh.", ctx =>
+        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|all|off]",
+            "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
             {
-                if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}{(SelfOcclusion ? ", self-occluding" : "")}"); return; }
+                if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
                 foreach (var arg in ctx.Args)
                 {
                     switch (arg.ToLowerInvariant())
                     {
                         case "off": case "none": Layers = DebugOverlayLayers.None; break;
                         case "all": Layers = DebugOverlayLayers.All; break;
-                        case "self": SelfOcclusion = !SelfOcclusion; break;
                         default:
                             if (!Enum.TryParse<DebugOverlayLayers>(arg, true, out var layer)) { ctx.Error($"Unknown overlay layer '{arg}'."); return; }
                             Layers ^= layer;
                             break;
                     }
                 }
-                ctx.Success($"overlay: {Layers}{(SelfOcclusion ? ", self-occluding" : "")}");
+                ctx.Success($"overlay: {Layers}");
             });
     }
 
@@ -121,24 +114,21 @@ public sealed class DebugOverlaySystem : EntitySystem
             if (!_canvas.IsAlive()) return;
         }
 
-        Pen.Begin(this, _canvas, OverlayOcclusion.Scene(Core, _damage));
-        var scene = Pen.Occlusion;
+        Pen.Begin(this, _canvas);
 
         if ((Layers & DebugOverlayLayers.Lanes) != 0) DrawLanes();
-        if ((Layers & (DebugOverlayLayers.Skeleton | DebugOverlayLayers.Ik)) != 0) DrawRigs(scene);
+        if ((Layers & (DebugOverlayLayers.Skeleton | DebugOverlayLayers.Ik)) != 0) DrawRigs();
         if ((Layers & DebugOverlayLayers.Aim) != 0) DrawAims();
         if ((Layers & DebugOverlayLayers.Trajectory) != 0) DrawTrajectories();
-        Pen.Occlusion = scene;
     }
 
-    private void DrawRigs(OverlayOcclusionTest? scene)
+    private void DrawRigs()
     {
         _entities.Clear();
         Core.World.Query(in Rigs, (Entity e) => _entities.Add(e));
         foreach (var rig in _entities)
         {
             if (!SkeletonHierarchy.IsAlive(rig)) continue;
-            Pen.Occlusion = SelfOcclusion ? scene : OverlayOcclusion.Scene(Core, _damage, ignoreRig: rig);
 
             if ((Layers & DebugOverlayLayers.Skeleton) != 0)
             {
@@ -163,7 +153,7 @@ public sealed class DebugOverlaySystem : EntitySystem
                     if (spec.TargetPosition.LengthSquared < 1e-8) continue;
                     var from = end.Get<TransformComponent>().WorldMatrix.GetTranslation();
                     Pen.Line(from, spec.TargetPosition, IkColor, 1.5f);
-                    Pen.Marker(spec.TargetPosition, IkColor, 7f);
+                    Pen.Point(spec.TargetPosition, IkColor, 7f);
                     if (spec.HasTargetRotation)
                         Pen.Line(spec.TargetPosition, spec.TargetPosition + (Vector3.Transform(Vector3.UnitY, spec.TargetRotation) * 0.1f).ToDouble(), IkRotColor, 2f);
                 }
@@ -179,11 +169,10 @@ public sealed class DebugOverlaySystem : EntitySystem
         {
             var aim = e.Get<AimComponent>();
             if (!aim.Initialized || aim.Direction.LengthSquared() < 0.5f) continue;
-            Pen.Occlusion = OverlayOcclusion.Scene(Core, _damage, ignoreRig: e);
             var origin = aim.Origin.ToDouble();
             var end = aim.HasTarget ? aim.Target.ToDouble() : origin + (aim.Direction * MathF.Max(1f, aim.TargetDistance)).ToDouble();
             Pen.Line(origin, end, AimColor, 2f);
-            Pen.Marker(end, AimColor, 7f);
+            Pen.Point(end, AimColor, 7f);
         }
     }
 
@@ -232,7 +221,6 @@ public sealed class DebugOverlaySystem : EntitySystem
         {
             var move = e.Get<CombatMovementComponent>();
             if (move.Grounded || move.Mode == MovementMode.WallRun) continue;
-            Pen.Occlusion = OverlayOcclusion.Scene(Core, _damage, ignoreRig: e);
             var pos = e.Get<TransformComponent>().Position;
             Vector3 up = Vector3.Transform(Vector3.UnitY, e.Get<TransformComponent>().Rotation);
             const float horizon = 1.6f;

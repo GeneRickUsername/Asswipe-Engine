@@ -22,4 +22,35 @@ public sealed partial class PrototypeManager
     /// <summary>The entity blueprint for <paramref name="id"/> (parent components already merged), or null.</summary>
     public Prototypes.EntityPrototype? TryGetEntityPrototype(string id) =>
         _prototypes.TryGetValue(id, out var proto) ? proto : null;
+    /// <summary>
+    /// Re-reads one component of entity prototype <paramref name="entityId"/> from <paramref name="yamlText"/> (the
+    /// file's new contents after an editor save) and swaps its fields into the cached blueprint <em>in place</em>, so
+    /// prototypes inheriting the component (they share the same field dictionary) see the change too. Entities spawned
+    /// afterwards get the new values. Returns false when the text has no such entity or component.
+    /// </summary>
+    public bool ReloadEntityComponent(string entityId, string componentType, string yamlText)
+    {
+        if (!_prototypes.TryGetValue(entityId, out var cached)) return false;
+        var rawList = _deserializer.Deserialize<List<Dictionary<string, object>>>(yamlText);
+        if (rawList == null) return false;
+
+        foreach (var rawDoc in rawList)
+        {
+            var parsed = ParseBlueprintFromYamlData(rawDoc);
+            if (parsed == null || !string.Equals(parsed.ID, entityId, StringComparison.OrdinalIgnoreCase)) continue;
+
+            string? key = parsed.Components.Keys.FirstOrDefault(k => string.Equals(k, componentType, StringComparison.OrdinalIgnoreCase));
+            if (key == null) return false;
+            var fresh = parsed.Components[key];
+
+            string? cachedKey = cached.Components.Keys.FirstOrDefault(k => string.Equals(k, componentType, StringComparison.OrdinalIgnoreCase));
+            if (cachedKey == null) { cached.Components[key] = fresh; return true; }
+
+            var target = cached.Components[cachedKey];
+            target.Clear();
+            foreach (var (field, value) in fresh) target[field] = value;
+            return true;
+        }
+        return false;
+    }
 }

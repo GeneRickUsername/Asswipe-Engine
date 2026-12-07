@@ -40,7 +40,6 @@ public sealed class AnimationEditorSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private PoseCache _poses = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
-    [Dependency] private Asswipe.Client.Systems.Combat.DamageSystem _damage = default!;
 
     public const string ScreenId = "AnimationEditor";
     public const string DefaultPrototype = "PlayerEntity";
@@ -938,14 +937,12 @@ public sealed class AnimationEditorSystem : EntitySystem
     private readonly List<Entity> _overlayBones = new();
 
     /// <summary>
-    /// Skeleton links (x-ray: the preview's own body does not hide them) and a line from each effector's bone to its
-    /// target, which turns into points where the target sits behind the body.
+    /// Skeleton links and a line from each effector's bone to its target, drawn directly on top of the view.
     /// </summary>
     private void DrawOverlay()
     {
         if (!_root.IsAlive()) return;
-        var bodyHides = Asswipe.Client.Graphics.Overlay.OverlayOcclusion.Scene(Core, _damage);
-        Pen.Begin(this, _root, Asswipe.Client.Graphics.Overlay.OverlayOcclusion.Scene(Core, _damage, ignoreRig: _preview));
+        Pen.Begin(this, _root);
         if (!_rigReady || !SkeletonHierarchy.IsAlive(_preview)) return;
 
         _overlayBones.Clear();
@@ -956,7 +953,6 @@ public sealed class AnimationEditorSystem : EntitySystem
             Pen.Line(parent.Get<TransformComponent>().WorldMatrix.GetTranslation(), bone.Get<TransformComponent>().WorldMatrix.GetTranslation(), BoneLinkColor, 1.5f);
         }
 
-        Pen.Occlusion = bodyHides;
         var frame = PoseAuthoring.GetRigFrame(_preview);
         for (int i = 0; i < _effectors.Count; i++)
         {

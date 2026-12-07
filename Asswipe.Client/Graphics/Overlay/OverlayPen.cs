@@ -10,58 +10,31 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Graphics.Overlay;
 
 /// <summary>
-/// Is anything solid between the camera and a point? <paramref name="origin"/> is where the view ray to the point leaves
-/// the near plane, <paramref name="direction"/> is unit length and <paramref name="distance"/> is how far along it the
-/// point is. Return true when a mesh (or its collision proxy) is hit before the point.
-/// </summary>
-public delegate bool OverlayOcclusionTest(Vector3D<double> origin, Vector3 direction, float distance);
-
-/// <summary>
 /// Draws 3D overlays (editor wireframes, skeleton links, IK targets, aim and lane lines) as screen-space <b>lines</b>
-/// on a widget's <see cref="WidgetCanvasComponent"/>, and switches to <b>points</b> only where a line passes behind a mesh.
+/// on a widget's <see cref="WidgetCanvasComponent"/>.
 ///
-/// <para>Each segment is clipped to the near plane, projected, and sampled every <see cref="SampleSpacingPx"/> pixels
-/// on screen. Every sample is tested with the <see cref="Occlusion"/> callback (a ray from the near plane to the sample).
-/// Runs of visible samples are drawn as one line (ending halfway to the first hidden sample); hidden stretches are drawn
-/// as a dotted trail every <see cref="OccludedDotSpacingPx"/> pixels, slightly dimmed. With no occlusion callback every
-/// segment is a plain line.</para>
-///
-/// <para>The caller picks the occluders: <see cref="OverlayOcclusion"/> builds the usual callback (map geometry and
-/// terrain through the world ray query, characters through their bone colliders).</para>
+/// <para>Each segment is clipped to the near plane, projected and emitted as one line primitive. There is no visibility
+/// test: overlays draw on top of everything, so a line costs two projections whatever is in front of it. (Ray-testing
+/// samples along every line against map geometry and bone colliders to swap hidden stretches for dots cost several ms a
+/// frame with a few rigs on screen, and was removed.)</para>
 /// </summary>
 public sealed class OverlayPen
 {
-    public float SampleSpacingPx = 6f;
-    public float OccludedDotSpacingPx = 9f;
-    public int MaxSamples = 96;
-    /// <summary>Colour multiplier (alpha) for the occluded dots.</summary>
-    public float OccludedAlpha = 0.8f;
-    /// <summary>Occluded dots are this much larger than the line is thick, so they read at a glance.</summary>
-    public float OccludedDotScale = 1.6f;
-    /// <summary>A hit this close to the sample (m, plus 0.4% of the distance) still counts as visible (surface lines).</summary>
-    public float SurfaceTolerance = 0.012f;
-
-    public OverlayOcclusionTest? Occlusion;
-
     private Entity _canvas = Entity.Null;
     private List<CanvasPrimitive>? _items;
     private Matrix4x4 _viewProj;
-    private Matrix4x4 _inverseViewProj;
-    private bool _haveInverse;
     private Vector2 _viewport;
-    private readonly List<(Vector2 Screen, bool Hidden)> _samples = new();
 
-    /// <summary>Stats for the last frame (tests, debug): lines and dots emitted, samples tested and found hidden.</summary>
-    public int LineCount, DotCount, SamplesTested, SamplesHidden;
+    /// <summary>Stats for the last frame (tests, debug): lines and dots emitted.</summary>
+    public int LineCount, DotCount;
 
     public Entity Canvas => _canvas;
 
     /// <summary>Starts a frame on <paramref name="canvas"/> (adds its canvas component if needed) and clears last frame's shapes.</summary>
-    public bool Begin(EntitySystem owner, Entity canvas, OverlayOcclusionTest? occlusion = null)
+    public bool Begin(EntitySystem owner, Entity canvas)
     {
         _canvas = canvas;
-        Occlusion = occlusion;
-        LineCount = DotCount = SamplesTested = SamplesHidden = 0;
+        LineCount = DotCount = 0;
         _items = null;
         if (!canvas.IsAlive()) return false;
         if (!canvas.Has<WidgetCanvasComponent>()) owner.AddComponent(canvas, new WidgetCanvasComponent());
@@ -71,7 +44,6 @@ public sealed class OverlayPen
         _items = c.Items;
 
         _viewProj = RenderFrameContext.ViewProjectionMatrix;
-        _haveInverse = Matrix4x4.Invert(_viewProj, out _inverseViewProj);
         _viewport = new Vector2(Input.FramebufferSize.X, Input.FramebufferSize.Y);
         return true;
     }
@@ -102,27 +74,6 @@ public sealed class OverlayPen
         return true;
     }
 
-    /// <summary>Is the world point hidden behind a mesh (per <see cref="Occlusion"/>)?</summary>
-    public bool IsHidden(Vector3 world)
-    {
-        if (Occlusion == null || !_haveInverse) return false;
-        Vector4 c = Clip(world);
-        if (c.W <= 1e-4f) return false;
-        // The view ray through this point leaves the near plane where the same NDC x/y has depth 0.
-        Vector4 n = Vector4.Transform(new Vector4(c.X / c.W, c.Y / c.W, 0f, 1f), _inverseViewProj);
-        if (MathF.Abs(n.W) < 1e-9f) return false;
-        Vector3 near = new Vector3(n.X, n.Y, n.Z) / n.W;
-        Vector3 d = world - near;
-        float dist = d.Length();
-        if (dist < 1e-3f || !float.IsFinite(dist)) return false;
-        float slack = SurfaceTolerance + dist * 0.004f;
-        if (dist <= slack) return false;
-        SamplesTested++;
-        bool hidden = Occlusion(near.ToDouble(), d / dist, dist - slack);
-        if (hidden) SamplesHidden++;
-        return hidden;
-    }
-
     // ---------------------------------------------------------------------------------------------------------
     // Shapes
     // ---------------------------------------------------------------------------------------------------------
@@ -148,17 +99,8 @@ public sealed class OverlayPen
         if (TryProject(world, out Vector2 s)) EmitDot(s, size, color);
     }
 
-    /// <summary>A point marker that is drawn hollow-dim when a mesh hides it.</summary>
-    public void Marker(Vector3D<double> world, Vector4 color, float size = 6f)
-    {
-        if (!TryProject(world, out Vector2 s)) return;
-        bool hidden = IsHidden(world.ToFloat());
-        EmitDot(s, size, hidden ? color with { W = color.W * OccludedAlpha * 0.75f } : color);
-    }
-
     /// <summary>
-    /// A world-space segment: a line where it can be seen, points where it runs behind a mesh. Segments behind the camera
-    /// are clipped at the near plane.
+    /// A world-space segment, drawn as one screen-space line. Segments behind the camera are clipped at the near plane.
     /// </summary>
     public void Line(Vector3D<double> a, Vector3D<double> b, Vector4 color, float thickness = 2f)
     {
@@ -183,64 +125,7 @@ public sealed class OverlayPen
         if ((sa.X < -m && sb.X < -m) || (sa.Y < -m && sb.Y < -m) || (sa.X > _viewport.X + m && sb.X > _viewport.X + m) || (sa.Y > _viewport.Y + m && sb.Y > _viewport.Y + m))
             return;
 
-        if (Occlusion == null)
-        {
-            EmitLine(sa, sb, thickness, color);
-            return;
-        }
-
-        float screenLen = Vector2.Distance(sa, sb);
-        int n = Math.Clamp((int)MathF.Ceiling(screenLen / MathF.Max(1f, SampleSpacingPx)), 1, MaxSamples);
-        _samples.Clear();
-        for (int i = 0; i <= n; i++)
-        {
-            // Even steps on screen: the world parameter of screen fraction s is perspective-corrected.
-            float t = ScreenToSegmentParameter(ca.W, cb.W, i / (float)n);
-            Vector3 w = Vector3.Lerp(wa, wb, t);
-            _samples.Add((ToScreen(Vector4.Lerp(ca, cb, t)), IsHidden(w)));
-        }
-
-        // Visible runs -> lines; hidden runs -> dotted trail.
-        Vector4 dim = color with { W = color.W * OccludedAlpha };
-        float dotSize = MathF.Max(2.5f, thickness * OccludedDotScale);
-        int iRun = 0;
-        float sinceDot = float.MaxValue;
-        while (iRun < _samples.Count)
-        {
-            bool hidden = _samples[iRun].Hidden;
-            int j = iRun;
-            while (j + 1 < _samples.Count && _samples[j + 1].Hidden == hidden) j++;
-
-            if (!hidden)
-            {
-                // Extend halfway into the neighbouring hidden samples so the line meets the dots.
-                Vector2 start = iRun > 0 ? (_samples[iRun - 1].Screen + _samples[iRun].Screen) * 0.5f : _samples[iRun].Screen;
-                Vector2 end = j + 1 < _samples.Count ? (_samples[j].Screen + _samples[j + 1].Screen) * 0.5f : _samples[j].Screen;
-                EmitLine(start, end, thickness, color);
-                sinceDot = float.MaxValue;
-            }
-            else
-            {
-                for (int k = iRun; k <= j; k++)
-                {
-                    float step = k > iRun ? Vector2.Distance(_samples[k].Screen, _samples[k - 1].Screen) : 0f;
-                    sinceDot = sinceDot == float.MaxValue ? float.MaxValue : sinceDot + step;
-                    if (sinceDot >= OccludedDotSpacingPx || k == j && sinceDot > OccludedDotSpacingPx * 0.5f)
-                    {
-                        EmitDot(_samples[k].Screen, dotSize, dim);
-                        sinceDot = 0f;
-                    }
-                }
-            }
-            iRun = j + 1;
-        }
-    }
-
-    /// <summary>World parameter (0..1) of the point a fraction <paramref name="s"/> of the way along the projected segment.</summary>
-    public static float ScreenToSegmentParameter(float wa, float wb, float s)
-    {
-        float d = s * wa + (1f - s) * wb;
-        return MathF.Abs(d) < 1e-9f ? s : Math.Clamp(s * wa / d, 0f, 1f);
+        EmitLine(sa, sb, thickness, color);
     }
 
     /// <summary>Connected segments through <paramref name="points"/> (closed when asked).</summary>

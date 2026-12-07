@@ -818,7 +818,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             bool sel = i == _socket && _tab != Tab.Part;
             float len = Gizmo.WorldSize(p, eye) * (sel ? 0.35f : 0.22f);
             pen.Axes(p, r, len, sel ? 2.5f : 1.5f);
-            pen.Marker(p, _def.Sockets[i].Kind == WeaponSocketKind.SupportHand ? SupportColor : SocketColor, sel ? 8f : 6f);
+            pen.Point(p, _def.Sockets[i].Kind == WeaponSocketKind.SupportHand ? SupportColor : SocketColor, sel ? 8f : 6f);
             if (_def.Sockets[i].Kind == WeaponSocketKind.Muzzle)
                 pen.Line(p, p + (Vector3.Transform(Vector3.UnitZ, r) * 0.6f).ToDouble(), new Vector4(1f, 0.3f, 0.3f, 0.8f), 1.5f);
         }
@@ -849,7 +849,7 @@ public sealed class WeaponEditorSystem : EntitySystem
                 prev = p;
             }
             _time = saved;
-            pen.Marker(SupportTarget(), SupportColor, 7f);
+            pen.Point(SupportTarget(), SupportColor, 7f);
         }
 
         bool editingPart = _tab == Tab.Part && _part >= 0 && _part < _def.Parts.Count;
