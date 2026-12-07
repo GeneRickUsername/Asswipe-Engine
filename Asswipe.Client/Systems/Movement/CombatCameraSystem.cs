@@ -29,6 +29,47 @@ public sealed class CombatCameraSystem : EntitySystem
     private Vector3D<double>? _eye;
     private Vector3D<double> _look;
 
+    private readonly List<Entity> _suspendedCameras = new();
+    private Entity _combatCamera = Entity.Null;
+
+    /// <summary>True while the combat camera (spawned by <see cref="Activate"/>) is the active camera.</summary>
+    public bool IsActive => SkeletonHierarchy.IsAlive(_combatCamera) && _combatCamera.Get<CameraComponent>().IsActive;
+
+    /// <summary>
+    /// Makes the combat camera the active one (spawning it from the <c>CombatCamera</c> prototype the first time) and
+    /// suspends every other active camera, so <see cref="Deactivate"/> can hand back to them. Used by the <c>combat on</c>
+    /// console command and by Single Player.
+    /// </summary>
+    public bool Activate(out string error)
+    {
+        error = string.Empty;
+        if (!SkeletonHierarchy.IsAlive(_combatCamera))
+        {
+            _combatCamera = Proto.SpawnFromPrototype("CombatCamera");
+            if (_combatCamera == Entity.Null) { error = "No 'CombatCamera' prototype."; return false; }
+        }
+        _suspendedCameras.Clear();
+        var query = new QueryDescription().WithAll<CameraComponent>();
+        Core.World.Query(in query, (Entity e, ref CameraComponent c) =>
+        {
+            if (e == _combatCamera || !c.IsActive) return;
+            c.IsActive = false;
+            _suspendedCameras.Add(e);
+        });
+        _combatCamera.Get<CameraComponent>().IsActive = true;
+        _eye = null;
+        return true;
+    }
+
+    /// <summary>Turns the combat camera off and re-activates the cameras <see cref="Activate"/> suspended.</summary>
+    public void Deactivate()
+    {
+        if (SkeletonHierarchy.IsAlive(_combatCamera)) _combatCamera.Get<CameraComponent>().IsActive = false;
+        foreach (var e in _suspendedCameras)
+            if (SkeletonHierarchy.IsAlive(e) && e.Has<CameraComponent>()) e.Get<CameraComponent>().IsActive = true;
+        _suspendedCameras.Clear();
+    }
+
     public override void Update(float deltaTime)
     {
         if (!Enabled) return;

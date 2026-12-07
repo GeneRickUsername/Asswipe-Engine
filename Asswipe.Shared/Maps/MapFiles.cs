@@ -1,0 +1,84 @@
+using Asswipe.Shared.Animation;
+
+namespace Asswipe.Shared.Maps;
+
+/// <summary>
+/// The map folder: <c>Assets/Maps</c> next to the executable (what the game loads), plus the source tree's copy that the Map
+/// Editor also writes to so saved maps survive a rebuild (same scheme as <see cref="YAML.PrototypeFileWriter"/>).
+/// A missing folder is created; unreadable files are listed with their error instead of breaking the list.
+/// </summary>
+public static class MapFiles
+{
+    public const string RuntimeDirectory = "Assets/Maps";
+
+    public sealed record Entry(string FileName, string Path, string Name, int Format, int Objects, int PlayerSpawns, string Error)
+    {
+        public string Id => System.IO.Path.GetFileNameWithoutExtension(FileName);
+        public bool Valid => Error.Length == 0;
+    }
+
+    /// <summary>Full path of the runtime map folder, created if missing.</summary>
+    public static string EnsureDirectory(string directory = RuntimeDirectory)
+    {
+        string full = Path.GetFullPath(directory);
+        try { Directory.CreateDirectory(full); }
+        catch { /* read-only install: list stays empty */ }
+        return full;
+    }
+
+    /// <summary>Every .yml/.yaml in the folder (not recursive), sorted by file name.</summary>
+    public static List<Entry> List(string directory = RuntimeDirectory)
+    {
+        string full = EnsureDirectory(directory);
+        var list = new List<Entry>();
+        if (!Directory.Exists(full)) return list;
+        foreach (string path in Directory.EnumerateFiles(full)
+                     .Where(f => f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
+                     .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+        {
+            var (name, format, objects, players, error) = MapSerializer.Summarize(path);
+            list.Add(new Entry(Path.GetFileName(path), path, name, format, objects, players, error));
+        }
+        return list;
+    }
+
+    /// <summary>Path of a map by id (file name without extension) or file name; null when it doesn't exist.</summary>
+    public static string? Resolve(string idOrPath, string directory = RuntimeDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(idOrPath)) return null;
+        if (File.Exists(idOrPath)) return Path.GetFullPath(idOrPath);
+        string full = EnsureDirectory(directory);
+        foreach (string ext in new[] { "", ".yml", ".yaml" })
+        {
+            string candidate = Path.Combine(full, idOrPath + ext);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    public static string SourceDirectory()
+    {
+        string prototypes = PoseAuthoring.ResolveSourcePrototypesDirectory();
+        return Path.GetFullPath(Path.Combine(prototypes, "..", "Maps"));
+    }
+
+    /// <summary>Writes <c>&lt;id&gt;.yml</c> to the source tree and the runtime folder. Returns the runtime path.</summary>
+    public static string Save(string id, MapDocument doc)
+    {
+        string fileName = PoseAuthoring.SanitizeFileName(id);
+        if (fileName.Length == 0) throw new ArgumentException($"Map id '{id}' has no usable file name characters.");
+        string yaml = MapSerializer.Write(doc);
+
+        string runtime = EnsureDirectory();
+        string runtimePath = Path.Combine(runtime, fileName + ".yml");
+        File.WriteAllText(runtimePath, yaml);
+
+        string source = SourceDirectory();
+        if (!string.Equals(source, runtime, StringComparison.Ordinal) && Directory.Exists(Path.GetDirectoryName(source)))
+        {
+            Directory.CreateDirectory(source);
+            File.WriteAllText(Path.Combine(source, fileName + ".yml"), yaml);
+        }
+        return runtimePath;
+    }
+}
