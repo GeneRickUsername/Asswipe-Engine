@@ -12,7 +12,12 @@ public class Program
         Console.WriteLine("=========================================");
 
         // 1. Instantiate and start the game server
-        var server = new GameServer();
+        // --map <id>: a map from Assets/Maps (default: Arena).
+        string map = GameServer.DefaultMap;
+        int mapArg = Array.IndexOf(args, "--map");
+        if (mapArg >= 0 && mapArg + 1 < args.Length) map = args[mapArg + 1];
+
+        var server = new GameServer(map);
         server.Start();
 
         // 2. Setup graceful shutdown synchronization

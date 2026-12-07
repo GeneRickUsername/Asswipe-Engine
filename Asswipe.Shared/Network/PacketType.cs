@@ -8,4 +8,6 @@ public enum PacketType : byte
     SpawnPlayer = 3,
     EntitySpawnSync = 4,
     EntityDespawnSync = 5,
+    /// <summary>An <see cref="INetworkMessage"/>: [ushort message id][payload], routed by NetworkMessageManager.</summary>
+    Message = 6,
 }

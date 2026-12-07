@@ -1,0 +1,95 @@
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Network.Messages;
+using System.Numerics;
+
+namespace Asswipe.Shared.Network;
+
+/// <summary>
+/// Turns a character's intents into a <see cref="PlayerInputMessage"/> (client) and back (server). Held buttons are
+/// replaced each message; edge buttons are ORed in, so several client frames between two server ticks never drop a press
+/// (the simulation clears them when it consumes them).
+/// </summary>
+public static class PlayerInputApplier
+{
+    public static PlayerInputMessage Capture(Entity e, uint sequence)
+    {
+        var msg = new PlayerInputMessage { Sequence = sequence, SwapTo = sbyte.MinValue };
+        if (e.Has<CombatMovementComponent>())
+        {
+            var i = e.Get<CombatMovementComponent>().Intent;
+            msg.MoveX = i.Move.X;
+            msg.MoveY = i.Move.Y;
+            if (i.Run) msg.Buttons |= PlayerButtons.Run;
+            if (i.Duck) msg.Buttons |= PlayerButtons.Duck;
+            if (i.Jump) msg.Buttons |= PlayerButtons.Jump;
+            if (i.Dash) msg.Buttons |= PlayerButtons.Dash;
+            if (i.Backdash) msg.Buttons |= PlayerButtons.Backdash;
+            if (i.Sidestep < 0) msg.Buttons |= PlayerButtons.SidestepLeft;
+            if (i.Sidestep > 0) msg.Buttons |= PlayerButtons.SidestepRight;
+        }
+        if (e.Has<AimComponent>())
+        {
+            var a = e.Get<AimComponent>();
+            msg.AimYaw = a.Yaw;
+            msg.AimPitch = a.Pitch;
+            if (a.Aiming) msg.Buttons |= PlayerButtons.Aiming;
+        }
+        if (e.Has<CombatActionComponent>())
+        {
+            var c = e.Get<CombatActionComponent>().Intent;
+            if (c.Attack) msg.Buttons |= PlayerButtons.Attack;
+            if (c.AttackHeld) msg.Buttons |= PlayerButtons.AttackHeld;
+            if (c.Heavy) msg.Buttons |= PlayerButtons.Heavy;
+            if (c.Throw) msg.Buttons |= PlayerButtons.Throw;
+            if (c.Block) msg.Buttons |= PlayerButtons.Block;
+            if (c.Reload) msg.Buttons |= PlayerButtons.Reload;
+            if (c.SwapStep > 0) msg.Buttons |= PlayerButtons.SwapNext;
+            if (c.SwapTo is { } slot) msg.SwapTo = (sbyte)Math.Clamp(slot, -1, 100);
+        }
+        return msg;
+    }
+
+    public static void Apply(Entity e, in PlayerInputMessage msg)
+    {
+        var b = msg.Buttons;
+        if (e.Has<CombatMovementComponent>())
+        {
+            ref var m = ref e.Get<CombatMovementComponent>();
+            m.TankLaneControls = true;
+            ref var i = ref m.Intent;
+            i.Move = Vector2.Clamp(new Vector2(Finite(msg.MoveX), Finite(msg.MoveY)), -Vector2.One, Vector2.One);
+            i.Run = (b & PlayerButtons.Run) != 0;
+            i.Duck = (b & PlayerButtons.Duck) != 0;
+            i.Jump |= (b & PlayerButtons.Jump) != 0;
+            i.Dash |= (b & PlayerButtons.Dash) != 0;
+            i.Backdash |= (b & PlayerButtons.Backdash) != 0;
+            if ((b & PlayerButtons.SidestepLeft) != 0) i.Sidestep = -1;
+            if ((b & PlayerButtons.SidestepRight) != 0) i.Sidestep = 1;
+        }
+        if (e.Has<AimComponent>())
+        {
+            ref var a = ref e.Get<AimComponent>();
+            a.Yaw = Finite(msg.AimYaw);
+            a.Pitch = Finite(msg.AimPitch);
+            a.Aiming = (b & PlayerButtons.Aiming) != 0;
+            a.Initialized = true;
+        }
+        if (e.Has<CombatActionComponent>())
+        {
+            ref var c = ref e.Get<CombatActionComponent>().Intent;
+            c.Attack |= (b & PlayerButtons.Attack) != 0;
+            c.AttackHeld = (b & PlayerButtons.AttackHeld) != 0;
+            c.Heavy |= (b & PlayerButtons.Heavy) != 0;
+            c.Throw |= (b & PlayerButtons.Throw) != 0;
+            c.Block = (b & PlayerButtons.Block) != 0;
+            c.Reload |= (b & PlayerButtons.Reload) != 0;
+            if ((b & PlayerButtons.SwapNext) != 0) c.SwapStep = 1;
+            if (msg.SwapTo != sbyte.MinValue) c.SwapTo = msg.SwapTo;
+        }
+    }
+
+    private static float Finite(float v) => float.IsFinite(v) ? v : 0f;
+}

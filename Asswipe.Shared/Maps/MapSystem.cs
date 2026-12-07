@@ -25,7 +25,7 @@ public readonly record struct MapLoadedEvent(string MapId, MapDocument Document)
 /// </summary>
 public sealed class MapSystem : EntitySystem
 {
-    public const string DefaultPlayerPrototype = "PlayerEntity";
+    public const string DefaultPlayerPrototype = "PlayerCharacter";
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => -150;

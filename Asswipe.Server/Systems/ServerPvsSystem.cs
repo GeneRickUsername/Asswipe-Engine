@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -105,24 +105,10 @@ public sealed class ServerPvsSystem : EntitySystem
                 session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.ReliableOrdered);
             }
 
-            // B. Stayed in View & Modified (Incremental Component Updates)
+            // B. Stayed in View & Modified (Incremental Component Updates). Unreliable packets can't be fragmented by
+            //    LiteNetLib, so split the update into as many packets as it takes to stay under the MTU.
             if (updatingEntities.Count > 0)
-            {
-                _writer.Reset();
-                _writer.Put((byte)PacketType.WorldStateSync);
-                _writer.Put((ushort)updatingEntities.Count);
-
-                foreach (var entity in updatingEntities)
-                {
-                    ref readonly var netId = ref entity.Get<NetworkIdComponent>();
-                    _writer.Put(netId.NetId.Id);
-
-                    // Serialize ONLY components that are dirty
-                    SerializeDirtyComponents(entity, _writer);
-                }
-
-                session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.Unreliable);
-            }
+                SendWorldState(session, updatingEntities);
 
             // C. Left View (Despawn)
             if (leavingEntities.Count > 0)
@@ -149,6 +135,62 @@ public sealed class ServerPvsSystem : EntitySystem
 
         // Clear dirty manager state at the end of the tick after all sessions have synced
         _dirty.ClearAll();
+    }
+
+    private readonly NetDataWriter _entityWriter = new();
+
+    private void SendWorldState(ClientSession session, List<Entity> entities)
+    {
+        int max = session.Peer.GetMaxSinglePacketSize(DeliveryMethod.Unreliable);
+        const int header = 1 + sizeof(ushort);
+        int countPos = 0;
+        ushort count = 0;
+
+        void Begin()
+        {
+            _writer.Reset();
+            _writer.Put((byte)PacketType.WorldStateSync);
+            countPos = _writer.Length;
+            _writer.Put((ushort)0);
+            count = 0;
+        }
+
+        void Flush()
+        {
+            if (count == 0) return;
+            // Patch the entity count written as a placeholder in Begin().
+            _writer.Data[countPos] = (byte)count;
+            _writer.Data[countPos + 1] = (byte)(count >> 8);
+            session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.Unreliable);
+        }
+
+        Begin();
+        foreach (var entity in entities)
+        {
+            _entityWriter.Reset();
+            _entityWriter.Put(entity.Get<NetworkIdComponent>().NetId.Id);
+            SerializeDirtyComponents(entity, _entityWriter);
+
+            // A single entity that can't fit an unreliable packet on its own goes reliably (LiteNetLib fragments those).
+            if (_entityWriter.Length + header > max)
+            {
+                var big = new NetDataWriter();
+                big.Put((byte)PacketType.WorldStateSync);
+                big.Put((ushort)1);
+                big.Put(_entityWriter.Data, 0, _entityWriter.Length);
+                session.Peer.Send(big, channelNumber: 0, DeliveryMethod.ReliableOrdered);
+                continue;
+            }
+
+            if (_writer.Length + _entityWriter.Length > max)
+            {
+                Flush();
+                Begin();
+            }
+            _writer.Put(_entityWriter.Data, 0, _entityWriter.Length);
+            count++;
+        }
+        Flush();
     }
 
     private bool HasAnyDirtyComponent(Entity entity)

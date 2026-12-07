@@ -1,7 +1,7 @@
 ﻿using System.Diagnostics;
 using Arch.Core;
-using Asswipe.Server.Services;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 
 namespace Asswipe.Server;
 
@@ -13,19 +13,34 @@ public class GameServer : EngineClass
     public Core Core;
     public ServerEntityManager EntityManager;
     public ServerNetworkManager NetworkManager;
-    public ServerMapLoader MapLoader;
+    public MapSystem Maps = null!;
+    public string MapId { get; }
 
-    public GameServer()
+    public const string DefaultMap = "Arena";
+
+    /// <param name="mapId">Map in Assets/Maps (file name without extension) or a path.</param>
+    public GameServer(string mapId = DefaultMap)
     {
+        MapId = mapId;
         Core = new Core(true);
+        Core.NetworkDirtyManager.IsServer = true; // component dirtying only replicates on the server
         EntityManager = new ServerEntityManager();
         NetworkManager = new ServerNetworkManager();
         Core.RegisterSystems();
         IoCManager.InjectAllRegistered();
         Core.Initialize();
         LogInfo("Core Initialized");
-        var spawnedEntities = SpawnMapFromFilePath("Assets/Maps/test.yml");
-        LogInfo("Loaded Test Map");
+
+        // The server is the authority: it loads the map (boxes it ray-casts for movement, lanes, zones, spawns, props) and
+        // populates enemy spawns; every map entity is replicated. Players are spawned per connection (ServerNetworkManager).
+        Maps = Core.SystemRegistry.GetSystem<MapSystem>();
+        Maps.EntitySpawned = e => EntityManager.RegisterReplicated(e);
+        if (!Maps.Load(mapId, spawnCharacters: true, out string error))
+        {
+            LogError($"{error} Falling back to the format-1 test map.");
+            foreach (var e in Core.SpawnMapFromFilePath("Assets/Maps/test.yml").Values) EntityManager.RegisterReplicated(e);
+        }
+        else LogInfo($"Loaded map '{Maps.CurrentMapId}'");
     }
 
     public void Start()
@@ -100,18 +115,5 @@ public class GameServer : EngineClass
         NetworkManager.Stop();
 
         LogInfo("GameServer shutdown complete.");
-    }
-
-    public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
-    {
-        if (!File.Exists(mapFilePath))
-        {
-            LogError($"Map file path not found: '{mapFilePath}'");
-            return new Dictionary<int, Entity>();
-        }
-
-        string rawYaml = File.ReadAllText(mapFilePath);
-        var mapLoader = new ServerMapLoader(Core.World, Core.PrototypeManager);
-        return mapLoader.LoadMapFromYaml(rawYaml);
     }
 }
