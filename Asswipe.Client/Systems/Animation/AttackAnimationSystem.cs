@@ -1,0 +1,192 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Animation;
+using Asswipe.Shared.Extensions;
+using Asswipe.Shared.Prototypes.Combat;
+using Silk.NET.Maths;
+using Vector3 = System.Numerics.Vector3;
+
+namespace Asswipe.Client.Systems.Animation;
+
+/// <summary>
+/// Attack animation overrides. While <see cref="CombatActionSystem"/> runs a melee attack (windup, active, recovery), the
+/// attack's <see cref="AttackDefinition.Upper"/> and <see cref="AttackDefinition.Lower"/> overrides are layered over
+/// locomotion at the Overlay stage of <see cref="PoseEvaluationEvent"/>:
+///
+/// <list type="bullet">
+/// <item><b>Upper body</b> (spine, chest, neck, head, arms) and <b>lower body</b> (legs) are masked separately, so a
+/// punch thrown on the move keeps the walk's legs, a kick keeps its guard arms, and an attack with both halves takes the
+/// whole body.</item>
+/// <item><b>Timing</b> follows the action state: the windup pose eases in over the windup, the strike pose snaps in over
+/// the active window, the strike overshoots for follow-through at the start of the recovery, and everything eases back
+/// to locomotion by the recovery's end. Chained combo links blend straight from one strike into the next windup.</item>
+/// <item><b>IK</b>: at the IkTargets stage, the striking limb's FABRIK target (and the other limbs the override poses) is
+/// moved onto the posed effector, so the solver extends the arm or leg to the strike instead of pulling it back to the
+/// walk cycle's target.</item>
+/// </list>
+///
+/// Poses are cached <see cref="Asswipe.Shared.Prototypes.Animation.PosePrototype"/> assets fetched through the event's
+/// pose cache. The same posed limb drives the hit: see <see cref="CombatActionSystem"/>'s limb sweep.
+/// </summary>
+public sealed partial class AttackAnimationSystem : EntitySystem
+{
+    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private AnimationEvaluationSystem _evaluation = default!;
+    [Dependency] private PoseCache _poses = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+
+    /// <summary>Share of the recovery over which the follow-through overshoot rises and falls.</summary>
+    public float OvershootSpan = 0.4f;
+
+    /// <summary>Last evaluated weights (tests, debug): windup, strike, and which halves were overridden.</summary>
+    public (float Windup, float Strike, bool Upper, bool Lower) Last;
+
+    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+
+    [Event]
+    public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
+    {
+        Entity rig = ev.RootEntity;
+        if (!rig.Has<CombatActionComponent>()) return;
+        ref readonly var action = ref rig.Get<CombatActionComponent>();
+        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)) return;
+
+        var weapon = _combat.CurrentWeapon(rig);
+        var attack = CombatActionSystem.CurrentAttack(weapon, action);
+        if (attack == null || (attack.Upper == null && attack.Lower == null)) return;
+
+        switch (ev.Stage)
+        {
+            case PoseEvaluationStage.Overlay:
+                Weights(action, out float windup, out float strike, out float follow);
+                Apply(ev, attack.Upper, windup, strike, follow, RigPoseMath.IsUpperBody);
+                Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLowerBody);
+                Last = (windup, strike * (1f + follow * (attack.Upper?.Overshoot ?? attack.Lower?.Overshoot ?? 0f)), attack.Upper != null, attack.Lower != null);
+                break;
+
+            case PoseEvaluationStage.IkTargets:
+                PlaceTargets(rig, attack, ev);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Phase weights for the current action state: <paramref name="windup"/> for the windup pose, <paramref name="strike"/>
+    /// for the strike pose blended over it, and <paramref name="follow"/> (0..1) for how much of the overshoot to add.
+    /// </summary>
+    public static void Weights(in CombatActionComponent a, out float windup, out float strike, out float follow)
+    {
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        windup = strike = follow = 0f;
+        switch (a.State)
+        {
+            case CombatActionState.Windup:
+                windup = Smooth(t);
+                break;
+            case CombatActionState.Active:
+                // The strike lands in the first 60% of the active window and holds.
+                windup = 1f;
+                strike = Smooth(Math.Clamp(t / 0.6f, 0f, 1f));
+                break;
+            case CombatActionState.Recovery:
+                // Out to locomotion. The windup fades with the strike: it sits under it, so it only shows on bones the strike
+                // pose leaves alone, and the overshoot extrapolates along windup -> strike, which is the follow-through.
+                float fade = 1f - Smooth(t);
+                windup = strike = fade;
+                follow = MathF.Sin(MathF.PI * Math.Clamp(t / 0.4f, 0f, 1f));
+                break;
+        }
+    }
+
+    private void Apply(in PoseEvaluationEvent ev, AttackPoseOverride? half, float windup, float strike, float follow, Func<string, bool> mask)
+    {
+        if (half == null || half.Weight <= 0f) return;
+        if (windup > 0f && half.Windup.IsValid && ev.Poses.TryGet(half.Windup, out var w))
+            RigPoseMath.BlendMasked(ev.WorkingBones, w, windup * half.Weight, mask);
+        if (strike > 0f && half.Strike.IsValid && ev.Poses.TryGet(half.Strike, out var s))
+            RigPoseMath.BlendMasked(ev.WorkingBones, s, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
+    }
+
+    private static float Smooth(float t) => t * t * (3f - 2f * t);
+
+    /// <summary>Effector bone of a limb.</summary>
+    public static string EffectorBone(AttackLimb limb) => limb switch
+    {
+        AttackLimb.HandL => "hand.L",
+        AttackLimb.FootR => "foot.R",
+        AttackLimb.FootL => "foot.L",
+        _ => "hand.R",
+    };
+
+    /// <summary>The bone the limb swings from (shoulder joint or hip joint).</summary>
+    public static string RootBone(AttackLimb limb) => limb switch
+    {
+        AttackLimb.HandL => "upper_arm.L",
+        AttackLimb.FootR => "thigh.R",
+        AttackLimb.FootL => "thigh.L",
+        _ => "upper_arm.R",
+    };
+
+    private readonly Dictionary<string, BonePoseSample> _strikeWorking = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Where the attack's limb is at a point of the strike, in world space: the joint it swings from (shoulder or hip) and
+    /// its effector (hand or foot), with the windup pose at full weight and the strike pose at <paramref name="strike"/>
+    /// over the rig's rest pose. Worked from the pose assets rather than last frame's bones, so the hit follows the strike
+    /// exactly whatever the frame rate. False if the rig has no rest pose or no such limb.
+    /// </summary>
+    public bool TryStrikeLimb(Entity rig, AttackDefinition attack, float strike, out Vector3D<double> root, out Vector3D<double> tip)
+    {
+        root = tip = default;
+        var rest = _evaluation.GetRestPose(rig);
+        if (rest == null || rest.Count == 0) return false;
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        if (!_bones.TryGetValue(RootBone(attack.Limb), out Entity rootBone) || !_bones.TryGetValue(EffectorBone(attack.Limb), out Entity tipBone))
+            return false;
+
+        PoseMath.CopyInto(_strikeWorking, rest);
+        foreach (var (half, mask) in new[] { (attack.Upper, (Func<string, bool>)RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLowerBody) })
+        {
+            if (half == null) continue;
+            if (half.Windup.IsValid && _poses.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
+            if (half.Strike.IsValid && _poses.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
+        }
+        root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
+        tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
+        return IsFinite(root) && IsFinite(tip);
+    }
+
+    private static bool IsFinite(in Vector3D<double> v) => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
+
+    /// <summary>Moves the FABRIK targets of the limbs the override poses onto the posed effectors.</summary>
+    private void PlaceTargets(Entity rig, AttackDefinition attack, in PoseEvaluationEvent ev)
+    {
+        if (!rig.Has<FabrikChainSourceComponent>()) return;
+        var chains = rig.Get<FabrikChainSourceComponent>().Chains;
+        if (chains == null) return;
+
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        string striker = EffectorBone(attack.Limb);
+        for (int i = 0; i < chains.Count; i++)
+        {
+            string name = chains[i].EndEffectorBone;
+            bool arm = name is "hand.L" or "hand.R", leg = name is "foot.L" or "foot.R";
+            bool posed = name == striker || (arm && attack.Upper != null) || (leg && attack.Lower != null);
+            if (!posed || !_bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+            Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
+            if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
+            var spec = chains[i];
+            spec.TargetPosition = RigPoseMath.ToWorld(rig, local);
+            chains[i] = spec;
+        }
+    }
+}

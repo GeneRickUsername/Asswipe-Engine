@@ -1,0 +1,18 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_Overhead"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [0.009421, 0, -0, 0.999956]
+  - bone: "forearm.L"
+    rotation: [0.316286, 0.196472, -0.049233, 0.926789]
+  - bone: "forearm.R"
+    rotation: [0.316286, -0.196472, 0.049233, 0.926789]
+  - bone: "spine"
+    rotation: [0.239391, -0, 0, 0.970923]
+  - bone: "upper_arm.L"
+    rotation: [-0.08249, 0.33181, -0.612667, 0.712556]
+  - bone: "upper_arm.R"
+    rotation: [-0.08249, -0.33181, 0.612667, 0.712556]

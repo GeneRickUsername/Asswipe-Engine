@@ -1,0 +1,18 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_Cross"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.075457, 0.241189, -0.018814, 0.967357]
+  - bone: "forearm.L"
+    rotation: [0.951586, 0.064042, -0.192155, 0.23121]
+  - bone: "forearm.R"
+    rotation: [0.267348, -0.198779, 0.038883, 0.942072]
+  - bone: "spine"
+    rotation: [0.03217, 0.08711, 0.002815, 0.995675]
+  - bone: "upper_arm.L"
+    rotation: [-0.216937, 0.442616, -0.538099, 0.683725]
+  - bone: "upper_arm.R"
+    rotation: [0.05705, -0.200439, 0.704726, 0.678183]
