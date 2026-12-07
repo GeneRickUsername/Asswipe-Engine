@@ -13,7 +13,8 @@ namespace Asswipe.Client.Systems.Animation;
 /// whatever the body is doing (Overlay stage). In free roam (tank mode) this is the twist the body makes before its feet
 /// catch up: once the look is past <see cref="CombatMovementComponent.TurnInPlaceThreshold"/> the body turns and the
 /// feet step round (<see cref="TurnStepAnimationSystem"/>). On a lane (side view) the body faces whichever way along the
-/// track the cursor is and this bends the chest and head up or down toward it. Fades out for maneuvers.
+/// track the cursor is and this bends the chest and head up or down toward it. Fades out for maneuvers, and over the
+/// shoulder when not locked to the aim, once the camera swings more than <see cref="UnlockedCutoff"/> off the path of movement.
 /// </summary>
 public sealed partial class LookAnimationSystem : EntitySystem
 {
@@ -25,6 +26,18 @@ public sealed partial class LookAnimationSystem : EntitySystem
     public float MaxPitch = 55f;
     /// <summary>How fast the twist follows the look (1/s).</summary>
     public float Response = 14f;
+    /// <summary>
+    /// Over the shoulder and not locked to the aim (<see cref="CombatStance.IsLocked"/>): once the camera is more than this
+    /// many degrees off the path of movement (or the body's facing when standing), the upper body and head stop following
+    /// it and ease back to the body, so they don't over-twist toward a camera swung round to look back or across.
+    /// </summary>
+    public float UnlockedCutoff = 120f;
+    /// <summary>Degrees before <see cref="UnlockedCutoff"/> over which the look fades out.</summary>
+    public float CutoffFade = 30f;
+
+    /// <summary>Last cutoff weight for a rig (1 = following the camera, 0 = let go; tests, debug).</summary>
+    public float LastCutoff(Entity rig) => _cutoff.TryGetValue(rig, out var c) ? c : 1f;
+    private readonly Dictionary<Entity, float> _cutoff = new();
 
     // Share of the twist per bone: spine, chest, neck.
     private static readonly (string Bone, float Yaw, float Pitch)[] Chain = { ("spine", 0.25f, 0.2f), ("chest", 0.4f, 0.35f), ("neck", 0.35f, 0.45f) };
@@ -50,6 +63,19 @@ public sealed partial class LookAnimationSystem : EntitySystem
         float yaw = Math.Clamp(LaneMath.WrapAngle(aim.Yaw - move.Yaw), -MaxYaw * deg, MaxYaw * deg);
         float pitch = Math.Clamp(aim.Pitch, -MaxPitch * deg, MaxPitch * deg);
         float weight = move.Maneuver == Maneuver.None ? 1f : 0f;
+        float cutoff = 1f;
+        if (move.CameraRelativeMove && move.InFreeZone && !CombatStance.IsLocked(rig))
+        {
+            // Off the path: measure the camera against where the character is going (or facing, when it stands).
+            Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
+            Vector3 hv = move.Velocity - up * Vector3.Dot(move.Velocity, up);
+            float pathYaw = hv.LengthSquared() > 0.25f ? CombatMovementSystem.YawOf(up, Vector3.Normalize(hv)) : move.Yaw;
+            float off = MathF.Abs(LaneMath.WrapAngle(aim.Yaw - pathYaw)) / deg;
+            float t = Math.Clamp((UnlockedCutoff - off) / MathF.Max(1f, CutoffFade), 0f, 1f);
+            cutoff = t * t * (3f - 2f * t);
+        }
+        _cutoff[rig] = cutoff;
+        weight *= cutoff;
 
         float k = 1f - MathF.Exp(-Response * MathF.Max(0f, ev.DeltaTime));
         (float Yaw, float Pitch, float Weight) s = _state.TryGetValue(rig, out var prev) ? prev : (yaw, pitch, weight);

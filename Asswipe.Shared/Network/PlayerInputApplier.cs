@@ -24,6 +24,7 @@ public static class PlayerInputApplier
             var i = m.Intent;
             if (m.FollowLook) msg.Buttons |= PlayerButtons.FollowLook;
             if (!m.TankLaneControls) msg.Buttons |= PlayerButtons.LaneControls;
+            if (m.CameraRelativeMove) msg.Buttons |= PlayerButtons.CameraRelative;
             msg.MoveX = i.Move.X;
             msg.MoveY = i.Move.Y;
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
@@ -76,6 +77,7 @@ public static class PlayerInputApplier
             ref var m = ref e.Get<CombatMovementComponent>();
             m.TankLaneControls = (b & PlayerButtons.LaneControls) == 0;
             m.FollowLook = (b & PlayerButtons.FollowLook) != 0;
+            m.CameraRelativeMove = (b & PlayerButtons.CameraRelative) != 0;
             ref var i = ref m.Intent;
             i.Move = Vector2.Clamp(new Vector2(Finite(msg.MoveX), Finite(msg.MoveY)), -Vector2.One, Vector2.One);
             i.Run = (b & PlayerButtons.Run) != 0;

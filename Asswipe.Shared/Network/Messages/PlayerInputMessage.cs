@@ -25,6 +25,7 @@ public enum PlayerButtons : uint
     Trigger = 1 << 16,
     TriggerPull = 1 << 17, // edge
     FollowLook = 1 << 18,  // the body follows the aim (aim camera on)
+    CameraRelative = 1 << 20, // free movement relative to the camera (over the shoulder); off = tank controls
     LaneControls = 1 << 19, // side-view lane controls (the camera frames the lane from the side); off = tank controls
 }
 
