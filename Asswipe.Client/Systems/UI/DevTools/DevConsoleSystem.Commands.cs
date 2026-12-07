@@ -57,7 +57,7 @@ public sealed partial class DevConsoleSystem
         }, "vis");
 
         // --- Screens / app --------------------------------------------------------------------------------
-        Commands.Register("screen", "screen <id|none>", "Show a menu screen (MainMenu, ServerBrowser, OptionsMenu, EditorSelector, AnimationEditor, ColliderEditor) or close all.", ctx =>
+        Commands.Register("screen", "screen <id|none>", "Show a menu screen (MainMenu, ServerBrowser, OptionsMenu, EditorSelector, AnimationEditor, ColliderEditor, ConstraintsEditor) or close all.", ctx =>
         {
             string target = ctx.Args.Length == 0 ? "MainMenu" : ctx.Args[0];
             if (target.Equals("none", StringComparison.OrdinalIgnoreCase)) target = string.Empty;

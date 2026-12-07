@@ -814,6 +814,13 @@
       - type: WidgetClickAction
         action: screen:ColliderEditor
     - widget: MenuButton
+      name: ConstraintsEditorButton
+      components:
+      - type: WidgetText
+        text: IK Constraints Editor
+      - type: WidgetClickAction
+        action: screen:ConstraintsEditor
+    - widget: MenuButton
       name: ArmorEditorButton
       components:
       - type: WidgetText
