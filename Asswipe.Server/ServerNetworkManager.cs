@@ -161,7 +161,7 @@ public class ServerNetworkManager : EngineClass
         session.LastInputSequence = input.Sequence;
         PlayerInputApplier.Apply(e, input);
         if (e.Has<Asswipe.Shared.Components.Player.InputAckComponent>())
-            e.Get<Asswipe.Shared.Components.Player.InputAckComponent>().Sequence = input.Sequence;
+            e.Get<Asswipe.Shared.Components.Player.InputAckComponent>().Received = input.Sequence; // acked after the tick simulates it
     }
 
     public void PollEvents()

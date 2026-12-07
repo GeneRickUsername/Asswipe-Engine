@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -225,6 +225,9 @@ public sealed class CombatActionSystem : EntitySystem
         if (weapon == null || a.Blocking) return;
 
         if (intent.Throw && CanThrow(weapon)) { StartThrow(ref a, chained: false); return; }
+
+        // A Receiver-style firearm (FirearmComponent) is worked step by step by FirearmSystem instead.
+        if (weapon.Kind == WeaponKind.Firearm && e.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>()) return;
 
         if (weapon.IsRanged)
         {

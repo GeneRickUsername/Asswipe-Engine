@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -73,7 +73,9 @@ public sealed class DamageSystem : EntitySystem
 
     public Dictionary<string, Entity> BoneMap(Entity rig)
     {
-        if (!_boneMaps.TryGetValue(rig, out var map) || map.Values.Any(b => !SkeletonHierarchy.IsAlive(b)))
+        // An empty map is not cached: a rig queried before its skeleton spawned (aim traces run from the first frame)
+        // would otherwise never get its bones.
+        if (!_boneMaps.TryGetValue(rig, out var map) || map.Count == 0 || map.Values.Any(b => !SkeletonHierarchy.IsAlive(b)))
         {
             map = new Dictionary<string, Entity>(StringComparer.Ordinal);
             SkeletonHierarchy.BuildBoneNameMap(rig, map);

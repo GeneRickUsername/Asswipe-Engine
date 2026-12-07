@@ -1,0 +1,274 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Maps;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Movement;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>Client-only presentation state of a drawn firearm (spring states, the part entities, IK bookkeeping).</summary>
+public struct FirearmViewComponent : IComponent
+{
+    public Entity Frame;
+    public Entity Slide;
+    public Entity Magazine;
+    public SecondOrderDynamics GripFollow;
+    public bool FollowInitialized;
+    /// <summary>Recoil spring: positional kick (weapon space: x right, y up, z forward) and muzzle rise (radians).</summary>
+    public Vector3 KickOffset;
+    public Vector3 KickVelocity;
+    public float Rise;
+    public float RiseVelocity;
+    public int SeenShots;
+    public bool ShotsSeeded;
+    public bool HandsOverridden;
+    /// <summary>World pose of the grip this frame (tests, muzzle effects).</summary>
+    public Vector3 GripPosition;
+    public Quaternion GripRotation;
+    public Vector3 SupportHand;
+    public float SlideBack;
+}
+
+/// <summary>
+/// Puts the firearm in the character's hands: a weapon pose that follows the aim (low ready at the hip, raised to the eye
+/// line when aiming down sights), procedural spring motion on top (a second-order follow that lags and settles when the
+/// aim moves, and a damped recoil spring kicked by every shot), the handling steps acted out (the support hand goes to the
+/// slide to rack or press-check, to the pouch and the magazine well to reload, the gun cants to drop a magazine), and the
+/// arms' IK targets set to the grip and the support hand. The gun is three cube parts (frame, slide, magazine) so the
+/// slide visibly locks back and the magazine leaves the well.
+///
+/// <para>It reads the replicated <see cref="FirearmComponent"/> and <see cref="AimComponent"/> only, so other players'
+/// guns animate the same way (recoil from their ShotsFired count).</para>
+///
+/// Main / 20: after AnimationEvaluationSystem (Main / -50) placed the gait's IK targets from the pose, which this
+/// overrides for the hands while the gun is drawn, and before FABRIK solves in PostPhysics.
+/// </summary>
+public sealed class FirearmViewSystem : EntitySystem
+{
+    [Dependency] private MapBrushSystem _brushes = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => 20;
+
+    public float ShoulderHeight = 1.42f;
+    public float ShoulderSide = 0.17f;
+    public float RecoilStiffness = 260f;
+    public float RecoilDamping = 22f;
+    public Vector3 RecoilKick = new(0f, 0.25f, -1.6f);
+    public float RiseKick = 9f;
+
+    private static readonly QueryDescription Guns = new QueryDescription().WithAll<FirearmComponent, TransformComponent>();
+    private readonly List<Entity> _scratch = new();
+    private static readonly Vector4 FrameColor = new(0.12f, 0.12f, 0.13f, 1f);
+    private static readonly Vector4 SlideColor = new(0.22f, 0.22f, 0.24f, 1f);
+    private static readonly Vector4 MagColor = new(0.3f, 0.27f, 0.2f, 1f);
+
+    public override void Update(float deltaTime)
+    {
+        float dt = Math.Clamp(deltaTime, 1e-4f, 0.1f);
+        _scratch.Clear();
+        Core.World.Query(in Guns, (Entity e) => _scratch.Add(e));
+        foreach (var e in _scratch)
+        {
+            if (!e.IsAlive()) continue;
+            if (!e.Has<FirearmViewComponent>()) AddComponent(e, new FirearmViewComponent());
+            Pose(e, dt);
+        }
+    }
+
+    [Event]
+    public void OnDeleted(ref EntityBeforeDeletedEvent ev)
+    {
+        if (!ev.Entity.Has<FirearmViewComponent>()) return;
+        var v = ev.Entity.Get<FirearmViewComponent>();
+        foreach (var part in new[] { v.Frame, v.Slide, v.Magazine })
+            if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
+    }
+
+    private void Pose(Entity e, float dt)
+    {
+        var f = e.Get<FirearmComponent>();
+        ref var v = ref e.Get<FirearmViewComponent>();
+        EnsureParts(ref v);
+
+        if (!f.Drawn)
+        {
+            Hide(v);
+            if (v.HandsOverridden) { ReleaseHands(e); v.HandsOverridden = false; }
+            v.FollowInitialized = false;
+            return;
+        }
+
+        var t = e.Get<TransformComponent>();
+        Vector3 body = t.Position.ToFloat();
+        Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
+        Vector3 bodyFwd = Vector3.Transform(Vector3.UnitZ, t.Rotation);
+        var aim = e.Has<AimComponent>() ? e.Get<AimComponent>() : default;
+        Vector3 dir = aim.Initialized && aim.Direction.LengthSquared() > 0.5f ? Vector3.Normalize(aim.Direction) : bodyFwd;
+        Vector3 right = Vector3.Cross(dir, up);
+        right = right.LengthSquared() > 1e-6f ? Vector3.Normalize(right) : Vector3.Normalize(Vector3.Cross(bodyFwd, up));
+        Vector3 gunUp = Vector3.Normalize(Vector3.Cross(right, dir));
+        float ads = aim.Zoom;
+
+        // ------------------------------------------------------------------ recoil spring
+        if (v.ShotsSeeded && f.ShotsFired > v.SeenShots)
+        {
+            float scale = aim.Aiming ? 0.6f : 1f;
+            v.KickVelocity += RecoilKick * scale;
+            v.RiseVelocity += RiseKick * scale;
+        }
+        v.SeenShots = f.ShotsFired;
+        v.ShotsSeeded = true;
+        v.KickVelocity += (-RecoilStiffness * v.KickOffset - RecoilDamping * v.KickVelocity) * dt;
+        v.KickOffset += v.KickVelocity * dt;
+        v.RiseVelocity += (-RecoilStiffness * v.Rise - RecoilDamping * v.RiseVelocity) * dt;
+        v.Rise += v.RiseVelocity * dt;
+
+        // ------------------------------------------------------------------ base pose (low ready -> sights)
+        Vector3 shoulder = body + up * ShoulderHeight + right * ShoulderSide;
+        Vector3 hip = shoulder + dir * 0.42f - up * 0.16f;
+        Vector3 sights = shoulder + dir * 0.5f + up * 0.04f - right * ShoulderSide;
+        Vector3 grip = Vector3.Lerp(hip, sights, ads);
+
+        // ------------------------------------------------------------------ handling steps
+        float p = f.StepProgress;
+        float bell = MathF.Sin(MathF.PI * p); // 0 -> 1 -> 0 over the step
+        float cant = 0f, slideBack = f.SlideLocked ? 0.06f : 0f;
+        Vector3 support = grip - right * 0.035f - gunUp * 0.03f; // two-handed grip
+        Vector3 well = grip - gunUp * 0.11f;
+        Vector3 pouch = body + up * 1.0f - right * 0.22f + bodyFwd * 0.05f;
+        switch (f.Step)
+        {
+            case FirearmStep.EjectMagazine:
+                cant = 0.5f * bell;
+                support = Vector3.Lerp(support, well - gunUp * 0.05f, bell);
+                break;
+            case FirearmStep.InsertMagazine:
+                cant = 0.35f * bell;
+                support = p < 0.5f ? Vector3.Lerp(support, pouch, MathF.Sin(MathF.PI * p)) : Vector3.Lerp(pouch, well, (p - 0.5f) * 2f);
+                break;
+            case FirearmStep.RackSlide:
+                cant = 0.25f * bell;
+                slideBack = MathF.Max(slideBack, 0.07f * bell);
+                support = grip + gunUp * 0.07f + dir * (0.02f - slideBack);
+                break;
+            case FirearmStep.SlideStop:
+                slideBack = f.SlideLocked ? 0.06f * (1f - p) : 0.07f * p;
+                support = grip + gunUp * 0.07f + dir * (0.02f - slideBack);
+                break;
+            case FirearmStep.PressCheck:
+                slideBack = 0.02f * bell;
+                support = grip + gunUp * 0.07f + dir * (0.02f - slideBack);
+                break;
+        }
+        v.SlideBack = slideBack;
+
+        // ------------------------------------------------------------------ procedural follow + recoil
+        if (!v.FollowInitialized) { v.GripFollow = new SecondOrderDynamics(4.5f, 0.55f, 1.2f, grip); v.FollowInitialized = true; }
+        Vector3 followed = v.GripFollow.Update(dt, grip);
+        followed += right * v.KickOffset.X + gunUp * v.KickOffset.Y + dir * v.KickOffset.Z;
+
+        Quaternion look = LookRotation(dir, gunUp);
+        Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(
+            Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, cant), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -v.Rise * 0.08f)), look));
+        support += followed - grip;
+        v.GripPosition = followed;
+        v.GripRotation = rot;
+        v.SupportHand = support;
+
+        // ------------------------------------------------------------------ parts
+        Vector3 fwdR = Vector3.Transform(Vector3.UnitZ, rot), upR = Vector3.Transform(Vector3.UnitY, rot);
+        PlacePart(v.Frame, followed + upR * 0.02f + fwdR * 0.06f, rot, new Vector3(0.032f, 0.05f, 0.17f), true);
+        PlacePart(v.Slide, followed + upR * 0.06f + fwdR * (0.07f - slideBack), rot, new Vector3(0.03f, 0.032f, 0.19f), true);
+        PlacePart(v.Magazine, followed - upR * 0.04f + fwdR * 0.005f, rot, new Vector3(0.024f, 0.11f, 0.035f), f.MagazineInserted);
+
+        // ------------------------------------------------------------------ hands
+        SetHand(e, "hand.R", followed, rot);
+        SetHand(e, "hand.L", support, rot);
+        v.HandsOverridden = true;
+    }
+
+    private void EnsureParts(ref FirearmViewComponent v)
+    {
+        v.Frame = EnsurePart(v.Frame, FrameColor);
+        v.Slide = EnsurePart(v.Slide, SlideColor);
+        v.Magazine = EnsurePart(v.Magazine, MagColor);
+    }
+
+    private Entity EnsurePart(Entity part, Vector4 color)
+    {
+        if (SkeletonHierarchy.IsAlive(part)) return part;
+        part = SpawnEntity();
+        AddComponent(part, new TransformComponent { Scale = Vector3.Zero });
+        uint mesh = _brushes.CubeMesh(color);
+        if (mesh != 0) AddComponent(part, new RenderMeshComponent { MeshId = mesh });
+        return part;
+    }
+
+    private static void PlacePart(Entity part, Vector3 position, Quaternion rotation, Vector3 size, bool visible)
+    {
+        if (!SkeletonHierarchy.IsAlive(part)) return;
+        ref var t = ref part.Get<TransformComponent>();
+        t.Position = position.ToDouble();
+        t.Rotation = rotation;
+        t.Scale = visible ? size : Vector3.Zero;
+        t.WorldMatrix = t.LocalMatrix;
+    }
+
+    private static void Hide(in FirearmViewComponent v)
+    {
+        foreach (var part in new[] { v.Frame, v.Slide, v.Magazine })
+        {
+            if (!SkeletonHierarchy.IsAlive(part)) continue;
+            ref var t = ref part.Get<TransformComponent>();
+            t.Scale = Vector3.Zero;
+            t.WorldMatrix = t.LocalMatrix;
+        }
+    }
+
+    private static void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
+    {
+        if (!e.Has<FabrikChainSourceComponent>()) return;
+        var chains = e.Get<FabrikChainSourceComponent>().Chains;
+        if (chains == null) return;
+        for (int i = 0; i < chains.Count; i++)
+        {
+            if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
+            var spec = chains[i];
+            spec.TargetPosition = position.ToDouble();
+            // Positions only: the hand keeps its animated local rotation (the rig's hand axes don't follow the gun's).
+            spec.HasTargetRotation = false;
+            chains[i] = spec;
+        }
+    }
+
+    private static void ReleaseHands(Entity e)
+    {
+        if (!e.Has<FabrikChainSourceComponent>()) return;
+        var chains = e.Get<FabrikChainSourceComponent>().Chains;
+        if (chains == null) return;
+        for (int i = 0; i < chains.Count; i++)
+        {
+            if (chains[i].EndEffectorBone is not ("hand.R" or "hand.L")) continue;
+            var spec = chains[i];
+            spec.HasTargetRotation = false;
+            chains[i] = spec;
+        }
+    }
+
+    /// <summary>Rotation taking +Z to <paramref name="forward"/> and +Y toward <paramref name="up"/>.</summary>
+    public static Quaternion LookRotation(Vector3 forward, Vector3 up)
+    {
+        Vector3 z = Vector3.Normalize(forward);
+        Vector3 x = Vector3.Normalize(Vector3.Cross(up, z));
+        Vector3 y = Vector3.Cross(z, x);
+        var m = new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
+    }
+}

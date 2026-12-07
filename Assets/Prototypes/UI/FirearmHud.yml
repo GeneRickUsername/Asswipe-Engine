@@ -1,0 +1,43 @@
+# In-game firearm readout (not a screen, so it never takes the keyboard). FirearmHudSystem shows it while the local
+# player's FirearmComponent is drawn and writes the two lines every frame.
+- type: widget
+  id: FirearmHud
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 1]
+    anchorMax: [0, 1]
+    pivot: [0, 1]
+    position: [16, -74]
+    size: [900, 58]
+  - type: WidgetPanel
+    color: [0.02, 0.02, 0.03, 0.72]
+    cornerRadius: 4
+  children:
+  - name: State
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 4]
+      size: [0, 26]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Keys
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 30]
+      size: [0, 24]
+    - type: WidgetText
+      text: "LMB fire | G drop mag | Z insert mag | R rack | B slide stop | N safety | H press check | Y cock | RMB aim"
+      font: mono
+      fontSize: 13
+      horizontalAlignment: Start
+      color: [0.6, 0.6, 0.64, 1.0]
+      padding: [10, 2, 10, 2]

@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.Screens;
@@ -59,6 +59,13 @@ public sealed class NetworkPlayerSystem : EntitySystem
     public double LastError { get; private set; }
     public int Corrections { get; private set; }
 
+    /// <summary>Newest input that started a firearm step or pulled the trigger.</summary>
+    public uint LastHandlingSequence { get; private set; }
+    public int FirearmAdopted { get; private set; }
+    public int FirearmHeld { get; private set; }
+    /// <summary>Adoptions where the server's rounds/chamber/slide/hammer/safety differed from the prediction.</summary>
+    public int FirearmMispredicted { get; private set; }
+
     private bool _connectPending;
     private bool _disconnectPending;
 
@@ -67,6 +74,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
         Core.NetworkMessageManager.Subscribe<AssignedPlayerEntityMessage>(OnAssigned);
         _packets.EntityReplicated += OnEntityReplicated;
         _packets.PredictedTransformReceived += Reconcile;
+        _packets.PredictedFirearmReceived += ReconcileFirearm;
         _network.Connected += () => _connectPending = true;
         _network.Disconnected += _ => _disconnectPending = true;
     }
@@ -115,6 +123,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
             if (_singlePlayer.ActiveMap.Length > 0) _singlePlayer.Leave();
             InputSequence = 0;
             Array.Clear(_history);
+            LastHandlingSequence = 0;
             Corrections = 0;
         }
 
@@ -135,6 +144,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
         // Where we were when this input went out: the server's position once it has applied input N should match the
         // position we had when we sent N + 1 (one simulation step later).
         _history[InputSequence % HistorySize] = (InputSequence, LocalPlayer.Get<TransformComponent>().Position);
+        if (PlayerInputApplier.HasHandling(msg)) LastHandlingSequence = InputSequence;
         Core.NetworkMessageManager.SendMessage(peer, msg, DeliveryMethod.ReliableOrdered);
     }
 
@@ -184,6 +194,36 @@ public sealed class NetworkPlayerSystem : EntitySystem
         {
             local.Position += (server.Position - local.Position) * 0.2;
         }
+    }
+
+    /// <summary>
+    /// The server's firearm replaces ours once it has simulated every input that carried a handling step or a trigger
+    /// press; until then ours is ahead (a step or shot the server hasn't seen yet) and the server copy is skipped. Likewise
+    /// while the server is still timing a step we already completed. Our own intent (held trigger, drawn state) is kept.
+    /// </summary>
+    private void ReconcileFirearm(Entity e, Asswipe.Shared.Components.Weapons.FirearmComponent server)
+    {
+        if (e != LocalPlayer || !e.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>()) return;
+        uint ack = e.Has<InputAckComponent>() ? e.Get<InputAckComponent>().Sequence : 0;
+        if (ack < LastHandlingSequence) { FirearmHeld++; return; }
+
+        ref var local = ref e.Get<Asswipe.Shared.Components.Weapons.FirearmComponent>();
+        // The server runs a step's timer a little behind us (it started it one trip later). While it is still inside a step
+        // we already finished, or a different one, we are ahead: keep ours until it catches up.
+        if (server.Busy && (!local.Busy || local.Step != server.Step)) { FirearmHeld++; return; }
+        float stepTime = server.Busy ? MathF.Max(server.StepTime, local.StepTime) : 0f;
+        if (local.Initialized && !local.Busy && (local.MagazineInserted != server.MagazineInserted || local.MagazineRounds != server.MagazineRounds ||
+            local.Chamber != server.Chamber || local.SlideLocked != server.SlideLocked || local.HammerCocked != server.HammerCocked ||
+            local.Safety != server.Safety || local.ShotsFired != server.ShotsFired))
+        {
+            FirearmMispredicted++;
+            LogInfo($"Firearm corrected by the server: {Asswipe.Shared.Weapons.FirearmMechanics.Describe(server)}");
+        }
+        var intent = local.Intent;
+        local = server;
+        local.Intent = intent;
+        if (local.Busy) local.StepTime = stepTime;
+        FirearmAdopted++;
     }
 
     private void DropReplicatedWorld()
