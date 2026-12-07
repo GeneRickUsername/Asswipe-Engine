@@ -1,0 +1,26 @@
+# Authored with the Weapon Editor. Weapon frame: +Z out of the muzzle, +Y up, +X right, metres.
+- type: weaponDefinition
+  id: "Sword"
+  preview: "PlayerEntity"
+  handBone: "hand.R"
+  supportBone: "hand.L"
+  function:
+    kind: Blade
+    reach: 1.3
+  sockets:
+  - { name: "Grip", kind: Grip, position: [0, 0, 0], rotation: [0, 0, 0, 1] }
+  - { name: "Pommel", kind: SupportHand, position: [0, 0, -0.12], rotation: [0, 0, 0, 1] }
+  - { name: "Edge", kind: Edge, position: [0, 0, 0.75], rotation: [0, 0, 0, 1] }
+  parts:
+  - { name: "Blade", role: Frame, position: [0, 0, 0.45], rotation: [0, 0, 0, 1], size: [0.008, 0.05, 0.7], color: [0.72, 0.74, 0.78, 1] }
+  - { name: "Guard", role: Frame, position: [0, 0, 0.09], rotation: [0, 0, 0, 1], size: [0.02, 0.16, 0.02], color: [0.2, 0.2, 0.22, 1] }
+  - { name: "Hilt", role: Frame, position: [0, 0, -0.02], rotation: [0, 0, 0, 1], size: [0.025, 0.025, 0.18], color: [0.42, 0.27, 0.15, 1] }
+  actions:
+  - name: "Swing"
+    loop: true
+    duration: 0.7
+    keys:
+    - { time: 0 }
+    - { time: 0.2, cant: -60 }
+    - { time: 0.32, cant: 50, event: "Strike" }
+    - { time: 0.7 }

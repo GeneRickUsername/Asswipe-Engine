@@ -820,12 +820,13 @@
         text: Armor Editor
       - type: WidgetClickAction
         action: screen:ArmorEditor
-    - widget: Button
+    - widget: MenuButton
+      name: WeaponEditorButton
       components:
       - type: WidgetText
-        text: Weapon Editor (coming soon)
-      - type: WidgetInteractable
-        enabled: false
+        text: Weapon Editor
+      - type: WidgetClickAction
+        action: screen:WeaponEditor
     - widget: MenuButton
       name: MapEditorButton
       components:

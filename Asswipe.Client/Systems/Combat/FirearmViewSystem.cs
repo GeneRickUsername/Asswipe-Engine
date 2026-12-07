@@ -9,6 +9,8 @@ using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Weapons;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -33,6 +35,12 @@ public struct FirearmViewComponent : IComponent
     public Quaternion GripRotation;
     public Vector3 SupportHand;
     public float SlideBack;
+    /// <summary>World pose of the Muzzle socket (Weapon Editor definitions), else the slide's front.</summary>
+    public Vector3 MuzzlePosition;
+    public Quaternion MuzzleRotation;
+    /// <summary>Parts built from a <see cref="WeaponDefinitionPrototype"/> (replace Frame/Slide/Magazine when present).</summary>
+    public List<Entity>? DefinedParts;
+    public string? DefinitionId;
 }
 
 /// <summary>
@@ -89,13 +97,18 @@ public sealed class FirearmViewSystem : EntitySystem
         var v = ev.Entity.Get<FirearmViewComponent>();
         foreach (var part in new[] { v.Frame, v.Slide, v.Magazine })
             if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
+        if (v.DefinedParts != null)
+            foreach (var part in v.DefinedParts)
+                if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
     }
 
     private void Pose(Entity e, float dt)
     {
         var f = e.Get<FirearmComponent>();
+        var def = FirearmSystem.DefinitionFor(e, Proto);
         ref var v = ref e.Get<FirearmViewComponent>();
         EnsureParts(ref v);
+        EnsureDefinedParts(ref v, def);
 
         if (!f.Drawn)
         {
@@ -167,6 +180,35 @@ public sealed class FirearmViewSystem : EntitySystem
                 support = grip + gunUp * 0.07f + dir * (0.02f - slideBack);
                 break;
         }
+        float magDrop = 0f, hammer = f.HammerCocked ? 1f : 0f;
+        Quaternion look0 = LookRotation(dir, gunUp);
+        if (def != null)
+        {
+            // Weapon Editor definition: the off hand rests on SupportHand, and a handling step plays its bound action.
+            Vector3 gripLocal = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+            Vector3 SocketWorld(string name, float slide)
+            {
+                if (string.Equals(name, "Pouch", StringComparison.OrdinalIgnoreCase)) return pouch;
+                var sock = name.Length > 0 ? def.FindSocket(name) : def.FindSocket(WeaponSocketKind.SupportHand);
+                if (sock == null) return support;
+                Vector3 local = sock.Position - gripLocal;
+                if (sock.Kind == WeaponSocketKind.ActionHandle) local.Z -= slide; // the hand rides the slide
+                return grip + Vector3.Transform(local, look0);
+            }
+            slideBack = f.SlideLocked ? 0.06f : 0f;
+            cant = 0f;
+            var restSupport = SocketWorld(string.Empty, 0f);
+            support = restSupport;
+            if (def.ActionFor(f.Step) is { } act)
+            {
+                var sample = WeaponActions.Sample(act, p * act.Duration);
+                slideBack = MathF.Max(slideBack * (f.Step == FirearmStep.SlideStop ? 1f - p : 1f), sample.Slide);
+                cant = sample.Cant * MathF.PI / 180f;
+                magDrop = sample.Magazine;
+                hammer = MathF.Max(hammer, sample.Hammer);
+                support = Vector3.Lerp(SocketWorld(sample.SupportFrom, slideBack), SocketWorld(sample.SupportTo, slideBack), sample.SupportBlend);
+            }
+        }
         v.SlideBack = slideBack;
 
         // ------------------------------------------------------------------ procedural follow + recoil
@@ -184,9 +226,35 @@ public sealed class FirearmViewSystem : EntitySystem
 
         // ------------------------------------------------------------------ parts
         Vector3 fwdR = Vector3.Transform(Vector3.UnitZ, rot), upR = Vector3.Transform(Vector3.UnitY, rot);
-        PlacePart(v.Frame, followed + upR * 0.02f + fwdR * 0.06f, rot, new Vector3(0.032f, 0.05f, 0.17f), true);
-        PlacePart(v.Slide, followed + upR * 0.06f + fwdR * (0.07f - slideBack), rot, new Vector3(0.03f, 0.032f, 0.19f), true);
-        PlacePart(v.Magazine, followed - upR * 0.04f + fwdR * 0.005f, rot, new Vector3(0.024f, 0.11f, 0.035f), f.MagazineInserted);
+        if (def != null && v.DefinedParts != null)
+        {
+            Hide(v with { DefinedParts = null });
+            Vector3 gripLocal = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+            for (int i = 0; i < def.Parts.Count && i < v.DefinedParts.Count; i++)
+            {
+                var part = def.Parts[i];
+                Vector3 local = part.Position - gripLocal;
+                bool visible = true;
+                switch (part.Role)
+                {
+                    case WeaponPartRole.Slide: local.Z -= slideBack; break;
+                    case WeaponPartRole.Magazine: local.Y -= magDrop; visible = f.MagazineInserted; break;
+                    case WeaponPartRole.Hammer: local.Z -= 0.008f * hammer; break;
+                }
+                PlacePart(v.DefinedParts[i], followed + Vector3.Transform(local, rot), Quaternion.Normalize(Quaternion.Concatenate(part.Rotation, rot)), part.Size, visible);
+            }
+            var muzzle = def.FindSocket(WeaponSocketKind.Muzzle);
+            v.MuzzlePosition = followed + Vector3.Transform((muzzle?.Position ?? new Vector3(0, 0.06f, 0.165f)) - gripLocal, rot);
+            v.MuzzleRotation = Quaternion.Normalize(Quaternion.Concatenate(muzzle?.Rotation ?? Quaternion.Identity, rot));
+        }
+        else
+        {
+            PlacePart(v.Frame, followed + upR * 0.02f + fwdR * 0.06f, rot, new Vector3(0.032f, 0.05f, 0.17f), true);
+            PlacePart(v.Slide, followed + upR * 0.06f + fwdR * (0.07f - slideBack), rot, new Vector3(0.03f, 0.032f, 0.19f), true);
+            PlacePart(v.Magazine, followed - upR * 0.04f + fwdR * 0.005f, rot, new Vector3(0.024f, 0.11f, 0.035f), f.MagazineInserted);
+            v.MuzzlePosition = followed + upR * 0.06f + fwdR * 0.165f;
+            v.MuzzleRotation = rot;
+        }
 
         // ------------------------------------------------------------------ hands
         SetHand(e, "hand.R", followed, rot);
@@ -199,6 +267,21 @@ public sealed class FirearmViewSystem : EntitySystem
         v.Frame = EnsurePart(v.Frame, FrameColor);
         v.Slide = EnsurePart(v.Slide, SlideColor);
         v.Magazine = EnsurePart(v.Magazine, MagColor);
+    }
+
+    /// <summary>One cube per definition part (rebuilt when the weapon's definition changes or is re-saved).</summary>
+    private void EnsureDefinedParts(ref FirearmViewComponent v, WeaponDefinitionPrototype? def)
+    {
+        string? id = def == null ? null : def.ID + "#" + def.Parts.Count + "#" + string.Join(",", def.Parts.Select(p => p.Color.GetHashCode()));
+        if (v.DefinitionId == id && (def == null || v.DefinedParts?.Count == def.Parts.Count)) return;
+        if (v.DefinedParts != null)
+            foreach (var part in v.DefinedParts)
+                if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
+        v.DefinedParts = null;
+        v.DefinitionId = id;
+        if (def == null) return;
+        v.DefinedParts = new List<Entity>(def.Parts.Count);
+        foreach (var part in def.Parts) v.DefinedParts.Add(EnsurePart(Entity.Null, part.Color));
     }
 
     private Entity EnsurePart(Entity part, Vector4 color)
@@ -223,7 +306,7 @@ public sealed class FirearmViewSystem : EntitySystem
 
     private static void Hide(in FirearmViewComponent v)
     {
-        foreach (var part in new[] { v.Frame, v.Slide, v.Magazine })
+        foreach (var part in new[] { v.Frame, v.Slide, v.Magazine }.Concat(v.DefinedParts ?? (IEnumerable<Entity>)Array.Empty<Entity>()))
         {
             if (!SkeletonHierarchy.IsAlive(part)) continue;
             ref var t = ref part.Get<TransformComponent>();

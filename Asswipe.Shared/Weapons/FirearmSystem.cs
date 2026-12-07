@@ -79,7 +79,12 @@ public sealed class FirearmSystem : EntitySystem
     private void Step(Entity e, float dt)
     {
         ref var f = ref e.Get<FirearmComponent>();
-        if (!f.Initialized) FirearmMechanics.Initialize(ref f);
+        if (!f.Initialized)
+        {
+            // Tuning authored in the Weapon Editor (capacity, chambering, cycle time, recoil, step lengths).
+            if (DefinitionFor(e, Proto) is { } def) WeaponActions.ApplyTo(ref f, def);
+            FirearmMechanics.Initialize(ref f);
+        }
 
         var intent = f.Intent;
         f.Intent.Step = FirearmStep.None; // edges consumed
@@ -122,6 +127,28 @@ public sealed class FirearmSystem : EntitySystem
 
         if (result == TriggerResult.Fired && Core.IsServer)
             ResolveServerShot(e, origin, direction, ammo, range);
+    }
+
+    /// <summary>
+    /// The <see cref="WeaponDefinitionPrototype"/> of the firearm a character carries: the first loadout slot holding a
+    /// firearm that has one (the current slot first), or null.
+    /// </summary>
+    public static WeaponDefinitionPrototype? DefinitionFor(Entity e, YAML.PrototypeManager proto)
+    {
+        if (!e.Has<LoadoutComponent>()) return null;
+        var l = e.Get<LoadoutComponent>();
+        if (l.Slots == null) return null;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < l.Slots.Count; i++)
+            {
+                if (pass == 0 && i != l.Current) continue;
+                var id = l.Slots[i].Id;
+                if (id == null || proto.TryIndex<CombatWeaponPrototype>(id)?.Kind != WeaponKind.Firearm) continue;
+                if (proto.TryIndex<WeaponDefinitionPrototype>(id) is { } def) return def;
+            }
+        }
+        return null;
     }
 
     /// <summary>The shooter's aim ray (shoulder to the crosshair target), or straight ahead from the chest without a rig.</summary>

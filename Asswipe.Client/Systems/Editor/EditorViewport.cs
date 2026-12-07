@@ -36,6 +36,8 @@ public sealed class EditorViewport
     public Entity Preview { get; private set; } = Entity.Null;
     public string PreviewPrototype { get; private set; } = string.Empty;
     public Entity Camera { get; private set; } = Entity.Null;
+    /// <summary>The previewed prototype's own IK chains (cleared on the preview; editors re-add the ones they drive).</summary>
+    public List<FabrikChainSpec> AuthoredChains { get; private set; } = new();
 
     private readonly List<Entity> _suspendedCameras = new();
 
@@ -190,8 +192,13 @@ public sealed class EditorViewport
         if (Preview.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(Preview);
         if (Preview.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
             _owner.RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(Preview);
+        AuthoredChains = new List<FabrikChainSpec>();
         if (Preview.Has<FabrikChainSourceComponent>())
-            Preview.Get<FabrikChainSourceComponent>().Chains = new List<FabrikChainSpec>();
+        {
+            ref var source = ref Preview.Get<FabrikChainSourceComponent>();
+            if (source.Chains != null) AuthoredChains.AddRange(source.Chains);
+            source.Chains = new List<FabrikChainSpec>();
+        }
         // A base-pose layer makes AnimationEvaluationSystem re-seed the rest pose every frame (ragdoll motor targets,
         // and the preview stands back up after a physics test).
         if (!Preview.Has<AnimationComponent>()) _owner.AddComponent(Preview, new AnimationComponent());
