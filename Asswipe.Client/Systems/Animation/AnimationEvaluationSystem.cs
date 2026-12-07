@@ -118,6 +118,10 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
         ev = ev with { Stage = PoseEvaluationStage.IkTargets };
         EventBus.Send(ref ev);
+        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+
+        ev = ev with { Stage = PoseEvaluationStage.IkOverrides };
+        EventBus.Send(ref ev);
 
         EvaluatedRigs++;
         return true;

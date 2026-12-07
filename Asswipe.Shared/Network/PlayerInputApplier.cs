@@ -20,7 +20,10 @@ public static class PlayerInputApplier
         var msg = new PlayerInputMessage { Sequence = sequence, SwapTo = sbyte.MinValue };
         if (e.Has<CombatMovementComponent>())
         {
-            var i = e.Get<CombatMovementComponent>().Intent;
+            var m = e.Get<CombatMovementComponent>();
+            var i = m.Intent;
+            if (m.FollowLook) msg.Buttons |= PlayerButtons.FollowLook;
+            if (!m.TankLaneControls) msg.Buttons |= PlayerButtons.LaneControls;
             msg.MoveX = i.Move.X;
             msg.MoveY = i.Move.Y;
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
@@ -71,7 +74,8 @@ public static class PlayerInputApplier
         if (e.Has<CombatMovementComponent>())
         {
             ref var m = ref e.Get<CombatMovementComponent>();
-            m.TankLaneControls = true;
+            m.TankLaneControls = (b & PlayerButtons.LaneControls) == 0;
+            m.FollowLook = (b & PlayerButtons.FollowLook) != 0;
             ref var i = ref m.Intent;
             i.Move = Vector2.Clamp(new Vector2(Finite(msg.MoveX), Finite(msg.MoveY)), -Vector2.One, Vector2.One);
             i.Run = (b & PlayerButtons.Run) != 0;

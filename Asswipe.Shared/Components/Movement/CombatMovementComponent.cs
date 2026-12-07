@@ -67,6 +67,19 @@ public struct CombatMovementComponent : IComponent
     /// scheme (left/right run along the track, up/down change lane).
     /// </summary>
     public bool TankLaneControls;
+    /// <summary>
+    /// The body follows the character's <see cref="Asswipe.Shared.Components.Player.AimComponent"/> look (the local player
+    /// with the aim camera, sent to the server as a button). Free roam: the body swings round to the look while driving,
+    /// and turns on the spot once the look is more than <see cref="TurnInPlaceThreshold"/> away while standing. Lanes
+    /// (side-view controls): the body faces whichever way along the track the aim points.
+    /// </summary>
+    [YamlIgnore] public bool FollowLook;
+    /// <summary>Degrees between look and body before a standing character turns on the spot.</summary>
+    public float TurnInPlaceThreshold;
+    /// <summary>Degrees per second of an on-the-spot turn.</summary>
+    public float TurnInPlaceRate;
+    /// <summary>Degrees per second the body swings toward the look while moving.</summary>
+    public float LookFollowRate;
 
     public float WalkSpeed;
     public float RunSpeed;
@@ -141,6 +154,8 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public int Facing;
     [YamlIgnore] public bool Initialized;
     [YamlIgnore] public bool InFreeZone;
+    /// <summary>Turning on the spot toward the look (the feet step round; see TurnStepAnimationSystem).</summary>
+    [YamlIgnore] public bool TurningInPlace;
 
     public CombatMovementComponent()
     {
@@ -148,6 +163,7 @@ public struct CombatMovementComponent : IComponent
         TankLaneControls = false;
         WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f;
         LaneSwitchSpeed = 5f;
+        TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
         DashCooldown = 0.2f;
         LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
@@ -162,6 +178,7 @@ public struct CombatMovementComponent : IComponent
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;
         Crouch = 0f; CrouchVelocity = 0f; EvadeTime = 0f; Facing = 1; Initialized = false; InFreeZone = false;
+        FollowLook = false; TurningInPlace = false;
     }
 
     public readonly bool Evading => EvadeTime > 0f;

@@ -5,6 +5,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
@@ -219,8 +220,10 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         else if (free)
         {
-            // Tank controls: X turns, Y drives along the facing (back slower).
+            // Tank controls: X turns, Y drives along the facing (back slower). The local camera turns the look with X too,
+            // so with FollowLook the body only chases what the mouse adds.
             move.Yaw -= intent.Move.X * move.TurnRate * (MathF.PI / 180f) * dt;
+            FollowLookFree(entity, ref move, intent, up, dt);
             forward = Forward(up, move.Yaw);
             right = Vector3.Normalize(Vector3.Cross(forward, up));
             float drive = intent.Move.Y >= 0f ? intent.Move.Y * speed : intent.Move.Y * move.WalkSpeed * 0.7f;
@@ -255,10 +258,15 @@ public sealed class CombatMovementSystem : EntitySystem
             }
             _laneAxisHeld[entity] = MathF.Abs(intent.Move.Y) > 0.5f;
 
-            if (MathF.Abs(intent.Move.X) > 0.1f) move.Facing = intent.Move.X > 0f ? 1 : -1;
+            // Facing: toward the aim (the cursor on the combat plane) when following the look, else the way we run.
+            int aimFacing = move.FollowLook ? AimFacing(entity, frame, up) : 0;
+            if (aimFacing != 0) move.Facing = aimFacing;
+            else if (MathF.Abs(intent.Move.X) > 0.1f) move.Facing = intent.Move.X > 0f ? 1 : -1;
             float alongNow = Vector3.Dot(hVel, frame.Along);
             float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
-            float along = LaneMath.MoveTowards(alongNow, intent.Move.X * speed, accel * dt);
+            // Backing away from where we aim is slower.
+            float laneSpeed = aimFacing != 0 && intent.Move.X * aimFacing < 0f ? MathF.Min(speed, move.WalkSpeed * 0.7f) : speed;
+            float along = LaneMath.MoveTowards(alongNow, intent.Move.X * laneSpeed, accel * dt);
             hVel = frame.Along * along + frame.Across * Vector3.Dot(hVel, frame.Across); // the lane glide below sets the across part
 
             // Face along the track (quick turn).
@@ -635,6 +643,50 @@ public sealed class CombatMovementSystem : EntitySystem
         Vector3 local = Vector3.Transform(direction, inv);
         if (local.X * local.X + local.Z * local.Z < 1e-8f) return 0f;
         return MathF.Atan2(local.X, local.Z);
+    }
+
+    /// <summary>
+    /// Free roam with <see cref="CombatMovementComponent.FollowLook"/>: swing the body toward the aim yaw while driving or
+    /// turning, and when standing, start an on-the-spot turn once the look is past the threshold and keep turning until the
+    /// body has caught up.
+    /// </summary>
+    private static void FollowLookFree(Entity entity, ref CombatMovementComponent move, in MovementIntent intent, Vector3 up, float dt)
+    {
+        if (!move.FollowLook || !entity.Has<AimComponent>() || move.Maneuver != Maneuver.None) { move.TurningInPlace = false; return; }
+        const float deg = MathF.PI / 180f;
+        float delta = LaneMath.WrapAngle(entity.Get<AimComponent>().Yaw - move.Yaw);
+        bool moving = MathF.Abs(intent.Move.Y) > 0.1f || MathF.Abs(intent.Move.X) > 0.1f || !move.Grounded;
+        if (moving)
+        {
+            move.TurningInPlace = false;
+            move.Yaw += Math.Clamp(delta, -move.LookFollowRate * deg * dt, move.LookFollowRate * deg * dt);
+            return;
+        }
+        if (!move.TurningInPlace && MathF.Abs(delta) > move.TurnInPlaceThreshold * deg) move.TurningInPlace = true;
+        if (!move.TurningInPlace) return;
+        move.Yaw += Math.Clamp(delta, -move.TurnInPlaceRate * deg * dt, move.TurnInPlaceRate * deg * dt);
+        if (MathF.Abs(LaneMath.WrapAngle(entity.Get<AimComponent>().Yaw - move.Yaw)) < 3f * deg) move.TurningInPlace = false;
+    }
+
+    /// <summary>Which way along the track (+1 / -1) the character's aim points, or 0 if it has no aim or it points across.</summary>
+    private static int AimFacing(Entity entity, in TrackFrame frame, Vector3 up)
+    {
+        if (!entity.Has<AimComponent>()) return 0;
+        var aim = entity.Get<AimComponent>();
+        if (!aim.Initialized) return 0;
+        float along = Vector3.Dot(Forward(up, aim.Yaw), frame.Along);
+        return MathF.Abs(along) < 0.05f ? 0 : along > 0f ? 1 : -1;
+    }
+
+    /// <summary>The lane track frame nearest a position (cameras and aim), with the track's origin.</summary>
+    public bool TryGetTrackFrame(Vector3D<double> pos, out TrackFrame frame, out Vector3D<double> origin)
+    {
+        int track = NearestTrack(pos);
+        frame = default; origin = default;
+        if (track < 0) return false;
+        frame = TrackFrame.From(_trackList[track].Rotation, _trackList[track].Track);
+        origin = _trackList[track].Origin;
+        return true;
     }
 
     private int NearestTrack(Vector3D<double> pos)

@@ -22,6 +22,13 @@ namespace Asswipe.Client.Systems.Movement;
 /// connected the one the server assigned (<see cref="PredictedLocallyComponent"/>). While this camera is on, the player
 /// uses tank controls on lanes too (<see cref="CombatMovementComponent.TankLaneControls"/>).</para>
 ///
+/// <para><b>Tank and lane framing.</b> In a free-roam zone the camera is over the shoulder and the controls are tank
+/// controls: the mouse turns the look, A/D turn the body and carry the look round with it, and the body follows the look
+/// (<see cref="CombatMovementComponent.FollowLook"/>; it turns on the spot with stepping feet once the look is far enough
+/// round). On a lane the camera swings out to a side view of the track (<see cref="AimCameraFramingSystem"/>) over
+/// <see cref="TransitionTime"/>, the cursor is freed, the controls become side-view lane controls, and the aim is the
+/// cursor projected onto the lane's combat plane, so the body faces and aims at it. Leaving the lane swings back.</para>
+///
 /// Runs at Main / -77, before CombatInputSystem (-75) reads the keyboard.
 /// </summary>
 public sealed class AimCameraSystem : EntitySystem
@@ -29,6 +36,7 @@ public sealed class AimCameraSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private CombatCameraSystem _combatCamera = default!;
+    [Dependency] private Asswipe.Shared.Movement.CombatMovementSystem _movement = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -77;
@@ -46,6 +54,19 @@ public sealed class AimCameraSystem : EntitySystem
     public Vector2 InjectedLook;
     /// <summary>Tests: right-mouse ADS without a mouse.</summary>
     public bool? InjectedAds;
+
+    /// <summary>Swing to the side view on lanes (off: over the shoulder with tank controls everywhere).</summary>
+    public bool AutoLaneFraming = true;
+    /// <summary>Seconds for the camera to swing between the shoulder and the side view.</summary>
+    public float TransitionTime = 0.7f;
+    /// <summary>The player is on a lane with side-view framing and lane controls.</summary>
+    public bool LaneMode { get; private set; }
+    /// <summary>0 (over the shoulder) .. 1 (side view), linear in time; <see cref="LaneFraming"/> is the eased blend.</summary>
+    public float LaneProgress { get; private set; }
+    public float LaneFraming => LaneProgress * LaneProgress * (3f - 2f * LaneProgress);
+    /// <summary>Where the cursor meets the combat plane (lane mode), world.</summary>
+    public Vector3 CursorTarget { get; private set; }
+    public bool HasCursorTarget { get; private set; }
 
     public void Enable() => Enabled = true;
 
@@ -92,18 +113,75 @@ public sealed class AimCameraSystem : EntitySystem
 
         Activate(rig.Camera);
         ref var move = ref Player.Get<CombatMovementComponent>();
-        move.TankLaneControls = true;
+        LaneMode = AutoLaneFraming && move.Initialized && !move.InFreeZone;
+        move.TankLaneControls = !LaneMode;
+        move.FollowLook = true;
+        LaneProgress = Asswipe.Shared.Movement.LaneMath.MoveTowards(LaneProgress, LaneMode ? 1f : 0f, deltaTime / MathF.Max(0.05f, TransitionTime));
 
-        // Mouse look, only while the game has the mouse.
-        if (inGame && Input.CursorMode != EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Raw);
         ref var aim = ref Player.Get<AimComponent>();
         Vector2 look = InjectedLook;
         InjectedLook = Vector2.Zero;
+        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
+        HasCursorTarget = false;
+
+        if (LaneMode)
+        {
+            // Side view: the cursor is free and the aim goes where it meets the lane's combat plane.
+            if (inGame && Input.CursorMode == EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Normal);
+            CursorAim(Player, rig, ref aim);
+            return;
+        }
+
+        // Mouse look, only while the game has the mouse.
+        if (inGame && Input.CursorMode != EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Raw);
         if (inGame && Input.CursorMode == EngineCursorMode.Raw) look += Input.MouseDelta;
         float sens = rig.LookSensitivity * (aim.Aiming ? 0.6f : 1f);
         aim.Yaw -= look.X * sens;
         aim.Pitch -= look.Y * sens;
-        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
+
+        // Tank turning (A/D) carries the look round with the body, so the camera stays behind it.
+        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && move.Maneuver == Maneuver.None)
+            aim.Yaw -= InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight) * move.TurnRate * (MathF.PI / 180f) * Math.Clamp(deltaTime, 0f, 0.05f);
+    }
+
+    /// <summary>
+    /// Lane mode: casts the cursor from the camera being shown onto the combat plane (the vertical plane along the lane,
+    /// through the shoulder) and aims the shoulder at that point.
+    /// </summary>
+    private void CursorAim(Entity player, in CharacterRigComponent rig, ref AimComponent aim)
+    {
+        var body = player.Get<Asswipe.Shared.Components.TransformComponent>();
+        if (!_movement.TryGetTrackFrame(body.Position, out var frame, out _)) return;
+        if (!SkeletonHierarchy.IsAlive(rig.Camera) || !rig.Camera.Has<CameraComponent>()) return;
+        var ct = rig.Camera.Get<Asswipe.Shared.Components.TransformComponent>();
+        float fov = rig.Camera.Get<CameraComponent>().FieldOfView * MathF.PI / 180f;
+        var size = Input.FramebufferSize;
+        float aspect = size.X > 0 && size.Y > 0 ? (float)size.X / size.Y : 16f / 9f;
+
+        Vector3 camPos = new((float)ct.Position.X, (float)ct.Position.Y, (float)ct.Position.Z);
+        Vector3 fwd = Vector3.Transform(-Vector3.UnitZ, ct.Rotation);
+        Vector3 camUp = Vector3.Transform(Vector3.UnitY, ct.Rotation);
+        Vector3 camRight = Vector3.Transform(Vector3.UnitX, ct.Rotation);
+        float tanHalf = MathF.Tan(fov * 0.5f);
+        Vector2 ndc = Input.NormalizedMouseNDC;
+        Vector3 ray = Vector3.Normalize(fwd + camRight * (ndc.X * tanHalf * aspect) + camUp * (ndc.Y * tanHalf));
+
+        Vector3 up = Vector3.Transform(Vector3.UnitY, body.Rotation);
+        Vector3 shoulder = new Vector3((float)body.Position.X, (float)body.Position.Y, (float)body.Position.Z) + up * rig.ShoulderHeight;
+        Vector3 n = frame.Across;
+        float denom = Vector3.Dot(ray, n);
+        if (MathF.Abs(denom) < 1e-4f) return;
+        float t = Vector3.Dot(shoulder - camPos, n) / denom;
+        if (t <= 0f) return;
+        Vector3 hit = camPos + ray * t;
+        Vector3 to = hit - shoulder;
+        float len = to.Length();
+        CursorTarget = hit;
+        HasCursorTarget = true;
+        if (len < 0.25f) return;
+        aim.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
+        aim.Pitch = MathF.Asin(Math.Clamp(Vector3.Dot(to / len, up), -1f, 1f));
+        aim.Initialized = true;
     }
 
     private void Activate(Entity camera)
