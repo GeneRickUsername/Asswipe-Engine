@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Movement;
 using System.Numerics;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
@@ -87,6 +88,10 @@ public sealed class MapLane
     [YamlMember(Alias = "laneWidth")] public float LaneWidth { get; set; } = 1.6f;
     /// <summary>Half length along the track (m); 0 = endless.</summary>
     [YamlMember(Alias = "halfLength")] public float HalfLength { get; set; }
+    /// <summary>The -X end: Block (stop), Arena (walk off into free movement) or Auto (Arena if a zone is just past it).</summary>
+    [YamlMember(Alias = "endMin")] public LaneEndMode EndMin { get; set; }
+    /// <summary>The +X end, as <see cref="EndMin"/>.</summary>
+    [YamlMember(Alias = "endMax")] public LaneEndMode EndMax { get; set; }
 }
 
 public sealed class MapZone

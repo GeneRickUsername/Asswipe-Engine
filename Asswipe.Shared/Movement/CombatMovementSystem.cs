@@ -27,6 +27,9 @@ namespace Asswipe.Shared.Movement;
 /// evasion frames). The character faces along the track.</item>
 /// <item><b>Free mode</b> inside a <see cref="FreeRoamZoneComponent"/> (or with no track): God Hand-style tank controls,
 /// turn left/right, forward/back along the facing, strafe sidesteps. Leaving the zone glides back onto the nearest lane.</item>
+/// <item><b>Track ends</b> (<see cref="LaneTrackComponent.EndMin"/>/<see cref="LaneTrackComponent.EndMax"/>): a Block end clamps
+/// the character to the track; an Arena end lets it run off into free mode (still running the way it went while that key
+/// is held, see <see cref="CombatMovementComponent.ArenaCarry"/>) and hands back to lane mode a little inside the end.</item>
 /// <item><b>Speed and air moves</b>: dash, backdash (evasion frames), jumps, side wall runs with low gravity and wall jumps,
 /// head-on wall climbs that end in a flip off the wall.</item>
 /// </list>
@@ -61,6 +64,11 @@ public sealed class CombatMovementSystem : EntitySystem
     private readonly Dictionary<Entity, bool> _laneAxisHeld = new();
     private readonly Dictionary<Entity, float> _hopSpeed = new();
     private readonly Dictionary<Entity, bool> _leftLane = new();
+    /// <summary>Each track's end behaviour with Auto resolved (parallel to <see cref="_trackList"/>).</summary>
+    private readonly List<(LaneEndMode Min, LaneEndMode Max)> _trackEnds = new();
+    private readonly List<(Vector3 Center, Quaternion Rotation, Vector3 HalfExtents)> _zonesRelative = new();
+    /// <summary>Characters that walked off an Arena end and move freely until they come back onto the track.</summary>
+    private readonly Dictionary<Entity, bool> _arenaRelease = new();
 
     public override void Update(float deltaTime)
     {
@@ -73,6 +81,14 @@ public sealed class CombatMovementSystem : EntitySystem
         _zoneList.Clear();
         Core.World.Query(in _zones, (ref FreeRoamZoneComponent zone, ref TransformComponent t) =>
             _zoneList.Add((t.Position, t.Rotation, zone.HalfExtents)));
+        _trackEnds.Clear();
+        foreach (var (origin, rotation, track) in _trackList)
+        {
+            _zonesRelative.Clear();
+            foreach (var (c, r, h) in _zoneList) _zonesRelative.Add(((c - origin).ToFloat(), r, h));
+            _trackEnds.Add((LaneMath.ResolveEnd(track, Vector3.Zero, rotation, -1, _zonesRelative),
+                            LaneMath.ResolveEnd(track, Vector3.Zero, rotation, +1, _zonesRelative)));
+        }
         _planetList.Clear();
         Core.World.Query(in _planets, (ref PlanetComponent p, ref TransformComponent t) =>
             _planetList.Add((t.WorldMatrix.GetTranslation().LengthSquared > 1e-6 ? t.WorldMatrix.GetTranslation() : t.Position, p.Radius)));
@@ -130,7 +146,17 @@ public sealed class CombatMovementSystem : EntitySystem
         // Where are we: track + zone.
         int trackIndex = NearestTrack(pos);
         bool inZone = InZone(pos);
-        bool free = trackIndex < 0 || inZone;
+        bool wasReleased = _arenaRelease.GetValueOrDefault(entity);
+        bool released = UpdateArenaRelease(entity, pos, trackIndex);
+        bool free = trackIndex < 0 || inZone || released;
+        // Ran off an Arena end: keep going the same way while the key that took us there stays held.
+        if (released && !wasReleased && trackIndex >= 0 && !move.InFreeZone && MathF.Abs(move.Intent.Move.X) > 0.1f)
+        {
+            move.ArenaCarry = MathF.Sign(move.Intent.Move.X);
+            var along = Vector3.Transform(Vector3.UnitX, _trackList[trackIndex].Rotation);
+            move.ArenaCarryYaw = YawOf(up, along * move.ArenaCarry);
+        }
+        if (!free) move.ArenaCarry = 0;
         bool enteredLane = move.InFreeZone && !free;
         move.InFreeZone = free;
         TrackFrame frame = trackIndex >= 0 ? TrackFrame.From(_trackList[trackIndex].Rotation, _trackList[trackIndex].Track) : default;
@@ -222,14 +248,28 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             // Tank controls: X turns, Y drives along the facing (back slower). The local camera turns the look with X too,
             // so with FollowLook the body only chases what the mouse adds.
-            move.Yaw -= intent.Move.X * move.TurnRate * (MathF.PI / 180f) * dt;
-            FollowLookFree(entity, ref move, intent, up, dt);
-            forward = Forward(up, move.Yaw);
-            right = Vector3.Normalize(Vector3.Cross(forward, up));
-            float drive = intent.Move.Y >= 0f ? intent.Move.Y * speed : intent.Move.Y * move.WalkSpeed * 0.7f;
-            Vector3 target = forward * drive;
-            float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
-            hVel = LaneMath.MoveTowards(hVel, target, accel * dt);
+            if (move.ArenaCarry != 0 && (MathF.Sign(intent.Move.X) != move.ArenaCarry || MathF.Abs(intent.Move.Y) >= 0.1f)) move.ArenaCarry = 0;
+            if (move.ArenaCarry != 0)
+            {
+                // Still holding the key that ran us off the lane: keep running that way, the body turning into the run.
+                move.Yaw += Math.Clamp(LaneMath.WrapAngle(move.ArenaCarryYaw - move.Yaw), -10f * dt, 10f * dt);
+                Vector3 runDir = Forward(up, move.ArenaCarryYaw);
+                float accelC = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
+                hVel = LaneMath.MoveTowards(hVel, runDir * MathF.Abs(intent.Move.X) * speed, accelC * dt);
+                forward = Forward(up, move.Yaw);
+                right = Vector3.Normalize(Vector3.Cross(forward, up));
+            }
+            else
+            {
+                move.Yaw -= intent.Move.X * move.TurnRate * (MathF.PI / 180f) * dt;
+                FollowLookFree(entity, ref move, intent, up, dt);
+                forward = Forward(up, move.Yaw);
+                right = Vector3.Normalize(Vector3.Cross(forward, up));
+                float drive = intent.Move.Y >= 0f ? intent.Move.Y * speed : intent.Move.Y * move.WalkSpeed * 0.7f;
+                Vector3 target = forward * drive;
+                float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
+                hVel = LaneMath.MoveTowards(hVel, target, accel * dt);
+            }
         }
         else if (move.TankLaneControls)
         {
@@ -434,10 +474,13 @@ public sealed class CombatMovementSystem : EntitySystem
 
         if (!free && trackIndex >= 0 && frame.Track.HalfLength > 0f)
         {
-            // Track ends.
+            // Track ends: a Block end stops the character; an Arena end lets it walk off (next step releases it into free movement).
             var rel = (pos - _trackList[trackIndex].Origin).ToFloat();
             float along = Vector3.Dot(rel, frame.Along);
-            float clamped = Math.Clamp(along, -frame.Track.HalfLength, frame.Track.HalfLength);
+            var ends = _trackEnds[trackIndex];
+            float lo = ends.Min == LaneEndMode.Arena ? float.NegativeInfinity : -frame.Track.HalfLength;
+            float hi = ends.Max == LaneEndMode.Arena ? float.PositiveInfinity : frame.Track.HalfLength;
+            float clamped = Math.Clamp(along, lo, hi);
             if (clamped != along) { pos += (frame.Along * (clamped - along)).ToDouble(); hVel -= frame.Along * Vector3.Dot(hVel, frame.Along); }
         }
 
@@ -520,7 +563,7 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Lane = move.TargetLane = frame.NearestLane(frame.Project(rel).Across);
             move.Facing = Vector3.Dot(f, frame.Along) >= 0f ? 1 : -1;
         }
-        move.InFreeZone = track < 0 || InZone(transform.Position);
+        move.InFreeZone = track < 0 || InZone(transform.Position) || UpdateArenaRelease(entity, transform.Position, track);
         move.Mode = move.InFreeZone ? MovementMode.Free : MovementMode.Lane;
         move.Grounded = true;
         move.Initialized = true;
@@ -706,6 +749,40 @@ public sealed class CombatMovementSystem : EntitySystem
             if (d < bestDist && MathF.Abs(across) < halfWidth + 30f) { bestDist = d; best = i; }
         }
         return best;
+    }
+
+    /// <summary>
+    /// Arena ends: past the end of a track whose end resolves to <see cref="LaneEndMode.Arena"/>, the character is released
+    /// into free movement; it returns to lane mode once it is <see cref="LaneMath.ArenaReturnMargin"/> back inside the track
+    /// (the gap stops it flickering between modes at the line). Off every track the last state holds.
+    /// </summary>
+    private bool UpdateArenaRelease(Entity entity, Vector3D<double> pos, int trackIndex)
+    {
+        bool released = _arenaRelease.GetValueOrDefault(entity);
+        if (trackIndex < 0) return released;
+        var track = _trackList[trackIndex].Track;
+        if (track.HalfLength <= 0f) { _arenaRelease.Remove(entity); return false; }
+        var frame = TrackFrame.From(_trackList[trackIndex].Rotation, track);
+        float along = Vector3.Dot((pos - _trackList[trackIndex].Origin).ToFloat(), frame.Along);
+        var ends = _trackEnds[trackIndex];
+        var end = along < 0f ? ends.Min : ends.Max;
+        if (MathF.Abs(along) > track.HalfLength) released = end == LaneEndMode.Arena;
+        else if (MathF.Abs(along) < track.HalfLength - LaneMath.ArenaReturnMargin) released = false;
+        _arenaRelease[entity] = released;
+        return released;
+    }
+
+    /// <summary>True while the character is in free movement because it walked off an Arena end of a track.</summary>
+    public bool IsReleasedToArena(Entity entity) => _arenaRelease.GetValueOrDefault(entity);
+
+    /// <summary>The resolved end behaviour (-X end, +X end) of the track nearest <paramref name="pos"/>.</summary>
+    public bool TryGetTrackEnds(Vector3D<double> pos, out LaneEndMode min, out LaneEndMode max)
+    {
+        int track = NearestTrack(pos);
+        min = max = LaneEndMode.Block;
+        if (track < 0 || track >= _trackEnds.Count) return false;
+        (min, max) = _trackEnds[track];
+        return true;
     }
 
     private bool InZone(Vector3D<double> pos)

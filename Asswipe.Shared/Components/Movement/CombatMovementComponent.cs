@@ -154,6 +154,13 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public int Facing;
     [YamlIgnore] public bool Initialized;
     [YamlIgnore] public bool InFreeZone;
+    /// <summary>
+    /// +1 / -1 after running off an Arena end of a track while the along-track key that took the character there is still
+    /// held: free movement treats it as "forward" (out into the arena) instead of a turn, until the key changes. 0 otherwise.
+    /// </summary>
+    [YamlIgnore] public int ArenaCarry;
+    /// <summary>The heading (yaw) of the run off the end while <see cref="ArenaCarry"/> is set.</summary>
+    [YamlIgnore] public float ArenaCarryYaw;
     /// <summary>Turning on the spot toward the look (the feet step round; see TurnStepAnimationSystem).</summary>
     [YamlIgnore] public bool TurningInPlace;
 

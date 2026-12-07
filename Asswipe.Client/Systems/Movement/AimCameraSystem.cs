@@ -113,12 +113,15 @@ public sealed class AimCameraSystem : EntitySystem
 
         Activate(rig.Camera);
         ref var move = ref Player.Get<CombatMovementComponent>();
+        bool wasLane = LaneMode;
         LaneMode = AutoLaneFraming && move.Initialized && !move.InFreeZone;
         move.TankLaneControls = !LaneMode;
         move.FollowLook = true;
         LaneProgress = Asswipe.Shared.Movement.LaneMath.MoveTowards(LaneProgress, LaneMode ? 1f : 0f, deltaTime / MathF.Max(0.05f, TransitionTime));
 
         ref var aim = ref Player.Get<AimComponent>();
+        // Ran off the end of a lane into the arena: the shoulder camera swings in behind, looking the way we ran.
+        if (wasLane && !LaneMode && move.ArenaCarry != 0) aim.Yaw = move.ArenaCarryYaw;
         Vector2 look = InjectedLook;
         InjectedLook = Vector2.Zero;
         aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
@@ -140,7 +143,7 @@ public sealed class AimCameraSystem : EntitySystem
         aim.Pitch -= look.Y * sens;
 
         // Tank turning (A/D) carries the look round with the body, so the camera stays behind it.
-        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && move.Maneuver == Maneuver.None)
+        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && move.ArenaCarry == 0 && move.Maneuver == Maneuver.None)
             aim.Yaw -= InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight) * move.TurnRate * (MathF.PI / 180f) * Math.Clamp(deltaTime, 0f, 0.05f);
     }
 

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Movement;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -83,7 +84,7 @@ public static class MapSerializer
         {
             sb.AppendLine("lanes:");
             foreach (var l in doc.Lanes)
-                sb.AppendLine($"- {{ id: {Quote(l.Id)}, position: {V(l.Position)}, yaw: {F(l.Yaw)}, laneCount: {l.LaneCount}, laneWidth: {F(l.LaneWidth)}, halfLength: {F(l.HalfLength)} }}");
+                sb.AppendLine($"- {{ id: {Quote(l.Id)}, position: {V(l.Position)}, yaw: {F(l.Yaw)}, laneCount: {l.LaneCount}, laneWidth: {F(l.LaneWidth)}, halfLength: {F(l.HalfLength)}{(l.EndMin != LaneEndMode.Auto ? $", endMin: {l.EndMin}" : "")}{(l.EndMax != LaneEndMode.Auto ? $", endMax: {l.EndMax}" : "")} }}");
         }
         if (doc.Zones.Count > 0)
         {
