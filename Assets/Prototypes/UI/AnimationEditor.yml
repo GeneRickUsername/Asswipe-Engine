@@ -9,6 +9,7 @@
 #   anim:rot-toggle (effector drives the bone's rotation too, or position only) / anim:gizmo-space (local / world axes)
 # The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
 #   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset
+#   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
 
 - type: widget
   id: AnimEditorSection
@@ -476,6 +477,48 @@
       - type: WidgetClickAction
         action: screen:EditorSelector
 
+  # Property table (PropertyTable.cs): every property of the selection as a row. Name (click selects) | value (type,
+  # Enter applies; mm/cm/deg read in the unit shown) | - | +. Wheel over the table scrolls it.
+  - name: PropPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [344, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: HRow
+      children:
+      - widget: AnimEditorSection
+        components:
+        - type: WidgetRect
+          size: [300, 24]
+        - type: WidgetText
+          text: "Selected effector"
+    - name: PropTable
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable
+        blocksInput: true
   - widget: DimMonoLabel
     name: HelpLabel
     components:

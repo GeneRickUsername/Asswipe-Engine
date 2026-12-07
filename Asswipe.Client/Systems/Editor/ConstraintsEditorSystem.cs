@@ -2,7 +2,9 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
+using Prop = Asswipe.Client.Systems.UI.PropertyTable.Row;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -42,6 +44,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private FABRIKSolverSystem _solver = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     public const string ScreenId = "ConstraintsEditor";
     public const string DefaultPrototype = "PlayerEntity";
@@ -72,7 +75,6 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
 
-    private sealed record Prop(string Name, Func<string> Show, Action<int> Step);
 
     /// <summary>A chain as resolved from the rest pose: joint names root -> effector, rest positions in the rig frame.</summary>
     private sealed class ChainInfo
@@ -84,7 +86,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
-    private Entity _status, _protoLabel, _chainLabel, _jointLabel, _propLabel, _valueLabel, _stepButton, _readout, _modeLabel, _pauseButton, _scrubLabel;
+    private PropertyTable? _table;
+    private Entity _status, _protoLabel, _chainLabel, _jointLabel, _propTable, _stepButton, _readout, _modeLabel, _pauseButton, _scrubLabel;
 
     private readonly List<string> _protoIds = new();
     private int _protoIndex;
@@ -204,6 +207,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         _uiDirty |= _rigReady; // readouts follow the live solve
         if (_uiDirty) RefreshUi();
+        _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
 
     // =====================================================================================================
@@ -218,8 +222,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         _protoLabel = Proto.FindWidget(root, "ProtoLabel");
         _chainLabel = Proto.FindWidget(root, "ChainLabel");
         _jointLabel = Proto.FindWidget(root, "JointLabel");
-        _propLabel = Proto.FindWidget(root, "PropLabel");
-        _valueLabel = Proto.FindWidget(root, "ValueLabel");
+        _propTable = Proto.FindWidget(root, "PropTable");
+        (_table ??= new PropertyTable(Proto, "ik", visibleRows: 16)).Detach();
         _stepButton = Proto.FindWidget(root, "StepButton");
         _readout = Proto.FindWidget(root, "ReadoutLabel");
         _modeLabel = Proto.FindWidget(root, "ModeLabel");
@@ -249,7 +253,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     {
         if (_solver.WatchedRig == _view.Preview) _solver.WatchedRig = Entity.Null;
         _view.Close();
-        _root = _overlay = _status = _protoLabel = _chainLabel = _jointLabel = _propLabel = _valueLabel = _stepButton = _readout = _modeLabel = _pauseButton = _scrubLabel = Entity.Null;
+        _root = _overlay = _status = _protoLabel = _chainLabel = _jointLabel = _propTable = _stepButton = _readout = _modeLabel = _pauseButton = _scrubLabel = Entity.Null;
         _rigReady = false;
     }
 
@@ -339,10 +343,32 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
+    [Event]
+    public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
+    {
+        if (ev.Action.StartsWith("ik:", StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
+    }
+
+    /// <summary>The property table (tests).</summary>
+    public PropertyTable? Table => _table;
+
     /// <summary>Runs an editor action by name (buttons and tests use the same path).</summary>
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_table != null && _table.TryHandle(action, widget, text, _props, out int row, out bool changed))
+        {
+            string name = _props[row].Name;
+            _propIndex = row;
+            if (changed)
+            {
+                _dirty = true;
+                RebuildProps(); // the limit type changes the property list
+                _propIndex = Math.Max(0, _props.FindIndex(p => p.Name == name));
+            }
+            return;
+        }
         int dir = action.EndsWith("next", StringComparison.Ordinal) || action.EndsWith("inc", StringComparison.Ordinal) ? 1 : -1;
         switch (action)
         {
@@ -527,6 +553,19 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         _chains[_chain] = edit(_chains[_chain]);
     }
 
+    private delegate void ChainSetter(ref FabrikChainSpec spec, Vector3 value);
+
+    /// <summary>Three rows (X, Y, Z) for a vector setting of the selected chain.</summary>
+    private void ChainVector(string name, Func<FabrikChainSpec, Vector3> get, ChainSetter set)
+    {
+        foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
+        {
+            _props.Add(new Prop($"{name} {axis}", () => $"{Vector3.Dot(get(_chains[_chain]), unit):0.00}",
+                d => EditChain(s => { var v = get(s); v += unit * (MathF.Round((Vector3.Dot(v, unit) + d * PoleStep) * 100f) / 100f - Vector3.Dot(v, unit)); set(ref s, v); return s; }),
+                x => EditChain(s => { var v = get(s); v += unit * (x - Vector3.Dot(v, unit)); set(ref s, v); return s; })));
+        }
+    }
+
     private float AngleStep => _coarse ? 15f : 5f;
     private float PoleStep => _coarse ? 0.25f : 0.05f;
 
@@ -562,15 +601,18 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             if (c.Type == IKConstraintType.Cone)
             {
                 _props.Add(new Prop("Cone max", () => Deg(GetConstraint(bone).MaxAngleDegrees),
-                    d => EditJoint(x => { x.MaxAngleDegrees = Math.Clamp(x.MaxAngleDegrees + d * AngleStep, 0f, 180f); return x; })));
+                    d => EditJoint(x => { x.MaxAngleDegrees = Math.Clamp(x.MaxAngleDegrees + d * AngleStep, 0f, 180f); return x; }),
+                    v => EditJoint(x => { x.MaxAngleDegrees = Math.Clamp(v, 0f, 180f); return x; })));
             }
             else if (c.Type == IKConstraintType.Hinge)
             {
                 _props.Add(new Prop("Hinge axis", () => FormatAxis(GetConstraint(bone).HingeAxis) + " (bone)", d => EditJoint(x => { x.HingeAxis = NextAxis(x.HingeAxis, d); return x; })));
                 _props.Add(new Prop("Min angle", () => Deg(GetConstraint(bone).MinAngleDegrees),
-                    d => EditJoint(x => { x.MinAngleDegrees = Math.Clamp(x.MinAngleDegrees + d * AngleStep, -180f, x.MaxHingeAngleDegrees); return x; })));
+                    d => EditJoint(x => { x.MinAngleDegrees = Math.Clamp(x.MinAngleDegrees + d * AngleStep, -180f, x.MaxHingeAngleDegrees); return x; }),
+                    v => EditJoint(x => { x.MinAngleDegrees = Math.Clamp(v, -180f, x.MaxHingeAngleDegrees); return x; })));
                 _props.Add(new Prop("Max angle", () => Deg(GetConstraint(bone).MaxHingeAngleDegrees),
-                    d => EditJoint(x => { x.MaxHingeAngleDegrees = Math.Clamp(x.MaxHingeAngleDegrees + d * AngleStep, x.MinAngleDegrees, 180f); return x; })));
+                    d => EditJoint(x => { x.MaxHingeAngleDegrees = Math.Clamp(x.MaxHingeAngleDegrees + d * AngleStep, x.MinAngleDegrees, 180f); return x; }),
+                    v => EditJoint(x => { x.MaxHingeAngleDegrees = Math.Clamp(v, x.MinAngleDegrees, 180f); return x; })));
                 _props.Add(new Prop("Allow twist", () => GetConstraint(bone).AllowTwist ? "on (plane turns)" : "off (fixed plane)",
                     d => EditJoint(x => { x.AllowTwist = !x.AllowTwist; return x; })));
             }
@@ -578,13 +620,33 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         if (_chain >= 0 && _chain < _chains.Count)
         {
-            _props.Add(new Prop("Chain pole X", () => $"{_chains[_chain].PoleDirection.X:0.00}", d => EditChain(s => { s.PoleDirection.X = MathF.Round((s.PoleDirection.X + d * PoleStep) * 100f) / 100f; return s; })));
-            _props.Add(new Prop("Chain pole Y", () => $"{_chains[_chain].PoleDirection.Y:0.00}", d => EditChain(s => { s.PoleDirection.Y = MathF.Round((s.PoleDirection.Y + d * PoleStep) * 100f) / 100f; return s; })));
-            _props.Add(new Prop("Chain pole Z", () => $"{_chains[_chain].PoleDirection.Z:0.00}", d => EditChain(s => { s.PoleDirection.Z = MathF.Round((s.PoleDirection.Z + d * PoleStep) * 100f) / 100f; return s; })));
+            ChainVector("Chain pole", s => s.PoleDirection, (ref FabrikChainSpec s, Vector3 v) => s.PoleDirection = v);
             _props.Add(new Prop("Iterations", () => $"{(_chains[_chain].Iterations > 0 ? _chains[_chain].Iterations : 10)}",
-                d => EditChain(s => { s.Iterations = Math.Clamp((s.Iterations > 0 ? s.Iterations : 10) + d * (_coarse ? 4 : 1), 1, 64); return s; })));
+                d => EditChain(s => { s.Iterations = Math.Clamp((s.Iterations > 0 ? s.Iterations : 10) + d * (_coarse ? 4 : 1), 1, 64); return s; }),
+                v => EditChain(s => { s.Iterations = Math.Clamp((int)MathF.Round(v), 1, 64); return s; })));
             _props.Add(new Prop("Tolerance", () => $"{(_chains[_chain].Tolerance > 0f ? _chains[_chain].Tolerance : 1e-3f) * 1000f:0.###} mm",
-                d => EditChain(s => { s.Tolerance = Math.Clamp((s.Tolerance > 0f ? s.Tolerance : 1e-3f) * (d > 0 ? 2f : 0.5f), 1e-5f, 0.05f); return s; })));
+                d => EditChain(s => { s.Tolerance = Math.Clamp((s.Tolerance > 0f ? s.Tolerance : 1e-3f) * (d > 0 ? 2f : 0.5f), 1e-5f, 0.05f); return s; }),
+                v => EditChain(s => { s.Tolerance = Math.Clamp(v, 1e-5f, 0.05f); return s; })));
+
+            // Two-bone solver tuning (limbs): see FabrikChainSpec.
+            _props.Add(new Prop("Solver", () => _chains[_chain].Solver.ToString(),
+                d => EditChain(s => { var k = Enum.GetValues<IKSolverKind>(); s.Solver = k[(Array.IndexOf(k, s.Solver) + d + k.Length) % k.Length]; return s; })));
+            ChainVector("Pole fallback", s => s.PoleFallback, (ref FabrikChainSpec s, Vector3 v) => s.PoleFallback = v);
+            ChainVector("Bend axis", s => s.BendAxis, (ref FabrikChainSpec s, Vector3 v) => s.BendAxis = v);
+            _props.Add(new Prop("Soft reach", () => $"{_chains[_chain].SoftReach * 1000f:0} mm",
+                d => EditChain(s => { s.SoftReach = Math.Clamp(s.SoftReach + d * (_coarse ? 0.02f : 0.005f), 0f, 0.2f); return s; }),
+                v => EditChain(s => { s.SoftReach = Math.Clamp(v, 0f, 0.2f); return s; })));
+            _props.Add(new Prop("Avoid body", () => _chains[_chain].AvoidBody ? "yes" : "no",
+                _ => EditChain(s => { s.AvoidBody = !s.AvoidBody; return s; })));
+            _props.Add(new Prop("Limb radius", () => $"{_chains[_chain].LimbRadius * 1000f:0} mm",
+                d => EditChain(s => { s.LimbRadius = Math.Clamp(s.LimbRadius + d * (_coarse ? 0.02f : 0.005f), 0f, 0.2f); return s; }),
+                v => EditChain(s => { s.LimbRadius = Math.Clamp(v, 0f, 0.2f); return s; })));
+            _props.Add(new Prop("Wrist cone", () => Deg(_chains[_chain].EffectorConeDegrees),
+                d => EditChain(s => { s.EffectorConeDegrees = Math.Clamp(s.EffectorConeDegrees + d * AngleStep, 0f, 180f); return s; }),
+                v => EditChain(s => { s.EffectorConeDegrees = Math.Clamp(v, 0f, 180f); return s; })));
+            _props.Add(new Prop("Pole from hand", () => $"{_chains[_chain].PoleFromEffectorWeight:0.00}",
+                d => EditChain(s => { s.PoleFromEffectorWeight = Math.Clamp(s.PoleFromEffectorWeight + d * (_coarse ? 0.25f : 0.05f), 0f, 1f); return s; }),
+                v => EditChain(s => { s.PoleFromEffectorWeight = Math.Clamp(v, 0f, 1f); return s; })));
         }
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
         _uiDirty = true;
@@ -727,7 +789,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         var spec = source.Chains[0];
         var working = _chains[_chain];
-        spec.PoleDirection = working.PoleDirection;
+        FabrikChainSpec.CopyTuning(working, ref spec);
         spec.Iterations = working.Iterations;
         spec.Tolerance = working.Tolerance;
         spec.TargetPosition = PoseAuthoring.GetRigFrame(preview).ToWorld(_target);
@@ -928,8 +990,6 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         var c = GetConstraint(bone);
         string role = _joint == 0 ? "root" : _joint == n - 1 ? "effector" : "joint";
         SetText(_jointLabel, bone.Length > 0 ? $"{_joint + 1}/{n} {bone} ({role})" : "(no skeleton yet)");
-        SetText(_propLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Name : "-");
-        SetText(_valueLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Show() : "-");
         SetText(_stepButton, _coarse ? "coarse" : "fine");
         SetText(_modeLabel, _mode switch { TargetMode.Free => "Free (gizmo)", TargetMode.Orbit => "Orbit sweep", TargetMode.Reach => "Reach sweep", _ => "Bend sweep" });
         SetText(_pauseButton, _paused ? "Play" : "Pause");

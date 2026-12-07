@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -40,6 +41,7 @@ public sealed class AnimationEditorSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private PoseCache _poses = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     public const string ScreenId = "AnimationEditor";
     public const string DefaultPrototype = "PlayerEntity";
@@ -78,7 +80,10 @@ public sealed class AnimationEditorSystem : EntitySystem
     private Entity _root = Entity.Null;
     private Entity _status = Entity.Null, _protoLabel = Entity.Null, _protoInput = Entity.Null, _boneLabel = Entity.Null,
         _hopsLabel = Entity.Null, _effectorList = Entity.Null, _selectedLabel = Entity.Null, _poseLabel = Entity.Null,
-        _poseInput = Entity.Null, _rotationButton = Entity.Null, _gizmoSpaceButton = Entity.Null;
+        _poseInput = Entity.Null, _rotationButton = Entity.Null, _gizmoSpaceButton = Entity.Null, _propTable = Entity.Null;
+    private PropertyTable? _table;
+    private readonly List<PropertyTable.Row> _props = new();
+    private int _propIndex;
     private readonly List<Entity> _rows = new();
     private readonly List<Entity> _markers = new();
 
@@ -124,6 +129,9 @@ public sealed class AnimationEditorSystem : EntitySystem
 
     /// <summary>The previewed rig root (Entity.Null when the editor is closed).</summary>
     public Entity PreviewEntity => _preview;
+    /// <summary>The property table (tests).</summary>
+    public PropertyTable? Table => _table;
+    public int EffectorCount => _effectors.Count;
 
     public override void Update(float deltaTime)
     {
@@ -163,6 +171,8 @@ public sealed class AnimationEditorSystem : EntitySystem
             RefreshPoseList();
 
         if (_uiDirty) RefreshUi();
+        BuildProps();
+        _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
 
     // =====================================================================================================
@@ -179,6 +189,8 @@ public sealed class AnimationEditorSystem : EntitySystem
         _hopsLabel = Proto.FindWidget(root, "HopsLabel");
         _effectorList = Proto.FindWidget(root, "EffectorList");
         _selectedLabel = Proto.FindWidget(root, "SelectedLabel");
+        _propTable = Proto.FindWidget(root, "PropTable");
+        (_table ??= new PropertyTable(Proto, "anim", visibleRows: 16)).Detach();
         _poseLabel = Proto.FindWidget(root, "PoseLabel");
         _poseInput = Proto.FindWidget(root, "PoseIdInput");
         _rotationButton = Proto.FindWidget(root, "RotationButton");
@@ -222,6 +234,7 @@ public sealed class AnimationEditorSystem : EntitySystem
         _suspendedCameras.Clear();
 
         // The widgets died with the screen; forget the handles.
+        _propTable = Entity.Null;
         _root = _status = _protoLabel = _protoInput = _boneLabel = _hopsLabel = _effectorList = _selectedLabel = _poseLabel = _poseInput =
             _rotationButton = _gizmoSpaceButton = Entity.Null;
         _rows.Clear();
@@ -499,9 +512,18 @@ public sealed class AnimationEditorSystem : EntitySystem
             _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
     }
 
-    private void Handle(string action, Entity widget, string text)
+    public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_table != null)
+        {
+            BuildProps();
+            if (_table.TryHandle(action, widget, text, _props, out int row, out _))
+            {
+                _propIndex = row;
+                return;
+            }
+        }
 
         if (action.StartsWith("anim:nudge:", StringComparison.Ordinal))
         {
@@ -1146,6 +1168,91 @@ public sealed class AnimationEditorSystem : EntitySystem
             SetText(Proto.FindWidget(row, "BoneCell"), (e.Enabled ? "" : "(off) ") + e.Bone);
             SetText(Proto.FindWidget(row, "ChainCell"), e.SourceBone.Length > 0 ? $"from {e.SourceBone}" : $"{e.ParentHops} hops");
         }
+    }
+
+    // =====================================================================================================
+    // Selected effector's property table
+    // =====================================================================================================
+
+    private const float PositionStep = 0.01f;
+
+    /// <summary>
+    /// Rows for the selected effector: on/off, rig-frame position, whether it drives the bone's rotation and that
+    /// rotation (pitch, yaw, roll), and its chain (parent hops or a named source bone). Rebuilt every frame from the
+    /// selection; the closures read and write the effector directly.
+    /// </summary>
+    private void BuildProps()
+    {
+        _props.Clear();
+        if (!HasSelection()) return;
+        var e = _effectors[_selected];
+        _props.Add(new PropertyTable.Row("Bone", () => e.Bone, _ => { }, SetText: t => false));
+        _props.Add(new PropertyTable.Row("Enabled", () => e.Enabled ? "yes" : "no", _ => { e.Enabled = !e.Enabled; _chainsDirty = true; }));
+        foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
+        {
+            _props.Add(new PropertyTable.Row($"Position {axis}", () => $"{Vector3.Dot(e.Local, unit):0.000} m",
+                d => e.Local += unit * (d * PositionStep),
+                v => e.Local += unit * (v - Vector3.Dot(e.Local, unit))));
+        }
+        _props.Add(new PropertyTable.Row("Drive rotation", () => e.UseRotation ? "yes" : "no", _ =>
+        {
+            if (!e.UseRotation && _rigReady) e.Rotation = BoneRigRotation(e.Bone, PoseAuthoring.GetRigFrame(_preview));
+            e.UseRotation = !e.UseRotation;
+            _chainsDirty = true;
+        }));
+        foreach (var (axis, unit) in new[] { ("pitch", Vector3.UnitX), ("yaw", Vector3.UnitY), ("roll", Vector3.UnitZ) })
+        {
+            _props.Add(new PropertyTable.Row($"Rotation {axis}", () => $"{Vector3.Dot(EulerDegrees(e.Rotation), unit):0.#} deg",
+                d => SetEuler(e, unit, Vector3.Dot(EulerDegrees(e.Rotation), unit) + d * 5f),
+                v => SetEuler(e, unit, v)));
+        }
+        _props.Add(new PropertyTable.Row("Chain hops", () => e.SourceBone.Length > 0 ? "(source bone)" : e.ParentHops.ToString(),
+            d => { e.SourceBone = string.Empty; e.ParentHops = Math.Clamp(e.ParentHops + d, 1, 16); _chainsDirty = true; },
+            v => { e.SourceBone = string.Empty; e.ParentHops = Math.Clamp((int)MathF.Round(v), 1, 16); _chainsDirty = true; }));
+        _props.Add(new PropertyTable.Row("Source bone", () => e.SourceBone.Length > 0 ? e.SourceBone : "(hops)",
+            d =>
+            {
+                // Steps up or down the effector's ancestors.
+                var chain = Ancestors(e.Bone);
+                if (chain.Count == 0) return;
+                int i = chain.IndexOf(e.SourceBone);
+                i = Math.Clamp(i < 0 ? (d > 0 ? 0 : -1) : i + d, -1, chain.Count - 1);
+                e.SourceBone = i < 0 ? string.Empty : chain[i];
+                _chainsDirty = true;
+            },
+            SetText: t =>
+            {
+                if (!_boneLookup.ContainsKey(t)) return false;
+                e.SourceBone = t;
+                _chainsDirty = true;
+                return true;
+            }));
+        _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
+    }
+
+    /// <summary>Sets one Euler angle (degrees) of an effector's rotation and switches its rotation on.</summary>
+    private void SetEuler(Effector e, Vector3 axis, float degrees)
+    {
+        if (!e.UseRotation && _rigReady) e.Rotation = BoneRigRotation(e.Bone, PoseAuthoring.GetRigFrame(_preview));
+        var euler = EulerDegrees(e.Rotation);
+        euler += axis * (degrees - Vector3.Dot(euler, axis));
+        euler *= MathF.PI / 180f;
+        e.Rotation = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(euler.Y, euler.X, euler.Z));
+        if (!e.UseRotation) { e.UseRotation = true; _chainsDirty = true; }
+    }
+
+    /// <summary>Names of a bone's ancestors, nearest first.</summary>
+    private List<string> Ancestors(string bone)
+    {
+        var list = new List<string>();
+        if (!_boneLookup.TryGetValue(bone, out var b)) return list;
+        while (SkeletonHierarchy.TryGetParent(b, out var parent) && parent != _preview && list.Count < 32)
+        {
+            if (!parent.Has<BoneComponent>()) break;
+            list.Add(parent.Get<BoneComponent>().BoneName ?? string.Empty);
+            b = parent;
+        }
+        return list;
     }
 
     /// <summary>Pitch (X), yaw (Y), roll (Z) in degrees, for display.</summary>

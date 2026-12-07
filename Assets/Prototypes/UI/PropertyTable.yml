@@ -1,0 +1,110 @@
+# Property tables (PropertyTable.cs): the editors list every property of the selection as a row instead of one at a
+# time behind prev/next arrows. Name (click selects the row) | value (type a value, Enter applies) | - | +.
+# The editor sets the actions (<prefix>:prop-select / prop-set / prop-dec / prop-inc) and the column widths.
+
+- type: widget
+  id: PropTableHeader
+  components:
+  - type: WidgetRect
+    size: [0, 18]
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 4
+    padding: [6, 0, 4, 0]
+  children:
+  - widget: DimMonoLabel
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [128, 18]
+    - type: WidgetText
+      text: "Property"
+      fontSize: 12
+      horizontalAlignment: Start
+  - widget: DimMonoLabel
+    name: Value
+    components:
+    - type: WidgetRect
+      size: [104, 18]
+    - type: WidgetText
+      text: "Value"
+      fontSize: 12
+      horizontalAlignment: Start
+  - widget: DimMonoLabel
+    components:
+    - type: WidgetRect
+      size: [52, 18]
+    - type: WidgetText
+      text: "step"
+      fontSize: 12
+      horizontalAlignment: Center
+
+- type: widget
+  id: PropTableRow
+  components:
+  - type: WidgetRect
+    size: [0, 24]
+  - type: WidgetLayout
+    direction: Horizontal
+    spacing: 4
+    padding: [6, 1, 4, 1]
+    crossAlignment: Center
+  - type: WidgetPanel
+    color: [0.08, 0.08, 0.09, 1.0]
+    cornerRadius: 2
+  children:
+  - widget: MonoLabel
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [128, 22]
+      clipChildren: true
+    - type: WidgetText
+      text: ""
+      fontSize: 13
+      horizontalAlignment: Start
+    - type: WidgetInteractable
+    - type: WidgetClickAction
+      action: ""
+    - type: ListRow
+      list: props
+  - widget: TextField
+    name: Value
+    components:
+    - type: WidgetRect
+      size: [104, 22]
+      clipChildren: true
+    - type: WidgetText
+      fontSize: 13
+      padding: [5, 2, 5, 2]
+    - type: WidgetTextInput
+      placeholder: ""
+      action: ""
+      maxLength: 64
+      selectAllOnFocus: true
+    - type: ListRow
+      list: props
+  - widget: SmallButton
+    name: Dec
+    components:
+    - type: WidgetRect
+      size: [24, 22]
+    - type: WidgetText
+      text: "-"
+      padding: [0, 2, 0, 2]
+    - type: WidgetClickAction
+      action: ""
+    - type: ListRow
+      list: props
+  - widget: SmallButton
+    name: Inc
+    components:
+    - type: WidgetRect
+      size: [24, 22]
+    - type: WidgetText
+      text: "+"
+      padding: [0, 2, 0, 2]
+    - type: WidgetClickAction
+      action: ""
+    - type: ListRow
+      list: props
