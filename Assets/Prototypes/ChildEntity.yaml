@@ -9,4 +9,5 @@
     fontSize: 0.1
     fontPath: "Assets/Fonts/BlackOpsOne/BlackOpsOne-Regular.ttf"
     color: [1.0, 1.0, 1.0, 1.0]
-  - type: TransformDirty
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
