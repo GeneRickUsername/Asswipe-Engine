@@ -181,7 +181,7 @@ public sealed class CombatActionSystem : EntitySystem
                 if (a.StateTime >= a.StateLength)
                 {
                     var atk = CurrentAttack(weapon, a);
-                    Enter(ref a, CombatActionState.Active, atk?.Active ?? 0.1f);
+                    Enter(ref a, CombatActionState.Active, atk != null ? AttackChain.Timing(atk).Active : 0.1f);
                     (a.HitThisSwing ??= new List<Entity>()).Clear();
                     _lastTip.Remove(e);
                 }
@@ -192,11 +192,11 @@ public sealed class CombatActionSystem : EntitySystem
                 var atk = CurrentAttack(weapon, a);
                 if (weapon != null && atk != null)
                 {
-                    Lunge(e, atk.Lunge / MathF.Max(0.01f, atk.Active) * dt);
+                    Lunge(e, atk.Lunge / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt);
                     Sweep(e, ref a, weapon, atk);
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
                 }
-                if (a.StateTime >= a.StateLength) Enter(ref a, CombatActionState.Recovery, atk?.Recovery ?? 0.2f);
+                if (a.StateTime >= a.StateLength) Enter(ref a, CombatActionState.Recovery, atk != null ? AttackChain.Timing(atk).Recovery : 0.2f);
                 return;
             }
 
@@ -284,7 +284,7 @@ public sealed class CombatActionSystem : EntitySystem
         a.HeavyAttack = heavy;
         a.ChainQueued = a.ThrowQueued = false;
         var atk = CurrentAttack(w, a);
-        Enter(ref a, CombatActionState.Windup, atk?.Windup ?? 0.1f);
+        Enter(ref a, CombatActionState.Windup, atk != null ? AttackChain.Timing(atk).Windup : 0.1f);
     }
 
     private static bool CanThrow(CombatWeaponPrototype? w) =>
@@ -352,8 +352,8 @@ public sealed class CombatActionSystem : EntitySystem
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t);
 
-        if ((atk.Upper != null || atk.Lower != null)
-            && _attackAnim.TryStrikeLimb(e, atk, StrikeProgress(a), out var root, out var tip))
+        if ((atk.Upper != null || atk.Lower != null || atk.HasChain)
+            && _attackAnim.TryStrikeLimb(e, atk, a, out var root, out var tip))
         {
             Vector3 limb = (tip - root).ToFloat();
             float limbLength = limb.Length();
@@ -367,13 +367,6 @@ public sealed class CombatActionSystem : EntitySystem
 
         var origin = t.Position + (Up(t) * HeightOf(atk.Height) - facing * 0.1f).ToDouble();
         Cast(e, ref a, w, atk, origin, origin + (facing * (w.Reach + 0.1f)).ToDouble(), facing);
-    }
-
-    /// <summary>How far through the strike the limb is during the active window (the animation's strike weight).</summary>
-    private static float StrikeProgress(in CombatActionComponent a)
-    {
-        Asswipe.Client.Systems.Animation.AttackAnimationSystem.Weights(a, out _, out float strike, out _);
-        return strike;
     }
 
     /// <summary>How far past the hand a weapon reaches (none for fists and kicks).</summary>

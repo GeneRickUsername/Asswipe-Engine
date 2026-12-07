@@ -76,7 +76,7 @@
       # wrist. Weapons target this socket's full transform, so the hand turns with the gun.
       effectorSocketPosition: [0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, 0.1365, 0.6589, 0.1066]
-      effectorConeDegrees: 95.0          # the wrist bends at most this far off the forearm; the arm makes up the rest
+      effectorConeDegrees: 115.0          # the wrist bends at most this far off the forearm; the arm makes up the rest
       poleFromEffector: [1.0, 0.0, 0.0]  # the back of the wrist: turning the hand over draws the elbow with it
       poleFromEffectorWeight: 0.3
     - sourceBone: "upper_arm.R"
@@ -91,7 +91,7 @@
       limbRadius: 0.045
       effectorSocketPosition: [-0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, -0.1365, -0.6589, 0.1066]
-      effectorConeDegrees: 95.0
+      effectorConeDegrees: 115.0
       poleFromEffector: [-1.0, 0.0, 0.0]
       poleFromEffectorWeight: 0.3
     # Body volumes the arms keep out of (bone position + rig-oriented offset, metres).
@@ -209,6 +209,16 @@
     offhand: RoundShield
     unarmed: Fists
     start: 0
+  # Sockets that aim the held weapon (bone + rig-oriented offset). Hip fire holds the grip at hipGrip from the shoulder
+  # (aim frame: +X right, +Y up, +Z along the aim); aiming down sights puts the weapon's Sight socket on the eye's line
+  # to the aim point. The weapon turns so its Muzzle (or Sight) points at the aim point; no aim angles live in poses.
+  - type: AimSockets
+    shoulder: { bone: "upper_arm.R", offset: [0, 0, 0] }
+    eye: { bone: "head", offset: [-0.032, 0.07, 0.09] }
+    hipGrip: [-0.12, -0.18, 0.4]
+    sightDistance: 0.5
+    reachUse: 0.87
+    minConvergence: 2.5
   # Where the weapons not in hand are carried (bone + rig-oriented offset in metres; rotation = the stowed weapon's own
   # frame, Euler degrees [pitch, yaw, roll], its +Z being the blade or barrel). Swapping weapons sends the right hand to
   # the old weapon's slot, then to the new one's, so belt slots sit where the right arm reaches without twisting the body
@@ -219,6 +229,7 @@
     - { name: "Holster.R", bone: "hips", position: [-0.21, 0.04, -0.08], rotation: [90, 0, 0], accepts: [Firearm] }
     - { name: "Belt.Front", bone: "hips", position: [-0.1, 0.08, 0.11], rotation: [90, 0, 0], accepts: [Throwable] }
     - { name: "Back", bone: "chest", position: [0.0, 0.0, -0.17], rotation: [-120, 0, 0], oneHandedOnly: false }
+    - { name: "Shield.Back", bone: "chest", position: [0.0, -0.02, -0.17], rotation: [0, 180, 0], accepts: [Shield], oneHandedOnly: false }
   # Guard zones (rig frame: +X left, +Y up, +Z forward). While blocking, the zone nearest the aim is covered: the right
   # hand takes the weapon's grip to guardHand with its +Z along guardForward (blade across the zone) and +Y along guardUp
   # (the edge toward the attack). Hits crossing a block rail on the weapon, or landing inside the zone, are blocked.

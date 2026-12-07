@@ -111,15 +111,30 @@ public sealed class HeldWeaponViewSystem : EntitySystem
                 Hide(e, i);
         }
 
-        // Offhand (shield): on the off hand unless the weapon in hand needs both hands.
+        // Offhand (shield): on the off hand unless the weapon in hand needs both hands, or a drawn firearm has the off
+        // hand on its support grip. Then it goes to its holster slot (the back, unless its definition names one).
         string? off = loadout.Offhand.IsValid ? loadout.Offhand.Id : null;
         var offDef = off != null ? Proto.TryIndex<WeaponDefinitionPrototype>(off) : null;
-        if (offDef != null && !(heldWeapon?.TwoHanded ?? false) && HolsterSystem.TryHandSocket(e, offDef.SupportBone, out var op, out var or))
+        bool offhandBusy = (heldWeapon?.TwoHanded ?? false) || (heldWeapon?.Kind == WeaponKind.Firearm && firearmDrawn);
+        if (offDef == null) Hide(e, OffhandSlot);
+        else if (!offhandBusy && HolsterSystem.TryHandSocket(e, offDef.SupportBone, out var op, out var or))
         {
             Place(e, OffhandSlot, offDef, op, or, Where.InOffhand, placed);
             AddRails(offDef, op, or, rails);
         }
+        else if (StowSlot(holster, offDef) is { } stow && HolsterSystem.TryHolsterWorld(e, frame, stow, out var bp, out var br))
+            Place(e, OffhandSlot, offDef, bp, br, Where.Holstered, placed);
         else Hide(e, OffhandSlot);
+    }
+
+    /// <summary>Where the off-hand item is carried when the off hand is busy: its definition's holster, else the back.</summary>
+    private static HolsterSlot? StowSlot(in HolsterComponent holster, WeaponDefinitionPrototype def)
+    {
+        if (holster.Slots == null) return null;
+        string name = string.IsNullOrWhiteSpace(def.Holster) ? "Back" : def.Holster;
+        foreach (var slot in holster.Slots)
+            if (string.Equals(slot.Name, name, StringComparison.OrdinalIgnoreCase)) return slot;
+        return null;
     }
 
     /// <summary>Places the weapon so its Grip socket sits on <paramref name="gripPos"/> with the grip's frame at <paramref name="gripRot"/>.</summary>

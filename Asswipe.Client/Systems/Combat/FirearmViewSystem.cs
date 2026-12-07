@@ -2,7 +2,11 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Extensions;
+using Silk.NET.Maths;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Player;
@@ -38,6 +42,10 @@ public struct FirearmViewComponent : IComponent
     /// <summary>World pose of the Muzzle socket (Weapon Editor definitions), else the slide's front.</summary>
     public Vector3 MuzzlePosition;
     public Quaternion MuzzleRotation;
+    /// <summary>The weapon was placed from the character's <see cref="AimSocketsComponent"/> this frame.</summary>
+    public bool SocketAimed;
+    /// <summary>World shoulder and eye sockets and the aim point the weapon converged on (tests, debug).</summary>
+    public Vector3 AimShoulder, AimEye, AimPoint;
     /// <summary>Parts built from a <see cref="WeaponDefinitionPrototype"/> (replace Frame/Slide/Magazine when present).</summary>
     public List<Entity>? DefinedParts;
     public string? DefinitionId;
@@ -144,10 +152,24 @@ public sealed class FirearmViewSystem : EntitySystem
         v.Rise += v.RiseVelocity * dt;
 
         // ------------------------------------------------------------------ base pose (low ready -> sights)
-        Vector3 shoulder = body + up * ShoulderHeight + right * ShoulderSide;
-        Vector3 hip = shoulder + dir * 0.42f - up * 0.16f;
-        Vector3 sights = shoulder + dir * 0.5f + up * 0.04f - right * ShoulderSide;
-        Vector3 grip = Vector3.Lerp(hip, sights, ads);
+        Vector3 grip;
+        Quaternion look0;
+        if (TryAimFromSockets(e, def, aim, dir, up, right, gunUp, ads, ref v, out grip, out look0))
+        {
+            // Socket aim decides the weapon's frame: the handling steps below work in it.
+            dir = Vector3.Transform(Vector3.UnitZ, look0);
+            gunUp = Vector3.Transform(Vector3.UnitY, look0);
+            right = Vector3.Normalize(Vector3.Cross(dir, gunUp));
+        }
+        else
+        {
+            v.SocketAimed = false;
+            Vector3 shoulder = body + up * ShoulderHeight + right * ShoulderSide;
+            Vector3 hip = shoulder + dir * 0.42f - up * 0.16f;
+            Vector3 sights = shoulder + dir * 0.5f + up * 0.04f - right * ShoulderSide;
+            grip = Vector3.Lerp(hip, sights, ads);
+            look0 = LookRotation(dir, gunUp);
+        }
 
         // ------------------------------------------------------------------ handling steps
         float p = f.StepProgress;
@@ -181,7 +203,6 @@ public sealed class FirearmViewSystem : EntitySystem
                 break;
         }
         float magDrop = 0f, hammer = f.HammerCocked ? 1f : 0f;
-        Quaternion look0 = LookRotation(dir, gunUp);
         if (def != null)
         {
             // Weapon Editor definition: the off hand rests on SupportHand, and a handling step plays its bound action.
@@ -216,7 +237,7 @@ public sealed class FirearmViewSystem : EntitySystem
         Vector3 followed = v.GripFollow.Update(dt, grip);
         followed += right * v.KickOffset.X + gunUp * v.KickOffset.Y + dir * v.KickOffset.Z;
 
-        Quaternion look = LookRotation(dir, gunUp);
+        Quaternion look = look0;
         Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(
             Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, cant), Quaternion.CreateFromAxisAngle(Vector3.UnitX, -v.Rise * 0.08f)), look));
         support += followed - grip;
@@ -356,6 +377,103 @@ public sealed class FirearmViewSystem : EntitySystem
     {
         var sock = def?.FindSocket(WeaponSocketKind.SupportHand);
         return sock == null ? weapon : Quaternion.Normalize(Quaternion.Concatenate(sock.Rotation, weapon));
+    }
+
+    /// <summary>
+    /// Places the weapon from the character's aim sockets: hip fire holds the grip at <see cref="AimSocketsComponent.HipGrip"/>
+    /// from the shoulder socket and turns the weapon so its Muzzle socket points at the aim point; aiming down sights puts
+    /// the Sight socket on the eye socket's line to the aim point and turns the sight along that line. The two blend by
+    /// <paramref name="ads"/>. False when the character has no aim sockets or the bones are missing.
+    /// </summary>
+    private static bool TryAimFromSockets(Entity e, WeaponDefinitionPrototype? def, in AimComponent aim, Vector3 dir, Vector3 up,
+        Vector3 right, Vector3 gunUp, float ads, ref FirearmViewComponent v, out Vector3 grip, out Quaternion rotation)
+    {
+        grip = default;
+        rotation = Quaternion.Identity;
+        if (!e.Has<AimSocketsComponent>()) return false;
+        var sockets = e.Get<AimSocketsComponent>();
+        var frame = PoseAuthoring.GetRigFrame(e);
+        if (!TrySocket(e, frame, sockets.Shoulder, out var shoulder) || !TrySocket(e, frame, sockets.Eye, out var eye)) return false;
+
+        Vector3 point = aim.Initialized && FabrikSolver.IsFinite(aim.Target) ? aim.Target : eye + dir * 50f;
+        float minConv = MathF.Max(0.5f, sockets.MinConvergence);
+        if (Vector3.Dot(point - eye, dir) < minConv) point = eye + dir * minConv;
+
+        Vector3 gripLocal = def?.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+        var muzzle = def?.FindSocket(WeaponSocketKind.Muzzle);
+        var sight = def?.FindSocket(WeaponSocketKind.Sight);
+        Vector3 muzzleLocal = (muzzle?.Position ?? new Vector3(0f, 0.06f, 0.165f)) - gripLocal;
+        Quaternion muzzleInv = Quaternion.Inverse(Unit(muzzle?.Rotation));
+        Vector3 sightLocal = (sight?.Position ?? new Vector3(0f, 0.085f, -0.02f)) - gripLocal;
+        Quaternion sightInv = Quaternion.Inverse(Unit(sight?.Rotation));
+
+        // Hip fire: grip from the shoulder, muzzle converged on the aim point (two passes: turning moves the muzzle).
+        Vector3 hipGrip = shoulder + right * sockets.HipGrip.X + gunUp * sockets.HipGrip.Y + dir * sockets.HipGrip.Z;
+        Quaternion hipRot = LookRotation(dir, gunUp);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            Vector3 muzzleWorld = hipGrip + Vector3.Transform(muzzleLocal, hipRot);
+            if (!FabrikSolver.TryNormalize(point - muzzleWorld, out var toPoint)) break;
+            hipRot = Quaternion.Normalize(Quaternion.Concatenate(muzzleInv, LookRotation(toPoint, up)));
+        }
+
+        // Aiming down sights: the sight on the eye line.
+        if (!FabrikSolver.TryNormalize(point - eye, out var sightLine)) sightLine = dir;
+        Quaternion adsRot = Quaternion.Normalize(Quaternion.Concatenate(sightInv, LookRotation(sightLine, up)));
+        Vector3 sightOffset = Vector3.Transform(sightLocal, adsRot);
+        float sightDistance = sockets.SightDistance;
+        // Bring the weapon back along the eye line when the firing arm can't reach that far out.
+        if (TryArmReach(e, def?.HandBone ?? "hand.R", out float reach))
+        {
+            reach *= Math.Clamp(sockets.ReachUse, 0.5f, 1f);
+            Vector3 c = eye - sightOffset - shoulder;
+            float b = Vector3.Dot(c, sightLine), cc = c.LengthSquared() - reach * reach;
+            float disc = b * b - cc;
+            if (disc >= 0f) sightDistance = MathF.Min(sightDistance, MathF.Max(0.1f, -b + MathF.Sqrt(disc)));
+        }
+        Vector3 adsGrip = eye + sightLine * sightDistance - sightOffset;
+
+        float t = Math.Clamp(ads, 0f, 1f);
+        grip = Vector3.Lerp(hipGrip, adsGrip, t);
+        rotation = Quaternion.Normalize(Quaternion.Slerp(hipRot, adsRot, t));
+        if (!FabrikSolver.IsFinite(grip)) return false;
+        v.SocketAimed = true;
+        v.AimShoulder = shoulder;
+        v.AimEye = eye;
+        v.AimPoint = point;
+        return true;
+    }
+
+    /// <summary>Shoulder to grip-socket length of an arm (upper arm + forearm + the hand's effector socket).</summary>
+    private static bool TryArmReach(Entity rig, string hand, out float reach)
+    {
+        reach = 0f;
+        if (!HolsterSystem.TryBone(rig, hand, out var h) || !SkeletonHierarchy.TryGetParent(h, out var fore) || !SkeletonHierarchy.TryGetParent(fore, out var upper))
+            return false;
+        Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
+        reach = Vector3.Distance(P(upper), P(fore)) + Vector3.Distance(P(fore), P(h));
+        if (rig.Has<FabrikChainSourceComponent>() && rig.Get<FabrikChainSourceComponent>().Chains is { } chains)
+            foreach (var c in chains)
+                if (c.EndEffectorBone == hand && c.HasEffectorSocket) { reach += c.EffectorSocketPosition.Length(); break; }
+        return reach > 0.1f && float.IsFinite(reach);
+    }
+
+    private static Quaternion Unit(Quaternion? q) =>
+        q is { } r && r.LengthSquared() > 1e-8f ? Quaternion.Normalize(r) : Quaternion.Identity;
+
+    /// <summary>World position of a character socket (bone + rig-oriented offset).</summary>
+    public static bool TrySocket(Entity rig, PoseAuthoring.RigFrame frame, CharacterSocket? socket, out Vector3 position)
+    {
+        position = default;
+        if (socket == null) return false;
+        Vector3D<double> basePoint = frame.Origin;
+        if (!string.IsNullOrWhiteSpace(socket.Bone))
+        {
+            if (!HolsterSystem.TryBone(rig, socket.Bone, out var bone)) return false;
+            basePoint = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
+        }
+        position = (basePoint + Vector3.Transform(socket.Offset, frame.Rotation).ToDouble()).ToFloat();
+        return FabrikSolver.IsFinite(position);
     }
 
     /// <summary>Rotation taking +Z to <paramref name="forward"/> and +Y toward <paramref name="up"/>.</summary>

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Weapons;
@@ -110,6 +111,150 @@ public sealed class AttackDefinition
     public AttackPoseOverride? Upper;
     /// <summary>Leg override (thighs, shins, feet). Leave out to keep the locomotion's legs, so the attack can be thrown on the move.</summary>
     public AttackPoseOverride? Lower;
+
+    /// <summary>
+    /// A pose chain: the attack plays these poses in order, each blending in from the one before over its own
+    /// <see cref="AttackPoseStep.Duration"/> (for example 1.0 s from pose 1 to pose 2, then 0.2 s from pose 2 to pose 3).
+    /// Steps marked <see cref="AttackPoseStep.Strike"/> form the active (hit) window: the steps before them are the
+    /// windup, the steps after them plus <see cref="Return"/> are the recovery. When set, the chain replaces
+    /// <see cref="Windup"/>/<see cref="Active"/>/<see cref="Recovery"/> and the <see cref="Upper"/>/<see cref="Lower"/> overrides.
+    /// </summary>
+    public List<AttackPoseStep> Steps = new();
+    /// <summary>Seconds to blend from the chain's last pose back to locomotion.</summary>
+    public float Return = 0.25f;
+    /// <summary>Plays the whole chain faster (above 1) or slower (below 1).</summary>
+    public float TimeScale = 1f;
+
+    public bool HasChain => Steps is { Count: > 0 };
+}
+
+/// <summary>Which body half a pose step drives.</summary>
+public enum AttackBody : byte
+{
+    Full = 0,
+    Upper,
+    Lower,
+}
+
+/// <summary>How a pose step's blend accelerates.</summary>
+public enum StepEase : byte
+{
+    Smooth = 0,
+    Linear,
+    /// <summary>Starts slow, ends fast (a strike that whips through).</summary>
+    In,
+    /// <summary>Starts fast, ends slow (settling into a guard).</summary>
+    Out,
+    /// <summary>Snaps to the pose at the step's start.</summary>
+    Step,
+}
+
+/// <summary>One link of an attack's pose chain.</summary>
+public sealed class AttackPoseStep
+{
+    public ProtoId<PosePrototype> Pose = default;
+    /// <summary>Optional leg pose for this step. When set, <see cref="Pose"/> drives the upper body and this drives the legs.</summary>
+    public ProtoId<PosePrototype> Legs = default;
+    /// <summary>Seconds to blend from the previous pose (or locomotion, for the first step) into this one.</summary>
+    public float Duration = 0.2f;
+    /// <summary>Seconds to hold this pose after reaching it.</summary>
+    public float Hold = 0f;
+    public StepEase Ease = StepEase.Smooth;
+    public AttackBody Body = AttackBody.Full;
+    /// <summary>This step is part of the active window: the limb sweep checks for hits while it plays.</summary>
+    public bool Strike = false;
+    /// <summary>Blend weight of this pose over locomotion (a light jab can drive the arms only partly).</summary>
+    public float Weight = 1f;
+
+    public float Length => MathF.Max(0f, Duration) + MathF.Max(0f, Hold);
+}
+
+/// <summary>Timing and sampling of <see cref="AttackDefinition.Steps"/> pose chains.</summary>
+public static class AttackChain
+{
+    /// <summary>Windup, active and recovery seconds of an attack: from its chain when it has one, else its own fields.</summary>
+    public static (float Windup, float Active, float Recovery) Timing(AttackDefinition atk)
+    {
+        if (!atk.HasChain) return (atk.Windup, atk.Active, atk.Recovery);
+        StrikeRange(atk, out int first, out int last);
+        float scale = 1f / MathF.Max(0.05f, atk.TimeScale);
+        float windup = 0f, active = 0f, recovery = MathF.Max(0f, atk.Return);
+        for (int i = 0; i < atk.Steps.Count; i++)
+        {
+            float len = atk.Steps[i].Length;
+            if (i < first) windup += len;
+            else if (i <= last) active += len;
+            else recovery += len;
+        }
+        return (MathF.Max(1e-3f, windup * scale), MathF.Max(1e-3f, active * scale), MathF.Max(1e-3f, recovery * scale));
+    }
+
+    /// <summary>First and last strike steps (the last step when none is marked).</summary>
+    public static void StrikeRange(AttackDefinition atk, out int first, out int last)
+    {
+        first = last = -1;
+        for (int i = 0; i < atk.Steps.Count; i++)
+        {
+            if (!atk.Steps[i].Strike) continue;
+            if (first < 0) first = i;
+            last = i;
+        }
+        if (first < 0) first = last = atk.Steps.Count - 1;
+    }
+
+    /// <summary>Seconds into the chain (unscaled, as authored) for an attack in <paramref name="state"/> at <paramref name="stateTime"/>.</summary>
+    public static float ChainTime(AttackDefinition atk, CombatActionState state, float stateTime)
+    {
+        var (w, a, _) = Timing(atk);
+        float t = state switch
+        {
+            CombatActionState.Windup => stateTime,
+            CombatActionState.Active => w + stateTime,
+            CombatActionState.Recovery => w + a + stateTime,
+            _ => 0f,
+        };
+        return t * MathF.Max(0.05f, atk.TimeScale);
+    }
+
+    /// <summary>
+    /// Where the chain is at <paramref name="time"/> (authored seconds): blending from step <paramref name="from"/> (-1 =
+    /// locomotion) into step <paramref name="to"/> (-1 = back to locomotion, after the last step) at eased weight
+    /// <paramref name="weight"/>.
+    /// </summary>
+    public static void Sample(AttackDefinition atk, float time, out int from, out int to, out float weight)
+    {
+        float t = MathF.Max(0f, time);
+        for (int i = 0; i < atk.Steps.Count; i++)
+        {
+            var step = atk.Steps[i];
+            float d = MathF.Max(0f, step.Duration);
+            if (t < d)
+            {
+                from = i - 1; to = i;
+                weight = Ease(step.Ease, d > 1e-5f ? t / d : 1f);
+                return;
+            }
+            t -= d;
+            if (t < MathF.Max(0f, step.Hold)) { from = i - 1; to = i; weight = 1f; return; }
+            t -= MathF.Max(0f, step.Hold);
+        }
+        from = atk.Steps.Count - 1; to = -1;
+        float r = MathF.Max(0f, atk.Return);
+        weight = r > 1e-5f ? Ease(StepEase.Smooth, Math.Clamp(t / r, 0f, 1f)) : 1f;
+    }
+
+    public static float Ease(StepEase ease, float t)
+    {
+        t = Math.Clamp(t, 0f, 1f);
+        return ease switch
+        {
+            StepEase.Linear => t,
+            StepEase.In => t * t * t,
+            StepEase.Out => 1f - (1f - t) * (1f - t) * (1f - t),
+            StepEase.Step => 1f,
+            _ => t * t * (3f - 2f * t),
+        };
+    }
 }
 
 /// <summary>The limb an attack strikes with.</summary>

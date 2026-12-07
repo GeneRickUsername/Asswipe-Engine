@@ -68,7 +68,18 @@
   - { name: Slash, windup: 0.1, active: 0.1, recovery: 0.22, lunge: 0.2, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
   - { name: Backslash, windup: 0.1, active: 0.1, recovery: 0.24, damageScale: 1.05, lunge: 0.2, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
   - { name: Thrust, windup: 0.16, active: 0.1, recovery: 0.32, speedScale: 1.1, damageScale: 1.3, lunge: 0.45, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
-  heavy: { name: Overhead, windup: 0.32, active: 0.12, recovery: 0.45, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3, upper: { windup: Atk_OverheadWindup, strike: Atk_Overhead }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
+  # Pose chain: each step blends in from the one before over its own duration. Strike steps are the hit window.
+  heavy:
+    name: Overhead
+    speedScale: 1.15
+    damageScale: 1.7
+    height: High
+    lunge: 0.3
+    return: 0.3
+    steps:
+    - { pose: Atk_OverheadWindup, legs: Atk_LungeReady, duration: 0.28, hold: 0.06, ease: Out }
+    - { pose: Atk_Overhead, legs: Atk_Lunge, duration: 0.1, ease: In, strike: true }
+    - { pose: Atk_Guard, legs: Atk_Lunge, duration: 0.25, ease: Out }
 
 - type: combatWeapon
   id: Knife
