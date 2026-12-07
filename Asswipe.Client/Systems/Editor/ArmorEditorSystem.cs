@@ -93,6 +93,9 @@ public sealed class ArmorEditorSystem : EntitySystem
     public string ResultText => _resultText;
     public bool RigReady => _rigReady;
 
+    /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
+    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
+
     public override void RegisterSystem()
     {
         _view = new EditorViewport(this, Proto, PreviewOrigin, "EditorOverlayDot");
@@ -647,7 +650,7 @@ public sealed class ArmorEditorSystem : EntitySystem
     private void DrawOverlay()
     {
         if (!_overlay.IsAlive()) return;
-        _view.BeginDots();
+        _view.BeginDots(_overlay);
 
         if (_rigReady && _colliders != null)
         {

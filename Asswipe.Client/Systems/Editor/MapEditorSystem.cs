@@ -50,7 +50,7 @@ public sealed class MapEditorSystem : EntitySystem
     private static readonly Vector4 ItemSpawnColor = new(0.9f, 0.9f, 0.3f, 1f);
     private static readonly Vector4 PropColor = new(0.85f, 0.55f, 1.0f, 1f);
     private static readonly Vector4 SelectColor = new(1f, 1f, 1f, 1f);
-    private static readonly Vector4 GridColor = new(1f, 1f, 1f, 0.12f);
+    private static readonly Vector4 GridColor = new(1f, 1f, 1f, 0.16f);
 
     private static readonly (string Name, Vector4 Color)[] Palette =
     {
@@ -100,6 +100,9 @@ public sealed class MapEditorSystem : EntitySystem
     public string StatusText => _statusText;
     public float Grid => Grids[_gridIndex];
     public EditorViewport View => _view;
+
+    /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
+    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
 
     public override void RegisterSystem()
     {
@@ -707,15 +710,17 @@ public sealed class MapEditorSystem : EntitySystem
     private void DrawOverlay()
     {
         if (!_overlay.IsAlive()) return;
-        _view.BeginDots();
+        _view.BeginDots(_overlay);
 
-        // Ground grid around the focus (1 m dots every 4 grid steps).
+        // Ground grid around the focus (a line every 4 grid steps; dotted where geometry stands on it).
         var focus = _view.Focus.ToFloat();
         float step = MathF.Max(1f, Grid * 4f);
         float cx = MathF.Round(focus.X / step) * step, cz = MathF.Round(focus.Z / step) * step;
-        for (int x = -6; x <= 6; x++)
-            for (int z = -6; z <= 6; z++)
-                _view.Dot(_overlay, new Vector3D<double>(cx + x * step, 0.02, cz + z * step), GridColor, 2f);
+        for (int k = -6; k <= 6; k++)
+        {
+            _view.Line(_overlay, new Vector3D<double>(cx + k * step, 0.02, cz - 6 * step), new Vector3D<double>(cx + k * step, 0.02, cz + 6 * step), GridColor, 1, 2f);
+            _view.Line(_overlay, new Vector3D<double>(cx - 6 * step, 0.02, cz + k * step), new Vector3D<double>(cx + 6 * step, 0.02, cz + k * step), GridColor, 1, 2f);
+        }
 
         for (int i = 0; i < _doc.Lanes.Count; i++)
         {

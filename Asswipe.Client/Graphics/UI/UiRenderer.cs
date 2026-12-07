@@ -158,6 +158,34 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         WriteVertex(baseVertex + 3, position + size, Vector2.Zero, linColor, linBorder, new Vector4(half.X, half.Y, half.X, half.Y), shapeParams);
     }
 
+    /// <summary>
+    /// Anti-aliased line of <paramref name="thickness"/> px from <paramref name="a"/> to <paramref name="b"/> with round caps:
+    /// a rotated quad through the same rounded-box SDF as <see cref="DrawRect"/>, padded by a pixel so the edge can fade.
+    /// </summary>
+    public void DrawLine(Vector2 a, Vector2 b, float thickness, Vector4 color)
+    {
+        if (color.W <= 0f || thickness <= 0f) return;
+        Vector2 d = b - a;
+        float length = d.Length();
+        if (!float.IsFinite(length)) return;
+        Vector2 dir = length > 1e-4f ? d / length : Vector2.UnitX;
+        Vector2 normal = new(-dir.Y, dir.X);
+        float half = thickness * 0.5f;
+        // Round caps: the box runs half a thickness past each end, and its corner radius is half the thickness.
+        Vector2 halfSize = new(length * 0.5f + half, half);
+        const float pad = 1f;
+        Vector2 ext = new(halfSize.X + pad, halfSize.Y + pad);
+        Vector2 center = (a + b) * 0.5f;
+        if (!TryAllocateQuad(WhiteTexture, out int baseVertex)) return;
+
+        Vector4 lin = ToLinear(color);
+        Vector4 shapeParams = new(half, 0f, UiVertex.ModeShape, 0f);
+        WriteVertex(baseVertex + 0, center - dir * ext.X - normal * ext.Y, Vector2.Zero, lin, default, new Vector4(-ext.X, -ext.Y, halfSize.X, halfSize.Y), shapeParams);
+        WriteVertex(baseVertex + 1, center + dir * ext.X - normal * ext.Y, Vector2.Zero, lin, default, new Vector4(ext.X, -ext.Y, halfSize.X, halfSize.Y), shapeParams);
+        WriteVertex(baseVertex + 2, center - dir * ext.X + normal * ext.Y, Vector2.Zero, lin, default, new Vector4(-ext.X, ext.Y, halfSize.X, halfSize.Y), shapeParams);
+        WriteVertex(baseVertex + 3, center + dir * ext.X + normal * ext.Y, Vector2.Zero, lin, default, new Vector4(ext.X, ext.Y, halfSize.X, halfSize.Y), shapeParams);
+    }
+
     /// <summary>Draws text with a cached FontStashSharp font. Position is the top-left of the text block.</summary>
     public void DrawText(SpriteFontBase font, string text, Vector2 position, Vector4 color)
     {

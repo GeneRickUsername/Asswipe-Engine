@@ -62,8 +62,25 @@ public sealed class WidgetRenderSystem : EntitySystem
                 DrawText(text, rect);
         }
 
+        if (widget.Has<WidgetCanvasComponent>())
+            DrawCanvas(widget.Get<WidgetCanvasComponent>());
+
         foreach (var child in widget.Get<WidgetComponent>().Children)
             DrawWidget(child);
+    }
+
+    /// <summary>Immediate-mode lines and dots (3D overlays); canvases are full-screen, so they draw unclipped.</summary>
+    private void DrawCanvas(in WidgetCanvasComponent canvas)
+    {
+        if (canvas.Items == null || canvas.Items.Count == 0) return;
+        _renderer.ResetClip();
+        foreach (var item in canvas.Items)
+        {
+            if (item.Kind == CanvasPrimitiveKind.Line)
+                _renderer.DrawLine(item.A, item.B, item.Size, item.Color);
+            else
+                _renderer.DrawRect(item.A - new Vector2(item.Size * 0.5f), new Vector2(item.Size), item.Color, item.Size * 0.5f);
+        }
     }
 
     private void DrawTextInput(Entity widget, WidgetTextComponent text, in WidgetRectComponent rect)
