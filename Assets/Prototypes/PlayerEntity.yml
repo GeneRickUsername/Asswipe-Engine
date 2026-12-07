@@ -16,9 +16,9 @@
     muscle: 0.6
     balance: 0.5
     strengthScale: 1.0
-  - type: ChildSpawner
-    children:
-    - childProto
+  #- type: ChildSpawner
+  #  children:
+  #  - childProto
   # Humanoid IK. Bone names are the character's Rigify-style metarig:
   #   hips > spine > chest > neck > head
   #   chest > shoulder.X > upper_arm.X > forearm.X > hand.X
