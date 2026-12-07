@@ -20,8 +20,10 @@ public sealed partial class PlayerMovementSystem : EntitySystem
     private readonly QueryDescription _planetQueryDesc = new QueryDescription()
         .WithAll<PlanetComponent, TransformComponent>();
 
+    // Characters with CombatMovement are driven by CombatMovementSystem (lanes, tank controls, wall runs) instead.
     private readonly QueryDescription _playerQueryDesc = new QueryDescription()
-        .WithAll<PlayerComponent, TransformComponent>();
+        .WithAll<PlayerComponent, TransformComponent>()
+        .WithNone<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
 
     // Route execution to your standard Main phase in SystemRegistry
     public override ExecutionPhase Phase => ExecutionPhase.Main;

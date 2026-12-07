@@ -29,9 +29,11 @@ public sealed partial class CombatConsoleCommands : EntitySystem
         _console.Commands.Register("hit", "hit <entity|player|rig> <bone> <impulse N*s> [lethal|knockdown|launch|blocked|glancing]",
             "Hit a bone from the front with an impulse; prints the reaction tier the shared rules picked.", Hit);
         RegisterMoreCommands();
+        RegisterMovementCommands();
     }
 
     partial void RegisterMoreCommands();
+    partial void RegisterMovementCommands();
 
     public bool TryGetTarget(ConsoleContext ctx, int index, out Entity entity)
     {

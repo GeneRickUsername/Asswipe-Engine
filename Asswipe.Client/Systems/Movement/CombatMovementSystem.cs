@@ -1,0 +1,562 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Movement;
+using Asswipe.Systems.Physics;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Movement;
+
+/// <summary>
+/// Moves every character with a <see cref="CombatMovementComponent"/> (player and enemies alike) and feeds the result to
+/// <see cref="ProceduralLocomotionComponent.MoveSpeed"/>/<see cref="ProceduralLocomotionComponent.MoveDirection"/> so the
+/// gait follows the real velocity.
+///
+/// <list type="bullet">
+/// <item><b>Lane mode</b>: on the nearest <see cref="LaneTrackComponent"/>, free movement along the track and hops between
+/// its lanes (move up/down at <see cref="CombatMovementComponent.LaneSwitchSpeed"/>, or a sidestep: a fast hop with
+/// evasion frames). The character faces along the track.</item>
+/// <item><b>Free mode</b> inside a <see cref="FreeRoamZoneComponent"/> (or with no track): God Hand-style tank controls,
+/// turn left/right, forward/back along the facing, strafe sidesteps. Leaving the zone glides back onto the nearest lane.</item>
+/// <item><b>Speed and air moves</b>: dash, backdash (evasion frames), jumps, side wall runs with low gravity and wall jumps,
+/// head-on wall climbs that end in a flip off the wall.</item>
+/// </list>
+///
+/// Ground, steps and walls come from <see cref="BepuPhysicsSystem.RaycastWorld"/> against static geometry (terrain chunks,
+/// level boxes). Characters that are ragdolled, knocked down or dead do not move. Runs at Main / -70: after input
+/// (-75), before hit reactions and animation evaluation, so the pose is built from this frame's position.
+/// </summary>
+public sealed class CombatMovementSystem : EntitySystem
+{
+    [Dependency] private BepuPhysicsSystem _bepu = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -70;
+
+    /// <summary>Capsule-ish body radius used for wall collision (m).</summary>
+    public float BodyRadius = 0.3f;
+    /// <summary>Character height used for wall probes (m above the feet).</summary>
+    public float ProbeHeight = 1.0f;
+    /// <summary>Longest drop the ground probe looks for (m). No ground within it: the character keeps its height.</summary>
+    public float GroundSearch = 60f;
+    public float WallCooldown = 0.25f;
+
+    private readonly QueryDescription _movers = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
+    private readonly QueryDescription _tracks = new QueryDescription().WithAll<LaneTrackComponent, TransformComponent>();
+    private readonly QueryDescription _zones = new QueryDescription().WithAll<FreeRoamZoneComponent, TransformComponent>();
+    private readonly QueryDescription _planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+
+    private readonly List<Entity> _entities = new();
+    private readonly List<(Vector3D<double> Origin, Quaternion Rotation, LaneTrackComponent Track)> _trackList = new();
+    private readonly List<(Vector3D<double> Center, Quaternion Rotation, Vector3 HalfExtents)> _zoneList = new();
+    private readonly List<(Vector3D<double> Center, double Radius)> _planetList = new();
+    private readonly Dictionary<Entity, float> _wallCooldowns = new();
+    private readonly Dictionary<Entity, bool> _laneAxisHeld = new();
+    private readonly Dictionary<Entity, float> _hopSpeed = new();
+    private readonly Dictionary<Entity, bool> _leftLane = new();
+
+    public override void Update(float deltaTime)
+    {
+        float dt = Math.Clamp(deltaTime, 0f, 0.05f);
+        if (dt <= 0f) return;
+
+        _trackList.Clear();
+        Core.World.Query(in _tracks, (ref LaneTrackComponent track, ref TransformComponent t) =>
+            _trackList.Add((t.Position, t.Rotation, track)));
+        _zoneList.Clear();
+        Core.World.Query(in _zones, (ref FreeRoamZoneComponent zone, ref TransformComponent t) =>
+            _zoneList.Add((t.Position, t.Rotation, zone.HalfExtents)));
+        _planetList.Clear();
+        Core.World.Query(in _planets, (ref PlanetComponent p, ref TransformComponent t) =>
+            _planetList.Add((t.WorldMatrix.GetTranslation().LengthSquared > 1e-6 ? t.WorldMatrix.GetTranslation() : t.Position, p.Radius)));
+
+        _entities.Clear();
+        Core.World.Query(in _movers, (Entity e) => _entities.Add(e));
+
+        foreach (var entity in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(entity)) continue;
+            Step(entity, dt);
+            // Structural change last, after every ref into the entity is done.
+            if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
+        }
+    }
+
+    // =========================================================================================================
+    // Per character
+    // =========================================================================================================
+
+    private void Step(Entity entity, float dt)
+    {
+        ref var move = ref entity.Get<CombatMovementComponent>();
+        ref var transform = ref entity.Get<TransformComponent>();
+        Vector3D<double> pos = transform.Position;
+        Vector3 up = UpAt(pos);
+
+        if (!move.Initialized) Initialize(entity, ref move, transform, up);
+
+        bool hasLoco = entity.Has<ProceduralLocomotionComponent>();
+        if (IsDisabled(entity))
+        {
+            move.Mode = MovementMode.Disabled;
+            move.Velocity = Vector3.Zero;
+            move.Intent = default;
+            if (hasLoco) entity.Get<ProceduralLocomotionComponent>().MoveSpeed = 0f;
+            return;
+        }
+        if (move.Mode == MovementMode.Disabled)
+        {
+            // Back on its feet (get-up moved the root): re-acquire the lane and heading.
+            move.Mode = MovementMode.Lane;
+            move.Initialized = false;
+            Initialize(entity, ref move, transform, up);
+        }
+
+        move.EvadeTime = MathF.Max(0f, move.EvadeTime - dt);
+        move.DashCooldownLeft = MathF.Max(0f, move.DashCooldownLeft - dt);
+        if (_wallCooldowns.TryGetValue(entity, out float wc)) _wallCooldowns[entity] = wc - dt;
+
+        // Where are we: track + zone.
+        int trackIndex = NearestTrack(pos);
+        bool inZone = InZone(pos);
+        bool free = trackIndex < 0 || inZone;
+        bool enteredLane = move.InFreeZone && !free;
+        move.InFreeZone = free;
+        TrackFrame frame = trackIndex >= 0 ? TrackFrame.From(_trackList[trackIndex].Rotation, _trackList[trackIndex].Track) : default;
+        Vector3 trackRel = trackIndex >= 0 ? (pos - _trackList[trackIndex].Origin).ToFloat() : Vector3.Zero;
+        if (enteredLane)
+        {
+            move.TargetLane = move.Lane = frame.NearestLane(frame.Project(trackRel).Across);
+            _hopSpeed[entity] = move.LaneSwitchSpeed;
+        }
+
+        Vector3 forward = Forward(up, move.Yaw);
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, up));
+        float vUp = Vector3.Dot(move.Velocity, up);
+        Vector3 hVel = move.Velocity - up * vUp;
+        // On a curved planet "up" turns a little as the character moves; don't let that leak into a vertical speed.
+        if (move.Grounded && move.Mode != MovementMode.WallRun && MathF.Abs(vUp) < 0.5f) vUp = 0f;
+        var intent = move.Intent;
+        float speed = intent.Run ? move.RunSpeed : move.WalkSpeed;
+
+        // ------------------------------------------------------------------ bursts (dash, backdash, sidestep)
+        bool canAct = move.Mode != MovementMode.WallRun && move.DashTimeLeft <= 0f;
+        if (canAct && move.Grounded)
+        {
+            Vector3 facingDir = free ? forward : frame.Along * move.Facing;
+            if (intent.Backdash && move.DashCooldownLeft <= 0f)
+                StartBurst(ref move, -facingDir, move.BackdashSpeed, move.BackdashTime, evade: true);
+            else if (intent.Dash && move.DashCooldownLeft <= 0f)
+                StartBurst(ref move, InputDirection(intent, free, forward, right, frame, move.Facing) is { } d && d != Vector3.Zero ? d : facingDir, move.DashSpeed, move.DashTime, evade: false);
+            else if (intent.Sidestep != 0 && free && move.DashCooldownLeft <= 0f)
+                StartBurst(ref move, right * intent.Sidestep, move.SidestepSpeed, 0.16f, evade: true);
+            else if (intent.Sidestep != 0 && !free)
+            {
+                int target = frame.ClampLane(move.TargetLane + intent.Sidestep);
+                if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = move.SidestepSpeed; move.EvadeTime = move.SidestepEvadeTime; }
+            }
+        }
+
+        // ------------------------------------------------------------------ horizontal intent
+        float acrossVel = 0f;
+        if (move.DashTimeLeft > 0f)
+        {
+            move.DashTimeLeft -= dt;
+            hVel = move.DashDirection * move.DashSpeedNow;
+            if (move.DashTimeLeft <= 0f) hVel *= 0.35f;
+        }
+        else if (move.Mode == MovementMode.WallRun)
+        {
+            // keep the wall-run velocity
+        }
+        else if (free)
+        {
+            // Tank controls: X turns, Y drives along the facing (back slower).
+            move.Yaw -= intent.Move.X * move.TurnRate * (MathF.PI / 180f) * dt;
+            forward = Forward(up, move.Yaw);
+            right = Vector3.Normalize(Vector3.Cross(forward, up));
+            float drive = intent.Move.Y >= 0f ? intent.Move.Y * speed : intent.Move.Y * move.WalkSpeed * 0.7f;
+            Vector3 target = forward * drive;
+            float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
+            hVel = LaneMath.MoveTowards(hVel, target, accel * dt);
+        }
+        else
+        {
+            // Lane: X runs along the track, Y hops lanes (edge-triggered).
+            bool held = _laneAxisHeld.GetValueOrDefault(entity);
+            if (MathF.Abs(intent.Move.Y) > 0.5f && !held)
+            {
+                int target = frame.ClampLane(move.TargetLane - MathF.Sign(intent.Move.Y)); // up = away from the camera (lower lane)
+                if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = move.LaneSwitchSpeed; }
+            }
+            _laneAxisHeld[entity] = MathF.Abs(intent.Move.Y) > 0.5f;
+
+            if (MathF.Abs(intent.Move.X) > 0.1f) move.Facing = intent.Move.X > 0f ? 1 : -1;
+            float alongNow = Vector3.Dot(hVel, frame.Along);
+            float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
+            float along = LaneMath.MoveTowards(alongNow, intent.Move.X * speed, accel * dt);
+            hVel = frame.Along * along + frame.Across * Vector3.Dot(hVel, frame.Across); // the lane glide below sets the across part
+
+            // Face along the track (quick turn).
+            float targetYaw = YawOf(up, frame.Along * move.Facing);
+            move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -12f * dt, 12f * dt);
+        }
+
+        // Lane constraint: glide across to the target lane (also while airborne, unless wall-jumping off the plane).
+        if (!free && move.Mode != MovementMode.WallRun && !_leftLane.GetValueOrDefault(entity))
+        {
+            float across = frame.Project(trackRel).Across;
+            float targetAcross = frame.LaneOffset(move.TargetLane);
+            float hop = _hopSpeed.TryGetValue(entity, out float hs) ? hs : move.LaneSwitchSpeed;
+            float delta = targetAcross - across;
+            acrossVel = Math.Clamp(delta / dt, -hop, hop);
+            hVel = hVel - frame.Across * Vector3.Dot(hVel, frame.Across) + frame.Across * acrossVel;
+            if (MathF.Abs(delta) < 0.01f) { move.Lane = move.TargetLane; _hopSpeed[entity] = move.LaneSwitchSpeed; }
+        }
+
+        // ------------------------------------------------------------------ jump / wall moves
+        Vector3D<double> chest = pos + (up * ProbeHeight).ToDouble();
+        if (intent.Jump)
+        {
+            if (move.Mode == MovementMode.WallRun)
+            {
+                // Wall jump: out from the wall and up; a head-on climb flips the character around.
+                Vector3 n = move.WallNormal;
+                Vector3 tangent = hVel - n * Vector3.Dot(hVel, n);
+                hVel = n * move.WallJumpOutSpeed + tangent;
+                vUp = move.WallJumpUpSpeed;
+                if (move.WallIsFront) move.Yaw = YawOf(up, n);
+                move.Mode = MovementMode.Airborne;
+                move.WallRunTime = 0f;
+                _wallCooldowns[entity] = WallCooldown;
+                _leftLane[entity] = !free; // ride the jump off the lane; land back on the nearest lane
+            }
+            else if (TryWall(chest, forward, out var front) && Vector3.Dot(forward, -front.Normal) > 0.7f
+                     && (Vector3.Dot(hVel, -front.Normal) > 2f || (!move.Grounded && intent.Move.LengthSquared() > 0.25f)))
+            {
+                // Running jump into a wall in front (or a jump press against it in the air): run up it.
+                move.Grounded = false;
+                StartWallRun(entity, ref move, front.Normal, isFront: true, ref hVel, ref vUp);
+            }
+            else if (move.Grounded)
+            {
+                vUp = move.JumpSpeed;
+                move.Grounded = false;
+                move.Mode = MovementMode.Airborne;
+            }
+        }
+
+        if (move.Mode == MovementMode.Airborne && _wallCooldowns.GetValueOrDefault(entity) <= 0f && hVel.Length() >= move.WallRunMinSpeed)
+        {
+            // Side wall run: moving fast, roughly parallel to a wall within reach.
+            Vector3 dir = Vector3.Normalize(hVel);
+            Vector3 side = Vector3.Normalize(Vector3.Cross(dir, up));
+            foreach (var probe in new[] { side, -side })
+            {
+                if (!TryWall(chest, probe, out var wall)) continue;
+                if (MathF.Abs(Vector3.Dot(dir, wall.Normal)) > 0.6f) continue;
+                StartWallRun(entity, ref move, wall.Normal, isFront: false, ref hVel, ref vUp);
+                break;
+            }
+        }
+
+        float gravityScale = 1f;
+        if (move.Mode == MovementMode.WallRun)
+        {
+            move.WallRunTime += dt;
+            bool stillOnWall = TryWall(chest, -move.WallNormal, out var wall) && Vector3.Dot(wall.Normal, move.WallNormal) > 0.8f;
+            if (!stillOnWall || move.WallRunTime > move.WallRunMaxTime || (move.WallIsFront && vUp <= 0f))
+            {
+                if (move.WallIsFront && stillOnWall)
+                {
+                    // Top of the climb: kick off the wall backwards.
+                    hVel = move.WallNormal * (move.WallJumpOutSpeed * 0.6f);
+                    vUp = MathF.Max(vUp, move.WallJumpUpSpeed * 0.5f);
+                    move.Yaw = YawOf(up, move.WallNormal);
+                }
+                move.Mode = MovementMode.Airborne;
+                _wallCooldowns[entity] = WallCooldown;
+            }
+            else
+            {
+                if (!move.WallIsFront)
+                {
+                    gravityScale = move.WallRunGravityScale;
+                    hVel -= move.WallNormal * Vector3.Dot(hVel, move.WallNormal); // stick to the wall plane
+                    move.Yaw = YawOf(up, hVel);
+                }
+                else
+                {
+                    gravityScale = 0.4f;
+                    hVel = -move.WallNormal * 0.5f; // press into the wall while climbing
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ integrate
+        if (!move.Grounded || move.Mode is MovementMode.Airborne or MovementMode.WallRun)
+            vUp -= move.Gravity * gravityScale * dt;
+
+        hVel = CollideWalls(pos, up, hVel, dt);
+        pos += (hVel * dt + up * (vUp * dt)).ToDouble();
+
+        // Ground.
+        bool wasGrounded = move.Grounded;
+        float probeStart = move.StepHeight + 0.5f;
+        var probeOrigin = pos + (up * probeStart).ToDouble();
+        if (_bepu.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
+        {
+            float height = probeStart - ground.Distance; // + = feet below the surface
+            float snap = wasGrounded && vUp <= 0.1f ? move.StepHeight : 0.02f;
+            if (height >= -snap && vUp <= 0.1f && height <= move.StepHeight + 0.05f)
+            {
+                pos += (up * height).ToDouble();
+                vUp = 0f;
+                move.Grounded = true;
+            }
+            else if (height > move.StepHeight + 0.05f && vUp <= 0f && !wasGrounded)
+            {
+                // Fell into geometry faster than the step snap: put the feet on top.
+                pos += (up * height).ToDouble();
+                vUp = 0f;
+                move.Grounded = true;
+            }
+            else
+            {
+                move.Grounded = false;
+            }
+        }
+        else
+        {
+            // Nothing below (no terrain colliders yet, or a void): hold the height instead of falling forever.
+            move.Grounded = true;
+            if (vUp < 0f) vUp = 0f;
+        }
+
+        if (move.Grounded)
+        {
+            move.Mode = free ? MovementMode.Free : MovementMode.Lane;
+            if (_leftLane.GetValueOrDefault(entity) && trackIndex >= 0)
+            {
+                _leftLane[entity] = false;
+                var rel = (pos - _trackList[trackIndex].Origin).ToFloat();
+                move.TargetLane = move.Lane = frame.NearestLane(frame.Project(rel).Across);
+                _hopSpeed[entity] = move.LaneSwitchSpeed;
+            }
+            move.WallRunTime = 0f;
+        }
+        else if (move.Mode is MovementMode.Lane or MovementMode.Free)
+        {
+            move.Mode = MovementMode.Airborne;
+        }
+
+        if (!free && trackIndex >= 0 && frame.Track.HalfLength > 0f)
+        {
+            // Track ends.
+            var rel = (pos - _trackList[trackIndex].Origin).ToFloat();
+            float along = Vector3.Dot(rel, frame.Along);
+            float clamped = Math.Clamp(along, -frame.Track.HalfLength, frame.Track.HalfLength);
+            if (clamped != along) { pos += (frame.Along * (clamped - along)).ToDouble(); hVel -= frame.Along * Vector3.Dot(hVel, frame.Along); }
+        }
+
+        move.Velocity = hVel + up * vUp;
+        if (free && move.Mode != MovementMode.WallRun) move.Mode = move.Grounded ? MovementMode.Free : MovementMode.Airborne;
+
+        // ------------------------------------------------------------------ write back
+        transform.Position = pos;
+        transform.Rotation = Orientation(up, move.Yaw);
+
+        if (hasLoco)
+        {
+            ref var loco = ref entity.Get<ProceduralLocomotionComponent>();
+            bool feetMoving = move.Grounded || (move.Mode == MovementMode.WallRun && !move.WallIsFront);
+            float groundSpeed = hVel.Length();
+            loco.MoveSpeed = feetMoving ? groundSpeed : 0f;
+            if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
+            if (groundSpeed > 0.05f) loco.MoveDirection = hVel / groundSpeed;
+        }
+
+        // Edge-triggered intents are consumed.
+        move.Intent.Jump = false;
+        move.Intent.Sidestep = 0;
+        move.Intent.Backdash = false;
+        move.Intent.Dash = false;
+    }
+
+    private void Initialize(Entity entity, ref CombatMovementComponent move, in TransformComponent transform, Vector3 up)
+    {
+        Vector3 f = Vector3.Transform(Vector3.UnitZ, transform.Rotation);
+        move.Yaw = YawOf(up, f);
+        int track = NearestTrack(transform.Position);
+        if (track >= 0)
+        {
+            var frame = TrackFrame.From(_trackList[track].Rotation, _trackList[track].Track);
+            var rel = (transform.Position - _trackList[track].Origin).ToFloat();
+            move.Lane = move.TargetLane = frame.NearestLane(frame.Project(rel).Across);
+            move.Facing = Vector3.Dot(f, frame.Along) >= 0f ? 1 : -1;
+        }
+        move.InFreeZone = track < 0 || InZone(transform.Position);
+        move.Mode = move.InFreeZone ? MovementMode.Free : MovementMode.Lane;
+        move.Grounded = true;
+        move.Initialized = true;
+        _hopSpeed[entity] = move.LaneSwitchSpeed;
+        _leftLane[entity] = false;
+    }
+
+    private static bool IsDisabled(Entity e)
+    {
+        if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return true;
+        if (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead)) return true;
+        if (e.Has<HealthComponent>() && e.Get<HealthComponent>().Dead) return true;
+        return false;
+    }
+
+    private static void StartBurst(ref CombatMovementComponent move, Vector3 dir, float speed, float time, bool evade)
+    {
+        if (dir.LengthSquared() < 1e-6f) return;
+        move.DashDirection = Vector3.Normalize(dir);
+        move.DashSpeedNow = speed;
+        move.DashTimeLeft = time;
+        move.DashCooldownLeft = move.DashCooldown + time;
+        if (evade) move.EvadeTime = MathF.Max(move.EvadeTime, time);
+    }
+
+    private void StartWallRun(Entity entity, ref CombatMovementComponent move, Vector3 normal, bool isFront, ref Vector3 hVel, ref float vUp)
+    {
+        move.Mode = MovementMode.WallRun;
+        move.WallNormal = normal;
+        move.WallIsFront = isFront;
+        move.WallRunTime = 0f;
+        if (isFront)
+        {
+            vUp = MathF.Max(vUp, move.WallClimbSpeed);
+            hVel = Vector3.Zero;
+        }
+        else
+        {
+            hVel -= normal * Vector3.Dot(hVel, normal);
+            if (hVel.Length() < move.RunSpeed) hVel = Vector3.Normalize(hVel) * move.RunSpeed;
+            vUp = Math.Clamp(vUp, 1.0f, 2.5f); // a little lift, like a kick off the wall, then a long shallow arc
+        }
+        _leftLane[entity] = !move.InFreeZone;
+    }
+
+    private bool TryWall(Vector3D<double> chest, Vector3 dir, out WorldRayHit hit)
+    {
+        hit = default;
+        if (dir.LengthSquared() < 1e-6f) return false;
+        Vector3 d = Vector3.Normalize(dir);
+        float reach = BodyRadius + 0.45f;
+        return _bepu.RaycastWorld(chest.ToFloat(), d, reach, out hit) && MathF.Abs(hit.Normal.Y) < 0.7f;
+    }
+
+    /// <summary>Removes the part of the velocity that would push the body into a wall (knee and chest probes).</summary>
+    private Vector3 CollideWalls(Vector3D<double> pos, Vector3 up, Vector3 hVel, float dt)
+    {
+        float speed = hVel.Length();
+        if (speed < 1e-4f) return hVel;
+        Vector3 dir = hVel / speed;
+        float reach = BodyRadius + speed * dt;
+        foreach (float h in new[] { 0.45f, ProbeHeight })
+        {
+            var origin = (pos + (up * h).ToDouble()).ToFloat();
+            if (!_bepu.RaycastWorld(origin, dir, reach, out var hit)) continue;
+            if (MathF.Abs(Vector3.Dot(hit.Normal, up)) > 0.7f) continue; // a slope/floor, not a wall
+            float into = Vector3.Dot(hVel, -hit.Normal);
+            if (into <= 0f) continue;
+            float allowed = MathF.Max(0f, (hit.Distance - BodyRadius) / dt);
+            hVel += hit.Normal * MathF.Max(0f, into - allowed);
+        }
+        return hVel;
+    }
+
+    private Vector3? InputDirection(in MovementIntent intent, bool free, Vector3 forward, Vector3 right, in TrackFrame frame, int facing)
+    {
+        if (intent.Move.LengthSquared() < 0.01f) return null;
+        return free ? Vector3.Normalize(forward * intent.Move.Y + right * intent.Move.X)
+                    : Vector3.Normalize(frame.Along * intent.Move.X - frame.Across * intent.Move.Y);
+    }
+
+    // =========================================================================================================
+    // Frames
+    // =========================================================================================================
+
+    private Vector3 UpAt(Vector3D<double> pos)
+    {
+        double best = double.MaxValue;
+        Vector3 up = Vector3.UnitY;
+        foreach (var (center, _) in _planetList)
+        {
+            var d = pos - center;
+            double l = d.LengthSquared;
+            if (l >= best || l < 1e-6) continue;
+            best = l;
+            up = Vector3.Normalize(d.ToFloat());
+        }
+        return up;
+    }
+
+    /// <summary>Rotation taking +Y to <paramref name="up"/>, then yawing about it.</summary>
+    public static Quaternion Orientation(Vector3 up, float yaw)
+    {
+        Quaternion align = global::QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
+        return Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), align));
+    }
+
+    public static Vector3 Forward(Vector3 up, float yaw) => Vector3.Transform(Vector3.UnitZ, Orientation(up, yaw));
+
+    /// <summary>Yaw (about <paramref name="up"/>) whose forward is <paramref name="direction"/> projected on the ground plane.</summary>
+    public static float YawOf(Vector3 up, Vector3 direction)
+    {
+        Quaternion inv = Quaternion.Inverse(global::QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up));
+        Vector3 local = Vector3.Transform(direction, inv);
+        if (local.X * local.X + local.Z * local.Z < 1e-8f) return 0f;
+        return MathF.Atan2(local.X, local.Z);
+    }
+
+    private int NearestTrack(Vector3D<double> pos)
+    {
+        int best = -1;
+        double bestDist = double.MaxValue;
+        for (int i = 0; i < _trackList.Count; i++)
+        {
+            var frame = TrackFrame.From(_trackList[i].Rotation, _trackList[i].Track);
+            var rel = (pos - _trackList[i].Origin).ToFloat();
+            var (along, across) = frame.Project(rel);
+            float height = Vector3.Dot(rel, frame.Up);
+            float halfWidth = frame.Track.LaneCount * frame.Track.LaneWidth * 0.5f + 1f;
+            if (frame.Track.HalfLength > 0f && MathF.Abs(along) > frame.Track.HalfLength + 2f) continue;
+            if (MathF.Abs(height) > 25f) continue;
+            double d = MathF.Max(0f, MathF.Abs(across) - halfWidth) + MathF.Abs(height) * 0.1f;
+            if (d < bestDist && MathF.Abs(across) < halfWidth + 30f) { bestDist = d; best = i; }
+        }
+        return best;
+    }
+
+    private bool InZone(Vector3D<double> pos)
+    {
+        foreach (var (center, rotation, half) in _zoneList)
+            if (LaneMath.InsideZone((pos - center).ToFloat() + new Vector3(0f, 0.01f, 0f), rotation, half)) return true;
+        return false;
+    }
+
+    /// <summary>Lane centre (world) of a lane on the track nearest <paramref name="pos"/> (AI and tests).</summary>
+    public bool TryGetLanePosition(Vector3D<double> pos, int lane, out Vector3D<double> lanePos)
+    {
+        lanePos = pos;
+        int track = NearestTrack(pos);
+        if (track < 0) return false;
+        var frame = TrackFrame.From(_trackList[track].Rotation, _trackList[track].Track);
+        var rel = (pos - _trackList[track].Origin).ToFloat();
+        var (along, _) = frame.Project(rel);
+        lanePos = _trackList[track].Origin + (frame.Along * along + frame.Across * frame.LaneOffset(frame.ClampLane(lane)) + frame.Up * Vector3.Dot(rel, frame.Up)).ToDouble();
+        return true;
+    }
+}

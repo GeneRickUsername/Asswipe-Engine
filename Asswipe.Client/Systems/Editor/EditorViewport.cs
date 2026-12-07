@@ -189,6 +189,8 @@ public sealed class EditorViewport
         if (Preview.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(Preview);
         if (Preview.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(Preview);
         if (Preview.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(Preview);
+        if (Preview.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
+            _owner.RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(Preview);
         if (Preview.Has<FabrikChainSourceComponent>())
             Preview.Get<FabrikChainSourceComponent>().Chains = new List<FabrikChainSpec>();
         // A base-pose layer makes AnimationEvaluationSystem re-seed the rest pose every frame (ragdoll motor targets,

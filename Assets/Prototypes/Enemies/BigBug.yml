@@ -22,3 +22,9 @@
     max: 220
   - type: Armor
     profile: BigBugCarapace
+  - type: CombatMovement
+    playerControlled: false
+    walkSpeed: 2.5
+    runSpeed: 6.5
+    jumpSpeed: 6
+    wallRunMaxTime: 0.6
