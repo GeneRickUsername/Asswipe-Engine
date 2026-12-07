@@ -1,0 +1,285 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Prototypes.Physics;
+using Asswipe.Shared.Weapons;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>A ray or sweep that found a character's bone collider.</summary>
+public readonly record struct CharacterRayHit(Entity Target, string Bone, BoneColliderDefinition Collider, Vector3D<double> Point, Vector3 Normal, float Distance);
+
+/// <summary>One character hit by <see cref="DamageSystem.Fire"/> or <see cref="DamageSystem.Strike"/>.</summary>
+public readonly record struct AppliedHit(CharacterRayHit Hit, DamageResult Result, bool Lethal);
+
+/// <summary>
+/// The shared damage pipeline for players and enemies.
+///
+/// <para>Hit detection ray/sweep-tests every character's bone colliders (their <see cref="RagdollProfilePrototype"/>) with
+/// <see cref="BoneColliderMath"/>, so animated characters need no physics bodies to be hit. Each hit finds the
+/// <see cref="ArmorComponent"/> plates covering that point, resolves them in <see cref="DamageModel"/> (projectiles through
+/// <see cref="BallisticPenetrationCalculatorSystem.ComputePenetrationMmSq"/>), wears the plates, lowers
+/// <see cref="HealthComponent"/>, then raises <see cref="CharacterHitEvent"/> (the hit reaction: flinch, partial, knockdown
+/// or limp, see HitReactionSystem) and <see cref="DamageDealtEvent"/>.</para>
+///
+/// <para>Bullets that go fully through armor and still have speed over-penetrate: they leave the body at reduced speed and
+/// can hit the next character along the line.</para>
+/// </summary>
+public sealed class DamageSystem : EntitySystem
+{
+    [Dependency] private BallisticPenetrationCalculatorSystem _ballistics = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -56;
+
+    /// <summary>Bullets with less residual speed than this stop in the body.</summary>
+    public float OverPenetrationSpeed = 150f;
+    /// <summary>Speed kept after passing through a body.</summary>
+    public float BodyExitSpeedFactor = 0.45f;
+    public int MaxTargetsPerShot = 4;
+
+    private readonly QueryDescription _targets = new QueryDescription().WithAll<RagdollComponent, TransformComponent>();
+    private readonly Dictionary<Entity, Dictionary<string, Entity>> _boneMaps = new();
+    private readonly List<ArmorStackEntry> _stack = new();
+    private readonly List<Entity> _candidates = new();
+
+    /// <summary>Last hits (debug overlay, console, tests).</summary>
+    public readonly List<AppliedHit> RecentHits = new();
+
+    public override void RegisterSystem() { }
+
+    private int _frame;
+
+    public override void Update(float deltaTime)
+    {
+        // Drop bone maps of despawned rigs.
+        if (_boneMaps.Count > 0 && ++_frame % 120 == 0)
+            foreach (var dead in _boneMaps.Keys.Where(e => !SkeletonHierarchy.IsAlive(e)).ToList()) _boneMaps.Remove(dead);
+    }
+
+    // =========================================================================================================
+    // Queries
+    // =========================================================================================================
+
+    public Dictionary<string, Entity> BoneMap(Entity rig)
+    {
+        if (!_boneMaps.TryGetValue(rig, out var map) || map.Values.Any(b => !SkeletonHierarchy.IsAlive(b)))
+        {
+            map = new Dictionary<string, Entity>(StringComparer.Ordinal);
+            SkeletonHierarchy.BuildBoneNameMap(rig, map);
+            _boneMaps[rig] = map;
+        }
+        return map;
+    }
+
+    public RagdollProfilePrototype? ProfileOf(Entity rig) =>
+        rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Profile.IsValid
+            ? Proto.TryIndex<RagdollProfilePrototype>(rig.Get<RagdollComponent>().Profile.Id!) : null;
+
+    /// <summary>World pose of the collider on <paramref name="bone"/> (aim point for AI, console and tests).</summary>
+    public bool TryGetColliderPose(Entity rig, string bone, out ColliderPose pose, out BoneColliderDefinition? collider)
+    {
+        pose = default;
+        collider = ProfileOf(rig)?.Find(bone);
+        if (collider == null || !BoneMap(rig).TryGetValue(bone, out var b) || !SkeletonHierarchy.IsAlive(b)) return false;
+        pose = BoneColliderMath.GetWorldPose(b.Get<TransformComponent>().WorldMatrix, collider);
+        return true;
+    }
+
+    /// <summary>Ray (or sphere sweep) against every character's bone colliders. Nearest hit wins.</summary>
+    public bool Raycast(Vector3D<double> origin, Vector3 direction, float maxDistance, out CharacterRayHit hit, Entity ignore = default, float sweepRadius = 0f)
+    {
+        hit = default;
+        Vector3 dir = Vector3.Normalize(direction);
+        float best = maxDistance;
+        bool found = false;
+
+        _candidates.Clear();
+        Core.World.Query(in _targets, (Entity e) => { if (e != ignore) _candidates.Add(e); });
+
+        foreach (var rig in _candidates)
+        {
+            var profile = ProfileOf(rig);
+            if (profile == null || profile.Bodies.Count == 0) continue;
+
+            // Cheap reject: the rig's bounding sphere (2.5 m around the root bone collider).
+            var bones = BoneMap(rig);
+            if (!bones.TryGetValue(profile.Bodies[0].Bone, out var rootBone)) continue;
+            Vector3 toRoot = (rootBone.Get<TransformComponent>().WorldMatrix.GetTranslation() - origin).ToFloat();
+            float along = Vector3.Dot(toRoot, dir);
+            if (along < -2.5f || along > best + 2.5f || (toRoot - dir * along).LengthSquared() > (2.5f + sweepRadius) * (2.5f + sweepRadius)) continue;
+
+            foreach (var def in profile.Bodies)
+            {
+                if (!bones.TryGetValue(def.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+                var pose = BoneColliderMath.GetWorldPose(bone.Get<TransformComponent>().WorldMatrix, def);
+                if (!BoneColliderMath.Raycast(def, pose, origin, dir, best, out var h, sweepRadius) || h.Distance >= best) continue;
+                best = h.Distance;
+                hit = new CharacterRayHit(rig, def.Bone, def, h.Point, h.Normal, h.Distance);
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    /// <summary>Plates covering a hit, outermost first (editor preview, AI "where is it soft" queries).</summary>
+    public IReadOnlyList<ArmorStackEntry> ArmorAt(Entity target, string bone, HitZone zone, Vector3 worldNormal)
+    {
+        _stack.Clear();
+        if (!target.Has<ArmorComponent>()) return _stack;
+        ref var armor = ref target.Get<ArmorComponent>();
+        var profile = armor.Profile.IsValid ? Proto.TryIndex<ArmorProfilePrototype>(armor.Profile.Id!) : null;
+        if (profile == null) return _stack;
+        if (armor.Integrity == null || armor.Integrity.Length != profile.Plates.Count)
+        {
+            armor.Integrity = new float[profile.Plates.Count];
+            Array.Fill(armor.Integrity, 1f);
+        }
+        Vector3 local = LocalNormal(target, bone, worldNormal);
+        DamageModel.CollectStack(profile, armor.Integrity, bone, zone, local, _stack);
+        return _stack;
+    }
+
+    private Vector3 LocalNormal(Entity target, string bone, Vector3 worldNormal)
+    {
+        if (!BoneMap(target).TryGetValue(bone, out var b)) return worldNormal;
+        var rot = BoneColliderMath.ExtractRotation(b.Get<TransformComponent>().WorldMatrix);
+        return Vector3.Transform(worldNormal, Quaternion.Inverse(rot));
+    }
+
+    public ArmorMaterialPrototype? Material(string id) => Proto.TryIndex<ArmorMaterialPrototype>(id);
+
+    /// <summary>Resolves armor only (no health, no reaction): editor test shots and AI estimates.</summary>
+    public DamageResult Evaluate(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone) =>
+        DamageModel.Resolve(input, surfaceNormal, stack, zone, Material, _ballistics.ComputePenetrationMmSq);
+
+    // =========================================================================================================
+    // Applying hits
+    // =========================================================================================================
+
+    /// <summary>Resolves a hit on a character: armor, wear, health, reaction, events.</summary>
+    public AppliedHit ApplyHit(in CharacterRayHit hit, DamageInput input, Entity attacker = default)
+    {
+        Entity target = hit.Target;
+        var stack = ArmorAt(target, hit.Bone, hit.Collider.Zone, hit.Normal);
+        var result = Evaluate(input, hit.Normal, stack, hit.Collider.Zone);
+
+        // Wear the plates that took it.
+        if (target.Has<ArmorComponent>() && result.PlateWear is { Length: > 0 })
+        {
+            ref var armor = ref target.Get<ArmorComponent>();
+            var profile = Proto.TryIndex<ArmorProfilePrototype>(armor.Profile.Id ?? string.Empty);
+            if (profile != null && armor.Integrity != null)
+                for (int i = 0; i < stack.Count && i < result.PlateWear.Length; i++)
+                {
+                    int plate = profile.Plates.IndexOf(stack[i].Plate);
+                    if (plate >= 0) armor.Integrity[plate] = MathF.Max(0f, armor.Integrity[plate] - result.PlateWear[i]);
+                }
+        }
+
+        // Health (structural add first, then refs).
+        if (!target.Has<HealthComponent>()) AddComponent(target, new HealthComponent());
+        ref var health = ref target.Get<HealthComponent>();
+        if (!health.Initialized) { health.Current = health.Max; health.Initialized = true; }
+        bool wasDead = health.Current <= 0f;
+        health.Current = MathF.Max(0f, health.Current - result.BodyDamage);
+        bool lethal = !wasDead && health.Current <= 0f;
+        float healthLeft = health.Current;
+
+        HitFlags flags = HitFlags.None;
+        if (lethal || wasDead) flags |= HitFlags.Lethal;
+        if (result.Glancing) flags |= HitFlags.Glancing;
+
+        Vector3 pushDir = result.Outcome == PenetrationOutcome.Ricochet ? -hit.Normal : input.Direction;
+        var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags);
+        if (!wasDead || result.Impulse > 0f) EventBus.Send(ref reactionEvent);
+
+        var dealt = new DamageDealtEvent(target, attacker, hit.Bone, hit.Collider.Zone, input.Type, result, healthLeft, lethal);
+        EventBus.Send(ref dealt);
+
+        var applied = new AppliedHit(hit, result, lethal);
+        RecentHits.Add(applied);
+        if (RecentHits.Count > 32) RecentHits.RemoveAt(0);
+        return applied;
+    }
+
+    /// <summary>
+    /// Fires a projectile along a line. Hits the first character's colliders; a round that goes fully through the armor
+    /// with enough speed passes through the body and continues to the next character.
+    /// </summary>
+    public List<AppliedHit> Fire(Vector3D<double> origin, Vector3 direction, DamageInput input, Entity shooter = default, float maxDistance = 500f)
+    {
+        var hits = new List<AppliedHit>();
+        Vector3 dir = Vector3.Normalize(direction);
+        input = input.WithDirection(dir);
+        Entity ignore = shooter;
+        float travelled = 0f;
+
+        for (int n = 0; n < MaxTargetsPerShot && input.VelocityMps > 1f; n++)
+        {
+            if (!Raycast(origin, dir, maxDistance - travelled, out var hit, ignore)) break;
+            var applied = ApplyHit(hit, input, shooter);
+            hits.Add(applied);
+
+            var r = applied.Result;
+            bool through = r.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Unarmored && input.Type == DamageType.Ballistic
+                           && r.ResidualVelocityMps > OverPenetrationSpeed;
+            if (!through) break;
+
+            // Exits the body slower and with less punch, ignoring the character it just went through.
+            float scale = BodyExitSpeedFactor * r.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps);
+            input.VelocityMps = r.ResidualVelocityMps * BodyExitSpeedFactor;
+            input.BaseDamage *= MathF.Sqrt(MathF.Max(0f, scale));
+            travelled += hit.Distance + 0.6f;
+            origin = hit.Point + (dir * 0.6f).ToDouble();
+            ignore = hit.Target;
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// Melee or thrown hit on a specific bone: finds the collider surface facing the attacker (or along
+    /// <paramref name="direction"/>) and applies it. Returns false when the target has no collider for the bone.
+    /// </summary>
+    public bool Strike(Entity target, string bone, DamageInput input, Vector3 direction, out AppliedHit applied, Entity attacker = default)
+    {
+        applied = default;
+        var profile = ProfileOf(target);
+        var def = profile?.Find(bone);
+        if (def == null || !BoneMap(target).TryGetValue(bone, out var b)) return false;
+
+        Vector3 dir = Vector3.Normalize(direction);
+        var pose = BoneColliderMath.GetWorldPose(b.Get<TransformComponent>().WorldMatrix, def);
+        var origin = pose.Center - (dir * 3f).ToDouble();
+        CharacterRayHit hit;
+        if (BoneColliderMath.Raycast(def, pose, origin, dir, 6f, out var h, 0.02f))
+            hit = new CharacterRayHit(target, bone, def, h.Point, h.Normal, h.Distance);
+        else
+            hit = new CharacterRayHit(target, bone, def, pose.Center, -dir, 3f);
+
+        applied = ApplyHit(hit, input.WithDirection(dir), attacker);
+        return true;
+    }
+
+    /// <summary>Heals and repairs a character (respawn, editor reset).</summary>
+    public void Restore(Entity target)
+    {
+        if (target.Has<HealthComponent>())
+        {
+            ref var h = ref target.Get<HealthComponent>();
+            h.Current = h.Max;
+            h.Initialized = true;
+        }
+        if (target.Has<ArmorComponent>() && target.Get<ArmorComponent>().Integrity is { } integrity)
+            Array.Fill(integrity, 1f);
+    }
+}

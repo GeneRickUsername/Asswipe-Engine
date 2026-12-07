@@ -1,0 +1,78 @@
+# Armor materials for the shared damage model (Asswipe.Shared/Combat/DamageModel.cs).
+#   utsMpa               tensile strength fed to BallisticPenetrationCalculatorSystem (bullets, arrows)
+#   hardness             0..1: ricochets, blade bounce, sore fists
+#   cutResistance        J a blade spends per mm at a square hit
+#   bluntTransfer        share of blunt energy that passes through 10 mm (compounds with thickness)
+#   ricochetAngleDegrees obliquity past which projectiles skip off (arrows skip 12 deg earlier)
+#   density              kg/m^3 (plate weight readout)
+#   wearRate             integrity lost per hit, scaled by how deep the hit went
+# Values are tuned for game feel against Assets/Prototypes/Combat/Ammo.yml, not lab data.
+- type: armorMaterial
+  id: MildSteel
+  utsMpa: 400
+  hardness: 0.5
+  cutResistance: 200
+  bluntTransfer: 0.55
+  ricochetAngleDegrees: 70
+  density: 7850
+  wearRate: 0.06
+
+- type: armorMaterial
+  id: HardenedSteel
+  utsMpa: 1200
+  hardness: 0.85
+  cutResistance: 400
+  bluntTransfer: 0.5
+  ricochetAngleDegrees: 62
+  density: 7850
+  wearRate: 0.04
+
+- type: armorMaterial
+  id: Ceramic
+  utsMpa: 2000
+  hardness: 0.95
+  cutResistance: 500
+  bluntTransfer: 0.6
+  ricochetAngleDegrees: 60
+  density: 3800
+  wearRate: 0.25
+
+- type: armorMaterial
+  id: Aramid
+  utsMpa: 500
+  hardness: 0.1
+  cutResistance: 25
+  bluntTransfer: 0.7
+  ricochetAngleDegrees: 88
+  density: 1440
+  wearRate: 0.1
+
+- type: armorMaterial
+  id: Leather
+  utsMpa: 25
+  hardness: 0.2
+  cutResistance: 4
+  bluntTransfer: 0.65
+  ricochetAngleDegrees: 85
+  density: 900
+  wearRate: 0.1
+
+- type: armorMaterial
+  id: Gambeson
+  utsMpa: 15
+  hardness: 0.05
+  cutResistance: 2
+  bluntTransfer: 0.35
+  ricochetAngleDegrees: 89
+  density: 300
+  wearRate: 0.08
+
+- type: armorMaterial
+  id: Chitin
+  utsMpa: 150
+  hardness: 0.65
+  cutResistance: 30
+  bluntTransfer: 0.6
+  ricochetAngleDegrees: 65
+  density: 1300
+  wearRate: 0.12

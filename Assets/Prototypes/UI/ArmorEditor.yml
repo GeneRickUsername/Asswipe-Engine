@@ -1,0 +1,472 @@
+# Armor Editor (Editor Selector > Armor Editor). ArmorEditorSystem drives every named widget.
+# Edits an armorProfile (Assets/Prototypes/Armor): plates on the prototype's bone colliders (facing, coverage cone, slope,
+# order) and each plate's layers (material, thickness). "Test hit" runs the shared DamageModel at the clicked point.
+# Actions:
+#   arm:proto-prev / arm:proto-next / arm:profile-prev / arm:profile-next / arm:revert
+#   arm:preset-prev / arm:preset-next / arm:preset-apply      Plate, Tactical, Carapace, Leather starting sets
+#   arm:body-prev / arm:body-next                             pick a collider (or click one in the viewport)
+#   arm:plate-prev / arm:plate-next / arm:plate-add / arm:plate-remove / arm:plate-mirror / arm:plate-face
+#   arm:prop-prev / arm:prop-next / arm:val-dec / arm:val-inc / arm:step
+#   arm:layer-prev / arm:layer-next / arm:layer-add / arm:layer-remove / arm:mat-prev / arm:mat-next / arm:thick-dec / arm:thick-inc
+#   arm:weapon-prev / arm:weapon-next / arm:test
+#   arm:save                                                  write Assets/Prototypes/Armor/<id>.yml and register it
+- type: widget
+  id: ArmorEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: ArmorEditor
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: ARMOR
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Entity prototype"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:proto-prev
+      - widget: AnimEditorValue
+        name: ProtoLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:proto-next
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Armor profile"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:profile-prev
+      - widget: AnimEditorValue
+        name: ProfileLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:profile-next
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:preset-prev
+      - widget: AnimEditorValue
+        name: PresetLabel
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:preset-next
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          text: "Apply preset"
+        - type: WidgetClickAction
+          action: arm:preset-apply
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Collider (click in the viewport)"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:body-prev
+      - widget: AnimEditorValue
+        name: BoneLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:body-next
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Plates"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:plate-prev
+      - widget: AnimEditorValue
+        name: PlateLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:plate-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [116, 26]
+        - type: WidgetText
+          text: "Add on collider"
+        - type: WidgetClickAction
+          action: arm:plate-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          text: "Mirror L/R"
+        - type: WidgetClickAction
+          action: arm:plate-mirror
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [80, 26]
+        - type: WidgetText
+          text: "Remove"
+          fontSize: 14
+          padding: [10, 4, 10, 4]
+        - type: WidgetClickAction
+          action: arm:plate-remove
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetText
+          text: "Face the camera"
+        - type: WidgetClickAction
+          action: arm:plate-face
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:prop-prev
+      - widget: AnimEditorValue
+        name: PropLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:prop-next
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: arm:val-dec
+      - widget: AnimEditorValue
+        name: ValueLabel
+        components:
+        - type: WidgetRect
+          size: [176, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: arm:val-inc
+      - widget: SmallButton
+        name: StepButton
+        components:
+        - type: WidgetRect
+          size: [48, 26]
+        - type: WidgetText
+          text: "fine"
+        - type: WidgetClickAction
+          action: arm:step
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Layers (outermost first)"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:layer-prev
+      - widget: AnimEditorValue
+        name: LayerLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:layer-next
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:mat-prev
+      - widget: AnimEditorValue
+        name: LayerValue
+        components:
+        - type: WidgetRect
+          size: [146, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:mat-next
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: arm:thick-dec
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: arm:thick-inc
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Add layer"
+        - type: WidgetClickAction
+          action: arm:layer-add
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Remove layer"
+          fontSize: 14
+          padding: [10, 4, 10, 4]
+        - type: WidgetClickAction
+          action: arm:layer-remove
+    - widget: DimMonoLabel
+      name: SummaryLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+  - name: TestPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: TEST HIT
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Round or weapon"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:weapon-prev
+      - widget: AnimEditorValue
+        name: WeaponLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:weapon-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetText
+          text: "Test hit at the clicked point"
+        - type: WidgetClickAction
+          action: arm:test
+    - widget: DimMonoLabel
+      name: ResultLabel
+      components:
+      - type: WidgetRect
+        size: [300, 96]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save"
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: ProfileIdInput
+        components:
+        - type: WidgetRect
+          size: [196, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: armor id
+          action: arm:save
+          maxLength: 64
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [104, 28]
+        - type: WidgetText
+          text: Save
+          fontSize: 15
+          padding: [8, 4, 8, 4]
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: arm:save
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [300, 26]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: arm:revert
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick collider + test point   orange rim = selected plate coverage"

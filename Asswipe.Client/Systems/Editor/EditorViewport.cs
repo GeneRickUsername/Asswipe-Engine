@@ -218,15 +218,18 @@ public sealed class EditorViewport
     }
 
     /// <summary>The ragdoll profile named by a prototype's <c>Ragdoll</c> component, if any.</summary>
-    public string? PrototypeRagdollProfile(string id)
+    public string? PrototypeRagdollProfile(string id) => PrototypeComponentField(id, "Ragdoll", "profile");
+
+    /// <summary>A scalar field of a component in an entity prototype's YAML (parents merged), or null.</summary>
+    public string? PrototypeComponentField(string id, string component, string field)
     {
         var proto = _proto.TryGetEntityPrototype(id);
         if (proto == null) return null;
         foreach (var (key, fields) in proto.Components)
         {
-            if (!string.Equals(key, "Ragdoll", StringComparison.OrdinalIgnoreCase)) continue;
-            foreach (var (field, value) in fields)
-                if (string.Equals(field, "profile", StringComparison.OrdinalIgnoreCase)) return value?.ToString();
+            if (!string.Equals(key, component, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var (name, value) in fields)
+                if (string.Equals(name, field, StringComparison.OrdinalIgnoreCase)) return value?.ToString();
         }
         return null;
     }

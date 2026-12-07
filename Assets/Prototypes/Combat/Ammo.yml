@@ -1,0 +1,63 @@
+# Rounds and arrows (AmmoPrototype). penetrationFactor tunes BallisticPenetrationCalculatorSystem per round so
+# that, against Assets/Prototypes/Armor/Materials.yml: a 9 mm stops in aramid and makes ~2.5 mm of mild steel,
+# 5.56 goes through aramid but not a hardened plate, and arrows go through leather and gambeson but not plate.
+# baseDamage is damage to unarmored flesh at muzzle velocity, before the hit-zone multiplier.
+- type: ammo
+  id: Pistol9mm
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 8
+  projectileDiameterMm: 9
+  muzzleVelocityMps: 360
+  penetrationFactor: 0.08
+  baseDamage: 35
+
+- type: ammo
+  id: Rifle556
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 4
+  projectileDiameterMm: 5.7
+  muzzleVelocityMps: 920
+  penetrationFactor: 0.04
+  baseDamage: 45
+
+- type: ammo
+  id: Rifle762x39
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 8
+  projectileDiameterMm: 7.9
+  muzzleVelocityMps: 715
+  penetrationFactor: 0.05
+  baseDamage: 55
+
+- type: ammo
+  id: ShotgunSlug
+  damageType: Ballistic
+  penetrationModel: GillinghamShearPlug
+  projectileMassGrams: 28
+  projectileDiameterMm: 18.5
+  muzzleVelocityMps: 450
+  penetrationFactor: 0.1
+  baseDamage: 80
+
+- type: ammo
+  id: Arrow
+  damageType: Arrow
+  penetrationModel: Broadhead
+  projectileMassGrams: 25
+  projectileDiameterMm: 9
+  muzzleVelocityMps: 65
+  penetrationFactor: 0.2
+  baseDamage: 45
+
+- type: ammo
+  id: CrossbowBolt
+  damageType: Arrow
+  penetrationModel: Broadhead
+  projectileMassGrams: 40
+  projectileDiameterMm: 10
+  muzzleVelocityMps: 90
+  penetrationFactor: 0.2
+  baseDamage: 60

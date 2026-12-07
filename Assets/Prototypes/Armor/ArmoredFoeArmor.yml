@@ -1,0 +1,194 @@
+# Authored with the Armor Editor. Plate normals are in the bone's rotation frame; layers are outermost first.
+- type: armorProfile
+  id: "ArmoredFoeArmor"
+  skeleton: "ArmoredFoe"
+  plates:
+  - name: "Faulds (hips)"
+    bone: "hips"
+    normal: [0, 0.07954, 0.99683]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Gambeson"
+      thicknessMm: 6
+  - name: "Plackart (spine)"
+    bone: "spine"
+    normal: [0, 0.14372, 0.98962]
+    coverageDegrees: 80
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 2
+    - material: "Gambeson"
+      thicknessMm: 10
+  - name: "Padding (spine)"
+    bone: "spine"
+    normal: [0, -0.14372, -0.98962]
+    coverageDegrees: 100
+    layers:
+    - material: "Gambeson"
+      thicknessMm: 10
+  - name: "Breastplate (chest)"
+    bone: "chest"
+    normal: [0, -0.01147, 0.99993]
+    coverageDegrees: 80
+    angleDegrees: 10
+    order: 1
+    layers:
+    - material: "HardenedSteel"
+      thicknessMm: 3
+    - material: "Gambeson"
+      thicknessMm: 10
+  - name: "Backplate (chest)"
+    bone: "chest"
+    normal: [0, 0.01147, -0.99993]
+    coverageDegrees: 80
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 2
+    - material: "Gambeson"
+      thicknessMm: 10
+  - name: "Gorget (neck)"
+    bone: "neck"
+    normal: [0, 0.15413, 0.98805]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Gambeson"
+      thicknessMm: 4
+  - name: "Helmet (head)"
+    bone: "head"
+    normal: [0, 0.92164, -0.38804]
+    coverageDegrees: 180
+    angleDegrees: 15
+    order: 1
+    layers:
+    - material: "HardenedSteel"
+      thicknessMm: 2
+    - material: "Gambeson"
+      thicknessMm: 4
+  - name: "Limb plate (upper_arm.L)"
+    bone: "upper_arm.L"
+    normal: [0.27572, -0.12341, 0.95328]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (forearm.L)"
+    bone: "forearm.L"
+    normal: [-0.12783, 0.34555, 0.92965]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Gauntlet (hand.L)"
+    bone: "hand.L"
+    normal: [-0.93555, 0.33594, -0.10904]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (upper_arm.R)"
+    bone: "upper_arm.R"
+    normal: [-0.27572, -0.12341, 0.95328]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (forearm.R)"
+    bone: "forearm.R"
+    normal: [0.12783, 0.34555, 0.92965]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Gauntlet (hand.R)"
+    bone: "hand.R"
+    normal: [0.93555, 0.33594, -0.10904]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (thigh.L)"
+    bone: "thigh.L"
+    normal: [-0.02314, -0.03138, -0.99924]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (shin.L)"
+    bone: "shin.L"
+    normal: [-0.01776, -0.17234, -0.98488]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Gauntlet (foot.L)"
+    bone: "foot.L"
+    normal: [-0.2722, 0.72706, -0.63031]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (thigh.R)"
+    bone: "thigh.R"
+    normal: [0.02314, -0.03138, -0.99924]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Limb plate (shin.R)"
+    bone: "shin.R"
+    normal: [0.01776, -0.17234, -0.98488]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1.5
+    - material: "Leather"
+      thicknessMm: 3
+  - name: "Gauntlet (foot.R)"
+    bone: "foot.R"
+    normal: [0.2722, 0.72706, -0.63031]
+    coverageDegrees: 180
+    order: 1
+    layers:
+    - material: "MildSteel"
+      thicknessMm: 1
+    - material: "Leather"
+      thicknessMm: 3
