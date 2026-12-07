@@ -65,4 +65,10 @@ public sealed class PoseEffectorEntry
     public int ParentHops = 2;
 
     public Vector3 Target;
+
+    /// <summary>
+    /// Optional target rotation of the effector bone, in the rig root's rotation frame (quaternion [x, y, z, w] or Euler
+    /// degrees). Null = position only: the bone keeps its animated local rotation.
+    /// </summary>
+    public Quaternion? Rotation;
 }
