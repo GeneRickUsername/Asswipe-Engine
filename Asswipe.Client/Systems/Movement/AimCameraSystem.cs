@@ -57,6 +57,11 @@ public sealed class AimCameraSystem : EntitySystem
 
     /// <summary>Swing to the side view on lanes (off: over the shoulder with tank controls everywhere).</summary>
     public bool AutoLaneFraming = true;
+    /// <summary>
+    /// Over the shoulder, the move keys push the character relative to the camera and the body turns to the way it goes
+    /// (<see cref="CombatMovementComponent.CameraRelativeMove"/>). Off: the older tank controls (A/D turn the body and the camera).
+    /// </summary>
+    public bool CameraRelativeMovement = true;
     /// <summary>Seconds for the camera to swing between the shoulder and the side view.</summary>
     public float TransitionTime = 0.7f;
     /// <summary>The player is on a lane with side-view framing and lane controls.</summary>
@@ -117,6 +122,7 @@ public sealed class AimCameraSystem : EntitySystem
         LaneMode = AutoLaneFraming && move.Initialized && !move.InFreeZone;
         move.TankLaneControls = !LaneMode;
         move.FollowLook = true;
+        move.CameraRelativeMove = CameraRelativeMovement;
         LaneProgress = Asswipe.Shared.Movement.LaneMath.MoveTowards(LaneProgress, LaneMode ? 1f : 0f, deltaTime / MathF.Max(0.05f, TransitionTime));
 
         ref var aim = ref Player.Get<AimComponent>();
@@ -142,8 +148,9 @@ public sealed class AimCameraSystem : EntitySystem
         aim.Yaw -= look.X * sens;
         aim.Pitch -= look.Y * sens;
 
-        // Tank turning (A/D) carries the look round with the body, so the camera stays behind it.
-        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && move.ArenaCarry == 0 && move.Maneuver == Maneuver.None)
+        // Tank turning (A/D) carries the look round with the body, so the camera stays behind it (only with tank controls:
+        // over the shoulder A/D strafe and the camera stays where the mouse put it).
+        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && !move.CameraRelativeMove && move.ArenaCarry == 0 && move.Maneuver == Maneuver.None)
             aim.Yaw -= InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight) * move.TurnRate * (MathF.PI / 180f) * Math.Clamp(deltaTime, 0f, 0.05f);
     }
 

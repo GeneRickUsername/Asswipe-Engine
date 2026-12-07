@@ -25,8 +25,10 @@ namespace Asswipe.Shared.Movement;
 /// <item><b>Lane mode</b>: on the nearest <see cref="LaneTrackComponent"/>, free movement along the track and hops between
 /// its lanes (move up/down at <see cref="CombatMovementComponent.LaneSwitchSpeed"/>, or a sidestep: a fast hop with
 /// evasion frames). The character faces along the track.</item>
-/// <item><b>Free mode</b> inside a <see cref="FreeRoamZoneComponent"/> (or with no track): God Hand-style tank controls,
-/// turn left/right, forward/back along the facing, strafe sidesteps. Leaving the zone glides back onto the nearest lane.</item>
+/// <item><b>Free mode</b> inside a <see cref="FreeRoamZoneComponent"/> (or with no track). Over the shoulder
+/// (<see cref="CombatMovementComponent.CameraRelativeMove"/>) the keys move relative to the camera and the body turns to
+/// the way it goes, or, locked to the aim, holds the aim and strafes or backpedals (see CameraRelativeFree). Otherwise
+/// God Hand-style tank controls: turn left/right, forward/back along the facing. Leaving the zone glides back onto the nearest lane.</item>
 /// <item><b>Track ends</b> (<see cref="LaneTrackComponent.EndMin"/>/<see cref="LaneTrackComponent.EndMax"/>): a Block end clamps
 /// the character to the track; an Arena end lets it run off into free mode (still running the way it went while that key
 /// is held, see <see cref="CombatMovementComponent.ArenaCarry"/>) and hands back to lane mode a little inside the end.</item>
@@ -69,6 +71,7 @@ public sealed class CombatMovementSystem : EntitySystem
     private readonly List<(Vector3 Center, Quaternion Rotation, Vector3 HalfExtents)> _zonesRelative = new();
     /// <summary>Characters that walked off an Arena end and move freely until they come back onto the track.</summary>
     private readonly Dictionary<Entity, bool> _arenaRelease = new();
+    private readonly Dictionary<Entity, bool> _backpedal = new();
 
     public override void Update(float deltaTime)
     {
@@ -243,6 +246,12 @@ public sealed class CombatMovementSystem : EntitySystem
         else if (move.Mode == MovementMode.WallRun)
         {
             // keep the wall-run velocity
+        }
+        else if (free && move.CameraRelativeMove && move.FollowLook && entity.Has<AimComponent>() && move.ArenaCarry == 0)
+        {
+            CameraRelativeFree(entity, ref move, intent, up, speed, dt, ref hVel);
+            forward = Forward(up, move.Yaw);
+            right = Vector3.Normalize(Vector3.Cross(forward, up));
         }
         else if (free)
         {
@@ -710,6 +719,69 @@ public sealed class CombatMovementSystem : EntitySystem
         move.Yaw += Math.Clamp(delta, -move.TurnInPlaceRate * deg * dt, move.TurnInPlaceRate * deg * dt);
         if (MathF.Abs(LaneMath.WrapAngle(entity.Get<AimComponent>().Yaw - move.Yaw)) < 3f * deg) move.TurningInPlace = false;
     }
+
+    /// <summary>
+    /// Over-the-shoulder free movement. The keys push toward the camera's forward/right (the aim yaw).
+    /// <list type="bullet">
+    /// <item>Unlocked: the body (root and pelvis) turns toward the way it moves at <see cref="CombatMovementComponent.MoveTurnRate"/>;
+    /// standing still it keeps its facing (the look twists the upper body, see LookAnimationSystem).</item>
+    /// <item>Locked (<see cref="CombatStance.IsLocked"/>: aiming, guarding, swinging): the body stays on the aim. Moving
+    /// within 90 degrees of the aim, the pelvis turns toward the motion by up to <see cref="CombatMovementComponent.MaxPelvisOffset"/>;
+    /// moving away from it, the character backpedals (slower) with the pelvis toward the aim, turned off it by up to the
+    /// same limit the other way, so the hips read the direction of travel while the chest holds the aim. A hysteresis band
+    /// around 90 degrees keeps a pure strafe from flipping between the two. Standing still it turns on the spot to the aim.</item>
+    /// </list>
+    /// </summary>
+    private void CameraRelativeFree(Entity entity, ref CombatMovementComponent move, MovementIntent intent, Vector3 up, float speed, float dt, ref Vector3 hVel)
+    {
+        const float deg = MathF.PI / 180f;
+        var aim = entity.Get<AimComponent>();
+        bool locked = CombatStance.IsLocked(entity);
+        Vector3 camFwd = Forward(up, aim.Yaw);
+        Vector3 camRight = Vector3.Normalize(Vector3.Cross(camFwd, up));
+        Vector2 m = intent.Move;
+        if (m.LengthSquared() > 1f) m = Vector2.Normalize(m);
+        Vector3 wish = camFwd * m.Y + camRight * m.X;
+        float mag = wish.Length();
+        float accel = move.Grounded ? move.Acceleration : move.Acceleration * 0.25f;
+
+        if (mag < 0.1f)
+        {
+            _backpedal.Remove(entity);
+            hVel = LaneMath.MoveTowards(hVel, Vector3.Zero, accel * dt);
+            if (locked) FollowLookFree(entity, ref move, intent, up, dt);
+            else move.TurningInPlace = false;
+            return;
+        }
+
+        move.TurningInPlace = false;
+        Vector3 dir = wish / mag;
+        float moveYaw = YawOf(up, dir);
+        float targetYaw = moveYaw;
+        float spd = speed;
+        if (locked)
+        {
+            float rel = LaneMath.WrapAngle(moveYaw - aim.Yaw);
+            bool back = _backpedal.GetValueOrDefault(entity);
+            if (!back && MathF.Abs(rel) > 100f * deg) back = true;
+            else if (back && MathF.Abs(rel) < 80f * deg) back = false;
+            _backpedal[entity] = back;
+            if (back)
+            {
+                rel = LaneMath.WrapAngle(rel - MathF.PI);
+                spd = MathF.Min(speed, move.WalkSpeed * move.BackpedalSpeed);
+            }
+            float limit = move.MaxPelvisOffset * deg;
+            targetYaw = aim.Yaw + Math.Clamp(rel, -limit, limit);
+        }
+        else _backpedal.Remove(entity);
+
+        move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -move.MoveTurnRate * deg * dt, move.MoveTurnRate * deg * dt);
+        hVel = LaneMath.MoveTowards(hVel, dir * mag * spd, accel * dt);
+    }
+
+    /// <summary>True while a locked character moves away from its aim (backpedalling).</summary>
+    public bool IsBackpedalling(Entity entity) => _backpedal.GetValueOrDefault(entity);
 
     /// <summary>Which way along the track (+1 / -1) the character's aim points, or 0 if it has no aim or it points across.</summary>
     private static int AimFacing(Entity entity, in TrackFrame frame, Vector3 up)

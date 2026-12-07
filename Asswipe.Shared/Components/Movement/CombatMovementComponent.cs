@@ -80,6 +80,21 @@ public struct CombatMovementComponent : IComponent
     public float TurnInPlaceRate;
     /// <summary>Degrees per second the body swings toward the look while moving.</summary>
     public float LookFollowRate;
+    /// <summary>Over the shoulder (<see cref="CameraRelativeMove"/>): degrees per second the body and pelvis turn toward where they are going.</summary>
+    public float MoveTurnRate;
+    /// <summary>
+    /// Over the shoulder while locked to the aim (aiming, guarding, swinging): the most the pelvis turns off the aim toward
+    /// the way it moves (degrees). Moving more than 90 degrees away from the aim backpedals instead, the pelvis facing back
+    /// toward the aim and turned up to this much the other way.
+    /// </summary>
+    public float MaxPelvisOffset;
+    /// <summary>Backpedal speed while locked, as a share of <see cref="WalkSpeed"/> (running does not raise it).</summary>
+    public float BackpedalSpeed;
+    /// <summary>
+    /// Free movement relative to the camera (the local player's over-the-shoulder camera, sent to the server as a button):
+    /// the move keys push the character toward the camera's forward/right instead of tank turning.
+    /// </summary>
+    [YamlIgnore] public bool CameraRelativeMove;
 
     public float WalkSpeed;
     public float RunSpeed;
@@ -172,6 +187,7 @@ public struct CombatMovementComponent : IComponent
         LaneSwitchSpeed = 5f;
         TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
+        MoveTurnRate = 600f; MaxPelvisOffset = 60f; BackpedalSpeed = 0.75f;
         DashCooldown = 0.2f;
         LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
         QuickDuckTime = 0.45f; QuickDuckSlip = 1.2f;
@@ -185,7 +201,7 @@ public struct CombatMovementComponent : IComponent
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;
         Crouch = 0f; CrouchVelocity = 0f; EvadeTime = 0f; Facing = 1; Initialized = false; InFreeZone = false;
-        FollowLook = false; TurningInPlace = false;
+        FollowLook = false; TurningInPlace = false; CameraRelativeMove = false;
     }
 
     public readonly bool Evading => EvadeTime > 0f;
