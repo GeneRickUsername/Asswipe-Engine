@@ -1,17 +1,23 @@
 # Inventory Editor (Editor Selector > Inventory Editor). InventoryEditorSystem drives every named widget.
-# Edits an inventory prototype (Assets/Prototypes/Inventories) on its user entity: armor sockets on the skeleton (bone +
-# fit), the armor piece worn at each socket, and what goes in the slots of worn containers (belts, bandoliers). The
-# preview wears the working inventory live. A container's own slots (position, rotation, what they accept) are edited
+# Edits a kit (inventory prototype, Assets/Prototypes/Inventories) on its user entity, and that body's armor sockets:
+# - armor sockets belong to the body (ArmorSockets on the user entity's prototype): bone + fit (position, rotation) and
+#   scale. Pieces are authored in their socket's frame at the reference size, so a socket's fit and scale seat every
+#   piece made for it. The gizmo moves / turns the selected socket; the table sets its scale. "Save sockets to body"
+#   writes them into the user entity's file (Save also does, when they changed).
+# - the kit: the armor piece worn at each socket, and what goes in the slots of worn containers (belts, bandoliers).
+# The preview wears the working kit live. A container's own slots (position, rotation, what they accept) are edited
 # here too and saved into the container entity's file.
 # Actions:
 #   inv:proto-prev / inv:proto-next / inv:inv-prev / inv:inv-next / inv:revert
 #   inv:save                         write Assets/Prototypes/Inventories/<id>.yml and register it
 #   inv:use                          set (LoadKit) this inventory on the user entity's prototype file
 #   inv:socket-prev / inv:socket-next / inv:socket-add / inv:socket-remove
+#   inv:sockets-save                 write the body's ArmorSockets into the user entity's prototype file
+#   inv:gizmo-space                  gizmo axes: the socket's own, or the world's
 #   inv:armor-prev / inv:armor-next / inv:armor-add (piece id typed in the field) / inv:armor-remove
 #   inv:slot-prev / inv:slot-next / inv:slot-add / inv:slot-remove / inv:container-save
 #   inv:item-set (item id typed in the field) / inv:item-clear / inv:step
-#   invp:prop-*                      the socket table (selected socket's bone and fit, selected armor's socket)
+#   invp:prop-*                      the socket table (selected socket's bone, fit and scale, selected armor's socket)
 #   invs:prop-*                      the slot table (selected container slot)
 - type: widget
   id: InventoryEditor
@@ -157,6 +163,25 @@
           text: "fine"
         - type: WidgetClickAction
           action: inv:step
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "Save sockets to body"
+        - type: WidgetClickAction
+          action: inv:sockets-save
+      - widget: SmallButton
+        name: GizmoSpaceButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "Axes: socket"
+        - type: WidgetClickAction
+          action: inv:gizmo-space
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -426,4 +451,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick the socket or slot under the cursor   orange = selected"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick the socket or slot under the cursor   drag the gizmo to move / turn the socket   orange = selected"

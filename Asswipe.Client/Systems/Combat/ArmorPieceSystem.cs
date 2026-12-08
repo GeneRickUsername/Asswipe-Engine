@@ -51,6 +51,7 @@ public sealed class ArmorPieceSystem : EntitySystem
                 ref var t = ref piece.Get<TransformComponent>();
                 t.Position = pos;
                 t.Rotation = rot;
+                t.Scale = Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(p.WornScale);
                 t.WorldMatrix = t.LocalMatrix;
             }
             Draw(piece, in p);
@@ -76,7 +77,7 @@ public sealed class ArmorPieceSystem : EntitySystem
     /// <paramref name="offset"/> / <paramref name="rotation"/> (bone frame) when given, else at the piece's own fit.
     /// Returns the piece entity (Null if the prototype has no ArmorPiece component).
     /// </summary>
-    public Entity Equip(Entity wearer, string pieceId, string? bone = null, Vector3? offset = null, Quaternion? rotation = null)
+    public Entity Equip(Entity wearer, string pieceId, string? bone = null, Vector3? offset = null, Quaternion? rotation = null, Vector3? scale = null)
     {
         var proto = Proto.TryGetEntityPrototype(pieceId);
         if (proto == null || !proto.Components.Keys.Any(k => string.Equals(k, "ArmorPiece", StringComparison.OrdinalIgnoreCase)))
@@ -88,12 +89,15 @@ public sealed class ArmorPieceSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(piece) || !piece.Has<ArmorPieceComponent>()) return Entity.Null;
         if (string.IsNullOrEmpty(piece.Get<ArmorPieceComponent>().Name)) piece.Get<ArmorPieceComponent>().Name = pieceId;
         if (!piece.Has<TransformComponent>()) AddComponent(piece, new TransformComponent { Scale = Vector3.One });
-        Wear(wearer, piece, bone, offset, rotation);
+        Wear(wearer, piece, bone, offset, rotation, scale);
         return piece;
     }
 
-    /// <summary>Puts an existing piece entity on <paramref name="wearer"/> (see <see cref="Equip"/>).</summary>
-    public void Wear(Entity wearer, Entity piece, string? bone = null, Vector3? offset = null, Quaternion? rotation = null)
+    /// <summary>
+    /// Puts an existing piece entity on <paramref name="wearer"/> (see <see cref="Equip"/>), at <paramref name="scale"/>
+    /// (a socket's scale; 1 when not given).
+    /// </summary>
+    public void Wear(Entity wearer, Entity piece, string? bone = null, Vector3? offset = null, Quaternion? rotation = null, Vector3? scale = null)
     {
         ref var p = ref piece.Get<ArmorPieceComponent>();
         if (string.IsNullOrEmpty(p.Name)) p.Name = "Armor";
@@ -101,6 +105,7 @@ public sealed class ArmorPieceSystem : EntitySystem
         p.WornBone = bone ?? p.Bone;
         p.WornOffset = offset ?? p.Offset;
         p.WornRotation = rotation ?? (p.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(p.Rotation) : Quaternion.Identity);
+        p.WornScale = Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(scale ?? Vector3.One);
         p.Integrity ??= Enumerable.Repeat(1f, p.Panels.Count).ToArray();
         if (!wearer.Has<WornArmorComponent>()) AddComponent(wearer, new WornArmorComponent());
         ref var worn = ref wearer.Get<WornArmorComponent>();
@@ -115,6 +120,8 @@ public sealed class ArmorPieceSystem : EntitySystem
         ref var p = ref piece.Get<ArmorPieceComponent>();
         var wearer = p.Wearer;
         p.Wearer = Entity.Null;
+        p.WornScale = Vector3.One;
+        if (piece.Has<TransformComponent>()) piece.Get<TransformComponent>().Scale = Vector3.One;
         if (SkeletonHierarchy.IsAlive(wearer) && wearer.Has<WornArmorComponent>()) wearer.Get<WornArmorComponent>().Pieces?.Remove(piece);
         return wearer != Entity.Null;
     }
@@ -172,12 +179,43 @@ public sealed class ArmorPieceSystem : EntitySystem
         return true;
     }
 
-    /// <summary>A panel's world centre and rotation for a piece at <paramref name="piecePos"/> / <paramref name="pieceRot"/>.</summary>
+    /// <summary>A panel's world centre and rotation for a piece at <paramref name="piecePos"/> / <paramref name="pieceRot"/> (scale 1).</summary>
     public static void PanelWorld(ArmorPanelDefinition panel, Vector3D<double> piecePos, Quaternion pieceRot, out Vector3D<double> centre, out Quaternion rotation)
     {
         centre = piecePos + Vector3.Transform(panel.Position, pieceRot).ToDouble();
         rotation = Quaternion.Normalize(Quaternion.Concatenate(panel.SafeRotation, pieceRot));
     }
+
+    /// <summary>
+    /// A panel's world centre, rotation and size for a piece scaled by <paramref name="pieceScale"/> (its socket's scale,
+    /// per axis of the piece frame). The panel's centre is scaled like a point; its width and height axes are scaled as
+    /// vectors, so a uniform scale keeps its shape and slope, and a non-uniform one stretches it the way the piece's model
+    /// stretches (the panel stays a flat rectangle: its axes are re-squared). Thickness is the layers', never scaled.
+    /// </summary>
+    public static void PanelWorld(ArmorPanelDefinition panel, Vector3D<double> piecePos, Quaternion pieceRot, Vector3 pieceScale,
+        out Vector3D<double> centre, out Quaternion rotation, out Vector2 size)
+    {
+        Vector3 s = Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(pieceScale);
+        Quaternion local = panel.SafeRotation;
+        size = new Vector2(MathF.Abs(panel.Size.X), MathF.Abs(panel.Size.Y));
+        if (Vector3.Distance(s, Vector3.One) > 1e-5f)
+        {
+            Vector3 u = Vector3.Transform(Vector3.UnitX, local) * s;
+            Vector3 v = Vector3.Transform(Vector3.UnitY, local) * s;
+            float su = u.Length(), sv = v.Length();
+            Vector3 x = u / su;
+            Vector3 y = v - x * Vector3.Dot(v, x);
+            y = y.LengthSquared() > 1e-10f ? Vector3.Normalize(y) : Vector3.Normalize(Vector3.Cross(Vector3.Transform(Vector3.UnitZ, local), x));
+            Vector3 z = Vector3.Cross(x, y);
+            local = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1)));
+            size *= new Vector2(su, sv);
+        }
+        centre = piecePos + Vector3.Transform(panel.Position * s, pieceRot).ToDouble();
+        rotation = Quaternion.Normalize(Quaternion.Concatenate(local, pieceRot));
+    }
+
+    /// <summary>A piece transform's scale (its socket's), 1 when unset.</summary>
+    public static Vector3 PieceScale(in TransformComponent t) => Asswipe.Shared.Components.Inventory.ArmorSocket.SafeScaleOf(t.Scale);
 
     private void Draw(Entity piece, in ArmorPieceComponent p)
     {
@@ -206,11 +244,11 @@ public sealed class ArmorPieceSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(part)) continue;
             var panel = p.Panels[i];
             bool destroyed = hidden || p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f;
-            PanelWorld(panel, pt.Position, pieceRot, out var centre, out var rot);
+            PanelWorld(panel, pt.Position, pieceRot, PieceScale(in pt), out var centre, out var rot, out var size);
             ref var t = ref part.Get<TransformComponent>();
             t.Position = centre;
             t.Rotation = rot;
-            t.Scale = destroyed ? Vector3.Zero : new Vector3(MathF.Abs(panel.Size.X), MathF.Abs(panel.Size.Y), MathF.Max(MinVisualThickness, panel.ThicknessM));
+            t.Scale = destroyed ? Vector3.Zero : new Vector3(size.X, size.Y, MathF.Max(MinVisualThickness, panel.ThicknessM));
             t.WorldMatrix = t.LocalMatrix;
         }
     }
@@ -245,8 +283,8 @@ public sealed class ArmorPieceSystem : EntitySystem
         {
             if (p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f) continue;
             var panel = p.Panels[i];
-            PanelWorld(panel, pt.Position, pieceRot, out var centre, out var rot);
-            Vector3 half = new(MathF.Abs(panel.Size.X) * 0.5f, MathF.Abs(panel.Size.Y) * 0.5f, panel.ThicknessM * 0.5f);
+            PanelWorld(panel, pt.Position, pieceRot, PieceScale(in pt), out var centre, out var rot, out var size);
+            Vector3 half = new(size.X * 0.5f, size.Y * 0.5f, panel.ThicknessM * 0.5f);
             // Relative to the ray origin, in float, so far-away worlds keep their precision.
             if (!MapMath.RayBox(Vector3.Zero, dir, (centre - origin).ToFloat(), rot, half, maxDistance, out float d, out _)) continue;
             // The plate's broad face sets the obliquity, whichever box face the ray formally enters by: a grazing shot
