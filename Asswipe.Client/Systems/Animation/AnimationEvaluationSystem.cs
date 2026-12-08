@@ -285,7 +285,11 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         SkeletonHierarchy.PropagateWorldMatrices(rootEntity, parentWorld);
     }
 
-    /// <summary>Bones FABRIK solved last frame on this rig (resolved chains only).</summary>
+    /// <summary>
+    /// Bones FABRIK solved last frame on this rig (resolved chains only). Closed-form two-bone chains are left out: they
+    /// need no warm start, and they take their bend plane from the animated pose (when the middle joint's limit leaves the
+    /// plane free), which last frame's solve must not override.
+    /// </summary>
     private void CollectIkBones(Entity rootEntity)
     {
         _ikBones.Clear();
@@ -297,6 +301,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         foreach (var chain in chains)
         {
             if (!chain.IsResolved || chain.ResolvedEntities == null) continue;
+            if (chain.ResolvedEntities.Count == 3 && chain.Solver != IKSolverKind.Fabrik) continue;
             foreach (var bone in chain.ResolvedEntities)
                 _ikBones.Add(bone);
         }

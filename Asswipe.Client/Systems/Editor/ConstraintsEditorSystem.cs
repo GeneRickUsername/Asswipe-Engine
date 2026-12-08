@@ -23,7 +23,9 @@ namespace Asswipe.Client.Systems.Editor;
 ///
 /// <para>Loads an entity prototype with a <see cref="FabrikChainSourceComponent"/> into an isolated preview and edits
 /// its IK settings: per-joint limits (<see cref="IKBoneConstraint"/>: none, cone or hinge with axis, min/max angle and
-/// twist) and per-chain pole direction, iterations and tolerance.</para>
+/// twist) and the chains themselves: add or remove a chain, pick its effector bone, its source bone or how many parents
+/// it climbs, and its solver tuning. Chains carry no pole vector: middle joints bend about their hinge axis, or keep the
+/// plane the animated pose gives them.</para>
 ///
 /// <para>Live preview: the selected chain is the only one solved on the preview, by the real
 /// <see cref="FABRIKSolverSystem"/>, with the working constraint list plugged straight into the preview's component, so
@@ -31,7 +33,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// automatically (orbit around the chain root, reach in and out, or a bend sweep that turns the target past the selected
 /// joint's limits); sweeps can be paused and scrubbed. The solver's own record of each solve
 /// (<see cref="FABRIKSolverSystem.ChainSolveRecord"/>) drives the overlay: the allowed hinge arc and axis or cone rim at
-/// each joint, the measured joint angle and whether it sits on a limit, the pole, the reach radius and how far the
+/// each joint, the measured joint angle and whether it sits on a limit, the solved bend axis, the reach radius and how far the
 /// effector ended from the target.</para>
 ///
 /// <para>Save patches the prototype YAML that defines the component (<see cref="IkConstraintAuthoring"/>) and refreshes
@@ -65,7 +67,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     private static readonly Vector4 ReferenceColor = new(0.85f, 0.85f, 0.9f, 0.55f);
     private static readonly Vector4 ChildFreeColor = new(1f, 1f, 1f, 0.95f);
     private static readonly Vector4 ChildLimitColor = new(1f, 0.25f, 0.2f, 1f);
-    private static readonly Vector4 PoleColor = new(1f, 0.55f, 0.15f, 0.95f);
+    private static readonly Vector4 BendAxisColor = new(1f, 0.55f, 0.15f, 0.95f);
     private static readonly Vector4 ReachColor = new(0.8f, 0.8f, 0.9f, 0.3f);
     private static readonly Vector4 TargetColor = new(1f, 0.85f, 0.2f, 1f);
     private static readonly Vector4 ReachedColor = new(0.35f, 1f, 0.45f, 0.9f);
@@ -96,6 +98,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     private readonly List<Entity> _allBones = new();
 
     private List<FabrikChainSpec> _chains = new();
+    /// <summary>Per chain, the effector bone it had in the prototype when loaded (null = added here), so Save patches the right item.</summary>
+    private readonly List<string?> _chainOrigins = new();
     private List<IKBoneConstraint> _constraints = new();
     private readonly List<ChainInfo> _chainInfo = new();
     private int _chain;
@@ -269,8 +273,10 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         // Working copies. The preview keeps its component; its chain list and constraint list are ours from now on.
         _chains = new List<FabrikChainSpec>();
+        _chainOrigins.Clear();
         foreach (var spec in _view.AuthoredChains)
         {
+            _chainOrigins.Add(spec.EndEffectorBone);
             var copy = spec;
             copy.IsResolved = false;
             copy.ResolvedEntities = null;
@@ -383,6 +389,14 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             case "ik:chain-next":
                 if (_chains.Count == 0) break;
                 SelectChain((_chain + dir + _chains.Count) % _chains.Count);
+                break;
+
+            case "ik:chain-add":
+                AddChain();
+                break;
+
+            case "ik:chain-remove":
+                RemoveChain();
                 break;
 
             case "ik:joint-prev":
@@ -507,9 +521,10 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         if (string.IsNullOrEmpty(_view.PreviewPrototype)) { SetStatus("Nothing loaded."); return; }
         try
         {
-            string path = IkConstraintAuthoring.Save(_view.PreviewPrototype, _chains, _constraints, out string definingId, out string text);
+            string path = IkConstraintAuthoring.Save(_view.PreviewPrototype, _chains, _constraints, out string definingId, out string text, _chainOrigins);
             bool reloaded = Proto.ReloadEntityComponent(definingId, IkConstraintAuthoring.ComponentName, text);
             _dirty = false;
+            for (int i = 0; i < _chains.Count && i < _chainOrigins.Count; i++) _chainOrigins[i] = _chains[i].EndEffectorBone;
             string where = string.Equals(definingId, _view.PreviewPrototype, StringComparison.OrdinalIgnoreCase) ? "" : $" (inherited from '{definingId}')";
             SetStatus($"Saved {_constraints.Count} joint limits and {_chains.Count} chains{where} to {path}" + (reloaded ? "" : " (restart to reload)"));
         }
@@ -553,21 +568,121 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         _chains[_chain] = edit(_chains[_chain]);
     }
 
-    private delegate void ChainSetter(ref FabrikChainSpec spec, Vector3 value);
+    private delegate void BoneSetter(ref FabrikChainSpec spec, string bone);
 
-    /// <summary>Three rows (X, Y, Z) for a vector setting of the selected chain.</summary>
-    private void ChainVector(string name, Func<FabrikChainSpec, Vector3> get, ChainSetter set)
+    private static string Or(string? v, string fallback) => string.IsNullOrEmpty(v) ? fallback : v;
+
+    /// <summary>Edits which bones the selected chain spans, then resolves it again on the rest pose and re-solves it.</summary>
+    private void EditChainBones(Func<FabrikChainSpec, FabrikChainSpec> edit)
     {
-        foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
+        if (_chain < 0 || _chain >= _chains.Count) return;
+        var s = edit(_chains[_chain]);
+        s.IsResolved = false;
+        s.ResolvedEntities = null;
+        _chains[_chain] = s;
+        RefreshChain(_chain);
+    }
+
+    private bool TrySetBone(string text, List<string> choices, BoneSetter set)
+    {
+        string t = text.Trim();
+        string? match = t.Length == 0 || t == "-" ? string.Empty : choices.FirstOrDefault(b => string.Equals(b, t, StringComparison.OrdinalIgnoreCase));
+        if (match == null) { SetStatus($"No bone '{t}' here."); return false; }
+        EditChainBones(s => { set(ref s, match); return s; });
+        return true;
+    }
+
+    /// <summary>Every bone of the preview's skeleton, in hierarchy order.</summary>
+    private List<string> BoneNames()
+    {
+        var names = new List<string>();
+        foreach (var b in _allBones)
+            if (b.Has<BoneComponent>() && !string.IsNullOrEmpty(b.Get<BoneComponent>().BoneName)) names.Add(b.Get<BoneComponent>().BoneName!);
+        return names;
+    }
+
+    /// <summary>"" (climb by hops) and then the effector's ancestors, nearest first.</summary>
+    private List<string> SourceChoices(string effector)
+    {
+        var names = new List<string> { string.Empty };
+        if (string.IsNullOrEmpty(effector) || !_boneLookup.TryGetValue(effector, out var current)) return names;
+        for (int hop = 0; hop < 32 && SkeletonHierarchy.TryGetParent(current, out var parent) && parent != _view.Preview && parent.Has<BoneComponent>(); hop++)
         {
-            _props.Add(new Prop($"{name} {axis}", () => $"{Vector3.Dot(get(_chains[_chain]), unit):0.00}",
-                d => EditChain(s => { var v = get(s); v += unit * (MathF.Round((Vector3.Dot(v, unit) + d * PoleStep) * 100f) / 100f - Vector3.Dot(v, unit)); set(ref s, v); return s; }),
-                x => EditChain(s => { var v = get(s); v += unit * (x - Vector3.Dot(v, unit)); set(ref s, v); return s; })));
+            names.Add(parent.Get<BoneComponent>().BoneName ?? string.Empty);
+            current = parent;
         }
+        return names;
+    }
+
+    private static string StepBone(List<string> choices, string current, int dir)
+    {
+        if (choices.Count == 0) return current;
+        int i = choices.FindIndex(b => string.Equals(b, current, StringComparison.Ordinal));
+        return choices[((i < 0 ? 0 : i + dir) % choices.Count + choices.Count) % choices.Count];
+    }
+
+    /// <summary>Re-resolves chain <paramref name="index"/> on the rest pose and makes it the solved one again.</summary>
+    private void RefreshChain(int index)
+    {
+        if (_rigReady)
+        {
+            var frame = PoseAuthoring.GetRigFrame(_view.Preview);
+            while (_chainInfo.Count < _chains.Count) _chainInfo.Add(new ChainInfo());
+            _chainInfo[index] = ResolveRest(_chains[index], frame);
+        }
+        int joint = _joint;
+        int prop = _propIndex;
+        SelectChain(index);
+        _joint = Math.Clamp(joint, 0, Math.Max(0, JointCount - 1));
+        RebuildProps();
+        _propIndex = Math.Clamp(prop, 0, Math.Max(0, _props.Count - 1));
+        _dirty = true;
+    }
+
+    /// <summary>
+    /// Adds a chain ending at the selected joint's bone (else the current chain's effector), climbing two parents: a
+    /// shoulder-elbow-wrist style limb, solved by the two-bone solver. Its tuning starts from the selected chain's.
+    /// </summary>
+    public void AddChain(string? effector = null)
+    {
+        string bone = effector ?? (JointName(_joint).Length > 0 ? JointName(_joint) : _chain < _chains.Count ? _chains[_chain].EndEffectorBone : BoneNames().LastOrDefault() ?? string.Empty);
+        var spec = new FabrikChainSpec { EndEffectorBone = bone, MaxChainLength = 2, Iterations = 10, Tolerance = 1e-3f };
+        if (_chain >= 0 && _chain < _chains.Count)
+        {
+            FabrikChainSpec.CopyTuning(_chains[_chain], ref spec);
+            spec.TargetIsSocket = false;
+            spec.EffectorSocketPosition = Vector3.Zero;
+            spec.EffectorSocketRotation = default;
+        }
+        _chains.Add(spec);
+        _chainOrigins.Add(null);
+        _chainInfo.Add(new ChainInfo());
+        RefreshChain(_chains.Count - 1);
+        SetStatus($"Added chain {_chains.Count}: {(string.IsNullOrEmpty(bone) ? "pick an effector bone" : $"two parents up from '{bone}'")}. Save to keep it.");
+    }
+
+    /// <summary>Removes the selected chain.</summary>
+    public void RemoveChain()
+    {
+        if (_chain < 0 || _chain >= _chains.Count) return;
+        var removed = _chains[_chain];
+        _chains.RemoveAt(_chain);
+        if (_chain < _chainOrigins.Count) _chainOrigins.RemoveAt(_chain);
+        if (_chain < _chainInfo.Count) _chainInfo.RemoveAt(_chain);
+        _dirty = true;
+        if (_chains.Count == 0)
+        {
+            var preview = _view.Preview;
+            if (SkeletonHierarchy.IsAlive(preview) && preview.Has<FabrikChainSourceComponent>())
+                preview.Get<FabrikChainSourceComponent>().Chains = new List<FabrikChainSpec>();
+            _chain = 0;
+            RebuildProps();
+        }
+        else SelectChain(Math.Min(_chain, _chains.Count - 1));
+        SetStatus($"Removed the chain to '{removed.EndEffectorBone}'. Save to keep the change.");
     }
 
     private float AngleStep => _coarse ? 15f : 5f;
-    private float PoleStep => _coarse ? 0.25f : 0.05f;
 
     private static readonly Vector3[] AxisChoices = { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ };
 
@@ -620,7 +735,15 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         if (_chain >= 0 && _chain < _chains.Count)
         {
-            ChainVector("Chain pole", s => s.PoleDirection, (ref FabrikChainSpec s, Vector3 v) => s.PoleDirection = v);
+            _props.Add(new Prop("Effector bone", () => Or(_chains[_chain].EndEffectorBone, "(none)"),
+                d => EditChainBones(s => { s.EndEffectorBone = StepBone(BoneNames(), s.EndEffectorBone, d); return s; }),
+                SetText: t => TrySetBone(t, BoneNames(), (ref FabrikChainSpec s, string b) => s.EndEffectorBone = b)));
+            _props.Add(new Prop("Source bone", () => Or(_chains[_chain].SourceBone, "(by hops)"),
+                d => EditChainBones(s => { s.SourceBone = StepBone(SourceChoices(s.EndEffectorBone), s.SourceBone ?? string.Empty, d); return s; }),
+                SetText: t => TrySetBone(t, SourceChoices(_chains[_chain].EndEffectorBone), (ref FabrikChainSpec s, string b) => s.SourceBone = b)));
+            _props.Add(new Prop("Max hops", () => _chains[_chain].MaxChainLength > 0 ? $"{_chains[_chain].MaxChainLength}" : "auto (16)",
+                d => EditChainBones(s => { s.MaxChainLength = Math.Clamp(s.MaxChainLength + d, 0, 16); return s; }),
+                v => EditChainBones(s => { s.MaxChainLength = Math.Clamp((int)MathF.Round(v), 0, 16); return s; })));
             _props.Add(new Prop("Iterations", () => $"{(_chains[_chain].Iterations > 0 ? _chains[_chain].Iterations : 10)}",
                 d => EditChain(s => { s.Iterations = Math.Clamp((s.Iterations > 0 ? s.Iterations : 10) + d * (_coarse ? 4 : 1), 1, 64); return s; }),
                 v => EditChain(s => { s.Iterations = Math.Clamp((int)MathF.Round(v), 1, 64); return s; })));
@@ -631,8 +754,6 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             // Two-bone solver tuning (limbs): see FabrikChainSpec.
             _props.Add(new Prop("Solver", () => _chains[_chain].Solver.ToString(),
                 d => EditChain(s => { var k = Enum.GetValues<IKSolverKind>(); s.Solver = k[(Array.IndexOf(k, s.Solver) + d + k.Length) % k.Length]; return s; })));
-            ChainVector("Pole fallback", s => s.PoleFallback, (ref FabrikChainSpec s, Vector3 v) => s.PoleFallback = v);
-            ChainVector("Bend axis", s => s.BendAxis, (ref FabrikChainSpec s, Vector3 v) => s.BendAxis = v);
             _props.Add(new Prop("Soft reach", () => $"{_chains[_chain].SoftReach * 1000f:0} mm",
                 d => EditChain(s => { s.SoftReach = Math.Clamp(s.SoftReach + d * (_coarse ? 0.02f : 0.005f), 0f, 0.2f); return s; }),
                 v => EditChain(s => { s.SoftReach = Math.Clamp(v, 0f, 0.2f); return s; })));
@@ -644,9 +765,6 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             _props.Add(new Prop("Wrist cone", () => Deg(_chains[_chain].EffectorConeDegrees),
                 d => EditChain(s => { s.EffectorConeDegrees = Math.Clamp(s.EffectorConeDegrees + d * AngleStep, 0f, 180f); return s; }),
                 v => EditChain(s => { s.EffectorConeDegrees = Math.Clamp(v, 0f, 180f); return s; })));
-            _props.Add(new Prop("Pole from hand", () => $"{_chains[_chain].PoleFromEffectorWeight:0.00}",
-                d => EditChain(s => { s.PoleFromEffectorWeight = Math.Clamp(s.PoleFromEffectorWeight + d * (_coarse ? 0.25f : 0.05f), 0f, 1f); return s; }),
-                v => EditChain(s => { s.PoleFromEffectorWeight = Math.Clamp(v, 0f, 1f); return s; })));
         }
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
         _uiDirty = true;
@@ -756,7 +874,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     /// <summary>
     /// The plane joint <paramref name="j"/> bends in, as its normal in the rig frame: the hinge axis the solver uses
-    /// (from its last record), else the rest pose's bend plane, else one set by the chain's pole.
+    /// (from its last record), else the rest pose's bend plane.
     /// </summary>
     private Vector3 BendPlaneNormal(int j)
     {
@@ -771,14 +889,11 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         {
             Vector3 n = Vector3.Cross(info.Rest[j] - info.Rest[j - 1], info.Rest[j + 1] - info.Rest[j]);
             if (FabrikSolver.TryNormalize(n, out n)) return n;
-            Vector3 pole = _chains[_chain].PoleDirection;
-            n = Vector3.Cross(info.Rest[j + 1] - info.Rest[j - 1], pole);
-            if (FabrikSolver.TryNormalize(n, out n)) return n;
         }
         return Vector3.UnitX;
     }
 
-    /// <summary>Writes the working chain (target, pole, iterations, tolerance) into the preview's solved chain.</summary>
+    /// <summary>Writes the working chain (target, tuning, iterations, tolerance) into the preview's solved chain.</summary>
     private void WriteChain()
     {
         var preview = _view.Preview;
@@ -872,9 +987,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
             for (int j = 1; j < r.Count - 1; j++) DrawLimit(r, j, j == _joint);
 
-            if (r.Pole.LengthSquared() > 1e-8f)
-                for (int j = 1; j < r.Count - 1; j++)
-                    pen.Arrow(r.World(j), r.World(j) + (Vector3.Normalize(r.Pole) * 0.22f).ToDouble(), PoleColor, 2f, 0.05f);
+            if (r.Count == 3 && r.BendNormal.LengthSquared() > 1e-8f)
+                pen.Arrow(r.World(1), r.World(1) + (Vector3.Normalize(r.BendNormal) * 0.18f).ToDouble(), BendAxisColor, 2f, 0.04f);
 
             for (int i = 0; i < r.Count; i++)
             {

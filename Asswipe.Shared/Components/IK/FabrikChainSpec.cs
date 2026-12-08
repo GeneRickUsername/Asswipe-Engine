@@ -3,6 +3,11 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Components.IK;
 
+/// <summary>
+/// One IK chain of a rig (authored in the IK Constraints Editor). A chain holds no pole vector or bend hint: how its
+/// middle joints bend comes from the joint constraints (a fixed-plane hinge bends about its own axis) and otherwise from
+/// the pose the animation gives the chain this frame. Animations only drive the effector targets.
+/// </summary>
 public struct FabrikChainSpec
 {
     /// <summary>Topmost bone of the chain. Empty = walk up <see cref="MaxChainLength"/> parents from the effector.</summary>
@@ -14,26 +19,6 @@ public struct FabrikChainSpec
 
     /// <summary>Joints in the resolved chain (0 until resolved).</summary>
     public readonly int ChainLength => ResolvedEntities?.Count ?? 0;
-
-    /// <summary>
-    /// Direction the chain's middle joints bend toward, in the rig entity's local space (e.g. [0, 0, -1] so elbows point
-    /// back on a +Z-facing character, [0, 0, 1] so knees point forward). Zero keeps whatever bend plane the pose has.
-    /// </summary>
-    public Vector3 PoleDirection;
-
-    /// <summary>
-    /// Rig-local bend direction used instead of <see cref="PoleDirection"/> as the limb lines up with the pole (where the
-    /// pole stops giving a direction): e.g. knees forward, but up when the foot kicks straight forward; elbows back, but
-    /// down when the hand reaches straight back. The two are blended smoothly, so the bend plane never flips.
-    /// </summary>
-    public Vector3 PoleFallback;
-
-    /// <summary>
-    /// Two-bone chains without a pole: the rig-local axis the middle joint flexes about (knees: [1, 0, 0], the pelvis's
-    /// side axis). Unlike a pole it never runs out of direction when the limb points along it in normal use, and it keeps the
-    /// knee bending forward however far the foot goes up, forward or back. Zero = the joint's hinge axis as last posed.
-    /// </summary>
-    public Vector3 BendAxis;
 
     /// <summary>Which solver runs: <see cref="IKSolverKind.Auto"/> = closed-form two-bone for 3-joint chains, FABRIK otherwise.</summary>
     public IKSolverKind Solver;
@@ -69,14 +54,6 @@ public struct FabrikChainSpec
     /// </summary>
     public float EffectorConeDegrees;
 
-    /// <summary>
-    /// A direction in the effector's local space (e.g. the back of the forearm as seen from the hand) that, rotated by the
-    /// target rotation, pulls the pole with weight <see cref="PoleFromEffectorWeight"/>: turning the hand palm-up then
-    /// brings the elbow in, as it would on a person, so the wrist does not have to twist.
-    /// </summary>
-    public Vector3 PoleFromEffector;
-    public float PoleFromEffectorWeight;
-
     public int Iterations;
     public float Tolerance;
 
@@ -88,15 +65,12 @@ public struct FabrikChainSpec
     public bool HasTargetRotation;
 
     /// <summary>
-    /// Copies how a chain solves (pole, bend axis, solver, soft reach, body avoidance, effector socket and wrist limit)
+    /// Copies how a chain solves (solver, soft reach, body avoidance, effector socket and wrist limit)
     /// from an authored chain, leaving <paramref name="to"/>'s bones, target and iterations alone. Editors that build
     /// their own chains for a rig use it so their previews bend the way the game does.
     /// </summary>
     public static void CopyTuning(in FabrikChainSpec from, ref FabrikChainSpec to)
     {
-        to.PoleDirection = from.PoleDirection;
-        to.PoleFallback = from.PoleFallback;
-        to.BendAxis = from.BendAxis;
         to.Solver = from.Solver;
         to.SoftReach = from.SoftReach;
         to.AvoidBody = from.AvoidBody;
@@ -104,8 +78,6 @@ public struct FabrikChainSpec
         to.EffectorSocketPosition = from.EffectorSocketPosition;
         to.EffectorSocketRotation = from.EffectorSocketRotation;
         to.EffectorConeDegrees = from.EffectorConeDegrees;
-        to.PoleFromEffector = from.PoleFromEffector;
-        to.PoleFromEffectorWeight = from.PoleFromEffectorWeight;
     }
 
     /// <summary>True when the rig gives this chain's effector a socket, so callers can target it with a full transform.</summary>

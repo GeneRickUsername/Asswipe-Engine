@@ -435,15 +435,25 @@ public sealed class AnimationEditorSystem : EntitySystem
                     EndEffectorBone = e.Bone,
                     SourceBone = hasSource ? e.SourceBone : string.Empty,
                     MaxChainLength = hasSource ? 0 : Math.Max(1, e.ParentHops),
-                    PoleDirection = AuthoredPole(e.Bone),
                     Iterations = 16,
                     Tolerance = 0.0005f,
                     TargetRotation = Quaternion.Identity,
                     HasTargetRotation = e.UseRotation,
                     ResolvedEntities = new List<Entity>(8)
                 };
+                // A chain authored in the IK Constraints Editor for this bone wins: same bones, same tuning, so the
+                // effector bends the limb exactly as in game. Effectors only carry the target.
                 foreach (var authored in _authoredChains)
-                    if (authored.EndEffectorBone == e.Bone) { FabrikChainSpec.CopyTuning(authored, ref spec); break; }
+                {
+                    if (authored.EndEffectorBone != e.Bone) continue;
+                    if (!string.IsNullOrWhiteSpace(authored.SourceBone) || authored.MaxChainLength > 0)
+                    {
+                        spec.SourceBone = authored.SourceBone ?? string.Empty;
+                        spec.MaxChainLength = authored.MaxChainLength;
+                    }
+                    FabrikChainSpec.CopyTuning(authored, ref spec);
+                    break;
+                }
                 chains.Add(spec);
             }
             source.Chains = chains;
@@ -464,14 +474,6 @@ public sealed class AnimationEditorSystem : EntitySystem
             source.Chains[c] = spec;
             c++;
         }
-    }
-
-    /// <summary>Keeps the prototype's elbow/knee bend plane for bones that have an authored chain.</summary>
-    private Vector3 AuthoredPole(string bone)
-    {
-        foreach (var chain in _authoredChains)
-            if (chain.EndEffectorBone == bone) return chain.PoleDirection;
-        return Vector3.Zero;
     }
 
     /// <summary>Two-frame reset: drop IK for one evaluation, then snap every effector onto its bone in the plain pose.</summary>

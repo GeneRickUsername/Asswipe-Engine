@@ -10,8 +10,9 @@ namespace Asswipe.Shared.Animation;
 /// Writes IK settings edited in the Constraints Editor back into the entity prototype YAML that defines its
 /// <c>FabrikChainSource</c> component, as a text patch so the hand-written file keeps its layout and comments:
 /// <list type="bullet">
-/// <item>each chain (matched by <c>endEffectorBone</c>) gets its <c>poleDirection</c>, <c>iterations</c> and
-/// <c>tolerance</c> lines updated in place (or added);</item>
+/// <item>the <c>chains:</c> list follows the editor: each chain item (matched by the <c>endEffectorBone</c> it was loaded
+/// from) gets its bones and tuning keys updated in place (or added), chains removed in the editor are deleted, new ones
+/// appended, and retired pole keys (<see cref="RetiredChainKeys"/>) dropped;</item>
 /// <item>the component's <c>constraints:</c> list is regenerated (end-of-line comments are kept per bone and key).</item>
 /// </list>
 /// Everything outside those lines is left byte for byte as it was.
@@ -78,7 +79,10 @@ public static class IkConstraintAuthoring
     /// Returns <paramref name="text"/> with <paramref name="entityId"/>'s FabrikChainSource chains and constraints
     /// updated (see the class summary), or null with an <paramref name="error"/>.
     /// </summary>
-    public static string? Patch(string text, string entityId, IReadOnlyList<FabrikChainSpec> chains, IReadOnlyList<IKBoneConstraint> constraints, out string error)
+    /// <param name="origins">Per chain, the <c>endEffectorBone</c> it had in the file when loaded (null = added since).
+    /// Defaults to each chain's current effector.</param>
+    public static string? Patch(string text, string entityId, IReadOnlyList<FabrikChainSpec> chains, IReadOnlyList<IKBoneConstraint> constraints, out string error,
+        IReadOnlyList<string?>? origins = null)
     {
         error = string.Empty;
         string newline = text.Contains("\r\n") ? "\r\n" : "\n";
@@ -91,55 +95,74 @@ public static class IkConstraintAuthoring
 
         int itemIndent = Indent(lines[block.Start]) + 2; // keys of the component item
 
-        // --- chains: patch scalar keys per chain item ---
-        int totalAdded = 0;
+        // --- chains: the editor's list is authoritative ---
+        // Each chain item in the file is matched to the editor chain that was loaded from it (origins: the effector
+        // bone it had in the file, null for chains added in the editor). Matched items are patched in place, items with
+        // no match are removed, and new chains are appended. Pole keys from older files are dropped.
+        var origin = new List<string?>(chains.Count);
+        for (int i = 0; i < chains.Count; i++)
+            origin.Add(origins != null && i < origins.Count ? origins[i] : chains[i].EndEffectorBone);
+
         if (TryFindKey(lines, block, itemIndent, "chains", out int chainsLine))
         {
             var chainsRange = ChildRange(lines, chainsLine, block.End, itemIndent);
-            // Bottom-up, so lines inserted into one item do not shift the items still to patch.
             var items = ListItems(lines, chainsRange);
+            var assigned = new int[items.Count];
+            var used = new bool[chains.Count];
+            for (int it = 0; it < items.Count; it++)
+            {
+                string? effector = ReadItemValue(lines, items[it], "endEffectorBone");
+                assigned[it] = -1;
+                if (effector == null) { assigned[it] = -2; continue; } // not a chain we can identify: leave it alone
+                for (int i = 0; i < chains.Count; i++)
+                    if (!used[i] && string.Equals(origin[i], effector, StringComparison.Ordinal)) { assigned[it] = i; used[i] = true; break; }
+            }
+
+            // New chains go after the last item (below every item, so nothing above shifts).
+            int listIndent = items.Count > 0 ? Indent(lines[items[0].Start]) : itemIndent;
+            var fresh = new List<string>();
+            for (int i = 0; i < chains.Count; i++)
+                if (!used[i]) fresh.AddRange(GenerateChain(chains[i], listIndent));
+            if (fresh.Count > 0)
+            {
+                int at = items.Count > 0 ? items[^1].End : chainsLine + 1;
+                if (items.Count == 0)
+                {
+                    SplitComment(lines[chainsLine], out string head, out string comment);
+                    string keyPart = head.TrimEnd();
+                    if (keyPart.EndsWith("[]")) lines[chainsLine] = keyPart[..^2].TrimEnd() + comment;
+                }
+                lines.InsertRange(at, fresh);
+            }
+
+            // Bottom-up, so edits to one item do not shift the items still to patch.
             for (int it = items.Count - 1; it >= 0; it--)
             {
                 var item = items[it];
-                string? effector = ReadItemValue(lines, item, "endEffectorBone");
-                if (effector == null) continue;
-                int c = -1;
-                for (int i = 0; i < chains.Count; i++)
-                    if (string.Equals(chains[i].EndEffectorBone, effector, StringComparison.Ordinal)) { c = i; break; }
-                if (c < 0) continue;
-
-                var spec = chains[c];
-                int added = 0;
-                bool hasPole = ReadItemValue(lines, item, "poleDirection") != null;
-                if (hasPole || spec.PoleDirection.LengthSquared() > 1e-10f)
-                    added += SetItemValue(lines, ref item, "poleDirection", V(spec.PoleDirection));
-                if (spec.Iterations > 0) added += SetItemValue(lines, ref item, "iterations", spec.Iterations.ToString(CultureInfo.InvariantCulture));
-                if (spec.Tolerance > 0f) added += SetItemValue(lines, ref item, "tolerance", PrototypeFileWriter.F(spec.Tolerance));
-                // Two-bone tuning: written when set, or when the item already has the key (so it can be cleared). A key
-                // whose value already reads the same is left as written (keeps the author's formatting and comments).
-                void Put(string key, string value, bool set, Func<string, bool> same)
+                if (assigned[it] == -2) continue;
+                if (assigned[it] < 0)
                 {
-                    string? old = ReadItemValue(lines, item, key);
-                    if (old != null ? same(old) : !set) return;
-                    added += SetItemValue(lines, ref item, key, value);
+                    lines.RemoveRange(item.Start, item.End - item.Start);
+                    continue;
                 }
-                void Vec(string key, Vector3 v) => Put(key, V(v), v.LengthSquared() > 1e-10f, old => TryParseVector(old, out var o) && Vector3.DistanceSquared(o, v) < 1e-10f);
-                void Num(string key, float v) => Put(key, PrototypeFileWriter.F(v), v != 0f,
-                    old => float.TryParse(StripComment(old), NumberStyles.Float, CultureInfo.InvariantCulture, out float o) && MathF.Abs(o - v) < 1e-6f);
-                Put("solver", spec.Solver.ToString(), spec.Solver != IKSolverKind.Auto, old => string.Equals(StripComment(old), spec.Solver.ToString(), StringComparison.OrdinalIgnoreCase));
-                Vec("poleFallback", spec.PoleFallback);
-                Vec("bendAxis", spec.BendAxis);
-                Num("softReach", spec.SoftReach);
-                Put("avoidBody", spec.AvoidBody ? "true" : "false", spec.AvoidBody, old => string.Equals(StripComment(old), spec.AvoidBody ? "true" : "false", StringComparison.OrdinalIgnoreCase));
-                Num("limbRadius", spec.LimbRadius);
-                Num("effectorConeDegrees", spec.EffectorConeDegrees);
-                Num("poleFromEffectorWeight", spec.PoleFromEffectorWeight);
-                totalAdded += added;
+                PatchChainItem(lines, ref item, chains[assigned[it]]);
             }
-            // Re-find (line numbers shifted by any inserted keys) for the constraints step below.
-            doc = doc with { End = doc.End + totalAdded };
-            if (!TryFindComponent(lines, doc, ComponentName, out block)) { error = "Lost the component while patching."; return null; }
+            if (chains.Count == 0 && items.Count > 0 && ListItems(lines, ChildRange(lines, chainsLine, lines.Count, itemIndent)).Count == 0)
+            {
+                SplitComment(lines[chainsLine], out string head, out string comment);
+                lines[chainsLine] = head.TrimEnd() + " []" + comment;
+            }
         }
+        else if (chains.Count > 0)
+        {
+            int at = LastContentLine(lines, block) + 1;
+            var fresh = new List<string> { new string(' ', itemIndent) + "chains:" };
+            foreach (var c in chains) fresh.AddRange(GenerateChain(c, itemIndent));
+            lines.InsertRange(at, fresh);
+        }
+
+        // Re-find (line numbers moved) for the constraints step below.
+        if (!TryFindEntity(lines, entityId, out doc) || !TryFindComponent(lines, doc, ComponentName, out block)) { error = "Lost the component while patching."; return null; }
 
         // --- constraints: regenerate the list ---
         var oldComments = new Dictionary<(string Bone, string Key), string>();
@@ -177,6 +200,73 @@ public static class IkConstraintAuthoring
 
         string result = string.Join(newline, lines);
         return trailingNewline ? result + newline : result;
+    }
+
+    /// <summary>Keys older files used for pole vectors and bend hints; the solver no longer reads them.</summary>
+    public static readonly string[] RetiredChainKeys = { "poleDirection", "poleFallback", "bendAxis", "poleFromEffector", "poleFromEffectorWeight" };
+
+    /// <summary>Brings one chain item in line with <paramref name="spec"/>, keeping its layout and comments.</summary>
+    private static void PatchChainItem(List<string> lines, ref Span item, in FabrikChainSpec spec)
+    {
+        foreach (var key in RetiredChainKeys) RemoveItemKey(lines, ref item, key);
+
+        var s = spec;
+        var it = item;
+        void Put(string key, string value, bool set, Func<string, bool> same)
+        {
+            string? old = ReadItemValue(lines, it, key);
+            if (old == null && !set) return;
+            if (old != null && !set)
+            {
+                // A key on the item's "- " line cannot simply go: write the cleared value there instead.
+                if (RemoveItemKey(lines, ref it, key) == 0 && !same(old)) SetItemValue(lines, ref it, key, value);
+                return;
+            }
+            if (old != null && same(old)) return;
+            SetItemValue(lines, ref it, key, value);
+        }
+        void Num(string key, float v) => Put(key, PrototypeFileWriter.F(v), v != 0f,
+            old => float.TryParse(StripComment(old), NumberStyles.Float, CultureInfo.InvariantCulture, out float o) && MathF.Abs(o - v) < 1e-6f);
+        bool SameText(string old, string v) => string.Equals(StripComment(old), v, StringComparison.OrdinalIgnoreCase);
+
+        Put("sourceBone", PrototypeFileWriter.Quote(s.SourceBone ?? string.Empty), !string.IsNullOrEmpty(s.SourceBone), old => old == (s.SourceBone ?? string.Empty));
+        Put("endEffectorBone", PrototypeFileWriter.Quote(s.EndEffectorBone ?? string.Empty), true, old => old == (s.EndEffectorBone ?? string.Empty));
+        Put("maxChainLength", s.MaxChainLength.ToString(CultureInfo.InvariantCulture), s.MaxChainLength > 0, old => SameText(old, s.MaxChainLength.ToString(CultureInfo.InvariantCulture)));
+        if (s.Iterations > 0) Put("iterations", s.Iterations.ToString(CultureInfo.InvariantCulture), true, old => SameText(old, s.Iterations.ToString(CultureInfo.InvariantCulture)));
+        if (s.Tolerance > 0f) Num("tolerance", s.Tolerance);
+        // Two-bone tuning: written when set, removed when cleared; a key whose value already reads the same is left as
+        // written (keeps the author's formatting and comments).
+        Put("solver", s.Solver.ToString(), s.Solver != IKSolverKind.Auto, old => SameText(old, s.Solver.ToString()));
+        Num("softReach", s.SoftReach);
+        Put("avoidBody", "true", s.AvoidBody, old => SameText(old, "true"));
+        Num("limbRadius", s.LimbRadius);
+        Num("effectorConeDegrees", s.EffectorConeDegrees);
+        item = it;
+    }
+
+    /// <summary>A new chain item (block style) at <paramref name="listIndent"/>.</summary>
+    private static List<string> GenerateChain(in FabrikChainSpec s, int listIndent)
+    {
+        var keys = new List<(string Key, string Value)>();
+        if (!string.IsNullOrEmpty(s.SourceBone)) keys.Add(("sourceBone", PrototypeFileWriter.Quote(s.SourceBone)));
+        keys.Add(("endEffectorBone", PrototypeFileWriter.Quote(s.EndEffectorBone ?? string.Empty)));
+        if (s.MaxChainLength > 0) keys.Add(("maxChainLength", s.MaxChainLength.ToString(CultureInfo.InvariantCulture)));
+        if (s.Solver != IKSolverKind.Auto) keys.Add(("solver", s.Solver.ToString()));
+        keys.Add(("iterations", (s.Iterations > 0 ? s.Iterations : 10).ToString(CultureInfo.InvariantCulture)));
+        keys.Add(("tolerance", PrototypeFileWriter.F(s.Tolerance > 0f ? s.Tolerance : 1e-3f)));
+        if (s.SoftReach != 0f) keys.Add(("softReach", PrototypeFileWriter.F(s.SoftReach)));
+        if (s.AvoidBody) keys.Add(("avoidBody", "true"));
+        if (s.LimbRadius != 0f) keys.Add(("limbRadius", PrototypeFileWriter.F(s.LimbRadius)));
+        if (s.TargetIsSocket) keys.Add(("targetIsSocket", "true"));
+        if (s.EffectorSocketPosition != Vector3.Zero) keys.Add(("effectorSocketPosition", V(s.EffectorSocketPosition)));
+        if (s.HasEffectorSocket) keys.Add(("effectorSocketRotation", $"[{D(s.EffectorSocketRotation.X)}, {D(s.EffectorSocketRotation.Y)}, {D(s.EffectorSocketRotation.Z)}, {D(s.EffectorSocketRotation.W)}]"));
+        if (s.EffectorConeDegrees != 0f) keys.Add(("effectorConeDegrees", D(s.EffectorConeDegrees)));
+
+        string pad = new(' ', listIndent);
+        var output = new List<string>();
+        for (int k = 0; k < keys.Count; k++)
+            output.Add((k == 0 ? pad + "- " : pad + "  ") + keys[k].Key + ": " + keys[k].Value);
+        return output;
     }
 
     private static List<string> Generate(IReadOnlyList<IKBoneConstraint> constraints, int listIndent, Dictionary<(string Bone, string Key), string> comments)
@@ -448,6 +538,20 @@ public static class IkConstraintAuthoring
         return 1;
     }
 
+    /// <summary>Removes <c>key:</c> from a list item (not its first line). Returns lines removed (0 or 1).</summary>
+    private static int RemoveItemKey(List<string> lines, ref Span item, string key)
+    {
+        int keyIndent = Indent(lines[item.Start]) + 2;
+        for (int i = item.Start + 1; i < item.End; i++)
+        {
+            if (!TryParseKeyLine(lines[i], out string prefix, out string k, out _, out _) || k != key || prefix.Length != keyIndent) continue;
+            lines.RemoveAt(i);
+            item = item with { End = item.End - 1 };
+            return 1;
+        }
+        return 0;
+    }
+
     // -------------------------------------------------------------------------------------------------------------
     // Save
     // -------------------------------------------------------------------------------------------------------------
@@ -456,14 +560,15 @@ public static class IkConstraintAuthoring
     /// Patches the file that defines <paramref name="entityId"/>'s FabrikChainSource (source tree, and the runtime copy
     /// next to the executable when that is a different folder). Returns the source path and the prototype written to.
     /// </summary>
-    public static string Save(string entityId, IReadOnlyList<FabrikChainSpec> chains, IReadOnlyList<IKBoneConstraint> constraints, out string definingId, out string patchedText)
+    public static string Save(string entityId, IReadOnlyList<FabrikChainSpec> chains, IReadOnlyList<IKBoneConstraint> constraints, out string definingId, out string patchedText,
+        IReadOnlyList<string?>? origins = null)
     {
         string sourceRoot = PoseAuthoring.ResolveSourcePrototypesDirectory();
         if (!TryFindDefiningFile(sourceRoot, entityId, out string path, out definingId, out string error))
             throw new InvalidOperationException(error);
 
         string text = File.ReadAllText(path);
-        patchedText = Patch(text, definingId, chains, constraints, out error) ?? throw new InvalidOperationException(error);
+        patchedText = Patch(text, definingId, chains, constraints, out error, origins) ?? throw new InvalidOperationException(error);
         File.WriteAllText(path, patchedText);
 
         string runtimeRoot = Path.GetFullPath(Path.Combine("Assets", "Prototypes"));
@@ -472,7 +577,7 @@ public static class IkConstraintAuthoring
             string runtimePath = Path.Combine(runtimeRoot, Path.GetRelativePath(sourceRoot, path));
             if (File.Exists(runtimePath))
             {
-                string? runtimeText = Patch(File.ReadAllText(runtimePath), definingId, chains, constraints, out _);
+                string? runtimeText = Patch(File.ReadAllText(runtimePath), definingId, chains, constraints, out _, origins);
                 if (runtimeText != null) File.WriteAllText(runtimePath, runtimeText);
             }
         }

@@ -70,7 +70,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         public FabrikJointLimit[] Limits = Array.Empty<FabrikJointLimit>();
         public Entity[] Bones = Array.Empty<Entity>();
         public Vector3 Target;
-        public Vector3 Pole;
+        /// <summary>Solved bend-plane normal of a two-bone chain (the axis the middle joint flexed about); zero for FABRIK.</summary>
+        public Vector3 BendNormal;
         public float TotalLength;
         public FabrikSolver.Result Result;
         /// <summary><see cref="FABRIKSolverSystem.SolveCount"/> when this was recorded (stale when older).</summary>
@@ -308,13 +309,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         Vector3 target = (spec.TargetPosition - origin).ToFloat();
 
-        // Pole: rig-local bend direction -> world. Seed the start pose in that plane, and enforce it on the result.
-        Vector3 pole = spec.PoleDirection.LengthSquared() > FabrikSolver.EpsilonSq && FabrikSolver.IsFinite(spec.PoleDirection)
-            ? Vector3.Transform(spec.PoleDirection, ComputeWorldRotation(rigEntity))
-            : Vector3.Zero;
         if (n == 3 && spec.Solver != IKSolverKind.Fabrik)
         {
-            SolveTwoBoneChain(rigEntity, ref spec, chain, origin, target, pole, parentOfRootRotation, rootParent, totalLength, watchIndex);
+            SolveTwoBoneChain(rigEntity, ref spec, chain, origin, target, parentOfRootRotation, rootParent, totalLength, watchIndex);
             return;
         }
 
@@ -322,8 +319,6 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         Quaternion? effectorWorld = EffectorTargetRotation(in spec);
         if (effectorWorld.HasValue && spec.TargetIsSocket)
             target -= Vector3.Transform(spec.EffectorSocketPosition, effectorWorld.Value);
-
-        FabrikSolver.OrientToPole(_positions.AsSpan(0, n), pole);
 
         var result = FabrikSolver.Solve(
             _positions.AsSpan(0, n),
@@ -336,9 +331,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         if (result == FabrikSolver.Result.Skipped)
             return;
 
-        FabrikSolver.OrientToPole(_positions.AsSpan(0, n), pole);
-
-        if (watchIndex >= 0) Record(watchIndex, chain, n, origin, target, pole, totalLength, result);
+        if (watchIndex >= 0) Record(watchIndex, chain, n, origin, target, Vector3.Zero, totalLength, result);
 
         ApplySolvedRotations(chain, n, parentOfRootRotation, effectorWorld);
 
@@ -351,7 +344,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         SkeletonHierarchy.PropagateWorldMatrices(chain[0], rootParentWorld);
     }
 
-    private void Record(int index, List<Entity> chain, int n, Vector3D<double> origin, Vector3 target, Vector3 pole, float totalLength, FabrikSolver.Result result)
+    private void Record(int index, List<Entity> chain, int n, Vector3D<double> origin, Vector3 target, Vector3 bendNormal, float totalLength, FabrikSolver.Result result)
     {
         while (_watched.Count <= index) _watched.Add(new ChainSolveRecord());
         var r = _watched[index];
@@ -372,7 +365,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             r.Bones[i] = chain[i];
         }
         r.Target = target;
-        r.Pole = pole;
+        r.BendNormal = bendNormal;
         r.TotalLength = totalLength;
         r.Result = result;
         r.Frame = SolveCount;
