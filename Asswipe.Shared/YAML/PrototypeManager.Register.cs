@@ -53,4 +53,32 @@ public sealed partial class PrototypeManager
         }
         return false;
     }
+
+    /// <summary>
+    /// Registers (or refreshes) every entity document in <paramref name="yamlText"/>, e.g. a file an editor just wrote:
+    /// new ids become blueprints (inheriting their parent's components), known ids get each component's fields swapped
+    /// in place as <see cref="ReloadEntityComponent"/> does. Returns the ids it saw.
+    /// </summary>
+    public List<string> RegisterEntityText(string yamlText)
+    {
+        var ids = new List<string>();
+        var rawList = _deserializer.Deserialize<List<Dictionary<string, object>>>(yamlText);
+        if (rawList == null) return ids;
+        foreach (var rawDoc in rawList)
+        {
+            var parsed = ParseBlueprintFromYamlData(rawDoc);
+            if (parsed == null) continue;
+            ids.Add(parsed.ID);
+            if (!_prototypes.TryGetValue(parsed.ID, out var cached)) { BuildBlueprint(parsed); continue; }
+            foreach (var (key, fresh) in parsed.Components)
+            {
+                string? cachedKey = cached.Components.Keys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+                if (cachedKey == null) { cached.Components[key] = fresh; continue; }
+                var target = cached.Components[cachedKey];
+                target.Clear();
+                foreach (var (field, value) in fresh) target[field] = value;
+            }
+        }
+        return ids;
+    }
 }

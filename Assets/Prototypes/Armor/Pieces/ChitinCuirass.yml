@@ -1,0 +1,42 @@
+# Authored with the Armor Editor (Pieces). Spaced chitin: an outer shell a few centimetres in front of an inner one, so
+# a round or blade has to defeat both (each at its own angle) and a ricochet off the steep outer shell never reaches
+# the inner. Lighter than steel and harder to cut, weaker against rifle rounds.
+- type: entity
+  id: ChitinCuirass
+  components:
+  - type: ArmorPiece
+    name: "Chitin cuirass"
+    socket: "Chest"
+    bone: "chest"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    panels:
+    - name: "Outer shell"
+      position: [0.0, -0.02, 0.2]
+      rotation: [-0.1736, 0.0, 0.0, 0.9848]
+      size: [0.32, 0.4]
+      color: [0.36, 0.3, 0.2, 1.0]
+      order: 3
+      layers:
+      - material: "Chitin"
+        thicknessMm: 5
+    - name: "Inner shell"
+      position: [0.0, -0.04, 0.155]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.28, 0.38]
+      color: [0.42, 0.35, 0.24, 1.0]
+      order: 2
+      layers:
+      - material: "Chitin"
+        thicknessMm: 4
+      - material: "Leather"
+        thicknessMm: 3
+    - name: "Back shell"
+      position: [0.0, -0.03, -0.14]
+      rotation: [0.0, 1.0, 0.0, 0.0]
+      size: [0.3, 0.4]
+      color: [0.36, 0.3, 0.2, 1.0]
+      order: 2
+      layers:
+      - material: "Chitin"
+        thicknessMm: 5

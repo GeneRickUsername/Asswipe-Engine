@@ -8,6 +8,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -32,7 +33,7 @@ namespace Asswipe.Client.Systems.Editor;
 ///
 /// Save writes <c>Assets/Prototypes/Armor/&lt;id&gt;.yml</c> and registers it, so characters wearing it pick it up at once.
 /// </summary>
-public sealed class ArmorEditorSystem : EntitySystem
+public sealed partial class ArmorEditorSystem : EntitySystem
 {
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
@@ -91,6 +92,7 @@ public sealed class ArmorEditorSystem : EntitySystem
     public Entity PreviewEntity => _view?.Preview ?? Entity.Null;
     public int SelectedPlate => _plate;
     public string ResultText => _resultText;
+    public string StatusText => _statusText;
     public bool RigReady => _rigReady;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
@@ -119,6 +121,7 @@ public sealed class ArmorEditorSystem : EntitySystem
         }
 
         if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
+        UpdatePieces();
 
         _view.UpdateCamera();
         if (_rigReady) UpdateHover();
@@ -164,11 +167,13 @@ public sealed class ArmorEditorSystem : EntitySystem
             : _protoIds.FirstOrDefault() ?? string.Empty;
         if (initial.Length > 0) LoadPrototype(initial);
         else SetStatus("No entity prototype has a Ragdoll component: author bone colliders in the Skeleton Collider Editor first.");
+        AttachPieces(root);
         _uiDirty = true;
     }
 
     private void Detach()
     {
+        DetachPieces();
         _view.Close();
         _root = _overlay = _status = _protoLabel = _profileLabel = _boneLabel = _plateLabel = _propLabel = _valueLabel = _layerLabel =
             _layerValue = _presetLabel = _weaponLabel = _resultLabel = _summaryLabel = _profileInput = _stepButton = Entity.Null;
@@ -220,6 +225,7 @@ public sealed class ArmorEditorSystem : EntitySystem
         SkeletonHierarchy.BuildBoneNameMap(_view.Preview, _boneLookup);
         _rigReady = true;
         if (_plate >= 0) SelectPlate(_plate);
+        RebuildPieceRows(); // the Bone row steps through the rig's bones
         SetStatus($"{_view.PreviewPrototype}: {_colliders?.Bodies.Count ?? 0} colliders, armor '{_working.ID}' has {_working.Plates.Count} plates.");
     }
 
@@ -230,13 +236,13 @@ public sealed class ArmorEditorSystem : EntitySystem
     [Event]
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
-        if (ev.Action.StartsWith("arm:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+        if (ev.Action.StartsWith("arm:", StringComparison.Ordinal) || IsPieceAction(ev.Action)) _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
     }
 
     [Event]
     public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
     {
-        if (ev.Action.StartsWith("arm:", StringComparison.Ordinal)) _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
+        if (ev.Action.StartsWith("arm:", StringComparison.Ordinal) || IsPieceAction(ev.Action)) _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
     }
 
     private static int Dir(string action) => action.EndsWith("next") || action.EndsWith("inc") ? 1 : -1;
@@ -245,6 +251,15 @@ public sealed class ArmorEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (HandlePieces(action, widget, text)) return;
+        bool wasDirty = _dirty;
+        HandleProfile(action, text);
+        // In pieces mode the layer / material / thickness controls edit the selected panel: that dirties the piece.
+        if (_pieceMode && _dirty && !wasDirty) { _dirty = false; _pieceDirty = true; }
+    }
+
+    private void HandleProfile(string action, string text)
+    {
         switch (action)
         {
             case "arm:proto-prev":
@@ -378,7 +393,7 @@ public sealed class ArmorEditorSystem : EntitySystem
         }
     }
 
-    private ArmorPlateDefinition? CurrentPlate => _plate >= 0 && _plate < _working.Plates.Count ? _working.Plates[_plate] : null;
+    private ArmorPlateDefinition? CurrentPlate => _pieceMode ? CurrentPanel : _plate >= 0 && _plate < _working.Plates.Count ? _working.Plates[_plate] : null;
 
     private ArmorLayerDefinition? CurrentLayer =>
         CurrentPlate is { Layers.Count: > 0 } p ? p.Layers[Math.Clamp(_layer, 0, p.Layers.Count - 1)] : null;
@@ -519,6 +534,7 @@ public sealed class ArmorEditorSystem : EntitySystem
         var input = TestInput().WithDirection(forward);
         Vector3 local = BoneRotation(body.Bone) is { } rot ? Vector3.Transform(normal, Quaternion.Inverse(rot)) : normal;
         DamageModel.CollectStack(_working, null, body.Bone, body.Zone, local, _stack);
+        PrependPanels(point, forward);
         var result = _damage.Evaluate(input, normal, _stack, body.Zone);
         _testPoint = point;
         _testNormal = normal;
@@ -589,7 +605,7 @@ public sealed class ArmorEditorSystem : EntitySystem
     private void RebuildProps()
     {
         _props.Clear();
-        if (CurrentPlate is { } p)
+        if (!_pieceMode && CurrentPlate is { } p)
         {
             _props.Add(new Prop("Coverage", () => p.CoverageDegrees >= 179.9f ? "full wrap" : D(p.CoverageDegrees),
                 d => p.CoverageDegrees = Math.Clamp(p.CoverageDegrees + d * (_coarse ? 20f : 5f), 5f, 180f)));
@@ -673,6 +689,7 @@ public sealed class ArmorEditorSystem : EntitySystem
                 }
             }
 
+            DrawPieceOverlay();
             if (_testPoint is { } tp)
             {
                 _view.Dot(_overlay, tp, TestColor, 9f);
@@ -714,7 +731,10 @@ public sealed class ArmorEditorSystem : EntitySystem
         SetText(_presetLabel, ArmorAuthoring.Presets[_presetIndex]);
         var body = SelectedBody;
         SetText(_boneLabel, body != null ? $"{body.Bone} ({body.Zone})" : "(click a collider)");
-        SetText(_plateLabel, CurrentPlate is { } p ? $"{_plate + 1}/{_working.Plates.Count} {p.Name}" : $"- /{_working.Plates.Count}");
+        if (_pieceMode)
+            SetText(_plateLabel, CurrentPanel is { } pn ? $"panel {_panel + 1}/{Piece.Panels.Count} {pn.Name}" : $"panel -/{(HasPiece ? Piece.Panels.Count : 0)}");
+        else
+            SetText(_plateLabel, CurrentPlate is { } p ? $"{_plate + 1}/{_working.Plates.Count} {p.Name}" : $"- /{_working.Plates.Count}");
         SetText(_propLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Name : "-");
         SetText(_valueLabel, _propIndex >= 0 && _propIndex < _props.Count ? _props[_propIndex].Show() : "-");
         if (CurrentPlate is { } cp)
@@ -722,7 +742,8 @@ public sealed class ArmorEditorSystem : EntitySystem
             SetText(_layerLabel, cp.Layers.Count > 0 ? $"Layer {Math.Clamp(_layer, 0, cp.Layers.Count - 1) + 1}/{cp.Layers.Count}" : "No layers");
             SetText(_layerValue, CurrentLayer is { } l ? $"{l.Material.Id} {l.ThicknessMm:0.##} mm" : "-");
             var collider = cp.Bone.Length > 0 ? _colliders?.Find(cp.Bone) : _colliders?.Bodies.FirstOrDefault(b => cp.Zones.Contains(b.Zone));
-            float mass = ArmorAuthoring.PlateMassKg(cp, collider, _damage.Material);
+            float mass = cp is ArmorPanelDefinition panelDef ? ArmorPieceAuthoring.PanelMassKg(panelDef, _damage.Material)
+                : ArmorAuthoring.PlateMassKg(cp, collider, _damage.Material);
             SetText(_summaryLabel, $"{string.Join(" / ", cp.Layers.Select(x => $"{x.Material.Id} {x.ThicknessMm:0.##}"))}\n{cp.TotalThicknessMm:0.#} mm, ~{mass:0.00} kg");
         }
         else
@@ -734,6 +755,7 @@ public sealed class ArmorEditorSystem : EntitySystem
         SetText(_weaponLabel, _weapons.Count > 0 ? _weapons[_weaponIndex] : "(no ammo)");
         SetText(_resultLabel, _resultText);
         SetText(_stepButton, _coarse ? "coarse" : "fine");
+        RefreshPieceUi();
     }
 
     private void SetStatus(string text)

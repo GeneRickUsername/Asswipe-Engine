@@ -56,6 +56,19 @@ public sealed class DamageSystem : EntitySystem
     private readonly QueryDescription _targets = new QueryDescription().WithAll<RagdollComponent, TransformComponent>();
     private readonly Dictionary<Entity, Dictionary<string, Entity>> _boneMaps = new();
     private readonly List<ArmorStackEntry> _stack = new();
+    private readonly List<ArmorPanelHit> _panels = new();
+    /// <summary>Where each <see cref="_stack"/> entry came from: a worn piece's panel, or a profile plate (Piece = Null).</summary>
+    private readonly List<(Entity Piece, int Index)> _sources = new();
+    [Dependency] private ArmorPieceSystem _pieces = default!;
+
+    /// <summary>How far in front of a body hit (m) worn armor pieces are looked for along the shot.</summary>
+    public float PieceSearchDistance = 1.2f;
+    /// <summary>
+    /// How far past the body hit (m) panels still count: hit colliders are simplified shapes, and a panel that sits
+    /// a little inside one (a helmet over a sphere head) is still in front of the flesh. Kept below a torso's depth so the
+    /// far side's plates never count.
+    /// </summary>
+    public float PieceInsideDepth = 0.1f;
     private readonly List<Entity> _candidates = new();
 
     /// <summary>Last hits (debug overlay, console, tests).</summary>
@@ -139,9 +152,40 @@ public sealed class DamageSystem : EntitySystem
         return found;
     }
 
-    /// <summary>Plates covering a hit, outermost first (editor preview, AI "where is it soft" queries).</summary>
-    public IReadOnlyList<ArmorStackEntry> ArmorAt(Entity target, string bone, HitZone zone, Vector3 worldNormal)
+    /// <summary>
+    /// Everything a shot along <paramref name="direction"/> crosses before reaching the body at <paramref name="hit"/>,
+    /// outermost first: the panels of worn armor pieces it actually passes through (each with its own facing), then the
+    /// profile plates covering the hit point.
+    /// </summary>
+    public IReadOnlyList<ArmorStackEntry> ArmorFor(in CharacterRayHit hit, Vector3 direction)
     {
+        _sources.Clear();
+        var pieceEntries = new List<ArmorStackEntry>();
+        if (direction.LengthSquared() > 1e-10f)
+        {
+            Vector3 dir = Vector3.Normalize(direction);
+            var from = hit.Point - (dir * PieceSearchDistance).ToDouble();
+            _pieces.CollectPanels(hit.Target, from, dir, PieceSearchDistance + PieceInsideDepth, _panels);
+            foreach (var ph in _panels)
+            {
+                float integrity = 1f;
+                if (ph.Piece.Has<ArmorPieceComponent>() && ph.Piece.Get<ArmorPieceComponent>().Integrity is { } pi && ph.Panel < pi.Length) integrity = pi[ph.Panel];
+                pieceEntries.Add(new ArmorStackEntry(ph.Definition, integrity, ph.Normal));
+                _sources.Add((ph.Piece, ph.Panel));
+            }
+        }
+        ArmorAt(hit.Target, hit.Bone, hit.Collider.Zone, hit.Normal, keepSources: true);
+        _stack.InsertRange(0, pieceEntries);
+        return _stack;
+    }
+
+    /// <summary>Plates covering a hit, outermost first (editor preview, AI "where is it soft" queries).</summary>
+    public IReadOnlyList<ArmorStackEntry> ArmorAt(Entity target, string bone, HitZone zone, Vector3 worldNormal) =>
+        ArmorAt(target, bone, zone, worldNormal, keepSources: false);
+
+    private IReadOnlyList<ArmorStackEntry> ArmorAt(Entity target, string bone, HitZone zone, Vector3 worldNormal, bool keepSources)
+    {
+        if (!keepSources) _sources.Clear();
         _stack.Clear();
         if (!target.Has<ArmorComponent>()) return _stack;
         ref var armor = ref target.Get<ArmorComponent>();
@@ -154,6 +198,7 @@ public sealed class DamageSystem : EntitySystem
         }
         Vector3 local = LocalNormal(target, bone, worldNormal);
         DamageModel.CollectStack(profile, armor.Integrity, bone, zone, local, _stack);
+        foreach (var e in _stack) _sources.Add((Entity.Null, profile.Plates.IndexOf(e.Plate)));
         return _stack;
     }
 
@@ -226,7 +271,7 @@ public sealed class DamageSystem : EntitySystem
             }
             if (!resolved)
             {
-                stack = ArmorAt(target, hit.Bone, zone, hit.Normal);
+                stack = ArmorFor(hit, input.Direction);
                 result = Evaluate(input, hit.Normal, stack, zone);
                 result.BodyDamage *= 1f - absorb;
                 if (defense == DefenseOutcome.Blocked) result.Impulse *= 1f - absorb * 0.6f;
@@ -237,21 +282,22 @@ public sealed class DamageSystem : EntitySystem
 
         if (!resolved)
         {
-            stack = ArmorAt(target, hit.Bone, zone, hit.Normal);
+            stack = ArmorFor(hit, input.Direction);
             result = Evaluate(input, hit.Normal, stack, zone);
         }
 
-        // 2. Wear the plates that took it.
-        if (target.Has<ArmorComponent>() && result.PlateWear is { Length: > 0 })
+        // 2. Wear the plates and panels that took it.
+        if (result.PlateWear is { Length: > 0 } && ReferenceEquals(stack, _stack))
         {
-            ref var armor = ref target.Get<ArmorComponent>();
-            var profile = Proto.TryIndex<ArmorProfilePrototype>(armor.Profile.Id ?? string.Empty);
-            if (profile != null && armor.Integrity != null)
-                for (int i = 0; i < stack.Count && i < result.PlateWear.Length; i++)
-                {
-                    int plate = profile.Plates.IndexOf(stack[i].Plate);
-                    if (plate >= 0) armor.Integrity[plate] = MathF.Max(0f, armor.Integrity[plate] - result.PlateWear[i]);
-                }
+            float[]? profileIntegrity = target.Has<ArmorComponent>() ? target.Get<ArmorComponent>().Integrity : null;
+            for (int i = 0; i < stack.Count && i < result.PlateWear.Length && i < _sources.Count; i++)
+            {
+                var (piece, index) = _sources[i];
+                float[]? integrity = piece == Entity.Null ? profileIntegrity
+                    : SkeletonHierarchy.IsAlive(piece) && piece.Has<ArmorPieceComponent>() ? piece.Get<ArmorPieceComponent>().Integrity : null;
+                if (integrity != null && index >= 0 && index < integrity.Length)
+                    integrity[index] = MathF.Max(0f, integrity[index] - result.PlateWear[i]);
+            }
         }
 
         // 3. Health (structural add first, then refs).
@@ -407,5 +453,7 @@ public sealed class DamageSystem : EntitySystem
         }
         if (target.Has<ArmorComponent>() && target.Get<ArmorComponent>().Integrity is { } integrity)
             Array.Fill(integrity, 1f);
+        foreach (var piece in _pieces.Worn(target))
+            if (piece.Get<ArmorPieceComponent>().Integrity is { } pi) Array.Fill(pi, 1f);
     }
 }
