@@ -307,4 +307,4 @@ Resources/MapImages
 # Direnv stuff
 .direnv/
 
-!Asset/Models/**/*.obj
+!Assets/Models/**/*.obj
