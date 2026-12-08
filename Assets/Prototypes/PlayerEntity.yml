@@ -55,16 +55,12 @@
       endEffectorBone: "foot.L"
       iterations: 12
       tolerance: 0.0005
-      bendAxis: [1.0, 0.0, 0.0]         # knees flex about the pelvis's side axis, so they always bend forward
-      poleFallback: [0.0, 0.0, 1.0]     # ... and point forward if the foot ever goes straight out sideways
       softReach: 0.02
       targetPosition: [0.20, 0.17, -0.03]
     - sourceBone: "thigh.R"
       endEffectorBone: "foot.R"
       iterations: 12
       tolerance: 0.0005
-      bendAxis: [1.0, 0.0, 0.0]         # knees flex about the pelvis's side axis, so they always bend forward
-      poleFallback: [0.0, 0.0, 1.0]     # ... and point forward if the foot ever goes straight out sideways
       softReach: 0.02
       targetPosition: [-0.20, 0.17, -0.03]
     - sourceBone: "upper_arm.L"      # shoulder joint -> elbow -> wrist (the clavicle bone stays animated, not IK'd)
@@ -72,8 +68,6 @@
       iterations: 12
       tolerance: 0.0005
       targetPosition: [0.31, 1.07, 0.15]
-      poleDirection: [0.25, 0.0, -1.0]  # elbow points back and slightly out, so the forearm bends forward
-      poleFallback: [0.3, -1.0, 0.0]    # ... and down and out when the hand reaches straight back
       softReach: 0.03
       avoidBody: true                   # elbow and forearm go around the torso and head capsules below
       limbRadius: 0.045
@@ -82,23 +76,17 @@
       effectorSocketPosition: [0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, 0.1365, 0.6589, 0.1066]
       effectorConeDegrees: 115.0          # the wrist bends at most this far off the forearm; the arm makes up the rest
-      poleFromEffector: [1.0, 0.0, 0.0]  # the back of the wrist: turning the hand over draws the elbow with it
-      poleFromEffectorWeight: 0.3
     - sourceBone: "upper_arm.R"
       endEffectorBone: "hand.R"
       iterations: 12
       tolerance: 0.0005
       targetPosition: [-0.31, 1.07, 0.15]
-      poleDirection: [-0.25, 0.0, -1.0]
-      poleFallback: [-0.3, -1.0, 0.0]
       softReach: 0.03
       avoidBody: true
       limbRadius: 0.045
       effectorSocketPosition: [-0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, -0.1365, -0.6589, 0.1066]
       effectorConeDegrees: 115.0
-      poleFromEffector: [-1.0, 0.0, 0.0]
-      poleFromEffectorWeight: 0.3
     # Body volumes the arms keep out of (bone position + rig-oriented offset, metres).
     avoidCapsules:
     - name: torso
@@ -114,7 +102,8 @@
       endOffset: [0.0, 0.14, 0.0]
       radius: 0.10
     # Knees and elbows are hinges about the bone's local X axis (checked against the rig: a positive angle is flexion,
-    # i.e. the lower leg swings back and the forearm swings forward). poleDirection on each chain picks the bend plane.
+    # i.e. the lower leg swings back and the forearm swings forward). There are no pole vectors: a fixed hinge (the knees)
+    # bends about its own axis, a twisting hinge (the elbows) keeps the plane the animated pose gives the arm.
     # The angle is measured between the upper and lower segment; the rest
     # pose is ~8 deg at the knees and ~27 deg at the elbows.
     constraints:

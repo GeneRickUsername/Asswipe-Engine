@@ -760,8 +760,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             {
                 EndEffectorBone = bone,
                 SourceBone = has ? authored.SourceBone ?? string.Empty : string.Empty,
-                MaxChainLength = has && !string.IsNullOrEmpty(authored.SourceBone) ? 0 : 2,
-                PoleDirection = has ? authored.PoleDirection : Vector3.Zero,
+                MaxChainLength = has && !string.IsNullOrEmpty(authored.SourceBone) ? authored.MaxChainLength : has && authored.MaxChainLength > 0 ? authored.MaxChainLength : 2,
                 Iterations = 16,
                 Tolerance = 0.0005f,
                 TargetRotation = Quaternion.Identity,

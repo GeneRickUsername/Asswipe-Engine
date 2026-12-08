@@ -1,11 +1,13 @@
 # IK Constraints Editor (Editor Selector > IK Constraints Editor). ConstraintsEditorSystem drives every named widget.
 # Edits an entity prototype's FabrikChainSource: per-joint limits (constraints: none / cone / hinge with axis, min/max
-# angle and twist) and per-chain pole direction, iterations and tolerance, with a live FABRIK preview of the selected
-# chain. Overlay: allowed hinge arc (green) and axis (magenta), cone rim, current bend (white, red at a limit), pole
-# (orange), reach circle, target and the effector-to-target miss line.
+# angle and twist) and the IK chains themselves (add / remove, effector bone, source bone or parent hops, solver tuning),
+# with a live preview of the selected chain. Chains have no pole vectors: a fixed hinge bends about its own axis, anything
+# else keeps the animated pose's plane. Overlay: allowed hinge arc (green) and axis (magenta), cone rim, current bend
+# (white, red at a limit), solved bend axis (orange), reach circle, target and the effector-to-target miss line.
 # Actions:
 #   ik:proto-prev / ik:proto-next          pick the previewed entity prototype (those with IK chains)
 #   ik:chain-prev / ik:chain-next          pick the chain that is solved live
+#   ik:chain-add / ik:chain-remove         add a chain ending at the selected joint (two parents up) / remove the selected chain
 #   ik:joint-prev / ik:joint-next          pick a joint of that chain
 #   ik:prop-select / ik:prop-set / ik:prop-dec / ik:prop-inc   property table rows (joint limit and chain settings)
 #   ik:prop-prev / ik:prop-next / ik:val-dec / ik:val-inc        the same edits by keyboard-style stepping; ik:step fine/coarse
@@ -107,6 +109,24 @@
           text: ">"
         - type: WidgetClickAction
           action: ik:chain-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "+ Chain at joint"
+        - type: WidgetClickAction
+          action: ik:chain-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "- Remove chain"
+        - type: WidgetClickAction
+          action: ik:chain-remove
     - widget: AnimEditorSection
       components:
       - type: WidgetText

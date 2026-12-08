@@ -295,40 +295,6 @@ public static class FabrikSolver
     }
 
     /// <summary>Shortest-arc rotation taking <paramref name="from"/> onto <paramref name="to"/>; identity for degenerate input.</summary>
-    /// <summary>
-    /// Turns every middle joint about the line through its two neighbours so it bends toward <paramref name="poleDirection"/>
-    /// (world space). Bone lengths, the root and the effector are unchanged, as is how far each joint is bent; only the plane
-    /// of the bend changes. This is the usual FABRIK pole constraint: run it on the start pose so the solver works in the
-    /// intended plane, and on the result so elbows point back and knees point forward whatever the solve converged to.
-    /// </summary>
-    public static void OrientToPole(Span<Vector3> positions, Vector3 poleDirection)
-    {
-        if (positions.Length < 3 || !(poleDirection.LengthSquared() > EpsilonSq) || !IsFinite(poleDirection))
-            return;
-
-        for (int i = 1; i < positions.Length - 1; i++)
-        {
-            Vector3 a = positions[i - 1];
-            Vector3 axis = positions[i + 1] - a;
-            if (!(axis.LengthSquared() > EpsilonSq)) continue;
-            axis = Vector3.Normalize(axis);
-
-            Vector3 joint = positions[i] - a;
-            Vector3 jointPerp = joint - axis * Vector3.Dot(joint, axis);
-            Vector3 polePerp = poleDirection - axis * Vector3.Dot(poleDirection, axis);
-
-            // A straight joint has no bend plane to turn, and a pole along the limb gives no direction.
-            if (!(jointPerp.LengthSquared() > 1e-10f) || !(polePerp.LengthSquared() > EpsilonSq)) continue;
-
-            jointPerp = Vector3.Normalize(jointPerp);
-            polePerp = Vector3.Normalize(polePerp);
-            float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(jointPerp, polePerp), axis), Vector3.Dot(jointPerp, polePerp));
-            if (!float.IsFinite(angle)) continue;
-
-            positions[i] = a + Vector3.Transform(joint, Quaternion.CreateFromAxisAngle(axis, angle));
-        }
-    }
-
     // ---------------------------------------------------------------------------------------------------------
     // Analytic two-bone solve (hip-knee-ankle, shoulder-elbow-wrist)
     // ---------------------------------------------------------------------------------------------------------
@@ -342,16 +308,17 @@ public static class FabrikSolver
 
     public struct TwoBoneSettings
     {
-        /// <summary>Direction the middle joint bends toward (solver space). Zero = use <see cref="HintNormal"/>.</summary>
-        public Vector3 Pole;
-        /// <summary>Used instead of <see cref="Pole"/> as the root-to-target line turns parallel to it (where a pole gives no direction).</summary>
-        public Vector3 PoleFallback;
         /// <summary>
-        /// Without a pole: the axis the middle joint should flex about (e.g. the pelvis's side axis for knees). The bend
-        /// plane is the one through the limb that is most nearly perpendicular to it, so the joint can never fold the wrong
-        /// way and the bone above it never has to twist round.
+        /// The axis the middle joint flexes about (solver space): a fixed-plane hinge's own axis. The bend plane is the one
+        /// through the limb most nearly perpendicular to it, and positive bends turn about it, so the joint never folds the
+        /// wrong way. Zero = no axis (the current pose decides).
         /// </summary>
         public Vector3 HintNormal;
+        /// <summary>
+        /// Keep the bend plane the joints have in the current (animated) pose, using <see cref="HintNormal"/> only when that
+        /// pose is straight: for joints whose limit leaves the plane free (twisting hinges, cones, no limit).
+        /// </summary>
+        public bool KeepCurrentPlane;
         /// <summary>Bend range of the middle joint in radians: 0 = straight.</summary>
         public float MinBend, MaxBend;
         /// <summary>Distance (m) before full extension where reach starts to ease out instead of snapping straight.</summary>
@@ -361,7 +328,7 @@ public static class FabrikSolver
     }
 
     /// <summary>
-    /// Closed-form two-bone IK: the middle joint lies in the plane through the root, the target and the pole, at the one
+    /// Closed-form two-bone IK: the middle joint lies in the bend plane through the root and the target, at the one
     /// place both bone lengths allow. Unlike iterating FABRIK it has no previous-frame state, no convergence to miss and
     /// no second basin to fall into, so the same target always gives the same pose.
     /// <list type="bullet">
@@ -369,14 +336,15 @@ public static class FabrikSolver
     /// can never flip the joint to its other side.</item>
     /// <item>Near full extension the reach eases out over <see cref="TwoBoneSettings.SoftReach"/>, so the limb does not
     /// pop straight when a target crosses its length (the source of arm jitter with hands raised past the head).</item>
-    /// <item>The pole is blended into its fallback as the limb lines up with it, so the bend plane never spins.</item>
+    /// <item>The bend plane comes from the middle joint's hinge axis, or from the current pose's bend for joints free to
+    /// twist; the two are blended as the limb lines up with the axis, so the plane never spins.</item>
     /// <item>With capsules, a target inside one is pushed to its surface, and the bend plane is turned about the
     /// root-to-target line by the smallest angle that takes both bones out of every capsule (elbows swing out
     /// around the torso instead of cutting through it).</item>
     /// </list>
     /// </summary>
     /// <param name="positions">Three joints; [0] is the fixed root, [1] and [2] are written.</param>
-    /// <param name="bendNormal">Unit normal of the solved bend plane: cross(pole side, root-to-effector), the direction a
+    /// <param name="bendNormal">Unit normal of the solved bend plane: cross(bend side, root-to-effector), the direction a
     /// positive hinge rotation turns about.</param>
     public static Result SolveTwoBone(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, in TwoBoneSettings s,
         ReadOnlySpan<Capsule> avoid, float tolerance, out Vector3 bendNormal)
@@ -442,27 +410,20 @@ public static class FabrikSolver
         return Vector3.Distance(positions[2], wanted) <= tol ? Result.Reached : Result.Unreachable;
     }
 
-    /// <summary>Unit direction, perpendicular to <paramref name="axis"/>, the middle joint goes toward.</summary>
+    /// <summary>
+    /// Unit direction, perpendicular to <paramref name="axis"/>, the middle joint goes toward: from the hinge axis
+    /// (<see cref="TwoBoneSettings.HintNormal"/>), or the current pose's bend (<see cref="TwoBoneSettings.KeepCurrentPlane"/>),
+    /// each falling back on the other where it stops giving a direction.
+    /// </summary>
     private static Vector3 PoleSide(Vector3 axis, in TwoBoneSettings s, ReadOnlySpan<Vector3> current)
     {
         Vector3 Perp(Vector3 v) => v - axis * Vector3.Dot(v, axis);
 
-        float poleLen = s.Pole.Length();
-        if (poleLen > Epsilon)
-        {
-            Vector3 p = Perp(s.Pole / poleLen);
-            float w = SmoothStep(0.15f, 0.45f, p.Length()); // 1 = the pole alone is well defined
-            Vector3 blended = p;
-            if (w < 1f)
-            {
-                Vector3 f = s.PoleFallback.LengthSquared() > EpsilonSq ? Perp(Vector3.Normalize(s.PoleFallback)) : Vector3.Zero;
-                if (f.LengthSquared() > EpsilonSq)
-                {
-                    blended = p * w + Vector3.Normalize(f) * (1f - w) * MathF.Max(p.Length(), 0.15f);
-                }
-            }
-            if (TryNormalize(blended, out var side)) return side;
-        }
+        Vector3 kept = Vector3.Zero;
+        bool hasCurrent = current.Length == 3
+                          && Perp(current[1] - current[0]).Length() > 0.02f * MathF.Max(1e-3f, (current[1] - current[0]).Length())
+                          && TryNormalize(Perp(current[1] - current[0]), out kept);
+        if (s.KeepCurrentPlane && hasCurrent) return kept;
 
         if (TryNormalize(s.HintNormal, out var n))
         {
@@ -470,17 +431,11 @@ public static class FabrikSolver
             Vector3 h = Vector3.Cross(axis, n);
             float w = SmoothStep(0.15f, 0.45f, h.Length());
             Vector3 blended = h;
-            if (w < 1f && s.PoleFallback.LengthSquared() > EpsilonSq)
-            {
-                Vector3 f = Perp(Vector3.Normalize(s.PoleFallback));
-                if (TryNormalize(f, out f)) blended = h * w + f * (1f - w) * MathF.Max(h.Length(), 0.15f);
-            }
+            if (w < 1f && hasCurrent) blended = h * w + kept * (1f - w) * MathF.Max(h.Length(), 0.15f);
             if (TryNormalize(blended, out var fromHint)) return fromHint;
         }
 
-        if (current.Length == 3 && TryNormalize(Perp(current[1] - current[0]), out var kept))
-            return kept;
-
+        if (hasCurrent) return kept;
         return AnyPerpendicular(axis);
     }
 
