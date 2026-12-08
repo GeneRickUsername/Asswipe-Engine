@@ -3,6 +3,10 @@
 - type: entity
   id: SteelHelmet
   components:
+  # The helmet's model, in the Head socket's frame like the panels below. With a model the panels are not drawn as
+  # boxes in game: they stay the hit geometry (the Armor Editor shows them as wireframes over the model).
+  - type: LoadMesh
+    meshPath: "Assets/Models/helmet.obj"
   - type: ArmorPiece
     name: "Steel helmet"
     socket: "Head"

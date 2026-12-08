@@ -39,6 +39,11 @@ public struct ArmorPieceComponent : IComponent
     [YamlIgnore] public Quaternion WornRotation;
     /// <summary>Per-panel integrity (1 = new, 0 = destroyed), indexed like <see cref="Panels"/>.</summary>
     [YamlIgnore] public float[]? Integrity;
+    /// <summary>
+    /// Don't draw the panels as solid boxes (the Armor Editor draws them as wireframes instead). A piece with its own
+    /// model (LoadMesh / RenderMesh) never draws the boxes: the model is the look, the panels stay the hit geometry.
+    /// </summary>
+    [YamlIgnore] public bool HidePanelBoxes;
 
     public ArmorPieceComponent()
     {
@@ -53,6 +58,7 @@ public struct ArmorPieceComponent : IComponent
         WornOffset = Vector3.Zero;
         WornRotation = Quaternion.Identity;
         Integrity = null;
+        HidePanelBoxes = false;
     }
 }
 

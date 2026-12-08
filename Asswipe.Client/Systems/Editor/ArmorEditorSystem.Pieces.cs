@@ -1,32 +1,44 @@
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.YAML;
+using Silk.NET.Input;
 using Silk.NET.Maths;
 using PieceRow = Asswipe.Client.Systems.UI.PropertyTable.Row;
 
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
-/// Armor Editor, pieces mode: armor as entities. A piece is any entity prototype with an <see cref="ArmorPieceComponent"/>:
-/// a fit on a bone (bone, offset, rotation) and flat panels (position, rotation, size in the piece's frame), each panel
-/// an <see cref="ArmorPlateDefinition"/> with its own layers. The piece being edited is spawned and worn on the preview, so
-/// edits show at once and "Test hit" goes through its panels before the profile's plates, the same way
-/// <see cref="DamageSystem"/> resolves hits in game.
+/// Armor Editor, pieces mode (the default): armor as standalone entities, edited with no character loaded. A piece is
+/// any entity prototype with an <see cref="ArmorPieceComponent"/> (a helmet, a belt, a breastplate, a chitin plate): its
+/// own model (LoadMesh: a mesh or a skinned mesh) is shown at the stage as it is, and its panels (flat plates with a
+/// position, rotation and size in the piece's frame, each an <see cref="ArmorPlateDefinition"/> with its own layers) are
+/// drawn over it as wireframe boxes, as thick as their layers.
+///
+/// <para>A piece has 0..N panels. "+ Panel" adds one (at the clicked point, facing out), clicking a panel selects it, the
+/// gizmo moves and turns it, "Scale -/+" and the Width / Height / Scale rows size it, Mirror copies it across the piece's
+/// X = 0 plane, and the plate / layer controls on the left edit its layers. "Test hit" shoots the selected round from the
+/// camera through the panels at the clicked point. Save rewrites only the ArmorPiece block of the piece's file.</para>
+///
+/// <para>The piece frame is the frame of the armor socket it is worn at (see InventorySocket): pieces made for the same
+/// socket share it, so one socket fit seats every one of them. The piece's own bone and fit (the "Default fit" rows) are
+/// only used when no inventory socket places it.</para>
 ///
 /// <para>"Import / new" takes the id typed in the field: an existing piece is loaded; any other entity prototype gets an
 /// ArmorPiece component added to it (Save appends it to that entity's file); an unknown id starts a new piece that Save
-/// writes to <c>Assets/Prototypes/Armor/Pieces/&lt;id&gt;.yml</c>.</para>
-///
-/// While the mode is on, the plate arrows and the layer / material / thickness controls edit the selected panel.
+/// writes to <c>Assets/Prototypes/Armor/Pieces/&lt;id&gt;.yml</c>. "Edit: profile" switches to the armor profile mode,
+/// the only one that loads a character (plates on its bone colliders).</para>
 /// </summary>
 public sealed partial class ArmorEditorSystem
 {
@@ -34,9 +46,13 @@ public sealed partial class ArmorEditorSystem
     [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     private static readonly Vector4 PanelColor = new(1.0f, 0.55f, 0.15f, 1.0f);
-    private static readonly Vector4 OtherPanelColor = new(0.3f, 0.95f, 0.5f, 0.7f);
+    private static readonly Vector4 OtherPanelColor = new(0.3f, 0.95f, 0.5f, 0.75f);
+    private static readonly Vector4 HoverPanelColor = new(1.0f, 0.3f, 0.25f, 1.0f);
 
-    private bool _pieceMode;
+    /// <summary>The piece floats this high above the stage (clear of the floor).</summary>
+    public const float PieceLift = 1.2f;
+
+    private bool _pieceMode = true;
     private readonly List<string> _pieceIds = new();
     private int _pieceIndex = -1;
     private string _pieceId = string.Empty;
@@ -46,9 +62,18 @@ public sealed partial class ArmorEditorSystem
     private PropertyTable? _pieceTable;
     private readonly List<PieceRow> _pieceRows = new();
     private int _pieceRow;
-    private Entity _pieceLabel, _pieceInput, _pieceSummary, _pieceTableWidget, _modeButton, _wearButton;
-    private bool _pieceWorn = true;
+    private Entity _pieceLabel, _pieceInput, _pieceSummary, _pieceTableWidget, _modeButton, _gizmoSpaceButton;
+    private readonly List<Entity> _profileOnly = new();
     private readonly List<ArmorPanelHit> _panelHits = new();
+    private int _hoverPanel = -1;
+
+    /// <summary>Moves and turns the selected panel (pieces mode).</summary>
+    public TransformGizmo Gizmo { get; } = new();
+    public int HoveredPanel => _hoverPanel;
+    public Vector3D<double> CameraPosition => SkeletonHierarchy.IsAlive(_view.Camera) ? _view.Camera.Get<TransformComponent>().Position : PreviewOrigin;
+
+    /// <summary>Where the piece's frame sits: above the stage in pieces mode, beside the character in profile mode.</summary>
+    public Vector3D<double> PieceOrigin => _view.Origin + new Vector3D<double>(_pieceMode ? 0.0 : 0.9, PieceLift, 0.0);
 
     public bool PieceMode => _pieceMode;
     public Entity PieceEntity => _piece;
@@ -88,7 +113,9 @@ public sealed partial class ArmorEditorSystem
         _pieceSummary = Proto.FindWidget(root, "PieceSummary");
         _pieceTableWidget = Proto.FindWidget(root, "PieceTable");
         _modeButton = Proto.FindWidget(root, "ModeButton");
-        _wearButton = Proto.FindWidget(root, "WearButton");
+        _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
+        _profileOnly.Clear();
+        for (int i = 1; Proto.FindWidget(root, "ProfileOnly" + i) is var w && w != Entity.Null; i++) _profileOnly.Add(w);
         (_pieceTable ??= new PropertyTable(Proto, "armp", visibleRows: 5, nameWidth: 110f, valueWidth: 112f)).Detach();
         RefreshPieceList(null);
         if (!HasPiece && _pieceIds.Count > 0) LoadPiece(_pieceIds[0]);
@@ -98,8 +125,9 @@ public sealed partial class ArmorEditorSystem
     {
         DropPiece();
         _pieceTable?.Detach();
-        _pieceLabel = _pieceInput = _pieceSummary = _pieceTableWidget = _modeButton = _wearButton = Entity.Null;
-        _pieceMode = false;
+        _pieceLabel = _pieceInput = _pieceSummary = _pieceTableWidget = _modeButton = _gizmoSpaceButton = Entity.Null;
+        _profileOnly.Clear();
+        _pieceMode = true; // the editor always opens on pieces
     }
 
     private void DropPiece()
@@ -128,24 +156,51 @@ public sealed partial class ArmorEditorSystem
         _pieceIndex = _pieceIds.IndexOf(_pieceId);
     }
 
-    /// <summary>Keeps the piece on the current preview (the preview is respawned when the entity prototype changes).</summary>
+    /// <summary>Keeps the piece standing on its own at <see cref="PieceOrigin"/> (never worn in the editor).</summary>
     private void UpdatePieces()
     {
         if (!HasPiece) return;
         ref var p = ref Piece;
-        var preview = _view.Preview;
-        if (_pieceWorn && SkeletonHierarchy.IsAlive(preview) && p.Wearer != preview) Rewear();
-        if (!_pieceWorn && p.Wearer != Entity.Null) _pieces.Unequip(_piece);
+        if (p.Wearer != Entity.Null) _pieces.Unequip(_piece);
+        p.HidePanelBoxes = _pieceMode; // pieces mode draws them as wireframes
+        if (p.Integrity == null || p.Integrity.Length != p.Panels.Count) p.Integrity = Enumerable.Repeat(1f, p.Panels.Count).ToArray();
+        ref var t = ref _piece.Get<TransformComponent>();
+        t.Position = PieceOrigin;
+        t.Rotation = Quaternion.Identity;
+        t.Scale = Vector3.One;
+        t.WorldMatrix = t.LocalMatrix;
     }
 
-    /// <summary>Re-applies the authored fit and resets integrity to the panel count (after fit or panel-list edits).</summary>
+    /// <summary>Resets integrity to the panel count (after panel-list edits).</summary>
     private void Rewear()
     {
         if (!HasPiece) return;
-        ref var p = ref Piece;
-        p.Integrity = null;
-        if (_pieceWorn && SkeletonHierarchy.IsAlive(_view.Preview)) _pieces.Wear(_view.Preview, _piece);
-        else p.Integrity = Enumerable.Repeat(1f, p.Panels.Count).ToArray();
+        Piece.Integrity = Enumerable.Repeat(1f, Piece.Panels.Count).ToArray();
+    }
+
+    /// <summary>Points the camera at the piece's panels (or its origin when it has none).</summary>
+    public void FramePiece()
+    {
+        Vector3 min = new(-0.1f), max = new(0.1f);
+        if (HasPiece && Piece.Panels.Count > 0)
+        {
+            min = new Vector3(float.MaxValue);
+            max = new Vector3(float.MinValue);
+            foreach (var panel in Piece.Panels)
+            {
+                Vector3 h = new(MathF.Abs(panel.Size.X) * 0.5f, MathF.Abs(panel.Size.Y) * 0.5f, 0f);
+                for (int k = 0; k < 4; k++)
+                {
+                    var c = panel.Position + Vector3.Transform(new Vector3((k & 1) != 0 ? h.X : -h.X, (k & 2) != 0 ? h.Y : -h.Y, 0f), panel.SafeRotation);
+                    min = Vector3.Min(min, c);
+                    max = Vector3.Max(max, c);
+                }
+            }
+        }
+        _view.FocusOffset = (PieceOrigin - _view.Origin).ToFloat() + (min + max) * 0.5f;
+        _view.Distance = Math.Clamp((max - min).Length() * 2.4f, 0.5f, 6f);
+        _view.Yaw = 0.6f;
+        _view.Pitch = 0.3f;
     }
 
     // =====================================================================================================
@@ -165,16 +220,17 @@ public sealed partial class ArmorEditorSystem
         var proto = Proto.TryGetEntityPrototype(id);
         bool isPiece = proto != null && proto.Components.Keys.Any(k => string.Equals(k, ArmorPieceAuthoring.ComponentName, StringComparison.OrdinalIgnoreCase));
         ArmorPieceComponent authored;
+        LoadMeshComponent? model = null;
         string how;
+        // Spawn a throwaway copy to read the authored component (prototype inheritance included) and the model, then edit
+        // a bare entity with just those: the prototype's physics or gameplay components stay out of the editor.
+        var probe = proto != null ? Proto.SpawnFromPrototype(id) : Entity.Null;
+        bool alive = SkeletonHierarchy.IsAlive(probe);
+        if (alive && probe.Has<LoadMeshComponent>() && !string.IsNullOrEmpty(probe.Get<LoadMeshComponent>().MeshPath)) model = probe.Get<LoadMeshComponent>();
         if (isPiece)
         {
-            // Spawn a throwaway copy just to read the authored component (prototype inheritance included), then edit a bare
-            // entity: the piece's own mesh / physics stay out of the editor.
-            var probe = Proto.SpawnFromPrototype(id);
-            authored = SkeletonHierarchy.IsAlive(probe) && probe.Has<ArmorPieceComponent>()
-                ? ArmorPieceAuthoring.Clone(probe.Get<ArmorPieceComponent>()) : new ArmorPieceComponent();
-            if (SkeletonHierarchy.IsAlive(probe)) DespawnEntity(probe);
-            how = $"Piece '{id}': {authored.Panels.Count} panels on '{authored.Bone}'.";
+            authored = alive && probe.Has<ArmorPieceComponent>() ? ArmorPieceAuthoring.Clone(probe.Get<ArmorPieceComponent>()) : new ArmorPieceComponent();
+            how = $"Piece '{id}': {authored.Panels.Count} panels{(model is { } m ? $", model {Path.GetFileName(m.MeshPath)}" : ", no model")}.";
         }
         else
         {
@@ -183,17 +239,24 @@ public sealed partial class ArmorEditorSystem
                 ? $"'{id}' is an entity without armor: it gets an ArmorPiece component. Add panels, then Save writes it into its file."
                 : $"'{id}' is new: add panels, then Save writes Armor/Pieces/{id}.yml.";
         }
+        if (alive) DespawnEntity(probe);
         if (string.IsNullOrEmpty(authored.Name)) authored.Name = id;
+        authored.HidePanelBoxes = _pieceMode;
+        authored.Integrity = Enumerable.Repeat(1f, authored.Panels.Count).ToArray();
 
         _piece = SpawnEntity();
-        AddComponent(_piece, new TransformComponent { Position = PreviewOrigin, Rotation = Quaternion.Identity, Scale = Vector3.One });
+        AddComponent(_piece, new TransformComponent { Position = PieceOrigin, Rotation = Quaternion.Identity, Scale = Vector3.One });
+        _piece.Get<TransformComponent>().WorldMatrix = _piece.Get<TransformComponent>().LocalMatrix;
+        AddComponent(_piece, new TransformDirtyComponent());
         AddComponent(_piece, authored);
+        if (model is { } mesh) AddComponent(_piece, mesh);
         _pieceId = id;
         _panel = authored.Panels.Count > 0 ? 0 : -1;
         _layer = 0;
         _pieceDirty = !isPiece;
-        Rewear();
+        _testPoint = null;
         RefreshPieceList(isPiece ? null : id);
+        if (_pieceMode) FramePiece();
         SetText(_pieceInput, id);
         RebuildPieceRows();
         if (_pieceMode) RebuildProps();
@@ -266,11 +329,16 @@ public sealed partial class ArmorEditorSystem
                 }
                 return true;
             }
-            case "arm:piece-wear":
-                _pieceWorn = !_pieceWorn;
-                Rewear();
-                if (!_pieceWorn && HasPiece) _pieces.Unequip(_piece);
-                SetStatus(_pieceWorn ? "The piece is worn on the preview." : "The piece is off (hidden from hits).");
+            case "arm:piece-focus":
+                FramePiece();
+                return true;
+            case "arm:panel-scale-dec":
+            case "arm:panel-scale-inc":
+                ScalePanel(action.EndsWith("inc") ? (_coarse ? 1.25f : 1.1f) : 1f / (_coarse ? 1.25f : 1.1f));
+                return true;
+            case "arm:gizmo-space":
+                Gizmo.Local = !Gizmo.Local;
+                SetStatus(Gizmo.Local ? "Gizmo axes follow the panel." : "Gizmo axes follow the piece frame.");
                 return true;
             case "arm:piece-save":
                 SavePiece();
@@ -303,14 +371,38 @@ public sealed partial class ArmorEditorSystem
         return false;
     }
 
+    /// <summary>
+    /// Pieces mode (no character: the piece stands alone, panels as wireframes) or profile mode (a character with its bone
+    /// colliders, for armor profiles).
+    /// </summary>
     public void SetPieceMode(bool on)
     {
         _pieceMode = on;
         _layer = 0;
+        _testPoint = null;
+        _resultText = string.Empty;
+        if (on)
+        {
+            _view.DespawnPreview();
+            _rigReady = false;
+            _boneLookup.Clear();
+            _bodyIndex = _hoveredBody = -1;
+            _view.FocusOffset = new Vector3(0f, PieceLift, 0f);
+        }
+        else
+        {
+            string initial = _protoIds.Contains(_view.PreviewPrototype) ? _view.PreviewPrototype
+                : _protoIds.Contains(DefaultPrototype) ? DefaultPrototype : _protoIds.FirstOrDefault() ?? string.Empty;
+            if (initial.Length > 0) LoadPrototype(initial);
+            _view.FocusOffset = new Vector3(0f, 1.0f, 0f);
+            _view.Distance = 3.2f;
+        }
+        UpdatePieces();
+        if (on) FramePiece();
         RebuildProps();
         RebuildPieceRows();
-        SetStatus(on ? "Editing armor pieces: the plate and layer controls now act on the selected panel."
-                     : "Editing the armor profile (plates on colliders).");
+        SetStatus(on ? "Editing armor pieces: the piece on its own, its panels as wireframes. The plate and layer controls act on the selected panel."
+                     : "Editing an armor profile (plates on a character's colliders).");
     }
 
     public void SelectPanel(int index)
@@ -416,6 +508,68 @@ public sealed partial class ArmorEditorSystem
         SetStatus($"'{panel.Name}' now faces the camera.");
     }
 
+    /// <summary>Scales the selected panel's width and height by <paramref name="factor"/> about its centre.</summary>
+    public void ScalePanel(float factor)
+    {
+        if (CurrentPanel is not { } panel) { SetStatus("Select a panel to scale."); return; }
+        panel.Size = new Vector2(MathF.Max(0.01f, panel.Size.X * factor), MathF.Max(0.01f, panel.Size.Y * factor));
+        _pieceDirty = true;
+        _uiDirty = true;
+        SetStatus($"'{panel.Name}' is {panel.Size.X * 100f:0.#} x {panel.Size.Y * 100f:0.#} cm.");
+    }
+
+    /// <summary>The gizmo moves / turns the selected panel; clicking a panel selects it and sets the test point.</summary>
+    private void UpdatePieceGizmoAndPicking()
+    {
+        _hoverPanel = -1;
+        if (!HasPiece || !PieceFrame(out var origin, out var prot)) return;
+        var eye = CameraPosition;
+        bool allow = !Input.IsMouseCapturedByUi;
+        if (CurrentPanel is { } panel)
+        {
+            ArmorPieceSystem.PanelWorld(panel, origin, prot, out var pos, out var rot);
+            if (Gizmo.Update(ref pos, ref rot, eye, allow)) SetPanelWorld(pos, rot);
+            if (Gizmo.Dragging || Gizmo.Hover != TransformGizmo.Handle.None) return;
+        }
+        if (!allow || !EditorViewport.TryMouseRay(out var ro, out var rd)) return;
+        if (!PickPanel(ro, rd, out var hit)) return;
+        _hoverPanel = hit.Panel;
+        if (Input.IsMouseButtonPressed(MouseButton.Left)) ClickPanel(ro, rd, hit);
+    }
+
+    /// <summary>Puts the selected panel at a world pose (what a gizmo drag does), stored in the piece's frame.</summary>
+    public bool SetPanelWorld(Vector3D<double> position, Quaternion rotation)
+    {
+        if (CurrentPanel is not { } panel || !PieceFrame(out var origin, out var prot)) return false;
+        var inv = Quaternion.Inverse(prot);
+        panel.Position = Vector3.Transform((position - origin).ToFloat(), inv);
+        panel.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(rotation), inv));
+        _pieceDirty = true;
+        _uiDirty = true;
+        return true;
+    }
+
+    /// <summary>The nearest panel of the working piece the ray enters.</summary>
+    public bool PickPanel(Vector3D<double> origin, Vector3 direction, out ArmorPanelHit hit)
+    {
+        hit = default;
+        _panelHits.Clear();
+        if (!HasPiece) return false;
+        _pieces.AddPanels(_piece, origin, direction, 1000f, _panelHits);
+        if (_panelHits.Count == 0) return false;
+        hit = _panelHits.MinBy(h => h.Distance);
+        return true;
+    }
+
+    /// <summary>Selects the panel the ray hit and puts the test point where it entered (tests use this too).</summary>
+    public void ClickPanel(Vector3D<double> origin, Vector3 direction, ArmorPanelHit hit)
+    {
+        SelectPanel(hit.Panel);
+        _testPoint = origin + (Vector3.Normalize(direction) * hit.Distance).ToDouble();
+        _testNormal = hit.Normal;
+        SetStatus($"'{hit.Definition.Name}' selected.");
+    }
+
     private static Quaternion FromTo(Vector3 a, Vector3 b)
     {
         float d = Vector3.Dot(a, b);
@@ -485,19 +639,18 @@ public sealed partial class ArmorEditorSystem
                 if (bones.Count == 0) return;
                 int i = bones.IndexOf(P().Bone);
                 P().Bone = bones[((i < 0 ? 0 : i) + d + bones.Count) % bones.Count];
-                Rewear();
             }, SetText: s =>
             {
                 s = s.Trim();
-                if (s.Length > 0 && !_boneLookup.ContainsKey(s)) return false;
+                if (s.Length > 0 && _boneLookup.Count > 0 && !_boneLookup.ContainsKey(s)) return false; // no rig in pieces mode: any name
                 P().Bone = s;
-                Rewear();
                 return true;
             }));
-            CmRow("Fit X (left)", () => P().Offset.X, v => { P().Offset.X = v; Rewear(); });
-            CmRow("Fit Y (up)", () => P().Offset.Y, v => { P().Offset.Y = v; Rewear(); });
-            CmRow("Fit Z (fwd)", () => P().Offset.Z, v => { P().Offset.Z = v; Rewear(); });
-            AngleRows("Fit", () => P().Rotation, q => { P().Rotation = q; Rewear(); });
+            // The piece's own fit on its bone, used only when no inventory socket places it.
+            CmRow("Fit X (left)", () => P().Offset.X, v => P().Offset.X = v);
+            CmRow("Fit Y (up)", () => P().Offset.Y, v => P().Offset.Y = v);
+            CmRow("Fit Z (fwd)", () => P().Offset.Z, v => P().Offset.Z = v);
+            AngleRows("Fit", () => P().Rotation, q => P().Rotation = q);
 
             if (CurrentPanel is { } panel)
             {
@@ -507,6 +660,18 @@ public sealed partial class ArmorEditorSystem
                 CmRow("Panel Z", () => panel.Position.Z, v => panel.Position.Z = v);
                 CmRow("Width", () => panel.Size.X, v => panel.Size.X = MathF.Max(0.01f, v));
                 CmRow("Height", () => panel.Size.Y, v => panel.Size.Y = MathF.Max(0.01f, v));
+                // Uniform scale of width and height; typed as a factor (1.2 = 20% bigger) or a percentage (120%).
+                _pieceRows.Add(new PieceRow("Scale", () => "100 %", d => ScalePanel(MathF.Pow(_coarse ? 1.25f : 1.05f, d)),
+                    SetText: t =>
+                    {
+                        t = t.Trim();
+                        bool pct = t.EndsWith('%');
+                        if (!float.TryParse(t.TrimEnd('%', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out float f) || !float.IsFinite(f)) return false;
+                        if (pct || f > 10f) f /= 100f;
+                        if (f <= 0.01f) return false;
+                        ScalePanel(f);
+                        return true;
+                    }));
                 AngleRows("Panel", () => panel.SafeRotation, q => panel.Rotation = q);
                 _pieceRows.Add(new PieceRow("Order (outer >)", () => panel.Order.ToString(CultureInfo.InvariantCulture), d => panel.Order += d, v => panel.Order = (int)MathF.Round(v)));
                 _pieceRows.Add(new PieceRow("Shade", () => $"{panel.Color.X:0.00}", d =>
@@ -528,7 +693,7 @@ public sealed partial class ArmorEditorSystem
     /// <summary>Puts the working piece's panels that the test ray crosses in front of the profile stack.</summary>
     private void PrependPanels(Vector3D<double> point, Vector3 forward)
     {
-        if (!HasPiece || Piece.Wearer == Entity.Null) return;
+        if (!HasPiece || (!_pieceMode && Piece.Wearer == Entity.Null)) return;
         var from = point - (forward * _damage.PieceSearchDistance).ToDouble();
         _panelHits.Clear();
         _pieces.AddPanels(_piece, from, forward, _damage.PieceSearchDistance + _damage.PieceInsideDepth, _panelHits);
@@ -541,36 +706,80 @@ public sealed partial class ArmorEditorSystem
         }
     }
 
+    /// <summary>
+    /// The piece frame's axes and every panel as a wireframe box (its rectangle at the outer face and inner face, as thick
+    /// as its layers), the selected one thicker with its facing arrow and the gizmo.
+    /// </summary>
+    /// <summary>
+    /// Shoots the selected round / weapon from the camera through the piece's panels at the clicked point (or the selected
+    /// panel's centre): every panel the line crosses, outermost first, each with its own slope, as DamageSystem stacks them.
+    /// </summary>
+    public void TestPieceHit()
+    {
+        if (!HasPiece || !PieceFrame(out var origin, out var prot)) { SetStatus("Load a piece first."); return; }
+        _view.Basis(out Vector3 forward, out _, out _);
+        Vector3D<double> point;
+        if (_testPoint is { } tp) point = tp;
+        else if (CurrentPanel is { } panel) { ArmorPieceSystem.PanelWorld(panel, origin, prot, out point, out _); }
+        else { SetStatus("Click a panel to test a hit."); return; }
+        _stack.Clear();
+        PrependPanels(point, forward);
+        if (_stack.Count == 0) { _resultText = "The shot from the camera misses every panel there."; SetStatus(_resultText); return; }
+        var zone = PieceZone(Piece.Socket);
+        var result = _damage.Evaluate(TestInput().WithDirection(forward), _stack[0].Normal, _stack, zone);
+        _testPoint = point;
+        _resultText = $"{_weapons[_weaponIndex]} -> {_pieceId} ({zone})\n{string.Join(" + ", _stack.Select(x => x.Plate.Name))}\n{result.Outcome}: {result.BodyDamage:0.0} dmg, {result.Impulse:0.0} N*s\n" +
+                      $"obliq {result.ObliquityDegrees:0} deg, {result.LayersPierced} layers pierced\nexit {result.ResidualVelocityMps:0} m/s, recoil {result.Recoil:0.00}";
+        SetStatus($"Test: {result.Outcome}, {result.BodyDamage:0.0} damage through {_stack.Count} panel(s).");
+    }
+
+    /// <summary>Body zone a socket's piece protects (for the test hit's damage numbers).</summary>
+    private static HitZone PieceZone(string socket)
+    {
+        string s = socket.ToLowerInvariant();
+        if (s.Contains("head")) return HitZone.Head;
+        if (s.Contains("neck")) return HitZone.Neck;
+        if (s.Contains("waist") || s.Contains("hip") || s.Contains("pelvis")) return HitZone.Pelvis;
+        if (s.Contains("chest") || s.Contains("torso") || s.Contains("back")) return HitZone.Chest;
+        return HitZone.Other;
+    }
+
     private void DrawPieceOverlay()
     {
         if (!_pieceMode || !HasPiece || !PieceFrame(out var pos, out var rot)) return;
-        // Piece frame axes.
-        _view.Line(_overlay, pos, pos + (Vector3.Transform(Vector3.UnitX, rot) * 0.06f).ToDouble(), new Vector4(1f, 0.3f, 0.3f, 1f), 3, 2f);
-        _view.Line(_overlay, pos, pos + (Vector3.Transform(Vector3.UnitY, rot) * 0.06f).ToDouble(), new Vector4(0.3f, 1f, 0.3f, 1f), 3, 2f);
-        _view.Line(_overlay, pos, pos + (Vector3.Transform(Vector3.UnitZ, rot) * 0.06f).ToDouble(), new Vector4(0.3f, 0.5f, 1f, 1f), 3, 2f);
+        var pen = _view.Pen;
+        var eye = CameraPosition;
+        pen.Axes(pos, rot, 0.08f, 2f, 0.8f);
         var panels = Piece.Panels;
         for (int i = 0; i < panels.Count; i++)
         {
             var panel = panels[i];
             ArmorPieceSystem.PanelWorld(panel, pos, rot, out var c, out var pr);
-            Vector3 u = Vector3.Transform(Vector3.UnitX, pr) * (MathF.Abs(panel.Size.X) * 0.5f);
-            Vector3 v = Vector3.Transform(Vector3.UnitY, pr) * (MathF.Abs(panel.Size.Y) * 0.5f);
-            Vector3 n = Vector3.Transform(Vector3.UnitZ, pr);
-            var color = i == _panel ? PanelColor : OtherPanelColor;
-            float size = i == _panel ? 3f : 1.5f;
-            var a = c + (-u - v).ToDouble(); var b = c + (u - v).ToDouble(); var d = c + (u + v).ToDouble(); var e = c + (-u + v).ToDouble();
-            _view.Line(_overlay, a, b, color, 4, size);
-            _view.Line(_overlay, b, d, color, 4, size);
-            _view.Line(_overlay, d, e, color, 4, size);
-            _view.Line(_overlay, e, a, color, 4, size);
-            if (i == _panel) _view.Line(_overlay, c, c + (n * 0.1f).ToDouble(), color, 5, 3f);
+            var color = i == _panel ? PanelColor : i == _hoverPanel ? HoverPanelColor : OtherPanelColor;
+            float width = i == _panel ? 2.5f : 1.5f;
+            Vector3 h = new(MathF.Abs(panel.Size.X) * 0.5f, MathF.Abs(panel.Size.Y) * 0.5f, MathF.Max(ArmorPieceSystem.MinVisualThickness, panel.ThicknessM) * 0.5f);
+            Vector3D<double> Corner(int k) => c + Vector3.Transform(new Vector3((k & 1) != 0 ? h.X : -h.X, (k & 2) != 0 ? h.Y : -h.Y, (k & 4) != 0 ? h.Z : -h.Z), pr).ToDouble();
+            for (int k = 0; k < 8; k++)
+                for (int bit = 1; bit <= 4; bit <<= 1)
+                    if ((k & bit) == 0) pen.Line(Corner(k), Corner(k | bit), color, width);
+            // Diagonals of the outer face, so a panel reads as a plate (and its facing) from any side.
+            pen.Line(Corner(4), Corner(7), color with { W = color.W * 0.45f }, 1f);
+            pen.Line(Corner(5), Corner(6), color with { W = color.W * 0.45f }, 1f);
+            if (i == _panel) pen.Arrow(c, c + (Vector3.Transform(Vector3.UnitZ, pr) * 0.08f).ToDouble(), color, 2f, 0.02f);
+        }
+        if (CurrentPanel is { } sel)
+        {
+            ArmorPieceSystem.PanelWorld(sel, pos, rot, out var gc, out var gr);
+            Gizmo.Draw(pen, gc, Gizmo.Local ? gr : rot, eye);
         }
     }
 
     private void RefreshPieceUi()
     {
         SetText(_modeButton, _pieceMode ? "Edit: pieces" : "Edit: profile");
-        SetText(_wearButton, _pieceWorn ? "Take off" : "Wear");
+        SetText(_gizmoSpaceButton, Gizmo.Local ? "Axes: panel" : "Axes: piece");
+        foreach (var w in _profileOnly)
+            if (w.IsAlive() && w.Has<Asswipe.Shared.Components.UI.WidgetComponent>()) w.Get<Asswipe.Shared.Components.UI.WidgetComponent>().Visible = !_pieceMode;
         SetText(_pieceLabel, HasPiece
             ? $"{_pieceId}{(_pieceDirty ? " *" : "")}  {(_panel >= 0 ? $"{_panel + 1}/{Piece.Panels.Count} {CurrentPanel!.Name}" : $"-/{Piece.Panels.Count}")}"
             : "(no piece)");
@@ -581,7 +790,7 @@ public sealed partial class ArmorEditorSystem
             string panel = CurrentPanel is { } cp
                 ? $"{string.Join(" / ", cp.Layers.Select(x => $"{x.Material.Id} {x.ThicknessMm:0.##}"))} = {cp.TotalThicknessMm:0.#} mm, {ArmorPieceAuthoring.PanelMassKg(cp, _damage.Material):0.00} kg"
                 : "no panel selected";
-            SetText(_pieceSummary, $"{panel}\npiece: {p.Panels.Count} panels on {(p.Bone.Length > 0 ? p.Bone : "root")}, ~{mass:0.0} kg");
+            SetText(_pieceSummary, $"{panel}\npiece: {p.Panels.Count} panels, socket {(p.Socket.Length > 0 ? p.Socket : "-")}, ~{mass:0.0} kg");
         }
         else SetText(_pieceSummary, "Type an entity id and press Import / new.");
         _pieceTable?.Sync(_pieceTableWidget, _pieceRows, _pieceRow, _interaction.FocusedWidget);
