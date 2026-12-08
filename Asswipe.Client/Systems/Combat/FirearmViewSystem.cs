@@ -452,7 +452,7 @@ public sealed class FirearmViewSystem : EntitySystem
             return false;
         Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
         reach = Vector3.Distance(P(upper), P(fore)) + Vector3.Distance(P(fore), P(h));
-        if (rig.Has<FabrikChainSourceComponent>() && rig.Get<FabrikChainSourceComponent>().Chains is { } chains)
+        if (rig.Has<FabrikChainSourceComponent>() && rig.Get<FabrikChainSourceComponent>().Chains is { } chains) 
             foreach (var c in chains)
                 if (c.EndEffectorBone == hand && c.HasEffectorSocket) { reach += c.EffectorSocketPosition.Length(); break; }
         return reach > 0.1f && float.IsFinite(reach);

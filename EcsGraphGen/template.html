@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ECS Mutation Explorer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; display: flex; height: 100vh; background: #111317; color: #e6edf3; overflow: hidden; }
+  #left { width: 320px; background: #161b22; border-right: 1px solid #30363d; display: flex; flex-direction: column; }
+  #center { flex: 1; position: relative; background: #0d1117; overflow: auto; }
+  #right { width: 420px; background: #161b22; border-left: 1px solid #30363d; padding: 16px; overflow-y: auto; }
+  .header { padding: 14px; border-bottom: 1px solid #30363d; }
+  .header h3 { margin: 0 0 8px 0; font-size: 16px; }
+  input { width: 100%; padding: 8px 10px; background: #0d1117; border: 1px solid #30363d; color: #fff; border-radius: 6px; font-size: 13px; }
+  .tabs { display: flex; border-bottom: 1px solid #30363d; }
+  .tab { flex: 1; padding: 8px; text-align: center; cursor: pointer; font-size: 12px; font-weight: 600; background: #161b22; color: #8b949e; border: none; }
+  .tab.active { color: #58a6ff; border-bottom: 2px solid #58a6ff; background: #1c2128; }
+  #nodeList { flex: 1; overflow-y: auto; padding: 8px; }
+  .item { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .item:hover { background: #21262d; }
+  .item.selected { background: #1f6feb33; border: 1px solid #388bfd; }
+  .badge { background: #30363d; color: #c9d1d9; padding: 2px 7px; border-radius: 10px; font-size: 11px; }
+  svg { display: block; min-width: 100%; min-height: 100%; }
+  .node-box { cursor: pointer; }
+  .node-box rect { rx: 6; ry: 6; stroke-width: 1.5; }
+  .node-box text { font-family: system-ui, sans-serif; font-size: 12px; font-weight: 600; fill: #0d1117; pointer-events: none; }
+  .edge-line { fill: none; stroke: #484f58; stroke-width: 1.8; cursor: pointer; }
+  .edge-line:hover, .edge-line.selected { stroke: #58a6ff; stroke-width: 3; }
+  .edge-label { font-size: 11px; fill: #8b949e; cursor: pointer; font-family: monospace; }
+  .card { background: #21262d; padding: 10px 12px; border-radius: 6px; margin-bottom: 10px; border-left: 3px solid #58a6ff; }
+  .loc { font-family: monospace; font-size: 12px; color: #ffa657; word-break: break-all; margin-top: 4px; }
+  pre { background: #0d1117; padding: 8px; border-radius: 4px; overflow-x: auto; font-size: 12px; color: #7ee787; margin: 8px 0 0 0; border: 1px solid #30363d; }
+  .hint { color: #8b949e; font-size: 13px; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<div id="left">
+  <div class="header">
+    <h3>ECS Mutation Explorer</h3>
+    <input type="text" id="search" placeholder="Filter systems or components..." />
+  </div>
+  <div class="tabs">
+    <button class="tab active" id="tabSystems">Systems (0)</button>
+    <button class="tab" id="tabComponents">Structs / Comps (0)</button>
+  </div>
+  <div id="nodeList"></div>
+</div>
+
+<div id="center">
+  <svg id="canvas"></svg>
+</div>
+
+<div id="right">
+  <h3 style="margin-top:0">Modification Details</h3>
+  <div id="details"><p class="hint">Click any <strong>System</strong> or <strong>Struct/Component</strong> on the left to render its visual connection graph and inspect every line of code where modifications occur.</p></div>
+</div>
+
+<script>
+const rawEdges = __JSON_DATA__;
+
+let activeTab = 'systems';
+let selectedNode = null;
+let selectedType = null;
+
+// Index systems and components
+const systemsMap = new Map();
+const compsMap = new Map();
+
+rawEdges.forEach(e => {
+  if (!systemsMap.has(e.SystemName)) systemsMap.set(e.SystemName, []);
+  systemsMap.get(e.SystemName).push(e);
+
+  if (!compsMap.has(e.TargetType)) compsMap.set(e.TargetType, []);
+  compsMap.get(e.TargetType).push(e);
+});
+
+const sysNames = Array.from(systemsMap.keys()).sort();
+const compNames = Array.from(compsMap.keys()).sort();
+
+document.getElementById('tabSystems').textContent = `Systems (${sysNames.length})`;
+document.getElementById('tabComponents').textContent = `Structs/Comps (${compNames.length})`;
+
+const nodeListEl = document.getElementById('nodeList');
+const searchEl = document.getElementById('search');
+const svgEl = document.getElementById('canvas');
+const detailsEl = document.getElementById('details');
+
+function renderSidebar() {
+  const q = searchEl.value.toLowerCase();
+  const list = activeTab === 'systems' ? sysNames : compNames;
+  const map = activeTab === 'systems' ? systemsMap : compsMap;
+
+  const filtered = list.filter(name => name.toLowerCase().includes(q));
+  nodeListEl.innerHTML = filtered.map(name => `
+    <div class="item ${selectedNode === name ? 'selected' : ''}" data-name="${name}">
+      <span>${name}</span>
+      <span class="badge">${map.get(name).length}</span>
+    </div>
+  `).join('');
+
+  nodeListEl.querySelectorAll('.item').forEach(el => {
+    el.onclick = () => selectNode(el.dataset.name, activeTab === 'systems' ? 'system' : 'component');
+  });
+}
+
+function selectNode(name, type) {
+  selectedNode = name;
+  selectedType = type;
+  renderSidebar();
+  renderGraph(name, type);
+  const allMatches = type === 'system' ? systemsMap.get(name) : compsMap.get(name);
+  renderDetails(name, allMatches || []);
+}
+
+function renderGraph(centerName, type) {
+  const records = (type === 'system' ? systemsMap.get(centerName) : compsMap.get(centerName)) || [];
+
+  // Group edges by connected partner
+  const grouped = new Map();
+  records.forEach(r => {
+    const partner = type === 'system' ? r.TargetType : r.SystemName;
+    if (!grouped.has(partner)) grouped.set(partner, []);
+    grouped.get(partner).push(r);
+  });
+
+  const partners = Array.from(grouped.keys()).sort();
+  const rowHeight = 52;
+  const padding = 40;
+  const height = Math.max(400, partners.length * rowHeight + padding * 2);
+  const width = 760;
+
+  svgEl.setAttribute('width', width);
+  svgEl.setAttribute('height', height);
+
+  const leftX = 40;
+  const rightX = 470;
+  const boxW = 240;
+  const boxH = 34;
+  const centerY = height / 2 - boxH / 2;
+
+  let svgHtml = `
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff" />
+      </marker>
+    </defs>
+  `;
+
+  // Draw center/source node
+  const mainX = type === 'system' ? leftX : rightX;
+  const mainColor = type === 'system' ? '#38bdf8' : '#fb923c';
+
+  partners.forEach((partner, idx) => {
+    const py = padding + idx * rowHeight;
+    const partnerX = type === 'system' ? rightX : leftX;
+    const partnerColor = type === 'system' ? '#fb923c' : '#38bdf8';
+    const items = grouped.get(partner);
+
+    // Line coordinates from System (left) -> Component (right)
+    const x1 = leftX + boxW;
+    const y1 = (type === 'system' ? centerY : py) + boxH / 2;
+    const x2 = rightX;
+    const y2 = (type === 'system' ? py : centerY) + boxH / 2;
+    const midX = (x1 + x2) / 2;
+
+    svgHtml += `
+      <path class="edge-line" data-partner="${partner}" d="M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}" marker-end="url(#arrow)" />
+      <text class="edge-label" data-partner="${partner}" x="${midX}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle">${items.length}x</text>
+      <g class="node-box" data-partner="${partner}" transform="translate(${partnerX}, ${py})">
+        <rect width="${boxW}" height="${boxH}" fill="${partnerColor}" stroke="#fff" />
+        <text x="12" y="21">${partner.length > 30 ? partner.slice(0, 28) + '..' : partner}</text>
+      </g>
+    `;
+  });
+
+  svgHtml += `
+    <g class="node-box" transform="translate(${mainX}, ${centerY})">
+      <rect width="${boxW}" height="${boxH + 4}" fill="${mainColor}" stroke="#ffffff" stroke-width="2.5" />
+      <text x="12" y="23">${centerName.length > 28 ? centerName.slice(0, 26) + '..' : centerName}</text>
+    </g>
+  `;
+
+  svgEl.innerHTML = svgHtml;
+
+  // Clicking an edge filters details to just that System -> Component pair
+  svgEl.querySelectorAll('.edge-line, .edge-label').forEach(el => {
+    el.onclick = () => {
+      svgEl.querySelectorAll('.edge-line').forEach(l => l.classList.remove('selected'));
+      const p = el.dataset.partner;
+      svgEl.querySelector(`.edge-line[data-partner="${p}"]`)?.classList.add('selected');
+      const title = type === 'system' ? `${centerName} &rarr; ${p}` : `${p} &rarr; ${centerName}`;
+      renderDetails(title, grouped.get(p) || []);
+    };
+  });
+
+  // Clicking a connected partner node navigates to that node
+  svgEl.querySelectorAll('.node-box[data-partner]').forEach(el => {
+    el.onclick = () => {
+      const nextType = type === 'system' ? 'component' : 'system';
+      activeTab = nextType === 'system' ? 'systems' : 'components';
+      document.getElementById('tabSystems').classList.toggle('active', activeTab === 'systems');
+      document.getElementById('tabComponents').classList.toggle('active', activeTab === 'components');
+      selectNode(el.dataset.partner, nextType);
+    };
+  });
+}
+
+function renderDetails(title, list) {
+  detailsEl.innerHTML = `<h4>${title} (${list.length})</h4>` + list.map(r => `
+    <div class="card">
+      <div><strong>${r.SystemName}</strong> &rarr; <strong>${r.TargetType}.${r.MemberName}</strong> <span style="color:#8b949e">(${r.ActionType})</span></div>
+      <div class="loc">${r.FilePath}:${r.LineNumber}</div>
+      <pre>${r.CodeSnippet.replace(/</g, '&lt;')}</pre>
+    </div>
+  `).join('');
+}
+
+document.getElementById('tabSystems').onclick = () => {
+  activeTab = 'systems';
+  document.getElementById('tabSystems').classList.add('active');
+  document.getElementById('tabComponents').classList.remove('active');
+  renderSidebar();
+};
+
+document.getElementById('tabComponents').onclick = () => {
+  activeTab = 'components';
+  document.getElementById('tabComponents').classList.add('active');
+  document.getElementById('tabSystems').classList.remove('active');
+  renderSidebar();
+};
+
+searchEl.addEventListener('input', renderSidebar);
+
+// Initialize and auto-select first system
+renderSidebar();
+if (sysNames.length > 0) selectNode(sysNames[0], 'system');
+</script>
+</body>
+</html>
