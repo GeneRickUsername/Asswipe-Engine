@@ -34,6 +34,24 @@ public struct RagdollComponent : IComponent
     /// <summary>Global multiplier on joint motor torque (heavy armored foes > 1, squishy bugs &lt; 1).</summary>
     public float StrengthScale;
 
+    /// <summary>
+    /// Active mode: how hard the root body is pulled onto the animated root (world-space pose matching), 0..1. With the
+    /// joint motors this makes a conscious active ragdoll stand and move with its animation; knockdowns drop it to 0.
+    /// </summary>
+    public float PoseMatch;
+
+    /// <summary>Speed (m/s) a body must lose in one frame against a surface before the impact hurts.</summary>
+    public float ImpactThreshold;
+
+    /// <summary>Damage per m/s of impact speed above <see cref="ImpactThreshold"/> (head and neck take 1.5x).</summary>
+    public float ImpactDamage;
+
+    /// <summary>
+    /// 0 (out cold) .. 1 (awake). Scales muscle and pose matching: an unconscious or dead rig cannot hold its pose.
+    /// NerveSystem lowers it with pain; RagdollSystem forces it to 0 when the character's health runs out.
+    /// </summary>
+    [YamlIgnore] public float Consciousness;
+
     [YamlIgnore] public RagdollMode Mode;
 
     /// <summary>0 = pure animation .. 1 = bones fully follow the simulated bodies (ramps on enter/exit).</summary>
@@ -45,12 +63,27 @@ public struct RagdollComponent : IComponent
     /// <summary>Seconds spent in the current mode.</summary>
     [YamlIgnore] public float ModeTime;
 
+    /// <summary>Muscle actually applied: none when limp, dead or out cold.</summary>
+    public readonly float EffectiveMuscle(bool dead) =>
+        dead || Mode == RagdollMode.Limp ? 0f : Math.Clamp(Muscle, 0f, 1f) * ConsciousFactor(Consciousness);
+
+    /// <summary>Smooth falloff: full strength above 0.6 consciousness, none below 0.15.</summary>
+    public static float ConsciousFactor(float consciousness)
+    {
+        float t = Math.Clamp((consciousness - 0.15f) / 0.45f, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
     public RagdollComponent()
     {
         Profile = default;
         Muscle = 0.6f;
         Balance = 0.5f;
         StrengthScale = 1f;
+        PoseMatch = 0.7f;
+        ImpactThreshold = 8f;
+        ImpactDamage = 4f;
+        Consciousness = 1f;
         Mode = RagdollMode.Animated;
         PhysicsWeight = 0f;
         PartialTimeLeft = 0f;

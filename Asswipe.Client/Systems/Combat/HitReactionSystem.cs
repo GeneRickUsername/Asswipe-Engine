@@ -135,10 +135,12 @@ public sealed class HitReactionSystem : EntitySystem
                 {
                     reaction.RestoreMuscle = target.Get<RagdollComponent>().Muscle;
                     reaction.RestoreBalance = target.Get<RagdollComponent>().Balance;
+                    reaction.RestorePoseMatch = target.Get<RagdollComponent>().PoseMatch;
                 }
                 _ragdolls.EnterActive(target);
                 target.Get<RagdollComponent>().Muscle = decision.Muscle;
                 target.Get<RagdollComponent>().Balance = 0f; // falls, braces with its limbs, then gets up
+                target.Get<RagdollComponent>().PoseMatch = 0f;
                 reaction.KnockedDown = true;
                 reaction.StillTime = 0f;
                 reaction.DownTime = 0f;
@@ -282,13 +284,14 @@ public sealed class HitReactionSystem : EntitySystem
             RagdollPoseWritebackSystem.WriteBoneWorld(bone, head, headRot);
         }
 
-        float muscle = reaction.RestoreMuscle, balance = reaction.RestoreBalance;
+        float muscle = reaction.RestoreMuscle, balance = reaction.RestoreBalance, poseMatch = reaction.RestorePoseMatch;
         _ragdolls.ExitRagdoll(entity, recoverySeconds); // may restructure the entity: re-fetch components below
         if (entity.Has<RagdollComponent>())
         {
             ref var ragdoll = ref entity.Get<RagdollComponent>();
             ragdoll.Muscle = muscle;
             ragdoll.Balance = balance;
+            ragdoll.PoseMatch = poseMatch;
         }
     }
 
