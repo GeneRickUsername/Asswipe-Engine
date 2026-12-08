@@ -32,15 +32,14 @@ public enum Maneuver : byte
     /// pose): low under high attacks and head shots for most of it.
     /// </summary>
     QuickDuck,
-    /// <summary>Backstep with crouch held: a backward roll that ends crouched.</summary>
-    BackRoll,
-    /// <summary>Backstep standing: a quick, low hop backwards; the feet reach for the ground with IK and plant on landing.</summary>
+    /// <summary>Backstep: a quick, low hop backwards (crouched or not); the feet reach for the ground with IK and plant on landing.</summary>
     BackLeap,
-    /// <summary>Jump while crouched: a forward roll over the shoulder that ends crouched.</summary>
-    RollForward,
-    /// <summary>Q/E while crouched: a low roll to that side instead of a leap.</summary>
-    RollLeft,
-    RollRight,
+    /// <summary>
+    /// A ball roll along the ground (Roll key, or Jump / Q / E while crouched): the body keeps rolling at its current speed
+    /// in the roll's direction while the key is held, and once it is released finishes the turn it is in, ending upright in
+    /// a crouch. Posed from two keyframes, an over-the-head tuck and a side tuck, mixed by the roll's angle to the body.
+    /// </summary>
+    Roll,
 }
 
 /// <summary>What a controller (player input or AI) asks for this frame. Edge-triggered fields are cleared after use.</summary>
@@ -52,12 +51,14 @@ public struct MovementIntent
     public bool Jump;
     /// <summary>-1 / +1 (edge): dodge leap to the left / right of the body (on lanes: to the lane on that side).</summary>
     public int Dodge;
-    /// <summary>Edge: backstep (a roll if <see cref="Duck"/> is held, else a back leap).</summary>
+    /// <summary>Edge: backstep (always a back leap; rolling is the Roll key's).</summary>
     public bool Backstep;
     /// <summary>Edge: quick duck.</summary>
     public bool QuickDuck;
     /// <summary>Held crouch.</summary>
     public bool Duck;
+    /// <summary>Roll key (held): starts a ball roll on the press, keeps rolling while held.</summary>
+    public bool Roll;
 }
 
 /// <summary>
@@ -128,18 +129,20 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Quick duck: duration (s) and forward slip speed (m/s).</summary>
     public float QuickDuckTime;
     public float QuickDuckSlip;
-    /// <summary>Backward roll: distance (m) and duration (s).</summary>
-    public float RollDistance;
-    public float RollTime;
     /// <summary>Back leap: distance (m), apex height (m) and how long the feet stay planted after landing (s).</summary>
     public float BackLeapDistance;
     public float BackLeapHeight;
     public float BackLeapSettle;
-    /// <summary>Forward / side rolls: distance (m) and duration (s).</summary>
-    public float ForwardRollDistance;
-    public float ForwardRollTime;
-    public float SideRollDistance;
-    public float SideRollTime;
+    /// <summary>Ball roll: slowest rolling speed (m/s), fastest, and how fast speed above the slowest bleeds off (m/s^2).</summary>
+    public float RollMinSpeed;
+    public float RollMaxSpeed;
+    public float RollFriction;
+    /// <summary>Radius of the tucked body (m): the turn rate is speed / radius, like a ball.</summary>
+    public float RollRadius;
+    /// <summary>Degrees either side of upright where a released roll may come out into a crouch.</summary>
+    public float RollExitWindow;
+    /// <summary>Body mass (kg): leaps, jumps and back leaps add their take-off impulse to the velocity (dv = J / m).</summary>
+    public float Mass;
     /// <summary>
     /// Crouch spring (<see cref="Crouch"/>): natural frequency (Hz) and damping ratio. Below 1 it drops a little past the
     /// crouch and settles, instead of snapping linearly.
@@ -183,6 +186,16 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Unit world direction the maneuver travels (ground plane).</summary>
     [YamlIgnore] public Vector3 ManeuverDirection;
     [YamlIgnore] public float ManeuverDistance;
+    /// <summary>Ball roll: degrees turned so far (0 upright, 360 upright again after one full turn).</summary>
+    [YamlIgnore] public float RollAngle;
+    /// <summary>Ball roll: direction relative to the body (radians; 0 = forward over the head, +90 deg = to the body's left).</summary>
+    [YamlIgnore] public float RollHeading;
+    /// <summary>Ball roll: rolling speed (m/s).</summary>
+    [YamlIgnore] public float RollSpeed;
+    /// <summary>Ball roll: the key that keeps it going is still held.</summary>
+    [YamlIgnore] public bool RollHeld;
+    /// <summary>Ball roll started from a crouch (Jump / Q / E): holding crouch keeps it going, like the roll key.</summary>
+    [YamlIgnore] public bool RollFromCrouch;
     /// <summary>0 = standing .. 1 = full crouch; a spring (may overshoot slightly). Animation and speed read it.</summary>
     [YamlIgnore] public float Crouch;
     [YamlIgnore] public float CrouchVelocity;
@@ -214,9 +227,8 @@ public struct CombatMovementComponent : IComponent
         DashCooldown = 0.2f;
         LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
         QuickDuckTime = 1.1f; QuickDuckSlip = 0.5f;
-        RollDistance = 2.6f; RollTime = 0.62f;
         BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
-        ForwardRollDistance = 2.4f; ForwardRollTime = 0.7f; SideRollDistance = 1.8f; SideRollTime = 0.6f;
+        RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.12f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
@@ -234,8 +246,8 @@ public struct CombatMovementComponent : IComponent
     public readonly float ManeuverProgress => ManeuverLength > 0f ? Math.Clamp(ManeuverTime / ManeuverLength, 0f, 1f) : 0f;
 
     /// <summary>Low enough to duck high attacks (held crouch past half way, a quick duck, or a roll).</summary>
-    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.BackRoll or Maneuver.RollForward or Maneuver.RollLeft or Maneuver.RollRight;
+    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.Roll;
 
-    /// <summary>Rolls: scripted ground paths with a whole-body turn.</summary>
-    public readonly bool IsRolling => Maneuver is Maneuver.BackRoll or Maneuver.RollForward or Maneuver.RollLeft or Maneuver.RollRight;
+    /// <summary>Ball rolling along the ground.</summary>
+    public readonly bool IsRolling => Maneuver == Maneuver.Roll;
 }

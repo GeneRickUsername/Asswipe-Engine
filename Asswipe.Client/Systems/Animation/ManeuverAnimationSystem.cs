@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -27,8 +27,8 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item><b>Dodge leaps</b> (Q/E): <c>Leap_Tuck</c>, knees up, eased in at the take-off and out before the landing.</item>
 /// <item><b>Duck</b> (F): a pose sequence, current pose, <c>Crouch</c>, <c>Duck_GetUp_Face</c> (down on the hands, getting
 /// up off the face), <c>Crouch</c>, current pose.</item>
-/// <item><b>Rolls</b>: back (<c>Roll_Tuck</c>), forward (<c>Roll_Forward_0_Tuck</c> then <c>Roll_Forward_1_Open</c>) and
-/// side (<c>Roll_Side_0_Tuck</c> then <c>Roll_Side_1_Open</c>), each with one whole-body turn about the hips.</item>
+/// <item><b>Ball roll</b>: the over-the-head tuck (<c>Roll_Forward_0_Tuck</c>) and the side tuck (<c>Roll_Side_0_Tuck</c>),
+/// mixed by the roll's direction relative to the body, with the whole body turned about the hips by the rolled angle.</item>
 /// <item><b>Back leap</b> (backstep standing): a low hop back, <c>Leap_Tuck</c> lightly then <c>Jump_Down</c>; the feet reach
 /// for the ground under them (ray cast) on the way down and stay planted where they touched while the body settles.</item>
 /// </list>
@@ -70,6 +70,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float LastRootDrop { get; private set; }
     /// <summary>Last frame's whole-body turn in degrees (tests, debug).</summary>
     public float LastBodyAngle { get; private set; }
+    /// <summary>Last frame's roll keyframe weights: over-the-head tuck and side tuck (tests, debug).</summary>
+    public (float OverHead, float Side) LastRollMix { get; private set; }
     /// <summary>Last frame's weights of the duck sequence's two keys (tests, debug).</summary>
     public (float Crouch, float Face) LastDuckWeights { get; private set; }
     /// <summary>Last frame's jump weights: how much of the jump layer is on, and Jump_Up (0) .. Jump_Down (1).</summary>
@@ -108,6 +110,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f) return;
         float angle = 0f;        // whole-body turn this frame, degrees
         Vector3 turnAxis = Vector3.UnitX;
+        float rollLift = 0f;
 
         // The held crouch. The duck's sequence poses the crouch itself, and a sneak gait already strides crouched.
         float crouchWeight = kind == Maneuver.QuickDuck ? 0f : crouch * (1f - SneakStride(rig));
@@ -152,24 +155,29 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 break;
             }
 
-            case Maneuver.BackRoll:
-                if (ev.Poses.TryGet(RollPose, out var roll))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, roll, Ramp(p, 0.12f, 0.8f));
-                // One full backward turn about the hips: the ball of the body rolls over its back.
-                angle = -360f * Spin(p);
+            case Maneuver.Roll:
+            {
+                // Two keyframes mixed by the roll's angle to the body: straight ahead (or back) is the over-the-head
+                // tuck, square to the side the side tuck, anything between a mix of both.
+                float side = MathF.Abs(MathF.Sin(move.RollHeading));
+                float tuck = Smooth(Math.Clamp(move.ManeuverTime / 0.12f, 0f, 1f));
+                if (!move.RollHeld)
+                {
+                    // Released: open out of the tuck as the body comes upright, so it lands in the crouch underneath.
+                    float toUpright = 360f - (move.RollAngle % 360f);
+                    tuck *= Smooth(Math.Clamp(toUpright / 100f, 0f, 1f));
+                }
+                LastRollMix = (tuck * (1f - side), tuck * side);
+                if (ev.Poses.TryGet(RollForwardTuck, out var overHead)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, overHead, tuck);
+                if (ev.Poses.TryGet(RollSideTuck, out var sideTuck)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, sideTuck, tuck * side);
+                // Turn about the axis square to the roll's direction (in the body's frame, +X = left).
+                var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
+                turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
+                angle = move.RollAngle;
+                rollLift = 0.14f * MathF.Abs(MathF.Sin(move.RollAngle * (MathF.PI / 360f)));
+                if (angle == 0f) angle = 1e-3f;
                 break;
-
-            case Maneuver.RollForward:
-                PoseSequence(ev, RollForwardTuck, RollForwardOpen, p);
-                angle = 360f * Spin(p); // forward over the shoulders
-                break;
-
-            case Maneuver.RollLeft or Maneuver.RollRight:
-                PoseSequence(ev, RollSideTuck, RollSideOpen, p);
-                // About the forward axis: a positive turn takes the head to the right (-X), so a left roll is negative.
-                turnAxis = Vector3.UnitZ;
-                angle = (kind == Maneuver.RollLeft ? -360f : 360f) * Spin(p);
-                break;
+            }
 
             case Maneuver.BackLeap:
             {
@@ -195,7 +203,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             // Turn the whole body about the hips, lifting it on a small arc so the head clears the ground at the half-way point.
             Vector3 pivot = new(0f, HipHeight(rig, ev.WorkingBones), 0f);
             var rotation = Quaternion.CreateFromAxisAngle(turnAxis, angle * (MathF.PI / 180f));
-            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, new Vector3(0f, MathF.Sin(MathF.PI * p) * 0.12f, 0f));
+            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, new Vector3(0f, rollLift, 0f));
             return; // the body is off its feet; planting them would fight the turn
         }
 
@@ -223,14 +231,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         const float a = 0.22f, b = 0.5f, c = 0.78f;
         crouch = p < a ? Smooth(p / a) : p > c ? 1f - Smooth((p - c) / (1f - c)) : 1f;
         face = p <= a || p >= c ? 0f : p < b ? Smooth((p - a) / (b - a)) : 1f - Smooth((p - b) / (c - b));
-    }
-
-    /// <summary>A two-key sequence (tuck, then open) over a maneuver: tuck in, open from 45% to 80%, out by the end.</summary>
-    private static void PoseSequence(in PoseEvaluationEvent ev, string first, string second, float p)
-    {
-        float w = Ramp(p, 0.12f, 0.85f);
-        if (ev.Poses.TryGet(first, out var a)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, a, w);
-        if (ev.Poses.TryGet(second, out var b)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, b, w * Smooth(Math.Clamp((p - 0.45f) / 0.35f, 0f, 1f)));
     }
 
     /// <summary>Eases the jump layer in while airborne (not wall running, no maneuver) and out after landing.</summary>
