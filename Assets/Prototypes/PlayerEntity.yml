@@ -27,6 +27,11 @@
     playerControlled: true
     walkSpeed: 2.2
     runSpeed: 5.5
+    # With run held the speed builds from walking pace to the run over runRampTime (s); releasing run or stopping eases
+    # back down, braking at deceleration (m/s^2) instead of the 30 m/s^2 acceleration.
+    runRampTime: 1.5
+    runRampDownTime: 0.8
+    deceleration: 7.0
     jumpSpeed: 5.2
     wallRunMaxTime: 1.1
   # Shared damage model (DamageSystem): hit points, and armor plates authored in Editor Selector > Armor Editor.
@@ -159,6 +164,11 @@
     poseBlend: { curve: CatmullRom }
     tierBlend: { curve: SmoothStep, frequency: 1.2, dampingRatio: 1.0 }
     gaits:
+    # Stand is the bottom tier: slowing from a walk to a stop eases the stride into the standing keyframe.
+    - name: Stand
+      speed: 0.0
+      strideScale: 1.0
+      poses: [Stand]
     - name: Walk
       speed: 1.4
       strideScale: 1.0
@@ -174,6 +184,17 @@
       # Two keys can't carry a spline: ease out of the push-off and arrive into the next stride still moving.
       overrideBlend: true
       blend: { curve: Hermite, tangentIn: 0.6, tangentOut: 1.4 }
+    # Played instead of the gaits above while crouched (crossfaded by the crouch spring), at the crouch's speeds:
+    # 0.35x walk (sneak walk) and 0.35x run (sneak jog). These poses carry the crouch themselves.
+    sneakGaits:
+    - name: SneakWalk
+      speed: 0.77
+      strideScale: 0.7
+      poses: [SneakWalk_0_ContactL, SneakWalk_1_PassL, SneakWalk_2_ContactR, SneakWalk_3_PassR]
+    - name: SneakJog
+      speed: 1.9
+      strideScale: 1.0
+      poses: [SneakJog_0_ContactL, SneakJog_1_PassL, SneakJog_2_ContactR, SneakJog_3_PassR]
     limbs:
     - role: LeftFoot
       endEffectorBone: "foot.L"

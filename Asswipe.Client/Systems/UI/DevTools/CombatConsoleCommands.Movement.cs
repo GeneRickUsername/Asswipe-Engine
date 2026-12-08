@@ -24,7 +24,7 @@ public sealed partial class CombatConsoleCommands
         {
             case "on":
                 if (!_combatCameraSystem.Activate(out string error)) { ctx.Error(error); return; }
-                ctx.Success("Combat camera on. A/D run along the lane, W/S change lane, Q/E dodge leap, Space jump / wall run, Shift run, C crouch, F quick duck, Alt backstep (roll with C held, else handstand). Keys are rebindable in Options > Controls.");
+                ctx.Success("Combat camera on. A/D run along the lane, W/S change lane, Q/E dodge leap, Space jump / wall run, Shift run, C crouch, F quick duck, Alt backstep (roll with C held, else back leap), Space with C held forward roll, Q/E with C held side roll. Keys are rebindable in Options > Controls.");
                 break;
 
             case "off":

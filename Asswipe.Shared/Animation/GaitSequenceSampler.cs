@@ -18,6 +18,8 @@ public sealed class GaitSequenceSampler
     private readonly List<CompiledPose> _resolved = new(8);
     private readonly Dictionary<string, BonePoseSample> _tierA = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BonePoseSample> _tierB = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BonePoseSample> _sneakA = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BonePoseSample> _sneakB = new(StringComparer.Ordinal);
     private readonly Quaternion[] _quats = new Quaternion[4];
     private readonly float[] _weights = new float[4];
     private readonly CompiledPose?[] _keys = new CompiledPose?[4];
@@ -116,26 +118,39 @@ public sealed class GaitSequenceSampler
         float layerWeight = Math.Clamp(loco.GaitWeight, 0f, 1f) * Math.Clamp(loco.StrideAmount, 0f, 1.2f);
         if (layerWeight < 0.0001f) return false;
 
-        var tierA = gaits[loco.TierA];
-        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, _tierA);
-
-        bool useB = loco.TierB >= 0 && loco.TierB < gaits.Count && loco.TierB != loco.TierA && MathF.Abs(loco.TierWeight) > 0.0001f;
-        if (useB)
-        {
-            var tierB = gaits[loco.TierB];
-            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, _tierB);
-            if (!hasA && !hasB) return false;
-
-            // An empty tier contributes the incoming (rest/base) pose, so crossfading into "IK only" still eases.
-            PoseMath.BlendInto(_tierA, _tierB, loco.TierWeight);
-        }
-        else if (!hasA)
-        {
+        if (!SampleTiers(cache, gaits, loco.TierA, loco.TierB, loco.TierWeight, in loco, working, _tierA, _tierB))
             return false;
-        }
+
+        // Sneaking: the sneak tiers replace the normal ones by Sneak (both sampled at the same phase).
+        float sneak = Math.Clamp(loco.Sneak, 0f, 1f);
+        if (sneak > 0.0001f && loco.SneakGaits is { Count: > 0 } sneakGaits &&
+            SampleTiers(cache, sneakGaits, loco.SneakTierA, loco.SneakTierB, loco.SneakTierWeight, in loco, working, _sneakA, _sneakB))
+            PoseMath.BlendInto(_tierA, _sneakA, sneak);
 
         PoseMath.BlendInto(working, _tierA, layerWeight);
         return true;
+    }
+
+    /// <summary>Samples tiers a and b of <paramref name="gaits"/> at the phase and crossfades them into <paramref name="outA"/>.</summary>
+    private bool SampleTiers(PoseCache cache, List<GaitTierData> gaits, int a, int b, float weight, in ProceduralLocomotionComponent loco,
+        Dictionary<string, BonePoseSample> working, Dictionary<string, BonePoseSample> outA, Dictionary<string, BonePoseSample> outB)
+    {
+        if (a < 0 || a >= gaits.Count) return false;
+        var tierA = gaits[a];
+        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA);
+
+        bool useB = b >= 0 && b < gaits.Count && b != a && MathF.Abs(weight) > 0.0001f;
+        if (useB)
+        {
+            var tierB = gaits[b];
+            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB);
+            if (!hasA && !hasB) return false;
+
+            // An empty tier contributes the incoming (rest/base) pose, so crossfading into "IK only" still eases.
+            PoseMath.BlendInto(outA, outB, weight);
+            return true;
+        }
+        return hasA;
     }
 
     private void SampleCatmullRom(

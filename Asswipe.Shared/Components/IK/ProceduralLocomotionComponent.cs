@@ -27,6 +27,13 @@ public struct ProceduralLocomotionComponent : IComponent
     /// <summary>Speed tiers with pose sequences (any order; any number of poses each). Empty = IK-only locomotion.</summary>
     public List<GaitTierData> Gaits;
 
+    /// <summary>
+    /// Speed tiers played instead of <see cref="Gaits"/> while sneaking (crouched): e.g. a sneak walk and a sneak jog. The
+    /// two sets crossfade by <see cref="Sneak"/>, so crouching mid-stride turns the walk into the sneak walk smoothly.
+    /// Empty = the crouch pose is laid over the normal gaits.
+    /// </summary>
+    public List<GaitTierData> SneakGaits;
+
     /// <summary>Curve between consecutive poses of a sequence (tiers may override it). Default Catmull-Rom.</summary>
     public PoseBlendSettings PoseBlend;
 
@@ -42,6 +49,9 @@ public struct ProceduralLocomotionComponent : IComponent
     /// <summary>Speed (m/s) below which strides and gait poses fade out towards the rest stance.</summary>
     public float IdleSpeed;
 
+    /// <summary>0 upright .. 1 sneaking: how much <see cref="SneakGaits"/> replaces <see cref="Gaits"/>. Written by gameplay (the crouch).</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float Sneak;
+
     // --- Runtime, written by ProceduralLocomotionSystem ---
     [YamlDotNet.Serialization.YamlIgnore] public float SmoothedSpeed;
     [YamlDotNet.Serialization.YamlIgnore] public float SpeedVelocity;
@@ -51,6 +61,9 @@ public struct ProceduralLocomotionComponent : IComponent
     [YamlDotNet.Serialization.YamlIgnore] public int TierA;              // indices into Gaits (-1 = none)
     [YamlDotNet.Serialization.YamlIgnore] public int TierB;
     [YamlDotNet.Serialization.YamlIgnore] public float TierWeight;       // eased 0 = TierA .. 1 = TierB
+    [YamlDotNet.Serialization.YamlIgnore] public int SneakTierA;         // indices into SneakGaits (-1 = none)
+    [YamlDotNet.Serialization.YamlIgnore] public int SneakTierB;
+    [YamlDotNet.Serialization.YamlIgnore] public float SneakTierWeight;
 
     public ProceduralLocomotionComponent()
     {
@@ -61,6 +74,10 @@ public struct ProceduralLocomotionComponent : IComponent
         Limbs = new List<ProceduralGaitLimbData>();
         SyncPhaseToGroundTravel = true;
         Gaits = new List<GaitTierData>();
+        SneakGaits = new List<GaitTierData>();
+        Sneak = 0f;
+        SneakTierA = SneakTierB = -1;
+        SneakTierWeight = 0f;
         PoseBlend = new PoseBlendSettings(PoseBlendCurve.CatmullRom);
         TierBlend = new PoseBlendSettings(PoseBlendCurve.SmoothStep) { Frequency = 1.2f, DampingRatio = 1f };
         GaitWeight = 1f;

@@ -27,12 +27,20 @@ public enum Maneuver : byte
     /// <summary>Q/E: a leap to the side (the lane on that side, or a strafe in free roam), knees tucked, evasive in the air.</summary>
     LeapLeft,
     LeapRight,
-    /// <summary>F: drop low fast (ducks high attacks and head shots), then spring back up.</summary>
+    /// <summary>
+    /// F: a duck played as a pose sequence (current pose, crouch, down on the hands and up off the face, crouch, current
+    /// pose): low under high attacks and head shots for most of it.
+    /// </summary>
     QuickDuck,
     /// <summary>Backstep with crouch held: a backward roll that ends crouched.</summary>
     BackRoll,
-    /// <summary>Backstep standing: a back handspring through a handstand that ends standing.</summary>
-    Handstand,
+    /// <summary>Backstep standing: a quick, low hop backwards; the feet reach for the ground with IK and plant on landing.</summary>
+    BackLeap,
+    /// <summary>Jump while crouched: a forward roll over the shoulder that ends crouched.</summary>
+    RollForward,
+    /// <summary>Q/E while crouched: a low roll to that side instead of a leap.</summary>
+    RollLeft,
+    RollRight,
 }
 
 /// <summary>What a controller (player input or AI) asks for this frame. Edge-triggered fields are cleared after use.</summary>
@@ -44,7 +52,7 @@ public struct MovementIntent
     public bool Jump;
     /// <summary>-1 / +1 (edge): dodge leap to the left / right of the body (on lanes: to the lane on that side).</summary>
     public int Dodge;
-    /// <summary>Edge: backstep (a roll if <see cref="Duck"/> is held, else a handstand).</summary>
+    /// <summary>Edge: backstep (a roll if <see cref="Duck"/> is held, else a back leap).</summary>
     public bool Backstep;
     /// <summary>Edge: quick duck.</summary>
     public bool QuickDuck;
@@ -55,7 +63,7 @@ public struct MovementIntent
 /// <summary>
 /// Character movement for the combat game (<c>- type: CombatMovement</c>), shared by the player and enemies. Lane mode on
 /// a 5-lane combat plane, tank controls inside free-roam zones, jumps, wall runs and wall jumps, a crouch spring, and the
-/// evasive maneuvers (dodge leaps, quick duck, back roll / handstand). CombatMovementSystem drives the transform and writes ProceduralLocomotion's MoveSpeed/MoveDirection.
+/// evasive maneuvers (dodge leaps, quick duck, rolls, back leap). CombatMovementSystem drives the transform and writes ProceduralLocomotion's MoveSpeed/MoveDirection.
 /// </summary>
 public struct CombatMovementComponent : IComponent
 {
@@ -99,6 +107,12 @@ public struct CombatMovementComponent : IComponent
     public float WalkSpeed;
     public float RunSpeed;
     public float Acceleration;
+    /// <summary>Braking rate on the ground (m/s^2) when the wanted speed is lower than the current one: a smooth slow-down to a stop.</summary>
+    public float Deceleration;
+    /// <summary>Seconds from walking pace to full run speed with run held (the run builds up instead of starting at full speed).</summary>
+    public float RunRampTime;
+    /// <summary>Seconds for the run build-up to drain back to walking pace once run is released or the character stops.</summary>
+    public float RunRampDownTime;
     /// <summary>Lane hop speed across the track (m/s).</summary>
     public float LaneSwitchSpeed;
     /// <summary>Tank-control turn rate (deg/s).</summary>
@@ -117,10 +131,15 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Backward roll: distance (m) and duration (s).</summary>
     public float RollDistance;
     public float RollTime;
-    /// <summary>Back handspring through a handstand: distance (m), duration (s), hop height (m).</summary>
-    public float HandstandDistance;
-    public float HandstandTime;
-    public float HandstandHeight;
+    /// <summary>Back leap: distance (m), apex height (m) and how long the feet stay planted after landing (s).</summary>
+    public float BackLeapDistance;
+    public float BackLeapHeight;
+    public float BackLeapSettle;
+    /// <summary>Forward / side rolls: distance (m) and duration (s).</summary>
+    public float ForwardRollDistance;
+    public float ForwardRollTime;
+    public float SideRollDistance;
+    public float SideRollTime;
     /// <summary>
     /// Crouch spring (<see cref="Crouch"/>): natural frequency (Hz) and damping ratio. Below 1 it drops a little past the
     /// crouch and settles, instead of snapping linearly.
@@ -147,6 +166,10 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public int Lane;
     [YamlIgnore] public int TargetLane;
     [YamlIgnore] public Vector3 Velocity;
+    /// <summary>0 walking pace .. 1 full run: the run build-up (<see cref="RunRampTime"/>).</summary>
+    [YamlIgnore] public float RunRamp;
+    /// <summary>A back leap's air time (s); its maneuver length is this plus <see cref="BackLeapSettle"/>.</summary>
+    [YamlIgnore] public float ManeuverAirTime;
     [YamlIgnore] public float Yaw;
     [YamlIgnore] public bool Grounded;
     [YamlIgnore] public Vector3 WallNormal;
@@ -183,21 +206,22 @@ public struct CombatMovementComponent : IComponent
     {
         PlayerControlled = false;
         TankLaneControls = false;
-        WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f;
+        WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f; Deceleration = 7f; RunRampTime = 1.5f; RunRampDownTime = 0.8f;
         LaneSwitchSpeed = 5f;
         TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
         MoveTurnRate = 600f; MaxPelvisOffset = 60f; BackpedalSpeed = 0.75f;
         DashCooldown = 0.2f;
         LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
-        QuickDuckTime = 0.45f; QuickDuckSlip = 1.2f;
+        QuickDuckTime = 1.1f; QuickDuckSlip = 0.5f;
         RollDistance = 2.6f; RollTime = 0.62f;
-        HandstandDistance = 2.4f; HandstandTime = 0.78f; HandstandHeight = 0.35f;
+        BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
+        ForwardRollDistance = 2.4f; ForwardRollTime = 0.7f; SideRollDistance = 1.8f; SideRollTime = 0.6f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.12f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
-        Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; Yaw = 0f; Grounded = true;
+        Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; ManeuverAirTime = 0f; Yaw = 0f; Grounded = true;
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;
         Crouch = 0f; CrouchVelocity = 0f; EvadeTime = 0f; Facing = 1; Initialized = false; InFreeZone = false;
@@ -210,5 +234,8 @@ public struct CombatMovementComponent : IComponent
     public readonly float ManeuverProgress => ManeuverLength > 0f ? Math.Clamp(ManeuverTime / ManeuverLength, 0f, 1f) : 0f;
 
     /// <summary>Low enough to duck high attacks (held crouch past half way, a quick duck, or a roll).</summary>
-    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.BackRoll;
+    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.BackRoll or Maneuver.RollForward or Maneuver.RollLeft or Maneuver.RollRight;
+
+    /// <summary>Rolls: scripted ground paths with a whole-body turn.</summary>
+    public readonly bool IsRolling => Maneuver is Maneuver.BackRoll or Maneuver.RollForward or Maneuver.RollLeft or Maneuver.RollRight;
 }

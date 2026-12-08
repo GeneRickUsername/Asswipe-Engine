@@ -24,7 +24,7 @@ public enum DamageType : byte
 public enum DefenseOutcome : byte
 {
     None = 0,
-    /// <summary>Dodge leap / back roll / handstand evasion frames: the hit passes through.</summary>
+    /// <summary>Dodge leap / roll / back leap evasion frames: the hit passes through.</summary>
     Evaded,
     /// <summary>A high attack (or a head/neck shot) over a ducking defender.</summary>
     Ducked,

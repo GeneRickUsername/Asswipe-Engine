@@ -9,40 +9,48 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Prototypes.Animation;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
-/// Poses the crouch spring and the evasive maneuvers (<see cref="Maneuver"/>) that
-/// <see cref="Asswipe.Shared.Movement.CombatMovementSystem"/> drives, as an Overlay layer on top of locomotion:
+/// Poses the crouch spring, jumps and the evasive maneuvers (<see cref="Maneuver"/>) that
+/// <see cref="Asswipe.Shared.Movement.CombatMovementSystem"/> drives, as an Overlay layer on top of locomotion. Every pose is
+/// a cached <see cref="PosePrototype"/> (<c>Assets/Prototypes/Poses</c>) fetched through the event's pose cache, so they can be
+/// re-authored in the Animation Editor:
 ///
 /// <list type="bullet">
-/// <item><b>Crouch</b>: the <c>Crouch_Low</c> pose at <see cref="CombatMovementComponent.Crouch"/>, which is a spring, so
-/// a fast crouch dips past the pose and settles instead of snapping, and a landing compresses the knees.</item>
+/// <item><b>Crouch</b>: <c>Crouch</c> at <see cref="CombatMovementComponent.Crouch"/> (a spring, so a fast crouch dips past
+/// the pose and settles, and a landing compresses the knees). While sneaking with sneak gaits, the gait carries the crouch.</item>
+/// <item><b>Jumps</b>: <c>Jump_Up</c> while rising, crossfading into <c>Jump_Down</c> (knees up for the landing) while falling.</item>
 /// <item><b>Dodge leaps</b> (Q/E): <c>Leap_Tuck</c>, knees up, eased in at the take-off and out before the landing.</item>
-/// <item><b>Quick duck</b> (F): <c>Duck_Quick</c> under the crouch, dipping and coming back up on the maneuver's clock.</item>
-/// <item><b>Back roll</b> (backstep crouched): <c>Roll_Tuck</c> plus a full backward turn of the whole body about the hips.</item>
-/// <item><b>Handstand</b> (backstep standing): <c>Handstand</c> plus a backward turn through the inverted pose and back
-/// onto the feet, lifted on an arc.</item>
+/// <item><b>Duck</b> (F): a pose sequence, current pose, <c>Crouch</c>, <c>Duck_GetUp_Face</c> (down on the hands, getting
+/// up off the face), <c>Crouch</c>, current pose.</item>
+/// <item><b>Rolls</b>: back (<c>Roll_Tuck</c>), forward (<c>Roll_Forward_0_Tuck</c> then <c>Roll_Forward_1_Open</c>) and
+/// side (<c>Roll_Side_0_Tuck</c> then <c>Roll_Side_1_Open</c>), each with one whole-body turn about the hips.</item>
+/// <item><b>Back leap</b> (backstep standing): a low hop back, <c>Leap_Tuck</c> lightly then <c>Jump_Down</c>; the feet reach
+/// for the ground under them (ray cast) on the way down and stay planted where they touched while the body settles.</item>
 /// </list>
 ///
 /// <para>The body is kept on the ground by foot planting: after the pose is blended, the root bone is lowered so the
 /// lower foot sits at its rest height, which is what makes a deep crouch bend the knees instead of sinking the model.
-/// At the IkOverrides stage the limbs' FABRIK targets are moved onto the posed limbs, so the solver follows the maneuver
+/// At the IkOverrides stage the limbs' IK targets are moved onto the posed limbs, so the solver follows the maneuver
 /// rather than the walk cycle's targets.</para>
-///
-/// Poses are cached <see cref="PosePrototype"/> assets (<c>Assets/Prototypes/Poses</c>), fetched through the event's pose
-/// cache, so they can be re-authored in the Animation Editor.
 /// </summary>
 public sealed partial class ManeuverAnimationSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
-    public const string CrouchPose = "Crouch_Low";
+    public const string StandPose = "Stand";
+    public const string CrouchPose = "Crouch";
+    public const string JumpUpPose = "Jump_Up";
+    public const string JumpDownPose = "Jump_Down";
     public const string LeapPose = "Leap_Tuck";
-    public const string DuckPose = "Duck_Quick";
+    public const string DuckFacePose = "Duck_GetUp_Face";
     public const string RollPose = "Roll_Tuck";
-    public const string HandstandPose = "Handstand";
+    public const string RollForwardTuck = "Roll_Forward_0_Tuck", RollForwardOpen = "Roll_Forward_1_Open";
+    public const string RollSideTuck = "Roll_Side_0_Tuck", RollSideOpen = "Roll_Side_1_Open";
 
     /// <summary>Before AnimationEvaluationSystem (Main / -50), so the frame's debug values are cleared first.</summary>
     public override int Order => -100;
@@ -60,9 +68,15 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float LastRootDrop { get; private set; }
     /// <summary>Last frame's whole-body turn in degrees (tests, debug).</summary>
     public float LastBodyAngle { get; private set; }
+    /// <summary>Last frame's weights of the duck sequence's two keys (tests, debug).</summary>
+    public (float Crouch, float Face) LastDuckWeights { get; private set; }
+    /// <summary>Last frame's jump weights: how much of the jump layer is on, and Jump_Up (0) .. Jump_Down (1).</summary>
+    public (float Air, float Down) LastJump { get; private set; }
 
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private static readonly string[] Effectors = { "foot.L", "foot.R", "hand.L", "hand.R" };
+    /// <summary>Per rig: how far the jump layer is faded in (eases in at take-off and out on landing).</summary>
+    private readonly Dictionary<Entity, float> _air = new();
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -87,12 +101,25 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         float crouch = Math.Clamp(move.Crouch, 0f, 1.3f);
         var kind = move.Maneuver;
         float p = move.ManeuverProgress;
+        float air = StepAir(rig, in move, ev.DeltaTime);
 
-        if (crouch <= 0.001f && kind == Maneuver.None) return;
-        float angle = 0f;        // whole-body turn this frame, degrees (backward is negative)
+        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f) return;
+        float angle = 0f;        // whole-body turn this frame, degrees
+        Vector3 turnAxis = Vector3.UnitX;
 
-        if (crouch > 0.001f && ev.Poses.TryGet(CrouchPose, out var crouchPose))
-            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crouchPose, crouch);
+        // The held crouch. The duck's sequence poses the crouch itself, and a sneak gait already strides crouched.
+        float crouchWeight = kind == Maneuver.QuickDuck ? 0f : crouch * (1f - SneakStride(rig));
+        if (crouchWeight > 0.001f && ev.Poses.TryGet(CrouchPose, out var crouchPose))
+            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crouchPose, crouchWeight);
+
+        // Jumps (not maneuvers): up while rising, down (knees up for the landing) while falling.
+        if (air > 0.001f && kind == Maneuver.None)
+        {
+            float down = JumpDownFraction(rig, in move);
+            LastJump = (air, down);
+            if (ev.Poses.TryGet(JumpUpPose, out var up)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, up, air);
+            if (ev.Poses.TryGet(JumpDownPose, out var fall)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fall, air * down);
+        }
 
         switch (kind)
         {
@@ -103,9 +130,13 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 break;
 
             case Maneuver.QuickDuck:
-                if (ev.Poses.TryGet(DuckPose, out var duck))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, duck, Bump(p));
+            {
+                DuckWeights(p, out float wCrouch, out float wFace);
+                LastDuckWeights = (wCrouch, wFace);
+                if (ev.Poses.TryGet(CrouchPose, out var duckCrouch)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, duckCrouch, wCrouch);
+                if (ev.Poses.TryGet(DuckFacePose, out var face)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, face, wFace);
                 break;
+            }
 
             case Maneuver.BackRoll:
                 if (ev.Poses.TryGet(RollPose, out var roll))
@@ -114,12 +145,31 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 angle = -360f * Spin(p);
                 break;
 
-            case Maneuver.Handstand:
-                if (ev.Poses.TryGet(HandstandPose, out var hand))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, hand, Ramp(p, 0.15f, 0.7f));
-                // Backward through the handstand (inverted around the middle) and back onto the feet.
-                angle = -360f * Spin(p);
+            case Maneuver.RollForward:
+                PoseSequence(ev, RollForwardTuck, RollForwardOpen, p);
+                angle = 360f * Spin(p); // forward over the shoulders
                 break;
+
+            case Maneuver.RollLeft or Maneuver.RollRight:
+                PoseSequence(ev, RollSideTuck, RollSideOpen, p);
+                // About the forward axis: a positive turn takes the head to the right (-X), so a left roll is negative.
+                turnAxis = Vector3.UnitZ;
+                angle = (kind == Maneuver.RollLeft ? -360f : 360f) * Spin(p);
+                break;
+
+            case Maneuver.BackLeap:
+            {
+                // Tucked a little in the air, knees coming up for the landing on the way down, settling after touch-down.
+                float airT = move.ManeuverAirTime > 1e-3f ? Math.Clamp(move.ManeuverTime / move.ManeuverAirTime, 0f, 1f) : 1f;
+                float settle = move.Grounded && move.ManeuverTime > move.ManeuverAirTime * 0.5f
+                    ? Math.Clamp((move.ManeuverTime - move.ManeuverAirTime) / MathF.Max(0.05f, move.BackLeapSettle), 0f, 1f) : 0f;
+                float fade = 1f - Smooth(settle);
+                if (ev.Poses.TryGet(LeapPose, out var hop))
+                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, hop, 0.45f * Ramp(airT, 0.25f, 0.6f) * fade);
+                if (ev.Poses.TryGet(JumpDownPose, out var land))
+                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, land, Smooth(Math.Clamp((airT - 0.45f) / 0.45f, 0f, 1f)) * fade);
+                break;
+            }
         }
 
         var rootBone = RootBone(rig);
@@ -128,12 +178,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (angle != 0f)
         {
             LastBodyAngle = angle;
-            // Turn the whole body about the character's left axis, pivoting around the hips, and lift it on an arc so the
-            // head clears the ground at the half-way point.
-            float lift = kind == Maneuver.Handstand ? move.HandstandHeight : 0.12f;
+            // Turn the whole body about the hips, lifting it on a small arc so the head clears the ground at the half-way point.
             Vector3 pivot = new(0f, HipHeight(rig, ev.WorkingBones), 0f);
-            var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, angle * (MathF.PI / 180f));
-            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, new Vector3(0f, MathF.Sin(MathF.PI * p) * lift, 0f));
+            var rotation = Quaternion.CreateFromAxisAngle(turnAxis, angle * (MathF.PI / 180f));
+            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, new Vector3(0f, MathF.Sin(MathF.PI * p) * 0.12f, 0f));
             return; // the body is off its feet; planting them would fight the turn
         }
 
@@ -148,6 +196,56 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             LastRootDrop = -drop;
             RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, -drop, 0f));
         }
+    }
+
+    /// <summary>
+    /// The duck sequence's key weights at progress <paramref name="p"/>: current pose, Crouch (0.22), Duck_GetUp_Face
+    /// (0.5), Crouch (0.78), current pose. Crouch is blended first and the face pose over it, so between the middle keys
+    /// the face weight alone moves the body from the crouch to the ground and back.
+    /// </summary>
+    public static void DuckWeights(float p, out float crouch, out float face)
+    {
+        p = Math.Clamp(p, 0f, 1f);
+        const float a = 0.22f, b = 0.5f, c = 0.78f;
+        crouch = p < a ? Smooth(p / a) : p > c ? 1f - Smooth((p - c) / (1f - c)) : 1f;
+        face = p <= a || p >= c ? 0f : p < b ? Smooth((p - a) / (b - a)) : 1f - Smooth((p - b) / (c - b));
+    }
+
+    /// <summary>A two-key sequence (tuck, then open) over a maneuver: tuck in, open from 45% to 80%, out by the end.</summary>
+    private static void PoseSequence(in PoseEvaluationEvent ev, string first, string second, float p)
+    {
+        float w = Ramp(p, 0.12f, 0.85f);
+        if (ev.Poses.TryGet(first, out var a)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, a, w);
+        if (ev.Poses.TryGet(second, out var b)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, b, w * Smooth(Math.Clamp((p - 0.45f) / 0.35f, 0f, 1f)));
+    }
+
+    /// <summary>Eases the jump layer in while airborne (not wall running, no maneuver) and out after landing.</summary>
+    private float StepAir(Entity rig, in CombatMovementComponent move, float dt)
+    {
+        bool inAir = !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver == Maneuver.None;
+        float w = _air.GetValueOrDefault(rig);
+        w = Math.Clamp(w + (inAir ? 8f : -6f) * MathF.Max(0f, dt), 0f, 1f);
+        if (w <= 0f) _air.Remove(rig); else _air[rig] = w;
+        if (_air.Count > 512) _air.Clear();
+        return Smooth(w);
+    }
+
+    /// <summary>0 at take-off speed going up, 0.5 at the apex, 1 falling at half the take-off speed.</summary>
+    private static float JumpDownFraction(Entity rig, in CombatMovementComponent move)
+    {
+        Vector3 up = rig.Has<TransformComponent>() ? Vector3.Transform(Vector3.UnitY, rig.Get<TransformComponent>().Rotation) : Vector3.UnitY;
+        float vUp = Vector3.Dot(move.Velocity, up);
+        float j = MathF.Max(1f, move.JumpSpeed);
+        return Smooth(Math.Clamp(0.5f - vUp / j, 0f, 1f));
+    }
+
+    /// <summary>How much a sneak gait is striding (it carries the crouch then), 0 without sneak gaits.</summary>
+    private static float SneakStride(Entity rig)
+    {
+        if (!rig.Has<ProceduralLocomotionComponent>()) return 0f;
+        ref var loco = ref rig.Get<ProceduralLocomotionComponent>();
+        if (loco.SneakGaits == null || loco.SneakGaits.Count == 0) return 0f;
+        return Math.Clamp(loco.StrideAmount, 0f, 1f);
     }
 
     /// <summary>0 -> 1 -> 0 over the maneuver, flat through the middle (in over <paramref name="inFrac"/>, out after <paramref name="outFrac"/>).</summary>
@@ -177,12 +275,14 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     // ---------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// While a maneuver or a deep crouch is on, the limbs follow the pose: each chain's target is moved onto the posed
-    /// effector, so FABRIK keeps the pose instead of pulling the limbs back to the gait's targets.
+    /// While a maneuver, a jump or a deep crouch is on, the limbs follow the pose: each chain's target is moved onto the
+    /// posed effector, so IK keeps the pose instead of pulling the limbs back to the gait's targets. A back leap's feet
+    /// also reach for the ground below them on the way down and stay where they touched while the body settles.
     /// </summary>
     private void PlaceTargets(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev)
     {
-        if (move.Maneuver == Maneuver.None && move.Crouch <= 0.05f) return;
+        if (move.Maneuver != Maneuver.BackLeap) _plants.Remove(rig);
+        if (move.Maneuver == Maneuver.None && move.Crouch <= 0.05f && !_air.ContainsKey(rig)) return;
         if (!rig.Has<FabrikChainSourceComponent>()) return;
         var chains = rig.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
@@ -196,8 +296,55 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local);
+            if (move.Maneuver == Maneuver.BackLeap && name.StartsWith("foot", StringComparison.Ordinal))
+                spec.TargetPosition = PlantFoot(rig, in move, ev, name, spec.TargetPosition);
             chains[i] = spec;
         }
+    }
+
+    /// <summary>Per rig, the world positions where a back leap's feet touched down (planted until the maneuver ends).</summary>
+    private readonly Dictionary<Entity, Dictionary<string, Vector3D<double>>> _plants = new();
+
+    /// <summary>Last back-leap foot targets and the ground found under them (tests, debug).</summary>
+    public readonly Dictionary<string, (Vector3D<double> Target, double GroundUp, bool Planted)> LastPlant = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A back leap's foot target: on the way down (past 45% of the air time) it is pulled onto the ground under the foot
+    /// (ray cast along the rig's down axis) at the foot's rest height; it never goes below that ground; and from the first
+    /// grounded frame it stays fixed in the world, so the feet plant while the knees absorb the landing.
+    /// </summary>
+    private Vector3D<double> PlantFoot(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev, string foot, Vector3D<double> posed)
+    {
+        if (!_plants.TryGetValue(rig, out var planted)) _plants[rig] = planted = new Dictionary<string, Vector3D<double>>(StringComparer.Ordinal);
+        if (_plants.Count > 256) { _plants.Clear(); _plants[rig] = planted; }
+        if (planted.TryGetValue(foot, out var locked))
+        {
+            LastPlant[foot] = (locked, 0, true);
+            return locked;
+        }
+
+        var frame = PoseAuthoring.GetRigFrame(rig);
+        Vector3 up = Vector3.Transform(Vector3.UnitY, frame.Rotation);
+        float restFoot = RestFootHeight(rig, ev);
+        Vector3D<double> result = posed;
+
+        // Ground under the foot (from a metre above it). Without a hit, the plane the rig stands on (its origin).
+        double ground = Vector3D.Dot(frame.Origin, up.ToDouble());
+        var from = posed + (up * 1.0f).ToDouble();
+        if (Core.WorldQuery != null && Core.WorldQuery.RaycastWorld(from.ToFloat(), -up, 3.0f, out var hit))
+            ground = Vector3D.Dot(from, up.ToDouble()) - hit.Distance;
+
+        double floor = ground + restFoot;
+        double height = Vector3D.Dot(posed, up.ToDouble());
+        float airT = move.ManeuverAirTime > 1e-3f ? Math.Clamp(move.ManeuverTime / move.ManeuverAirTime, 0f, 1f) : 1f;
+        float reach = Smooth(Math.Clamp((airT - 0.45f) / 0.4f, 0f, 1f));
+        double want = Math.Max(floor, height + (floor - height) * reach);
+        result = posed + up.ToDouble() * (want - height);
+
+        bool touch = move.Grounded && move.ManeuverTime > move.ManeuverAirTime * 0.5f;
+        if (touch) planted[foot] = result;
+        LastPlant[foot] = (result, ground, touch);
+        return result;
     }
 
     // ---------------------------------------------------------------------------------------------------------
