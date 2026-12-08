@@ -36,9 +36,9 @@ namespace Asswipe.Client.Systems.Editor;
 /// position / rotation in the piece's frame and what they accept are edited here and saved into the piece's own file,
 /// and a weapon or entity id can be put in each slot.</item>
 /// </list>
-/// The preview wears the working inventory live through <see cref="InventorySystem"/> (the same path LoadInventory
+/// The preview wears the working inventory live through <see cref="InventorySystem"/> (the same path LoadKit
 /// uses in game), with the container edits applied. Save writes <c>Assets/Prototypes/Inventories/&lt;id&gt;.yml</c>;
-/// "Use on entity" sets <c>- type: LoadInventory</c> on the user entity's prototype.
+/// "Use on entity" sets <c>- type: LoadKit</c> on the user entity's prototype.
 /// </summary>
 public sealed class InventoryEditorSystem : EntitySystem
 {
@@ -180,7 +180,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         if (SkeletonHierarchy.IsAlive(_view.Preview)) _inventory.Clear(_view.Preview);
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
         // The preview wears the working copy, not whatever its prototype loads.
-        if (_view.Preview.Has<LoadInventoryComponent>()) _view.Preview.Remove<LoadInventoryComponent>();
+        if (_view.Preview.Has<LoadKitComponent>()) _view.Preview.Remove<LoadKitComponent>();
         _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
         _rigReady = false;
         _boneLookup.Clear();
@@ -576,7 +576,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         }
     }
 
-    /// <summary>Sets <c>- type: LoadInventory</c> (this inventory) on the user entity's prototype.</summary>
+    /// <summary>Sets <c>- type: LoadKit</c> (this inventory) on the user entity's prototype.</summary>
     private void UseOnEntity()
     {
         string entity = _view.PreviewPrototype;
@@ -584,13 +584,13 @@ public sealed class InventoryEditorSystem : EntitySystem
         if (Proto.TryIndex<InventoryPrototype>(_working.ID) == null) { SetStatus("Save the inventory first."); return; }
         try
         {
-            string path = InventoryAuthoring.SetLoadInventory(entity, _working.ID, out _);
+            string path = InventoryAuthoring.SetLoadKit(entity, _working.ID, out _);
             Proto.RegisterEntityText(File.ReadAllText(path));
             SetStatus($"'{entity}' now loads '{_working.ID}' ({Path.GetFileName(path)}).");
         }
         catch (Exception ex)
         {
-            LogError($"Setting LoadInventory on '{entity}' failed: {ex.Message}");
+            LogError($"Setting LoadKit on '{entity}' failed: {ex.Message}");
             SetStatus($"Failed: {ex.Message}");
         }
     }

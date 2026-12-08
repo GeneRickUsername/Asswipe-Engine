@@ -39,3 +39,9 @@
     recoilYaw: 0.02
     adsRecoilScale: 0.6
     range: 300
+  # The kit the player spawns with (Assets/Prototypes/Inventories/PlayerKit.yml, authored in Editor Selector > Inventory
+  # Editor): breastplate, helmet and a belt carrying the knives, the pistol and a canteen. InventorySystem dresses the
+  # character from it as soon as its skeleton is up after MapSystem.SpawnCharacter. Only the player loads it, so
+  # enemies that also inherit PlayerEntity stay as they are.
+  - type: LoadKit
+    inventory: PlayerKit

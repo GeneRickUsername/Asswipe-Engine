@@ -255,9 +255,14 @@ public sealed class HolsterSystem : EntitySystem
 
     private static readonly Dictionary<Entity, Dictionary<string, Entity>> BoneMaps = new();
 
+    /// <summary>
+    /// Bone <paramref name="name"/> of <paramref name="rig"/>, through a per-rig name map. The map is rebuilt when it is
+    /// empty: a lookup made before the rig's mesh has loaded (the first frames after a spawn) must not cache "no bones"
+    /// for good, or everything placed on bones (holstered weapons, worn armor, kits) stays hidden on that character.
+    /// </summary>
     public static bool TryBone(Entity rig, string name, out Entity bone)
     {
-        if (!BoneMaps.TryGetValue(rig, out var map) || (map.TryGetValue(name, out bone) && !SkeletonHierarchy.IsAlive(bone)))
+        if (!BoneMaps.TryGetValue(rig, out var map) || map.Count == 0 || (map.TryGetValue(name, out bone) && !SkeletonHierarchy.IsAlive(bone)))
         {
             if (BoneMaps.Count > 256) BoneMaps.Clear();
             map = new Dictionary<string, Entity>(StringComparer.Ordinal);

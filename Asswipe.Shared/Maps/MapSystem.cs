@@ -14,6 +14,13 @@ namespace Asswipe.Shared.Maps;
 public readonly record struct MapLoadedEvent(string MapId, MapDocument Document);
 
 /// <summary>
+/// Raised by <see cref="MapSystem.SpawnCharacter(string, Vector3, float, bool, string?)"/> once a character is placed:
+/// the single-player player, map enemy / item spawns and the server's players all come through it. The client's
+/// InventorySystem dresses a character with a <c>LoadKit</c> component from it.
+/// </summary>
+public readonly record struct CharacterSpawnedEvent(Entity Entity, string Prototype, bool PlayerControlled);
+
+/// <summary>
 /// Loads <see cref="MapDocument"/>s into the world and unloads them again (client single player, the Map Editor, the
 /// dedicated server). Every spawned entity carries a <see cref="MapEntityComponent"/>, so the map can be dropped as a
 /// whole and editors can map entities back to the file's objects.
@@ -211,6 +218,8 @@ public sealed class MapSystem : EntitySystem
             m.Initialized = false;
         }
         Tag(e, mapId ?? CurrentMapId, MapObjectKind.Spawned, -1);
+        var ev = new CharacterSpawnedEvent(e, prototype, playerControlled);
+        EventBus.Send(ref ev);
         return e;
     }
 

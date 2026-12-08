@@ -10,14 +10,14 @@ namespace Asswipe.Shared.Inventory;
 
 /// <summary>
 /// Save helpers for the Inventory Editor: <see cref="InventoryPrototype"/> files (<c>Assets/Prototypes/Inventories/</c>),
-/// <see cref="ContainerComponent"/> blocks on container entities, and the <c>LoadInventory</c> line on a user entity.
+/// <see cref="ContainerComponent"/> blocks on container entities, and the <c>LoadKit</c> line on a character entity.
 /// Component blocks go into the file that defines the entity, leaving the rest of it as it was.
 /// </summary>
 public static class InventoryAuthoring
 {
     public const string Folder = "Inventories";
     public const string ContainerComponentName = "Container";
-    public const string LoadComponentName = "LoadInventory";
+    public const string LoadComponentName = "LoadKit";
 
     /// <summary>A flow list with one to four decimals (<c>[0.0, 0.866, -0.2756]</c>), the hand-written file style.</summary>
     public static string Vec(params float[] v) =>
@@ -120,11 +120,11 @@ public static class InventoryAuthoring
     };
 
     // =========================================================================================================
-    // LoadInventory on the user entity
+    // LoadKit on the character entity
     // =========================================================================================================
 
-    /// <summary>Sets (or with null / empty removes) <c>- type: LoadInventory</c> on <paramref name="entityId"/>'s file.</summary>
-    public static string SetLoadInventory(string entityId, string? inventoryId, out string text)
+    /// <summary>Sets (or with null / empty removes) <c>- type: LoadKit</c> on <paramref name="entityId"/>'s file.</summary>
+    public static string SetLoadKit(string entityId, string? inventoryId, out string text)
     {
         Func<int, List<string>>? lines = string.IsNullOrEmpty(inventoryId) ? null
             : indent => new List<string> { new string(' ', indent) + "- type: " + LoadComponentName, new string(' ', indent + 2) + "inventory: " + inventoryId };
