@@ -115,6 +115,24 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             loco.StrideScale = 1f;
         }
 
+        // Sneak tiers: picked by the same speed estimate, crossfaded over the normal ones by Sneak.
+        float sneak = Math.Clamp(float.IsFinite(loco.Sneak) ? loco.Sneak : 0f, 0f, 1f);
+        if (GaitSequenceSampler.ResolveTiers(loco.SneakGaits, loco.SmoothedSpeed, loco.TierBlend, out int sa, out int sb, out float sw))
+        {
+            loco.SneakTierA = sa;
+            loco.SneakTierB = sb;
+            loco.SneakTierWeight = sw;
+            float sScaleA = SafeScale(loco.SneakGaits[sa].StrideScale);
+            float sScaleB = SafeScale(loco.SneakGaits[sb].StrideScale);
+            float sneakScale = sScaleA + (sScaleB - sScaleA) * Math.Clamp(sw, 0f, 1f);
+            loco.StrideScale += (sneakScale - loco.StrideScale) * sneak;
+        }
+        else
+        {
+            loco.SneakTierA = loco.SneakTierB = -1;
+            loco.SneakTierWeight = 0f;
+        }
+
         // Phase
         float rate;
         float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;

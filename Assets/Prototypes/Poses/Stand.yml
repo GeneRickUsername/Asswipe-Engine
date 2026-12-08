@@ -1,0 +1,28 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Stand"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "foot.L"
+    rotation: [-0.523184, -0.103382, -0.087941, 0.841343]
+  - bone: "foot.R"
+    rotation: [-0.523184, 0.103383, 0.08794, 0.841342]
+  - bone: "forearm.L"
+    rotation: [0.348438, 0.194634, -0.056059, 0.915186]
+  - bone: "forearm.R"
+    rotation: [0.348438, -0.194634, 0.056059, 0.915186]
+  - bone: "shin.L"
+    rotation: [0.140199, 0.002076, -0.003769, 0.990114]
+  - bone: "shin.R"
+    rotation: [0.140199, -0.002077, 0.003769, 0.990114]
+  - bone: "spine"
+    rotation: [0.049731, -0, 0, 0.998763]
+  - bone: "thigh.L"
+    rotation: [0.99736, 0.039888, -0.012387, 0.059402]
+  - bone: "thigh.R"
+    rotation: [0.99736, -0.039888, 0.012386, 0.059402]
+  - bone: "upper_arm.L"
+    rotation: [-0.386848, 0.594464, -0.364338, 0.603506]
+  - bone: "upper_arm.R"
+    rotation: [-0.386848, -0.594464, 0.364338, 0.603506]
