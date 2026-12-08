@@ -85,8 +85,8 @@ public sealed class InventoryEditorSystem : EntitySystem
     private (int Socket, int Slot) _hover = (-1, -1);
     private Entity _gizmoSpaceButton;
 
-    /// <summary>Moves and turns the selected socket on the body.</summary>
-    public TransformGizmo Gizmo { get; } = new();
+    /// <summary>Moves, turns and scales the selected socket on the body.</summary>
+    public TransformGizmo Gizmo { get; } = new() { ShowScale = true, ScaleSnap = 0.025f };
 
     private PropertyTable? _socketTable, _slotTable;
     private readonly List<Row> _socketRows = new(), _slotRows = new();
@@ -838,6 +838,17 @@ public sealed class InventoryEditorSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Sets the selected socket's scale (a gizmo scale drag); pieces worn there grow or shrink with it.</summary>
+    public bool SetSocketScale(Vector3 scale)
+    {
+        if (CurrentSocket is not { } s) return false;
+        s.Scale = ArmorSocket.SafeScaleOf(scale);
+        _socketsDirty = true;
+        _applyPending = true;
+        _uiDirty = true;
+        return true;
+    }
+
     /// <summary>World pose of socket <paramref name="index"/> (tests).</summary>
     public bool TrySocketWorld(int index, out Vector3D<double> position, out Quaternion rotation)
     {
@@ -860,7 +871,12 @@ public sealed class InventoryEditorSystem : EntitySystem
         _hover = (-1, -1);
         if (CurrentSocket is { } cs && TrySocketWorld(cs, out var gp, out var gr))
         {
-            if (Gizmo.Update(ref gp, ref gr, CameraPosition, !Input.IsMouseCapturedByUi)) SetSocketWorld(gp, gr);
+            var gs = cs.SafeScale;
+            if (Gizmo.Update(ref gp, ref gr, ref gs, CameraPosition, !Input.IsMouseCapturedByUi))
+            {
+                if (Gizmo.Active >= TransformGizmo.Handle.ScaleX) SetSocketScale(gs);
+                else SetSocketWorld(gp, gr);
+            }
             if (Gizmo.Dragging || Gizmo.Hover != TransformGizmo.Handle.None) return;
         }
         if (Input.IsMouseCapturedByUi || !EditorViewport.TryMouseRay(out var origin, out var dir)) return;

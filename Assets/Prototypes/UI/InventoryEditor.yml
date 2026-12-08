@@ -2,7 +2,7 @@
 # Edits a kit (inventory prototype, Assets/Prototypes/Inventories) on its user entity, and that body's armor sockets:
 # - armor sockets belong to the body (ArmorSockets on the user entity's prototype): bone + fit (position, rotation) and
 #   scale. Pieces are authored in their socket's frame at the reference size, so a socket's fit and scale seat every
-#   piece made for it. The gizmo moves / turns the selected socket; the table sets its scale. "Save sockets to body"
+#   piece made for it. The gizmo moves / turns / scales the selected socket (cube tips scale one axis, the outer ring all three); the table edits the same values. "Save sockets to body"
 #   writes them into the user entity's file (Save also does, when they changed).
 # - the kit: the armor piece worn at each socket, and what goes in the slots of worn containers (belts, bandoliers).
 # The preview wears the working kit live. A container's own slots (position, rotation, what they accept) are edited
@@ -451,4 +451,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick the socket or slot under the cursor   drag the gizmo to move / turn the socket   orange = selected"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick the socket or slot under the cursor   drag the gizmo to move / turn / scale the socket   orange = selected"
