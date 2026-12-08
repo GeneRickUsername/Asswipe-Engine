@@ -56,7 +56,7 @@
       iterations: 12
       tolerance: 0.0005
       softReach: 0.02
-      targetPosition: [0.20, 0.17, -0.03]
+      targetPosition: [0.0, 0.0, 0.50]
     - sourceBone: "thigh.L"          # hip -> knee -> ankle
       endEffectorBone: "foot.L"
       iterations: 12
