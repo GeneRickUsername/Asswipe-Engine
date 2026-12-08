@@ -5,7 +5,7 @@ namespace Asswipe.Shared.YAML;
 /// <summary>
 /// Writes one component block of an entity prototype back into the YAML file that defines the entity, leaving the rest of
 /// the file (other components, comments, other entities) as it was. Editors that author a component on an entity
-/// (armor pieces, containers, LoadInventory) save through this.
+/// (armor pieces, containers, LoadKit) save through this.
 /// </summary>
 public static class EntityComponentAuthoring
 {

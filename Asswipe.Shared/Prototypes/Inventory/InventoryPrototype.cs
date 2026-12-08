@@ -6,7 +6,7 @@ namespace Asswipe.Shared.Prototypes.Inventory;
 
 /// <summary>
 /// What a character carries (<c>- type: inventory</c>), authored in Editor Selector > Inventory Editor on its
-/// <see cref="User"/> entity and loaded by <c>- type: LoadInventory</c>.
+/// <see cref="User"/> entity and loaded by <c>- type: LoadKit</c>.
 ///
 /// <list type="bullet">
 /// <item><see cref="Sockets"/>: named armor sockets on the user's skeleton, each a bone and a fit (offset and rotation in

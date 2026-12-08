@@ -6,7 +6,7 @@
 # Actions:
 #   inv:proto-prev / inv:proto-next / inv:inv-prev / inv:inv-next / inv:revert
 #   inv:save                         write Assets/Prototypes/Inventories/<id>.yml and register it
-#   inv:use                          set (LoadInventory) this inventory on the user entity's prototype file
+#   inv:use                          set (LoadKit) this inventory on the user entity's prototype file
 #   inv:socket-prev / inv:socket-next / inv:socket-add / inv:socket-remove
 #   inv:armor-prev / inv:armor-next / inv:armor-add (piece id typed in the field) / inv:armor-remove
 #   inv:slot-prev / inv:slot-next / inv:slot-add / inv:slot-remove / inv:container-save

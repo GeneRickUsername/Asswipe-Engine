@@ -9,6 +9,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Inventory;
 using Silk.NET.Maths;
@@ -16,8 +17,14 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Inventory;
 
 /// <summary>
-/// Applies <see cref="InventoryPrototype"/>s: on every entity with a <see cref="LoadInventoryComponent"/> (once its
-/// skeleton is up), and on demand (<see cref="Apply"/>, the Inventory Editor's preview).
+/// Applies <see cref="InventoryPrototype"/>s (kits): to every character spawned with a <see cref="LoadKitComponent"/>, and
+/// on demand (<see cref="Apply"/>, the Inventory Editor's preview).
+///
+/// <para>Spawn flow: <c>MapSystem.SpawnCharacter</c> (the single-player player, map enemy spawns, server players) raises
+/// <see cref="CharacterSpawnedEvent"/>; a character with LoadKit is queued and dressed as soon as its skeleton is up
+/// (the mesh loads asynchronously, so usually a frame or two later; armor needs the bones to sit on). Entities that get
+/// LoadKit any other way (spawned from a prototype by a script, the component added at runtime) are picked up by the
+/// same per-frame check. Each entity is dressed once per kit id.</para>
 ///
 /// <list type="bullet">
 /// <item>Armor: each entry's piece is spawned and worn at its socket's bone and fit (<see cref="ArmorPieceSystem.Equip"/>).</item>
@@ -50,30 +57,57 @@ public sealed class InventorySystem : EntitySystem
         public readonly List<string> Problems = new();
     }
 
-    private readonly QueryDescription _loaders = new QueryDescription().WithAll<LoadInventoryComponent>();
+    private readonly QueryDescription _loaders = new QueryDescription().WithAll<LoadKitComponent>();
     private readonly Dictionary<Entity, Applied> _applied = new();
-    /// <summary>Inventory each LoadInventory entity was last dressed from by its component (editor applies don't count).</summary>
+    /// <summary>Kit each LoadKit entity was last dressed from by its component (editor applies don't count).</summary>
     private readonly Dictionary<Entity, string> _loaded = new();
+    /// <summary>Characters spawned with LoadKit, waiting for their skeleton (in spawn order).</summary>
+    private readonly List<Entity> _spawned = new();
     private readonly List<Entity> _list = new();
     private readonly List<Entity> _stale = new();
 
     public IReadOnlyDictionary<Entity, Applied> AppliedInventories => _applied;
     public Applied? AppliedTo(Entity e) => _applied.TryGetValue(e, out var a) ? a : null;
 
+    /// <summary>A character came out of the spawn flow: dress it from its LoadKit as soon as it can wear armor.</summary>
+    [Event]
+    public void OnCharacterSpawned(ref CharacterSpawnedEvent ev)
+    {
+        var e = ev.Entity;
+        if (!SkeletonHierarchy.IsAlive(e) || !e.Has<LoadKitComponent>()) return;
+        _loaded.Remove(e); // a fresh spawn always gets its kit, even if an entity id is reused
+        if (!_spawned.Contains(e)) _spawned.Add(e);
+        TryLoadKit(e); // the skeleton is usually not up yet; Update retries
+    }
+
+    /// <summary>True while <paramref name="e"/> has a LoadKit it has not been dressed from yet (spawned, rig loading).</summary>
+    public bool KitPending(Entity e) =>
+        SkeletonHierarchy.IsAlive(e) && e.Has<LoadKitComponent>() && e.Get<LoadKitComponent>().Inventory is { IsValid: true } id
+        && (!_loaded.TryGetValue(e, out var done) || done != id.Id);
+
+    /// <summary>Dresses <paramref name="e"/> from its LoadKit if it has not been yet and its rig is ready.</summary>
+    private bool TryLoadKit(Entity e)
+    {
+        if (!KitPending(e) || !SkeletonReady(e)) return false;
+        string id = e.Get<LoadKitComponent>().Inventory.Id!;
+        _loaded[e] = id;
+        var a = Apply(e, id);
+        if (a != null) LogInfo($"#{e.Id} spawned with kit '{id}': {a.PiecesBySocket.Count} armor pieces, {a.Attached.Count + a.Holsters.Count} items.");
+        return true;
+    }
+
     public override void Update(float deltaTime)
     {
+        // Spawned characters first (in spawn order), then anything else that carries a LoadKit.
+        for (int i = _spawned.Count - 1; i >= 0; i--)
+        {
+            var e = _spawned[i];
+            if (!KitPending(e)) { _spawned.RemoveAt(i); continue; }
+            if (TryLoadKit(e)) _spawned.RemoveAt(i);
+        }
         _list.Clear();
         Core.World.Query(in _loaders, (Entity e) => _list.Add(e));
-        foreach (var e in _list)
-        {
-            if (!SkeletonHierarchy.IsAlive(e)) continue;
-            var id = e.Get<LoadInventoryComponent>().Inventory;
-            if (!id.IsValid) continue;
-            if (_loaded.TryGetValue(e, out var done) && done == id.Id) continue;
-            if (!SkeletonReady(e)) continue;
-            _loaded[e] = id.Id!;
-            Apply(e, id.Id!);
-        }
+        foreach (var e in _list) TryLoadKit(e);
 
         _stale.Clear();
         foreach (var (e, a) in _applied)
@@ -82,8 +116,9 @@ public sealed class InventorySystem : EntitySystem
             Follow(e, a);
         }
         foreach (var e in _stale) Forget(e);
-        if (_loaded.Count > 0 && _loaded.Keys.Any(k => !SkeletonHierarchy.IsAlive(k)))
-            foreach (var k in _loaded.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList()) _loaded.Remove(k);
+        // Forget entities that died or lost their LoadKit, so giving it back dresses them again.
+        if (_loaded.Count > 0 && _loaded.Keys.Any(k => !SkeletonHierarchy.IsAlive(k) || !k.Has<LoadKitComponent>()))
+            foreach (var k in _loaded.Keys.Where(k => !SkeletonHierarchy.IsAlive(k) || !k.Has<LoadKitComponent>()).ToList()) _loaded.Remove(k);
     }
 
     /// <summary>True once the rig's bones exist (the mesh has loaded).</summary>
