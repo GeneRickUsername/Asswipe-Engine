@@ -1,0 +1,19 @@
+# Example chains with unequal step timings (preview them in Animation Editor > Sequencer, forward or reversed).
+
+# A slow 2 s wind-up into a fast 0.5 s strike with a short follow-through hold.
+- type: poseChain
+  id: Example_HeavyOverhead
+  skeleton: PlayerEntity
+  return: 0.4
+  steps:
+  - { pose: Atk_OverheadWindup, duration: 2.0, ease: Out }
+  - { pose: Atk_Overhead,       duration: 0.5, ease: In, hold: 0.15 }
+
+# A guard step played forward is a step in; reversed, the same chain is the backstep out of it.
+- type: poseChain
+  id: Example_GuardStep
+  skeleton: PlayerEntity
+  return: 0.3
+  steps:
+  - { pose: Crouch,    duration: 0.35 }
+  - { pose: Atk_Guard, duration: 0.25, hold: 0.2 }

@@ -16,6 +16,7 @@ namespace Asswipe.Shared.Animation;
 public sealed class GaitSequenceSampler
 {
     private readonly List<CompiledPose> _resolved = new(8);
+    private readonly List<float> _spans = new(8);
     private readonly Dictionary<string, BonePoseSample> _tierA = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BonePoseSample> _tierB = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BonePoseSample> _sneakA = new(StringComparer.Ordinal);
@@ -66,15 +67,23 @@ public sealed class GaitSequenceSampler
         float phase,
         in PoseBlendSettings blend,
         Dictionary<string, BonePoseSample> basePose,
-        Dictionary<string, BonePoseSample> output)
+        Dictionary<string, BonePoseSample> output,
+        List<float>? durations = null,
+        bool reverse = false)
     {
         PoseMath.CopyInto(output, basePose);
 
         _resolved.Clear();
+        _spans.Clear();
+        bool timed = durations != null && poses != null && durations.Count == poses.Count;
         if (poses != null)
         {
-            foreach (var id in poses)
-                if (cache.TryGet(id, out var pose)) _resolved.Add(pose);
+            for (int k = 0; k < poses.Count; k++)
+            {
+                if (!cache.TryGet(poses[k], out var pose)) continue;
+                _resolved.Add(pose);
+                _spans.Add(timed && float.IsFinite(durations![k]) ? MathF.Max(0f, durations[k]) : 1f);
+            }
         }
 
         int n = _resolved.Count;
@@ -86,10 +95,8 @@ public sealed class GaitSequenceSampler
             return true;
         }
 
-        phase = Wrap01(phase);
-        float f = phase * n;
-        int i = Math.Min((int)MathF.Floor(f), n - 1);
-        float t = f - i;
+        phase = Wrap01(reverse ? -phase : phase);
+        StepAt(_spans, phase, out int i, out float t);
 
         if (blend.Curve == PoseBlendCurve.CatmullRom && n >= 3)
         {
@@ -102,6 +109,40 @@ public sealed class GaitSequenceSampler
         PoseMath.BlendPoseIntoWorking(output, _resolved[i], 1f);
         PoseMath.BlendPoseIntoWorking(output, _resolved[(i + 1) % n], w);
         return true;
+    }
+
+    /// <summary>
+    /// Which step a cycle phase falls in, and how far through it: evenly spaced when every span is equal, otherwise each
+    /// step's share of the cycle is its span over the total (per-step durations). Pose i is reached at the start of its slot
+    /// and the slot is the travel toward pose i+1, as with the evenly spaced keys.
+    /// </summary>
+    public static void StepAt(IReadOnlyList<float> spans, float phase, out int index, out float t)
+    {
+        int n = spans.Count;
+        float total = 0f;
+        for (int k = 0; k < n; k++) total += spans[k];
+        if (n == 0) { index = 0; t = 0f; return; }
+        if (total <= 1e-6f)
+        {
+            float f = phase * n;
+            index = Math.Min((int)MathF.Floor(f), n - 1);
+            t = f - index;
+            return;
+        }
+        // Durations are the travel INTO each pose, so pose k's slot (travel from k to k+1) is span[k+1].
+        float pos = phase * total, acc = 0f;
+        for (int k = 0; k < n; k++)
+        {
+            float span = spans[(k + 1) % n];
+            if (pos < acc + span || k == n - 1)
+            {
+                index = k;
+                t = span > 1e-6f ? Math.Clamp((pos - acc) / span, 0f, 1f) : 1f;
+                return;
+            }
+            acc += span;
+        }
+        index = n - 1; t = 1f;
     }
 
     /// <summary>
@@ -137,13 +178,13 @@ public sealed class GaitSequenceSampler
     {
         if (a < 0 || a >= gaits.Count) return false;
         var tierA = gaits[a];
-        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA);
+        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA, tierA.Durations, loco.Reverse);
 
         bool useB = b >= 0 && b < gaits.Count && b != a && MathF.Abs(weight) > 0.0001f;
         if (useB)
         {
             var tierB = gaits[b];
-            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB);
+            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB, tierB.Durations, loco.Reverse);
             if (!hasA && !hasB) return false;
 
             // An empty tier contributes the incoming (rest/base) pose, so crossfading into "IK only" still eases.

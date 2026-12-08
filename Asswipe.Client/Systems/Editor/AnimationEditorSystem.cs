@@ -36,7 +36,7 @@ namespace Asswipe.Client.Systems.Editor;
 ///
 /// Runs at Main / -60: before AnimationEvaluationSystem (-50), so a capture sees last frame's post-IK pose.
 /// </summary>
-public sealed class AnimationEditorSystem : EntitySystem
+public sealed partial class AnimationEditorSystem : EntitySystem
 {
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private PoseCache _poses = default!;
@@ -160,7 +160,9 @@ public sealed class AnimationEditorSystem : EntitySystem
                 UpdateResnap();
                 UpdateDrag();
                 UpdateGizmo();
-                WriteChainTargets();
+                // While the sequencer plays, the chain owns the limbs: the effectors' IK would pin them to their targets.
+                if (SequencePlayback.Playing) SuspendEffectorIk();
+                else WriteChainTargets();
             }
         }
 
@@ -171,6 +173,7 @@ public sealed class AnimationEditorSystem : EntitySystem
         if (_poses.Revision != _shownPoseRevision)
             RefreshPoseList();
 
+        UpdateSequencer();
         if (_uiDirty) RefreshUi();
         BuildProps();
         _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
@@ -196,6 +199,7 @@ public sealed class AnimationEditorSystem : EntitySystem
         _poseInput = Proto.FindWidget(root, "PoseIdInput");
         _rotationButton = Proto.FindWidget(root, "RotationButton");
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
+        AttachSequencer(root);
         _rows.Clear();
         _markers.Clear();
 
@@ -242,6 +246,7 @@ public sealed class AnimationEditorSystem : EntitySystem
         _rows.Clear();
         _markers.Clear();
         _dragEffector = -1;
+        DetachSequencer();
     }
 
     private void EnsureCamera()
@@ -528,6 +533,12 @@ public sealed class AnimationEditorSystem : EntitySystem
                 _propIndex = row;
                 return;
             }
+        }
+
+        if (action.StartsWith("anim:seq-", StringComparison.Ordinal))
+        {
+            HandleSequencer(action, widget, text);
+            return;
         }
 
         if (action.StartsWith("anim:nudge:", StringComparison.Ordinal))
@@ -1132,6 +1143,7 @@ public sealed class AnimationEditorSystem : EntitySystem
         SetText(_rotationButton, SelectedUsesRotation ? "Rotation on" : "Rotation off");
         SetText(_gizmoSpaceButton, Gizmo.Local ? "Local" : "World");
         SetText(_poseLabel, _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : "(no poses)");
+        RefreshSequencerUi();
 
         if (HasSelection())
         {

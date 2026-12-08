@@ -24,6 +24,13 @@ public struct GaitTierData
 
     public List<ProtoId<PosePrototype>> Poses;
 
+    /// <summary>
+    /// Optional per-step travel durations, one per pose: how long the cycle takes to reach each pose from the one before
+    /// (relative; the cycle is still one locomotion phase, so only the ratios matter). Empty or mismatched = evenly spaced.
+    /// Lets a gait linger on a contact and snap through a passing pose, like every other pose chain.
+    /// </summary>
+    public List<float> Durations;
+
     /// <summary>Use <see cref="Blend"/> instead of the component's PoseBlend between this tier's poses.</summary>
     public bool OverrideBlend;
     public PoseBlendSettings Blend;
@@ -34,6 +41,7 @@ public struct GaitTierData
         Speed = 0f;
         StrideScale = 1f;
         Poses = new List<ProtoId<PosePrototype>>();
+        Durations = new List<float>();
         OverrideBlend = false;
         Blend = new PoseBlendSettings(PoseBlendCurve.CatmullRom);
     }

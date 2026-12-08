@@ -52,6 +52,12 @@ public struct ProceduralLocomotionComponent : IComponent
     /// <summary>0 upright .. 1 sneaking: how much <see cref="SneakGaits"/> replaces <see cref="Gaits"/>. Written by gameplay (the crouch).</summary>
     [YamlDotNet.Serialization.YamlIgnore] public float Sneak;
 
+    /// <summary>
+    /// Moving against the body's facing (backpedalling, backstepping): the gait pose sequences play in reverse, so a forward
+    /// walk cycle reads as stepping back. Set by the movement system each frame.
+    /// </summary>
+    [YamlDotNet.Serialization.YamlIgnore] public bool Reverse;
+
     // --- Runtime, written by ProceduralLocomotionSystem ---
     [YamlDotNet.Serialization.YamlIgnore] public float SmoothedSpeed;
     [YamlDotNet.Serialization.YamlIgnore] public float SpeedVelocity;
@@ -82,6 +88,7 @@ public struct ProceduralLocomotionComponent : IComponent
         Gaits = new List<GaitTierData>();
         SneakGaits = new List<GaitTierData>();
         Sneak = 0f;
+        Reverse = false;
         SneakTierA = SneakTierB = -1;
         SneakTierWeight = 0f;
         PoseBlend = new PoseBlendSettings(PoseBlendCurve.CatmullRom);
