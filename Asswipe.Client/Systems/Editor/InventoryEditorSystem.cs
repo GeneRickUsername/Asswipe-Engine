@@ -25,12 +25,15 @@ using Row = Asswipe.Client.Systems.UI.PropertyTable.Row;
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
-/// Drives the "InventoryEditor" screen (Editor Selector > Inventory Editor): edits an <see cref="InventoryPrototype"/> on
-/// its user entity.
+/// Drives the "InventoryEditor" screen (Editor Selector > Inventory Editor): edits a kit (<see cref="InventoryPrototype"/>)
+/// on its user entity, and that body's armor sockets.
 ///
 /// <list type="bullet">
-/// <item>Armor sockets: named points on the user's skeleton (bone + offset and rotation in the bone's frame). A new
-/// socket for a piece starts at that piece's own fit, so it is worn exactly where it was authored.</item>
+/// <item>Armor sockets belong to the body (<see cref="ArmorSocketsComponent"/> on the user entity's prototype): named
+/// places on its skeleton, each a bone, a fit (offset and rotation in the bone's frame) and a scale. Pieces are authored
+/// in their socket's frame at the reference size, so the socket's fit and scale seat every piece made for it on this
+/// body. The gizmo moves and turns the selected socket, the table sets its scale; "Save sockets to body" (and Save, when
+/// they changed) writes them into the user entity's file. A new socket for a piece starts at that piece's own fit.</item>
 /// <item>Armor: which piece entity is worn at which socket ("Wear at socket" with a piece id).</item>
 /// <item>Containers: when the selected armor is a container (has a Container component), its slots are listed: their
 /// position / rotation in the piece's frame and what they accept are edited here and saved into the piece's own file,
@@ -70,6 +73,9 @@ public sealed class InventoryEditorSystem : EntitySystem
     private readonly List<string> _invIds = new();
     private int _invIndex;
     private InventoryPrototype _working = new();
+    /// <summary>The body's armor sockets being edited (the user entity's ArmorSockets).</summary>
+    private List<ArmorSocket> _sockets = new();
+    private bool _socketsDirty;
     private readonly Dictionary<string, ContainerComponent> _containers = new(StringComparer.Ordinal);
     private readonly HashSet<string> _containerDirty = new(StringComparer.Ordinal);
     private int _socket = -1, _armor = -1, _slot = -1;
@@ -77,6 +83,10 @@ public sealed class InventoryEditorSystem : EntitySystem
     private string _statusText = string.Empty;
     private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
     private (int Socket, int Slot) _hover = (-1, -1);
+    private Entity _gizmoSpaceButton;
+
+    /// <summary>Moves and turns the selected socket on the body.</summary>
+    public TransformGizmo Gizmo { get; } = new();
 
     private PropertyTable? _socketTable, _slotTable;
     private readonly List<Row> _socketRows = new(), _slotRows = new();
@@ -84,6 +94,9 @@ public sealed class InventoryEditorSystem : EntitySystem
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     public InventoryPrototype Working => _working;
+    public List<ArmorSocket> Sockets => _sockets;
+    public bool SocketsDirty => _socketsDirty;
+    public Vector3D<double> CameraPosition => SkeletonHierarchy.IsAlive(_view.Camera) ? _view.Camera.Get<TransformComponent>().Position : PreviewOrigin;
     public Entity PreviewEntity => _view?.Preview ?? Entity.Null;
     public bool RigReady => _rigReady;
     public bool Dirty => _dirty;
@@ -121,7 +134,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
         if (_rigReady && _applyPending) ApplyPreview();
 
-        _view.UpdateCamera();
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         if (_rigReady) UpdateHover();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
@@ -139,6 +152,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _socketLabel = W("SocketLabel"); _armorLabel = W("ArmorLabel"); _containerLabel = W("ContainerLabel"); _slotLabel = W("SlotLabel");
         _itemsLabel = W("ItemsLabel"); _invInput = W("InvIdInput"); _pieceInput = W("PieceIdInput"); _itemInput = W("ItemIdInput");
         _stepButton = W("StepButton"); _socketTableWidget = W("SocketTable"); _slotTableWidget = W("SlotTable");
+        _gizmoSpaceButton = W("GizmoSpaceButton");
         (_socketTable ??= new PropertyTable(Proto, "invp", visibleRows: 8, nameWidth: 110f, valueWidth: 112f)).Detach();
         (_slotTable ??= new PropertyTable(Proto, "invs", visibleRows: 8, nameWidth: 110f, valueWidth: 112f)).Detach();
 
@@ -163,7 +177,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _socketTable?.Detach();
         _slotTable?.Detach();
         _root = _overlay = _status = _protoLabel = _invLabel = _socketLabel = _armorLabel = _containerLabel = _slotLabel = _itemsLabel =
-            _invInput = _pieceInput = _itemInput = _stepButton = _socketTableWidget = _slotTableWidget = Entity.Null;
+            _invInput = _pieceInput = _itemInput = _stepButton = _socketTableWidget = _slotTableWidget = _gizmoSpaceButton = Entity.Null;
         _rigReady = false;
     }
 
@@ -181,6 +195,10 @@ public sealed class InventoryEditorSystem : EntitySystem
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
         // The preview wears the working copy, not whatever its prototype loads.
         if (_view.Preview.Has<LoadKitComponent>()) _view.Preview.Remove<LoadKitComponent>();
+        // The body's sockets: edited here, saved back into this prototype's file.
+        _sockets = InventoryAuthoring.Clone(_view.Preview.Has<ArmorSocketsComponent>() ? _view.Preview.Get<ArmorSocketsComponent>().Sockets : null);
+        _socketsDirty = false;
+        _socket = _sockets.Count > 0 ? 0 : -1;
         _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
         _rigReady = false;
         _boneLookup.Clear();
@@ -202,7 +220,6 @@ public sealed class InventoryEditorSystem : EntitySystem
         _containers.Clear();
         _containerDirty.Clear();
         _dirty = false;
-        _socket = _working.Sockets.Count > 0 ? 0 : -1;
         _armor = _working.Armor.Count > 0 ? 0 : -1;
         _slot = -1;
         SetText(_invInput, id);
@@ -239,7 +256,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     }
 
     private InventoryArmorEntry? CurrentArmor => _armor >= 0 && _armor < _working.Armor.Count ? _working.Armor[_armor] : null;
-    private InventorySocket? CurrentSocket => _socket >= 0 && _socket < _working.Sockets.Count ? _working.Sockets[_socket] : null;
+    private ArmorSocket? CurrentSocket => _socket >= 0 && _socket < _sockets.Count ? _sockets[_socket] : null;
     private ContainerComponent? CurrentContainer => CurrentArmor is { } a ? WorkingContainer(a.Item) : null;
     private ContainerSlot? CurrentSlot => CurrentContainer is { } c && _slot >= 0 && _slot < c.Slots.Count ? c.Slots[_slot] : null;
 
@@ -251,7 +268,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     {
         if (fromArmor && CurrentArmor is { } a)
         {
-            int s = _working.Sockets.FindIndex(x => x.Name == a.Socket);
+            int s = _sockets.FindIndex(x => x.Name == a.Socket);
             if (s >= 0) _socket = s;
         }
         else if (!fromArmor && CurrentSocket is { } sock)
@@ -294,7 +311,13 @@ public sealed class InventoryEditorSystem : EntitySystem
         {
             string name = _socketRows[row].Name;
             _socketRow = row;
-            if (changed) { _dirty = true; _applyPending = true; RebuildRows(); _socketRow = Math.Max(0, _socketRows.FindIndex(r => r.Name == name)); }
+            if (changed)
+            {
+                if (name == "Armor socket") _dirty = true; else _socketsDirty = true; // the rest of the table is the body's socket
+                _applyPending = true;
+                RebuildRows();
+                _socketRow = Math.Max(0, _socketRows.FindIndex(r => r.Name == name));
+            }
             return;
         }
         if (_slotTable != null && _slotTable.TryHandle(action, widget, text, _slotRows, out row, out changed))
@@ -334,8 +357,8 @@ public sealed class InventoryEditorSystem : EntitySystem
 
             case "inv:socket-prev":
             case "inv:socket-next":
-                if (_working.Sockets.Count == 0) break;
-                _socket = ((_socket < 0 ? 0 : _socket) + Dir(action) + _working.Sockets.Count) % _working.Sockets.Count;
+                if (_sockets.Count == 0) break;
+                _socket = ((_socket < 0 ? 0 : _socket) + Dir(action) + _sockets.Count) % _sockets.Count;
                 SyncSelection(fromArmor: false);
                 break;
             case "inv:socket-add":
@@ -343,6 +366,12 @@ public sealed class InventoryEditorSystem : EntitySystem
                 break;
             case "inv:socket-remove":
                 RemoveSocket();
+                break;
+            case "inv:sockets-save":
+                SaveSockets();
+                break;
+            case "inv:gizmo-space":
+                Gizmo.Local = !Gizmo.Local;
                 break;
 
             case "inv:armor-prev":
@@ -396,14 +425,14 @@ public sealed class InventoryEditorSystem : EntitySystem
     private string UniqueSocketName(string wanted)
     {
         string name = wanted.Length > 0 ? wanted : "Socket";
-        for (int n = 2; _working.Sockets.Any(s => s.Name == name); n++) name = $"{wanted} {n}";
+        for (int n = 2; _sockets.Any(s => s.Name == name); n++) name = $"{wanted} {n}";
         return name;
     }
 
     /// <summary>Adds a socket: at <paramref name="fit"/> (a piece's own fit) when given, else on the selected socket's bone.</summary>
-    private InventorySocket AddSocket(string? name, ArmorPieceComponent? fit)
+    private ArmorSocket AddSocket(string? name, ArmorPieceComponent? fit)
     {
-        var s = new InventorySocket { Name = UniqueSocketName(name ?? $"Socket {_working.Sockets.Count + 1}") };
+        var s = new ArmorSocket { Name = UniqueSocketName(name ?? $"Socket {_sockets.Count + 1}") };
         if (fit is { } f)
         {
             s.Bone = f.Bone.Length > 0 ? f.Bone : "chest";
@@ -411,9 +440,9 @@ public sealed class InventoryEditorSystem : EntitySystem
             s.Rotation = f.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(f.Rotation) : Quaternion.Identity;
         }
         else if (CurrentSocket is { } cur) s.Bone = cur.Bone;
-        _working.Sockets.Add(s);
-        _socket = _working.Sockets.Count - 1;
-        _dirty = true;
+        _sockets.Add(s);
+        _socket = _sockets.Count - 1;
+        _socketsDirty = true;
         SyncSelection(fromArmor: false);
         SetStatus($"Added socket '{s.Name}' on '{s.Bone}'.");
         return s;
@@ -422,12 +451,13 @@ public sealed class InventoryEditorSystem : EntitySystem
     private void RemoveSocket()
     {
         if (CurrentSocket is not { } s) return;
-        _working.Sockets.RemoveAt(_socket);
+        _sockets.RemoveAt(_socket);
         int removed = _working.Armor.RemoveAll(a => a.Socket == s.Name);
         _working.Items.RemoveAll(i => i.Container == s.Name);
-        _socket = Math.Min(_socket, _working.Sockets.Count - 1);
+        _socket = Math.Min(_socket, _sockets.Count - 1);
         _armor = Math.Min(_armor, _working.Armor.Count - 1);
-        _dirty = true;
+        _socketsDirty = true;
+        if (removed > 0) _dirty = true;
         _applyPending = true;
         SyncSelection(fromArmor: true);
         SetStatus($"Removed socket '{s.Name}'{(removed > 0 ? $" and the armor worn there" : "")}.");
@@ -451,10 +481,10 @@ public sealed class InventoryEditorSystem : EntitySystem
         ArmorPieceComponent fit = SkeletonHierarchy.IsAlive(probe) && probe.Has<ArmorPieceComponent>() ? ArmorPieceAuthoring.Clone(probe.Get<ArmorPieceComponent>()) : new ArmorPieceComponent();
         if (SkeletonHierarchy.IsAlive(probe)) DespawnEntity(probe);
 
-        InventorySocket? socket = null;
+        ArmorSocket? socket = null;
         if (CurrentSocket is { } cur && !_working.Armor.Any(a => a.Socket == cur.Name)) socket = cur;
         string wanted = fit.Socket.Length > 0 ? fit.Socket : pieceId;
-        socket ??= _working.Sockets.FirstOrDefault(s => s.Name == wanted && !_working.Armor.Any(a => a.Socket == s.Name));
+        socket ??= _sockets.FirstOrDefault(s => s.Name == wanted && !_working.Armor.Any(a => a.Socket == s.Name));
         socket ??= AddSocket(wanted, fit);
 
         _working.Armor.Add(new InventoryArmorEntry { Socket = socket.Name, Item = pieceId });
@@ -475,7 +505,7 @@ public sealed class InventoryEditorSystem : EntitySystem
         _dirty = true;
         _applyPending = true;
         // Keep the freed socket selected (so "- Socket" removes it next, or another piece can be worn there).
-        int freed = _working.Sockets.FindIndex(s => s.Name == a.Socket);
+        int freed = _sockets.FindIndex(s => s.Name == a.Socket);
         if (freed >= 0) _socket = freed;
         SyncSelection(fromArmor: false);
         SetStatus($"Took off '{a.Item}'.");
@@ -566,13 +596,40 @@ public sealed class InventoryEditorSystem : EntitySystem
             _invIndex = Math.Max(0, _invIds.IndexOf(id));
             _dirty = false;
             SetText(_invInput, id);
+            string sockets = _socketsDirty && SaveSocketsCore(out string sp) ? $" Sockets saved to {Path.GetFileName(sp)}." : string.Empty;
             string unsaved = _containerDirty.Count > 0 ? $" Container slots of {string.Join(", ", _containerDirty)} are not saved yet (Save slots)." : string.Empty;
-            SetStatus($"Saved '{id}' to {path}.{unsaved}");
+            SetStatus($"Saved '{id}' to {path}.{sockets}{unsaved}");
         }
         catch (Exception ex)
         {
             LogError($"Saving inventory '{id}' failed: {ex.Message}");
             SetStatus($"Save failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Writes the body's armor sockets (fit and scale) into the user entity's prototype file.</summary>
+    public void SaveSockets()
+    {
+        if (SaveSocketsCore(out string path)) SetStatus($"Saved {_sockets.Count} armor sockets of '{_view.PreviewPrototype}' to {path}");
+    }
+
+    private bool SaveSocketsCore(out string path)
+    {
+        path = string.Empty;
+        string entity = _view.PreviewPrototype;
+        if (entity.Length == 0) return false;
+        try
+        {
+            path = InventoryAuthoring.SaveSockets(entity, _sockets, out _);
+            Proto.RegisterEntityText(File.ReadAllText(path));
+            _socketsDirty = false;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogError($"Saving the armor sockets of '{entity}' failed: {ex.Message}");
+            SetStatus($"Saving sockets failed: {ex.Message}");
+            return false;
         }
     }
 
@@ -600,7 +657,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     {
         _applyPending = false;
         if (!SkeletonHierarchy.IsAlive(_view.Preview)) return;
-        var applied = _inventory.Apply(_view.Preview, _working, WorkingContainer);
+        var applied = _inventory.Apply(_view.Preview, _working, WorkingContainer, _sockets);
         if (applied.Problems.Count > 0) SetStatus(string.Join("; ", applied.Problems));
         _uiDirty = true;
     }
@@ -613,6 +670,25 @@ public sealed class InventoryEditorSystem : EntitySystem
 
     private void CmRow(List<Row> rows, string name, Func<float> get, Action<float> set) =>
         rows.Add(new Row(name, () => Cm(get()), d => set(get() + d * (_coarse ? 0.05f : 0.005f)), set));
+
+    /// <summary>
+    /// A scale row shown in percent: steps by 2.5% (coarse 10%), typed as a percentage ("110", "110%") or a factor
+    /// ("1.1"). A NaN value shows "mixed" (the uniform row of a non-uniform scale); <paramref name="stepFrom"/> is what it
+    /// steps from then.
+    /// </summary>
+    private void ScaleRow(List<Row> rows, string name, Func<float> get, Action<float> set, Func<float>? stepFrom = null) =>
+        rows.Add(new Row(name, () => float.IsNaN(get()) ? "mixed" : $"{get() * 100f:0.#} %",
+            d => set(Math.Clamp((stepFrom ?? get)() + d * (_coarse ? 0.1f : 0.025f), 0.05f, 10f)),
+            SetText: t =>
+            {
+                t = t.Trim();
+                bool pct = t.EndsWith('%');
+                if (!float.TryParse(t.TrimEnd('%', ' '), NumberStyles.Float, CultureInfo.InvariantCulture, out float f) || !float.IsFinite(f)) return false;
+                if (pct || f > 10f) f /= 100f;
+                if (f < 0.05f || f > 10f) return false;
+                set(f);
+                return true;
+            }));
 
     private void AngleRows(List<Row> rows, string prefix, Func<Quaternion> get, Action<Quaternion> set)
     {
@@ -640,7 +716,7 @@ public sealed class InventoryEditorSystem : EntitySystem
             _socketRows.Add(new Row("Socket name", () => s.Name, _ => { }, SetText: t =>
             {
                 t = t.Trim();
-                if (t.Length == 0 || _working.Sockets.Any(x => x != s && x.Name == t)) return false;
+                if (t.Length == 0 || _sockets.Any(x => x != s && x.Name == t)) return false;
                 foreach (var a in _working.Armor.Where(a => a.Socket == s.Name)) a.Socket = t;
                 foreach (var i in _working.Items.Where(i => i.Container == s.Name)) i.Container = t;
                 s.Name = t;
@@ -657,15 +733,21 @@ public sealed class InventoryEditorSystem : EntitySystem
             CmRow(_socketRows, "Offset Y", () => s.Offset.Y, v => s.Offset.Y = v);
             CmRow(_socketRows, "Offset Z", () => s.Offset.Z, v => s.Offset.Z = v);
             AngleRows(_socketRows, "Fit", () => s.Rotation, q => s.Rotation = q);
+            // Scale of the body at this socket relative to the reference pieces are authored at.
+            ScaleRow(_socketRows, "Scale", () => { var v = s.SafeScale; return MathF.Abs(v.X - v.Y) < 1e-4f && MathF.Abs(v.X - v.Z) < 1e-4f ? v.X : float.NaN; },
+                v => s.Scale = new Vector3(v), () => s.SafeScale.X);
+            ScaleRow(_socketRows, "Scale X", () => s.SafeScale.X, v => s.Scale = s.SafeScale with { X = v });
+            ScaleRow(_socketRows, "Scale Y", () => s.SafeScale.Y, v => s.Scale = s.SafeScale with { Y = v });
+            ScaleRow(_socketRows, "Scale Z", () => s.SafeScale.Z, v => s.Scale = s.SafeScale with { Z = v });
         }
         if (CurrentArmor is { } armor)
         {
             _socketRows.Add(new Row("Armor socket", () => armor.Socket, d =>
             {
-                if (_working.Sockets.Count == 0) return;
-                int i = _working.Sockets.FindIndex(x => x.Name == armor.Socket);
+                if (_sockets.Count == 0) return;
+                int i = _sockets.FindIndex(x => x.Name == armor.Socket);
                 string old = armor.Socket;
-                armor.Socket = _working.Sockets[((i < 0 ? 0 : i) + d + _working.Sockets.Count) % _working.Sockets.Count].Name;
+                armor.Socket = _sockets[((i < 0 ? 0 : i) + d + _sockets.Count) % _sockets.Count].Name;
                 foreach (var it in _working.Items.Where(it => it.Container == old)) it.Container = armor.Socket;
             }));
         }
@@ -728,7 +810,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     // Viewport
     // =====================================================================================================
 
-    private bool TrySocketWorld(InventorySocket s, out Vector3D<double> position, out Quaternion rotation)
+    private bool TrySocketWorld(ArmorSocket s, out Vector3D<double> position, out Quaternion rotation)
     {
         position = default;
         rotation = Quaternion.Identity;
@@ -739,6 +821,29 @@ public sealed class InventoryEditorSystem : EntitySystem
         var fit = s.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(s.Rotation) : Quaternion.Identity;
         rotation = Quaternion.Normalize(Quaternion.Concatenate(fit, br));
         return true;
+    }
+
+    /// <summary>Puts the selected socket at a world pose (a gizmo drag), stored as offset / rotation in its bone's frame.</summary>
+    public bool SetSocketWorld(Vector3D<double> position, Quaternion rotation)
+    {
+        if (CurrentSocket is not { } s || !_boneLookup.TryGetValue(s.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return false;
+        var m = SkeletonHierarchy.ComputeWorldMatrix(bone);
+        var br = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(m);
+        var inv = Quaternion.Inverse(br);
+        s.Offset = Vector3.Transform((position - m.GetTranslation()).ToFloat(), inv);
+        s.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(rotation), inv));
+        _socketsDirty = true;
+        _applyPending = true;
+        _uiDirty = true;
+        return true;
+    }
+
+    /// <summary>World pose of socket <paramref name="index"/> (tests).</summary>
+    public bool TrySocketWorld(int index, out Vector3D<double> position, out Quaternion rotation)
+    {
+        position = default;
+        rotation = Quaternion.Identity;
+        return index >= 0 && index < _sockets.Count && TrySocketWorld(_sockets[index], out position, out rotation);
     }
 
     /// <summary>World pose of a slot of the piece worn at the selected armor's socket.</summary>
@@ -753,10 +858,15 @@ public sealed class InventoryEditorSystem : EntitySystem
     private void UpdateHover()
     {
         _hover = (-1, -1);
+        if (CurrentSocket is { } cs && TrySocketWorld(cs, out var gp, out var gr))
+        {
+            if (Gizmo.Update(ref gp, ref gr, CameraPosition, !Input.IsMouseCapturedByUi)) SetSocketWorld(gp, gr);
+            if (Gizmo.Dragging || Gizmo.Hover != TransformGizmo.Handle.None) return;
+        }
         if (Input.IsMouseCapturedByUi || !EditorViewport.TryMouseRay(out var origin, out var dir)) return;
         float best = 0.035f;
-        for (int i = 0; i < _working.Sockets.Count; i++)
-            if (TrySocketWorld(_working.Sockets[i], out var p, out _) && RayDistance(origin, dir, p) is var d && d < best) { best = d; _hover = (i, -1); }
+        for (int i = 0; i < _sockets.Count; i++)
+            if (TrySocketWorld(_sockets[i], out var p, out _) && RayDistance(origin, dir, p) is var d && d < best) { best = d; _hover = (i, -1); }
         if (CurrentContainer is { } c)
             for (int i = 0; i < c.Slots.Count; i++)
                 if (TrySlotWorld(i, out var p, out _) && RayDistance(origin, dir, p) is var d && d < best) { best = d; _hover = (-1, i); }
@@ -790,12 +900,12 @@ public sealed class InventoryEditorSystem : EntitySystem
         _view.BeginDots(_overlay);
         if (_rigReady)
         {
-            for (int i = 0; i < _working.Sockets.Count; i++)
+            for (int i = 0; i < _sockets.Count; i++)
             {
-                if (!TrySocketWorld(_working.Sockets[i], out var p, out var r)) continue;
+                if (!TrySocketWorld(_sockets[i], out var p, out var r)) continue;
                 bool sel = i == _socket;
                 _view.Dot(_overlay, p, sel ? SelectedColor : _hover.Socket == i ? HoverColor : SocketColor, sel ? 10f : 7f);
-                if (sel) Axes(p, r, 0.07f, 2.5f);
+                if (sel) FitBox(p, r, _sockets[i].SafeScale);
             }
             if (CurrentContainer is { } c)
                 for (int i = 0; i < c.Slots.Count; i++)
@@ -808,7 +918,22 @@ public sealed class InventoryEditorSystem : EntitySystem
                     if (sel) Axes(p, r, 0.05f, 2f);
                 }
         }
+        if (_rigReady && CurrentSocket is { } gs && TrySocketWorld(gs, out var gpos, out var grot)) Gizmo.Draw(_view.Pen, gpos, grot, CameraPosition);
         _view.EndDots();
+    }
+
+    /// <summary>
+    /// The selected socket's reference fit: a 20 cm cube around its origin in the socket frame, scaled by the socket's
+    /// scale, which is the room a piece authored at the reference size gets on this body.
+    /// </summary>
+    private void FitBox(Vector3D<double> p, Quaternion r, Vector3 scale)
+    {
+        Vector3 h = new Vector3(0.1f) * scale;
+        Vector3D<double> Corner(int k) => p + Vector3.Transform(new Vector3((k & 1) != 0 ? h.X : -h.X, (k & 2) != 0 ? h.Y : -h.Y, (k & 4) != 0 ? h.Z : -h.Z), r).ToDouble();
+        var color = SelectedColor with { W = 0.55f };
+        for (int k = 0; k < 8; k++)
+            for (int bit = 1; bit <= 4; bit <<= 1)
+                if ((k & bit) == 0) _view.Pen.Line(Corner(k), Corner(k | bit), color, 1.2f);
     }
 
     private void RefreshUi()
@@ -817,7 +942,8 @@ public sealed class InventoryEditorSystem : EntitySystem
         SetText(_status, _statusText);
         SetText(_protoLabel, _view.PreviewPrototype.Length > 0 ? _view.PreviewPrototype : "(none)");
         SetText(_invLabel, _working.ID + (_dirty ? " *" : ""));
-        SetText(_socketLabel, CurrentSocket is { } s ? $"{_socket + 1}/{_working.Sockets.Count} {s.Name} ({s.Bone})" : $"-/{_working.Sockets.Count}");
+        SetText(_gizmoSpaceButton, Gizmo.Local ? "Axes: socket" : "Axes: world");
+        SetText(_socketLabel, (CurrentSocket is { } s ? $"{_socket + 1}/{_sockets.Count} {s.Name} ({s.Bone})" : $"-/{_sockets.Count}") + (_socketsDirty ? " *" : ""));
         SetText(_armorLabel, CurrentArmor is { } a ? $"{_armor + 1}/{_working.Armor.Count} {a.Item} @ {a.Socket}" : $"-/{_working.Armor.Count}");
         var c = CurrentContainer?.Slots;
         SetText(_containerLabel, CurrentArmor is { } ca

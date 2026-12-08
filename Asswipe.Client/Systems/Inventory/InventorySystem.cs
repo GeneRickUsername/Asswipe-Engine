@@ -142,11 +142,14 @@ public sealed class InventorySystem : EntitySystem
     }
 
     /// <summary>
-    /// Dresses <paramref name="e"/> from <paramref name="inv"/>. The editor passes its unsaved working copy, and
-    /// <paramref name="containers"/> to replace a piece's Container slots (by piece id) with its unsaved ones.
+    /// Dresses <paramref name="e"/> from <paramref name="inv"/>: each armor entry's piece is worn at the body's armor socket
+    /// of that name (its <see cref="ArmorSocketsComponent"/>: bone, fit and scale). The editor passes its unsaved working
+    /// copy, its unsaved <paramref name="sockets"/>, and <paramref name="containers"/> to replace a piece's Container slots
+    /// (by piece id) with its unsaved ones.
     /// </summary>
-    public Applied Apply(Entity e, InventoryPrototype inv, Func<string, ContainerComponent?>? containers = null)
+    public Applied Apply(Entity e, InventoryPrototype inv, Func<string, ContainerComponent?>? containers = null, IReadOnlyList<ArmorSocket>? sockets = null)
     {
+        sockets ??= e.Has<ArmorSocketsComponent>() ? e.Get<ArmorSocketsComponent>().Sockets : null;
         Clear(e);
         var a = new Applied { Inventory = inv.ID };
         _applied[e] = a;
@@ -154,10 +157,10 @@ public sealed class InventorySystem : EntitySystem
         foreach (var entry in inv.Armor)
         {
             if (string.IsNullOrEmpty(entry.Item)) continue;
-            var socket = inv.Socket(entry.Socket);
-            if (socket == null) a.Problems.Add($"armor '{entry.Item}': no socket '{entry.Socket}'");
+            var socket = sockets?.FirstOrDefault(s => string.Equals(s.Name, entry.Socket, StringComparison.Ordinal));
+            if (socket == null) a.Problems.Add($"armor '{entry.Item}': the body has no armor socket '{entry.Socket}' (worn at the piece's own fit)");
             var piece = socket != null
-                ? _pieces.Equip(e, entry.Item, socket.Bone, socket.Offset, socket.Rotation)
+                ? _pieces.Equip(e, entry.Item, socket.Bone, socket.Offset, socket.SafeRotation, socket.SafeScale)
                 : _pieces.Equip(e, entry.Item);
             if (piece == Entity.Null) { a.Problems.Add($"'{entry.Item}' is not an armor piece"); continue; }
             if (containers?.Invoke(entry.Item) is { } working)
@@ -295,20 +298,24 @@ public sealed class InventorySystem : EntitySystem
         if (slot < 0 || slot >= slots.Count) return false;
         Vector3D<double> piecePos;
         Quaternion pieceRot;
+        Vector3 pieceScale = Vector3.One;
         if (container.Has<ArmorPieceComponent>() && _pieces.TryWornPose(in container.Get<ArmorPieceComponent>(), out var wp, out var wr))
         {
             piecePos = wp;
             pieceRot = wr;
+            pieceScale = ArmorSocket.SafeScaleOf(container.Get<ArmorPieceComponent>().WornScale);
         }
         else if (container.Has<TransformComponent>())
         {
             ref var t = ref container.Get<TransformComponent>();
             piecePos = t.Position;
             pieceRot = t.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(t.Rotation) : Quaternion.Identity;
+            pieceScale = ArmorSocket.SafeScaleOf(t.Scale);
         }
         else return false;
         var s = slots[slot];
-        position = piecePos + Vector3.Transform(s.Position, pieceRot).ToDouble();
+        // Slots scale with the piece (a belt on a bigger body puts its pouches further out); their rotation does not.
+        position = piecePos + Vector3.Transform(s.Position * pieceScale, pieceRot).ToDouble();
         rotation = Quaternion.Normalize(Quaternion.Concatenate(s.SafeRotation, pieceRot));
         return true;
     }

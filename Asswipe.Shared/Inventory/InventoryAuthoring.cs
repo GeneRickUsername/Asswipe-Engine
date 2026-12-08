@@ -36,19 +36,11 @@ public static class InventoryAuthoring
     public static string ToYaml(InventoryPrototype inv)
     {
         var sb = new StringBuilder();
-        sb.Append("# Authored with the Inventory Editor. Sockets: bone + fit in the bone's frame (+X left, +Y up, +Z forward\n");
-        sb.Append("# on this rig). Armor: piece entity per socket. Items: container socket, slot, weapon or entity id.\n");
+        sb.Append("# Authored with the Inventory Editor. Armor: piece entity per armor socket (the sockets are the body's: its\n");
+        sb.Append("# ArmorSockets component). Items: container socket, slot, weapon or entity id.\n");
         sb.Append("- type: inventory\n");
         sb.Append("  id: ").Append(inv.ID).Append('\n');
         if (inv.User.IsValid) sb.Append("  user: ").Append(inv.User.Id).Append('\n');
-        if (inv.Sockets.Count == 0) sb.Append("  sockets: []\n");
-        else
-        {
-            sb.Append("  sockets:\n");
-            foreach (var s in inv.Sockets)
-                sb.Append("  - { name: ").Append(Quote(s.Name)).Append(", bone: ").Append(Quote(s.Bone))
-                  .Append(", offset: ").Append(Vec(s.Offset.X, s.Offset.Y, s.Offset.Z)).Append(", rotation: ").Append(Rot(s.Rotation)).Append(" }\n");
-        }
         if (inv.Armor.Count == 0) sb.Append("  armor: []\n");
         else
         {
@@ -75,7 +67,6 @@ public static class InventoryAuthoring
     {
         ID = src.ID,
         User = src.User,
-        Sockets = src.Sockets.Select(s => new InventorySocket { Name = s.Name, Bone = s.Bone, Offset = s.Offset, Rotation = s.Rotation }).ToList(),
         Armor = src.Armor.Select(a => new InventoryArmorEntry { Socket = a.Socket, Item = a.Item }).ToList(),
         Items = src.Items.Select(i => new InventoryItemEntry { Container = i.Container, Slot = i.Slot, Item = i.Item, Count = i.Count }).ToList()
     };
@@ -118,6 +109,46 @@ public static class InventoryAuthoring
     {
         Name = s.Name, Position = s.Position, Rotation = s.Rotation, Accepts = s.Accepts.ToList(), OneHandedOnly = s.OneHandedOnly, Hand = s.Hand
     };
+
+    // =========================================================================================================
+    // ArmorSockets on the body entity
+    // =========================================================================================================
+
+    public const string SocketsComponentName = "ArmorSockets";
+
+    /// <summary>
+    /// The <c>- type: ArmorSockets</c> block, one flow line per socket. Scale is written only when it is not 1, so a body
+    /// saved unchanged keeps its file as it was.
+    /// </summary>
+    public static List<string> SocketsLines(IReadOnlyList<ArmorSocket> sockets, int indent)
+    {
+        string pad = new(' ', indent);
+        string k = pad + "  ";
+        var o = new List<string> { pad + "- type: " + SocketsComponentName };
+        if (sockets.Count == 0) { o.Add(k + "sockets: []"); return o; }
+        o.Add(k + "sockets:");
+        foreach (var s in sockets)
+        {
+            var line = new StringBuilder(k).Append("- { name: ").Append(Quote(s.Name)).Append(", bone: ").Append(Quote(s.Bone))
+                .Append(", offset: ").Append(Vec(s.Offset.X, s.Offset.Y, s.Offset.Z)).Append(", rotation: ").Append(Rot(s.Rotation));
+            var sc = s.SafeScale;
+            if (Vector3.Distance(sc, Vector3.One) > 1e-4f) line.Append(", scale: ").Append(Vec(sc.X, sc.Y, sc.Z));
+            o.Add(line.Append(" }").ToString());
+        }
+        return o;
+    }
+
+    /// <summary>Writes the body's sockets into the file that defines <paramref name="entityId"/>.</summary>
+    public static string SaveSockets(string entityId, IReadOnlyList<ArmorSocket> sockets, out string text)
+    {
+        string root = Animation.PoseAuthoring.ResolveSourcePrototypesDirectory();
+        if (EntityComponentAuthoring.FindEntityFile(root, entityId) == null)
+            throw new InvalidOperationException($"No prototype file defines '{entityId}'.");
+        var copy = sockets.Select(s => s.Clone()).ToList();
+        return EntityComponentAuthoring.Save(entityId, SocketsComponentName, indent => SocketsLines(copy, indent), Folder, () => string.Empty, out text);
+    }
+
+    public static List<ArmorSocket> Clone(IEnumerable<ArmorSocket>? sockets) => sockets?.Select(s => s.Clone()).ToList() ?? new List<ArmorSocket>();
 
     // =========================================================================================================
     // LoadKit on the character entity

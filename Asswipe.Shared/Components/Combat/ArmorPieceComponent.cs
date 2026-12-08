@@ -13,7 +13,8 @@ namespace Asswipe.Shared.Components.Combat;
 /// model, and spaced panels are defeated one after another.
 ///
 /// <para>The piece rides on its wearer's <see cref="Bone"/> at <see cref="Offset"/> / <see cref="Rotation"/> (the bone's
-/// own frame, so it follows the bone), or on the socket an inventory puts it in. Equip and positioning:
+/// own frame, so it follows the bone), or on the body's armor socket a kit puts it in (the socket's fit and scale; pieces
+/// are authored in their socket's frame at the reference size, see ArmorSocketsComponent). Equip and positioning:
 /// ArmorPieceSystem; authoring: Armor Editor > Pieces.</para>
 /// </summary>
 public struct ArmorPieceComponent : IComponent
@@ -37,6 +38,11 @@ public struct ArmorPieceComponent : IComponent
     [YamlIgnore] public string WornBone;
     [YamlIgnore] public Vector3 WornOffset;
     [YamlIgnore] public Quaternion WornRotation;
+    /// <summary>
+    /// Scale of the socket it is worn at (1 = the reference fit the piece is authored at): applied to the piece's transform,
+    /// so its model, panel positions and sizes and container slots all grow or shrink with the body.
+    /// </summary>
+    [YamlIgnore] public Vector3 WornScale;
     /// <summary>Per-panel integrity (1 = new, 0 = destroyed), indexed like <see cref="Panels"/>.</summary>
     [YamlIgnore] public float[]? Integrity;
     /// <summary>
@@ -57,6 +63,7 @@ public struct ArmorPieceComponent : IComponent
         WornBone = string.Empty;
         WornOffset = Vector3.Zero;
         WornRotation = Quaternion.Identity;
+        WornScale = Vector3.One;
         Integrity = null;
         HidePanelBoxes = false;
     }
