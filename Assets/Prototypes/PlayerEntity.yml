@@ -51,12 +51,6 @@
   # every frame by ProceduralLocomotion below; the targetPosition here is only the value before the first frame.
   - type: FabrikChainSource
     chains:
-    - sourceBone: "spine"
-      endEffectorBone: "head"
-      iterations: 12
-      tolerance: 0.0005
-      softReach: 0.02
-      targetPosition: [0.0, 0.0, 0.50]
     - sourceBone: "thigh.L"          # hip -> knee -> ankle
       endEffectorBone: "foot.L"
       iterations: 12
@@ -93,6 +87,15 @@
       effectorSocketPosition: [-0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, -0.1365, -0.6589, 0.1066]
       effectorConeDegrees: 115.0
+    # spine -> chest -> neck -> head: driven by ProceduralLocomotion's head look (look: below), which keeps the head
+    # where the pose has it and turns it toward the aim. Listed last so it solves after the arm chains, which also
+    # bend the chest: solved first, the arms would swing the head away again.
+    - sourceBone: "spine"
+      endEffectorBone: "head"
+      iterations: 12
+      tolerance: 0.0005
+      softReach: 0.02
+      targetPosition: [0.0, 1.70, 0.05]
     # Body volumes the arms keep out of (bone position + rig-oriented offset, metres).
     avoidCapsules:
     - name: torso

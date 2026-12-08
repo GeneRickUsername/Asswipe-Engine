@@ -175,12 +175,12 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
             case PoseEvaluationStage.IkTargets:
                 if (ev.RootEntity.Has<FabrikChainSourceComponent>() && ev.RootEntity.Has<TransformComponent>())
-                    PlaceIkTargets(ev.RootEntity, ev.WorkingBones, ev.DeltaTime);
+                    PlaceIkTargets(ev.RootEntity, ev.WorkingBones, ev.RestPose, ev.DeltaTime);
                 break;
         }
     }
 
-    private void PlaceIkTargets(Entity rootEntity, Dictionary<string, BonePoseSample> working, float dt)
+    private void PlaceIkTargets(Entity rootEntity, Dictionary<string, BonePoseSample> working, IReadOnlyDictionary<string, BonePoseSample>? rest, float dt)
     {
         ref var loco = ref rootEntity.Get<ProceduralLocomotionComponent>();
         if (loco.Limbs == null || loco.Limbs.Count == 0)
@@ -241,6 +241,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         }
 
         ApplySurface(rootEntity, ref loco, ref chainSource, boneLookup, working, rootPos, rootRot, dt);
+        ApplyHeadLook(rootEntity, ref loco, ref chainSource, boneLookup, working, rest, rootRot, dt);
     }
 
     private Dictionary<string, Entity> GetBoneLookup(Entity rig, bool forceRebuild = false)
