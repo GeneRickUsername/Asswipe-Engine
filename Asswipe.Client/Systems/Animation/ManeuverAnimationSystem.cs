@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -144,8 +144,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 // The authored chain, sampled in real seconds: each step travels over its own duration.
                 PoseChainMath.Sample(duckChain.Steps, move.ManeuverTime, duckChain.Return, false, false, out int from, out int to, out float w);
                 var (wFrom, wTo) = PoseChainMath.Apply(ev.Poses, duckChain.Steps, from, to, w, ev.WorkingBones);
-                float c = 0f, f = 0f;
-                if (from >= 0) { if (duckChain.Steps[from].Pose.Id == DuckFacePose) f += wFrom; else c += wFrom; }
+                // Visible share of each key: the "to" pose is blended over the "from" pose, so "from" shows by 1 - wTo.
+                float c = 0f, f = 0f, fromShown = wFrom * (to >= 0 ? 1f - wTo : 1f);
+                if (from >= 0) { if (duckChain.Steps[from].Pose.Id == DuckFacePose) f += fromShown; else c += fromShown; }
                 if (to >= 0) { if (duckChain.Steps[to].Pose.Id == DuckFacePose) f += wTo; else c += wTo; }
                 LastDuckWeights = (MathF.Min(1f, c + f), f);
                 break;
