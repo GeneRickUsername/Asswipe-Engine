@@ -71,6 +71,7 @@ public sealed class CombatInputSystem : EntitySystem
         if (InputActions.IsPressed(GameAction.DodgeRight)) intent.Dodge = 1;
         if (InputActions.IsPressed(GameAction.QuickDuck)) intent.QuickDuck = true;
         if (InputActions.IsPressed(GameAction.Backstep)) intent.Backstep = true;
+        if (InputActions.IsPressed(GameAction.StanceDown)) intent.StanceDown = true;
 
         // Double-tap back in tank mode. In lane mode A/D turn the character around, so backstep is its own action there.
         if (move.InFreeZone && InputActions.IsPressed(GameAction.MoveBack))

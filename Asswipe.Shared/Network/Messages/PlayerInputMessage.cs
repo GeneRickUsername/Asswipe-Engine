@@ -27,6 +27,7 @@ public enum PlayerButtons : uint
     FollowLook = 1 << 18,  // the body follows the aim (aim camera on)
     CameraRelative = 1 << 20, // free movement relative to the camera (over the shoulder); off = tank controls
     Roll = 1 << 21,        // held: ball roll (starts on the press)
+    StanceDown = 1 << 22,  // edge: one stance tier down (crawl, prone)
     LaneControls = 1 << 19, // side-view lane controls (the camera frames the lane from the side); off = tank controls
 }
 

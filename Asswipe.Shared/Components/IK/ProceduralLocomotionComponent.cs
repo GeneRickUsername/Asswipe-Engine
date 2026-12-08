@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Animation;
 
 namespace Asswipe.Shared.Components.IK;
@@ -41,6 +41,15 @@ public struct ProceduralLocomotionComponent : IComponent
     /// </summary>
     public List<GaitTierData> SneakGaits;
 
+    /// <summary>
+    /// Stance 2 (hands and knees): crawl tiers played over the sneak gaits by <see cref="Crawl"/>. Empty = the static
+    /// crawl pose only.
+    /// </summary>
+    public List<GaitTierData> CrawlGaits;
+
+    /// <summary>Stance 3 (flat on the belly): prone crawl tiers played over the crawl by <see cref="Prone"/>.</summary>
+    public List<GaitTierData> ProneGaits;
+
     /// <summary>Curve between consecutive poses of a sequence (tiers may override it). Default Catmull-Rom.</summary>
     public PoseBlendSettings PoseBlend;
 
@@ -65,6 +74,11 @@ public struct ProceduralLocomotionComponent : IComponent
     /// </summary>
     [YamlDotNet.Serialization.YamlIgnore] public bool Reverse;
 
+    /// <summary>0 crouched .. 1 on hands and knees (stance 1 -> 2): how much <see cref="CrawlGaits"/> replace the sneak gaits.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float Crawl;
+    /// <summary>0 on hands and knees .. 1 flat (stance 2 -> 3): how much <see cref="ProneGaits"/> replace the crawl.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float Prone;
+
     // --- Runtime, written by ProceduralLocomotionSystem ---
     [YamlDotNet.Serialization.YamlIgnore] public float SmoothedSpeed;
     [YamlDotNet.Serialization.YamlIgnore] public float SpeedVelocity;
@@ -77,6 +91,8 @@ public struct ProceduralLocomotionComponent : IComponent
     [YamlDotNet.Serialization.YamlIgnore] public int SneakTierA;         // indices into SneakGaits (-1 = none)
     [YamlDotNet.Serialization.YamlIgnore] public int SneakTierB;
     [YamlDotNet.Serialization.YamlIgnore] public float SneakTierWeight;
+    [YamlDotNet.Serialization.YamlIgnore] public int CrawlTierA, CrawlTierB, ProneTierA, ProneTierB;
+    [YamlDotNet.Serialization.YamlIgnore] public float CrawlTierWeight, ProneTierWeight;
 
     /// <summary>How the feet meet the world: ground under each foot, walls and steps in front of it (see <see cref="FootSurfaceSettings"/>).</summary>
     public FootSurfaceSettings Surface;
@@ -114,6 +130,11 @@ public struct ProceduralLocomotionComponent : IComponent
         Reverse = false;
         SneakTierA = SneakTierB = -1;
         SneakTierWeight = 0f;
+        CrawlGaits = new List<GaitTierData>();
+        ProneGaits = new List<GaitTierData>();
+        Crawl = Prone = 0f;
+        CrawlTierA = CrawlTierB = ProneTierA = ProneTierB = -1;
+        CrawlTierWeight = ProneTierWeight = 0f;
         PoseBlend = new PoseBlendSettings(PoseBlendCurve.CatmullRom);
         TierBlend = new PoseBlendSettings(PoseBlendCurve.SmoothStep) { Frequency = 1.2f, DampingRatio = 1f };
         GaitWeight = 1f;

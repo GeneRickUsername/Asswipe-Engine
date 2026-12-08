@@ -43,6 +43,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
     public const string StandPose = "Stand";
+    public const string CrawlPose = "Crawl", PronePose = "Prone";
     public const string CrouchPose = "Crouch";
     public const string JumpUpPose = "Jump_Up";
     public const string JumpDownPose = "Jump_Down";
@@ -70,6 +71,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float LastRootDrop { get; private set; }
     /// <summary>Last frame's whole-body turn in degrees (tests, debug).</summary>
     public float LastBodyAngle { get; private set; }
+    /// <summary>Last frame's continuous stance (0 stand .. 3 prone), and how low the body's lowest contact put the root (tests).</summary>
+    public float LastStance { get; private set; }
     /// <summary>Last frame's roll keyframe weights: over-the-head tuck and side tuck (tests, debug).</summary>
     public (float OverHead, float Side) LastRollMix { get; private set; }
     /// <summary>Last frame's weights of the duck sequence's two keys (tests, debug).</summary>
@@ -118,9 +121,17 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         // The held crouch (a sneak gait already strides crouched). It stays under the duck: the duck's chain blends in from
         // the live pose and back out to it, so ducking out of a crouch or a run doesn't snap to standing at either end.
-        float crouchWeight = crouch * (1f - SneakStride(rig));
+        // Below the crouch (stance 1 -> 2 -> 3) the crawl and prone poses take over; moving, their gaits carry them.
+        float crawl = Math.Clamp(move.Low, 0f, 1f), prone = Math.Clamp(move.Low - 1f, 0f, 1f);
+        float lowStill = 1f - Stride(rig);
+        float crouchWeight = crouch * (1f - SneakStride(rig)) * (1f - crawl);
         if (crouchWeight > 0.001f && ev.Poses.TryGet(CrouchPose, out var crouchPose))
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crouchPose, crouchWeight);
+        if (crawl > 0.001f && ev.Poses.TryGet(CrawlPose, out var crawlPose))
+            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crawlPose, crawl * (1f - prone) * lowStill + crawl * (1f - lowStill) * (1f - HasLowGaits(rig)));
+        if (prone > 0.001f && ev.Poses.TryGet(PronePose, out var pronePose))
+            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pronePose, prone * lowStill + prone * (1f - lowStill) * (1f - HasLowGaits(rig)));
+        LastStance = move.Stance;
 
         // Jumps (not maneuvers): up while rising, down (knees up for the landing) while falling.
         if (air > 0.001f && kind == Maneuver.None)
@@ -227,7 +238,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         // Foot planting: drop the root until the lower foot is back at its rest height, so a crouch bends the knees
         // instead of lowering the model through the floor (and the spring's overshoot is a real dip).
-        float posed = LowestFoot(rig, ev, out float rest);
+        float posed = move.Low > 0.02f ? LowestContact(rig, ev, out float rest) : LowestFoot(rig, ev, out rest);
         float drop = posed - rest;
         if (MathF.Abs(drop) > 0.0005f && float.IsFinite(drop))
         {
@@ -272,6 +283,13 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         float j = MathF.Max(1f, move.JumpSpeed);
         return Smooth(Math.Clamp(0.5f - vUp / j, 0f, 1f));
     }
+
+    private static float Stride(Entity rig) =>
+        rig.Has<ProceduralLocomotionComponent>() ? Math.Clamp(rig.Get<ProceduralLocomotionComponent>().StrideAmount, 0f, 1f) : 0f;
+
+    /// <summary>1 when the rig has crawl gaits (they carry the low pose while moving), else 0.</summary>
+    private static float HasLowGaits(Entity rig) =>
+        rig.Has<ProceduralLocomotionComponent>() && rig.Get<ProceduralLocomotionComponent>().CrawlGaits is { Count: > 0 } ? 1f : 0f;
 
     /// <summary>How much a sneak gait is striding (it carries the crouch then), 0 without sneak gaits.</summary>
     private static float SneakStride(Entity rig)
@@ -457,6 +475,29 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             lowest = MathF.Min(lowest, RigPoseMath.CharPosition(rig, bone, working).Y - radius);
         }
         return lowest;
+    }
+
+    /// <summary>What touches the floor on the hands, knees or belly, with each part's thickness below its bone (m).</summary>
+    private static readonly (string Bone, float Radius)[] Contacts =
+    {
+        ("hand.L", 0.03f), ("hand.R", 0.03f), ("forearm.L", 0.04f), ("forearm.R", 0.04f), ("shin.L", 0.05f), ("shin.R", 0.05f),
+        ("chest", 0.11f), ("spine", 0.1f), ("head", 0.1f),
+    };
+
+    /// <summary>
+    /// Low stances: the lowest of the feet, hands, elbows, knees, belly and head (each less its thickness), measured like the
+    /// feet so that putting it at the rest foot height lays the body on the floor.
+    /// </summary>
+    private float LowestContact(Entity rig, in PoseEvaluationEvent ev, out float restHeight)
+    {
+        float posed = LowestFoot(rig, ev, out restHeight);
+        var bones = Bones(rig);
+        foreach (var (name, radius) in Contacts)
+        {
+            if (!bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+            posed = MathF.Min(posed, RigPoseMath.CharPosition(rig, bone, ev.WorkingBones).Y - radius + restHeight);
+        }
+        return posed;
     }
     private readonly Dictionary<Entity, float> _restFoot = new();
     private readonly Dictionary<string, BonePoseSample> _restWorking = new(StringComparer.Ordinal);

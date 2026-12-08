@@ -21,6 +21,7 @@ public enum GameAction
     QuickDuck,
     Backstep,
     Roll,
+    StanceDown,
 
     // Combat
     Attack,
