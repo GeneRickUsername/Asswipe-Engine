@@ -1,0 +1,32 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "SneakJog_0_ContactL"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.008032, 0, 0, 0.999968]
+  - bone: "foot.L"
+    rotation: [-0.618446, -0.092329, -0.099482, 0.774017]
+  - bone: "foot.R"
+    rotation: [-0.602101, 0.094394, 0.097526, 0.786799]
+  - bone: "forearm.L"
+    rotation: [0.646877, 0.162676, -0.120672, 0.735204]
+  - bone: "forearm.R"
+    rotation: [0.646877, -0.162676, 0.120672, 0.735204]
+  - bone: "neck"
+    rotation: [-0.021609, 0, 0, 0.999767]
+  - bone: "shin.L"
+    rotation: [0.581542, 0.000102, -0.004302, 0.813505]
+  - bone: "shin.R"
+    rotation: [0.699151, 0.000558, 0.004267, 0.714962]
+  - bone: "spine"
+    rotation: [0.27313, -0, 0, 0.961977]
+  - bone: "thigh.L"
+    rotation: [0.796799, 0.040058, 0.011826, 0.602799]
+  - bone: "thigh.R"
+    rotation: [0.980408, -0.041188, 0.00693, 0.192499]
+  - bone: "upper_arm.L"
+    rotation: [-0.346026, 0.592385, -0.362066, 0.631074]
+  - bone: "upper_arm.R"
+    rotation: [-0.207913, -0.476791, 0.473914, 0.710527]

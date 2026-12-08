@@ -1,0 +1,32 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Jump_Up"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.112514, 0, 0, 0.99365]
+  - bone: "foot.L"
+    rotation: [-0.237588, -0.125497, -0.05169, 0.961837]
+  - bone: "foot.R"
+    rotation: [-0.186924, 0.128031, 0.045049, 0.972953]
+  - bone: "forearm.L"
+    rotation: [0.411429, 0.19025, -0.0695, 0.888651]
+  - bone: "forearm.R"
+    rotation: [0.442192, -0.187708, 0.076097, 0.873751]
+  - bone: "neck"
+    rotation: [0.013296, 0, 0, 0.999912]
+  - bone: "shin.L"
+    rotation: [0.259818, 0.001602, -0.003994, 0.965648]
+  - bone: "shin.R"
+    rotation: [0.31, -0.001391, 0.004072, 0.950727]
+  - bone: "spine"
+    rotation: [-0.02006, -0, -0, 0.999799]
+  - bone: "thigh.L"
+    rotation: [0.988388, 0.040816, -0.008863, 0.146102]
+  - bone: "thigh.R"
+    rotation: [0.997165, -0.038081, 0.017155, -0.062588]
+  - bone: "upper_arm.L"
+    rotation: [0.26116, -0.017487, -0.635868, 0.726059]
+  - bone: "upper_arm.R"
+    rotation: [0.22916, -0.021908, 0.633525, 0.738683]

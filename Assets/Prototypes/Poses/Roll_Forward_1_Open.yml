@@ -1,0 +1,32 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Roll_Forward_1_Open"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [0.026871, 0, -0, 0.999639]
+  - bone: "foot.L"
+    rotation: [-0.621818, -0.091894, -0.099884, 0.771312]
+  - bone: "foot.R"
+    rotation: [-0.635185, 0.090138, 0.101472, 0.760341]
+  - bone: "forearm.L"
+    rotation: [0.678331, 0.157258, -0.127653, 0.706288]
+  - bone: "forearm.R"
+    rotation: [0.678331, -0.157258, 0.127653, 0.706288]
+  - bone: "neck"
+    rotation: [0.117742, 0, 0, 0.993044]
+  - bone: "shin.L"
+    rotation: [0.920901, -0.002161, -0.003721, 0.389773]
+  - bone: "shin.R"
+    rotation: [0.891469, 0.001896, 0.003863, 0.453062]
+  - bone: "spine"
+    rotation: [0.27313, -0, 0, 0.961977]
+  - bone: "thigh.L"
+    rotation: [0.650094, 0.036619, 0.020088, 0.758705]
+  - bone: "thigh.R"
+    rotation: [0.713746, -0.03823, -0.016821, 0.699158]
+  - bone: "upper_arm.L"
+    rotation: [-0.103356, 0.396923, -0.504784, 0.759581]
+  - bone: "upper_arm.R"
+    rotation: [-0.103356, -0.396923, 0.504784, 0.759581]
