@@ -298,17 +298,21 @@ public sealed class CombatMovementSystem : EntitySystem
         float acrossVel = 0f;
         if (move.Maneuver == Maneuver.AirFlip)
         {
-            // The flip turns at a fixed rate; the body keeps its flight and can be steered a little toward the landing.
-            move.RollAngle += 360f / MathF.Max(0.15f, move.FlipTime) * dt;
+            // The flip winds up (a short dip backwards), eases into the turn and out of it toward the landing; the body keeps
+            // its flight and can be steered a little toward the landing.
+            move.RollPhase = MathF.Min(1f, move.RollPhase + dt / MathF.Max(0.15f, move.FlipTime));
+            move.RollAngle = 360f * FlipCurve(move.RollPhase, move.FlipAnticipation);
             Vector3 steer = free ? forward * intent.Move.Y + right * intent.Move.X : frame.Along * intent.Move.X;
             if (steer.LengthSquared() > 1f) steer = Vector3.Normalize(steer);
             hVel += steer * move.FlipAirControl * dt;
-            if (move.RollAngle >= 360f) { move.RollAngle = 360f; EndManeuver(ref move); move.DashCooldownLeft = 0f; }
+            if (move.RollPhase >= 1f) { move.RollAngle = 360f; EndManeuver(ref move); move.DashCooldownLeft = 0f; }
         }
         else if (move.Maneuver == Maneuver.Roll)
         {
             // Ground roll: one turn at its speed (bleeding off toward the slowest roll), the way it set off; no steering.
-            StepRoll(ref move, intent, dt);
+            // Out of the roll: ease toward the speed the keys ask for (a sneak with Ctrl held, a stop with nothing held).
+            float exit = intent.Roll ? MathF.Min(speed, move.WalkSpeed * 0.35f) : speed * Math.Clamp(intent.Move.Length(), 0f, 1f);
+            float rollSpeed = StepRoll(ref move, intent, exit, dt);
             Vector3 dir = move.ManeuverDirection;
             if (!free)
             {
@@ -316,7 +320,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 float a = Vector3.Dot(dir, frame.Along);
                 dir = MathF.Abs(a) > 0.2f ? frame.Along * MathF.Sign(a) : Vector3.Zero;
             }
-            hVel = dir * move.RollSpeed + (free ? Vector3.Zero : frame.Across * Vector3.Dot(hVel, frame.Across));
+            hVel = dir * rollSpeed + (free ? Vector3.Zero : frame.Across * Vector3.Dot(hVel, frame.Across));
         }
         else if (move.Maneuver == Maneuver.QuickDuck)
         {
@@ -554,8 +558,9 @@ public sealed class CombatMovementSystem : EntitySystem
             // Touched down mid-flip: finish the turn as a ground roll (or land on the feet if it is nearly round).
             if (move.RollAngle < 300f)
             {
-                float angle = move.RollAngle;
+                float angle = MathF.Max(0f, move.RollAngle);
                 StartRoll(ref move, move.ManeuverDirection, MathF.Max(hVel.Length(), move.RollMinSpeed), forward, right, fromCrouch: false);
+                move.RollPhase = InverseRollCurve(angle / 360f, move.RollEase);
                 move.RollAngle = angle;
             }
             else EndManeuver(ref move);
@@ -611,6 +616,8 @@ public sealed class CombatMovementSystem : EntitySystem
             bool feetMoving = (move.Grounded && move.Maneuver is Maneuver.None) || (move.Mode == MovementMode.WallRun && !move.WallIsFront);
             float groundSpeed = hVel.Length();
             loco.MoveSpeed = feetMoving ? groundSpeed : 0f;
+            loco.PendingTravel += feetMoving ? (move.Mode == MovementMode.WallRun && move.WallIsFront ? MathF.Abs(vUp) : groundSpeed) * dt : 0f;
+            loco.TravelFed = true;
             loco.Sneak = Math.Clamp(move.Crouch, 0f, 1f);
             if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
             if (groundSpeed > 0.05f) loco.MoveDirection = hVel / groundSpeed;
@@ -642,7 +649,11 @@ public sealed class CombatMovementSystem : EntitySystem
         StartManeuver(ref move, Maneuver.Roll, direction, 0f, 0f);
         move.ManeuverLength = 0f; // open-ended: ends when released at an upright angle
         move.RollAngle = 0f;
+        move.RollPhase = 0f;
         move.RollSpeed = Math.Clamp(currentSpeed, move.RollMinSpeed, move.RollMaxSpeed);
+        // One turn, Overgrowth-style: speed / radius like a ball, but at least a brisk ~0.55 s turn at the slowest roll.
+        float turnRate = MathF.Max(move.RollSpeed / MathF.Max(0.1f, move.RollRadius) * (180f / MathF.PI), 650f);
+        move.RollDuration = 360f / turnRate;
         move.RollHeld = true;
         move.RollFromCrouch = fromCrouch;
         Vector3 d = move.ManeuverDirection;
@@ -652,18 +663,61 @@ public sealed class CombatMovementSystem : EntitySystem
     }
 
     /// <summary>
-    /// One step of a ball roll: speed bleeds toward the slowest roll, the body turns speed / radius, and once the key is
-    /// released the roll finishes the turn it is in, ending when it comes upright (within the exit window), crouched.
+    /// One step of a ground roll: one turn over <see cref="CombatMovementComponent.RollDuration"/>, eased in and out
+    /// (<see cref="CombatMovementComponent.RollEase"/>). Returns the ground speed: the roll speed bleeding toward the
+    /// slowest roll, easing to <paramref name="exitSpeed"/> over the last third so the roll hands over without a jolt.
     /// </summary>
-    public static void StepRoll(ref CombatMovementComponent move, in MovementIntent intent, float dt)
+    public static float StepRoll(ref CombatMovementComponent move, in MovementIntent intent, float exitSpeed, float dt)
     {
         // Held Ctrl (or crouch, for a crouched side roll) means "come out crouched" (the crouch spring reads the held key).
         move.RollHeld = intent.Roll || (move.RollFromCrouch && intent.Duck);
         move.RollSpeed = MathF.Max(move.RollMinSpeed, move.RollSpeed - move.RollFriction * dt);
-        // One turn, Overgrowth-style: the angular speed keeps at least a brisk ~0.55 s turn even at the slowest roll.
-        float turnRate = MathF.Max(move.RollSpeed / MathF.Max(0.1f, move.RollRadius) * (180f / MathF.PI), 650f);
-        move.RollAngle += turnRate * dt;
-        if (move.RollAngle >= 360f) { move.RollAngle = 360f; EndManeuver(ref move); }
+        if (move.RollDuration <= 1e-3f) move.RollDuration = 360f / 650f;
+        move.RollPhase = MathF.Min(1f, move.RollPhase + dt / move.RollDuration);
+        move.RollAngle = 360f * RollCurve(move.RollPhase, move.RollEase);
+        float outT = Math.Clamp((move.RollPhase - 0.66f) / 0.34f, 0f, 1f);
+        float speed = move.RollSpeed + (MathF.Max(0f, exitSpeed) - move.RollSpeed) * (outT * outT * (3f - 2f * outT));
+        if (move.RollPhase >= 1f) { move.RollAngle = 360f; EndManeuver(ref move); }
+        return speed;
+    }
+
+    /// <summary>Ground roll turn curve: linear progress <paramref name="u"/> mixed toward smoothstep by <paramref name="ease"/>.</summary>
+    public static float RollCurve(float u, float ease)
+    {
+        u = Math.Clamp(u, 0f, 1f);
+        float smooth = u * u * (3f - 2f * u);
+        return u + (smooth - u) * Math.Clamp(ease, 0f, 1f);
+    }
+
+    /// <summary>Progress at which <see cref="RollCurve"/> reaches <paramref name="value"/> (it is monotonic: bisection).</summary>
+    public static float InverseRollCurve(float value, float ease)
+    {
+        value = Math.Clamp(value, 0f, 1f);
+        float lo = 0f, hi = 1f;
+        for (int i = 0; i < 24; i++)
+        {
+            float mid = 0.5f * (lo + hi);
+            if (RollCurve(mid, ease) < value) lo = mid; else hi = mid;
+        }
+        return 0.5f * (lo + hi);
+    }
+
+    /// <summary>
+    /// Air flip turn curve (0..1 of the turn): a back-ease wind-up (dips below 0 by an amount set by
+    /// <paramref name="anticipation"/>) easing into the turn over the first half, then easing out over the second, with the
+    /// turn rate continuous where they meet.
+    /// </summary>
+    public static float FlipCurve(float u, float anticipation)
+    {
+        u = Math.Clamp(u, 0f, 1f);
+        float s = MathF.Max(0f, anticipation);
+        if (u < 0.5f)
+        {
+            float x = 2f * u;
+            return 0.5f * x * x * ((s + 1f) * x - s);
+        }
+        float k = s + 3f; // matches the wind-up's slope at the midpoint
+        return 0.5f + 0.5f * (1f - MathF.Pow(1f - (2f * u - 1f), k));
     }
 
     /// <summary>Length (s) of a registered <see cref="Asswipe.Shared.Animation.PoseChainPrototype"/>, or <paramref name="fallback"/>.</summary>
@@ -703,8 +757,9 @@ public sealed class CombatMovementSystem : EntitySystem
     /// <summary>The crouch spring's target: held crouch, a quick duck's dip (deeper than a crouch, then back up), a roll.</summary>
     public static float CrouchTarget(in CombatMovementComponent move, bool duckHeld) => move.Maneuver switch
     {
-        // The duck's pose sequence does the bending; the spring only tracks how low the body is (speed, IsLow).
-        Maneuver.QuickDuck => move.ManeuverProgress < 0.85f ? 1f : (duckHeld ? 1f : 0f),
+        // The duck's pose chain does the bending on top of whatever stance is underneath; the spring keeps following that
+        // stance (the held key), so the chain blends in from and back out to the live pose (IsLow covers the duck itself).
+        Maneuver.QuickDuck => duckHeld ? 1f : 0f,
         Maneuver.Roll => 1f,
         Maneuver.AirFlip => 0.6f,
         Maneuver.BackLeap => 0f,
@@ -715,7 +770,7 @@ public sealed class CombatMovementSystem : EntitySystem
     private static void StepCrouch(ref CombatMovementComponent move, in MovementIntent intent, float dt)
     {
         float target = CrouchTarget(move, intent.Duck);
-        float freq = move.Maneuver == Maneuver.QuickDuck ? move.CrouchFrequency * 1.8f : move.CrouchFrequency;
+        float freq = move.CrouchFrequency;
         Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, freq, move.CrouchDamping, dt);
         move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);
     }

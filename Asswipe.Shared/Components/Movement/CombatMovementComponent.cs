@@ -157,6 +157,16 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Air flip: seconds for the full turn, and extra air steering during it (m/s^2).</summary>
     public float FlipTime;
     public float FlipAirControl;
+    /// <summary>
+    /// Air flip anticipation (back-ease overshoot, ~1.7 = a dip of about 18 deg backwards): the flip winds up against its
+    /// turn before easing into it, then eases out toward the landing. 0 = no wind-up.
+    /// </summary>
+    public float FlipAnticipation;
+    /// <summary>
+    /// Ground roll ease (0..1): how much the turn eases in and out (0 = constant turn rate, 1 = smoothstep). The roll's
+    /// ground speed also eases from the roll speed to the exit speed (run, or sneak with Ctrl held) over its last stretch.
+    /// </summary>
+    public float RollEase;
     /// <summary>Seconds a knocked-down character must be down before the roll / movement keys pop it back up.</summary>
     public float QuickGetUpDelay;
     /// <summary>Body mass (kg): leaps, jumps and back leaps add their take-off impulse to the velocity (dv = J / m).</summary>
@@ -210,6 +220,10 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float RollHeading;
     /// <summary>Ball roll: rolling speed (m/s).</summary>
     [YamlIgnore] public float RollSpeed;
+    /// <summary>Ball roll / air flip: linear progress through the turn (0..1); <see cref="RollAngle"/> is its eased curve.</summary>
+    [YamlIgnore] public float RollPhase;
+    /// <summary>Ball roll: seconds the turn takes, fixed at the start from the roll speed (speed / radius, at least 650 deg/s).</summary>
+    [YamlIgnore] public float RollDuration;
     /// <summary>Ball roll: the key that keeps it going is still held.</summary>
     [YamlIgnore] public bool RollHeld;
     /// <summary>Ball roll started from a crouch (Q / E).</summary>
@@ -253,8 +267,8 @@ public struct CombatMovementComponent : IComponent
         QuickDuckTime = 1.1f; QuickDuckSlip = 0.5f;
         BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
-        RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f;
-        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.12f;
+        RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
+        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;

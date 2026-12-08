@@ -188,9 +188,10 @@
       speed: 5.5
       strideScale: 2.2
       poses: [Run_0_StrideL, Run_1_StrideR]
-      # Two keys can't carry a spline: ease out of the push-off and arrive into the next stride still moving.
+      # Two keys swing back and forth, so the limbs reverse at every key: a sine keeps the velocity continuous through
+      # the reversal (a Hermite with non-zero end tangents arrived moving and left the other way: a jar at each stride).
       overrideBlend: true
-      blend: { curve: Hermite, tangentIn: 0.6, tangentOut: 1.4 }
+      blend: { curve: SineInOut }
     # Played instead of the gaits above while crouched (crossfaded by the crouch spring), at the crouch's speeds:
     # 0.35x walk (sneak walk) and 0.35x run (sneak jog). These poses carry the crouch themselves.
     sneakGaits:

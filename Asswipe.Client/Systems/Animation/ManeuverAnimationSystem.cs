@@ -80,7 +80,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private static readonly string[] Effectors = { "foot.L", "foot.R", "hand.L", "hand.R" };
     /// <summary>Per rig: how far the jump layer is faded in (eases in at take-off and out on landing).</summary>
-    private readonly Dictionary<Entity, float> _air = new();
+    private readonly Dictionary<Entity, (float Weight, float Velocity)> _air = new();
+
+    /// <summary>Jump pose spring: natural frequency (Hz) and damping ratio (below 1 it follows through a little).</summary>
+    public float AirFrequency = 2.6f;
+    public float AirDamping = 0.7f;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -112,8 +116,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         Vector3 turnAxis = Vector3.UnitX;
         bool grounded = false;   // a ground roll: keep the tucked body on the floor
 
-        // The held crouch. The duck's sequence poses the crouch itself, and a sneak gait already strides crouched.
-        float crouchWeight = kind == Maneuver.QuickDuck ? 0f : crouch * (1f - SneakStride(rig));
+        // The held crouch (a sneak gait already strides crouched). It stays under the duck: the duck's chain blends in from
+        // the live pose and back out to it, so ducking out of a crouch or a run doesn't snap to standing at either end.
+        float crouchWeight = crouch * (1f - SneakStride(rig));
         if (crouchWeight > 0.001f && ev.Poses.TryGet(CrouchPose, out var crouchPose))
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crouchPose, crouchWeight);
 
@@ -246,12 +251,16 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Eases the jump layer in while airborne (not wall running, no maneuver) and out after landing.</summary>
     private float StepAir(Entity rig, in CombatMovementComponent move, float dt)
     {
+        // A spring-damper, not a ramp: the jump poses ease in with a little follow-through and, on touch-down, ease out while
+        // the crouch spring takes the landing impulse (CombatMovementSystem), so there is no separate landing snap.
         bool inAir = !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver == Maneuver.None;
-        float w = _air.GetValueOrDefault(rig);
-        w = Math.Clamp(w + (inAir ? 8f : -6f) * MathF.Max(0f, dt), 0f, 1f);
-        if (w <= 0f) _air.Remove(rig); else _air[rig] = w;
+        var (w, v) = _air.GetValueOrDefault(rig);
+        SpringDamper.Step(ref w, ref v, inAir ? 1f : 0f, AirFrequency, AirDamping, MathF.Max(0f, dt));
+        w = Math.Clamp(w, 0f, 1.1f);
+        if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); return 0f; }
+        _air[rig] = (w, v);
         if (_air.Count > 512) _air.Clear();
-        return Smooth(w);
+        return w;
     }
 
     /// <summary>0 at take-off speed going up, 0.5 at the apex, 1 falling at half the take-off speed.</summary>

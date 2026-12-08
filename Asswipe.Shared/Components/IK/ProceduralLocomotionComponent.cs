@@ -19,6 +19,13 @@ public struct ProceduralLocomotionComponent : IComponent
     public float CurrentPhase;     // [0..1)
     public Vector3 MoveDirection;  // Horizontal movement direction (normalized on use)
     public float MoveSpeed;        // Current ground speed (m/s), written by gameplay
+    /// <summary>
+    /// Ground distance (m) the feet covered since the last phase step, accumulated by the movement system when it feeds it
+    /// (<see cref="TravelFed"/>). The surveyor wheel turns by exactly this, so the phase stays in step with the ground even
+    /// when movement and animation run with different time steps (a clamped hitch frame).
+    /// </summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float PendingTravel;
+    [YamlDotNet.Serialization.YamlIgnore] public bool TravelFed;
     public List<ProceduralGaitLimbData> Limbs;
 
     /// <summary>Advance the phase by ground distance / stride instead of time * <see cref="CycleSpeed"/>.</summary>
@@ -77,8 +84,24 @@ public struct ProceduralLocomotionComponent : IComponent
     /// <summary>Where the head looks: drives the chain ending at the head bone, if the rig has one (see <see cref="HeadLookSettings"/>).</summary>
     public HeadLookSettings Look;
 
+    /// <summary>
+    /// Centre-of-mass bounce. Each step drops the body by a ballistic amount, g * t^2 / 8 for the step time t = stride / speed,
+    /// times <see cref="BounceScale"/> and capped at <see cref="BounceMax"/> (m). So slow gaits, with their long steps, bounce
+    /// more, and fast runs, with short steps, flatten out. The body is lowest just after each foot contact
+    /// (<see cref="BounceLag"/>, in cycles) and back at the posed height mid-step.
+    /// </summary>
+    public float BounceScale;
+    public float BounceMax;
+    public float BounceLag;
+    /// <summary>The bounce applied last frame (metres, 0 or less), and its amplitude: tests, debug.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float Bounce;
+    [YamlDotNet.Serialization.YamlIgnore] public float BounceAmplitude;
+
     public ProceduralLocomotionComponent()
     {
+        BounceScale = 0.5f;
+        BounceMax = 0.045f;
+        BounceLag = 0.05f;
         CycleSpeed = 1f;
         CurrentPhase = 0f;
         MoveDirection = Vector3.UnitZ;
