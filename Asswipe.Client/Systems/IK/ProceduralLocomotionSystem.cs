@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
@@ -24,7 +25,8 @@ namespace Asswipe.Client.Systems.IK;
 /// <para><b>PoseEvaluationEvent</b> (raised by AnimationEvaluationSystem, Main / -50) owns the pose:
 /// <see cref="PoseEvaluationStage.Locomotion"/> blends the gait pose sequences into the working bones (cached
 /// <c>PosePrototype</c>s, non-linear curves), and <see cref="PoseEvaluationStage.IkTargets"/> places each limb's
-/// FABRIK target from the final committed pose. FABRIKSolverSystem (PostPhysics / 0) solves on top of it.
+/// FABRIK target from the final committed pose, then fits the feet to the world (ground, steps, slopes and walls: see
+/// <see cref="FootSurfaceSettings"/>). FABRIKSolverSystem (PostPhysics / 0) solves on top of it.
 /// No pose data is evaluated anywhere else, so there is one pose pipeline, not two.</para>
 /// </summary>
 public sealed partial class ProceduralLocomotionSystem : EntitySystem
@@ -173,12 +175,12 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
             case PoseEvaluationStage.IkTargets:
                 if (ev.RootEntity.Has<FabrikChainSourceComponent>() && ev.RootEntity.Has<TransformComponent>())
-                    PlaceIkTargets(ev.RootEntity);
+                    PlaceIkTargets(ev.RootEntity, ev.WorkingBones, ev.DeltaTime);
                 break;
         }
     }
 
-    private void PlaceIkTargets(Entity rootEntity)
+    private void PlaceIkTargets(Entity rootEntity, Dictionary<string, BonePoseSample> working, float dt)
     {
         ref var loco = ref rootEntity.Get<ProceduralLocomotionComponent>();
         if (loco.Limbs == null || loco.Limbs.Count == 0)
@@ -204,6 +206,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
         float strideScale = loco.StrideScale > 0f ? loco.StrideScale : 1f;
         float amount = Math.Clamp(loco.StrideAmount, 0f, 1f);
+        _placed.Clear();
 
         foreach (var limb in loco.Limbs)
         {
@@ -233,8 +236,11 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 var spec = chainSource.Chains[chainIndex];
                 spec.TargetPosition = rootPos + offset.ToDouble(); // offset in float, absolute position in double
                 chainSource.Chains[chainIndex] = spec;
+                _placed.Add(new PlacedLimb(chainIndex, limb.Role is GaitLimbRole.LeftFoot or GaitLimbRole.RightFoot, limb.EndEffectorBone));
             }
         }
+
+        ApplySurface(rootEntity, ref loco, ref chainSource, boneLookup, working, rootPos, rootRot, dt);
     }
 
     private Dictionary<string, Entity> GetBoneLookup(Entity rig, bool forceRebuild = false)
