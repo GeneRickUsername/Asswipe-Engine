@@ -23,7 +23,10 @@ namespace Asswipe.Client.Systems.Editor;
 /// <summary>
 /// Drives the "ArmorEditor" screen (Editor Selector > Armor Editor).
 ///
-/// <para>Loads an entity prototype and its ragdoll profile's bone colliders, and edits an <see cref="ArmorProfilePrototype"/>
+/// <para>It opens on armor pieces (ArmorEditorSystem.Pieces.cs): a piece entity on its own, no character, panels drawn as
+/// wireframes. "Edit: profile" switches to the profile mode below, the only one that loads a character.</para>
+///
+/// <para>Profile mode: loads an entity prototype and its ragdoll profile's bone colliders, and edits an <see cref="ArmorProfilePrototype"/>
 /// for it: plates on colliders (facing normal, coverage cone, slope angle, stacking order) and each plate's layers
 /// (material, thickness). Plate coverage is drawn as a rim on the collider; colliders with armor are tinted.</para>
 ///
@@ -120,11 +123,12 @@ public sealed partial class ArmorEditorSystem : EntitySystem
             Handle(action, widget, text);
         }
 
-        if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
+        if (!_pieceMode && SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
         UpdatePieces();
 
-        _view.UpdateCamera();
-        if (_rigReady) UpdateHover();
+        _view.UpdateCamera(blockMouse: _pieceMode && Gizmo.Dragging);
+        if (_pieceMode) UpdatePieceGizmoAndPicking();
+        else if (_rigReady) UpdateHover();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
     }
@@ -162,12 +166,17 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         _view.PlaceStage(PreviewOrigin);
         _view.EnsureCamera();
 
-        string initial = _view.PreviewPrototype.Length > 0 && _protoIds.Contains(_view.PreviewPrototype) ? _view.PreviewPrototype
-            : _protoIds.Contains(DefaultPrototype) ? DefaultPrototype
-            : _protoIds.FirstOrDefault() ?? string.Empty;
-        if (initial.Length > 0) LoadPrototype(initial);
-        else SetStatus("No entity prototype has a Ragdoll component: author bone colliders in the Skeleton Collider Editor first.");
+        // Pieces mode (the default) loads no character: only the armor piece. The profile mode loads one when it is entered.
+        RefreshProfileList(null);
+        _view.FocusOffset = new Vector3(0f, PieceLift, 0f);
         AttachPieces(root);
+        if (!_pieceMode)
+        {
+            string initial = _protoIds.Contains(DefaultPrototype) ? DefaultPrototype : _protoIds.FirstOrDefault() ?? string.Empty;
+            if (initial.Length > 0) LoadPrototype(initial);
+            else SetStatus("No entity prototype has a Ragdoll component: author bone colliders in the Skeleton Collider Editor first.");
+        }
+        else if (!HasPiece) SetStatus("No armor pieces yet: type an id and press Import / new.");
         _uiDirty = true;
     }
 
@@ -511,6 +520,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     /// <summary>Resolves the selected round/weapon at the last clicked point (or the selected plate's centre) from the camera.</summary>
     public void TestHit()
     {
+        if (_pieceMode) { TestPieceHit(); return; }
         if (!_rigReady || _colliders == null) return;
         _view.Basis(out Vector3 forward, out _, out _);
 
@@ -668,7 +678,16 @@ public sealed partial class ArmorEditorSystem : EntitySystem
         if (!_overlay.IsAlive()) return;
         _view.BeginDots(_overlay);
 
-        if (_rigReady && _colliders != null)
+        if (_pieceMode)
+        {
+            DrawPieceOverlay();
+            if (_testPoint is { } ptp)
+            {
+                _view.Dot(_overlay, ptp, TestColor, 9f);
+                _view.Line(_overlay, ptp, ptp + (_testNormal * 0.08f).ToDouble(), TestColor, 5, 3f);
+            }
+        }
+        else if (_rigReady && _colliders != null)
         {
             for (int i = 0; i < _colliders.Bodies.Count; i++)
             {
@@ -689,7 +708,6 @@ public sealed partial class ArmorEditorSystem : EntitySystem
                 }
             }
 
-            DrawPieceOverlay();
             if (_testPoint is { } tp)
             {
                 _view.Dot(_overlay, tp, TestColor, 9f);

@@ -199,12 +199,13 @@ public sealed class ArmorPieceSystem : EntitySystem
 
         ref var pt = ref piece.Get<TransformComponent>();
         Quaternion pieceRot = pt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(pt.Rotation) : Quaternion.Identity;
+        bool hidden = p.HidePanelBoxes || HasModel(piece);
         for (int i = 0; i < p.Panels.Count && i < vis.Parts.Count; i++)
         {
             var part = vis.Parts[i];
             if (!SkeletonHierarchy.IsAlive(part)) continue;
             var panel = p.Panels[i];
-            bool destroyed = p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f;
+            bool destroyed = hidden || p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f;
             PanelWorld(panel, pt.Position, pieceRot, out var centre, out var rot);
             ref var t = ref part.Get<TransformComponent>();
             t.Position = centre;
@@ -213,6 +214,9 @@ public sealed class ArmorPieceSystem : EntitySystem
             t.WorldMatrix = t.LocalMatrix;
         }
     }
+
+    /// <summary>True when the piece entity has a model of its own (then its panels are not drawn as boxes).</summary>
+    public static bool HasModel(Entity piece) => piece.Has<LoadMeshComponent>() || piece.Has<RenderMeshComponent>();
 
     // =========================================================================================================
     // Ray tracing (DamageSystem, Armor Editor)

@@ -1,6 +1,9 @@
 # Armor Editor (Editor Selector > Armor Editor). ArmorEditorSystem drives every named widget.
-# Edits an armorProfile (Assets/Prototypes/Armor): plates on the prototype's bone colliders (facing, coverage cone, slope,
-# order) and each plate's layers (material, thickness). "Test hit" runs the shared DamageModel at the clicked point.
+# Opens on armor pieces: a piece entity (helmet, belt, breastplate, chitin plate...) is loaded on its own, with its own
+# mesh and no character, and its panels are drawn as wireframe boxes that are added, picked, moved, turned and scaled
+# (0..N per piece), then saved into the piece's prototype. "Edit: profile" switches to the older armor profiles
+# (Assets/Prototypes/Armor: plates on a character's bone colliders); only that mode loads a character, and the widgets
+# named ProfileOnly* show only there. "Test hit" runs the shared DamageModel at the clicked point.
 # Actions:
 #   arm:proto-prev / arm:proto-next / arm:profile-prev / arm:profile-next / arm:revert
 #   arm:preset-prev / arm:preset-next / arm:preset-apply      Plate, Tactical, Carapace, Leather starting sets
@@ -12,7 +15,9 @@
 #   arm:save                                                  write Assets/Prototypes/Armor/<id>.yml and register it
 #   arm:mode                                                  edit the profile, or armor pieces (the plate and layer controls then act on panels)
 #   arm:piece-prev / arm:piece-next / arm:piece-import        pick an armor piece entity; import (add ArmorPiece to) any entity, or make a new one
-#   arm:panel-add / arm:panel-remove / arm:panel-mirror / arm:piece-wear / arm:piece-save
+#   arm:panel-add / arm:panel-remove / arm:panel-mirror / arm:piece-focus (frame the piece) / arm:piece-save
+#   arm:panel-scale-dec / arm:panel-scale-inc                  scale the selected panel (width and height) by 10%
+#   arm:gizmo-space                                           gizmo axes: panel (local) or piece
 #   armp:prop-*                                               the piece table (fit on the bone, selected panel's geometry)
 - type: widget
   id: ArmorEditor
@@ -63,10 +68,12 @@
       - type: WidgetText
         text: ""
     - widget: AnimEditorSection
+      name: ProfileOnly1
       components:
       - type: WidgetText
         text: "Entity prototype"
     - widget: HRow
+      name: ProfileOnly2
       children:
       - widget: AnimEditorArrow
         components:
@@ -86,10 +93,12 @@
         - type: WidgetClickAction
           action: arm:proto-next
     - widget: AnimEditorSection
+      name: ProfileOnly3
       components:
       - type: WidgetText
         text: "Armor profile"
     - widget: HRow
+      name: ProfileOnly4
       children:
       - widget: AnimEditorArrow
         components:
@@ -109,6 +118,7 @@
         - type: WidgetClickAction
           action: arm:profile-next
     - widget: HRow
+      name: ProfileOnly5
       children:
       - widget: AnimEditorArrow
         components:
@@ -136,10 +146,12 @@
         - type: WidgetClickAction
           action: arm:preset-apply
     - widget: AnimEditorSection
+      name: ProfileOnly6
       components:
       - type: WidgetText
         text: "Collider (click in the viewport)"
     - widget: HRow
+      name: ProfileOnly7
       children:
       - widget: AnimEditorArrow
         components:
@@ -188,7 +200,7 @@
         - type: WidgetRect
           size: [116, 26]
         - type: WidgetText
-          text: "Add on collider"
+          text: "Add plate"
         - type: WidgetClickAction
           action: arm:plate-add
       - widget: SmallButton
@@ -220,6 +232,7 @@
         - type: WidgetClickAction
           action: arm:plate-face
     - widget: HRow
+      name: ProfileOnly11
       children:
       - widget: AnimEditorArrow
         components:
@@ -239,6 +252,7 @@
         - type: WidgetClickAction
           action: arm:prop-next
     - widget: HRow
+      name: ProfileOnly12
       children:
       - widget: AnimEditorArrow
         components:
@@ -417,10 +431,12 @@
         text: ""
 
     - widget: AnimEditorSection
+      name: ProfileOnly8
       components:
       - type: WidgetText
         text: "Save"
     - widget: HRow
+      name: ProfileOnly9
       children:
       - widget: TextField
         name: ProfileIdInput
@@ -449,6 +465,7 @@
         - type: WidgetClickAction
           action: arm:save
     - widget: HRow
+      name: ProfileOnly10
       children:
       - widget: SmallButton
         components:
@@ -464,15 +481,16 @@
         size: [0, 30]
       - type: WidgetClickAction
         action: screen:EditorSelector
-  # Armor pieces (ArmorEditorSystem.Pieces.cs): entities with an ArmorPiece component, worn on the preview. While this
-  # panel's mode is on, the plate arrows and the layer/material/thickness controls on the left edit the selected panel.
+  # Armor pieces (ArmorEditorSystem.Pieces.cs): entities with an ArmorPiece component, loaded on their own (no character).
+  # In pieces mode (the default) the plate arrows and the layer/material/thickness controls on the left edit the
+  # selected panel.
   - name: PiecePanel
     components:
     - type: WidgetRect
       anchorMin: [1, 0]
       anchorMax: [1, 0]
       pivot: [1, 0]
-      position: [-12, 366]
+      position: [-12, 282]
       size: [324, 0]
     - type: WidgetLayout
       direction: Vertical
@@ -575,9 +593,36 @@
         - type: WidgetRect
           size: [70, 24]
         - type: WidgetText
-          text: "Wear"
+          text: "Frame"
         - type: WidgetClickAction
-          action: arm:piece-wear
+          action: arm:piece-focus
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "Scale -"
+        - type: WidgetClickAction
+          action: arm:panel-scale-dec
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "Scale +"
+        - type: WidgetClickAction
+          action: arm:panel-scale-inc
+      - widget: SmallButton
+        name: GizmoSpaceButton
+        components:
+        - type: WidgetRect
+          size: [146, 24]
+        - type: WidgetText
+          text: "Axes: panel"
+        - type: WidgetClickAction
+          action: arm:gizmo-space
     - name: PieceTable
       components:
       - type: WidgetRect
@@ -619,4 +664,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick collider + test point   orange rim = selected plate coverage"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick a panel (or a collider in profile mode) + test point   drag the gizmo to move / turn the panel"
