@@ -2,15 +2,46 @@
 - type: pose
   id: "Atk_CrossWindup"
   skeleton: "PlayerEntity"
-  blendDuration: 0.12
+  blendDuration: 0.15
   bones:
   - bone: "chest"
     rotation: [-0.077187, -0.1215, 0.009477, 0.98954]
   - bone: "forearm.L"
-    rotation: [0.951586, 0.064042, -0.192155, 0.23121]
+    rotation: [0.645194, 0.15859, -0.139351, 0.734272]
   - bone: "forearm.R"
-    rotation: [0.960766, -0.055599, 0.194766, 0.189483]
+    rotation: [0.933779, -0.061166, 0.193992, 0.29442]
+  - bone: "hand.L"
+    rotation: [0.417093, 0.579879, 0.129351, 0.687781]
+  - bone: "hand.R"
+    rotation: [0.24155, -0.091477, 0.069288, 0.963579]
+  - bone: "shin.L"
+    rotation: [0.140322, 0.002762, -0.000391, 0.990102]
+  - bone: "shin.R"
+    rotation: [0.140331, -0.002762, 0.000392, 0.990101]
+  - bone: "thigh.L"
+    rotation: [0.997019, 0.040386, 0.001395, 0.065733]
+  - bone: "thigh.R"
+    rotation: [0.997019, -0.040386, -0.001394, 0.065735]
   - bone: "upper_arm.L"
-    rotation: [-0.216937, 0.442616, -0.538099, 0.683725]
+    rotation: [-0.152842, 0.220921, -0.625592, 0.73244]
   - bone: "upper_arm.R"
-    rotation: [-0.246554, -0.465667, 0.51828, 0.673611]
+    rotation: [-0.29561, -0.404309, -0.263812, 0.82435]
+  effectors:
+  - bone: "foot.L"
+    sourceBone: "thigh.L"
+    parentHops: 2
+    target: [0.21372, 0.116916, -0.046434]
+  - bone: "foot.R"
+    sourceBone: "thigh.R"
+    parentHops: 2
+    target: [-0.21372, 0.116915, -0.046434]
+  - bone: "hand.L"
+    sourceBone: "upper_arm.L"
+    parentHops: 2
+    target: [0.162867, 1.736546, 0.519729]
+    rotation: [0.184458, -0.788173, 0.276856, 0.517793]
+  - bone: "hand.R"
+    sourceBone: "upper_arm.R"
+    parentHops: 2
+    target: [-0.386862, 1.625063, 0.012566]
+    rotation: [0.486196, 0.560092, 0.372239, 0.557986]

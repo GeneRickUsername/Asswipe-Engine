@@ -51,6 +51,12 @@
   # every frame by ProceduralLocomotion below; the targetPosition here is only the value before the first frame.
   - type: FabrikChainSource
     chains:
+    - sourceBone: "spine"
+      endEffectorBone: "head"
+      iterations: 12
+      tolerance: 0.0005
+      softReach: 0.02
+      targetPosition: [0.20, 0.17, -0.03]
     - sourceBone: "thigh.L"          # hip -> knee -> ankle
       endEffectorBone: "foot.L"
       iterations: 12
@@ -63,7 +69,7 @@
       tolerance: 0.0005
       softReach: 0.02
       targetPosition: [-0.20, 0.17, -0.03]
-    - sourceBone: "upper_arm.L"      # shoulder joint -> elbow -> wrist (the clavicle bone stays animated, not IK'd)
+    - sourceBone: "chest"      # shoulder joint -> elbow -> wrist (the clavicle bone stays animated, not IK'd)
       endEffectorBone: "hand.L"
       iterations: 12
       tolerance: 0.0005
@@ -76,7 +82,7 @@
       effectorSocketPosition: [0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, 0.1365, 0.6589, 0.1066]
       effectorConeDegrees: 115.0          # the wrist bends at most this far off the forearm; the arm makes up the rest
-    - sourceBone: "upper_arm.R"
+    - sourceBone: "chest"
       endEffectorBone: "hand.R"
       iterations: 12
       tolerance: 0.0005
