@@ -135,6 +135,10 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             loco.SneakTierWeight = 0f;
         }
 
+        // Crawl and prone tiers, by the same speed estimate (stride scale follows whichever stance is in).
+        ResolveLowTiers(loco.CrawlGaits, loco.SmoothedSpeed, in loco.TierBlend, Math.Clamp(loco.Crawl, 0f, 1f), ref loco.CrawlTierA, ref loco.CrawlTierB, ref loco.CrawlTierWeight, ref loco.StrideScale);
+        ResolveLowTiers(loco.ProneGaits, loco.SmoothedSpeed, in loco.TierBlend, Math.Clamp(loco.Prone, 0f, 1f), ref loco.ProneTierA, ref loco.ProneTierB, ref loco.ProneTierWeight, ref loco.StrideScale);
+
         // Phase
         float rate;
         float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
@@ -183,6 +187,18 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         float y = -a * 0.5f * (1f + MathF.Cos(4f * MathF.PI * (loco.CurrentPhase - loco.BounceLag)));
         Asswipe.Client.Systems.Animation.RigPoseMath.TransformRoot(rig, root, working, Quaternion.Identity, Vector3.Zero, new Vector3(0f, y, 0f));
         loco.Bounce = y;
+    }
+
+    private static void ResolveLowTiers(List<GaitTierData>? gaits, float speed, in PoseBlendSettings blend, float weight,
+        ref int a, ref int b, ref float w, ref float strideScale)
+    {
+        if (GaitSequenceSampler.ResolveTiers(gaits, speed, blend, out int ta, out int tb, out float tw))
+        {
+            a = ta; b = tb; w = tw;
+            float sa = SafeScale(gaits![ta].StrideScale), sb = SafeScale(gaits[tb].StrideScale);
+            strideScale += (sa + (sb - sa) * Math.Clamp(tw, 0f, 1f) - strideScale) * weight;
+        }
+        else { a = b = -1; w = 0f; }
     }
 
     private static float SafeScale(float s) => float.IsFinite(s) && s > 0f ? s : 1f;

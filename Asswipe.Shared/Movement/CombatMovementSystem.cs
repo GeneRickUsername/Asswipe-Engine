@@ -193,6 +193,23 @@ public sealed class CombatMovementSystem : EntitySystem
         if (intent.Roll && move.Maneuver is not (Maneuver.Roll or Maneuver.AirFlip) && !runRoll) intent.Duck = true;
         float speed = RampedSpeed(ref move, intent, dt);
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
+        speed = LowSpeed(in move, speed);
+
+        // ------------------------------------------------------------------ stance tiers (crouch -> hands and knees -> prone)
+        if (intent.StanceDown && move.Grounded && move.Maneuver == Maneuver.None)
+            move.StanceLevel = Math.Min(3, Math.Max(move.StanceLevel, 1) + 1);
+        if (intent.Jump && move.StanceLevel > 0 && move.Grounded && move.Maneuver == Maneuver.None && !(move.StanceLevel == 1 && intent.Duck))
+        {
+            // Jump climbs one tier back up instead of jumping (prone -> hands and knees -> crouch -> standing).
+            move.StanceLevel--;
+            intent.Jump = false;
+        }
+        if (move.Low > 0.3f)
+        {
+            // On the hands or the belly: no maneuvers, no jumps, no running.
+            intent.Jump = false; intent.Dodge = 0; intent.Backstep = false; intent.QuickDuck = false; intent.Roll = false; intent.Run = false;
+            rollPressed = false; runRoll = false;
+        }
 
         // ------------------------------------------------------------------ maneuvers (dodge leaps, quick duck, rolls, back leap)
         bool canAct = move.Mode != MovementMode.WallRun && move.Maneuver == Maneuver.None && move.DashCooldownLeft <= 0f;
@@ -619,6 +636,8 @@ public sealed class CombatMovementSystem : EntitySystem
             loco.PendingTravel += feetMoving ? (move.Mode == MovementMode.WallRun && move.WallIsFront ? MathF.Abs(vUp) : groundSpeed) * dt : 0f;
             loco.TravelFed = true;
             loco.Sneak = Math.Clamp(move.Crouch, 0f, 1f);
+            loco.Crawl = Math.Clamp(move.Low, 0f, 1f);
+            loco.Prone = Math.Clamp(move.Low - 1f, 0f, 1f);
             if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
             if (groundSpeed > 0.05f) loco.MoveDirection = hVel / groundSpeed;
             // Backstepping: moving against the facing plays the gait backwards (with hysteresis, so a strafe never flickers).
@@ -632,6 +651,7 @@ public sealed class CombatMovementSystem : EntitySystem
         move.Intent.Dodge = 0;
         move.Intent.Backstep = false;
         move.Intent.QuickDuck = false;
+        move.Intent.StanceDown = false;
     }
 
     /// <summary>Adds an impulse (N s) to the velocity: dv = J / m, split into the ground part and the up part.</summary>
@@ -767,9 +787,26 @@ public sealed class CombatMovementSystem : EntitySystem
         _ => duckHeld ? 1f : 0f,
     };
 
+    /// <summary>Top speed below the crouch: eases to the crawl speed on the hands, then the prone speed on the belly.</summary>
+    public static float LowSpeed(in CombatMovementComponent move, float crouchSpeed)
+    {
+        float low = Math.Clamp(move.Low, 0f, 2f);
+        if (low <= 1e-3f) return crouchSpeed;
+        if (low <= 1f) return crouchSpeed + (MathF.Min(crouchSpeed, move.CrawlSpeed) - crouchSpeed) * low;
+        return move.CrawlSpeed + (move.ProneSpeed - move.CrawlSpeed) * (low - 1f);
+    }
+
     private static void StepCrouch(ref CombatMovementComponent move, in MovementIntent intent, float dt)
     {
-        float target = CrouchTarget(move, intent.Duck);
+        // Tiers below the crouch: a spring-damper too (LowFrequency / LowDamping), slightly underdamped so getting down onto
+        // the hands or the belly settles with a little follow-through instead of a linear slide between the poses.
+        float lowTarget = move.Maneuver == Maneuver.None ? Math.Clamp(move.StanceLevel - 1, 0, 2) : 0f;
+        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Low, ref move.LowVelocity, lowTarget, move.LowFrequency, move.LowDamping, dt);
+        move.Low = Math.Clamp(move.Low, 0f, 2.1f);
+
+        // The stance's crouch stays under a quick duck (the duck's chain does its own bending on top).
+        bool stanceHolds = move.Maneuver is Maneuver.None or Maneuver.QuickDuck;
+        float target = MathF.Max(CrouchTarget(move, intent.Duck), move.StanceLevel >= 1 && stanceHolds ? 1f : 0f);
         float freq = move.CrouchFrequency;
         Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, freq, move.CrouchDamping, dt);
         move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);

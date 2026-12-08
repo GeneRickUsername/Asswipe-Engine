@@ -70,6 +70,8 @@ public struct MovementIntent
     /// movement) while knocked down, pop back up and roll clear.
     /// </summary>
     public bool Roll;
+    /// <summary>Edge: drop one stance tier (crouch -> hands and knees -> prone). Jump climbs back up one tier.</summary>
+    public bool StanceDown;
 }
 
 /// <summary>
@@ -169,6 +171,15 @@ public struct CombatMovementComponent : IComponent
     public float RollEase;
     /// <summary>Seconds a knocked-down character must be down before the roll / movement keys pop it back up.</summary>
     public float QuickGetUpDelay;
+    /// <summary>
+    /// Stance tiers below the crouch: the low spring (<see cref="Low"/>) natural frequency (Hz), and the top speeds on hands
+    /// and knees and flat on the belly (m/s).
+    /// </summary>
+    public float LowFrequency;
+    /// <summary>Damping ratio of the low spring (below 1 it settles with a little follow-through).</summary>
+    public float LowDamping;
+    public float CrawlSpeed;
+    public float ProneSpeed;
     /// <summary>Body mass (kg): leaps, jumps and back leaps add their take-off impulse to the velocity (dv = J / m).</summary>
     public float Mass;
     /// <summary>
@@ -237,6 +248,14 @@ public struct CombatMovementComponent : IComponent
     /// <summary>0 = standing .. 1 = full crouch; a spring (may overshoot slightly). Animation and speed read it.</summary>
     [YamlIgnore] public float Crouch;
     [YamlIgnore] public float CrouchVelocity;
+    /// <summary>
+    /// Stance tier chosen with StanceDown / Jump: 0 standing (crouch key still crouches), 1 crouched, 2 on hands and knees,
+    /// 3 prone. The body follows it continuously through <see cref="Stance"/>.
+    /// </summary>
+    [YamlIgnore] public int StanceLevel;
+    /// <summary>0 crouched .. 1 hands and knees .. 2 prone: a critically damped spring toward StanceLevel - 1.</summary>
+    [YamlIgnore] public float Low;
+    [YamlIgnore] public float LowVelocity;
     /// <summary>Seconds of evasion left (sidestep/backdash i-frames; the defense layer reads it).</summary>
     [YamlIgnore] public float EvadeTime;
     /// <summary>+1 / -1: which way along the track the character faces in lane mode.</summary>
@@ -268,6 +287,7 @@ public struct CombatMovementComponent : IComponent
         BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
+        LowFrequency = 1.6f; LowDamping = 0.8f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
@@ -280,6 +300,13 @@ public struct CombatMovementComponent : IComponent
     }
 
     public readonly bool Evading => EvadeTime > 0f;
+
+    /// <summary>
+    /// Continuous stance: 0 standing, 1 crouched, 2 on hands and knees, 3 prone. Whole numbers are the tiers; the fractions
+    /// between them are the transitions (0 -> 1 crouching down, 1 -> 2 down onto the hands or getting up off them, 2 -> 3
+    /// lying flat). Animation picks each tier's walk cycle and blends between neighbouring tiers by the fraction.
+    /// </summary>
+    public readonly float Stance => Math.Clamp(Crouch, 0f, 1f) + Math.Clamp(Low, 0f, 2f);
 
     /// <summary>0..1 through the current maneuver.</summary>
     public readonly float ManeuverProgress => ManeuverLength > 0f ? Math.Clamp(ManeuverTime / ManeuverLength, 0f, 1f) : 0f;
