@@ -1,0 +1,429 @@
+# Inventory Editor (Editor Selector > Inventory Editor). InventoryEditorSystem drives every named widget.
+# Edits an inventory prototype (Assets/Prototypes/Inventories) on its user entity: armor sockets on the skeleton (bone +
+# fit), the armor piece worn at each socket, and what goes in the slots of worn containers (belts, bandoliers). The
+# preview wears the working inventory live. A container's own slots (position, rotation, what they accept) are edited
+# here too and saved into the container entity's file.
+# Actions:
+#   inv:proto-prev / inv:proto-next / inv:inv-prev / inv:inv-next / inv:revert
+#   inv:save                         write Assets/Prototypes/Inventories/<id>.yml and register it
+#   inv:use                          set (LoadInventory) this inventory on the user entity's prototype file
+#   inv:socket-prev / inv:socket-next / inv:socket-add / inv:socket-remove
+#   inv:armor-prev / inv:armor-next / inv:armor-add (piece id typed in the field) / inv:armor-remove
+#   inv:slot-prev / inv:slot-next / inv:slot-add / inv:slot-remove / inv:container-save
+#   inv:item-set (item id typed in the field) / inv:item-clear / inv:step
+#   invp:prop-*                      the socket table (selected socket's bone and fit, selected armor's socket)
+#   invs:prop-*                      the slot table (selected container slot)
+- type: widget
+  id: InventoryEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: InventoryEditor
+    back: EditorSelector
+  children:
+  - name: Overlay
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: INVENTORY
+        font: stencil
+        fontSize: 24
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "User entity"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: inv:proto-prev
+      - widget: AnimEditorValue
+        name: ProtoLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: inv:proto-next
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Inventory"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: inv:inv-prev
+      - widget: AnimEditorValue
+        name: InvLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: inv:inv-next
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Armor sockets"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: inv:socket-prev
+      - widget: AnimEditorValue
+        name: SocketLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: inv:socket-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "+ Socket"
+        - type: WidgetClickAction
+          action: inv:socket-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "- Socket"
+        - type: WidgetClickAction
+          action: inv:socket-remove
+      - widget: SmallButton
+        name: StepButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "fine"
+        - type: WidgetClickAction
+          action: inv:step
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Armor worn"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: inv:armor-prev
+      - widget: AnimEditorValue
+        name: ArmorLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: inv:armor-next
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: PieceIdInput
+        components:
+        - type: WidgetRect
+          size: [196, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: armor piece id
+          action: inv:armor-add
+          maxLength: 64
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [100, 24]
+        - type: WidgetText
+          text: "Wear at socket"
+        - type: WidgetClickAction
+          action: inv:armor-add
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [300, 24]
+        - type: WidgetText
+          text: "- Armor"
+        - type: WidgetClickAction
+          action: inv:armor-remove
+    - name: SocketTable
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable
+        blocksInput: true
+  - name: SidePanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Container slots"
+    - widget: DimMonoLabel
+      name: ContainerLabel
+      components:
+      - type: WidgetRect
+        size: [300, 20]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: inv:slot-prev
+      - widget: AnimEditorValue
+        name: SlotLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: inv:slot-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "+ Slot"
+        - type: WidgetClickAction
+          action: inv:slot-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "- Slot"
+        - type: WidgetClickAction
+          action: inv:slot-remove
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 24]
+        - type: WidgetText
+          text: "Save slots"
+        - type: WidgetClickAction
+          action: inv:container-save
+    - name: SlotTable
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable
+        blocksInput: true
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Item in slot"
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: ItemIdInput
+        components:
+        - type: WidgetRect
+          size: [196, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: weapon or entity id
+          action: inv:item-set
+          maxLength: 64
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [100, 24]
+        - type: WidgetText
+          text: "Put in slot"
+        - type: WidgetClickAction
+          action: inv:item-set
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [300, 24]
+        - type: WidgetText
+          text: "Empty slot"
+        - type: WidgetClickAction
+          action: inv:item-clear
+    - widget: DimMonoLabel
+      name: ItemsLabel
+      components:
+      - type: WidgetRect
+        size: [300, 64]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Save"
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: InvIdInput
+        components:
+        - type: WidgetRect
+          size: [196, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: inventory id
+          action: inv:save
+          maxLength: 64
+      - widget: Button
+        components:
+        - type: WidgetRect
+          size: [104, 28]
+        - type: WidgetText
+          text: Save
+          fontSize: 15
+          padding: [8, 4, 8, 4]
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: inv:save
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: inv:revert
+      - widget: SmallButton
+        name: UseButton
+        components:
+        - type: WidgetRect
+          size: [148, 24]
+        - type: WidgetText
+          text: "Use on entity"
+        - type: WidgetClickAction
+          action: inv:use
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick the socket or slot under the cursor   orange = selected"

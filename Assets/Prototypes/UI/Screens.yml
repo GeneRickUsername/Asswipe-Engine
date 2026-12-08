@@ -828,6 +828,13 @@
       - type: WidgetClickAction
         action: screen:ArmorEditor
     - widget: MenuButton
+      name: InventoryEditorButton
+      components:
+      - type: WidgetText
+        text: Inventory Editor
+      - type: WidgetClickAction
+        action: screen:InventoryEditor
+    - widget: MenuButton
       name: WeaponEditorButton
       components:
       - type: WidgetText

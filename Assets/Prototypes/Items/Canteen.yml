@@ -1,0 +1,8 @@
+# A plain carried item (not a weapon), kept in a container slot by the InventorySystem. It has no model yet, so it is
+# shown as a box the size of its Transform scale (m).
+- type: entity
+  id: Canteen
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.08, 0.13, 0.05]

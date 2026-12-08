@@ -208,7 +208,10 @@ public sealed class HolsterSystem : EntitySystem
             if (weapon == null || h.Slots == null) continue;
             var def = Proto.TryIndex<WeaponDefinitionPrototype>(weapon.ID);
             int pick = -1;
-            if (def != null && def.Holster.Length > 0)
+            // A slot an inventory reserved for this weapon (its container slot) comes first.
+            for (int j = 0; j < h.Slots.Count && pick < 0; j++)
+                if (!used.Contains(j) && string.Equals(h.Slots[j].ReservedFor, weapon.ID, StringComparison.Ordinal)) pick = j;
+            if (pick < 0 && def != null && def.Holster.Length > 0)
                 for (int j = 0; j < h.Slots.Count && pick < 0; j++)
                     if (!used.Contains(j) && string.Equals(h.Slots[j].Name, def.Holster, StringComparison.OrdinalIgnoreCase)) pick = j;
             if (pick < 0)

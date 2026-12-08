@@ -87,39 +87,8 @@ public static class ArmorPieceAuthoring
     /// <paramref name="text"/> with entity <paramref name="entityId"/>'s ArmorPiece block replaced (or appended), or null
     /// when the entity is not in it.
     /// </summary>
-    public static string? Patch(string text, string entityId, in ArmorPieceComponent c)
-    {
-        string newline = text.Contains("\r\n") ? "\r\n" : "\n";
-        bool trailing = text.EndsWith('\n');
-        var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
-        if (trailing) lines.RemoveAt(lines.Count - 1);
-        if (!IkConstraintAuthoring.TryFindEntity(lines, entityId, out var doc)) return null;
-
-        if (IkConstraintAuthoring.TryFindComponent(lines, doc, ComponentName, out var block))
-        {
-            int indent = lines[block.Start].Length - lines[block.Start].TrimStart().Length;
-            lines.RemoveRange(block.Start, block.End - block.Start);
-            lines.InsertRange(block.Start, ComponentLines(c, indent));
-        }
-        else
-        {
-            // After the entity's last non-blank line; under "components:" (adding that key when the entity has none).
-            int compKey = -1;
-            for (int i = doc.Start; i < doc.End && i < lines.Count; i++)
-                if (lines[i].TrimEnd() == "  components:" || lines[i].StartsWith("  components:", StringComparison.Ordinal)) { compKey = i; break; }
-            int last = doc.Start;
-            for (int i = doc.Start; i < doc.End && i < lines.Count; i++)
-                if (lines[i].Trim().Length > 0 && !lines[i].TrimStart().StartsWith('#')) last = i;
-            var add = new List<string>();
-            if (compKey < 0) add.Add("  components:");
-            else if (lines[compKey].TrimEnd().EndsWith("[]")) lines[compKey] = "  components:";
-            add.AddRange(ComponentLines(c, 2));
-            lines.InsertRange(last + 1, add);
-        }
-
-        string result = string.Join(newline, lines);
-        return trailing ? result + newline : result;
-    }
+    public static string? Patch(string text, string entityId, ArmorPieceComponent c) =>
+        EntityComponentAuthoring.Patch(text, entityId, ComponentName, indent => ComponentLines(c, indent));
 
     /// <summary>
     /// Writes the piece into the file defining <paramref name="entityId"/> (source tree, and the runtime copy when it is
@@ -127,37 +96,12 @@ public static class ArmorPieceAuthoring
     /// </summary>
     public static string Save(string entityId, in ArmorPieceComponent c, out string text)
     {
-        if (!IsValidId(entityId)) throw new ArgumentException($"'{entityId}' is not a valid id.");
-        string root = PoseAuthoring.ResolveSourcePrototypesDirectory();
-        string? path = FindEntityFile(root, entityId);
-        if (path == null)
-        {
-            text = NewFile(entityId, c);
-            return PrototypeFileWriter.Save(Folder, entityId, text);
-        }
-
-        text = Patch(File.ReadAllText(path), entityId, c) ?? throw new InvalidOperationException($"'{entityId}' was not found in {path}.");
-        File.WriteAllText(path, text);
-        string runtimeRoot = Path.GetFullPath(Path.Combine("Assets", "Prototypes"));
-        if (Directory.Exists(runtimeRoot) && !string.Equals(Path.GetFullPath(root), runtimeRoot, StringComparison.Ordinal))
-        {
-            string runtimePath = Path.Combine(runtimeRoot, Path.GetRelativePath(root, path));
-            if (File.Exists(runtimePath) && Patch(File.ReadAllText(runtimePath), entityId, c) is { } rt) File.WriteAllText(runtimePath, rt);
-        }
-        return path;
+        var copy = c;
+        return EntityComponentAuthoring.Save(entityId, ComponentName, indent => ComponentLines(copy, indent), Folder, () => NewFile(entityId, copy), out text);
     }
 
     /// <summary>The YAML file under <paramref name="root"/> that defines entity <paramref name="entityId"/>, or null.</summary>
-    public static string? FindEntityFile(string root, string entityId)
-    {
-        if (!Directory.Exists(root)) return null;
-        foreach (var f in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories))
-        {
-            if (!f.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) && !f.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)) continue;
-            if (IkConstraintAuthoring.TryFindEntity(File.ReadAllLines(f), entityId, out _)) return f;
-        }
-        return null;
-    }
+    public static string? FindEntityFile(string root, string entityId) => EntityComponentAuthoring.FindEntityFile(root, entityId);
 
     /// <summary>Deep copy of a piece's authored fields (runtime state left out).</summary>
     public static ArmorPieceComponent Clone(in ArmorPieceComponent c) => new()

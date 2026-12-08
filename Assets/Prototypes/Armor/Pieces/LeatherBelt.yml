@@ -1,0 +1,55 @@
+# A belt worn on the hips: four leather panels around the waist and item slots (Container). Piece frame = the hips
+# bone's (+X left, +Y up, +Z forward on this rig). A slot's rotation is the stored item's own frame (a weapon's +Z is
+# its blade / barrel), so the knife and pistol slots point down.
+- type: entity
+  id: LeatherBelt
+  components:
+  - type: ArmorPiece
+    name: "Leather belt"
+    socket: "Waist"
+    bone: "hips"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    panels:
+    - name: "Front"
+      position: [0.0, 0.05, 0.14]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.28, 0.06]
+      color: [0.36, 0.24, 0.15, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+    - name: "Back"
+      position: [0.0, 0.05, -0.13]
+      rotation: [0.0, 1.0, 0.0, 0.0]
+      size: [0.28, 0.06]
+      color: [0.36, 0.24, 0.15, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+    - name: "Left side"
+      position: [0.17, 0.05, 0.0]
+      rotation: [0.0, 0.7071, 0.0, 0.7071]
+      size: [0.26, 0.06]
+      color: [0.36, 0.24, 0.15, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+    - name: "Right side"
+      position: [-0.17, 0.05, 0.0]
+      rotation: [0.0, -0.7071, 0.0, 0.7071]
+      size: [0.26, 0.06]
+      color: [0.36, 0.24, 0.15, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 5
+  - type: Container
+    slots:
+    - { name: "Knife sheath", position: [-0.1, 0.03, 0.16], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Throwable, Blade] }
+    - { name: "Holster", position: [-0.2, -0.04, -0.03], rotation: [0.7071, 0.0, 0.0, 0.7071], accepts: [Firearm] }
+    - { name: "Pouch.L", position: [0.19, 0.0, 0.06], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }
+    - { name: "Pouch.Back", position: [0.08, 0.0, -0.16], rotation: [0.0, 0.0, 0.0, 1.0], accepts: [Item] }
