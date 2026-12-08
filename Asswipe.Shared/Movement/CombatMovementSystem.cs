@@ -265,7 +265,9 @@ public sealed class CombatMovementSystem : EntitySystem
             }
             else if (intent.QuickDuck)
             {
-                StartManeuver(ref move, Maneuver.QuickDuck, facingDir, move.QuickDuckSlip * move.QuickDuckTime * 0.5f, move.QuickDuckTime);
+                // The duck lasts as long as its pose chain (each step's own duration), QuickDuckTime without one.
+                float duck = ChainLength("Maneuver_QuickDuck", move.QuickDuckTime);
+                StartManeuver(ref move, Maneuver.QuickDuck, facingDir, move.QuickDuckSlip * duck * 0.5f, duck);
             }
         }
 
@@ -555,6 +557,9 @@ public sealed class CombatMovementSystem : EntitySystem
             loco.Sneak = Math.Clamp(move.Crouch, 0f, 1f);
             if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
             if (groundSpeed > 0.05f) loco.MoveDirection = hVel / groundSpeed;
+            // Backstepping: moving against the facing plays the gait backwards (with hysteresis, so a strafe never flickers).
+            float along = groundSpeed > 0.3f ? Vector3.Dot(hVel / groundSpeed, Forward(up, move.Yaw)) : 0f;
+            loco.Reverse = feetMoving && (loco.Reverse ? along < -0.2f : along < -0.4f);
         }
 
         // Edge-triggered intents are consumed.
@@ -563,6 +568,10 @@ public sealed class CombatMovementSystem : EntitySystem
         move.Intent.Backstep = false;
         move.Intent.QuickDuck = false;
     }
+
+    /// <summary>Length (s) of a registered <see cref="Asswipe.Shared.Animation.PoseChainPrototype"/>, or <paramref name="fallback"/>.</summary>
+    public float ChainLength(string chainId, float fallback) =>
+        Proto.TryIndex<Asswipe.Shared.Animation.PoseChainPrototype>(chainId) is { Steps.Count: > 0 } chain ? MathF.Max(0.05f, chain.Length) : fallback;
 
     private static void StartManeuver(ref CombatMovementComponent move, Maneuver kind, Vector3 direction, float distance, float length)
     {

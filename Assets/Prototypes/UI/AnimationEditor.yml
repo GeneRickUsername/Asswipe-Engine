@@ -10,6 +10,11 @@
 # The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
 #   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset
 #   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
+# Sequencer (pose chains, right-hand panel; AnimationEditorSystem.Sequencer.cs):
+#   anim:seq-prev / anim:seq-next / anim:seq-load / anim:seq-new / anim:seq-id (text)   pick, load, start or rename a chain
+#   anim:seq-select (rows) / anim:seq-add (the pose picked above) / anim:seq-remove / anim:seq-up / anim:seq-down
+#   anim:seq-dur-dec / anim:seq-dur-inc / anim:seq-hold-dec / anim:seq-hold-inc / anim:seq-ease / anim:seq-ret-dec / anim:seq-ret-inc
+#   anim:seq-play / anim:seq-reverse / anim:seq-stop / anim:seq-loop / anim:seq-save
 
 - type: widget
   id: AnimEditorSection
@@ -76,6 +81,39 @@
     components:
     - type: WidgetRect
       size: [150, 0]
+
+# One step of the sequencer's chain: index, pose, travel duration (+ hold) and ease.
+- type: widget
+  id: AnimEditorStepRow
+  components:
+  - type: WidgetRect
+    size: [0, 22]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [6, 0, 6, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.10, 0.10, 0.11, 1.0]
+    hovered: [0.16, 0.16, 0.18, 1.0]
+    pressed: [0.08, 0.08, 0.09, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: anim:seq-select
+  - type: ListRow
+    list: steps
+  children:
+  - widget: MonoLabel
+    name: StepPoseCell
+    components:
+    - type: WidgetRect
+      size: [176, 0]
+  - widget: DimMonoLabel
+    name: StepTimeCell
+    components:
+    - type: WidgetRect
+      size: [120, 0]
 
 # Screen-space marker drawn over each IK effector; press and drag to move the target in the camera plane.
 - type: widget
@@ -519,6 +557,250 @@
         cornerRadius: 3
       - type: WidgetInteractable
         blocksInput: true
+  # Sequencer: builds pose chains (each step its own travel duration), previews them forward or reversed, saves them to
+  # Assets/Prototypes/PoseChains.
+  - name: SeqPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [340, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: Sequencer (pose chain)
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: anim:seq-prev
+      - widget: AnimEditorValue
+        name: SeqChainLabel
+        components:
+        - type: WidgetRect
+          size: [184, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: anim:seq-next
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [58, 26]
+        - type: WidgetText
+          text: Load
+        - type: WidgetClickAction
+          action: anim:seq-load
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: SeqIdInput
+        components:
+        - type: WidgetRect
+          size: [196, 28]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: chain id (Enter renames)
+          action: anim:seq-id
+          maxLength: 64
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [112, 28]
+        - type: WidgetText
+          text: New chain
+        - type: WidgetClickAction
+          action: anim:seq-new
+    - widget: DimMonoLabel
+      name: SeqInfoLabel
+      components:
+      - type: WidgetRect
+        size: [316, 20]
+      - type: WidgetText
+        text: ""
+    - name: SeqStepList             # rows are pooled in here
+      components:
+      - type: WidgetRect
+        size: [0, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 2
+        padding: [3, 3, 3, 3]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.05, 1.0]
+        cornerRadius: 4
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [76, 26]
+        - type: WidgetText
+          text: + Pose
+        - type: WidgetClickAction
+          action: anim:seq-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [76, 26]
+        - type: WidgetText
+          text: Remove
+        - type: WidgetClickAction
+          action: anim:seq-remove
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [72, 26]
+        - type: WidgetText
+          text: Up
+        - type: WidgetClickAction
+          action: anim:seq-up
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [72, 26]
+        - type: WidgetText
+          text: Down
+        - type: WidgetClickAction
+          action: anim:seq-down
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: anim:seq-dur-dec
+      - widget: AnimEditorValue
+        name: SeqDurLabel
+        components:
+        - type: WidgetRect
+          size: [78, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: anim:seq-dur-inc
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: anim:seq-hold-dec
+      - widget: AnimEditorValue
+        name: SeqHoldLabel
+        components:
+        - type: WidgetRect
+          size: [78, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: anim:seq-hold-inc
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: SeqEaseButton
+        components:
+        - type: WidgetRect
+          size: [120, 26]
+        - type: WidgetText
+          text: Ease
+        - type: WidgetClickAction
+          action: anim:seq-ease
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: anim:seq-ret-dec
+      - widget: AnimEditorValue
+        name: SeqReturnLabel
+        components:
+        - type: WidgetRect
+          size: [112, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: anim:seq-ret-inc
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [72, 26]
+        - type: WidgetText
+          text: Play
+        - type: WidgetClickAction
+          action: anim:seq-play
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [80, 26]
+        - type: WidgetText
+          text: Reverse
+        - type: WidgetClickAction
+          action: anim:seq-reverse
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [66, 26]
+        - type: WidgetText
+          text: Stop
+        - type: WidgetClickAction
+          action: anim:seq-stop
+      - widget: SmallButton
+        name: SeqLoopButton
+        components:
+        - type: WidgetRect
+          size: [76, 26]
+        - type: WidgetText
+          text: Loop off
+        - type: WidgetClickAction
+          action: anim:seq-loop
+    - widget: AnimEditorValue
+      name: SeqTimeline
+      components:
+      - type: WidgetRect
+        size: [316, 26]
+    - widget: Button
+      components:
+      - type: WidgetRect
+        size: [316, 28]
+      - type: WidgetText
+        text: Save chain
+        fontSize: 15
+        padding: [8, 4, 8, 4]
+      - type: WidgetStateColors
+        normal: [0.14, 0.32, 0.18, 1.0]
+        hovered: [0.18, 0.42, 0.23, 1.0]
+        pressed: [0.10, 0.24, 0.13, 1.0]
+      - type: WidgetClickAction
+        action: anim:seq-save
   - widget: DimMonoLabel
     name: HelpLabel
     components:

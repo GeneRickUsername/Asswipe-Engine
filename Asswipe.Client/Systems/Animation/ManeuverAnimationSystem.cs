@@ -51,6 +51,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public const string RollPose = "Roll_Tuck";
     public const string RollForwardTuck = "Roll_Forward_0_Tuck", RollForwardOpen = "Roll_Forward_1_Open";
     public const string RollSideTuck = "Roll_Side_0_Tuck", RollSideOpen = "Roll_Side_1_Open";
+    /// <summary>The quick duck's pose chain (per-step durations); without it the duck falls back to <see cref="DuckWeights"/>.</summary>
+    public const string QuickDuckChain = "Maneuver_QuickDuck";
 
     /// <summary>Before AnimationEvaluationSystem (Main / -50), so the frame's debug values are cleared first.</summary>
     public override int Order => -100;
@@ -128,6 +130,18 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 if (ev.Poses.TryGet(LeapPose, out var leap))
                     PoseMath.BlendPoseIntoWorking(ev.WorkingBones, leap, Ramp(p, 0.18f, 0.75f));
                 break;
+
+            case Maneuver.QuickDuck when Proto.TryIndex<PoseChainPrototype>(QuickDuckChain) is { Steps.Count: > 0 } duckChain:
+            {
+                // The authored chain, sampled in real seconds: each step travels over its own duration.
+                PoseChainMath.Sample(duckChain.Steps, move.ManeuverTime, duckChain.Return, false, false, out int from, out int to, out float w);
+                var (wFrom, wTo) = PoseChainMath.Apply(ev.Poses, duckChain.Steps, from, to, w, ev.WorkingBones);
+                float c = 0f, f = 0f;
+                if (from >= 0) { if (duckChain.Steps[from].Pose.Id == DuckFacePose) f += wFrom; else c += wFrom; }
+                if (to >= 0) { if (duckChain.Steps[to].Pose.Id == DuckFacePose) f += wTo; else c += wTo; }
+                LastDuckWeights = (MathF.Min(1f, c + f), f);
+                break;
+            }
 
             case Maneuver.QuickDuck:
             {
