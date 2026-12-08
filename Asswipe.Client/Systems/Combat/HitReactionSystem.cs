@@ -6,6 +6,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
@@ -226,14 +227,35 @@ public sealed class HitReactionSystem : EntitySystem
         // Muscle comes back while lying there (dazed -> bracing), which also damps the tumble.
         ragdoll.Muscle = MathF.Min(reaction.RestoreMuscle, ragdoll.Muscle + dt * 0.25f);
 
-        reaction.StillTime = _ragdolls.RootBodySpeed(entity) < 0.3f ? reaction.StillTime + dt : 0f;
+        float rootSpeed = _ragdolls.RootBodySpeed(entity);
+        reaction.StillTime = rootSpeed < 0.3f ? reaction.StillTime + dt : 0f;
+
+        // Overgrowth: the roll key, jump or a movement key pops a knocked-down character straight back up and rolls it clear,
+        // once it has been down a moment and is no longer tumbling hard.
+        if (entity.Has<CombatMovementComponent>())
+        {
+            ref var move = ref entity.Get<CombatMovementComponent>();
+            if (move.GetUpRequested && reaction.DownTime >= move.QuickGetUpDelay && rootSpeed < QuickGetUpMaxSpeed)
+            {
+                move.GetUpRequested = false;
+                move.PendingRoll = true;
+                GetUp(entity, ref reaction, QuickRecoverySeconds);
+                return;
+            }
+        }
+
         if (reaction.StillTime >= reaction.GetUpDelay || reaction.DownTime > 8f)
             GetUp(entity, ref reaction);
     }
 
+    /// <summary>Root body speed (m/s) under which a quick get-up is allowed.</summary>
+    public const float QuickGetUpMaxSpeed = 4f;
+    /// <summary>Blend back to animation for a quick get-up (a normal get-up takes 0.7 s).</summary>
+    public const float QuickRecoverySeconds = 0.3f;
+
     /// <summary>Moves the character to where its pelvis landed (along the ground plane) and blends back to animation.</summary>
     /// <remarks>Do not use <paramref name="reaction"/> after this returns: the entity may have moved storage.</remarks>
-    public void GetUp(Entity entity, ref HitReactionComponent reaction)
+    public void GetUp(Entity entity, ref HitReactionComponent reaction, float recoverySeconds = 0.7f)
     {
         reaction.KnockedDown = false;
         reaction.StillTime = 0f;
@@ -261,7 +283,7 @@ public sealed class HitReactionSystem : EntitySystem
         }
 
         float muscle = reaction.RestoreMuscle, balance = reaction.RestoreBalance;
-        _ragdolls.ExitRagdoll(entity, 0.7f); // may restructure the entity: re-fetch components below
+        _ragdolls.ExitRagdoll(entity, recoverySeconds); // may restructure the entity: re-fetch components below
         if (entity.Has<RagdollComponent>())
         {
             ref var ragdoll = ref entity.Get<RagdollComponent>();

@@ -58,6 +58,8 @@ public sealed partial class LookAnimationSystem : EntitySystem
         var aim = rig.Get<AimComponent>();
         var move = rig.Get<CombatMovementComponent>();
         if (!aim.Initialized || (move.PlayerControlled && !move.FollowLook)) { _state.Remove(rig); return; }
+        // A roll or flip turns the whole body; a look still fading out would twist the turned spine into the floor.
+        if (move.IsRolling) { _state.Remove(rig); return; }
 
         const float deg = MathF.PI / 180f;
         float yaw = Math.Clamp(LaneMath.WrapAngle(aim.Yaw - move.Yaw), -MaxYaw * deg, MaxYaw * deg);

@@ -129,6 +129,10 @@ public sealed class CombatMovementSystem : EntitySystem
         bool hasLoco = entity.Has<ProceduralLocomotionComponent>();
         if (IsDisabled(entity))
         {
+            // Knocked down: the roll key, jump or any movement asks HitReactionSystem for a quick get-up (Overgrowth).
+            move.GetUpRequested = move.Intent.Roll || move.Intent.Jump || move.Intent.Move.LengthSquared() > 0.25f;
+            move.GetUpMove = move.Intent.Move;
+            _rollWasHeld[entity] = move.Intent.Roll;
             move.Mode = MovementMode.Disabled;
             move.Velocity = Vector3.Zero;
             move.Intent = default;
@@ -179,6 +183,14 @@ public sealed class CombatMovementSystem : EntitySystem
         // On a curved planet "up" turns a little as the character moves; don't let that leak into a vertical speed.
         if (move.Grounded && move.Mode != MovementMode.WallRun && MathF.Abs(vUp) < 0.5f) vUp = 0f;
         var intent = move.Intent;
+        move.GetUpRequested = false;
+
+        // Ctrl, Overgrowth-style: a press while running is a ground roll, in the air a flip; otherwise holding it crouches
+        // (and moving crouched sneaks). Held through a roll's end or a landing, the character comes out crouched.
+        bool rollPressed = intent.Roll && !_rollWasHeld.GetValueOrDefault(entity);
+        float groundSpeed0 = hVel.Length();
+        bool runRoll = rollPressed && move.Grounded && groundSpeed0 >= move.RollRunSpeed;
+        if (intent.Roll && move.Maneuver is not (Maneuver.Roll or Maneuver.AirFlip) && !runRoll) intent.Duck = true;
         float speed = RampedSpeed(ref move, intent, dt);
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
 
@@ -188,8 +200,17 @@ public sealed class CombatMovementSystem : EntitySystem
         if (canAct && move.Grounded)
         {
             Vector3 facingDir = free ? forward : frame.Along * move.Facing;
-            bool rollPressed = intent.Roll && !_rollWasHeld.GetValueOrDefault(entity);
-            if (intent.Backstep)
+            if (move.PendingRoll)
+            {
+                // Out of a quick get-up: roll clear the way the player pushed (on the lane: along it), else back away.
+                Vector2 m = move.GetUpMove;
+                Vector3 dir = free ? forward * m.Y + right * m.X : frame.Along * m.X;
+                if (dir.LengthSquared() < 0.01f) dir = -facingDir;
+                StartRoll(ref move, Vector3.Normalize(dir), MathF.Max(hVel.Length(), move.RollMinSpeed + 1f), forward, right, fromCrouch: false);
+                move.PendingRoll = false;
+                move.GetUpMove = Vector2.Zero;
+            }
+            else if (intent.Backstep)
             {
                 // A quick, low hop backwards, crouched or not (rolling is the Roll key's, never the backstep's). Ballistic
                 // like the side leaps: the take-off impulse is added to the velocity; the feet reach for the ground and
@@ -207,13 +228,12 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.Mode = MovementMode.Airborne;
                 move.EvadeTime = MathF.Max(move.EvadeTime, air * 0.7f);
             }
-            else if (rollPressed || (intent.Jump && low) || (intent.Dodge != 0 && low))
+            else if (runRoll || (intent.Dodge != 0 && low && !intent.Roll))
             {
-                // Ball roll. Roll key: the way we are going (facing when standing still). Crouched Jump: forward; crouched
-                // Q/E: to that side (on lanes, into the next lane).
+                // Ground roll. Ctrl while running: forward the way we run. Crouched Q/E: to that side (on lanes, into the
+                // next lane).
                 Vector3 dir;
-                if (!rollPressed && intent.Jump) { dir = facingDir; intent.Jump = false; }
-                else if (!rollPressed)
+                if (!runRoll)
                 {
                     if (free) dir = right * intent.Dodge;
                     else
@@ -225,8 +245,8 @@ public sealed class CombatMovementSystem : EntitySystem
                         if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = MathF.Max(move.LaneSwitchSpeed, move.RollMinSpeed); }
                     }
                 }
-                else dir = hVel.LengthSquared() > 0.64f ? Vector3.Normalize(hVel) : facingDir;
-                StartRoll(ref move, dir, hVel.Length(), forward, right, fromCrouch: !rollPressed);
+                else dir = Vector3.Normalize(hVel);
+                StartRoll(ref move, dir, hVel.Length(), forward, right, fromCrouch: !runRoll);
             }
             else if (intent.Dodge != 0)
             {
@@ -265,11 +285,29 @@ public sealed class CombatMovementSystem : EntitySystem
             }
         }
 
+        // Ctrl in the air: a flip (forward the way we fly, or to the side), with extra air control to adjust the landing.
+        if (rollPressed && !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver is Maneuver.None or Maneuver.LeapLeft or Maneuver.LeapRight or Maneuver.BackLeap)
+        {
+            Vector3 dir = hVel.LengthSquared() > 0.25f ? Vector3.Normalize(hVel) : (free ? forward : frame.Along * move.Facing);
+            StartRoll(ref move, dir, hVel.Length(), forward, right, fromCrouch: false);
+            move.Maneuver = Maneuver.AirFlip;
+            move.EvadeTime = MathF.Max(move.EvadeTime, move.FlipTime * 0.5f);
+        }
+
         // ------------------------------------------------------------------ horizontal intent
         float acrossVel = 0f;
-        if (move.Maneuver == Maneuver.Roll)
+        if (move.Maneuver == Maneuver.AirFlip)
         {
-            // Ball roll: rolls on at its speed (bleeding off toward the slowest roll), the way it set off; no steering.
+            // The flip turns at a fixed rate; the body keeps its flight and can be steered a little toward the landing.
+            move.RollAngle += 360f / MathF.Max(0.15f, move.FlipTime) * dt;
+            Vector3 steer = free ? forward * intent.Move.Y + right * intent.Move.X : frame.Along * intent.Move.X;
+            if (steer.LengthSquared() > 1f) steer = Vector3.Normalize(steer);
+            hVel += steer * move.FlipAirControl * dt;
+            if (move.RollAngle >= 360f) { move.RollAngle = 360f; EndManeuver(ref move); move.DashCooldownLeft = 0f; }
+        }
+        else if (move.Maneuver == Maneuver.Roll)
+        {
+            // Ground roll: one turn at its speed (bleeding off toward the slowest roll), the way it set off; no steering.
             StepRoll(ref move, intent, dt);
             Vector3 dir = move.ManeuverDirection;
             if (!free)
@@ -511,6 +549,17 @@ public sealed class CombatMovementSystem : EntitySystem
             if (vUp < 0f) vUp = 0f;
         }
 
+        if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip)
+        {
+            // Touched down mid-flip: finish the turn as a ground roll (or land on the feet if it is nearly round).
+            if (move.RollAngle < 300f)
+            {
+                float angle = move.RollAngle;
+                StartRoll(ref move, move.ManeuverDirection, MathF.Max(hVel.Length(), move.RollMinSpeed), forward, right, fromCrouch: false);
+                move.RollAngle = angle;
+            }
+            else EndManeuver(ref move);
+        }
         if (move.Grounded && !wasGrounded)
         {
             // Landing: the knees take it (crouch spring kick), then spring back up.
@@ -608,16 +657,13 @@ public sealed class CombatMovementSystem : EntitySystem
     /// </summary>
     public static void StepRoll(ref CombatMovementComponent move, in MovementIntent intent, float dt)
     {
+        // Held Ctrl (or crouch, for a crouched side roll) means "come out crouched" (the crouch spring reads the held key).
         move.RollHeld = intent.Roll || (move.RollFromCrouch && intent.Duck);
         move.RollSpeed = MathF.Max(move.RollMinSpeed, move.RollSpeed - move.RollFriction * dt);
-        float before = move.RollAngle;
-        move.RollAngle += move.RollSpeed / MathF.Max(0.1f, move.RollRadius) * dt * (180f / MathF.PI);
-        if (move.RollHeld) return;
-        // Released: come out at the next upright moment (at least most of one turn in, so a tap is one whole roll).
-        float window = Math.Clamp(move.RollExitWindow, 1f, 90f);
-        float next = MathF.Ceiling((before + window) / 360f) * 360f; // the upright we are rolling toward
-        if (next < 360f) next = 360f;
-        if (move.RollAngle >= next - window) { move.RollAngle = next; EndManeuver(ref move); }
+        // One turn, Overgrowth-style: the angular speed keeps at least a brisk ~0.55 s turn even at the slowest roll.
+        float turnRate = MathF.Max(move.RollSpeed / MathF.Max(0.1f, move.RollRadius) * (180f / MathF.PI), 650f);
+        move.RollAngle += turnRate * dt;
+        if (move.RollAngle >= 360f) { move.RollAngle = 360f; EndManeuver(ref move); }
     }
 
     /// <summary>Length (s) of a registered <see cref="Asswipe.Shared.Animation.PoseChainPrototype"/>, or <paramref name="fallback"/>.</summary>
@@ -646,6 +692,7 @@ public sealed class CombatMovementSystem : EntitySystem
         move.ManeuverTime += dt;
         // A roll is open-ended (StepRoll ends it); rolling off an edge drops out of it into a fall.
         if (move.Maneuver == Maneuver.Roll) { if (!move.Grounded) EndManeuver(ref move); return; }
+        if (move.Maneuver == Maneuver.AirFlip) return; // ends after its turn, or becomes a roll on touch-down
         // Leaps end on landing; a leap that lands nowhere (off a ledge) gives up after a while.
         float limit = move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight ? move.ManeuverLength * 2.5f : move.ManeuverLength;
         // A back leap still in the air when its time is up (dropped off a ledge) waits for the ground, up to 2.5x.
@@ -659,6 +706,7 @@ public sealed class CombatMovementSystem : EntitySystem
         // The duck's pose sequence does the bending; the spring only tracks how low the body is (speed, IsLow).
         Maneuver.QuickDuck => move.ManeuverProgress < 0.85f ? 1f : (duckHeld ? 1f : 0f),
         Maneuver.Roll => 1f,
+        Maneuver.AirFlip => 0.6f,
         Maneuver.BackLeap => 0f,
         Maneuver.LeapLeft or Maneuver.LeapRight => 0f,
         _ => duckHeld ? 1f : 0f,

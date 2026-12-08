@@ -110,7 +110,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f) return;
         float angle = 0f;        // whole-body turn this frame, degrees
         Vector3 turnAxis = Vector3.UnitX;
-        float rollLift = 0f;
+        bool grounded = false;   // a ground roll: keep the tucked body on the floor
 
         // The held crouch. The duck's sequence poses the crouch itself, and a sneak gait already strides crouched.
         float crouchWeight = kind == Maneuver.QuickDuck ? 0f : crouch * (1f - SneakStride(rig));
@@ -155,18 +155,16 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 break;
             }
 
-            case Maneuver.Roll:
+            case Maneuver.Roll or Maneuver.AirFlip:
             {
                 // Two keyframes mixed by the roll's angle to the body: straight ahead (or back) is the over-the-head
                 // tuck, square to the side the side tuck, anything between a mix of both.
                 float side = MathF.Abs(MathF.Sin(move.RollHeading));
-                float tuck = Smooth(Math.Clamp(move.ManeuverTime / 0.12f, 0f, 1f));
-                if (!move.RollHeld)
-                {
-                    // Released: open out of the tuck as the body comes upright, so it lands in the crouch underneath.
-                    float toUpright = 360f - (move.RollAngle % 360f);
-                    tuck *= Smooth(Math.Clamp(toUpright / 100f, 0f, 1f));
-                }
+                // Tuck in quickly (a flip that became a roll on touch-down is already tucked), open out of it over the last
+                // stretch of the turn so the body comes up into the crouch (Ctrl held) or onto its feet.
+                float tuck = Smooth(Math.Clamp(MathF.Max(move.ManeuverTime / 0.1f, move.RollAngle / 40f), 0f, 1f));
+                float toUpright = 360f - Math.Clamp(move.RollAngle, 0f, 360f);
+                tuck *= Smooth(Math.Clamp(toUpright / 90f, 0f, 1f));
                 LastRollMix = (tuck * (1f - side), tuck * side);
                 if (ev.Poses.TryGet(RollForwardTuck, out var overHead)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, overHead, tuck);
                 if (ev.Poses.TryGet(RollSideTuck, out var sideTuck)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, sideTuck, tuck * side);
@@ -174,7 +172,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
                 turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
                 angle = move.RollAngle;
-                rollLift = 0.14f * MathF.Abs(MathF.Sin(move.RollAngle * (MathF.PI / 360f)));
+                grounded = kind == Maneuver.Roll && move.Grounded;
                 if (angle == 0f) angle = 1e-3f;
                 break;
             }
@@ -200,10 +198,22 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (angle != 0f)
         {
             LastBodyAngle = angle;
-            // Turn the whole body about the hips, lifting it on a small arc so the head clears the ground at the half-way point.
+            // Turn the whole body about the hips.
             Vector3 pivot = new(0f, HipHeight(rig, ev.WorkingBones), 0f);
             var rotation = Quaternion.CreateFromAxisAngle(turnAxis, angle * (MathF.PI / 180f));
-            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, new Vector3(0f, rollLift, 0f));
+            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, Vector3.Zero);
+            if (grounded)
+            {
+                // A ground roll touches the floor all the way round: drop (or lift) the turned body so its lowest part
+                // (head, back, shoulders, hips or shins, each with its thickness) rests on the ground instead of the ball
+                // turning about standing hip height above it.
+                float lowest = LowestBodyPoint(rig, ev.WorkingBones);
+                if (float.IsFinite(lowest))
+                {
+                    LastRollClearance = lowest;
+                    RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, -lowest, 0f));
+                }
+            }
             return; // the body is off its feet; planting them would fight the turn
         }
 
@@ -305,6 +315,18 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
+            if (move.IsRolling && name == "head" && bones.TryGetValue(name, out Entity headBone) && SkeletonHierarchy.IsAlive(headBone))
+            {
+                // The head look leans the head toward the aim; with the body upside down that would push it through the
+                // floor the roll was grounded on. Hold the turned pose's head instead.
+                Vector3 h = RigPoseMath.CharPosition(rig, headBone, ev.WorkingBones);
+                if (!float.IsFinite(h.X) || !float.IsFinite(h.Y) || !float.IsFinite(h.Z)) continue;
+                var head = chains[i];
+                head.TargetPosition = RigPoseMath.ToWorld(rig, h);
+                head.HasTargetRotation = false;
+                chains[i] = head;
+                continue;
+            }
             if (Array.IndexOf(Effectors, name) < 0 || !bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
@@ -401,6 +423,31 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     }
 
     private static readonly string[] Feet = { "foot.L", "foot.R" };
+
+    /// <summary>How far the lowest part of a ground roll was above the floor before it was put down (tests, debug).</summary>
+    public float LastRollClearance { get; private set; }
+
+    /// <summary>Body parts a roll can touch the floor with, and their thickness (m) around the bone head.</summary>
+    private static readonly (string Bone, float Radius)[] RollContacts =
+    {
+        ("head", 0.11f), ("neck", 0.07f), ("chest", 0.14f), ("spine", 0.13f), ("hips", 0.12f),
+        ("upper_arm.L", 0.06f), ("upper_arm.R", 0.06f), ("forearm.L", 0.045f), ("forearm.R", 0.045f),
+        ("hand.L", 0.04f), ("hand.R", 0.04f), ("thigh.L", 0.08f), ("thigh.R", 0.08f),
+        ("shin.L", 0.055f), ("shin.R", 0.055f), ("foot.L", 0.05f), ("foot.R", 0.05f),
+    };
+
+    /// <summary>Lowest point of the body surface in character space (0 = the floor under the root).</summary>
+    private float LowestBodyPoint(Entity rig, Dictionary<string, BonePoseSample> working)
+    {
+        var bones = Bones(rig);
+        float lowest = float.PositiveInfinity;
+        foreach (var (name, radius) in RollContacts)
+        {
+            if (!bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+            lowest = MathF.Min(lowest, RigPoseMath.CharPosition(rig, bone, working).Y - radius);
+        }
+        return lowest;
+    }
     private readonly Dictionary<Entity, float> _restFoot = new();
     private readonly Dictionary<string, BonePoseSample> _restWorking = new(StringComparer.Ordinal);
 
