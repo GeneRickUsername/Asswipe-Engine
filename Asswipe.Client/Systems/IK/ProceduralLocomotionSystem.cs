@@ -138,12 +138,51 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         // Phase
         float rate;
         float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
+        float advance;
         if (loco.SyncPhaseToGroundTravel && stride > 1e-3f)
-            rate = speed / (2f * stride); // stance covers half a cycle and the planted foot sweeps one stride
+        {
+            // Stance covers half a cycle and the planted foot sweeps one stride: the wheel turns by the distance travelled.
+            float travel = loco.TravelFed ? MathF.Max(0f, loco.PendingTravel) : speed * dt;
+            advance = travel / (2f * stride);
+        }
         else
+        {
             rate = isMoving ? loco.CycleSpeed * MathF.Max(0.25f, speed) : 0f;
+            advance = dt * rate;
+        }
+        loco.PendingTravel = 0f;
 
-        loco.CurrentPhase = GaitSequenceSampler.Wrap01(loco.CurrentPhase + dt * rate);
+        loco.CurrentPhase = GaitSequenceSampler.Wrap01(loco.CurrentPhase + advance);
+    }
+
+    /// <summary>
+    /// Vertical centre-of-mass bounce, ground-synced: twice per cycle (one per step), lowest just after each contact. The
+    /// amplitude follows constant gravity over the step time (d = g t^2 / 8, t = stride / speed), so it is bouncier at slow
+    /// jogs and flattens out at a run. The planted feet stay on their IK targets, so the knees take the drop.
+    /// </summary>
+    public static float BounceAmplitude(in ProceduralLocomotionComponent loco)
+    {
+        float speed = MathF.Max(0f, loco.SmoothedSpeed);
+        float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
+        if (speed < 0.05f || stride < 1e-3f) return 0f;
+        float t = stride / speed;
+        float a = MathF.Min(MathF.Max(0f, loco.BounceMax), MathF.Max(0f, loco.BounceScale) * 9.81f * t * t / 8f);
+        // Fades with the stride at a stop; a sneak gait glides lower and flatter.
+        return a * Math.Clamp(loco.StrideAmount, 0f, 1f) * Math.Clamp(loco.GaitWeight, 0f, 1f) * (1f - 0.5f * Math.Clamp(loco.Sneak, 0f, 1f));
+    }
+
+    private static void ApplyBounce(Entity rig, ref ProceduralLocomotionComponent loco, Dictionary<string, BonePoseSample> working)
+    {
+        float a = BounceAmplitude(loco);
+        loco.BounceAmplitude = a;
+        loco.Bounce = 0f;
+        if (a < 1e-4f || !rig.Has<SkeletonComponent>()) return;
+        Entity root = rig.Get<SkeletonComponent>().RootBone;
+        if (!SkeletonHierarchy.IsAlive(root)) return;
+        // 0 at mid-step, -a at (just after) each contact: phase 0 and 0.5 are the left and right contacts.
+        float y = -a * 0.5f * (1f + MathF.Cos(4f * MathF.PI * (loco.CurrentPhase - loco.BounceLag)));
+        Asswipe.Client.Systems.Animation.RigPoseMath.TransformRoot(rig, root, working, Quaternion.Identity, Vector3.Zero, new Vector3(0f, y, 0f));
+        loco.Bounce = y;
     }
 
     private static float SafeScale(float s) => float.IsFinite(s) && s > 0f ? s : 1f;
@@ -171,6 +210,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         {
             case PoseEvaluationStage.Locomotion:
                 _sampler.Apply(ev.Poses, in ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
+                ApplyBounce(ev.RootEntity, ref ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
                 break;
 
             case PoseEvaluationStage.IkTargets:

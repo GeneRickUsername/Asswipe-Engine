@@ -65,6 +65,7 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Move = new Vector2(x, y);
         intent.Run = InputActions.IsDown(GameAction.Run);
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
+        intent.Roll = InputActions.IsDown(GameAction.Roll);
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
         if (InputActions.IsPressed(GameAction.DodgeLeft)) intent.Dodge = -1;
         if (InputActions.IsPressed(GameAction.DodgeRight)) intent.Dodge = 1;

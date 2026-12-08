@@ -27,8 +27,8 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item><b>Dodge leaps</b> (Q/E): <c>Leap_Tuck</c>, knees up, eased in at the take-off and out before the landing.</item>
 /// <item><b>Duck</b> (F): a pose sequence, current pose, <c>Crouch</c>, <c>Duck_GetUp_Face</c> (down on the hands, getting
 /// up off the face), <c>Crouch</c>, current pose.</item>
-/// <item><b>Rolls</b>: back (<c>Roll_Tuck</c>), forward (<c>Roll_Forward_0_Tuck</c> then <c>Roll_Forward_1_Open</c>) and
-/// side (<c>Roll_Side_0_Tuck</c> then <c>Roll_Side_1_Open</c>), each with one whole-body turn about the hips.</item>
+/// <item><b>Ball roll</b>: the over-the-head tuck (<c>Roll_Forward_0_Tuck</c>) and the side tuck (<c>Roll_Side_0_Tuck</c>),
+/// mixed by the roll's direction relative to the body, with the whole body turned about the hips by the rolled angle.</item>
 /// <item><b>Back leap</b> (backstep standing): a low hop back, <c>Leap_Tuck</c> lightly then <c>Jump_Down</c>; the feet reach
 /// for the ground under them (ray cast) on the way down and stay planted where they touched while the body settles.</item>
 /// </list>
@@ -70,6 +70,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float LastRootDrop { get; private set; }
     /// <summary>Last frame's whole-body turn in degrees (tests, debug).</summary>
     public float LastBodyAngle { get; private set; }
+    /// <summary>Last frame's roll keyframe weights: over-the-head tuck and side tuck (tests, debug).</summary>
+    public (float OverHead, float Side) LastRollMix { get; private set; }
     /// <summary>Last frame's weights of the duck sequence's two keys (tests, debug).</summary>
     public (float Crouch, float Face) LastDuckWeights { get; private set; }
     /// <summary>Last frame's jump weights: how much of the jump layer is on, and Jump_Up (0) .. Jump_Down (1).</summary>
@@ -78,7 +80,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private static readonly string[] Effectors = { "foot.L", "foot.R", "hand.L", "hand.R" };
     /// <summary>Per rig: how far the jump layer is faded in (eases in at take-off and out on landing).</summary>
-    private readonly Dictionary<Entity, float> _air = new();
+    private readonly Dictionary<Entity, (float Weight, float Velocity)> _air = new();
+
+    /// <summary>Jump pose spring: natural frequency (Hz) and damping ratio (below 1 it follows through a little).</summary>
+    public float AirFrequency = 2.6f;
+    public float AirDamping = 0.7f;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -108,9 +114,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f) return;
         float angle = 0f;        // whole-body turn this frame, degrees
         Vector3 turnAxis = Vector3.UnitX;
+        bool grounded = false;   // a ground roll: keep the tucked body on the floor
 
-        // The held crouch. The duck's sequence poses the crouch itself, and a sneak gait already strides crouched.
-        float crouchWeight = kind == Maneuver.QuickDuck ? 0f : crouch * (1f - SneakStride(rig));
+        // The held crouch (a sneak gait already strides crouched). It stays under the duck: the duck's chain blends in from
+        // the live pose and back out to it, so ducking out of a crouch or a run doesn't snap to standing at either end.
+        float crouchWeight = crouch * (1f - SneakStride(rig));
         if (crouchWeight > 0.001f && ev.Poses.TryGet(CrouchPose, out var crouchPose))
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crouchPose, crouchWeight);
 
@@ -136,8 +144,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 // The authored chain, sampled in real seconds: each step travels over its own duration.
                 PoseChainMath.Sample(duckChain.Steps, move.ManeuverTime, duckChain.Return, false, false, out int from, out int to, out float w);
                 var (wFrom, wTo) = PoseChainMath.Apply(ev.Poses, duckChain.Steps, from, to, w, ev.WorkingBones);
-                float c = 0f, f = 0f;
-                if (from >= 0) { if (duckChain.Steps[from].Pose.Id == DuckFacePose) f += wFrom; else c += wFrom; }
+                // Visible share of each key: the "to" pose is blended over the "from" pose, so "from" shows by 1 - wTo.
+                float c = 0f, f = 0f, fromShown = wFrom * (to >= 0 ? 1f - wTo : 1f);
+                if (from >= 0) { if (duckChain.Steps[from].Pose.Id == DuckFacePose) f += fromShown; else c += fromShown; }
                 if (to >= 0) { if (duckChain.Steps[to].Pose.Id == DuckFacePose) f += wTo; else c += wTo; }
                 LastDuckWeights = (MathF.Min(1f, c + f), f);
                 break;
@@ -152,24 +161,27 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 break;
             }
 
-            case Maneuver.BackRoll:
-                if (ev.Poses.TryGet(RollPose, out var roll))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, roll, Ramp(p, 0.12f, 0.8f));
-                // One full backward turn about the hips: the ball of the body rolls over its back.
-                angle = -360f * Spin(p);
+            case Maneuver.Roll or Maneuver.AirFlip:
+            {
+                // Two keyframes mixed by the roll's angle to the body: straight ahead (or back) is the over-the-head
+                // tuck, square to the side the side tuck, anything between a mix of both.
+                float side = MathF.Abs(MathF.Sin(move.RollHeading));
+                // Tuck in quickly (a flip that became a roll on touch-down is already tucked), open out of it over the last
+                // stretch of the turn so the body comes up into the crouch (Ctrl held) or onto its feet.
+                float tuck = Smooth(Math.Clamp(MathF.Max(move.ManeuverTime / 0.1f, move.RollAngle / 40f), 0f, 1f));
+                float toUpright = 360f - Math.Clamp(move.RollAngle, 0f, 360f);
+                tuck *= Smooth(Math.Clamp(toUpright / 90f, 0f, 1f));
+                LastRollMix = (tuck * (1f - side), tuck * side);
+                if (ev.Poses.TryGet(RollForwardTuck, out var overHead)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, overHead, tuck);
+                if (ev.Poses.TryGet(RollSideTuck, out var sideTuck)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, sideTuck, tuck * side);
+                // Turn about the axis square to the roll's direction (in the body's frame, +X = left).
+                var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
+                turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
+                angle = move.RollAngle;
+                grounded = kind == Maneuver.Roll && move.Grounded;
+                if (angle == 0f) angle = 1e-3f;
                 break;
-
-            case Maneuver.RollForward:
-                PoseSequence(ev, RollForwardTuck, RollForwardOpen, p);
-                angle = 360f * Spin(p); // forward over the shoulders
-                break;
-
-            case Maneuver.RollLeft or Maneuver.RollRight:
-                PoseSequence(ev, RollSideTuck, RollSideOpen, p);
-                // About the forward axis: a positive turn takes the head to the right (-X), so a left roll is negative.
-                turnAxis = Vector3.UnitZ;
-                angle = (kind == Maneuver.RollLeft ? -360f : 360f) * Spin(p);
-                break;
+            }
 
             case Maneuver.BackLeap:
             {
@@ -192,10 +204,22 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (angle != 0f)
         {
             LastBodyAngle = angle;
-            // Turn the whole body about the hips, lifting it on a small arc so the head clears the ground at the half-way point.
+            // Turn the whole body about the hips.
             Vector3 pivot = new(0f, HipHeight(rig, ev.WorkingBones), 0f);
             var rotation = Quaternion.CreateFromAxisAngle(turnAxis, angle * (MathF.PI / 180f));
-            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, new Vector3(0f, MathF.Sin(MathF.PI * p) * 0.12f, 0f));
+            RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, Vector3.Zero);
+            if (grounded)
+            {
+                // A ground roll touches the floor all the way round: drop (or lift) the turned body so its lowest part
+                // (head, back, shoulders, hips or shins, each with its thickness) rests on the ground instead of the ball
+                // turning about standing hip height above it.
+                float lowest = LowestBodyPoint(rig, ev.WorkingBones);
+                if (float.IsFinite(lowest))
+                {
+                    LastRollClearance = lowest;
+                    RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, -lowest, 0f));
+                }
+            }
             return; // the body is off its feet; planting them would fight the turn
         }
 
@@ -225,23 +249,19 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         face = p <= a || p >= c ? 0f : p < b ? Smooth((p - a) / (b - a)) : 1f - Smooth((p - b) / (c - b));
     }
 
-    /// <summary>A two-key sequence (tuck, then open) over a maneuver: tuck in, open from 45% to 80%, out by the end.</summary>
-    private static void PoseSequence(in PoseEvaluationEvent ev, string first, string second, float p)
-    {
-        float w = Ramp(p, 0.12f, 0.85f);
-        if (ev.Poses.TryGet(first, out var a)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, a, w);
-        if (ev.Poses.TryGet(second, out var b)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, b, w * Smooth(Math.Clamp((p - 0.45f) / 0.35f, 0f, 1f)));
-    }
-
     /// <summary>Eases the jump layer in while airborne (not wall running, no maneuver) and out after landing.</summary>
     private float StepAir(Entity rig, in CombatMovementComponent move, float dt)
     {
+        // A spring-damper, not a ramp: the jump poses ease in with a little follow-through and, on touch-down, ease out while
+        // the crouch spring takes the landing impulse (CombatMovementSystem), so there is no separate landing snap.
         bool inAir = !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver == Maneuver.None;
-        float w = _air.GetValueOrDefault(rig);
-        w = Math.Clamp(w + (inAir ? 8f : -6f) * MathF.Max(0f, dt), 0f, 1f);
-        if (w <= 0f) _air.Remove(rig); else _air[rig] = w;
+        var (w, v) = _air.GetValueOrDefault(rig);
+        SpringDamper.Step(ref w, ref v, inAir ? 1f : 0f, AirFrequency, AirDamping, MathF.Max(0f, dt));
+        w = Math.Clamp(w, 0f, 1.1f);
+        if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); return 0f; }
+        _air[rig] = (w, v);
         if (_air.Count > 512) _air.Clear();
-        return Smooth(w);
+        return w;
     }
 
     /// <summary>0 at take-off speed going up, 0.5 at the apex, 1 falling at half the take-off speed.</summary>
@@ -305,6 +325,18 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
+            if (move.IsRolling && name == "head" && bones.TryGetValue(name, out Entity headBone) && SkeletonHierarchy.IsAlive(headBone))
+            {
+                // The head look leans the head toward the aim; with the body upside down that would push it through the
+                // floor the roll was grounded on. Hold the turned pose's head instead.
+                Vector3 h = RigPoseMath.CharPosition(rig, headBone, ev.WorkingBones);
+                if (!float.IsFinite(h.X) || !float.IsFinite(h.Y) || !float.IsFinite(h.Z)) continue;
+                var head = chains[i];
+                head.TargetPosition = RigPoseMath.ToWorld(rig, h);
+                head.HasTargetRotation = false;
+                chains[i] = head;
+                continue;
+            }
             if (Array.IndexOf(Effectors, name) < 0 || !bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
@@ -401,6 +433,31 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     }
 
     private static readonly string[] Feet = { "foot.L", "foot.R" };
+
+    /// <summary>How far the lowest part of a ground roll was above the floor before it was put down (tests, debug).</summary>
+    public float LastRollClearance { get; private set; }
+
+    /// <summary>Body parts a roll can touch the floor with, and their thickness (m) around the bone head.</summary>
+    private static readonly (string Bone, float Radius)[] RollContacts =
+    {
+        ("head", 0.11f), ("neck", 0.07f), ("chest", 0.14f), ("spine", 0.13f), ("hips", 0.12f),
+        ("upper_arm.L", 0.06f), ("upper_arm.R", 0.06f), ("forearm.L", 0.045f), ("forearm.R", 0.045f),
+        ("hand.L", 0.04f), ("hand.R", 0.04f), ("thigh.L", 0.08f), ("thigh.R", 0.08f),
+        ("shin.L", 0.055f), ("shin.R", 0.055f), ("foot.L", 0.05f), ("foot.R", 0.05f),
+    };
+
+    /// <summary>Lowest point of the body surface in character space (0 = the floor under the root).</summary>
+    private float LowestBodyPoint(Entity rig, Dictionary<string, BonePoseSample> working)
+    {
+        var bones = Bones(rig);
+        float lowest = float.PositiveInfinity;
+        foreach (var (name, radius) in RollContacts)
+        {
+            if (!bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+            lowest = MathF.Min(lowest, RigPoseMath.CharPosition(rig, bone, working).Y - radius);
+        }
+        return lowest;
+    }
     private readonly Dictionary<Entity, float> _restFoot = new();
     private readonly Dictionary<string, BonePoseSample> _restWorking = new(StringComparer.Ordinal);
 

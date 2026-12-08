@@ -32,15 +32,21 @@ public enum Maneuver : byte
     /// pose): low under high attacks and head shots for most of it.
     /// </summary>
     QuickDuck,
-    /// <summary>Backstep with crouch held: a backward roll that ends crouched.</summary>
-    BackRoll,
-    /// <summary>Backstep standing: a quick, low hop backwards; the feet reach for the ground with IK and plant on landing.</summary>
+    /// <summary>Backstep: a quick, low hop backwards (crouched or not); the feet reach for the ground with IK and plant on landing.</summary>
     BackLeap,
-    /// <summary>Jump while crouched: a forward roll over the shoulder that ends crouched.</summary>
-    RollForward,
-    /// <summary>Q/E while crouched: a low roll to that side instead of a leap.</summary>
-    RollLeft,
-    RollRight,
+    /// <summary>
+    /// A low ground roll (Overgrowth-style): Ctrl pressed while running (or Q / E while crouched, to the side). One full
+    /// turn along the ground at the current speed; holding Ctrl through the end comes out of it in a crouch (sneak),
+    /// otherwise standing. Posed from two keyframes, an over-the-head tuck and a side tuck, mixed by the roll's angle to the
+    /// body, with the tucked body kept on the floor.
+    /// </summary>
+    Roll,
+    /// <summary>
+    /// Ctrl pressed in the air: a flip (forward over the head the way it is going, or to the side), with extra air control
+    /// to adjust the landing. It finishes upright for a landing on the feet (crouched if Ctrl is still held); touching down
+    /// mid-turn finishes the turn as a ground roll.
+    /// </summary>
+    AirFlip,
 }
 
 /// <summary>What a controller (player input or AI) asks for this frame. Edge-triggered fields are cleared after use.</summary>
@@ -52,12 +58,18 @@ public struct MovementIntent
     public bool Jump;
     /// <summary>-1 / +1 (edge): dodge leap to the left / right of the body (on lanes: to the lane on that side).</summary>
     public int Dodge;
-    /// <summary>Edge: backstep (a roll if <see cref="Duck"/> is held, else a back leap).</summary>
+    /// <summary>Edge: backstep (always a back leap; rolling is the Roll key's).</summary>
     public bool Backstep;
     /// <summary>Edge: quick duck.</summary>
     public bool QuickDuck;
     /// <summary>Held crouch.</summary>
     public bool Duck;
+    /// <summary>
+    /// Ctrl (held), Overgrowth-style: pressed while running, a ground roll; held while standing or walking, a crouch (sneak
+    /// when moving); pressed in the air, a flip; held through a roll's end or a landing, come out crouched; pressed (or any
+    /// movement) while knocked down, pop back up and roll clear.
+    /// </summary>
+    public bool Roll;
 }
 
 /// <summary>
@@ -128,18 +140,37 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Quick duck: duration (s) and forward slip speed (m/s).</summary>
     public float QuickDuckTime;
     public float QuickDuckSlip;
-    /// <summary>Backward roll: distance (m) and duration (s).</summary>
-    public float RollDistance;
-    public float RollTime;
     /// <summary>Back leap: distance (m), apex height (m) and how long the feet stay planted after landing (s).</summary>
     public float BackLeapDistance;
     public float BackLeapHeight;
     public float BackLeapSettle;
-    /// <summary>Forward / side rolls: distance (m) and duration (s).</summary>
-    public float ForwardRollDistance;
-    public float ForwardRollTime;
-    public float SideRollDistance;
-    public float SideRollTime;
+    /// <summary>Ball roll: slowest rolling speed (m/s), fastest, and how fast speed above the slowest bleeds off (m/s^2).</summary>
+    public float RollMinSpeed;
+    public float RollMaxSpeed;
+    public float RollFriction;
+    /// <summary>Radius of the tucked body (m): the turn rate is speed / radius, like a ball.</summary>
+    public float RollRadius;
+    /// <summary>Degrees either side of upright where a released roll may come out into a crouch.</summary>
+    public float RollExitWindow;
+    /// <summary>Ground speed (m/s) above which Ctrl rolls instead of crouching ("running").</summary>
+    public float RollRunSpeed;
+    /// <summary>Air flip: seconds for the full turn, and extra air steering during it (m/s^2).</summary>
+    public float FlipTime;
+    public float FlipAirControl;
+    /// <summary>
+    /// Air flip anticipation (back-ease overshoot, ~1.7 = a dip of about 18 deg backwards): the flip winds up against its
+    /// turn before easing into it, then eases out toward the landing. 0 = no wind-up.
+    /// </summary>
+    public float FlipAnticipation;
+    /// <summary>
+    /// Ground roll ease (0..1): how much the turn eases in and out (0 = constant turn rate, 1 = smoothstep). The roll's
+    /// ground speed also eases from the roll speed to the exit speed (run, or sneak with Ctrl held) over its last stretch.
+    /// </summary>
+    public float RollEase;
+    /// <summary>Seconds a knocked-down character must be down before the roll / movement keys pop it back up.</summary>
+    public float QuickGetUpDelay;
+    /// <summary>Body mass (kg): leaps, jumps and back leaps add their take-off impulse to the velocity (dv = J / m).</summary>
+    public float Mass;
     /// <summary>
     /// Crouch spring (<see cref="Crouch"/>): natural frequency (Hz) and damping ratio. Below 1 it drops a little past the
     /// crouch and settles, instead of snapping linearly.
@@ -183,6 +214,26 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Unit world direction the maneuver travels (ground plane).</summary>
     [YamlIgnore] public Vector3 ManeuverDirection;
     [YamlIgnore] public float ManeuverDistance;
+    /// <summary>Ball roll: degrees turned so far (0 upright, 360 upright again after one full turn).</summary>
+    [YamlIgnore] public float RollAngle;
+    /// <summary>Ball roll: direction relative to the body (radians; 0 = forward over the head, +90 deg = to the body's left).</summary>
+    [YamlIgnore] public float RollHeading;
+    /// <summary>Ball roll: rolling speed (m/s).</summary>
+    [YamlIgnore] public float RollSpeed;
+    /// <summary>Ball roll / air flip: linear progress through the turn (0..1); <see cref="RollAngle"/> is its eased curve.</summary>
+    [YamlIgnore] public float RollPhase;
+    /// <summary>Ball roll: seconds the turn takes, fixed at the start from the roll speed (speed / radius, at least 650 deg/s).</summary>
+    [YamlIgnore] public float RollDuration;
+    /// <summary>Ball roll: the key that keeps it going is still held.</summary>
+    [YamlIgnore] public bool RollHeld;
+    /// <summary>Ball roll started from a crouch (Q / E).</summary>
+    [YamlIgnore] public bool RollFromCrouch;
+    /// <summary>Knocked down: the player asked to get up (roll key, jump or a movement key held). HitReactionSystem reads it.</summary>
+    [YamlIgnore] public bool GetUpRequested;
+    /// <summary>Knocked down: the movement keys held, for the roll out of the get-up (intent space: X right, Y forward).</summary>
+    [YamlIgnore] public Vector2 GetUpMove;
+    /// <summary>Set by a quick get-up: roll clear (the way <see cref="GetUpMove"/> pushed, else backwards) once back on the feet.</summary>
+    [YamlIgnore] public bool PendingRoll;
     /// <summary>0 = standing .. 1 = full crouch; a spring (may overshoot slightly). Animation and speed read it.</summary>
     [YamlIgnore] public float Crouch;
     [YamlIgnore] public float CrouchVelocity;
@@ -214,10 +265,10 @@ public struct CombatMovementComponent : IComponent
         DashCooldown = 0.2f;
         LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
         QuickDuckTime = 1.1f; QuickDuckSlip = 0.5f;
-        RollDistance = 2.6f; RollTime = 0.62f;
         BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
-        ForwardRollDistance = 2.4f; ForwardRollTime = 0.7f; SideRollDistance = 1.8f; SideRollTime = 0.6f;
-        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.12f;
+        RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
+        RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
+        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
@@ -234,8 +285,8 @@ public struct CombatMovementComponent : IComponent
     public readonly float ManeuverProgress => ManeuverLength > 0f ? Math.Clamp(ManeuverTime / ManeuverLength, 0f, 1f) : 0f;
 
     /// <summary>Low enough to duck high attacks (held crouch past half way, a quick duck, or a roll).</summary>
-    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.BackRoll or Maneuver.RollForward or Maneuver.RollLeft or Maneuver.RollRight;
+    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.Roll;
 
-    /// <summary>Rolls: scripted ground paths with a whole-body turn.</summary>
-    public readonly bool IsRolling => Maneuver is Maneuver.BackRoll or Maneuver.RollForward or Maneuver.RollLeft or Maneuver.RollRight;
+    /// <summary>Ball rolling along the ground.</summary>
+    public readonly bool IsRolling => Maneuver is Maneuver.Roll or Maneuver.AirFlip;
 }

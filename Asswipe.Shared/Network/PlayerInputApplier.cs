@@ -29,6 +29,7 @@ public static class PlayerInputApplier
             msg.MoveY = i.Move.Y;
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
             if (i.Duck) msg.Buttons |= PlayerButtons.Duck;
+            if (i.Roll) msg.Buttons |= PlayerButtons.Roll;
             if (i.Jump) msg.Buttons |= PlayerButtons.Jump;
             if (i.QuickDuck) msg.Buttons |= PlayerButtons.QuickDuck;
             if (i.Backstep) msg.Buttons |= PlayerButtons.Backstep;
@@ -82,6 +83,7 @@ public static class PlayerInputApplier
             i.Move = Vector2.Clamp(new Vector2(Finite(msg.MoveX), Finite(msg.MoveY)), -Vector2.One, Vector2.One);
             i.Run = (b & PlayerButtons.Run) != 0;
             i.Duck = (b & PlayerButtons.Duck) != 0;
+            i.Roll = (b & PlayerButtons.Roll) != 0;
             i.Jump |= (b & PlayerButtons.Jump) != 0;
             i.QuickDuck |= (b & PlayerButtons.QuickDuck) != 0;
             i.Backstep |= (b & PlayerButtons.Backstep) != 0;

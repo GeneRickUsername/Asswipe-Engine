@@ -1,4 +1,4 @@
-namespace Asswipe.Client.Engine.Actions;
+﻿namespace Asswipe.Client.Engine.Actions;
 
 /// <summary>
 /// A logical thing the player can do. Gameplay systems ask <see cref="InputActions"/> about these instead of reading raw
@@ -20,6 +20,7 @@ public enum GameAction
     DodgeRight,
     QuickDuck,
     Backstep,
+    Roll,
 
     // Combat
     Attack,

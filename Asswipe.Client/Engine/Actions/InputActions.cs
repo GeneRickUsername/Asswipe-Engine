@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Silk.NET.Input;
 using YamlDotNet.Serialization;
 
@@ -317,7 +317,8 @@ public static class InputActions
             new(GameAction.DodgeLeft, "Dodge leap left", Mn, G, new[] { K(Key.Q) }),
             new(GameAction.DodgeRight, "Dodge leap right", Mn, G, new[] { K(Key.E) }),
             new(GameAction.QuickDuck, "Quick duck", Mn, G, new[] { K(Key.F) }),
-            new(GameAction.Backstep, "Backstep (roll / back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
+            new(GameAction.Backstep, "Backstep (back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
+            new(GameAction.Roll, "Roll / crouch (run: roll, air: flip, hold: crouch)", Mn, G, new[] { K(Key.ControlLeft), K(Key.ControlRight) }),
 
             new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
             new(GameAction.HeavyAttack, "Heavy attack", Cb, G, new[] { K(Key.K) }),
