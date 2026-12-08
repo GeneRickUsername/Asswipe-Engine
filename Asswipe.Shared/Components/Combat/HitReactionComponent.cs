@@ -47,6 +47,7 @@ public struct HitReactionComponent : IComponent
     /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>
     [YamlIgnore] public float RestoreMuscle;
     [YamlIgnore] public float RestoreBalance;
+    [YamlIgnore] public float RestorePoseMatch;
 
     public HitReactionComponent()
     {
@@ -67,5 +68,6 @@ public struct HitReactionComponent : IComponent
         DownTime = 0f;
         RestoreMuscle = 0.6f;
         RestoreBalance = 0.5f;
+        RestorePoseMatch = 0.7f;
     }
 }

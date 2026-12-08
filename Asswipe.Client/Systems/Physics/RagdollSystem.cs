@@ -5,8 +5,10 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
@@ -63,6 +65,10 @@ public sealed class RagdollSystem : EntitySystem
         /// <summary>Animated (target) collider pose this frame.</summary>
         public ColliderPose Animated;
         public Quaternion AnimatedBoneRotation;
+        /// <summary>Velocity sampled last frame (impact detection); unset until the body has existed for a frame.</summary>
+        public Vector3 PrevVelocity;
+        public bool HasPrev;
+        public float ImpactCooldown;
     }
 
     public sealed class RagdollInstance
@@ -78,6 +84,8 @@ public sealed class RagdollSystem : EntitySystem
         public RagdollMode BuiltMode = RagdollMode.Animated;
         public ConstraintHandle? Balance;
         public int RootSlot = -1;
+        /// <summary>Physics time stepped since the last update (for gravity compensation in impact detection).</summary>
+        public float LastStepTime;
 
         public int DynamicBodyCount
         {
@@ -96,6 +104,20 @@ public sealed class RagdollSystem : EntitySystem
     private readonly QueryDescription _query = new QueryDescription().WithAll<RagdollComponent, TransformComponent>();
 
     public IReadOnlyDictionary<Entity, RagdollInstance> Instances => _instances;
+
+    /// <summary>Head and neck impacts hurt this much more.</summary>
+    public float HeadImpactMultiplier { get; set; } = 1.5f;
+
+    /// <summary>Seconds before the same body can register another impact.</summary>
+    public float ImpactCooldown { get; set; } = 0.25f;
+
+    /// <summary>Share of the damage of the other bodies hitting in the same frame added to the hardest hit.</summary>
+    public float SpreadImpactShare { get; set; } = 0.25f;
+
+    /// <summary>Last impacts (tests, console).</summary>
+    public readonly List<RagdollImpactEvent> RecentImpacts = new();
+
+    private readonly List<RagdollImpactEvent> _pendingImpacts = new();
 
     /// <summary>Dynamic ragdoll bodies alive right now (all rigs).</summary>
     public int TotalDynamicBodies { get; private set; }
@@ -161,12 +183,27 @@ public sealed class RagdollSystem : EntitySystem
             }
 
             Reconcile(instance, ragdoll);
-            DriveBodies(instance, ragdoll, _bepu.PeekStepTime(deltaTime));
+            bool dead = rig.Has<HealthComponent>() && rig.Get<HealthComponent>().Dead;
+            if (dead) ragdoll.Consciousness = 0f;
+            DetectImpacts(instance, ragdoll, deltaTime);
+            float step = _bepu.PeekStepTime(deltaTime);
+            DriveBodies(instance, ragdoll, step, dead);
+            instance.LastStepTime = step;
             dynamicBodies += instance.DynamicBodyCount;
         });
 
         TotalDynamicBodies = dynamicBodies;
         FlushPendingImpulses();
+
+        // Raised outside the query: damage handlers add components (structural changes).
+        for (int i = 0; i < _pendingImpacts.Count; i++)
+        {
+            var impact = _pendingImpacts[i];
+            RecentImpacts.Add(impact);
+            if (RecentImpacts.Count > 32) RecentImpacts.RemoveAt(0);
+            EventBus.Send(ref impact);
+        }
+        _pendingImpacts.Clear();
     }
 
     private readonly List<(Entity Rig, string Bone, Vector3 Impulse, Vector3D<double> Point, int FramesLeft)> _pendingImpulses = new();
@@ -517,6 +554,7 @@ public sealed class RagdollSystem : EntitySystem
                 var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
                 slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group);
                 slot.Exists = true;
+                slot.HasPrev = false;
                 changed = true;
             }
             else if (!wanted && slot.Exists)
@@ -531,6 +569,7 @@ public sealed class RagdollSystem : EntitySystem
             else if (slot.Exists && slot.Body.Kinematic == dynamic)
             {
                 _bepu.SetKinematic(ref slot.Body, !dynamic);
+                slot.HasPrev = false;
                 changed = true;
             }
         }
@@ -580,13 +619,14 @@ public sealed class RagdollSystem : EntitySystem
         return false;
     }
 
-    private void DriveBodies(RagdollInstance instance, in RagdollComponent ragdoll, float dt)
+    private void DriveBodies(RagdollInstance instance, in RagdollComponent ragdoll, float dt, bool dead)
     {
+        // Muscles only hold the animated pose while the character is alive and conscious.
         float muscle = ragdoll.Mode switch
         {
             RagdollMode.Limp => 0f,
-            RagdollMode.Partial => 1f,
-            _ => Math.Clamp(ragdoll.Muscle, 0f, 1f)
+            RagdollMode.Partial => dead ? 0f : RagdollComponent.ConsciousFactor(ragdoll.Consciousness),
+            _ => ragdoll.EffectiveMuscle(dead)
         };
         float scale = MathF.Max(0f, ragdoll.StrengthScale);
 
@@ -613,5 +653,95 @@ public sealed class RagdollSystem : EntitySystem
             float torque = instance.Profile.TotalMass * 25f * Math.Clamp(ragdoll.Balance, 0f, 1f) * muscle * scale;
             _bepu.SetBalanceServo(balance, root.Animated.Rotation, torque);
         }
+
+        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale);
+    }
+
+    /// <summary>
+    /// World-space pose matching: capped spring-dampers pull every body (the root hardest) onto its animated pose, so a conscious active
+    /// ragdoll stands and moves with its animation while hits, contacts and gravity still push it around. The cap (a share
+    /// of body weight) is what lets a strong enough blow, or losing consciousness, knock it over.
+    /// </summary>
+    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength)
+    {
+        float match = Math.Clamp(ragdoll.PoseMatch, 0f, 1f) * strength;
+        if (match <= 0f || dt <= 0f || instance.RootSlot < 0) return;
+        var root = instance.Slots[instance.RootSlot];
+        if (!root.Exists || root.Body.Kinematic) return;
+        var rootPose = _bepu.GetPose(root.Body.Handle);
+        if ((root.Animated.Center.ToFloat() - rootPose.Position).LengthSquared() > 4f) return; // thrown or fallen: motors only
+
+        Vector3 gravity = _bepu.GravityAt(rootPose.Position);
+        float g = gravity.Length();
+        for (int i = 0; i < instance.Slots.Count; i++)
+        {
+            var slot = instance.Slots[i];
+            if (!slot.Exists || slot.Body.Kinematic) continue;
+            bool isRoot = i == instance.RootSlot;
+
+            // The root carries the stance; every other body gets a softer pull and holds up its own weight, which is
+            // what keeps the spine and arms from sagging under gravity while the joint motors shape the pose.
+            float frequency = isRoot ? 3f : 2f;
+            float k = (2f * MathF.PI * frequency) * (2f * MathF.PI * frequency);
+            float c = 2f * 2f * MathF.PI * frequency;
+            var pose = _bepu.GetPose(slot.Body.Handle);
+            var velocity = _bepu.GetVelocity(slot.Body.Handle);
+            Vector3 error = slot.Animated.Center.ToFloat() - pose.Position;
+            Vector3 accel = error * k - velocity.Linear * c - gravity;
+
+            float maxAccel = (isRoot ? 2.5f : 1.5f) * g * match + 0.01f;
+            float len = accel.Length();
+            if (len > maxAccel) accel *= maxAccel / len;
+            _bepu.ApplyImpulse(slot.Body.Handle, accel * slot.Mass * dt, pose.Position);
+        }
+    }
+
+    /// <summary>
+    /// A body that lost a lot of speed in one frame while touching something hit a surface: queues a
+    /// <see cref="RagdollImpactEvent"/> with damage from the rig's impact settings.
+    /// </summary>
+    private void DetectImpacts(RagdollInstance instance, in RagdollComponent ragdoll, float dt)
+    {
+        float threshold = MathF.Max(0.5f, ragdoll.ImpactThreshold);
+        // One event per rig per frame: the hardest-hit body, plus a share of the others (a flat landing spreads the blow).
+        RagdollImpactEvent? hardest = null;
+        float others = 0f;
+        foreach (var slot in instance.Slots)
+        {
+            slot.ImpactCooldown = MathF.Max(0f, slot.ImpactCooldown - dt);
+            if (!slot.Exists || slot.Body.Kinematic) { slot.HasPrev = false; continue; }
+
+            Vector3 now = _bepu.GetVelocity(slot.Body.Handle).Linear;
+            Vector3 prev = slot.PrevVelocity;
+            bool had = slot.HasPrev;
+            slot.PrevVelocity = now;
+            slot.HasPrev = true;
+            if (!had || slot.ImpactCooldown > 0f || instance.LastStepTime <= 0f) continue;
+
+            float prevSpeed = prev.Length();
+            if (prevSpeed < threshold) continue;
+            var pose = _bepu.GetPose(slot.Body.Handle);
+            Vector3 expected = prev + _bepu.GravityAt(pose.Position) * instance.LastStepTime;
+            Vector3 dir = prev / prevSpeed;
+            float lost = -Vector3.Dot(now - expected, dir);
+            if (lost < threshold || !_bepu.HasContact(slot.Body.Handle)) continue;
+
+            // Heavy parts (torso, hips, head) carry the blow; a hand or foot slapping the floor at speed hurts far less.
+            float averageMass = instance.Profile.TotalMass / MathF.Max(1, instance.Slots.Count);
+            float massWeight = Math.Clamp(slot.Mass / MathF.Max(0.1f, averageMass), 0.3f, 1.5f);
+            float mult = (slot.Def.Zone is HitZone.Head or HitZone.Neck ? HeadImpactMultiplier : 1f) * massWeight;
+            float damage = (lost - threshold) * MathF.Max(0f, ragdoll.ImpactDamage) * mult;
+            slot.ImpactCooldown = ImpactCooldown;
+            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, pose.Position.ToDouble(), dir, lost, damage);
+            if (hardest is not { } h || damage > h.Damage)
+            {
+                if (hardest is { } prevHardest) others += prevHardest.Damage;
+                hardest = impact;
+            }
+            else others += damage;
+        }
+
+        if (hardest is { } top)
+            _pendingImpacts.Add(top with { Damage = top.Damage + others * SpreadImpactShare });
     }
 }

@@ -14,6 +14,11 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
     public PlanetGravityData[] Planets;
     public int ActivePlanetCount;
 
+    /// <summary>
+    /// Uniform gravity (m/s²) used when no planet is active, e.g. flat arena maps. Without it ragdolls would float.
+    /// </summary>
+    public Vector3 FallbackGravity;
+
     private Vector<float> _linearDampingDt;
     private Vector<float> _angularDampingDt;
 
@@ -23,6 +28,7 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
         AngularDamping = angularDamping;
         Planets = Array.Empty<PlanetGravityData>();
         ActivePlanetCount = 0;
+        FallbackGravity = new Vector3(0f, -9.81f, 0f);
         _linearDampingDt = default;
         _angularDampingDt = default;
     }
@@ -87,9 +93,30 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
             }
         }
 
+        else
+        {
+            accumulatedAccel.X = new Vector<float>(FallbackGravity.X);
+            accumulatedAccel.Y = new Vector<float>(FallbackGravity.Y);
+            accumulatedAccel.Z = new Vector<float>(FallbackGravity.Z);
+        }
+
         // Apply linear damping and accumulated gravity velocity change (a * dt)
         Vector3Wide.Scale(accumulatedAccel, dt, out var velocityDelta);
         velocity.Linear = velocity.Linear * _linearDampingDt + velocityDelta;
         velocity.Angular = velocity.Angular * _angularDampingDt;
+    }
+
+    /// <summary>Gravity acceleration at <paramref name="position"/>, the same field the integrator applies.</summary>
+    public readonly Vector3 GravityAt(Vector3 position)
+    {
+        if (ActivePlanetCount <= 0) return FallbackGravity;
+        Vector3 sum = Vector3.Zero;
+        for (int p = 0; p < ActivePlanetCount; p++)
+        {
+            Vector3 d = Planets[p].Center - position;
+            float len = d.Length();
+            if (len > 1e-4f) sum += d / len * Planets[p].GravitationalParameter;
+        }
+        return sum;
     }
 }

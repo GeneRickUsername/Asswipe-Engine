@@ -442,6 +442,38 @@ public sealed class DamageSystem : EntitySystem
         return true;
     }
 
+    [Event]
+    public void OnRagdollImpact(ref RagdollImpactEvent ev) => ApplyImpact(ev);
+
+    /// <summary>
+    /// Blunt damage from a ragdoll body smashing into a surface (falls, being thrown into walls). Armor is not consulted:
+    /// the impact is spread over the body. A lethal impact sends a lethal <see cref="CharacterHitEvent"/> so the body goes limp.
+    /// </summary>
+    public float ApplyImpact(in RagdollImpactEvent impact)
+    {
+        Entity target = impact.Target;
+        if (impact.Damage <= 0f || !SkeletonHierarchy.IsAlive(target)) return 0f;
+
+        if (!target.Has<HealthComponent>()) AddComponent(target, new HealthComponent());
+        ref var health = ref target.Get<HealthComponent>();
+        if (!health.Initialized) { health.Current = health.Max; health.Initialized = true; }
+        if (health.Current <= 0f) return 0f;
+
+        health.Current = MathF.Max(0f, health.Current - impact.Damage);
+        bool lethal = health.Current <= 0f;
+        float healthLeft = health.Current;
+
+        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>() };
+        if (lethal)
+        {
+            var reaction = new CharacterHitEvent(target, impact.Bone, impact.Point, impact.Direction, 0f, impact.Damage, HitFlags.Lethal);
+            EventBus.Send(ref reaction);
+        }
+        var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result, healthLeft, lethal);
+        EventBus.Send(ref dealt);
+        return impact.Damage;
+    }
+
     /// <summary>Heals and repairs a character (respawn, editor reset).</summary>
     public void Restore(Entity target)
     {

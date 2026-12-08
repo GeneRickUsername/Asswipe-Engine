@@ -170,6 +170,22 @@ public sealed partial class BepuPhysicsSystem
         reference.Awake = true;
     }
 
+    /// <summary>True when the body has at least one contact constraint (it touches something this step).</summary>
+    public bool HasContact(BodyHandle handle)
+    {
+        var sim = _physics.Simulation;
+        var constraints = sim.Bodies[handle].Constraints;
+        for (int i = 0; i < constraints.Count; i++)
+        {
+            int typeId = sim.Solver.HandleToConstraint[constraints[i].ConnectingConstraintHandle.Value].TypeId;
+            if (BepuPhysics.CollisionDetection.NarrowPhase.IsContactConstraintType(typeId)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Gravity acceleration at a point (planets, or the flat fallback).</summary>
+    public Vector3 GravityAt(Vector3 position) => _physics.GravityCallbacks.GravityAt(position);
+
     public void ApplyImpulse(BodyHandle handle, Vector3 impulse, Vector3 worldPoint)
     {
         var reference = _physics.Simulation.Bodies[handle];
