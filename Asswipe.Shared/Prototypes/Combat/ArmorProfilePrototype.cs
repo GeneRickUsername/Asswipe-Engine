@@ -24,7 +24,7 @@ public sealed class ArmorProfilePrototype : IPrototype
     public List<ArmorPlateDefinition> Plates = new();
 }
 
-public sealed class ArmorPlateDefinition
+public class ArmorPlateDefinition
 {
     public string Name = "Plate";
 

@@ -8,8 +8,12 @@ namespace Asswipe.Shared.Combat;
 /// <summary>Same signature as BallisticPenetrationCalculatorSystem.ComputePenetrationMmSq.</summary>
 public delegate float PenetrationMmSqFn(in AmmunitionComponent ammo, float impactVelocityMps, float targetUtsMpa, float obliquityDegrees);
 
-/// <summary>One plate in the stack covering a hit point, with its current integrity (1 = new, 0 = destroyed).</summary>
-public readonly record struct ArmorStackEntry(ArmorPlateDefinition Plate, float Integrity);
+/// <summary>
+/// One plate in the stack covering a hit point, with its current integrity (1 = new, 0 = destroyed). <paramref name="Normal"/>
+/// is the plate's own outward surface normal where the hit crosses it (world), for plates with real geometry (armor
+/// piece panels); zero means the plate lies on the hit surface (profile plates, shields).
+/// </summary>
+public readonly record struct ArmorStackEntry(ArmorPlateDefinition Plate, float Integrity, System.Numerics.Vector3 Normal = default);
 
 /// <summary>
 /// The one damage model players and enemies share. Pure: no ECS access, so the editor, tests and the server can all run it.
@@ -58,6 +62,8 @@ public static class DamageModel
         public float Thickness;
         public float Angle;
         public int Plate;
+        /// <summary>Obliquity of the hit on this layer's plate before its extra slope (degrees).</summary>
+        public float Base;
     }
 
     /// <summary>
@@ -69,19 +75,20 @@ public static class DamageModel
     {
         Vector3 dir = input.Direction.LengthSquared() > 1e-10f ? Vector3.Normalize(input.Direction) : -Vector3.UnitZ;
         Vector3 n = surfaceNormal.LengthSquared() > 1e-10f ? Vector3.Normalize(surfaceNormal) : -dir;
-        float baseObliquity = MathF.Acos(Math.Clamp(Vector3.Dot(-dir, n), 0f, 1f)) * (180f / MathF.PI);
+        float baseObliquity = ObliquityOf(dir, n);
         float zoneMul = ZoneMultiplier(zone);
 
         var layers = new List<Layer>();
         for (int p = 0; p < stack.Count; p++)
         {
             float integrity = Math.Clamp(stack[p].Integrity, 0f, 1f);
+            float plateBase = stack[p].Normal.LengthSquared() > 1e-10f ? ObliquityOf(dir, Vector3.Normalize(stack[p].Normal)) : baseObliquity;
             foreach (var l in stack[p].Plate.Layers)
             {
                 var mat = l.Material.IsValid ? materials(l.Material.Id!) : null;
                 float t = l.ThicknessMm * integrity;
                 if (mat == null || t < 0.01f) continue;
-                layers.Add(new Layer { Material = mat, Thickness = t, Angle = stack[p].Plate.AngleDegrees, Plate = p });
+                layers.Add(new Layer { Material = mat, Thickness = t, Angle = stack[p].Plate.AngleDegrees, Plate = p, Base = plateBase });
             }
         }
 
@@ -89,7 +96,8 @@ public static class DamageModel
         {
             PlatesHit = stack.Count,
             PlateWear = new float[stack.Count],
-            ObliquityDegrees = MathF.Min(89f, baseObliquity + (stack.Count > 0 ? stack[0].Plate.AngleDegrees : 0f)),
+            ObliquityDegrees = MathF.Min(89f, (stack.Count > 0 && stack[0].Normal.LengthSquared() > 1e-10f ? ObliquityOf(dir, Vector3.Normalize(stack[0].Normal)) : baseObliquity)
+                                              + (stack.Count > 0 ? stack[0].Plate.AngleDegrees : 0f)),
             ResidualVelocityMps = input.VelocityMps,
             Impulse = input.Momentum * ImpulseShare(input.Type),
             Deflected = dir
@@ -106,7 +114,9 @@ public static class DamageModel
         {
             case DamageType.Ballistic:
             case DamageType.Arrow:
-                ResolveProjectile(input, dir, n, baseObliquity, layers, zoneMul, penetration, ref result);
+                // A ricochet leaves along the outer plate's own face.
+                Vector3 outerN = stack[layers[0].Plate].Normal.LengthSquared() > 1e-10f ? Vector3.Normalize(stack[layers[0].Plate].Normal) : n;
+                ResolveProjectile(input, dir, outerN, baseObliquity, layers, zoneMul, penetration, ref result);
                 break;
             case DamageType.Blade:
                 ResolveBlade(input, baseObliquity, layers, zoneMul, ref result);
@@ -124,7 +134,11 @@ public static class DamageModel
 
     private static float ImpulseShare(DamageType type) => type == DamageType.Blade ? 0.6f : 1f;
 
-    private static float Obliquity(float baseObliquity, in Layer l, float max) => MathF.Min(max, baseObliquity + l.Angle);
+    /// <summary>Angle (degrees) between the shot and a surface's inward normal: 0 = square on, 90 = grazing.</summary>
+    public static float ObliquityOf(Vector3 dir, Vector3 outwardNormal) => MathF.Acos(Math.Clamp(Vector3.Dot(-dir, outwardNormal), 0f, 1f)) * (180f / MathF.PI);
+
+    /// <summary>The layer's obliquity: its own plate's (spaced panels each have their own slope) plus the plate's extra slope.</summary>
+    private static float Obliquity(float baseObliquity, in Layer l, float max) => MathF.Min(max, l.Base + l.Angle);
 
     /// <summary>Fraction of blunt energy that gets through layers [from..end).</summary>
     private static float BluntTransfer(List<Layer> layers, int from)

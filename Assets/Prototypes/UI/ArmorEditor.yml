@@ -10,6 +10,10 @@
 #   arm:layer-prev / arm:layer-next / arm:layer-add / arm:layer-remove / arm:mat-prev / arm:mat-next / arm:thick-dec / arm:thick-inc
 #   arm:weapon-prev / arm:weapon-next / arm:test
 #   arm:save                                                  write Assets/Prototypes/Armor/<id>.yml and register it
+#   arm:mode                                                  edit the profile, or armor pieces (the plate and layer controls then act on panels)
+#   arm:piece-prev / arm:piece-next / arm:piece-import        pick an armor piece entity; import (add ArmorPiece to) any entity, or make a new one
+#   arm:panel-add / arm:panel-remove / arm:panel-mirror / arm:piece-wear / arm:piece-save
+#   armp:prop-*                                               the piece table (fit on the bone, selected panel's geometry)
 - type: widget
   id: ArmorEditor
   components:
@@ -460,6 +464,152 @@
         size: [0, 30]
       - type: WidgetClickAction
         action: screen:EditorSelector
+  # Armor pieces (ArmorEditorSystem.Pieces.cs): entities with an ArmorPiece component, worn on the preview. While this
+  # panel's mode is on, the plate arrows and the layer/material/thickness controls on the left edit the selected panel.
+  - name: PiecePanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 366]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: HRow
+      children:
+      - widget: AnimEditorSection
+        components:
+        - type: WidgetRect
+          size: [176, 24]
+        - type: WidgetText
+          text: "Armor pieces"
+      - widget: SmallButton
+        name: ModeButton
+        components:
+        - type: WidgetRect
+          size: [116, 24]
+        - type: WidgetText
+          text: "Edit: profile"
+        - type: WidgetClickAction
+          action: arm:mode
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: arm:piece-prev
+      - widget: AnimEditorValue
+        name: PieceLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: arm:piece-next
+    - widget: HRow
+      children:
+      - widget: TextField
+        name: PieceIdInput
+        components:
+        - type: WidgetRect
+          size: [176, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [8, 4, 8, 4]
+        - type: WidgetTextInput
+          placeholder: entity id to import / new
+          action: arm:piece-import
+          maxLength: 64
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [116, 24]
+        - type: WidgetText
+          text: "Import / new"
+        - type: WidgetClickAction
+          action: arm:piece-import
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "+ Panel"
+        - type: WidgetClickAction
+          action: arm:panel-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "- Panel"
+        - type: WidgetClickAction
+          action: arm:panel-remove
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "Mirror"
+        - type: WidgetClickAction
+          action: arm:panel-mirror
+      - widget: SmallButton
+        name: WearButton
+        components:
+        - type: WidgetRect
+          size: [70, 24]
+        - type: WidgetText
+          text: "Wear"
+        - type: WidgetClickAction
+          action: arm:piece-wear
+    - name: PieceTable
+      components:
+      - type: WidgetRect
+        size: [300, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
+        cornerRadius: 3
+      - type: WidgetInteractable
+        blocksInput: true
+    - widget: DimMonoLabel
+      name: PieceSummary
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [300, 24]
+        - type: WidgetText
+          text: "Save piece to its prototype"
+        - type: WidgetClickAction
+          action: arm:piece-save
   - widget: DimMonoLabel
     name: HelpLabel
     components:
