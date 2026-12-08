@@ -1,0 +1,45 @@
+# Asswipe map (format 2). Sections: meta, geometry (static boxes), lanes (5-lane combat tracks), zones
+# (free-roam tank-control boxes), spawns (Player / Enemy / Item), props (any prototype), entities (format-1 groups).
+# Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll]; yaw is degrees about +Y.
+meta:
+  format: 2
+  name: "Lane Track"
+  author: "Asswipe"
+  description: "The full-length 5-lane track (lane-first combat): a wall-run wall, two platforms and a free-roam pit at the east end."
+  mode: "combat"
+  killHeight: -30
+geometry:
+- { id: "floor", tag: Floor, position: [0, -0.25, 0], rotation: [0, 0, 0], size: [44, 0.5, 14], color: [0.42, 0.43, 0.46, 1], collide: true, visible: true }
+- { id: "pitFloor", tag: Floor, position: [32, -0.25, 0], rotation: [0, 0, 0], size: [20, 0.5, 20], color: [0.36, 0.33, 0.3, 1], collide: true, visible: true }
+- { id: "backWall", tag: Wall, position: [-4, 2, -7.25], rotation: [0, 0, 0], size: [30, 4, 0.5], color: [0.55, 0.5, 0.45, 1], collide: true, visible: true }
+- { id: "westWall", tag: Wall, position: [-22.25, 2, 0], rotation: [0, 0, 0], size: [0.5, 4, 14], color: [0.55, 0.5, 0.45, 1], collide: true, visible: true }
+- { id: "crate1", tag: Cover, position: [-6, 0.5, -4.8], rotation: [0, 15, 0], size: [1, 1, 1], color: [0.55, 0.38, 0.22, 1], collide: true, visible: true }
+- { id: "platformA", tag: Platform, position: [6, 1.25, -2], rotation: [0, 0, 0], size: [5, 0.3, 2.2], color: [0.3, 0.45, 0.6, 1], collide: true, visible: true }
+- { id: "rampA", tag: Ramp, position: [2, 0.6, -2], rotation: [0, 0, 17], size: [4, 0.3, 2.2], color: [0.3, 0.45, 0.6, 1], collide: true, visible: true }
+- { id: "pitPillar", tag: Cover, position: [34, 1.5, 4], rotation: [0, 30, 0], size: [1.2, 3, 1.2], color: [0.5, 0.3, 0.3, 1], collide: true, visible: true }
+- { id: "pitWall", tag: Wall, position: [42.25, 2, 0], rotation: [0, 0, 0], size: [0.5, 4, 20], color: [0.55, 0.5, 0.45, 1], collide: true, visible: true }
+lanes:
+- { id: "main", position: [0, 0, 0], yaw: 0, laneCount: 5, laneWidth: 1.6, halfLength: 21, endMin: Block, endMax: Arena }
+zones:
+- { id: "pit", position: [32, 2, 0], yaw: 0, halfExtents: [10, 4, 10] }
+spawns:
+- { id: "p1", kind: Player, position: [-14, 0, 0], yaw: 90, team: 0, prototype: "" }
+- { id: "p2", kind: Player, position: [-14, 0, 1.6], yaw: 90, team: 0, prototype: "" }
+- { id: "foe1", kind: Enemy, position: [4, 0, 0], yaw: -90, team: 1, prototype: "ArmoredFoe" }
+- { id: "bug1", kind: Enemy, position: [33, 0, -3], yaw: -90, team: 1, prototype: "BigBug" }
+props:
+- id: "sun"
+  proto: "LightSun"
+  position: [0, 20, 0]
+  rotation: [-50, 30, 0]
+  scale: [1, 1, 1]
+- id: "lampWest"
+  proto: "Light"
+  position: [-10, 4, 3]
+  rotation: [0, 0, 0]
+  scale: [1, 1, 1]
+- id: "lampPit"
+  proto: "Light"
+  position: [32, 5, 0]
+  rotation: [0, 0, 0]
+  scale: [1, 1, 1]

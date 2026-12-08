@@ -267,6 +267,8 @@ public struct CombatMovementComponent : IComponent
     /// held: free movement treats it as "forward" (out into the arena) instead of a turn, until the key changes. 0 otherwise.
     /// </summary>
     [YamlIgnore] public int ArenaCarry;
+    /// <summary>Seconds spent falling (airborne and descending faster than 1 m/s); 0 on the ground.</summary>
+    [YamlIgnore] public float FallTime;
     /// <summary>The heading (yaw) of the run off the end while <see cref="ArenaCarry"/> is set.</summary>
     [YamlIgnore] public float ArenaCarryYaw;
     /// <summary>Turning on the spot toward the look (the feet step round; see TurnStepAnimationSystem).</summary>

@@ -36,6 +36,16 @@ public struct CharacterRigComponent : IComponent
     /// <summary>Height of the weapon shoulder above the feet (m): aim rays leave from there toward the crosshair target.</summary>
     public float ShoulderHeight;
 
+    /// <summary>
+    /// Arena framing (free movement off the lanes): the camera sits centred above and behind the head instead of over the
+    /// shoulder. Shoulder offset, lift above the pivot and boom length there (aiming still goes over the shoulder).
+    /// </summary>
+    public float ArenaShoulderOffset;
+    public float ArenaCameraLift;
+    public float ArenaPoleLength;
+    /// <summary>0 = shoulder framing .. 1 = arena framing (eases while moving between lanes and the arena).</summary>
+    [YamlIgnore] public float ArenaBlend;
+
     [YamlIgnore] public Entity Pole;
     [YamlIgnore] public Entity Camera;
 
@@ -44,6 +54,7 @@ public struct CharacterRigComponent : IComponent
         PoleHeight = 1.55f; PoleLength = 2.6f; AdsPoleLength = 1.0f; ShoulderOffset = 0.5f; CameraLift = 0.15f;
         FieldOfView = 70f; AdsFieldOfView = 48f; MinPitch = -70f; MaxPitch = 75f; AimRange = 300f; LookSensitivity = 0.0025f;
         ShoulderHeight = 1.42f;
+        ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f;
         Pole = Entity.Null; Camera = Entity.Null;
     }
 }

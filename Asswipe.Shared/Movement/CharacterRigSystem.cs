@@ -108,9 +108,16 @@ public sealed class CharacterRigSystem : EntitySystem
         Vector3 bodyPos = body.Position.ToFloat();
         Vector3 pivot = bodyPos + up * rig.PoleHeight;
 
-        float length = rig.PoleLength + (rig.AdsPoleLength - rig.PoleLength) * aim.Zoom;
-        Vector3 shoulderPivot = pivot + right * rig.ShoulderOffset;
-        Vector3 wanted = shoulderPivot - fwd * length + up * rig.CameraLift;
+        // Arena (free movement off the lanes): centred above and behind the head; on lanes, and while aiming, over the shoulder.
+        bool arena = e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().Initialized && e.Get<CombatMovementComponent>().InFreeZone;
+        rig.ArenaBlend = Movement.LaneMath.MoveTowards(rig.ArenaBlend, arena ? 1f : 0f, dt * 2.5f);
+        float arenaW = rig.ArenaBlend * rig.ArenaBlend * (3f - 2f * rig.ArenaBlend) * (1f - aim.Zoom);
+        float baseLength = rig.PoleLength + (rig.ArenaPoleLength - rig.PoleLength) * arenaW;
+        float length = baseLength + (rig.AdsPoleLength - baseLength) * aim.Zoom;
+        float shoulder = rig.ShoulderOffset + (rig.ArenaShoulderOffset - rig.ShoulderOffset) * arenaW;
+        float lift = rig.CameraLift + (rig.ArenaCameraLift - rig.CameraLift) * arenaW;
+        Vector3 shoulderPivot = pivot + right * shoulder;
+        Vector3 wanted = shoulderPivot - fwd * length + up * lift;
         Vector3 boom = wanted - shoulderPivot;
         float boomLen = boom.Length();
         Vector3 cam = wanted;

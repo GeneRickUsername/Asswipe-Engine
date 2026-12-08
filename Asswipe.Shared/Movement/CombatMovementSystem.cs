@@ -49,8 +49,19 @@ public sealed class CombatMovementSystem : EntitySystem
     public float BodyRadius = 0.3f;
     /// <summary>Character height used for wall probes (m above the feet).</summary>
     public float ProbeHeight = 1.0f;
-    /// <summary>Longest drop the ground probe looks for (m). No ground within it: the character keeps its height.</summary>
+    /// <summary>Longest drop the ground probe looks for (m). No ground within it: the character falls (on planets, whose
+    /// terrain colliders stream in, it keeps its height instead).</summary>
     public float GroundSearch = 60f;
+
+    /// <summary>
+    /// Lanes are a local zone in the arena: a character is on a track only within this margin (m) beyond its outer lanes
+    /// (and inside its length). Everywhere else is free (arena) movement.
+    /// </summary>
+    public float LaneCaptureMargin = 0.6f;
+    /// <summary>Within this distance (m) outside the capture zone, a free character is drawn onto the track...</summary>
+    public float LanePullRange = 2.5f;
+    /// <summary>...at up to this speed (m/s), unless it is moving away.</summary>
+    public float LanePullSpeed = 1.8f;
     public float WallCooldown = 0.25f;
 
     private readonly QueryDescription _movers = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
@@ -71,6 +82,8 @@ public sealed class CombatMovementSystem : EntitySystem
     private readonly List<(Vector3 Center, Quaternion Rotation, Vector3 HalfExtents)> _zonesRelative = new();
     /// <summary>Characters that walked off an Arena end and move freely until they come back onto the track.</summary>
     private readonly Dictionary<Entity, bool> _arenaRelease = new();
+    /// <summary>Characters that hopped off the side of a track: free until they are outside its capture zone.</summary>
+    private readonly HashSet<Entity> _sideExit = new();
     private readonly Dictionary<Entity, bool> _backpedal = new();
     /// <summary>Last frame's Roll key per character (a roll starts on the press).</summary>
     private readonly Dictionary<Entity, bool> _rollWasHeld = new();
@@ -154,6 +167,11 @@ public sealed class CombatMovementSystem : EntitySystem
 
         // Where are we: track + zone.
         int trackIndex = NearestTrack(pos);
+        if (_sideExit.Contains(entity))
+        {
+            if (trackIndex < 0) _sideExit.Remove(entity);
+            else trackIndex = -1; // still leaving the track sideways
+        }
         bool inZone = InZone(pos);
         bool wasReleased = _arenaRelease.GetValueOrDefault(entity);
         bool released = UpdateArenaRelease(entity, pos, trackIndex);
@@ -416,8 +434,16 @@ public sealed class CombatMovementSystem : EntitySystem
             bool held = _laneAxisHeld.GetValueOrDefault(entity);
             if (MathF.Abs(intent.Move.Y) > 0.5f && !held)
             {
-                int target = frame.ClampLane(move.TargetLane - MathF.Sign(intent.Move.Y)); // up = away from the camera (lower lane)
+                int raw = move.TargetLane - MathF.Sign(intent.Move.Y); // up = away from the camera (lower lane)
+                int target = frame.ClampLane(raw);
                 if (target != move.TargetLane) { move.TargetLane = target; _hopSpeed[entity] = move.LaneSwitchSpeed; }
+                else if (raw != target && move.Grounded)
+                {
+                    // Hopping past the outer lane steps off the track into the arena.
+                    _sideExit.Add(entity);
+                    float outward = MathF.Sign(frame.LaneOffset(raw) - frame.LaneOffset(target));
+                    hVel += frame.Across * outward * move.LaneSwitchSpeed;
+                }
             }
             _laneAxisHeld[entity] = MathF.Abs(intent.Move.Y) > 0.5f;
 
@@ -534,7 +560,8 @@ public sealed class CombatMovementSystem : EntitySystem
             vUp -= move.Gravity * gravityScale * dt;
 
         hVel = CollideWalls(pos, up, hVel, dt);
-        pos += (hVel * dt + up * (vUp * dt)).ToDouble();
+        Vector3 pull = free && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? LanePull(pos, hVel) : Vector3.Zero;
+        pos += ((hVel + pull) * dt + up * (vUp * dt)).ToDouble();
 
         // Ground.
         bool wasGrounded = move.Grounded;
@@ -563,12 +590,18 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.Grounded = false;
             }
         }
-        else
+        else if (_planetList.Count > 0)
         {
-            // Nothing below (no terrain colliders yet, or a void): hold the height instead of falling forever.
+            // On a planet, nothing below means its terrain colliders have not streamed in yet: hold the height.
             move.Grounded = true;
             if (vUp < 0f) vUp = 0f;
         }
+        else
+        {
+            // Off the edge of the world: keep falling (FallSystem turns a long fall into a flailing ragdoll).
+            move.Grounded = false;
+        }
+        move.FallTime = !move.Grounded && vUp < -1f ? move.FallTime + dt : move.Grounded ? 0f : move.FallTime;
 
         if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip)
         {
@@ -1089,11 +1122,39 @@ public sealed class CombatMovementSystem : EntitySystem
             var rel = (pos - _trackList[i].Origin).ToFloat();
             var (along, across) = frame.Project(rel);
             float height = Vector3.Dot(rel, frame.Up);
-            float halfWidth = frame.Track.LaneCount * frame.Track.LaneWidth * 0.5f + 1f;
+            // A local zone: the lanes plus a small margin, over the track's length (plus the Arena-end run-off).
+            float halfWidth = frame.Track.LaneCount * frame.Track.LaneWidth * 0.5f + LaneCaptureMargin;
             if (frame.Track.HalfLength > 0f && MathF.Abs(along) > frame.Track.HalfLength + 2f) continue;
-            if (MathF.Abs(height) > 25f) continue;
-            double d = MathF.Max(0f, MathF.Abs(across) - halfWidth) + MathF.Abs(height) * 0.1f;
-            if (d < bestDist && MathF.Abs(across) < halfWidth + 30f) { bestDist = d; best = i; }
+            if (MathF.Abs(height) > 6f) continue;
+            if (MathF.Abs(across) > halfWidth) continue;
+            double d = MathF.Abs(across) + MathF.Abs(height) * 0.1f;
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Free characters near a lane zone are drawn onto it: a sideways velocity towards the nearest track, strongest at the
+    /// capture line and fading out over <see cref="LanePullRange"/>, unless the character is already moving away from it.
+    /// </summary>
+    private Vector3 LanePull(Vector3D<double> pos, Vector3 hVel)
+    {
+        Vector3 best = Vector3.Zero;
+        float bestStrength = 0f;
+        for (int i = 0; i < _trackList.Count; i++)
+        {
+            var frame = TrackFrame.From(_trackList[i].Rotation, _trackList[i].Track);
+            var rel = (pos - _trackList[i].Origin).ToFloat();
+            var (along, across) = frame.Project(rel);
+            if (frame.Track.HalfLength > 0f && MathF.Abs(along) > frame.Track.HalfLength) continue;
+            if (MathF.Abs(Vector3.Dot(rel, frame.Up)) > 2f) continue;
+            float edge = frame.Track.LaneCount * frame.Track.LaneWidth * 0.5f + LaneCaptureMargin;
+            float outside = MathF.Abs(across) - edge;
+            if (outside <= 0f || outside >= LanePullRange) continue;
+            Vector3 toward = -frame.Across * MathF.Sign(across);
+            if (Vector3.Dot(hVel, -toward) > 0.5f) continue; // walking away: let it go
+            float strength = 1f - outside / LanePullRange;
+            if (strength > bestStrength) { bestStrength = strength; best = toward * (LanePullSpeed * strength); }
         }
         return best;
     }

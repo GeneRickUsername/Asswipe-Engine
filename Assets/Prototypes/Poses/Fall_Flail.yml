@@ -1,0 +1,32 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Fall_Flail"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.147123, 0, 0, 0.989118]
+  - bone: "foot.L"
+    rotation: [-0.41675, -0.113328, -0.074686, 0.898832]
+  - bone: "foot.R"
+    rotation: [-0.416751, 0.11333, 0.074685, 0.898831]
+  - bone: "forearm.L"
+    rotation: [0.509383, 0.181159, -0.09059, 0.836364]
+  - bone: "forearm.R"
+    rotation: [0.509383, -0.181159, 0.09059, 0.836364]
+  - bone: "neck"
+    rotation: [-0.091296, 0, 0, 0.995824]
+  - bone: "shin.L"
+    rotation: [0.595651, 0.000026, -0.004303, 0.803232]
+  - bone: "shin.R"
+    rotation: [0.447122, -0.000773, 0.004233, 0.894463]
+  - bone: "spine"
+    rotation: [-0.05494, -0, -0, 0.99849]
+  - bone: "thigh.L"
+    rotation: [0.93019, 0.041764, 0.000545, 0.364696]
+  - bone: "thigh.R"
+    rotation: [0.995921, -0.037776, 0.017817, -0.079982]
+  - bone: "upper_arm.L"
+    rotation: [0.226025, -0.203681, -0.196729, 0.932054]
+  - bone: "upper_arm.R"
+    rotation: [0.226025, 0.203681, 0.196729, 0.932054]
