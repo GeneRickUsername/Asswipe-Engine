@@ -48,6 +48,8 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float RestoreMuscle;
     [YamlIgnore] public float RestoreBalance;
     [YamlIgnore] public float RestorePoseMatch;
+    /// <summary>Keeps a knocked-down character on the floor (pain, unconsciousness, a requested ragdoll): no getting up.</summary>
+    [YamlIgnore] public bool HeldDown;
 
     public HitReactionComponent()
     {

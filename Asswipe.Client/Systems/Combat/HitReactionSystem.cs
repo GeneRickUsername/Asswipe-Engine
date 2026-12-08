@@ -131,20 +131,7 @@ public sealed class HitReactionSystem : EntitySystem
 
             case HitReactionTier.Knockdown:
                 if (mode == RagdollMode.Partial) _ragdolls.ExitRagdoll(target, 0f);
-                if (!reaction.KnockedDown)
-                {
-                    reaction.RestoreMuscle = target.Get<RagdollComponent>().Muscle;
-                    reaction.RestoreBalance = target.Get<RagdollComponent>().Balance;
-                    reaction.RestorePoseMatch = target.Get<RagdollComponent>().PoseMatch;
-                }
-                _ragdolls.EnterActive(target);
-                target.Get<RagdollComponent>().Muscle = decision.Muscle;
-                target.Get<RagdollComponent>().Balance = 0f; // falls, braces with its limbs, then gets up
-                target.Get<RagdollComponent>().PoseMatch = 0f;
-                reaction.KnockedDown = true;
-                reaction.StillTime = 0f;
-                reaction.DownTime = 0f;
-                reaction.Poise = 0f;
+                KnockDown(target, decision.Muscle);
                 _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
                 break;
 
@@ -162,6 +149,38 @@ public sealed class HitReactionSystem : EntitySystem
 
         Record(target, decision, tier);
         return tier;
+    }
+
+    /// <summary>
+    /// Whole-body active ragdoll with weak <paramref name="muscle"/> and no balance or pose matching: the character falls,
+    /// braces, and gets up once it lies still (unless <see cref="HitReactionComponent.HeldDown"/>). Pain, fainting and
+    /// on-demand ragdolls use this too. Returns false when the rig has no ragdoll.
+    /// </summary>
+    public bool KnockDown(Entity target, float muscle)
+    {
+        if (!SkeletonHierarchy.IsAlive(target) || !target.Has<RagdollComponent>()) return false;
+        if (!target.Has<HitReactionComponent>()) AddComponent(target, new HitReactionComponent());
+        if (!target.Has<AnimationFightComponent>()) AddComponent(target, new AnimationFightComponent());
+        ref var reaction = ref target.Get<HitReactionComponent>();
+        if (reaction.Dead) return false;
+        var mode = target.Get<RagdollComponent>().Mode;
+        if (mode == RagdollMode.Partial) _ragdolls.ExitRagdoll(target, 0f);
+        if (!reaction.KnockedDown)
+        {
+            reaction.RestoreMuscle = target.Get<RagdollComponent>().Muscle;
+            reaction.RestoreBalance = target.Get<RagdollComponent>().Balance;
+            reaction.RestorePoseMatch = target.Get<RagdollComponent>().PoseMatch;
+        }
+        _ragdolls.EnterActive(target);
+        ref var ragdoll = ref target.Get<RagdollComponent>();
+        ragdoll.Muscle = muscle;
+        ragdoll.Balance = 0f; // falls, braces with its limbs, then gets up
+        ragdoll.PoseMatch = 0f;
+        reaction.KnockedDown = true;
+        reaction.StillTime = 0f;
+        reaction.DownTime = 0f;
+        reaction.Poise = 0f;
+        return true;
     }
 
     private void Record(Entity target, HitReactionDecision decision, HitReactionTier applied)
@@ -231,6 +250,8 @@ public sealed class HitReactionSystem : EntitySystem
 
         float rootSpeed = _ragdolls.RootBodySpeed(entity);
         reaction.StillTime = rootSpeed < 0.3f ? reaction.StillTime + dt : 0f;
+        // Held down by the nerves (fainted, collapsed under pain): no getting up, quick or not, until they let go.
+        if (reaction.HeldDown) { reaction.DownTime = 0f; return; }
 
         // Overgrowth: the roll key, jump or a movement key pops a knocked-down character straight back up and rolls it clear,
         // once it has been down a moment and is no longer tumbling hard.
