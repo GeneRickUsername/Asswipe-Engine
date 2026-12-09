@@ -40,7 +40,7 @@ public sealed class CirculationSystem : EntitySystem
 
     private void Step(Entity rig, float dt)
     {
-        bool dead = rig.Has<HealthComponent>() && rig.Get<HealthComponent>().Dead;
+        bool dead = rig.Has<DeadComponent>();
         float heart = dead ? 0f : _body.Function(rig, OrganKind.Heart);
         float lungs = _body.Function(rig, OrganKind.Lung);
         float pain = rig.Has<NerveComponent>() ? rig.Get<NerveComponent>().Pain : 0f;

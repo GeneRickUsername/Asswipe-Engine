@@ -17,8 +17,9 @@
     launchThreshold: 120
     maxFlinchDegrees: 14
     getUpDelay: 1.4
-  - type: Health
-    max: 160
+  # A bigger build: more blood to lose than the player's 5 L.
+  - type: Circulation
+    maxBlood: 6.5
   - type: Armor
     profile: ArmoredFoeArmor
   - type: CombatMovement

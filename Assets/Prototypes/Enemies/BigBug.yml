@@ -1,5 +1,5 @@
-# Big squishy bug: dorsal chitin shell (deflects arrows and steep shots from above/behind) over a soft belly, lots of hit
-# points, and low stability, so even medium hits make it stagger and fold. Uses the humanoid rig until a bug mesh exists:
+# Big squishy bug: dorsal chitin shell (deflects arrows and steep shots from above/behind) over a soft belly, lots of blood
+# to lose, and low stability, so even medium hits make it stagger and fold. Uses the humanoid rig until a bug mesh exists:
 # swap LoadMesh and author a ragdoll profile for the new skeleton in the Skeleton Collider Editor.
 - type: entity
   id: BigBug
@@ -18,8 +18,9 @@
     flinchStrength: 1.6
     maxFlinchDegrees: 40
     poiseBuildUp: 0.8
-  - type: Health
-    max: 220
+  # Tough from its size, not hit points: twice the blood to lose before it dies of its wounds.
+  - type: Circulation
+    maxBlood: 10
   - type: Armor
     profile: BigBugCarapace
   - type: CombatMovement
