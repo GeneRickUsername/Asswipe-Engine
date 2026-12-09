@@ -150,7 +150,7 @@ public sealed class AimCameraSystem : EntitySystem
 
         // Tank turning (A/D) carries the look round with the body, so the camera stays behind it (only with tank controls:
         // over the shoulder A/D strafe and the camera stays where the mouse put it).
-        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && !move.CameraRelativeMove && move.ArenaCarry == 0 && move.Maneuver == Maneuver.None)
+        if (inGame && !Input.IsKeyboardCapturedByUi && move.InFreeZone && !move.CameraRelativeMove && !move.VelocityFacing && move.ArenaCarry == 0 && move.Maneuver == Maneuver.None)
             aim.Yaw -= InputActions.Axis(GameAction.MoveLeft, GameAction.MoveRight) * move.TurnRate * (MathF.PI / 180f) * Math.Clamp(deltaTime, 0f, 0.05f);
     }
 

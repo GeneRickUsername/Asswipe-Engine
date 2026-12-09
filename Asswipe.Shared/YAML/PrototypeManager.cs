@@ -137,7 +137,17 @@ public sealed partial class PrototypeManager : EngineClass
         }
 
         // 3. BUILD ENTITY BLUEPRINTS (Resolving Parent Inheritance)
-        foreach (var bp in deferredEntityBlueprints.OrderBy(b => string.IsNullOrEmpty(b.Parent) ? 0 : 1))
+        // Parents before children at every depth (HumanBody > PlayerEntity > ArmoredFoe), so a grandchild inherits what its
+        // parent inherited.
+        var byId = new Dictionary<string, EntityPrototype>(StringComparer.Ordinal);
+        foreach (var b in deferredEntityBlueprints) byId[b.ID] = b;
+        int Depth(EntityPrototype b)
+        {
+            int d = 0;
+            for (var cur = b; d < 32 && !string.IsNullOrEmpty(cur.Parent) && byId.TryGetValue(cur.Parent, out var parent); cur = parent) d++;
+            return d;
+        }
+        foreach (var bp in deferredEntityBlueprints.OrderBy(Depth))
         {
             BuildBlueprint(bp);
         }

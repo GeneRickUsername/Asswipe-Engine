@@ -1,0 +1,49 @@
+# Unarmed movement keyframe 6. Run, feet together: the legs passing, right knee driving through. Mirrored for the other half.
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
+- type: pose
+  id: "Run_Together"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.046597, 0.051302, -0.011077, 0.997534]
+  - bone: "forearm.L"
+    rotation: [0.731113, 0.079373, -0.247558, 0.630784]
+  - bone: "forearm.R"
+    rotation: [0.759319, -0.098279, 0.155532, 0.624169]
+  - bone: "head"
+    rotation: [0.066984, -0.001892, -0.003374, 0.997747]
+  - bone: "hips"
+    rotation: [0.734579, -0.012822, -0.01184, 0.678299]
+    position: [0, -0.001313, 0.027018]
+  - bone: "shin.L"
+    rotation: [0.3454, 0.000686, -0.012793, 0.938368]
+  - bone: "shin.R"
+    rotation: [0.681425, 0.022751, 0.058854, 0.729163]
+  - bone: "spine"
+    rotation: [0.07931, -0.000184, -0.001634, 0.996849]
+  - bone: "thigh.L"
+    rotation: [0.982206, 0.031692, -0.007019, 0.184981]
+  - bone: "thigh.R"
+    rotation: [0.938924, 0.018814, -0.001083, 0.343608]
+  - bone: "upper_arm.L"
+    rotation: [-0.409318, 0.744166, -0.080277, 0.521759]
+  - bone: "upper_arm.R"
+    rotation: [-0.478316, -0.745603, 0.051193, 0.461161]
+  effectors:
+  - bone: "foot.L"
+    sourceBone: "thigh.L"
+    parentHops: 2
+    target: [0.21372, 0.116916, -0.046434]
+  - bone: "foot.R"
+    sourceBone: "thigh.R"
+    parentHops: 2
+    target: [-0.21372, 0.316915, -0.146434]
+  - bone: "hand.L"
+    sourceBone: "upper_arm.L"
+    parentHops: 2
+    target: [0.335084, 1.200954, 0.104828]
+  - bone: "hand.R"
+    sourceBone: "upper_arm.R"
+    parentHops: 2
+    target: [-0.335083, 1.200953, 0.104828]
