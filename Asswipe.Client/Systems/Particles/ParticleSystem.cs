@@ -1,0 +1,342 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Passes;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Engine.Extensions;
+
+namespace Asswipe.Client.Systems.Particles;
+
+/// <summary>
+/// CPU particle simulation for rain and blood. Each frame it runs <see cref="ParticleEmitterComponent"/>s, moves and ages
+/// every particle, and hands the live ones to <see cref="ParticleRenderPass"/>, which draws them all in one instanced
+/// call after lighting.
+/// <list type="bullet">
+/// <item>Rain: streaks spawned in a box above the emitter or the camera. Each drop finds the ground under it once (one
+/// world raycast at spawn) and splashes there.</item>
+/// <item>Blood: droplets sprayed from a point with gravity and drag. They settle where they land as small stains that
+/// fade out. Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
+/// </list>
+/// </summary>
+public sealed class ParticleSystem : EntitySystem
+{
+    [Dependency] private ParticleRenderPass _renderPass = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 900; // after cameras and transforms settle
+
+    public const int MaxParticles = ParticleRenderPass.MaxParticlesPerFrame;
+
+    private const float Gravity = 9.81f;
+    private const float RainStretch = 0.025f;   // a streak covers 25 ms of its fall
+    private const float BloodStretch = 0.012f;
+    private const float StainLifetime = 6f;
+
+    public static readonly Vector4 DefaultRainColor = new(0.7f, 0.74f, 0.82f, 0.45f);
+    public static readonly Vector4 DefaultBloodColor = new(0.42f, 0.02f, 0.02f, 0.95f);
+
+    private enum Kind : byte { Rain, Splash, Blood, Stain }
+
+    private struct Particle
+    {
+        public Vector3 Position;
+        public Vector3 Velocity;
+        public Vector4 Color;
+        public float Size;
+        public float Age;
+        public float Lifetime;
+        public float GroundY;   // dies (rain) or settles (blood) when it falls below this
+        public Kind Kind;
+    }
+
+    private readonly Particle[] _particles = new Particle[MaxParticles];
+    private readonly GpuParticle[] _gpu = new GpuParticle[MaxParticles];
+    private int _count;
+    private readonly Random _rng = new(12345);
+    private readonly Dictionary<Entity, float> _emitAccumulator = new();
+
+    private readonly QueryDescription _emitterQuery = new QueryDescription().WithAll<ParticleEmitterComponent, TransformComponent>();
+
+    /// <summary>Live particles (all kinds).</summary>
+    public int Count => _count;
+
+    /// <summary>Blood from character hits. Off: hits spray nothing (EmitBlood still works).</summary>
+    public bool BloodOnHit = true;
+
+    public int CountOf(bool rain)
+    {
+        int n = 0;
+        for (int i = 0; i < _count; i++)
+            if ((_particles[i].Kind is Kind.Rain or Kind.Splash) == rain) n++;
+        return n;
+    }
+
+    public override void RegisterSystem() { }
+
+    public override void Update(float deltaTime)
+    {
+        float dt = Math.Clamp(deltaTime, 0f, 0.1f);
+        Vector3 camera = CameraPosition();
+
+        RunEmitters(dt, camera);
+        Simulate(dt);
+        Upload();
+    }
+
+    // =========================================================================================================
+    // Emitting
+    // =========================================================================================================
+
+    /// <summary>
+    /// Sprays blood from <paramref name="point"/>. <paramref name="direction"/> is the way the blood leaves (usually
+    /// along the blow); <paramref name="amount"/> scales the droplet count (about 6 + 1.5 per point of damage).
+    /// </summary>
+    public void EmitBlood(Vector3 point, Vector3 direction, float amount, float speed = 3.2f)
+    {
+        int count = (int)Math.Clamp(6f + amount * 1.5f, 4f, 160f);
+        Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
+        float ground = GroundBelow(point, point.Y - 3f);
+
+        for (int i = 0; i < count; i++)
+        {
+            // Cone around the blow, plus a little back-spatter toward the attacker.
+            Vector3 d = i % 5 == 0 ? -dir : dir;
+            d = Vector3.Normalize(d + RandomInSphere() * 0.55f + new Vector3(0f, 0.35f, 0f));
+            float s = speed * (0.35f + _rng.NextSingle() * 0.9f);
+            Spawn(new Particle
+            {
+                Kind = Kind.Blood,
+                Position = point + RandomInSphere() * 0.03f,
+                Velocity = d * s,
+                Color = DefaultBloodColor * new Vector4(0.8f + _rng.NextSingle() * 0.4f, 1f, 1f, 1f),
+                Size = 0.012f + _rng.NextSingle() * 0.022f,
+                Lifetime = 2.5f,
+                GroundY = ground,
+            });
+        }
+    }
+
+    [Event]
+    public void OnCharacterHit(ref CharacterHitEvent ev)
+    {
+        if (!BloodOnHit || ev.Damage <= 0f || (ev.Flags & HitFlags.Blocked) != 0) return;
+        float amount = (ev.Flags & HitFlags.Glancing) != 0 ? ev.Damage * 0.3f : ev.Damage;
+        EmitBlood(ev.Point.ToFloat(), ev.Direction, amount);
+    }
+
+    private void RunEmitters(float dt, Vector3 camera)
+    {
+        if (_emitAccumulator.Count > 64)
+            foreach (var dead in _emitAccumulator.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList())
+                _emitAccumulator.Remove(dead);
+
+        Core.World.Query(in _emitterQuery, (Entity e, ref ParticleEmitterComponent emitter, ref TransformComponent transform) =>
+        {
+            if (!emitter.Enabled || emitter.Rate <= 0f) return;
+
+            _emitAccumulator.TryGetValue(e, out float pending);
+            pending += emitter.Rate * dt;
+            int n = (int)pending;
+            _emitAccumulator[e] = pending - n;
+            if (n == 0) return;
+
+            Vector3 origin = transform.WorldMatrix.GetTranslation().ToFloat();
+            if (emitter.Kind == ParticleEmitterKind.Rain)
+                EmitRain(in emitter, emitter.FollowCamera ? camera : origin, n);
+            else
+                EmitBloodStream(in emitter, origin, n);
+        });
+    }
+
+    private void EmitRain(in ParticleEmitterComponent emitter, Vector3 centre, int n)
+    {
+        Vector2 half = emitter.AreaHalfExtents == Vector2.Zero ? new Vector2(12f, 12f) : emitter.AreaHalfExtents;
+        float height = emitter.Height > 0f ? emitter.Height : 12f;
+        float speed = emitter.Speed > 0f ? emitter.Speed : 9f;
+        float size = emitter.Size > 0f ? emitter.Size : 0.012f;
+        Vector4 color = emitter.Color == Vector4.Zero ? DefaultRainColor : emitter.Color;
+        Vector3 velocity = emitter.Wind + new Vector3(0f, -speed, 0f);
+
+        for (int i = 0; i < n; i++)
+        {
+            // Spread spawn heights over the whole column so a fresh emitter does not drop one sheet of rain.
+            var p = new Vector3(
+                centre.X + (_rng.NextSingle() * 2f - 1f) * half.X,
+                centre.Y + height * (0.5f + _rng.NextSingle() * 0.5f),
+                centre.Z + (_rng.NextSingle() * 2f - 1f) * half.Y);
+            float ground = GroundBelow(p, centre.Y - height);
+            Spawn(new Particle
+            {
+                Kind = Kind.Rain,
+                Position = p,
+                Velocity = velocity * (0.9f + _rng.NextSingle() * 0.2f),
+                Color = color,
+                Size = size,
+                Lifetime = (p.Y - ground) / speed + 0.5f,
+                GroundY = ground,
+            });
+        }
+    }
+
+    private void EmitBloodStream(in ParticleEmitterComponent emitter, Vector3 origin, int n)
+    {
+        Vector3 dir = emitter.Direction.LengthSquared() > 1e-6f ? Vector3.Normalize(emitter.Direction) : Vector3.UnitY;
+        float speed = emitter.Speed > 0f ? emitter.Speed : 2.5f;
+        float size = emitter.Size > 0f ? emitter.Size : 0.02f;
+        Vector4 color = emitter.Color == Vector4.Zero ? DefaultBloodColor : emitter.Color;
+        float ground = GroundBelow(origin, origin.Y - 3f);
+
+        for (int i = 0; i < n; i++)
+        {
+            Spawn(new Particle
+            {
+                Kind = Kind.Blood,
+                Position = origin,
+                Velocity = Vector3.Normalize(dir + RandomInSphere() * 0.25f) * speed * (0.7f + _rng.NextSingle() * 0.6f),
+                Color = color,
+                Size = size * (0.6f + _rng.NextSingle() * 0.8f),
+                Lifetime = 2.5f,
+                GroundY = ground,
+            });
+        }
+    }
+
+    private void Spawn(in Particle p)
+    {
+        if (_count >= MaxParticles) return; // full: drop new ones rather than pop live ones
+        _particles[_count++] = p;
+    }
+
+    // =========================================================================================================
+    // Simulation
+    // =========================================================================================================
+
+    private void Simulate(float dt)
+    {
+        int i = 0;
+        while (i < _count)
+        {
+            ref Particle p = ref _particles[i];
+            p.Age += dt;
+
+            switch (p.Kind)
+            {
+                case Kind.Rain:
+                    p.Position += p.Velocity * dt;
+                    if (p.Position.Y <= p.GroundY)
+                    {
+                        Vector3 hit = new(p.Position.X, p.GroundY + 0.01f, p.Position.Z);
+                        Vector4 c = p.Color;
+                        Kill(i);
+                        Splash(hit, c);
+                        continue;
+                    }
+                    break;
+
+                case Kind.Splash:
+                    p.Velocity.Y -= Gravity * dt;
+                    p.Position += p.Velocity * dt;
+                    p.Color.W = MathF.Max(0f, p.Color.W - dt * 1.2f);
+                    break;
+
+                case Kind.Blood:
+                    p.Velocity.Y -= Gravity * dt;
+                    p.Velocity *= MathF.Max(0f, 1f - 0.6f * dt); // air drag
+                    p.Position += p.Velocity * dt;
+                    if (p.Position.Y <= p.GroundY)
+                    {
+                        // Settle as a stain just above the floor.
+                        p.Kind = Kind.Stain;
+                        p.Position.Y = p.GroundY + 0.004f;
+                        p.Velocity = Vector3.Zero;
+                        p.Size *= 2.5f;
+                        p.Age = 0f;
+                        p.Lifetime = StainLifetime;
+                    }
+                    break;
+
+                case Kind.Stain:
+                    // Hold, then fade over the last two seconds.
+                    float left = p.Lifetime - p.Age;
+                    if (left < 2f) p.Color.W = DefaultBloodColor.W * MathF.Max(0f, left / 2f);
+                    break;
+            }
+
+            if (p.Age >= p.Lifetime) { Kill(i); continue; }
+            i++;
+        }
+    }
+
+    private void Splash(Vector3 at, Vector4 color)
+    {
+        for (int k = 0; k < 2; k++)
+        {
+            Vector3 v = new((_rng.NextSingle() - 0.5f) * 1.2f, 0.8f + _rng.NextSingle() * 0.8f, (_rng.NextSingle() - 0.5f) * 1.2f);
+            Spawn(new Particle
+            {
+                Kind = Kind.Splash,
+                Position = at,
+                Velocity = v,
+                Color = new Vector4(color.X, color.Y, color.Z, color.W * 1.2f),
+                Size = 0.01f,
+                Lifetime = 0.25f,
+                GroundY = float.NegativeInfinity,
+            });
+        }
+    }
+
+    /// <summary>Swap-remove: order does not matter, and the array stays packed for the upload.</summary>
+    private void Kill(int i) => _particles[i] = _particles[--_count];
+
+    public void Clear() => _count = 0;
+
+    private void Upload()
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            ref readonly Particle p = ref _particles[i];
+            float stretch = p.Kind switch { Kind.Rain => RainStretch, Kind.Blood => BloodStretch, Kind.Stain => -1f, _ => 0f };
+            _gpu[i] = new GpuParticle
+            {
+                PositionSize = new Vector4(p.Position, p.Size),
+                VelocityStretch = new Vector4(p.Velocity, stretch),
+                Color = p.Color,
+            };
+        }
+
+        _renderPass.Stage(_gpu, _count);
+    }
+
+    // =========================================================================================================
+    // Helpers
+    // =========================================================================================================
+
+    private static Vector3 CameraPosition()
+    {
+        Vector4 c = RenderFrameContext.DeferredLightingPushConstants.CameraView;
+        return new Vector3(c.X, c.Y, c.Z);
+    }
+
+    /// <summary>Height of the static world under <paramref name="p"/>, or <paramref name="fallback"/> when nothing is hit.</summary>
+    private float GroundBelow(Vector3 p, float fallback)
+    {
+        var query = Core.WorldQuery;
+        if (query != null && query.RaycastWorld(p, -Vector3.UnitY, 200f, out var hit))
+            return p.Y - hit.Distance;
+        return fallback;
+    }
+
+    private Vector3 RandomInSphere()
+    {
+        while (true)
+        {
+            var v = new Vector3(_rng.NextSingle() * 2f - 1f, _rng.NextSingle() * 2f - 1f, _rng.NextSingle() * 2f - 1f);
+            if (v.LengthSquared() <= 1f) return v;
+        }
+    }
+}

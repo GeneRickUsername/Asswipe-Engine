@@ -1,0 +1,13 @@
+- type: descriptorSet
+  id: particles
+  bindings:
+    # Particle SSBO (GpuParticle), filled each frame by ParticleSystem
+    - binding: 0
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: VertexBit
+    # G-buffer depth, so particles behind geometry are hidden
+    - binding: 1
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

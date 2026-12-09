@@ -1,0 +1,20 @@
+# Rain and blood particles: camera-facing quads drawn after lighting, alpha blended over the lit image.
+- type: shader
+  id: particles
+  vertexShaderPath: Assets/Shaders/particle.vert
+  fragmentShaderPath: Assets/Shaders/particle.frag
+  vertexLayout: None
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 80
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - Swapchain
+  depthFormat: None
+  descriptorLayouts:
+    - particles
+  shaderType: PostProcess
