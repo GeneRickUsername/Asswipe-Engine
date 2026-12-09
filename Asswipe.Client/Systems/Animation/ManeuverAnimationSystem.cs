@@ -110,9 +110,24 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         switch (ev.Stage)
         {
-            case PoseEvaluationStage.Overlay: Pose(rig, ref move, ev); break;
+            case PoseEvaluationStage.Overlay: Pose(rig, ref move, ev); BlendRecovery(rig, ev); break;
             case PoseEvaluationStage.IkOverrides: PlaceTargets(rig, in move, ev); break;
         }
+    }
+
+    /// <summary>
+    /// Out of a ragdoll: the snapshot of the pose it lay in goes over everything this layer did (the get-up key, the turn
+    /// onto the floor, the foot plant, the tilt), so the first frame is exactly the ragdoll's pose and the get-up grows out
+    /// of it as the snapshot's weight decays (AnimationFightSystem), instead of snapping to the get-up's turn.
+    /// </summary>
+    private static void BlendRecovery(Entity rig, in PoseEvaluationEvent ev)
+    {
+        if (!rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()) return;
+        var fight = rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>();
+        if (fight.TemporaryRecoveryPose == null || fight.Weight <= 1e-4f) return;
+        // Eased: the body leaves the lying pose slowly, then moves into the get-up.
+        float w = Math.Clamp(fight.Weight, 0f, 1f);
+        Asswipe.Shared.Extensions.PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -431,6 +446,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         bool air = _air.ContainsKey(rig);
         bool maneuver = move.Maneuver != Maneuver.None;
         bool low = move.Crouch > 0.05f;
+        // Out of a ragdoll the limbs are the lying pose's at once (no ground placement pulling the feet to it mid blend).
+        bool recovering = rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()
+            && rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>().TemporaryRecoveryPose != null;
         float step = ev.DeltaTime / MathF.Max(0.01f, PoseLockTime);
         Dictionary<string, Entity>? bones = null;
 
@@ -455,6 +473,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             var key = (rig, name);
             float current = _locks.GetValueOrDefault(key);
             current = want > current ? MathF.Min(want, current + step) : MathF.Max(want, current - step);
+            if (recovering && limb) current = 1f;
             if (current <= 0f) _locks.Remove(key); else _locks[key] = current;
             spec.PoseLock = Smooth(current);
             chains[i] = spec;
