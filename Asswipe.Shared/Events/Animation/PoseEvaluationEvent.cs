@@ -1,6 +1,7 @@
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Prototypes.Animation;
+using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Events.Animation;
 
@@ -33,6 +34,8 @@ public enum PoseEvaluationStage : byte
 /// Sent by AnimationEvaluationSystem for each <see cref="PoseEvaluationStage"/>. <see cref="WorkingBones"/> holds the
 /// rig's local bone transforms by bone name (seeded from the rest pose, then base pose); handlers blend into it.
 /// <see cref="Poses"/> is the shared compiled-pose cache: fetch poses by <c>ProtoId&lt;PosePrototype&gt;</c> from it.
+/// <see cref="Baked"/> holds the same poses baked for this rig (every bone, effectors already solved): layers that move
+/// between whole poses lerp those with <see cref="PoseBaking.BlendBaked(Dictionary{string, BonePoseSample}, RigSkeleton, BakedPose?, BakedPose?, float, float)"/>.
 /// </summary>
 public record struct PoseEvaluationEvent(
     Entity RootEntity,
@@ -41,4 +44,22 @@ public record struct PoseEvaluationEvent(
     PoseCache Poses,
     Dictionary<string, BonePoseSample> WorkingBones,
     IReadOnlyDictionary<string, BonePoseSample> RestPose,
-    AnimationGraphPrototype? Graph);
+    AnimationGraphPrototype? Graph,
+    BakedPoseSet? Baked = null)
+{
+    /// <summary>Lerps the working bones toward a baked pose (falls back to the compiled pose without a rig bake).</summary>
+    public readonly bool BlendPose(ProtoId<PosePrototype> id, float weight)
+    {
+        if (Baked != null && Baked.TryGet(id, out var baked))
+        {
+            PoseBaking.BlendBaked(WorkingBones, Baked.Skeleton, baked, weight);
+            return true;
+        }
+        if (!Poses.TryGet(id, out var pose)) return false;
+        Extensions.PoseMath.BlendPoseIntoWorking(WorkingBones, pose, weight);
+        return true;
+    }
+
+    /// <summary>The baked pose for this rig, when there is one.</summary>
+    public readonly BakedPose? Bake(ProtoId<PosePrototype> id) => Baked != null && Baked.TryGet(id, out var b) ? b : null;
+}

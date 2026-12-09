@@ -346,7 +346,7 @@ public sealed class FirearmViewSystem : EntitySystem
         {
             if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
             var spec = chains[i];
-            spec.TargetPosition = position.ToDouble();
+            spec.TargetPosition = position.ToDouble(); spec.Claimed = true;
             // Full transform when the rig gives the hand a grip socket (the socket's +Z/+Y line up with the gun's), so the
             // hand turns with the weapon; otherwise position only and the hand keeps its animated rotation.
             bool socket = spec.EffectorSocketRotation.LengthSquared() > 1e-8f;

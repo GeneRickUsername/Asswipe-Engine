@@ -125,12 +125,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         float crawl = Math.Clamp(move.Low, 0f, 1f), prone = Math.Clamp(move.Low - 1f, 0f, 1f);
         float lowStill = 1f - Stride(rig);
         float crouchWeight = crouch * (1f - SneakStride(rig)) * (1f - crawl);
-        if (crouchWeight > 0.001f && ev.Poses.TryGet(CrouchPose, out var crouchPose))
-            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crouchPose, crouchWeight);
-        if (crawl > 0.001f && ev.Poses.TryGet(CrawlPose, out var crawlPose))
-            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, crawlPose, crawl * (1f - prone) * lowStill + crawl * (1f - lowStill) * (1f - HasLowGaits(rig)));
-        if (prone > 0.001f && ev.Poses.TryGet(PronePose, out var pronePose))
-            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pronePose, prone * lowStill + prone * (1f - lowStill) * (1f - HasLowGaits(rig)));
+        if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
+        if (crawl > 0.001f) ev.BlendPose(CrawlPose, crawl * (1f - prone) * lowStill + crawl * (1f - lowStill) * (1f - HasLowGaits(rig)));
+        if (prone > 0.001f) ev.BlendPose(PronePose, prone * lowStill + prone * (1f - lowStill) * (1f - HasLowGaits(rig)));
         LastStance = move.Stance;
 
         // Jumps (not maneuvers): up while rising, down (knees up for the landing) while falling.
@@ -138,16 +135,15 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             float down = JumpDownFraction(rig, in move);
             LastJump = (air, down);
-            if (ev.Poses.TryGet(JumpUpPose, out var up)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, up, air);
-            if (ev.Poses.TryGet(JumpDownPose, out var fall)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fall, air * down);
+            ev.BlendPose(JumpUpPose, air);
+            ev.BlendPose(JumpDownPose, air * down);
         }
 
         switch (kind)
         {
             case Maneuver.LeapLeft or Maneuver.LeapRight:
                 // In and out with the jump, strongest around the apex.
-                if (ev.Poses.TryGet(LeapPose, out var leap))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, leap, Ramp(p, 0.18f, 0.75f));
+                ev.BlendPose(LeapPose, Ramp(p, 0.18f, 0.75f));
                 break;
 
             case Maneuver.QuickDuck when Proto.TryIndex<PoseChainPrototype>(QuickDuckChain) is { Steps.Count: > 0 } duckChain:
@@ -167,8 +163,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             {
                 DuckWeights(p, out float wCrouch, out float wFace);
                 LastDuckWeights = (wCrouch, wFace);
-                if (ev.Poses.TryGet(CrouchPose, out var duckCrouch)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, duckCrouch, wCrouch);
-                if (ev.Poses.TryGet(DuckFacePose, out var face)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, face, wFace);
+                ev.BlendPose(CrouchPose, wCrouch);
+                ev.BlendPose(DuckFacePose, wFace);
                 break;
             }
 
@@ -183,8 +179,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 float toUpright = 360f - Math.Clamp(move.RollAngle, 0f, 360f);
                 tuck *= Smooth(Math.Clamp(toUpright / 90f, 0f, 1f));
                 LastRollMix = (tuck * (1f - side), tuck * side);
-                if (ev.Poses.TryGet(RollForwardTuck, out var overHead)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, overHead, tuck);
-                if (ev.Poses.TryGet(RollSideTuck, out var sideTuck)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, sideTuck, tuck * side);
+                ev.BlendPose(RollForwardTuck, tuck);
+                ev.BlendPose(RollSideTuck, tuck * side);
                 // Turn about the axis square to the roll's direction (in the body's frame, +X = left).
                 var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
                 turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
@@ -201,10 +197,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 float settle = move.Grounded && move.ManeuverTime > move.ManeuverAirTime * 0.5f
                     ? Math.Clamp((move.ManeuverTime - move.ManeuverAirTime) / MathF.Max(0.05f, move.BackLeapSettle), 0f, 1f) : 0f;
                 float fade = 1f - Smooth(settle);
-                if (ev.Poses.TryGet(LeapPose, out var hop))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, hop, 0.45f * Ramp(airT, 0.25f, 0.6f) * fade);
-                if (ev.Poses.TryGet(JumpDownPose, out var land))
-                    PoseMath.BlendPoseIntoWorking(ev.WorkingBones, land, Smooth(Math.Clamp((airT - 0.45f) / 0.45f, 0f, 1f)) * fade);
+                ev.BlendPose(LeapPose, 0.45f * Ramp(airT, 0.25f, 0.6f) * fade);
+                ev.BlendPose(JumpDownPose, Smooth(Math.Clamp((airT - 0.45f) / 0.45f, 0f, 1f)) * fade);
                 break;
             }
         }
@@ -326,44 +320,72 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     // IK targets
     // ---------------------------------------------------------------------------------------------------------
 
+    /// <summary>Seconds a limb takes to hand over between the pose and secondary IK (both ways).</summary>
+    public float PoseLockTime = 0.14f;
+
+    /// <summary>Per rig and effector bone: how far the pose owns the chain (0 = secondary IK, 1 = the baked pose).</summary>
+    private readonly Dictionary<(Entity Rig, string Bone), float> _locks = new();
+
+    /// <summary>Last frame's pose lock of a chain (tests, debug).</summary>
+    public float PoseLock(Entity rig, string bone) => _locks.GetValueOrDefault((rig, bone));
+
     /// <summary>
-    /// While a maneuver, a jump or a deep crouch is on, the limbs follow the pose: each chain's target is moved onto the
-    /// posed effector, so IK keeps the pose instead of pulling the limbs back to the gait's targets. A back leap's feet
-    /// also reach for the ground below them on the way down and stay where they touched while the body settles.
+    /// While a maneuver, a jump or a crouch is on, the limbs belong to the baked pose: their chains are locked
+    /// (<see cref="FabrikChainSpec.PoseLock"/>), so FABRIK does not solve them at all. They used to be solved toward targets
+    /// copied from the posed limbs, warm-started from last frame's solve, which let a knee flip to the other side mid-roll
+    /// and dragged the feet through the body between poses. The lock eases in and out over <see cref="PoseLockTime"/>, so
+    /// landing or standing up hands the feet back to ground placement without a snap. A back leap's feet stay with
+    /// secondary IK: they reach for the ground under them and plant where they touched.
     /// </summary>
     private void PlaceTargets(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev)
     {
         if (move.Maneuver != Maneuver.BackLeap) _plants.Remove(rig);
-        if (move.Maneuver == Maneuver.None && move.Crouch <= 0.05f && !_air.ContainsKey(rig)) return;
         if (!rig.Has<FabrikChainSourceComponent>()) return;
         var chains = rig.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
 
-        var bones = Bones(rig);
+        bool air = _air.ContainsKey(rig);
+        bool maneuver = move.Maneuver != Maneuver.None;
+        bool low = move.Crouch > 0.05f || move.Low > 0.02f;
+        float step = ev.DeltaTime / MathF.Max(0.01f, PoseLockTime);
+        Dictionary<string, Entity>? bones = null;
+
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
-            if (move.IsRolling && name == "head" && bones.TryGetValue(name, out Entity headBone) && SkeletonHierarchy.IsAlive(headBone))
-            {
-                // The head look leans the head toward the aim; with the body upside down that would push it through the
-                // floor the roll was grounded on. Hold the turned pose's head instead.
-                Vector3 h = RigPoseMath.CharPosition(rig, headBone, ev.WorkingBones);
-                if (!float.IsFinite(h.X) || !float.IsFinite(h.Y) || !float.IsFinite(h.Z)) continue;
-                var head = chains[i];
-                head.TargetPosition = RigPoseMath.ToWorld(rig, h);
-                head.HasTargetRotation = false;
-                chains[i] = head;
-                continue;
-            }
-            if (Array.IndexOf(Effectors, name) < 0 || !bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
-            Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
-            if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
+            if (string.IsNullOrEmpty(name)) continue;
+            bool limb = Array.IndexOf(Effectors, name) >= 0;
+            bool foot = name.StartsWith("foot", StringComparison.Ordinal);
+            float want = 0f;
+            if (limb && (maneuver || air || low)) want = 1f;
+            if (name == "head" && move.IsRolling) want = 1f; // the head look would push the upside-down head into the floor
             var spec = chains[i];
-            spec.TargetPosition = RigPoseMath.ToWorld(rig, local);
-            if (move.Maneuver == Maneuver.BackLeap && name.StartsWith("foot", StringComparison.Ordinal))
-                spec.TargetPosition = PlantFoot(rig, in move, ev, name, spec.TargetPosition);
+
+            if (move.Maneuver == Maneuver.BackLeap && foot)
+            {
+                // World-grounded secondary IK: the posed foot, pulled onto the ground and planted on touch-down.
+                bones ??= Bones(rig);
+                if (bones.TryGetValue(name, out Entity bone) && SkeletonHierarchy.IsAlive(bone))
+                {
+                    Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
+                    if (float.IsFinite(local.X) && float.IsFinite(local.Y) && float.IsFinite(local.Z))
+                    {
+                        spec.TargetPosition = PlantFoot(rig, in move, ev, name, RigPoseMath.ToWorld(rig, local));
+                        spec.HasTargetRotation = false;
+                        spec.Claimed = true;
+                        want = 0f;
+                    }
+                }
+            }
+
+            var key = (rig, name);
+            float current = _locks.GetValueOrDefault(key);
+            current = want > current ? MathF.Min(want, current + step) : MathF.Max(want, current - step);
+            if (current <= 0f) _locks.Remove(key); else _locks[key] = current;
+            spec.PoseLock = Smooth(current);
             chains[i] = spec;
         }
+        if (_locks.Count > 4096) _locks.Clear();
     }
 
     /// <summary>Per rig, the world positions where a back leap's feet touched down (planted until the maneuver ends).</summary>

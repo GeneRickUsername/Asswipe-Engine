@@ -83,6 +83,23 @@ public struct FabrikChainSpec
     /// <summary>True when the rig gives this chain's effector a socket, so callers can target it with a full transform.</summary>
     public readonly bool HasEffectorSocket => EffectorSocketRotation.LengthSquared() > 1e-8f;
 
+    /// <summary>
+    /// Secondary-IK weight given back to the animated pose, 0..1 (runtime, set by pose layers each frame). 0: the solver owns
+    /// the chain (feet on the ground, grips). 1: the baked pose owns it and the chain is not solved at all (a roll, a flip, a
+    /// jump tuck), so no target has to be dragged through the body mid-transition and last frame's solve never leaks into
+    /// the pose. In between, the solved rotations are slerped back toward the animated ones by this amount.
+    /// </summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float PoseLock;
+
+    /// <summary>
+    /// Set this frame by a layer that placed the target on purpose (grip sockets, clutching, attack contacts, turn steps);
+    /// a claimed chain is always solved, whatever <see cref="PoseLock"/> says. Cleared before every rig's IkTargets stage.
+    /// </summary>
+    [YamlDotNet.Serialization.YamlIgnore] public bool Claimed;
+
+    /// <summary>The lock the solver applies: none for a claimed chain.</summary>
+    public readonly float EffectiveLock => Claimed ? 0f : Math.Clamp(PoseLock, 0f, 1f);
+
     // Cached chain entities from Source/Root (0) to End-Effector (N-1), linked by ParentComponent.
     [YamlDotNet.Serialization.YamlIgnore] public bool IsResolved;
     /// <summary>Last frame's body-avoidance turn of the bend plane (radians), so the limb keeps to the side it was on.</summary>

@@ -307,7 +307,7 @@ public sealed class HolsterSystem : EntitySystem
         {
             if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
             var spec = chains[i];
-            spec.TargetPosition = position.ToDouble();
+            spec.TargetPosition = position.ToDouble(); spec.Claimed = true;
             bool socket = spec.HasEffectorSocket;
             spec.TargetRotation = rotation;
             spec.HasTargetRotation = socket;

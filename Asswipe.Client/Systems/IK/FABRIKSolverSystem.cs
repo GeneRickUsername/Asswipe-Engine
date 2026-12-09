@@ -113,12 +113,45 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
                     continue;
                 }
 
+                // Step 3 of the pose pipeline (secondary IK) on top of the baked, lerped pose. A chain the pose owns
+                // (PoseLock 1) is left exactly as animated; a partly locked one is solved, then eased back toward the pose.
+                float lockWeight = spec.EffectiveLock;
+                LastLocks[(rigEntity, spec.EndEffectorBone)] = lockWeight;
+                if (lockWeight >= 0.999f) { source.Chains[i] = spec; continue; }
+                if (lockWeight > 0.001f) SnapshotChain(spec.ResolvedEntities);
                 SolveChain(rigEntity, ref spec, rigEntity == WatchedRig ? i : -1);
+                if (lockWeight > 0.001f) RestoreTowardSnapshot(spec.ResolvedEntities, lockWeight);
                 source.Chains[i] = spec;
             }
         }
 
+        if (LastLocks.Count > 4096) LastLocks.Clear();
         PurgeDeadRigs();
+    }
+
+    /// <summary>The lock each chain was solved with last frame, by (rig, effector bone) (tests, debug).</summary>
+    public readonly Dictionary<(Entity Rig, string Bone), float> LastLocks = new();
+
+    private Quaternion[] _snapshot = new Quaternion[16];
+
+    private void SnapshotChain(List<Entity> chain)
+    {
+        if (_snapshot.Length < chain.Count) _snapshot = new Quaternion[chain.Count * 2];
+        for (int i = 0; i < chain.Count; i++) _snapshot[i] = SafeNormalize(chain[i].Get<TransformComponent>().Rotation);
+    }
+
+    /// <summary>Slerps the solved local rotations back toward the animated ones by <paramref name="weight"/>.</summary>
+    private void RestoreTowardSnapshot(List<Entity> chain, float weight)
+    {
+        for (int i = 0; i < chain.Count; i++)
+        {
+            ref var t = ref chain[i].Get<TransformComponent>();
+            t.Rotation = Quaternion.Normalize(Quaternion.Slerp(SafeNormalize(t.Rotation), _snapshot[i], weight));
+        }
+        Matrix4X4<double> parentWorld = SkeletonHierarchy.TryGetParent(chain[0], out Entity parent)
+            ? SkeletonHierarchy.ComputeWorldMatrix(parent)
+            : Matrix4X4<double>.Identity;
+        SkeletonHierarchy.PropagateWorldMatrices(chain[0], parentWorld);
     }
 
     // ---------------------------------------------------------------------------------------------------------

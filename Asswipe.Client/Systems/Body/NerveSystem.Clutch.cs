@@ -216,7 +216,7 @@ public sealed partial class NerveSystem
             Vector3 local = RigPoseMath.CharPosition(rig, hand, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
-            spec.TargetPosition = RigPoseMath.ToWorld(rig, local);
+            spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
             spec.HasTargetRotation = false;
             chains[i] = spec;
         }
