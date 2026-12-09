@@ -198,15 +198,23 @@ public sealed partial class BepuPhysicsSystem
     // ---------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Connects <paramref name="child"/> to <paramref name="parent"/> at <paramref name="pivot"/> (the child bone's head) using the
-    /// current poses of both bodies as the rest configuration. <paramref name="childBoneRotation"/> is the child bone's world
-    /// rotation, the frame <see cref="BoneJointDefinition.HingeAxis"/> is expressed in.
+    /// Connects <paramref name="child"/> to <paramref name="parent"/> at <paramref name="pivot"/> (the child bone's head).
+    /// <paramref name="childBoneRotation"/> is the child bone's world rotation, the frame
+    /// <see cref="BoneJointDefinition.HingeAxis"/> is expressed in. Limits are measured from the skeleton's rest pose when
+    /// <paramref name="restRelative"/> is given (the child body's rest orientation in the parent body's frame), so they
+    /// mean the same whatever pose the ragdoll starts in; without it, from the bodies' current poses.
     /// </summary>
-    public RagdollJointHandles AddRagdollJoint(BodyHandle parent, BodyHandle child, Vector3 pivot, Quaternion childBoneRotation, BoneJointDefinition joint)
+    public RagdollJointHandles AddRagdollJoint(BodyHandle parent, BodyHandle child, Vector3 pivot, Quaternion childBoneRotation, BoneJointDefinition joint,
+        Quaternion? restRelative = null)
     {
         var sim = _physics.Simulation;
         RigidPose a = sim.Bodies[parent].Pose, b = sim.Bodies[child].Pose;
         Quaternion invA = Quaternion.Inverse(a.Orientation), invB = Quaternion.Inverse(b.Orientation);
+        // Where the child body would be if the joint were at rest, with the parent where it is now.
+        Quaternion bRest = restRelative is { } rel && float.IsFinite(rel.X) && rel.LengthSquared() > 0.5f
+            ? Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(rel), a.Orientation))
+            : b.Orientation;
+        Quaternion invBRest = Quaternion.Inverse(bRest);
         var handles = new RagdollJointHandles();
         var rigid = new SpringSettings(30f, 1f);
 
@@ -228,22 +236,25 @@ public sealed partial class BepuPhysicsSystem
             SpringSettings = rigid
         });
 
-        // Basis (Z = twist axis) for a twist limit about a world axis, identical in both bodies at rest.
+        // Basis (Z = twist axis) for a twist limit about a world axis (at rest), identical in both bodies at rest.
         (Quaternion BasisA, Quaternion BasisB) TwistBases(Vector3 worldAxis)
         {
             Quaternion world = global::QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitZ, Vector3.Normalize(worldAxis));
-            return (Quaternion.Normalize(Quaternion.Concatenate(world, invA)), Quaternion.Normalize(Quaternion.Concatenate(world, invB)));
+            return (Quaternion.Normalize(Quaternion.Concatenate(world, invA)), Quaternion.Normalize(Quaternion.Concatenate(world, invBRest)));
         }
 
         if (joint.Kind == RagdollJointKind.Hinge)
         {
             Vector3 axisWorld = Vector3.Normalize(Vector3.Transform(joint.HingeAxis.LengthSquared() > 1e-8f ? joint.HingeAxis : Vector3.UnitX, childBoneRotation));
+            Vector3 axisLocalB = Vector3.Transform(axisWorld, invB);       // fixed in the child body
+            Vector3 axisRest = Vector3.Transform(axisLocalB, bRest);       // where it lies at rest
             handles.Hinge = sim.Solver.Add(parent, child, new AngularHinge
             {
-                LocalHingeAxisA = Vector3.Transform(axisWorld, invA),
-                LocalHingeAxisB = Vector3.Transform(axisWorld, invB),
+                LocalHingeAxisA = Vector3.Transform(axisRest, invA),
+                LocalHingeAxisB = axisLocalB,
                 SpringSettings = rigid
             });
+            axisWorld = axisRest;
             var (basisA, basisB) = TwistBases(axisWorld);
             handles.Twist = sim.Solver.Add(parent, child, new TwistLimit
             {
@@ -257,7 +268,7 @@ public sealed partial class BepuPhysicsSystem
         else // Ball
         {
             // Swing measured around the child body's long axis (its local +Y), relative to where it rests in the parent.
-            Vector3 axisWorld = Vector3.Transform(Vector3.UnitY, b.Orientation);
+            Vector3 axisWorld = Vector3.Transform(Vector3.UnitY, bRest);
             handles.Swing = sim.Solver.Add(parent, child, new SwingLimit
             {
                 AxisLocalA = Vector3.Transform(axisWorld, invA),

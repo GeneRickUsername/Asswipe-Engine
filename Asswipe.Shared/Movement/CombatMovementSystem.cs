@@ -124,6 +124,75 @@ public sealed class CombatMovementSystem : EntitySystem
             // Structural change last, after every ref into the entity is done.
             if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
         }
+        Bump(dt);
+    }
+
+    // =========================================================================================================
+    // Bumpers between characters
+    // =========================================================================================================
+
+    /// <summary>Characters closer than twice this (m, across the ground) push apart.</summary>
+    public float BumperRadius = 0.3f;
+    /// <summary>Share of the overlap resolved per frame (soft: a crowd settles over a few frames instead of popping).</summary>
+    public float BumperStiffness = 0.6f;
+    /// <summary>Vertical reach (m) of a character's bumper: above it (a jump over someone) the two do not touch.</summary>
+    public float BumperHeight = 1.6f;
+
+    private readonly List<(Entity E, Vector3D<double> Pos, Vector3 Up, float Mass, bool Ours)> _bumpers = new();
+
+    /// <summary>
+    /// Characters moved kinematically and nothing kept them apart, so two could walk into (and through) each other. Each
+    /// overlapping pair is pushed apart across the ground, split by mass (all of it onto ours when the other one is a
+    /// replicated character this client does not simulate), and the closing part of their velocities is removed.
+    /// </summary>
+    private void Bump(float dt)
+    {
+        _bumpers.Clear();
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>() || IsDisabled(e)) continue;
+            var pos = e.Get<TransformComponent>().Position;
+            bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>();
+            _bumpers.Add((e, pos, UpAt(pos), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
+        }
+        float reach = 2f * BumperRadius;
+        for (int i = 0; i < _bumpers.Count; i++)
+        for (int j = i + 1; j < _bumpers.Count; j++)
+        {
+            var a = _bumpers[i]; var b = _bumpers[j];
+            if (!a.Ours && !b.Ours) continue;
+            Vector3 d = (b.Pos - a.Pos).ToFloat();
+            Vector3 up = a.Up;
+            float vertical = Vector3.Dot(d, up);
+            if (MathF.Abs(vertical) > BumperHeight) continue;
+            Vector3 across = d - up * vertical;
+            float dist = across.Length();
+            if (dist >= reach) continue;
+            Vector3 n;
+            if (dist > 1e-4f) n = across / dist;
+            else
+            {
+                // Exactly on top of each other: split along any direction on the ground (stable per pair).
+                n = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ));
+            }
+            float push = (reach - dist) * Math.Clamp(BumperStiffness, 0f, 1f);
+            float shareA = a.Ours && b.Ours ? b.Mass / (a.Mass + b.Mass) : a.Ours ? 1f : 0f;
+            float shareB = 1f - shareA;
+            if (shareA > 0f) Shove(a.E, -n * push * shareA, -n);
+            if (shareB > 0f) Shove(b.E, n * push * shareB, n);
+            _bumpers[i] = (a.E, a.E.Get<TransformComponent>().Position, a.Up, a.Mass, a.Ours);
+            _bumpers[j] = (b.E, b.E.Get<TransformComponent>().Position, b.Up, b.Mass, b.Ours);
+        }
+    }
+
+    /// <summary>Moves a character by <paramref name="offset"/> and drops the part of its velocity heading against <paramref name="away"/>.</summary>
+    private static void Shove(Entity e, Vector3 offset, Vector3 away)
+    {
+        ref var t = ref e.Get<TransformComponent>();
+        t.Position += offset.ToDouble();
+        ref var move = ref e.Get<CombatMovementComponent>();
+        float closing = Vector3.Dot(move.Velocity, away);
+        if (closing < 0f) move.Velocity -= away * closing;
     }
 
     // =========================================================================================================
