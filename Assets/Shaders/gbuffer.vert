@@ -3,16 +3,18 @@
 // Vertex Attributes
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
-layout(location = 2) in vec2 inUV;
+layout(location = 2) in vec2 inUV;      // UV0: full mesh UVs (effects: dirt / damage masks)
 layout(location = 3) in vec4 inColor;
 layout(location = 4) in uvec4 inBoneIndices;
 layout(location = 5) in vec4 inBoneWeights;
+layout(location = 6) in vec2 inUV1;     // x = material slot, y = extra per-triangle data
+layout(location = 7) in vec2 inUV2;     // detail / overlay UVs
 
 struct InstanceData {
     mat4 worldMatrix;
     uint boneBufferOffset;
-    uint padding0;
-    uint padding1;
+    uint materialSlotOffset; // absolute index into the material slot SSBO (set 2, binding 0)
+    uint materialSlotCount;  // 0 = no surface materials: draw the old way
     uint padding2;
 };
 
@@ -36,6 +38,10 @@ layout(location = 0) out vec3 outWorldPos;
 layout(location = 1) out vec3 outNormal;
 layout(location = 2) out vec2 outUV;
 layout(location = 3) out vec4 outColor;
+layout(location = 4) out vec2 outUV2;
+// Flat: a triangle takes these from its provoking (first) vertex, which makes UV1 per-triangle data.
+layout(location = 5) flat out vec2 outTriangleData;
+layout(location = 6) flat out uvec2 outMaterialSlots; // x = offset, y = count
 
 void main() {
     InstanceData instance = instances[gl_InstanceIndex];
@@ -70,6 +76,9 @@ void main() {
 
     outUV = inUV;
     outColor = inColor;
+    outUV2 = inUV2;
+    outTriangleData = inUV1;
+    outMaterialSlots = uvec2(instance.materialSlotOffset, instance.materialSlotCount);
 
     gl_Position = pc.viewProjection * worldPosition;
 }

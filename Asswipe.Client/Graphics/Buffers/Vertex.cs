@@ -11,10 +11,34 @@ public struct Vertex
 {
     public Vector3 Position;     // Location 0
     public Vector3 Normal;       // Location 1
-    public Vector2 TexCoord;     // Location 2
+    public Vector2 TexCoord;     // Location 2 (UV0: full mesh UVs, for effects)
     public Vector4 Color;        // Location 3
     public Vector4D<uint> BoneIndices; // Location 4 (uvec4 in GLSL)
     public Vector4 BoneWeights;  // Location 5 (vec4 in GLSL)
+
+    /// <summary>
+    /// Location 6. Per-triangle data, read <c>flat</c> in the shader so the triangle's first (provoking) vertex decides it.
+    /// X = material slot (index into the instance's <c>MaterialComponent.Slots</c>), Y = extra per-triangle data
+    /// (free for now; passed through to the fragment shader as <c>v_TriangleExtra</c>).
+    /// </summary>
+    public Vector2 UV1;
+
+    /// <summary>Location 7. Detail UVs: where the material's tiling overlay texture is sampled (wood grain, leather, pores).</summary>
+    public Vector2 UV2;
+
+    /// <summary>UV channel 0: the mesh's full (unwrapped) UVs, used for effects (dirt and damage masks). Same field as <see cref="TexCoord"/>.</summary>
+    public Vector2 UV0
+    {
+        readonly get => TexCoord;
+        set => TexCoord = value;
+    }
+
+    /// <summary>Material slot stored in <see cref="UV1"/>.X.</summary>
+    public int MaterialSlot
+    {
+        readonly get => (int)MathF.Round(UV1.X);
+        set => UV1.X = value;
+    }
 
     /// <summary>
     /// Alias for TexCoord to support mesh loaders and generators expecting UV.
@@ -86,6 +110,22 @@ public struct Vertex
                 Location = 5,
                 Format = Format.R32G32B32A32Sfloat,
                 Offset = (uint)Marshal.OffsetOf<Vertex>(nameof(BoneWeights))
+            },
+            // UV1 (location = 6): x = material slot, y = extra per-triangle data
+            new VertexInputAttributeDescription
+            {
+                Binding = 0,
+                Location = 6,
+                Format = Format.R32G32Sfloat,
+                Offset = (uint)Marshal.OffsetOf<Vertex>(nameof(UV1))
+            },
+            // UV2 (location = 7): detail / overlay UVs
+            new VertexInputAttributeDescription
+            {
+                Binding = 0,
+                Location = 7,
+                Format = Format.R32G32Sfloat,
+                Offset = (uint)Marshal.OffsetOf<Vertex>(nameof(UV2))
             }
         };
     }

@@ -18,6 +18,9 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
     public VulkanBuffer TerrainInstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBiomeSsbo { get; private set; }
+
+    /// <summary>Per-instance material slots (<see cref="GpuMaterialSlot"/>), split into one region per frame in flight.</summary>
+    public VulkanBuffer MaterialSlotSsbo { get; private set; }
     public DescriptorPool SsboDescriptorPool { get; private set; }
     public DescriptorSet SkinningDescriptorSet { get; private set; }
 
@@ -27,6 +30,9 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
     /// <summary>Bone matrices one frame can upload (slot 0 of each frame region is a reserved identity).</summary>
     public const int MaxBoneMatricesPerFrame = 16384;
 
+    /// <summary>Material slots one frame can upload (4 per instance on average at the instance cap).</summary>
+    public const int MaxMaterialSlotsPerFrame = 16384;
+
     /// <summary>
     /// The host-visible instance and bone SSBOs are split into one region per frame in flight, so the CPU never
     /// overwrites matrices the GPU is still reading for the previous frame.
@@ -35,6 +41,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
 
     public int InstanceRegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxInstancesPerFrame;
     public int BoneRegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxBoneMatricesPerFrame;
+    public int MaterialSlotRegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxMaterialSlotsPerFrame;
 
     public GBufferRenderPass() { }
 
@@ -59,6 +66,12 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
         var bones = GlobalBoneSsbo.GetMappedSpan<Matrix4x4>();
         for (uint frame = 0; frame < FrameRegionCount; frame++)
             bones[BoneRegionBase(frame)] = Matrix4x4.Identity;
+
+        MaterialSlotSsbo = _buffer.CreateBuffer(
+            size: FrameRegionCount * MaxMaterialSlotsPerFrame * (ulong)Marshal.SizeOf<GpuMaterialSlot>(),
+            usage: BufferUsageFlags.StorageBufferBit,
+            properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
+        );
 
         TerrainInstanceSsbo = _buffer.CreateBuffer(
             size: 4096 * (ulong)Marshal.SizeOf<TerrainInstanceData>(),
@@ -158,5 +171,6 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
         GlobalBoneSsbo?.Dispose();
         TerrainInstanceSsbo?.Dispose();
         GlobalBiomeSsbo?.Dispose();
+        MaterialSlotSsbo?.Dispose();
     }
 }

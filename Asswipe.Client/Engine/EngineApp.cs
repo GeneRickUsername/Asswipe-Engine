@@ -33,6 +33,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DescriptorSetLayout GBufferMaterialSet0Layout { get; private set; }
     public DescriptorSetLayout GBufferSkinningSet1Layout { get; private set; }
     public DescriptorSetLayout ShadowSet1Layout { get; private set; }
+    public DescriptorSetLayout GBufferSurfaceMaterialSet2Layout { get; private set; }
 
     // UI
     public FontManager FontManager { get; private set; } = null!;
@@ -154,6 +155,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         GBufferMaterialSet0Layout = FoxPipelineFactory.CreateGBufferMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         GBufferSkinningSet1Layout = FoxPipelineFactory.CreateSkinningDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
         ShadowSet1Layout = FoxPipelineFactory.CreateShadowMapDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
+        GBufferSurfaceMaterialSet2Layout = FoxPipelineFactory.CreateSurfaceMaterialDescriptorSetLayout(Vulkan.Vk, Vulkan.Device);
 
         SceneRayTracingManager = new SceneRayTracingManager();
         MeshManager = new VulkanMeshManager();
@@ -171,6 +173,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         ShadowPass.Initialize(ShadowSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         GBufferPass = new GBufferRenderPass();
         GBufferPass.Initialize(GBufferSkinningSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        MaterialManager.InitializeSurfaceMaterials(GBufferSurfaceMaterialSet2Layout, GBufferPass.MaterialSlotSsbo);
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
@@ -275,6 +278,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet0Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferSkinningSet1Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, ShadowSet1Layout, null);
+        Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferSurfaceMaterialSet2Layout, null);
 
         UiRenderer.Dispose();
         FontManager.Dispose();

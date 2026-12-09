@@ -177,6 +177,18 @@ void main() {
     vec3 V = normalize(pc.cameraPos.xyz - worldPos);
     float distToCam = length(worldPos - pc.cameraPos.xyz);
 
+    // Surface materials (gbuffer.frag) write RT2 = (roughness, metallic, surface type + 1, specular). B = 0 (or anything
+    // outside 1..5) means the pixel came from another shader, and those keep the plain diffuse lighting they had.
+    vec4 surface = texelFetch(u_RT2, pixelCoord, 0);
+    uint surfaceId = uint(surface.b * 255.0 + 0.5);
+    bool hasSurface = surfaceId >= 1u && surfaceId <= 5u;
+    float roughness = max(surface.r, 0.04);
+    float metallic = hasSurface ? surface.g : 0.0;
+    // No image-based lighting yet, so a fully metallic surface keeps some diffuse instead of going black.
+    float diffuseWeight = mix(1.0, 0.3, metallic);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    float shininess = clamp(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0, 2048.0);
+
     // 1. EVALUATE DIRECT LIGHTING
     vec3 directAccumulation = vec3(0.0);
     for (uint i = 0; i < u_Counts.activeLightCount; ++i) {
@@ -223,7 +235,14 @@ void main() {
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
-        directAccumulation += albedo * radiance * NdotL * shadowFactor;
+        directAccumulation += albedo * radiance * NdotL * shadowFactor * diffuseWeight;
+
+        if (hasSurface && shadowFactor > 0.0) {
+            // Normalised Blinn-Phong highlight, scaled by the surface's specular intensity.
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327;
+            directAccumulation += F0 * spec * surface.a * radiance * NdotL * shadowFactor;
+        }
     }
 
     // 2. EVALUATE INDIRECT LIGHTING (SH CASCADES)

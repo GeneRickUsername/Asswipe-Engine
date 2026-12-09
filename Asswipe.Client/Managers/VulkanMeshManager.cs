@@ -137,6 +137,14 @@ public class VulkanMeshManager : EngineClass, IDisposable
                 UV = mesh->MTextureCoords[0] != null ? new Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : Vector2.Zero,
                 Color = Vector4.One
             };
+
+            // UV1 (material slot, extra) and UV2 (detail UVs) come from the file's second and third UV maps when it has them.
+            // FlipUVs flipped V on every channel; UV1 holds data, not a texture position, so undo it there.
+            if (mesh->MTextureCoords[1] != null)
+                vertices[i].UV1 = new Vector2(mesh->MTextureCoords[1][i].X, 1f - mesh->MTextureCoords[1][i].Y);
+            vertices[i].UV2 = mesh->MTextureCoords[2] != null
+                ? new Vector2(mesh->MTextureCoords[2][i].X, mesh->MTextureCoords[2][i].Y)
+                : vertices[i].UV0; // no detail map: tile the overlay over the main UVs
         }
 
         for (uint i = 0; i < mesh->MNumFaces; i++)

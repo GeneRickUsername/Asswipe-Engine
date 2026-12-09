@@ -34,6 +34,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     private bool _boneOverflowWarned;
     private bool _instanceOverflowWarned;
+    private bool _materialSlotOverflowWarned;
 
     // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
     private readonly QueryDescription _renderQueryDesc = new QueryDescription()
@@ -63,6 +64,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
             int boneRegionBase = _gbuffer.BoneRegionBase(frameIndex);
             int instanceRegionBase = _gbuffer.InstanceRegionBase(frameIndex);
+            int materialSlotRegionBase = _gbuffer.MaterialSlotRegionBase(frameIndex);
+            int materialSlotsUsed = 0;
+            Span<GpuMaterialSlot> mappedMaterialSlots = _gbuffer.MaterialSlotSsbo.GetMappedSpan<GpuMaterialSlot>();
 
             // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
             uint currentBoneMatrixOffset = 1;
@@ -106,14 +110,15 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
             });
 
-            // Sort items by Shader/Pipeline ID -> Material ID -> Mesh ID
+            // Sort items by Shader/Pipeline ID -> Mesh ID. Material ID used to sit between them, but materials are now
+            // per-instance data, so sorting on it would only split a mesh's instances into separate draws.
             items.Sort((a, b) =>
             {
                 int shaderCompare = string.Compare(a.PipelineId, b.PipelineId, StringComparison.Ordinal);
                 if (shaderCompare != 0) return shaderCompare;
 
-                int materialCompare = a.MaterialId.Handle.CompareTo(b.MaterialId.Handle);
-                if (materialCompare != 0) return materialCompare;
+                // int materialCompare = a.MaterialId.Handle.CompareTo(b.MaterialId.Handle);
+                // if (materialCompare != 0) return materialCompare;
 
                 return a.MeshId.CompareTo(b.MeshId);
             });
@@ -166,7 +171,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             string currentPipelineId = string.Empty;
             VulkanPipelineBuilder? currentPipeline = null;
             var itemSpan = CollectionsMarshal.AsSpan(items);
-            DescriptorSet* descriptorSets = stackalloc DescriptorSet[2]; // hoisted: stackalloc inside the loop grows the stack per batch
+            DescriptorSet* descriptorSets = stackalloc DescriptorSet[3]; // hoisted: stackalloc inside the loop grows the stack per batch
 
             while (batchStart < items.Count)
             {
@@ -186,8 +191,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                        RenderFrameContext.GlobalInstanceOffset + batchSize < GBufferRenderPass.MaxInstancesPerFrame)
                 {
                     ref readonly var nextItem = ref itemSpan[batchStart + batchSize];
+                    // Materials no longer split batches: surface materials travel per instance (material slot SSBO) and
+                    // every batch binds the same descriptor sets, so all instances of a mesh draw in one call.
                     if (nextItem.PipelineId != firstItem.PipelineId ||
-                        nextItem.MaterialId.Handle != firstItem.MaterialId.Handle ||
+                        // nextItem.MaterialId.Handle != firstItem.MaterialId.Handle ||
                         nextItem.MeshId != firstItem.MeshId)
                         break;
 
@@ -198,10 +205,35 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     if (e.Has<SkinnedMeshComponent>())
                         boneOffset = e.Get<SkinnedMeshComponent>().BoneMatrixOffset;
 
+                    // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
+                    uint slotOffset = 0, slotCount = 0;
+                    if (e.Has<MaterialComponent>())
+                    {
+                        MaterialSlot[]? slots = e.Get<MaterialComponent>().Slots;
+                        if (slots is { Length: > 0 })
+                        {
+                            if (materialSlotsUsed + slots.Length <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
+                            {
+                                slotOffset = (uint)(materialSlotRegionBase + materialSlotsUsed);
+                                slotCount = (uint)slots.Length;
+                                for (int s = 0; s < slots.Length; s++)
+                                    mappedMaterialSlots[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s]);
+                                materialSlotsUsed += slots.Length;
+                            }
+                            else if (!_materialSlotOverflowWarned)
+                            {
+                                _materialSlotOverflowWarned = true;
+                                LogWarning($"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
+                            }
+                        }
+                    }
+
                     mappedInstanceSsbo[instanceRegionBase + (int)(RenderFrameContext.GlobalInstanceOffset + batchSize)] = new InstanceData
                     {
                         WorldMatrix = transform.WorldMatrix.ToFloat(),
-                        BoneBufferOffset = boneOffset
+                        BoneBufferOffset = boneOffset,
+                        MaterialSlotOffset = slotOffset,
+                        MaterialSlotCount = slotCount
                     };
                     batchSize++;
                 }
@@ -223,13 +255,14 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                 descriptorSets[0] = _material.DefaultMaterialDescriptorSet;
                 descriptorSets[1] = _gbuffer.SkinningDescriptorSet;
+                descriptorSets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
 
                 _vulkan.Vk.CmdBindDescriptorSets(
                     cmd,
                     PipelineBindPoint.Graphics,
                     currentPipeline!.PipelineLayout,
                     firstSet: 0,
-                    descriptorSetCount: 2,
+                    descriptorSetCount: 3,
                     pDescriptorSets: descriptorSets,
                     dynamicOffsetCount: 0,
                     pDynamicOffsets: null
