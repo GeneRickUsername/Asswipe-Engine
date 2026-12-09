@@ -203,7 +203,11 @@ public sealed class HitReactionSystem : EntitySystem
             reaction.RestoreBalance = target.Get<RagdollComponent>().Balance;
             reaction.RestorePoseMatch = target.Get<RagdollComponent>().PoseMatch;
         }
+        bool fromAnimation = target.Get<RagdollComponent>().Mode is RagdollMode.Animated or RagdollMode.Partial;
         _ragdolls.EnterActive(target);
+        // Keep the body's momentum: the new bodies start with the character's velocity instead of at rest.
+        if (fromAnimation && target.Has<CombatMovementComponent>())
+            _ragdolls.QueueVelocity(target, target.Get<CombatMovementComponent>().Velocity);
         ref var ragdoll = ref target.Get<RagdollComponent>();
         ragdoll.Muscle = muscle;
         ragdoll.Balance = 0f; // falls, braces with its limbs, then gets up
@@ -224,8 +228,8 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.KnockedDown = false;
         if (!target.Has<RagdollComponent>()) return;
         _ragdolls.EnterLimp(target);
+        if (target.Has<CombatMovementComponent>()) _ragdolls.QueueVelocity(target, target.Get<CombatMovementComponent>().Velocity);
         if (impulse.LengthSquared() > 0f) _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
-        else if (target.Has<CombatMovementComponent>()) _ragdolls.QueueVelocity(target, target.Get<CombatMovementComponent>().Velocity);
     }
 
     /// <summary>Dying on its feet: the knees give a little more each moment, then it falls.</summary>

@@ -39,6 +39,8 @@ public sealed class SecondaryMotionSystem : EntitySystem
         public Vector3[] Position = Array.Empty<Vector3>();
         public Vector3[] Velocity = Array.Empty<Vector3>();
         public bool Primed;
+        /// <summary>Rig's world matrix last frame (the springs are carried along by the character's own travel).</summary>
+        public Matrix4X4<double> PrevFrame;
     }
 
     private readonly Dictionary<Entity, RigState> _states = new();
@@ -80,6 +82,28 @@ public sealed class SecondaryMotionSystem : EntitySystem
         float maxAngle = Math.Clamp(settings.MaxAngle, 0f, 170f) * MathF.PI / 180f;
         float zeta = Math.Clamp(settings.DampingRatio, 0.05f, 2f);
         bool changed = false;
+
+        // Carry the springs along with the character, so only the animation (and a little of the travel) moves them.
+        Matrix4X4<double> frame = SkeletonHierarchy.ComputeWorldMatrix(rig);
+        float carry = 1f - Math.Clamp(settings.Inertia, 0f, 1f);
+        if (state.Primed && carry > 0f && SkeletonHierarchy.IsFinite(frame) && Matrix4X4.Invert(state.PrevFrame, out var prevInv))
+        {
+            Matrix4X4<double> delta = prevInv * frame;
+            Quaternion turn = Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                (float)delta.M11, (float)delta.M12, (float)delta.M13, 0f,
+                (float)delta.M21, (float)delta.M22, (float)delta.M23, 0f,
+                (float)delta.M31, (float)delta.M32, (float)delta.M33, 0f,
+                0f, 0f, 0f, 1f));
+            turn = Quaternion.Slerp(Quaternion.Identity, SafeNormalize(turn), carry);
+            for (int i = 0; i < state.Bones.Count; i++)
+            {
+                var pos = state.Position[i];
+                var moved = Vector3D.Transform(new Vector3D<double>(pos.X, pos.Y, pos.Z), delta);
+                state.Position[i] = Vector3.Lerp(pos, new Vector3((float)moved.X, (float)moved.Y, (float)moved.Z), carry);
+                state.Velocity[i] = Vector3.Transform(state.Velocity[i], turn);
+            }
+        }
+        state.PrevFrame = frame;
 
         for (int i = 0; i < state.Bones.Count; i++)
         {

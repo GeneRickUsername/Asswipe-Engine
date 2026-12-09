@@ -9,6 +9,7 @@
 #   anim:rot-toggle (effector drives the bone's rotation too, or position only) / anim:gizmo-space (local / world axes)
 # The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
 #   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset
+#   anim:pose-dropdown (click the pose name: opens the list of every pose) / anim:pose-pick (a row: picks and loads it)
 #   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
 # Sequencer (pose chains, right-hand panel; AnimationEditorSystem.Sequencer.cs):
 #   anim:seq-prev / anim:seq-next / anim:seq-load / anim:seq-new / anim:seq-id (text)   pick, load, start or rename a chain
@@ -81,6 +82,34 @@
     components:
     - type: WidgetRect
       size: [150, 0]
+
+# One row of the pose drop-down (click: pick and load that pose).
+- type: widget
+  id: AnimEditorPoseRow
+  components:
+  - type: WidgetRect
+    size: [0, 22]
+    clipChildren: true
+  - type: WidgetLayout
+    direction: Horizontal
+    padding: [8, 0, 8, 0]
+  - type: WidgetPanel
+    cornerRadius: 2
+  - type: WidgetStateColors
+    normal: [0.10, 0.10, 0.11, 1.0]
+    hovered: [0.16, 0.16, 0.18, 1.0]
+    pressed: [0.08, 0.08, 0.09, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: anim:pose-pick
+  - type: ListRow
+    list: poses
+  children:
+  - widget: MonoLabel
+    name: PoseCell
+    components:
+    - type: WidgetRect
+      size: [280, 0]
 
 # One step of the sequencer's chain: index, pose, travel duration (+ hold) and ease.
 - type: widget
@@ -455,13 +484,34 @@
         - type: WidgetClickAction
           action: anim:pose-prev
       - widget: AnimEditorValue
-        name: PoseLabel
+        name: PoseLabel                # a drop-down button: click to list every pose
+        components:
+        - type: WidgetStateColors
+          normal: [0.05, 0.05, 0.06, 1.0]
+          hovered: [0.12, 0.12, 0.14, 1.0]
+          pressed: [0.03, 0.03, 0.04, 1.0]
+        - type: WidgetInteractable
+        - type: WidgetClickAction
+          action: anim:pose-dropdown
       - widget: AnimEditorArrow
         components:
         - type: WidgetText
           text: ">"
         - type: WidgetClickAction
           action: anim:pose-next
+    - name: PoseDropdown              # rows are pooled in here by AnimationEditorSystem.PoseDropdown; hidden until opened
+      components:
+      - type: Widget
+        visible: false
+      - type: WidgetRect
+        size: [0, 0]
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [3, 3, 3, 3]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.05, 1.0]
+        cornerRadius: 4
     - widget: HRow
       children:
       - widget: SmallButton

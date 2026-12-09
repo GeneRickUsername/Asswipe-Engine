@@ -28,8 +28,9 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item><b>Roll</b>: the same turn on the ground with <c>Roll_Front</c> and <c>Roll_Side</c>, interpolated by the roll's
 /// angle to the body, so it always goes over a shoulder; the tucked body is kept on the floor.</item>
 /// <item><b>Acceleration tilt</b>: the whole body leans about the feet by <see cref="CombatMovementComponent.Tilt"/>.</item>
-/// <item><b>Wall run</b>: the run cycle keeps going (its surveyor wheel turns with the speed along the wall) and the body
-/// leans out from the wall about the hips, so the feet run on the wall instead of the body sliding along it.</item>
+/// <item><b>Wall run</b>: along the wall, straight up it, or anything between. The body leans out from the wall about the
+/// hips (back from it going up), the arms keep the run key's pump, and the feet are IK on the face: a surveyor wheel in the
+/// run's direction on the wall, planted below the hips and swinging off the face between steps. Hands are kept out of it.</item>
 /// <item><b>Ledge</b>: <c>Ledge_Hang</c>, with the hands put on the edge by IK and stepping along it as it shimmies (a surveyor
 /// wheel for the hands); the pull-up keeps the hands on the edge while the body rises and blends into <c>Crouch</c>.</item>
 /// <item><b>Get-up</b>: out of a ragdoll, <c>GetUp_FaceDown</c> (hands and knees) or <c>GetUp_FaceUp</c> (sitting) by which way
@@ -126,6 +127,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // The debug values follow the player (every rig runs through here; the last one would win otherwise).
         bool record = move.PlayerControlled;
         if (record) { LastTilt = tilt; LastCrouchWeight = 0f; LastFlipTuck = 0f; }
+        if (_nearWalls.TryGetValue(rig, out var staleWalls)) staleWalls.Clear(); // found again below when it applies
 
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _hang.ContainsKey(rig))
         {
@@ -133,7 +135,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         }
         float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
 
-        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f) return;
+        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None)
+        {
+            if (RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
+            return;
+        }
         float angle = 0f;        // whole-body turn this frame, degrees
         Vector3 turnAxis = Vector3.UnitX;
         bool grounded = false;   // a ground roll: keep the tucked body on the floor
@@ -256,6 +262,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                                               Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -tilt.Y * deg));
             RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, lean, Vector3.Zero, Vector3.Zero);
         }
+
+        // Last: nothing of the posed body inside a wall (a wall run places its own limbs on the face).
+        if (move.Mode != MovementMode.WallRun) KeepOffWalls(rig, rootBone, ev, record);
+        else _nearWalls.Remove(rig);
     }
 
     /// <summary>
@@ -433,6 +443,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (_locks.Count > 4096) _locks.Clear();
 
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
+        else if (_wall.ContainsKey(rig)) ClaimWallLimbs(rig, in move, chains);
+        if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
+            PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);
     }
 
     // ---------------------------------------------------------------------------------------------------------

@@ -202,6 +202,17 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Highest step the character walks up without jumping (m).</summary>
     public float StepHeight;
     /// <summary>
+    /// How close the body centre may come to a wall (m). It is pushed back out to this every step, in every direction, so
+    /// the shoulders, arms and knees never end up inside a wall however the body comes at it.
+    /// </summary>
+    public float WallClearance;
+    /// <summary>Distance the body centre is held from the wall while wall running (m): the feet reach the wall below it.</summary>
+    public float WallRunDistance;
+    /// <summary>Gravity multiplier running straight up a wall (side runs use <see cref="WallRunGravityScale"/>, between blend).</summary>
+    public float WallClimbGravityScale;
+    /// <summary>How much of the speed into the wall turns into speed up it when a wall run starts (head-on = straight up).</summary>
+    public float WallRunRedirect;
+    /// <summary>
     /// Ledge grab (Overgrowth, <i>Animation Bootcamp</i> 11:37): in the air against a wall whose top is within reach, the
     /// hands catch the edge. One keyframe (Ledge_Hang); the hands, the shimmy along the edge and the pull-up are IK.
     /// </summary>
@@ -232,6 +243,11 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public Vector3 WallNormal;
     [YamlIgnore] public bool WallIsFront;
     [YamlIgnore] public float WallRunTime;
+    /// <summary>
+    /// Wall run direction in the wall plane: 0 along it (left or right), 1 straight up. Set from the run's velocity each
+    /// step; above ~0.55 the body faces the wall (<see cref="WallIsFront"/>).
+    /// </summary>
+    [YamlIgnore] public float WallVertical;
     /// <summary>Get-up in progress (None otherwise) and seconds since it began.</summary>
     [YamlIgnore] public GetUpKind GetUpKind;
     [YamlIgnore] public float GetUpTime;
@@ -342,10 +358,11 @@ public struct CombatMovementComponent : IComponent
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
+        WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;
         GetUpHold = 0.75f; GetUpRise = 0.8f;
         LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
         Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;
-        WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
+        WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; WallVertical = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;
         Crouch = 0f; CrouchVelocity = 0f; EvadeTime = 0f; Facing = 1; Initialized = false; InFreeZone = false;
         FollowLook = false; TurningInPlace = false; CameraRelativeMove = false;

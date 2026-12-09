@@ -175,6 +175,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
         UpdateSequencer();
         if (_uiDirty) RefreshUi();
+        SyncPoseDropdown();
         BuildProps();
         _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
@@ -200,6 +201,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _rotationButton = Proto.FindWidget(root, "RotationButton");
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
         AttachSequencer(root);
+        AttachPoseDropdown(root);
         _rows.Clear();
         _markers.Clear();
 
@@ -247,6 +249,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _markers.Clear();
         _dragEffector = -1;
         DetachSequencer();
+        DetachPoseDropdown();
     }
 
     private void EnsureCamera()
@@ -642,6 +645,15 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             case "anim:pose-next":
                 if (_poseIds.Count == 0) break;
                 _poseIndex = (_poseIndex + (action.EndsWith("next") ? 1 : -1) + _poseIds.Count) % _poseIds.Count;
+                _poseDropdownOpen = false;
+                break;
+
+            case "anim:pose-dropdown":
+                TogglePoseDropdown();
+                break;
+
+            case "anim:pose-pick":
+                PickPoseFromDropdown(widget);
                 break;
 
             case "anim:pose-load":
@@ -1147,7 +1159,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         SetText(_hopsLabel, $"{_hops} hops");
         SetText(_rotationButton, SelectedUsesRotation ? "Rotation on" : "Rotation off");
         SetText(_gizmoSpaceButton, Gizmo.Local ? "Local" : "World");
-        SetText(_poseLabel, _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : "(no poses)");
+        SetText(_poseLabel, PoseButtonText());
         RefreshSequencerUi();
 
         if (HasSelection())

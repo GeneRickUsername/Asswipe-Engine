@@ -160,18 +160,19 @@
   # under-damped spring behind the final pose, so the arms wobble when he runs, turns, lands or changes animation, and
   # settle back onto the keys at rest. 0 = rigid, 1 = loosest (softFrequency). Parents first carry their children.
   - type: SecondaryMotion
-    stiffFrequency: 14.0
-    softFrequency: 3.2
-    dampingRatio: 0.45
-    maxAngle: 35.0
+    stiffFrequency: 16.0
+    softFrequency: 6.0
+    dampingRatio: 1.0
+    maxAngle: 14.0
+    inertia: 0.15
     bones:
-    - { bone: "upper_arm.L", softness: 0.35 }
-    - { bone: "upper_arm.R", softness: 0.35 }
-    - { bone: "forearm.L", softness: 0.5 }
-    - { bone: "forearm.R", softness: 0.5 }
-    - { bone: "hand.L", softness: 0.6 }
-    - { bone: "hand.R", softness: 0.6 }
-    - { bone: "head", softness: 0.12 }
+    - { bone: "upper_arm.L", softness: 0.2 }
+    - { bone: "upper_arm.R", softness: 0.2 }
+    - { bone: "forearm.L", softness: 0.3 }
+    - { bone: "forearm.R", softness: 0.3 }
+    - { bone: "hand.L", softness: 0.35 }
+    - { bone: "hand.R", softness: 0.35 }
+    - { bone: "head", softness: 0.08 }
   # Unarmed locomotion on the 13 keyframes (Assets/Prototypes/Poses), Overgrowth-style:
   #   Idle, Crouch, Walk/Run/CrouchWalk x (Apart, Together), Roll_Side, Roll_Front, Jump_Up, Jump_Land, Flip.
   # Each stride is two authored keys, feet apart (left foot forward) and feet together (legs passing); the other half of the
