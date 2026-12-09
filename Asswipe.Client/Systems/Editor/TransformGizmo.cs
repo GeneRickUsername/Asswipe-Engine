@@ -32,6 +32,8 @@ public sealed class TransformGizmo
     public bool ShowMove = true, ShowRotate = true;
     /// <summary>Scale handles (off by default: only editors that pass a scale to <see cref="Update(ref Vector3D{double}, ref Quaternion, ref Vector3, Vector3D{double}, bool)"/> show them).</summary>
     public bool ShowScale;
+    /// <summary>Which per-axis scale handles (bits 0..2 = X, Y, Z) are shown when <see cref="ShowScale"/> is set.</summary>
+    public int ScaleAxes = 0b111;
     /// <summary>Snap steps (0 = off): metres for moves, degrees for turns, scale units (0.05 = 5%) for scaling.</summary>
     public float MoveSnap, RotateSnapDegrees, ScaleSnap;
     /// <summary>Smallest scale a drag can reach on any axis.</summary>
@@ -264,6 +266,7 @@ public sealed class TransformGizmo
             // The cube tips win over the arrows and rings they sit next to.
             for (int i = 0; i < 3; i++)
             {
+                if ((ScaleAxes & (1 << i)) == 0) continue;
                 var tip = pos + (ScaleAxis(i, rot) * size * ScaleTip).ToDouble();
                 if (EditorViewport.TryProject(tip, out var s, 100f) && Vector2.Distance(mouse, s) < PickRadiusPx + 3f) return Handle.ScaleX + i;
             }
@@ -400,6 +403,7 @@ public sealed class TransformGizmo
         {
             for (int i = 0; i < 3; i++)
             {
+                if ((ScaleAxes & (1 << i)) == 0) continue;
                 bool isHot = hot == Handle.ScaleX + i;
                 var color = isHot ? HotColor : AxisColors[i];
                 Vector3 a = ScaleAxis(i, rot);

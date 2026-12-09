@@ -124,6 +124,75 @@ public sealed class CombatMovementSystem : EntitySystem
             // Structural change last, after every ref into the entity is done.
             if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
         }
+        Bump(dt);
+    }
+
+    // =========================================================================================================
+    // Bumpers between characters
+    // =========================================================================================================
+
+    /// <summary>Characters closer than twice this (m, across the ground) push apart.</summary>
+    public float BumperRadius = 0.3f;
+    /// <summary>Share of the overlap resolved per frame (soft: a crowd settles over a few frames instead of popping).</summary>
+    public float BumperStiffness = 0.6f;
+    /// <summary>Vertical reach (m) of a character's bumper: above it (a jump over someone) the two do not touch.</summary>
+    public float BumperHeight = 1.6f;
+
+    private readonly List<(Entity E, Vector3D<double> Pos, Vector3 Up, float Mass, bool Ours)> _bumpers = new();
+
+    /// <summary>
+    /// Characters moved kinematically and nothing kept them apart, so two could walk into (and through) each other. Each
+    /// overlapping pair is pushed apart across the ground, split by mass (all of it onto ours when the other one is a
+    /// replicated character this client does not simulate), and the closing part of their velocities is removed.
+    /// </summary>
+    private void Bump(float dt)
+    {
+        _bumpers.Clear();
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>() || IsDisabled(e)) continue;
+            var pos = e.Get<TransformComponent>().Position;
+            bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>();
+            _bumpers.Add((e, pos, UpAt(pos), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
+        }
+        float reach = 2f * BumperRadius;
+        for (int i = 0; i < _bumpers.Count; i++)
+        for (int j = i + 1; j < _bumpers.Count; j++)
+        {
+            var a = _bumpers[i]; var b = _bumpers[j];
+            if (!a.Ours && !b.Ours) continue;
+            Vector3 d = (b.Pos - a.Pos).ToFloat();
+            Vector3 up = a.Up;
+            float vertical = Vector3.Dot(d, up);
+            if (MathF.Abs(vertical) > BumperHeight) continue;
+            Vector3 across = d - up * vertical;
+            float dist = across.Length();
+            if (dist >= reach) continue;
+            Vector3 n;
+            if (dist > 1e-4f) n = across / dist;
+            else
+            {
+                // Exactly on top of each other: split along any direction on the ground (stable per pair).
+                n = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ));
+            }
+            float push = (reach - dist) * Math.Clamp(BumperStiffness, 0f, 1f);
+            float shareA = a.Ours && b.Ours ? b.Mass / (a.Mass + b.Mass) : a.Ours ? 1f : 0f;
+            float shareB = 1f - shareA;
+            if (shareA > 0f) Shove(a.E, -n * push * shareA, -n);
+            if (shareB > 0f) Shove(b.E, n * push * shareB, n);
+            _bumpers[i] = (a.E, a.E.Get<TransformComponent>().Position, a.Up, a.Mass, a.Ours);
+            _bumpers[j] = (b.E, b.E.Get<TransformComponent>().Position, b.Up, b.Mass, b.Ours);
+        }
+    }
+
+    /// <summary>Moves a character by <paramref name="offset"/> and drops the part of its velocity heading against <paramref name="away"/>.</summary>
+    private static void Shove(Entity e, Vector3 offset, Vector3 away)
+    {
+        ref var t = ref e.Get<TransformComponent>();
+        t.Position += offset.ToDouble();
+        ref var move = ref e.Get<CombatMovementComponent>();
+        float closing = Vector3.Dot(move.Velocity, away);
+        if (closing < 0f) move.Velocity -= away * closing;
     }
 
     // =========================================================================================================
@@ -213,13 +282,24 @@ public sealed class CombatMovementSystem : EntitySystem
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
         speed = LowSpeed(in move, speed);
 
-        // ------------------------------------------------------------------ stance tiers (crouch -> hands and knees -> prone)
-        if (intent.StanceDown && move.Grounded && move.Maneuver == Maneuver.None)
-            move.StanceLevel = Math.Min(3, Math.Max(move.StanceLevel, 1) + 1);
+        // ------------------------------------------------------------------ stance chain (idle -> crouch -> duck -> prone)
+        // Tab goes prone. It sets the target tier only: StepCrouch walks the body down the chain one spring at a time (the
+        // crouch first, then down onto the hands, then onto the belly), so it never phases straight from standing to prone.
+        if (intent.StanceDown && move.Grounded && move.Maneuver == Maneuver.None && move.GetUpStage == 0)
+            move.StanceLevel = 3;
+        if (move.GetUpStage > 0)
+        {
+            StepGetUp(ref move, dt);
+            intent.Move = Vector2.Zero; intent.Jump = false; intent.Dodge = 0; intent.Backstep = false; intent.QuickDuck = false;
+            intent.Roll = false; intent.Run = false; rollPressed = false; runRoll = false;
+            speed = 0f;
+        }
         if (intent.Jump && move.StanceLevel > 0 && move.Grounded && move.Maneuver == Maneuver.None && !(move.StanceLevel == 1 && intent.Duck))
         {
-            // Jump climbs one tier back up instead of jumping (prone -> hands and knees -> crouch -> standing).
-            move.StanceLevel--;
+            // Jump climbs back up instead of jumping. From prone it is the timed get-up (prone -> duck -> crouch -> idle,
+            // a hold at each stage); from the duck or the crouch it climbs one tier.
+            if (move.StanceLevel >= 3 && move.GetUpStage == 0) { move.StanceLevel = 2; move.GetUpStage = 2; move.GetUpTime = 0f; }
+            else if (move.GetUpStage == 0) move.StanceLevel--;
             intent.Jump = false;
         }
         if (move.Low > 0.3f)
@@ -605,8 +685,9 @@ public sealed class CombatMovementSystem : EntitySystem
 
         if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip)
         {
-            // Touched down mid-flip: finish the turn as a ground roll (or land on the feet if it is nearly round).
-            if (move.RollAngle < 300f)
+            // Touched down mid-flip: finish the turn as a ground roll from the angle it has reached (even the last few
+            // degrees: with the slower 0.9 s flip a landing near the end is common, and ending there snapped it upright).
+            if (move.RollAngle < 358f)
             {
                 float angle = MathF.Max(0f, move.RollAngle);
                 StartRoll(ref move, move.ManeuverDirection, MathF.Max(hVel.Length(), move.RollMinSpeed), forward, right, fromCrouch: false);
@@ -617,8 +698,9 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         if (move.Grounded && !wasGrounded)
         {
-            // Landing: the knees take it (crouch spring kick), then spring back up.
-            move.CrouchVelocity += fallSpeed * move.LandingCompression * move.CrouchFrequency;
+            // Landing: the knees take it through the crouch spring, then spring back up. The kick is queued and fed in over
+            // LandingPulseTime (a short force, not an instant velocity change), so the first grounded frame does not jump.
+            move.LandingPending += fallSpeed * move.LandingCompression * move.CrouchFrequency;
             if (move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight) EndManeuver(ref move);
         }
         StepManeuver(ref move, dt);
@@ -672,10 +754,17 @@ public sealed class CombatMovementSystem : EntitySystem
             loco.Crawl = Math.Clamp(move.Low, 0f, 1f);
             loco.Prone = Math.Clamp(move.Low - 1f, 0f, 1f);
             if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
-            if (groundSpeed > 0.05f) loco.MoveDirection = hVel / groundSpeed;
-            // Backstepping: moving against the facing plays the gait backwards (with hysteresis, so a strafe never flickers).
-            float along = groundSpeed > 0.3f ? Vector3.Dot(hVel / groundSpeed, Forward(up, move.Yaw)) : 0f;
-            loco.Reverse = feetMoving && (loco.Reverse ? along < -0.2f : along < -0.4f);
+            // Backstepping: moving against the facing runs the gait cycle backwards. The flag follows the direction (cosine to
+            // the facing, with hysteresis so a strafe never flickers) and changes in the same frame as the move direction does
+            // when the velocity passes through zero, so the stride direction the feet use (MoveDirection, flipped when
+            // reversing) stays on the facing side and the phase simply starts running the other way: no leg swap. It is kept,
+            // not reset, while nearly stopped (the old reset swapped the legs on every stop after a backstep).
+            if (groundSpeed > 0.05f)
+            {
+                loco.MoveDirection = hVel / groundSpeed;
+                float cos = Vector3.Dot(hVel / groundSpeed, Forward(up, move.Yaw));
+                loco.Reverse = loco.Reverse ? cos < 0.2f : cos < -0.2f;
+            }
         }
 
         _rollWasHeld[entity] = move.Intent.Roll;
@@ -707,6 +796,8 @@ public sealed class CombatMovementSystem : EntitySystem
         // One turn, Overgrowth-style: speed / radius like a ball, but at least a brisk ~0.55 s turn at the slowest roll.
         float turnRate = MathF.Max(move.RollSpeed / MathF.Max(0.1f, move.RollRadius) * (180f / MathF.PI), 650f);
         move.RollDuration = 360f / turnRate;
+        move.RollContinued = false;
+        move.RollContinues = WillContinue(ref move);
         move.RollHeld = true;
         move.RollFromCrouch = fromCrouch;
         Vector3 d = move.ManeuverDirection;
@@ -726,12 +817,50 @@ public sealed class CombatMovementSystem : EntitySystem
         move.RollHeld = intent.Roll || (move.RollFromCrouch && intent.Duck);
         move.RollSpeed = MathF.Max(move.RollMinSpeed, move.RollSpeed - move.RollFriction * dt);
         if (move.RollDuration <= 1e-3f) move.RollDuration = 360f / 650f;
-        move.RollPhase = MathF.Min(1f, move.RollPhase + dt / move.RollDuration);
-        move.RollAngle = 360f * RollCurve(move.RollPhase, move.RollEase);
+        float raw = move.RollPhase + dt / move.RollDuration;
+        if (move.RollContinues && raw >= 1f)
+        {
+            // Still fast: no slowing for a get-up; the next turn starts where this one ends (the time left over this
+            // step carries into it), at the speed the roll has now. A whole turn on is the same orientation.
+            float left = (raw - 1f) * move.RollDuration;
+            move.RollContinued = true;
+            move.RollDuration = TurnDuration(in move, move.RollSpeed);
+            move.RollContinues = WillContinue(ref move);
+            raw = left / move.RollDuration;
+        }
+        move.RollPhase = MathF.Min(1f, raw);
+        move.RollAngle = 360f * TurnCurve(move.RollPhase, move.RollEase, move.RollContinued, move.RollContinues, move.RollEndSlope);
+        if (move.RollContinues) return move.RollSpeed;
         float outT = Math.Clamp((move.RollPhase - 0.66f) / 0.34f, 0f, 1f);
         float speed = move.RollSpeed + (MathF.Max(0f, exitSpeed) - move.RollSpeed) * (outT * outT * (3f - 2f * outT));
         if (move.RollPhase >= 1f) { move.RollAngle = 360f; EndManeuver(ref move); }
         return speed;
+    }
+
+    /// <summary>Whether the roll will still be at least <see cref="CombatMovementComponent.RollContinueSpeed"/> after this turn.</summary>
+    public static bool WillContinue(ref CombatMovementComponent move)
+    {
+        float endSpeed = MathF.Max(move.RollMinSpeed, move.RollSpeed - move.RollFriction * move.RollDuration);
+        move.RollEndSlope = move.RollDuration / TurnDuration(in move, endSpeed);
+        return move.RollContinueSpeed > 0f && endSpeed >= move.RollContinueSpeed;
+    }
+
+    /// <summary>One turn's length (s) at <paramref name="speed"/>: speed / radius like a ball, at least a brisk ~0.55 s turn.</summary>
+    public static float TurnDuration(in CombatMovementComponent move, float speed) =>
+        360f / MathF.Max(speed / MathF.Max(0.1f, move.RollRadius) * (180f / MathF.PI), 650f);
+
+    /// <summary>
+    /// One turn of a (possibly multi-turn) roll as a cubic Hermite: the end slopes are 1 - ease where the roll starts or
+    /// stops and, where it joins another turn, the ratio of the two turns' lengths (<paramref name="joinSlope"/>), so the
+    /// turn rate runs on into the next turn: a chain of turns has no stop-and-go between them.
+    /// </summary>
+    public static float TurnCurve(float u, float ease, bool continuedFrom, bool continuesInto, float joinSlope = 1f)
+    {
+        u = Math.Clamp(u, 0f, 1f);
+        float e = Math.Clamp(ease, 0f, 1f);
+        float m0 = continuedFrom ? 1f : 1f - e, m1 = continuesInto ? Math.Clamp(joinSlope, 0.5f, 1.5f) : 1f - e;
+        float u2 = u * u, u3 = u2 * u;
+        return (u3 - 2f * u2 + u) * m0 + (-2f * u3 + 3f * u2) + (u3 - u2) * m1;
     }
 
     /// <summary>Ground roll turn curve: linear progress <paramref name="u"/> mixed toward smoothstep by <paramref name="ease"/>.</summary>
@@ -798,13 +927,42 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.Maneuver == Maneuver.None) return;
         move.ManeuverTime += dt;
         // A roll is open-ended (StepRoll ends it); rolling off an edge drops out of it into a fall.
-        if (move.Maneuver == Maneuver.Roll) { if (!move.Grounded) EndManeuver(ref move); return; }
+        if (move.Maneuver == Maneuver.Roll) { if (!move.Grounded) RollOffLedge(ref move); return; }
         if (move.Maneuver == Maneuver.AirFlip) return; // ends after its turn, or becomes a roll on touch-down
         // Leaps end on landing; a leap that lands nowhere (off a ledge) gives up after a while.
         float limit = move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight ? move.ManeuverLength * 2.5f : move.ManeuverLength;
         // A back leap still in the air when its time is up (dropped off a ledge) waits for the ground, up to 2.5x.
         if (move.Maneuver == Maneuver.BackLeap && !move.Grounded) limit = move.ManeuverLength * 2.5f;
         if (move.ManeuverTime >= limit) EndManeuver(ref move);
+    }
+
+    /// <summary>
+    /// Rolled off an edge: the ground roll becomes an air roll (the flip) at the same angle, so the body keeps turning in
+    /// the air, finishes the turn and then falls (or lands into a ground roll again if it touches down mid-turn).
+    /// </summary>
+    public static void RollOffLedge(ref CombatMovementComponent move)
+    {
+        float angle = Math.Clamp(move.RollAngle, 0f, 360f);
+        move.Maneuver = Maneuver.AirFlip;
+        move.RollContinues = false;
+        move.RollPhase = InverseFlipCurve(angle / 360f, move.FlipAnticipation);
+        move.RollAngle = angle;
+    }
+
+    /// <summary>Progress at which <see cref="FlipCurve"/> reaches <paramref name="value"/> on its rising part (after the wind-up dip).</summary>
+    public static float InverseFlipCurve(float value, float anticipation)
+    {
+        value = Math.Clamp(value, 0f, 1f);
+        // The wind-up's lowest point: d/dx of x^2((s+1)x - s) = 0 at x = 2s / (3(s+1)), u = x / 2.
+        float s = MathF.Max(0f, anticipation);
+        float lo = s / (3f * (s + 1f)), hi = 1f;
+        if (FlipCurve(lo, anticipation) >= value) return lo;
+        for (int i = 0; i < 24; i++)
+        {
+            float mid = 0.5f * (lo + hi);
+            if (FlipCurve(mid, anticipation) < value) lo = mid; else hi = mid;
+        }
+        return 0.5f * (lo + hi);
     }
 
     /// <summary>The crouch spring's target: held crouch, a quick duck's dip (deeper than a crouch, then back up), a roll.</summary>
@@ -831,18 +989,88 @@ public sealed class CombatMovementSystem : EntitySystem
 
     private static void StepCrouch(ref CombatMovementComponent move, in MovementIntent intent, float dt)
     {
+        if (move.LandingPending > 0f)
+        {
+            // Spread the landing kick: the share of what is left that this step's slice of the pulse carries.
+            float pulse = MathF.Max(0.01f, move.LandingPulseTime);
+            float share = move.LandingPending * Math.Clamp(dt / pulse, 0f, 1f) * 1.6f;
+            share = MathF.Min(share, move.LandingPending);
+            move.CrouchVelocity += share;
+            move.LandingPending -= share;
+            if (move.LandingPending < 1e-3f) move.LandingPending = 0f;
+        }
+
         // Tiers below the crouch: a spring-damper too (LowFrequency / LowDamping), slightly underdamped so getting down onto
         // the hands or the belly settles with a little follow-through instead of a linear slide between the poses.
+        // The chain is travelled in order: the low spring only heads down once the crouch is (nearly) in, and the crouch only
+        // lets go once the low spring is back up, so idle -> crouch -> duck -> prone (and back) passes through every stage.
         float lowTarget = move.Maneuver == Maneuver.None ? Math.Clamp(move.StanceLevel - 1, 0, 2) : 0f;
-        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Low, ref move.LowVelocity, lowTarget, move.LowFrequency, move.LowDamping, dt);
+        if (lowTarget > move.Low && move.Crouch < 0.85f) lowTarget = move.Low > 0.02f ? move.Low : 0f;
+        if (lowTarget > 1f && move.Low < 0.9f) lowTarget = 1f; // down onto the hands (the duck) before the belly
+        if (move.GetUpStage > 0 && move.GetUpRate > 0f)
+        {
+            // Getting up: the target slides to the next stage instead of stepping there (no jolt at the start of a push).
+            float stepT = move.GetUpRate * dt;
+            move.GetUpLowTarget += Math.Clamp(lowTarget - move.GetUpLowTarget, -stepT, stepT);
+            lowTarget = move.GetUpLowTarget;
+        }
+        else move.GetUpLowTarget = move.Low;
+        float lowFreq = move.GetUpStage > 0 && move.GetUpLowFrequency > 0f ? move.GetUpLowFrequency : move.LowFrequency;
+        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Low, ref move.LowVelocity, lowTarget, lowFreq, move.LowDamping, dt);
         move.Low = Math.Clamp(move.Low, 0f, 2.1f);
+        if (lowTarget <= move.Low && move.LowVelocity > 0f && move.Crouch < 0.85f) move.LowVelocity = 0f;
 
         // The stance's crouch stays under a quick duck (the duck's chain does its own bending on top).
         bool stanceHolds = move.Maneuver is Maneuver.None or Maneuver.QuickDuck;
         float target = MathF.Max(CrouchTarget(move, intent.Duck), move.StanceLevel >= 1 && stanceHolds ? 1f : 0f);
+        if (move.Low > 0.05f) target = 1f; // still on the hands or the belly: the crouch holds
         float freq = move.CrouchFrequency;
         Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, freq, move.CrouchDamping, dt);
         move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);
+    }
+
+    /// <summary>
+    /// Starts the timed get-up from lying on the ground: the body is put at the prone end of the stance chain (the
+    /// recovery snapshot blends the ragdoll's pose into it), then <see cref="StepGetUp"/> walks it up stage by stage.
+    /// <paramref name="quick"/> (the Overgrowth pop-up) starts crouched instead and stands straight from there.
+    /// </summary>
+    /// <paramref name="settle"/> is how long the ragdoll snapshot takes to blend into the prone pose: the body stays prone
+    /// until it has (plus <see cref="CombatMovementComponent.GetUpProneHold"/>), so the lift never stacks on that blend.
+    public static void BeginGetUp(ref CombatMovementComponent move, bool quick, float settle = 0f)
+    {
+        move.Maneuver = Maneuver.None;
+        move.Velocity = Vector3.Zero;
+        move.Crouch = 1f; move.CrouchVelocity = 0f; move.LandingPending = 0f;
+        move.LowVelocity = 0f;
+        if (quick) { move.Low = 0f; move.StanceLevel = 0; move.GetUpStage = 0; return; }
+        move.Low = 2f;
+        move.StanceLevel = 3;
+        move.GetUpStage = 3;
+        move.GetUpLowTarget = 2f;
+        move.GetUpTime = -MathF.Max(0f, settle);
+    }
+
+    /// <summary>One get-up stage per tier: hold, step the target up a tier once the springs have arrived, repeat.</summary>
+    public static void StepGetUp(ref CombatMovementComponent move, float dt)
+    {
+        move.GetUpTime += dt;
+        switch (move.GetUpStage)
+        {
+            case 3:
+                if (move.GetUpTime >= move.GetUpProneHold) { move.StanceLevel = 2; move.GetUpStage = 2; move.GetUpTime = 0f; }
+                break;
+            case 2:
+                if (MathF.Abs(move.Low - 1f) > 0.08f) move.GetUpTime = 0f; // still pushing up onto the hands
+                else if (move.GetUpTime >= move.GetUpDuckHold) { move.StanceLevel = 1; move.GetUpStage = 1; move.GetUpTime = 0f; }
+                break;
+            case 1:
+                if (move.Low > 0.05f) move.GetUpTime = 0f;          // still coming up off the hands
+                else if (move.GetUpTime >= move.GetUpCrouchHold) { move.StanceLevel = 0; move.GetUpStage = 0; move.GetUpTime = 0f; }
+                break;
+            default:
+                move.GetUpStage = 0;
+                break;
+        }
     }
 
     private void Initialize(Entity entity, ref CombatMovementComponent move, in TransformComponent transform, Vector3 up)

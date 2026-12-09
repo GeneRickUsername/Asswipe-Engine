@@ -6,6 +6,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
@@ -556,6 +557,84 @@ public sealed class RagdollSystem : EntitySystem
     }
 
     // =========================================================================================================
+    // Joint limits from the skeleton
+    // =========================================================================================================
+
+    /// <summary>Degrees of slack past (or, negative, inside) the IK limits. The limit springs are soft (30 Hz at the 60 Hz step) and the body's weight presses a folded knee a few degrees past its stop, so the stop sits 3 degrees inside the IK limit.</summary>
+    public float JointLimitSlack { get; set; } = -3f;
+
+    private readonly Dictionary<string, BoneJointDefinition> _jointScratch = new(StringComparer.Ordinal);
+    private Quaternion[] _restRotations = Array.Empty<Quaternion>();
+
+    /// <summary>
+    /// The joint for <paramref name="slot"/> with limits measured from the skeleton's rest pose: the child body's rest
+    /// orientation in its parent body's frame (<paramref name="restRelative"/>), and, where the rig has an
+    /// <see cref="IKJointConstraintComponent"/> for the bone, the IK limits (hinge range from straight, cone angle) turned
+    /// into ranges about that rest. Before this, the limits were measured from whatever pose the ragdoll started in, so
+    /// a knee that went limp half bent could fold back past straight or bend through the thigh.
+    /// </summary>
+    private BoneJointDefinition RestJoint(RagdollInstance instance, BodySlot slot, BodySlot parent, out Quaternion? restRelative)
+    {
+        restRelative = null;
+        var def = slot.Def.Joint;
+        var skeleton = _evaluation.GetBakedPoses(instance.Rig)?.Skeleton;
+        if (skeleton == null || skeleton.Count == 0 ||
+            !skeleton.TryFind(slot.Def.Bone, out int ci) || !skeleton.TryFind(parent.Def.Bone, out int pi)) return def;
+
+        if (_restRotations.Length < skeleton.Count) _restRotations = new Quaternion[skeleton.Count];
+        var rots = _restRotations.AsSpan(0, skeleton.Count);
+        skeleton.ForwardRotations(skeleton.Rest, rots);
+        Quaternion childBone = rots[ci], parentBone = rots[pi];
+        Quaternion childBody = Quaternion.Concatenate(ShapeRotation(slot.Def), childBone);
+        Quaternion parentBody = Quaternion.Concatenate(ShapeRotation(parent.Def), parentBone);
+        restRelative = Quaternion.Normalize(Quaternion.Concatenate(childBody, Quaternion.Inverse(parentBody)));
+
+        if (!skeleton.Constraints.TryGetValue(slot.Def.Bone, out var ik) || ik.Type == IKConstraintType.None) return def;
+        var joint = CopyJoint(slot.Def.Bone, def);
+        float slack = JointLimitSlack;
+        if (ik.Type == IKConstraintType.Hinge && def.Kind == RagdollJointKind.Hinge)
+        {
+            // IK hinge angles are measured from straight (child along the parent bone), positive = flexion about the
+            // bone's axis. The joint measures from rest, so subtract the rest bend; flip if the two axes disagree.
+            Vector3 hingeLocal = def.HingeAxis.LengthSquared() > 1e-8f ? Vector3.Normalize(def.HingeAxis) : Vector3.UnitX;
+            Vector3 ikAxis = ik.HingeAxis.LengthSquared() > 1e-8f ? Vector3.Normalize(ik.HingeAxis) : Vector3.UnitX;
+            float sign = Vector3.Dot(hingeLocal, ikAxis) < 0f ? -1f : 1f;
+            Vector3 axis = Vector3.Transform(hingeLocal, childBone);
+            int bendParent = skeleton.Parents[ci] >= 0 ? skeleton.Parents[ci] : pi;
+            float rest = SignedAngle(Vector3.Transform(Vector3.UnitY, rots[bendParent]), Vector3.Transform(Vector3.UnitY, childBone), axis) * 180f / MathF.PI;
+            float lo = sign > 0 ? ik.MinAngleDegrees : -ik.MaxHingeAngleDegrees;
+            float hi = sign > 0 ? ik.MaxHingeAngleDegrees : -ik.MinAngleDegrees;
+            joint.HingeMinDegrees = lo - rest - slack;
+            joint.HingeMaxDegrees = hi - rest + slack;
+        }
+        else if (ik.Type == IKConstraintType.Cone && def.Kind == RagdollJointKind.Ball && ik.MaxAngleDegrees > 0f)
+        {
+            joint.SwingLimitDegrees = Math.Clamp(MathF.Min(def.SwingLimitDegrees, ik.MaxAngleDegrees + slack), 1f, 179f);
+        }
+        return joint;
+    }
+
+    private BoneJointDefinition CopyJoint(string bone, BoneJointDefinition src)
+    {
+        if (!_jointScratch.TryGetValue(bone, out var j)) _jointScratch[bone] = j = new BoneJointDefinition();
+        j.Kind = src.Kind; j.SwingLimitDegrees = src.SwingLimitDegrees; j.TwistMinDegrees = src.TwistMinDegrees;
+        j.TwistMaxDegrees = src.TwistMaxDegrees; j.HingeAxis = src.HingeAxis; j.HingeMinDegrees = src.HingeMinDegrees;
+        j.HingeMaxDegrees = src.HingeMaxDegrees; j.Strength = src.Strength;
+        return j;
+    }
+
+    private static Quaternion ShapeRotation(BoneColliderDefinition def) =>
+        def.Rotation.LengthSquared() > 1e-12f ? Quaternion.Normalize(def.Rotation) : Quaternion.Identity;
+
+    private static float SignedAngle(Vector3 from, Vector3 to, Vector3 axis)
+    {
+        from -= axis * Vector3.Dot(from, axis); to -= axis * Vector3.Dot(to, axis);
+        if (from.LengthSquared() < 1e-10f || to.LengthSquared() < 1e-10f) return 0f;
+        from = Vector3.Normalize(from); to = Vector3.Normalize(to);
+        return MathF.Atan2(Vector3.Dot(Vector3.Cross(from, to), axis), Vector3.Dot(from, to));
+    }
+
+    // =========================================================================================================
     // Per frame
     // =========================================================================================================
 
@@ -620,7 +699,8 @@ public sealed class RagdollSystem : EntitySystem
             {
                 var parent = instance.Slots[slot.Parent];
                 var pivot = slot.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-                slot.Joint = _bepu.AddRagdollJoint(parent.Body.Handle, slot.Body.Handle, pivot, slot.AnimatedBoneRotation, slot.Def.Joint);
+                var joint = RestJoint(instance, slot, parent, out var restRelative);
+                slot.Joint = _bepu.AddRagdollJoint(parent.Body.Handle, slot.Body.Handle, pivot, slot.AnimatedBoneRotation, joint, restRelative);
             }
             else if (!needJoint && slot.Joint != null)
             {

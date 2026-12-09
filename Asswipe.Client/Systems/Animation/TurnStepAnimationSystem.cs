@@ -113,14 +113,14 @@ public sealed partial class TurnStepAnimationSystem : EntitySystem
                 foot.StepT = MathF.Min(1f, foot.StepT + dt / MathF.Max(0.05f, StepTime));
                 float t = foot.StepT * foot.StepT * (3f - 2f * foot.StepT);
                 var pos = foot.From + (ideal - foot.From) * t + (up * (StepHeight * MathF.Sin(MathF.PI * foot.StepT))).ToDouble();
-                spec.TargetPosition = pos; spec.Claimed = true;
+                spec.TargetPosition = pos;
                 if (foot.StepT >= 1f) { foot.Planted = ideal; foot.StepT = -1f; }
             }
             else
             {
                 // Planted: same height as the gait wants (terrain), but stays put across the ground.
                 double lift = Vector3D.Dot(ideal - foot.Planted, up.ToDouble());
-                spec.TargetPosition = foot.Planted + up.ToDouble() * lift; spec.Claimed = true;
+                spec.TargetPosition = foot.Planted + up.ToDouble() * lift;
             }
             chains[index[f]] = spec;
         }

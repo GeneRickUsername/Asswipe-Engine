@@ -537,6 +537,12 @@
     - widget: MenuButton
       components:
       - type: WidgetText
+        text: Options
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+    - widget: MenuButton
+      components:
+      - type: WidgetText
         text: Quit to main menu
       - type: WidgetStateColors
         normal: [0.40, 0.13, 0.13, 1.0]
@@ -590,7 +596,9 @@
         text: Toggle entity profiler
       - type: WidgetClickAction
         action: visualizer:toggle:EntityProfiler
+    # Back goes to the main menu; opened from the pause menu in game, SinglePlayerSystem points it (and Escape) back there.
     - widget: BackButton
+      name: OptionsBackButton
 
 # --- Controls (key bindings) ---------------------------------------------------------------------------
 # ControlsMenuSystem fills the list with one KeybindRow per action of the selected category. Click a binding to listen

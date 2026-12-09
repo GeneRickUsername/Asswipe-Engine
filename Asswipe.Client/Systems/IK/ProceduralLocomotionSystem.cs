@@ -148,11 +148,13 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             // Stance covers half a cycle and the planted foot sweeps one stride: the wheel turns by the distance travelled.
             float travel = loco.TravelFed ? MathF.Max(0f, loco.PendingTravel) : speed * dt;
             advance = travel / (2f * stride);
+            // Backstepping turns the wheel the other way (see PlaceIkTargets): the cycle is continuous through a reversal.
+            if (loco.Reverse) advance = -advance;
         }
         else
         {
             rate = isMoving ? loco.CycleSpeed * MathF.Max(0.25f, speed) : 0f;
-            advance = dt * rate;
+            advance = dt * rate * (loco.Reverse ? -1f : 1f);
         }
         loco.PendingTravel = 0f;
 
@@ -242,8 +244,11 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         if (loco.Limbs == null || loco.Limbs.Count == 0)
             return;
 
+        // Stride direction: the way we move, flipped to the facing side when backstepping. Together with the phase running
+        // backwards this keeps every foot target continuous when the character reverses (stride sign x phase direction).
         Vector3 flatMove = new(loco.MoveDirection.X, 0f, loco.MoveDirection.Z);
         Vector3 moveDir = flatMove.LengthSquared() > 1e-6f ? Vector3.Normalize(flatMove) : Vector3.UnitZ;
+        if (loco.Reverse) moveDir = -moveDir;
         Vector3 rightDir = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, moveDir));
 
         // Fresh world transform of the rig, kept in double.

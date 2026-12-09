@@ -20,7 +20,7 @@ namespace Asswipe.Client.Systems.UI.Screens;
 /// the standalone background map is dropped, <see cref="MapSystem"/> instantiates the map and its enemies, the player
 /// character is spawned at a player spawn under keyboard control and the combat camera takes over.
 ///
-/// <para>Escape in game opens "SinglePlayerPause" (resume, restart, back to the main menu, which unloads the map).
+/// <para>Escape in game opens "SinglePlayerPause" (resume, restart, options, back to the main menu, which unloads the map).
 /// Console: <c>maps</c> lists the folder, <c>map &lt;id&gt;</c> plays a map, <c>map unload</c> leaves.</para>
 /// </summary>
 public sealed class SinglePlayerSystem : EntitySystem
@@ -34,6 +34,7 @@ public sealed class SinglePlayerSystem : EntitySystem
 
     public const string ScreenId = "SinglePlayer";
     public const string PauseScreenId = "SinglePlayerPause";
+    public const string OptionsScreenId = "OptionsMenu";
     private const int MaxVisibleRows = 9;
     private const double DoubleClickSeconds = 0.4;
 
@@ -107,6 +108,25 @@ public sealed class SinglePlayerSystem : EntitySystem
             if (onlyGlobal && !global) continue;
             Handle(action, widget);
         }
+    }
+
+    /// <summary>
+    /// Options opened from the pause menu: its Back button and Escape lead back to the pause menu (the prototype's go to
+    /// the main menu, which would leave the map running behind it).
+    /// </summary>
+    [Event]
+    public void OnScreenChanged(ref UiScreenChangedEvent ev)
+    {
+        if (ActiveMap.Length == 0 || ev.ScreenId != OptionsScreenId || !ev.Root.IsAlive()) return;
+        if (ev.Root.Has<UiScreenComponent>())
+        {
+            var screen = ev.Root.Get<UiScreenComponent>();
+            screen.Back = PauseScreenId;
+            ev.Root.Set(screen);
+        }
+        var back = Proto.FindWidget(ev.Root, "OptionsBackButton");
+        if (back != Entity.Null && back.Has<WidgetClickActionComponent>())
+            back.Set(new WidgetClickActionComponent { Action = "screen:" + PauseScreenId });
     }
 
     private void HandleEscape()

@@ -184,19 +184,23 @@ public sealed class GaitSequenceSampler
         return true;
     }
 
-    /// <summary>Samples tiers a and b of <paramref name="gaits"/> at the phase and crossfades them into <paramref name="outA"/>.</summary>
+    /// <summary>
+    /// Samples tiers a and b of <paramref name="gaits"/> at the phase and crossfades them into <paramref name="outA"/>. A
+    /// backstep needs no mirrored read of the cycle: the phase itself runs backwards (ProceduralLocomotionSystem), so the
+    /// sampled pose, its spline tangents and the foot targets all stay continuous when the direction reverses.
+    /// </summary>
     private bool SampleTiers(PoseCache cache, List<GaitTierData> gaits, int a, int b, float weight, in ProceduralLocomotionComponent loco,
         Dictionary<string, BonePoseSample> working, Dictionary<string, BonePoseSample> outA, Dictionary<string, BonePoseSample> outB)
     {
         if (a < 0 || a >= gaits.Count) return false;
         var tierA = gaits[a];
-        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA, tierA.Durations, loco.Reverse);
+        bool hasA = SampleSequence(cache, tierA.Poses, loco.CurrentPhase, tierA.OverrideBlend ? tierA.Blend : loco.PoseBlend, working, outA, tierA.Durations, false);
 
         bool useB = b >= 0 && b < gaits.Count && b != a && MathF.Abs(weight) > 0.0001f;
         if (useB)
         {
             var tierB = gaits[b];
-            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB, tierB.Durations, loco.Reverse);
+            bool hasB = SampleSequence(cache, tierB.Poses, loco.CurrentPhase, tierB.OverrideBlend ? tierB.Blend : loco.PoseBlend, working, outB, tierB.Durations, false);
             if (!hasA && !hasB) return false;
 
             // An empty tier contributes the incoming (rest/base) pose, so crossfading into "IK only" still eases.
