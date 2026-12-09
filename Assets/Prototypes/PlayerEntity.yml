@@ -11,6 +11,19 @@
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
     meshPath: "Assets/Models/character.fbx"
+  # Skin (see Materials/MaterialSamples.yml for the slot fields). One Flesh slot: every triangle's UV1.x clamps to it, so
+  # the whole body is skin until character.fbx paints other slot indices into its second UV map (then add slots here).
+  # colorA is the base skin tone, colorB shows through the detail texture's red mask (flush, veins), colorC through its
+  # green mask (freckles, blemishes). Linear RGB 0..1.
+  - type: Material
+    slots:
+    - type: Flesh
+      colorA: [0.62, 0.42, 0.33]
+      colorB: [0.55, 0.30, 0.27]
+      colorC: [0.45, 0.28, 0.20]
+      dirty: 0.0
+      damage: 0.0
+      dirt: 0.0
   # - type: RigidBody
   # Bone colliders (hit zones) and ragdoll joints, authored in Editor Selector > Skeleton Collider Editor.
   # Bodies only exist while a hit reaction or knockdown simulates part or all of the skeleton.
