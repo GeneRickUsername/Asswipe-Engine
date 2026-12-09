@@ -23,6 +23,8 @@ namespace Asswipe.Client.Systems.Body;
 /// within <see cref="PenetrationDepth"/>; a blunt hit or an impact bruises organs near the hit point, and any head blow
 /// shakes the brain.</item>
 /// <item>Vital organs: a destroyed brain kills at once (the heart is CirculationSystem's).</item>
+/// <item>Death: characters have no hit points. <see cref="Kill"/> adds <see cref="DeadComponent"/> when the body fails
+/// (here, or from CirculationSystem for blood loss and a stopped heart) and sends a lethal hit so the body goes limp.</item>
 /// </list>
 /// Query a character's organs with <see cref="Organs"/>, <see cref="TryGetOrgan"/> and <see cref="OrganWorldCenter"/>.
 /// Runs at Main / -54 (after DamageSystem and HitReactionSystem).
@@ -165,9 +167,11 @@ public sealed class BodySystem : EntitySystem
         return world.GetTranslation() + Vector3.Transform(c.Offset, rotation).ToDouble();
     }
 
-    /// <summary>Heals every organ (respawn, editor reset).</summary>
+    /// <summary>Heals every organ and brings the character back to life (respawn, editor reset).</summary>
     public void Restore(Entity rig)
     {
+        _pendingDeaths.RemoveAll(p => p.Rig == rig);
+        if (IsDead(rig)) RemoveComponent<DeadComponent>(rig);
         foreach (var o in Organs(rig))
         {
             if (!SkeletonHierarchy.IsAlive(o)) continue;
@@ -268,24 +272,35 @@ public sealed class BodySystem : EntitySystem
         return dealt;
     }
 
-    /// <summary>Kills the character (health to 0, a lethal hit so the body goes limp). Deferred callers use <see cref="RequestDeath"/>.</summary>
+    /// <summary>
+    /// Kills the character: adds <see cref="DeadComponent"/> and sends a lethal hit so the body goes limp. Structural, so
+    /// callers inside event handlers or queries use <see cref="RequestDeath"/>.
+    /// </summary>
     public void Kill(Entity rig, string cause)
     {
-        if (!SkeletonHierarchy.IsAlive(rig)) return;
-        if (!rig.Has<HealthComponent>()) AddComponent(rig, new HealthComponent());
-        ref var health = ref rig.Get<HealthComponent>();
-        if (health.Initialized && health.Current <= 0f) return;
-        health.Initialized = true;
-        health.Current = 0f;
+        if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<DeadComponent>()) return;
+        AddComponent(rig, new DeadComponent(cause));
         LastDeathCause = cause;
         BonePoint(rig, "chest", out var point, out var dir);
         var hit = new CharacterHitEvent(rig, "chest", point, dir, 0f, 0f, HitFlags.Lethal);
         EventBus.Send(ref hit);
     }
 
+    /// <summary>True once the character is dead (<see cref="DeadComponent"/>).</summary>
+    public static bool IsDead(Entity rig) => SkeletonHierarchy.IsAlive(rig) && rig.Has<DeadComponent>();
+
+    /// <summary>Dead, or a death is queued for this system's next update (a destroyed brain, a failed circulation).</summary>
+    public bool IsDeadOrDying(Entity rig)
+    {
+        if (IsDead(rig)) return true;
+        foreach (var p in _pendingDeaths) if (p.Rig == rig) return true;
+        return false;
+    }
+
     /// <summary>Kills at the start of this system's next update (safe from inside event handlers and queries).</summary>
     public void RequestDeath(Entity rig, string cause)
     {
+        if (IsDead(rig)) return;
         foreach (var p in _pendingDeaths) if (p.Rig == rig) return;
         _pendingDeaths.Add((rig, cause));
     }

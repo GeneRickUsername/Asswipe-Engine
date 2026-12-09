@@ -61,7 +61,7 @@ public sealed partial class NerveSystem : EntitySystem
 
     private void Step(Entity rig, float dt)
     {
-        bool dead = rig.Has<HealthComponent>() && rig.Get<HealthComponent>().Dead;
+        bool dead = rig.Has<DeadComponent>();
         float oxygen = rig.Has<CirculationComponent>() ? rig.Get<CirculationComponent>().Oxygen : 1f;
         float brain = _body.Function(rig, OrganKind.Brain);
 
@@ -176,7 +176,7 @@ public sealed partial class NerveSystem : EntitySystem
         float pain = ev.Result.BodyDamage * n.Sensitivity * ZoneSensitivity(ev.Zone);
         n.Pain += pain;
 
-        if (ev.Lethal || n.Pain < n.ClutchPain) return;
+        if (_body.IsDeadOrDying(rig) || n.Pain < n.ClutchPain) return;
         var (point, dir, bone) = _lastHit.TryGetValue(rig, out var h) ? h : (default, Vector3.Zero, ev.Bone);
         _lastHit.Remove(rig);
         if (dir == Vector3.Zero) return;

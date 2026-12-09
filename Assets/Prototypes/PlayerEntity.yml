@@ -53,9 +53,8 @@
     deceleration: 7.0
     jumpSpeed: 5.2
     wallRunMaxTime: 1.1
-  # Shared damage model (DamageSystem): hit points, and armor plates authored in Editor Selector > Armor Editor.
-  - type: Health
-    max: 100
+  # Shared damage model (DamageSystem): armor plates authored in Editor Selector > Armor Editor. There are no hit points:
+  # the damage that gets through goes to the Body above (organs, blood, pain), and the character dies when that fails.
   - type: Armor
     profile: PlayerArmor
   # Armor sockets of this body (Editor Selector > Inventory Editor, "Save sockets to body"): where armor pieces are

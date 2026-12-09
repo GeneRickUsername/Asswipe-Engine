@@ -66,7 +66,7 @@ public sealed class BodyConsoleCommands : EntitySystem
         }
 
         var sb = new StringBuilder();
-        if (rig.Has<HealthComponent>()) sb.Append($"health {rig.Get<HealthComponent>().Current:0}/{rig.Get<HealthComponent>().Max:0}  ");
+        sb.Append(rig.Has<DeadComponent>() ? $"DEAD ({rig.Get<DeadComponent>().Cause})  " : "alive  ");
         if (rig.Has<NerveComponent>())
         {
             var n = rig.Get<NerveComponent>();

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
@@ -104,7 +105,7 @@ public sealed class FallSystem : EntitySystem
     {
         var move = rig.Get<CombatMovementComponent>();
         var ragdoll = rig.Get<RagdollComponent>();
-        bool dead = rig.Has<HealthComponent>() && rig.Get<HealthComponent>().Dead;
+        bool dead = rig.Has<DeadComponent>();
         float down = -move.Velocity.Y;
         state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;
         if (move.Grounded || dead || ragdoll.Mode != RagdollMode.Animated) return;

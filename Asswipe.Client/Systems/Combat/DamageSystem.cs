@@ -2,7 +2,9 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
@@ -28,9 +30,11 @@ public readonly record struct AppliedHit(CharacterRayHit Hit, DamageResult Resul
 /// <para>Hit detection ray/sweep-tests every character's bone colliders (their <see cref="RagdollProfilePrototype"/>) with
 /// <see cref="BoneColliderMath"/>, so animated characters need no physics bodies to be hit. Each hit finds the
 /// <see cref="ArmorComponent"/> plates covering that point, resolves them in <see cref="DamageModel"/> (projectiles through
-/// <see cref="BallisticPenetrationCalculatorSystem.ComputePenetrationMmSq"/>), wears the plates, lowers
-/// <see cref="HealthComponent"/>, then raises <see cref="CharacterHitEvent"/> (the hit reaction: flinch, partial, knockdown
-/// or limp, see HitReactionSystem) and <see cref="DamageDealtEvent"/>.</para>
+/// <see cref="BallisticPenetrationCalculatorSystem.ComputePenetrationMmSq"/>), wears the plates, then raises
+/// <see cref="CharacterHitEvent"/> (the hit reaction: flinch, partial, knockdown or limp, see HitReactionSystem) and
+/// <see cref="DamageDealtEvent"/>, from which the body (organs, blood, pain) takes the damage. There are no hit points: a
+/// hit is lethal when it destroys the brain (<see cref="BodySystem"/>); wounds kill later through blood loss or a stopped
+/// heart.</para>
 ///
 /// <para>Bullets that go fully through armor and still have speed over-penetrate: they leave the body at reduced speed and
 /// can hit the next character along the line.</para>
@@ -43,6 +47,7 @@ public sealed class DamageSystem : EntitySystem
     public DefenseDetail LastDefense { get; private set; }
 
     [Dependency] private BallisticPenetrationCalculatorSystem _ballistics = default!;
+    [Dependency] private BodySystem _body = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -56;
@@ -211,7 +216,7 @@ public sealed class DamageSystem : EntitySystem
 
     public ArmorMaterialPrototype? Material(string id) => Proto.TryIndex<ArmorMaterialPrototype>(id);
 
-    /// <summary>Resolves armor only (no health, no reaction): editor test shots and AI estimates.</summary>
+    /// <summary>Resolves armor only (no body damage, no reaction): editor test shots and AI estimates.</summary>
     public DamageResult Evaluate(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone) =>
         DamageModel.Resolve(input, surfaceNormal, stack, zone, Material, _ballistics.ComputePenetrationMmSq);
 
@@ -219,7 +224,7 @@ public sealed class DamageSystem : EntitySystem
     // Applying hits
     // =========================================================================================================
 
-    /// <summary>Resolves a hit on a character: armor, wear, health, reaction, events.</summary>
+    /// <summary>Resolves a hit on a character: armor, wear, reaction, events (the body takes the damage from DamageDealtEvent).</summary>
     public AppliedHit ApplyHit(in CharacterRayHit hit, DamageInput input, Entity attacker = default)
     {
         Entity target = hit.Target;
@@ -300,16 +305,12 @@ public sealed class DamageSystem : EntitySystem
             }
         }
 
-        // 3. Health (structural add first, then refs).
-        if (!target.Has<HealthComponent>()) AddComponent(target, new HealthComponent());
-        ref var health = ref target.Get<HealthComponent>();
-        if (!health.Initialized) { health.Current = health.Max; health.Initialized = true; }
-        bool wasDead = health.Current <= 0f;
-        health.Current = MathF.Max(0f, health.Current - result.BodyDamage);
-        bool lethal = !wasDead && health.Current <= 0f;
-        float healthLeft = health.Current;
-
-        if (lethal || wasDead) flags |= HitFlags.Lethal;
+        // 3. The body takes the damage (DamageDealtEvent: BodySystem's organs, CirculationSystem's bleeding, NerveSystem's
+        //    pain). There are no hit points: the hit kills when it destroys the brain (BodySystem), and the reaction to it
+        //    goes limp. A body that is already dead just takes the push.
+        bool wasDead = BodySystem.IsDead(target);
+        bool wasDying = _body.IsDeadOrDying(target);
+        if (wasDead) flags |= HitFlags.Lethal;
         if (result.Glancing) flags |= HitFlags.Glancing;
 
         // 4. Reaction and events.
@@ -317,8 +318,10 @@ public sealed class DamageSystem : EntitySystem
         var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags);
         if (!wasDead || result.Impulse > 0f) EventBus.Send(ref reactionEvent);
 
-        var dealt = new DamageDealtEvent(target, attacker, hit.Bone, zone, input.Type, result, healthLeft, lethal);
+        var dealt = new DamageDealtEvent(target, attacker, hit.Bone, zone, input.Type, result);
         EventBus.Send(ref dealt);
+        bool lethal = !wasDying && _body.IsDeadOrDying(target);
+        if (lethal) SendLethal(target, hit.Bone, hit.Point, pushDir, result.BodyDamage);
 
         // Blades that bounce off hard armor (or a shield) jar the attacker.
         if (result.Recoil >= 0.5f && SkeletonHierarchy.IsAlive(attacker))
@@ -447,42 +450,37 @@ public sealed class DamageSystem : EntitySystem
 
     /// <summary>
     /// Blunt damage from a ragdoll body smashing into a surface (falls, being thrown into walls). Armor is not consulted:
-    /// the impact is spread over the body. A lethal impact sends a lethal <see cref="CharacterHitEvent"/> so the body goes limp.
+    /// the body takes it as a blunt blow (bruised organs near the impact, a head knock concusses the brain). An impact that
+    /// destroys the brain sends a lethal <see cref="CharacterHitEvent"/> so the body goes limp.
     /// </summary>
     public float ApplyImpact(in RagdollImpactEvent impact)
     {
         Entity target = impact.Target;
         if (impact.Damage <= 0f || !SkeletonHierarchy.IsAlive(target)) return 0f;
 
-        if (!target.Has<HealthComponent>()) AddComponent(target, new HealthComponent());
-        ref var health = ref target.Get<HealthComponent>();
-        if (!health.Initialized) { health.Current = health.Max; health.Initialized = true; }
-        if (health.Current <= 0f) return 0f;
-
-        health.Current = MathF.Max(0f, health.Current - impact.Damage);
-        bool lethal = health.Current <= 0f;
-        float healthLeft = health.Current;
+        if (BodySystem.IsDead(target)) return 0f;
+        bool wasDying = _body.IsDeadOrDying(target);
 
         var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>() };
-        if (lethal)
-        {
-            var reaction = new CharacterHitEvent(target, impact.Bone, impact.Point, impact.Direction, 0f, impact.Damage, HitFlags.Lethal);
-            EventBus.Send(ref reaction);
-        }
-        var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result, healthLeft, lethal);
+        var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result);
         EventBus.Send(ref dealt);
+        if (!wasDying && _body.IsDeadOrDying(target)) SendLethal(target, impact.Bone, impact.Point, impact.Direction, impact.Damage);
         return impact.Damage;
     }
 
-    /// <summary>Heals and repairs a character (respawn, editor reset).</summary>
+    /// <summary>
+    /// The hit killed (BodySystem queued the death): the body goes limp now, with the hit's push already applied by the
+    /// reaction that came before. BodySystem adds <see cref="DeadComponent"/> at its next update.
+    /// </summary>
+    private void SendLethal(Entity target, string bone, Vector3D<double> point, Vector3 direction, float damage)
+    {
+        var lethal = new CharacterHitEvent(target, bone, point, direction, 0f, damage, HitFlags.Lethal);
+        EventBus.Send(ref lethal);
+    }
+
+    /// <summary>Repairs a character's armor (respawn, editor reset). Healing the body is BodySystem.Restore and friends.</summary>
     public void Restore(Entity target)
     {
-        if (target.Has<HealthComponent>())
-        {
-            ref var h = ref target.Get<HealthComponent>();
-            h.Current = h.Max;
-            h.Initialized = true;
-        }
         if (target.Has<ArmorComponent>() && target.Get<ArmorComponent>().Integrity is { } integrity)
             Array.Fill(integrity, 1f);
         foreach (var piece in _pieces.Worn(target))
