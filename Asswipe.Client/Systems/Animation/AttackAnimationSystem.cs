@@ -50,8 +50,57 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Crossfade (s) when one attack takes over from another (a combo step, a cancel) or an attack is cut short: the pose
+    /// the arms were in is held over the new layer and fades out over this time, so they never jump between keys.
+    /// </summary>
+    public float TransitionTime = 0.18f;
+
+    private readonly Dictionary<Entity, (CombatActionState State, int Combo, bool Heavy, int Chain)> _seen = new();
+    private readonly Dictionary<Entity, (Asswipe.Shared.Animation.CompiledPose Pose, float Weight)> _fade = new();
+
+    /// <summary>Last frame's crossfade weight for a rig (tests, debug).</summary>
+    public float CarryWeight(Entity rig) => _fade.TryGetValue(rig, out var c) ? c.Weight : 0f;
+
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
+    {
+        if (ev.Stage != PoseEvaluationStage.Overlay) { Evaluate(ref ev); return; }
+        Entity rig = ev.RootEntity;
+        if (rig.Has<CombatActionComponent>()) WatchTransitions(rig, rig.Get<CombatActionComponent>());
+        Evaluate(ref ev);
+        BlendCarry(rig, ev);
+    }
+
+    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+
+    /// <summary>A new attack starting (from rest, mid recovery, or chained), or one cut off before its recovery: hold the
+    /// pose the body was in (last frame's final pose) and fade it out over <see cref="TransitionTime"/>.</summary>
+    private void WatchTransitions(Entity rig, in CombatActionComponent a)
+    {
+        (CombatActionState State, int Combo, bool Heavy, int Chain) now = (a.State, a.ComboIndex, a.HeavyAttack, a.ChainCount);
+        if (!_seen.TryGetValue(rig, out var was)) { _seen[rig] = now; return; }
+        if (was == now) return;
+        _seen[rig] = now;
+        bool started = Attacking(now.State) && (!Attacking(was.State) || now.State == CombatActionState.Windup && was.State != CombatActionState.Windup
+            || now.Combo != was.Combo || now.Heavy != was.Heavy || now.Chain != was.Chain);
+        bool cut = Attacking(was.State) && was.State != CombatActionState.Recovery && !Attacking(now.State);
+        if (!started && !cut) return;
+        if (TransitionTime <= 0f) return;
+        _fade[rig] = (_evaluation.CaptureCurrentSnapshot(rig, "attack-carry", TransitionTime), 1f);
+        if (_seen.Count > 512) { _seen.Clear(); _fade.Clear(); }
+    }
+
+    private void BlendCarry(Entity rig, in PoseEvaluationEvent ev)
+    {
+        if (!_fade.TryGetValue(rig, out var c)) return;
+        float w = c.Weight;
+        RigPoseMath.BlendMasked(ev.WorkingBones, c.Pose, w * w * (3f - 2f * w), RigPoseMath.IsUpperBody);
+        w -= MathF.Max(0f, ev.DeltaTime) / TransitionTime;
+        if (w <= 0f) _fade.Remove(rig); else _fade[rig] = (c.Pose, w);
+    }
+
+    private void Evaluate(ref PoseEvaluationEvent ev)
     {
         Entity rig = ev.RootEntity;
         if (!rig.Has<CombatActionComponent>()) return;
@@ -98,9 +147,10 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 windup = Smooth(t);
                 break;
             case CombatActionState.Active:
-                // The strike lands in the first 60% of the active window and holds.
+                // The strike lands over the first 75% of the active window and holds (eased, so the fist accelerates
+                // out of the windup instead of jumping to the extended key).
                 windup = 1f;
-                strike = Smooth(Math.Clamp(t / 0.6f, 0f, 1f));
+                strike = Smooth(Math.Clamp(t / 0.75f, 0f, 1f));
                 break;
             case CombatActionState.Recovery:
                 // Out to locomotion. The windup fades with the strike: it sits under it, so it only shows on bones the strike
