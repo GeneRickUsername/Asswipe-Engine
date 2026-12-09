@@ -23,13 +23,23 @@ public sealed partial class ManeuverAnimationSystem
     // ---------------------------------------------------------------------------------------------------------
 
     /// <summary>Wall lean spring: natural frequency (Hz) and damping ratio.</summary>
-    public float WallLeanFrequency = 3.5f;
+    public float WallLeanFrequency = 2.4f;
     public float WallLeanDamping = 0.75f;
+    /// <summary>Coming off the wall the lean, the in-plane turn and the feet ease out slower than they came in (Hz,
+    /// critically damped), so the body rolls back upright through the jump pose instead of snapping.</summary>
+    public float WallLeanOutFrequency = 1.6f;
     /// <summary>How far the body leans out from the wall (degrees, about the hips): running along it, and going up it.</summary>
     public float WallSideLean = 28f;
     public float WallClimbLean = 14f;
     /// <summary>Forward lean into a run along the wall (degrees).</summary>
     public float WallRunForwardLean = 10f;
+    /// <summary>Most the body turns in the wall plane to point the pelvis up or down the run (degrees).</summary>
+    public float WallRunPitchMax = 55f;
+    /// <summary>Last frame's in-plane turn of the body toward the run direction (degrees, + = up) (tests, debug).</summary>
+    public float LastWallPitch { get; private set; }
+    /// <summary>Last frame's wall-run blend weight (tests, debug).</summary>
+    public float LastWallWeight { get; private set; }
+    private readonly Dictionary<Entity, (float Angle, float Velocity, Vector3 Normal)> _wallPitch = new();
     /// <summary>Wall-run feet: how far below the hips they land on the wall, the longest step (it grows with speed up to this, see WallGait), how far a swinging
     /// foot comes off the wall, and how thick the foot is (its centre is held this far out of the face).</summary>
     public float WallFootDrop = 0.55f;
@@ -54,7 +64,8 @@ public sealed partial class ManeuverAnimationSystem
         if (!on && !_wall.ContainsKey(rig)) { if (move.PlayerControlled) LastWallLean = 0f; _wallTravel.Remove(rig); return 0f; }
         var st = _wall.TryGetValue(rig, out var prev) ? prev : (0f, 0f, move.WallNormal, 0.6f);
         float w = st.Item1, v = st.Item2;
-        SpringDamper.Step(ref w, ref v, on ? 1f : 0f, WallLeanFrequency, WallLeanDamping, MathF.Max(0f, dt));
+        if (on) SpringDamper.Step(ref w, ref v, 1f, WallLeanFrequency, WallLeanDamping, MathF.Max(0f, dt));
+        else SpringDamper.Step(ref w, ref v, 0f, WallLeanOutFrequency, 1f, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1.1f);
         Vector3 normal = on ? move.WallNormal : st.Item3;
         float distance = st.Item4;
@@ -91,14 +102,100 @@ public sealed partial class ManeuverAnimationSystem
         float hip = HipHeight(rig, ev.WorkingBones);
         float lean = float.Lerp(WallSideLean, WallClimbLean, k) * weight;
         float forward = WallRunForwardLean * (1f - k) * weight;
-        if (record) LastWallLean = lean;
+        if (record) { LastWallLean = lean; LastWallWeight = weight; }
         const float deg = MathF.PI / 180f;
         // About up x n by +a the top turns toward n (away from the wall) and the feet toward the wall; about +X the top
         // turns toward +Z (forward).
         Vector3 axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, n));
         var rotation = Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitX, forward * deg),
                                               Quaternion.CreateFromAxisAngle(axis, lean * deg));
+
         RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, new Vector3(0f, hip, 0f), Vector3.Zero);
+    }
+
+    /// <summary>
+    /// The pelvis points along the run in the wall plane: on a diagonal run the body turns about the wall's normal so its
+    /// forward follows the run up (or down) the wall, by less as the facing turns toward the wall (1 - WallVertical; going
+    /// straight up it faces the wall and the climb lean takes over). Sprung on the wall. Off the wall it is held, not
+    /// righted toward the direction of travel, until the feet land (then it eases back out).
+    /// </summary>
+    private void PitchAlongWall(Entity rig, Entity rootBone, in CombatMovementComponent move, in PoseEvaluationEvent ev, bool record)
+    {
+        const float deg = MathF.PI / 180f;
+        bool on = move.Mode == MovementMode.WallRun && move.WallNormal.LengthSquared() > 0.5f;
+        if (!on && !_wallPitch.ContainsKey(rig)) { if (move.PlayerControlled && record) LastWallPitch = 0f; return; }
+        if (!rig.Has<TransformComponent>()) return;
+        Quaternion rigRot = rig.Get<TransformComponent>().Rotation;
+        var st = _wallPitch.TryGetValue(rig, out var prev) ? prev : (0f, 0f, move.WallNormal);
+        float pa = st.Item1, pv = st.Item2;
+        Vector3 normal = on ? move.WallNormal : st.Item3;
+        float dt = MathF.Max(0f, ev.DeltaTime);
+        if (on)
+        {
+            Vector3 vWorld = move.Velocity - normal * Vector3.Dot(move.Velocity, normal);
+            Vector3 vBody = Vector3.Transform(vWorld, Quaternion.Inverse(rigRot));
+            float alongSpeed = MathF.Sqrt(vBody.X * vBody.X + vBody.Z * vBody.Z);
+            float side = 1f - Math.Clamp(move.WallVertical, 0f, 1f);
+            float want = alongSpeed > 0.3f ? Math.Clamp(MathF.Atan2(vBody.Y, alongSpeed) / deg, -WallRunPitchMax, WallRunPitchMax) * side : 0f;
+            SpringDamper.Step(ref pa, ref pv, want, 3f, 0.9f, dt);
+        }
+        else if (!move.Grounded && move.Mode == MovementMode.Airborne)
+            pv *= MathF.Exp(-8f * dt); // held: no righting in the air, just the spring's motion dying away
+        else
+            SpringDamper.Step(ref pa, ref pv, 0f, 2.5f, 1f, dt);
+        pa += !on && !move.Grounded && move.Mode == MovementMode.Airborne ? pv * dt : 0f;
+        if (!on && MathF.Abs(pa) < 0.05f && MathF.Abs(pv) < 0.05f) { _wallPitch.Remove(rig); if (move.PlayerControlled && record) LastWallPitch = 0f; return; }
+        _wallPitch[rig] = (pa, pv, normal);
+        if (_wallPitch.Count > 512) _wallPitch.Clear();
+        if (record) LastWallPitch = pa;
+        Vector3 n = Vector3.Transform(normal, Quaternion.Inverse(rigRot));
+        n.Y = 0f;
+        if (n.LengthSquared() < 1e-6f || MathF.Abs(pa) < 0.01f) return;
+        n = Vector3.Normalize(n);
+        // About the wall normal: pick the sign that turns forward (+Z) toward up (+Y) for a positive angle.
+        Vector3 axis = Vector3.Dot(Vector3.Cross(n, Vector3.UnitZ), Vector3.UnitY) >= 0f ? n : -n;
+        float hip = HipHeight(rig, ev.WorkingBones);
+        RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.CreateFromAxisAngle(axis, pa * deg), new Vector3(0f, hip, 0f), Vector3.Zero);
+    }
+
+    /// <summary>Jump lean: most the body leans into the travel at take-off and back at the end of a jump (degrees).</summary>
+    public float JumpLeanMax = 14f;
+    /// <summary>Last frame's jump lean (degrees, + = forward into the travel) (tests, debug).</summary>
+    public float LastJumpLean { get; private set; }
+    private readonly Dictionary<Entity, (float Angle, float Velocity)> _jumpLean = new();
+
+    /// <summary>
+    /// A jump leans the body forward into the direction of travel while it rises and back while it comes down, by the
+    /// vertical speed (full at take-off speed), sprung, and weighted by the jump layer so it eases in and out with it.
+    /// A standing jump leans a little over its facing.
+    /// </summary>
+    private void LeanIntoJump(Entity rig, Entity rootBone, in CombatMovementComponent move, in PoseEvaluationEvent ev, float air, bool record)
+    {
+        const float deg = MathF.PI / 180f;
+        if (!rig.Has<TransformComponent>()) return;
+        Quaternion rigRot = rig.Get<TransformComponent>().Rotation;
+        Vector3 up = Vector3.Transform(Vector3.UnitY, rigRot);
+        float vUp = Vector3.Dot(move.Velocity, up);
+        Vector3 h = move.Velocity - up * vUp;
+        Vector3 hBody = Vector3.Transform(h, Quaternion.Inverse(rigRot));
+        hBody.Y = 0f;
+        float speed = hBody.Length();
+        Vector3 dir = speed > 0.3f ? hBody / speed : Vector3.UnitZ;
+        float travel = Math.Clamp(0.35f + speed / 4f, 0.35f, 1f);
+        bool inAir = move.Mode == MovementMode.Airborne && !move.Grounded;
+        float want = inAir ? Math.Clamp(vUp / MathF.Max(1f, move.JumpSpeed), -1f, 1f) * JumpLeanMax * travel : 0f;
+        var (a, v) = _jumpLean.GetValueOrDefault(rig);
+        SpringDamper.Step(ref a, ref v, want, 3.5f, 0.85f, MathF.Max(0f, ev.DeltaTime));
+        if (!inAir && MathF.Abs(a) < 0.05f && MathF.Abs(v) < 0.05f) { _jumpLean.Remove(rig); if (record) LastJumpLean = 0f; return; }
+        _jumpLean[rig] = (a, v);
+        if (_jumpLean.Count > 512) _jumpLean.Clear();
+        float angle = a * Math.Clamp(air, 0f, 1f);
+        if (record) LastJumpLean = angle;
+        if (MathF.Abs(angle) < 0.01f) return;
+        // About up x dir by +a the top turns toward dir (forward into the travel).
+        Vector3 axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, dir));
+        float hip = HipHeight(rig, ev.WorkingBones);
+        RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.CreateFromAxisAngle(axis, angle * deg), new Vector3(0f, hip, 0f), Vector3.Zero);
     }
 
     /// <summary>

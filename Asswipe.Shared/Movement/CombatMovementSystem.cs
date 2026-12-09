@@ -521,9 +521,11 @@ public sealed class CombatMovementSystem : EntitySystem
                 Vector3 tangent = hVel - n * Vector3.Dot(hVel, n);
                 hVel = n * move.WallJumpOutSpeed + tangent;
                 vUp = move.WallJumpUpSpeed;
-                if (move.WallIsFront) move.Yaw = YawOf(up, n);
+                // The body keeps the facing it had on the wall (no snap round); it stays held through the air.
+                move.HoldFacing = true;
                 move.Mode = MovementMode.Airborne;
                 move.WallRunTime = 0f;
+                _spentWall[entity] = n;
                 _wallCooldowns[entity] = WallCooldown;
                 _leftLane[entity] = !free; // ride the jump off the lane; land back on the nearest lane
             }
@@ -618,9 +620,9 @@ public sealed class CombatMovementSystem : EntitySystem
                     // caught on the way down; Space on the wall is the deliberate kick-off.
                     hVel = n * 1.2f + tangent * 0.5f;
                     vUp = MathF.Min(vUp, 0f);
-                    move.HoldFacing = true;
                 }
                 else hVel = tangent + n * 0.8f; // peel off the wall
+                move.HoldFacing = true; // off the wall the body keeps the facing it ran with until it lands
                 move.Mode = MovementMode.Airborne;
                 _wallCooldowns[entity] = WallCooldown;
                 _spentWall[entity] = n;
@@ -634,10 +636,17 @@ public sealed class CombatMovementSystem : EntitySystem
                 gravityScale = float.Lerp(gravityScale, 1f, tired * tired * (3f - 2f * tired));
                 // On the wall plane, held at the run distance (the feet reach the wall below the body).
                 float err = wall.Distance - move.WallRunDistance;
-                hVel = tangent - n * Math.Clamp(err * 10f, -3f, 3f);
-                // Facing: along the run, or into the wall going up it.
-                float targetYaw = move.WallIsFront || tangent.LengthSquared() < 0.04f ? YawOf(up, -n) : YawOf(up, tangent);
-                move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -14f * dt, 14f * dt);
+                hVel = tangent - n * Math.Clamp(err * 6f, -1.8f, 1.8f); // eased in from where the run caught the wall
+                // Facing blends with the run's angle on the wall: straight up faces the wall, straight along faces along
+                // it, a diagonal run in between by the same fraction (WallVertical: 0 along .. 1 up). No switch at a
+                // front/side threshold: it used to snap from one to the other.
+                float faceWall = tangent.LengthSquared() < 0.04f ? 1f : Math.Clamp(move.WallVertical, 0f, 1f);
+                float yawAlong = tangent.LengthSquared() > 1e-4f ? YawOf(up, tangent) : YawOf(up, -n);
+                float yawWall = YawOf(up, -n);
+                float targetYaw = yawAlong + LaneMath.WrapAngle(yawWall - yawAlong) * faceWall;
+                // Eased, not a fixed-rate snap: fast enough to follow the run, never a jump in one frame.
+                float yawDelta = LaneMath.WrapAngle(targetYaw - move.Yaw) * MathF.Min(1f, 6f * dt);
+                move.Yaw += Math.Clamp(yawDelta, -3f * dt, 3f * dt);
             }
         }
 
@@ -1598,6 +1607,7 @@ public sealed class CombatMovementSystem : EntitySystem
         const float deg = MathF.PI / 180f;
         float delta = LaneMath.WrapAngle(entity.Get<AimComponent>().Yaw - move.Yaw);
         bool moving = MathF.Abs(intent.Move.Y) > 0.1f || MathF.Abs(intent.Move.X) > 0.1f || !move.Grounded;
+        if (move.HoldFacing) { move.TurningInPlace = false; return; } // off a wall: the facing holds until landing
         if (moving)
         {
             move.TurningInPlace = false;
@@ -1740,7 +1750,8 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         else _backpedal.Remove(entity);
 
-        move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -move.MoveTurnRate * deg * dt, move.MoveTurnRate * deg * dt);
+        if (!move.HoldFacing) // off a wall the facing holds until landing (no righting toward the keys mid-air)
+            move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -move.MoveTurnRate * deg * dt, move.MoveTurnRate * deg * dt);
         hVel = LaneMath.MoveTowards(hVel, dir * mag * spd, Rate(move, hVel.Length(), mag * spd) * dt);
     }
 

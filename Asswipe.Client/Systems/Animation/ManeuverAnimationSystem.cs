@@ -140,7 +140,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
         PoseGuard(rig, in move, ev, record);
 
-        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None)
+        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
+            && !_wallPitch.ContainsKey(rig) && !_jumpLean.ContainsKey(rig))
         {
             if (RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
             return;
@@ -256,7 +257,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             }
         }
 
+        PitchAlongWall(rig, rootBone, in move, ev, record);
         if (wallLean > 0.001f) LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
+        LeanIntoJump(rig, rootBone, in move, ev, air, record);
 
         if (tilted)
         {
