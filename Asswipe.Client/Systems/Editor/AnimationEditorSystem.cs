@@ -306,7 +306,12 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         else AddComponent(_preview, transform);
         if (!_preview.Has<TransformDirtyComponent>()) AddComponent(_preview, new TransformDirtyComponent());
 
-        // The editor owns the pose: no gameplay-driven layers, only the base pose + editor IK.
+        // The editor owns the pose: no gameplay-driven layers, only the base pose + editor IK. No gameplay movement either:
+        // CombatMovementSystem would step the preview like a character (no ground under the stage at PreviewOrigin, so it
+        // fell straight away, and the orbit camera, which follows the rig, went with it), and the player's keys drove it.
+        if (_preview.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
+            RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(_preview);
+        if (_preview.Has<PlayerComponent>()) RemoveComponent<PlayerComponent>(_preview);
         if (_preview.Has<ProceduralLocomotionComponent>()) RemoveComponent<ProceduralLocomotionComponent>(_preview);
         if (_preview.Has<AnimationSneakComponent>()) RemoveComponent<AnimationSneakComponent>(_preview);
         if (_preview.Has<AnimationFightComponent>()) RemoveComponent<AnimationFightComponent>(_preview);
