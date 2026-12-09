@@ -1,17 +1,28 @@
-# The playable character: PlayerEntity plus the camera rig. CharacterRigSystem hangs a pole (boom) from the neck and a
-# camera at its end; the camera turns with the mouse (Aim), independently of the body, which keeps tank controls
-# (W/S drive along the facing, A/D turn, Q/E sidestep / hop to the lane on that side). Spawned by Single Player at a map's
-# player spawn, and by the dedicated server for every connecting client.
+# The playable character: the bare, unarmed HumanBody plus the camera rig. CharacterRigSystem hangs a pole (boom) from the
+# neck and a camera at its end; the camera turns with the mouse (Aim), independently of the body. Movement is
+# Overgrowth-style (velocityFacing): the keys accelerate the body relative to the camera, and the body faces the way it
+# actually moves and tilts into its acceleration. Spawned by Single Player at a map's player spawn, and by the dedicated
+# server for every connecting client.
+#
+# No equipment: the firearm and the spawn kit (LoadKit) are switched off below, and HumanBody carries no armor, loadout,
+# holsters or combat actions (those are on PlayerEntity, which the enemies and editors use). The systems are untouched;
+# uncomment the blocks (and parent PlayerEntity) to arm the player again.
 - type: entity
   id: PlayerCharacter
-  parent: PlayerEntity
+  parent: HumanBody
   components:
   - type: CombatMovement
     playerControlled: true
-    tankLaneControls: true
+    velocityFacing: true
     walkSpeed: 2.2
     runSpeed: 5.5
+    runRampTime: 1.5
+    runRampDownTime: 0.8
+    acceleration: 18.0
+    deceleration: 12.0
     jumpSpeed: 5.2
+    # Landings press the crouch spring down (crouch velocity per m/s of fall speed); the spring then pushes back up.
+    landingCompression: 1.0
     wallRunMaxTime: 1.1
   - type: CharacterRig
     poleHeight: 1.55
@@ -30,18 +41,18 @@
   # Receiver-style handgun (FirearmSystem): every part of its state is explicit and each handling step is its own key
   # while the Pistol slot is in hand (3): LMB fire, G drop the magazine, Z seat one, R rack, B slide stop, N safety,
   # H press check, Y cock the hammer. Spawns with a full magazine in and an empty chamber: rack before the first shot.
-  - type: Firearm
-    ammo: Pistol9mm
-    magazineCapacity: 15
-    spareMagazines: 2
-    startChambered: false
-    recoilPitch: 0.05
-    recoilYaw: 0.02
-    adsRecoilScale: 0.6
-    range: 300
+  # - type: Firearm
+  #   ammo: Pistol9mm
+  #   magazineCapacity: 15
+  #   spareMagazines: 2
+  #   startChambered: false
+  #   recoilPitch: 0.05
+  #   recoilYaw: 0.02
+  #   adsRecoilScale: 0.6
+  #   range: 300
   # The kit the player spawns with (Assets/Prototypes/Inventories/PlayerKit.yml, authored in Editor Selector > Inventory
   # Editor): breastplate, helmet and a belt carrying the knives, the pistol and a canteen. InventorySystem dresses the
   # character from it as soon as its skeleton is up after MapSystem.SpawnCharacter. Only the player loads it, so
   # enemies that also inherit PlayerEntity stay as they are.
-  - type: LoadKit
-    inventory: PlayerKit
+  # - type: LoadKit
+  #   inventory: PlayerKit

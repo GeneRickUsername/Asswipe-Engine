@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Extensions;
@@ -21,8 +21,6 @@ public sealed class GaitSequenceSampler
     private readonly Dictionary<string, BonePoseSample> _tierB = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BonePoseSample> _sneakA = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BonePoseSample> _sneakB = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, BonePoseSample> _lowA = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, BonePoseSample> _lowB = new(StringComparer.Ordinal);
     private readonly Quaternion[] _quats = new Quaternion[4];
     private readonly float[] _weights = new float[4];
     private readonly CompiledPose?[] _keys = new CompiledPose?[4];
@@ -169,16 +167,6 @@ public sealed class GaitSequenceSampler
         if (sneak > 0.0001f && loco.SneakGaits is { Count: > 0 } sneakGaits &&
             SampleTiers(cache, sneakGaits, loco.SneakTierA, loco.SneakTierB, loco.SneakTierWeight, in loco, working, _sneakA, _sneakB))
             PoseMath.BlendInto(_tierA, _sneakA, sneak);
-
-        // Lower stances: the crawl (stance 2) over the sneak, then the prone crawl (stance 3) over the crawl.
-        float crawl = Math.Clamp(loco.Crawl, 0f, 1f);
-        if (crawl > 0.0001f && loco.CrawlGaits is { Count: > 0 } crawlGaits &&
-            SampleTiers(cache, crawlGaits, loco.CrawlTierA, loco.CrawlTierB, loco.CrawlTierWeight, in loco, working, _lowA, _lowB))
-            PoseMath.BlendInto(_tierA, _lowA, crawl);
-        float prone = Math.Clamp(loco.Prone, 0f, 1f);
-        if (prone > 0.0001f && loco.ProneGaits is { Count: > 0 } proneGaits &&
-            SampleTiers(cache, proneGaits, loco.ProneTierA, loco.ProneTierB, loco.ProneTierWeight, in loco, working, _lowA, _lowB))
-            PoseMath.BlendInto(_tierA, _lowA, prone);
 
         PoseMath.BlendInto(working, _tierA, layerWeight);
         return true;

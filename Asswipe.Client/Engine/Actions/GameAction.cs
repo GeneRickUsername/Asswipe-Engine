@@ -16,12 +16,12 @@ public enum GameAction
     Crouch,
 
     // Maneuvers
-    DodgeLeft,
-    DodgeRight,
-    QuickDuck,
-    Backstep,
+    // DodgeLeft, (unarmed movement rework: no side/back leaps, duck or prone)
+    // DodgeRight, (unarmed movement rework: no side/back leaps, duck or prone)
+    // QuickDuck, (unarmed movement rework: no side/back leaps, duck or prone)
+    // Backstep, (unarmed movement rework: no side/back leaps, duck or prone)
     Roll,
-    StanceDown,
+    // StanceDown, (unarmed movement rework: no side/back leaps, duck or prone)
 
     // Combat
     Attack,

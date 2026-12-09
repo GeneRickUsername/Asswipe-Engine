@@ -1,4 +1,5 @@
-# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+# Unarmed movement keyframe 11. Jump up: rising out of the take-off.
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
 - type: pose
   id: "Jump_Up"
   skeleton: "PlayerEntity"

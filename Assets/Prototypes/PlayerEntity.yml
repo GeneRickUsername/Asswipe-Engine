@@ -1,5 +1,8 @@
+# The bare human body: skeleton, ragdoll, organs, movement, IK and the 13-keyframe unarmed locomotion. Nothing worn or
+# carried. The player (PlayerCharacter) is this body alone; PlayerEntity below adds the equipment that enemies, the
+# weapon / armor / inventory editors and their previews use.
 - type: entity
-  id: PlayerEntity
+  id: HumanBody
   components:
   - type: Transform
     position: [0.0, 1.0, 0.0]
@@ -56,17 +59,6 @@
   # Shared damage model (DamageSystem): hit points, and armor plates authored in Editor Selector > Armor Editor.
   - type: Health
     max: 100
-  - type: Armor
-    profile: PlayerArmor
-  # Armor sockets of this body (Editor Selector > Inventory Editor, "Save sockets to body"): where armor pieces are
-  # worn. Each is a bone, a fit in the bone's frame (+X left, +Y up, +Z forward on this rig) and a scale. Pieces are
-  # authored in their socket's frame at the reference size (scale 1), so every helmet made for "Head" seats here;
-  # a bigger or smaller body sets the socket's scale instead of refitting each piece. Kits (LoadKit) name the socket.
-  - type: ArmorSockets
-    sockets:
-    - { name: "Chest", bone: "chest", offset: [0.0, 0.02, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }
-    - { name: "Head", bone: "head", offset: [-0.0063, 0.0926, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.625, 1.0, 1.325] }
-    - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }
   #- type: ChildSpawner
   #  children:
   #  - childProto
@@ -166,20 +158,18 @@
       minAngleDegrees: 0.0
       maxHingeAngleDegrees: 145.0
       allowTwist: true
-  # Walk cycle driving the four chains. restLocalOffset = the effector's rest position relative to this entity, in
-  # metres (feet at the ankles, hands at the sides slightly in front of the hips; the character faces +Z and its left side is +X).
-  # Legs alternate (phase 0 / 0.5) and each arm swings with the opposite leg.
+  # Unarmed locomotion on the 13 keyframes (Assets/Prototypes/Poses), Overgrowth-style:
+  #   Idle, Crouch, Walk/Run/CrouchWalk x (Apart, Together), Roll_Side, Roll_Front, Jump_Up, Jump_Land, Flip.
+  # Each stride is two authored keys, feet apart (left foot forward) and feet together (legs passing); the other half of the
+  # cycle is the same two keys mirrored (the "_Mirror" ids, built by PoseCache). The four play as a loop with Catmull-Rom
+  # (cubic) interpolation, so the limbs keep their velocity through every key.
   #
-  # The phase advances with ground travel (syncPhaseToGroundTravel): one cycle = two steps of the foot strideLength x
-  # the active tier's strideScale, so planted feet move exactly with the ground at any moveSpeed. cycleSpeed is only
-  # the fallback when that is off.
-  #
-  # gaits: speed tiers, each a looping pose sequence (any length) played over one cycle, starting at the left-foot
-  # contact (phase 0) with the right contact half-way. AnimationEvaluationSystem blends them through PoseEvaluationEvent
-  # (Locomotion stage) before the IK targets are placed. Neighbouring tiers crossfade by speed with tierBlend; the
-  # animation's speed estimate follows moveSpeed through a spring with tierBlend's frequency/dampingRatio.
-  # poseBlend is the curve between consecutive poses (CatmullRom keeps velocity through the keys); a tier can override
-  # it with overrideBlend + blend. Poses live in Assets/Prototypes/Poses (made with the Animation Editor's pipeline).
+  # Surveyor wheel: the phase advances with ground travel (syncPhaseToGroundTravel), one cycle = two steps of the foot
+  # strideLength x the tier's strideScale, so the feet never slide at any speed. Walk and run share that phase and are
+  # crossfaded by speed together with their stride sizes (a synchronized blend): any speed in between is a mix of both
+  # keys on a wheel of in-between size. Idle is the speed-0 tier; the crouch spring (CombatMovement) crossfades all of it
+  # with the crouch walk and the Crouch key. The bounce (bounceScale) is gravity over the step time, flatter when faster.
+  # restLocalOffset = the effector's rest position relative to this entity, in metres (the character faces +Z, left is +X).
   - type: ProceduralLocomotion
     cycleSpeed: 0.9
     moveSpeed: 1.4
@@ -190,52 +180,24 @@
     poseBlend: { curve: CatmullRom }
     tierBlend: { curve: SmoothStep, frequency: 1.2, dampingRatio: 1.0 }
     gaits:
-    # Stand is the bottom tier: slowing from a walk to a stop eases the stride into the standing keyframe.
-    - name: Stand
+    - name: Idle
       speed: 0.0
       strideScale: 1.0
-      poses: [Stand]
+      poses: [Idle]
     - name: Walk
       speed: 1.4
       strideScale: 1.0
-      poses: [Walk_0_ContactL, Walk_1_PassL, Walk_2_ContactR, Walk_3_PassR]
-    - name: Jog
-      speed: 3.2
-      strideScale: 1.6
-      poses: [Jog_0_ContactL, Jog_1_PushL, Jog_2_FlightL, Jog_3_ContactR, Jog_4_PushR, Jog_5_FlightR]
+      poses: [Walk_Apart, Walk_Together, Walk_Apart_Mirror, Walk_Together_Mirror]
     - name: Run
       speed: 5.5
       strideScale: 2.2
-      poses: [Run_0_StrideL, Run_1_StrideR]
-      # Two keys swing back and forth, so the limbs reverse at every key: a sine keeps the velocity continuous through
-      # the reversal (a Hermite with non-zero end tangents arrived moving and left the other way: a jar at each stride).
-      overrideBlend: true
-      blend: { curve: SineInOut }
-    # Played instead of the gaits above while crouched (crossfaded by the crouch spring), at the crouch's speeds:
-    # 0.35x walk (sneak walk) and 0.35x run (sneak jog). These poses carry the crouch themselves.
+      poses: [Run_Apart, Run_Together, Run_Apart_Mirror, Run_Together_Mirror]
+    # Crouch walking: played instead of the gaits above by the crouch spring. The keys carry the crouch themselves.
     sneakGaits:
-    - name: SneakWalk
+    - name: CrouchWalk
       speed: 0.77
       strideScale: 0.7
-      poses: [SneakWalk_0_ContactL, SneakWalk_1_PassL, SneakWalk_2_ContactR, SneakWalk_3_PassR]
-    - name: SneakJog
-      speed: 1.9
-      strideScale: 1.0
-      poses: [SneakJog_0_ContactL, SneakJog_1_PassL, SneakJog_2_ContactR, SneakJog_3_PassR]
-    # Stance 2, on hands and knees (crossfaded over the sneak gaits by the stance), and stance 3, the prone commando crawl.
-    # Opposite hand and knee travel together; the reach keys take longer than the passing keys (per-step durations).
-    crawlGaits:
-    - name: Crawl
-      speed: 0.7
-      strideScale: 0.55
-      poses: [Crawl_0_ReachL, Crawl_1_PassL, Crawl_2_ReachR, Crawl_3_PassR]
-      durations: [1.3, 0.7, 1.3, 0.7]
-    proneGaits:
-    - name: ProneCrawl
-      speed: 0.4
-      strideScale: 0.4
-      poses: [Prone_0_ReachL, Prone_1_PullL, Prone_2_ReachR, Prone_3_PullR]
-      durations: [1.0, 1.0, 1.0, 1.0]
+      poses: [CrouchWalk_Apart, CrouchWalk_Together, CrouchWalk_Apart_Mirror, CrouchWalk_Together_Mirror]
     limbs:
     - role: LeftFoot
       endEffectorBone: "foot.L"
@@ -265,6 +227,24 @@
       strideHeight: 0.04
       lateralOffset: 0.0
       restLocalOffset: [-0.31, 1.07, 0.15]
+
+# The equipped humanoid: HumanBody plus armor, armor sockets, weapon loadout, aim sockets, holsters, guard zones and combat
+# actions. Enemies (ArmoredFoe, BigBug) and the equipment editors build on this; the player does not.
+- type: entity
+  id: PlayerEntity
+  parent: HumanBody
+  components:
+  - type: Armor
+    profile: PlayerArmor
+  # Armor sockets of this body (Editor Selector > Inventory Editor, "Save sockets to body"): where armor pieces are
+  # worn. Each is a bone, a fit in the bone's frame (+X left, +Y up, +Z forward on this rig) and a scale. Pieces are
+  # authored in their socket's frame at the reference size (scale 1), so every helmet made for "Head" seats here;
+  # a bigger or smaller body sets the socket's scale instead of refitting each piece. Kits (LoadKit) name the socket.
+  - type: ArmorSockets
+    sockets:
+    - { name: "Chest", bone: "chest", offset: [0.0, 0.02, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }
+    - { name: "Head", bone: "head", offset: [-0.0063, 0.0926, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.625, 1.0, 1.325] }
+    - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }
   # - type: Player
   # Weapons carried, swapped with the number keys in slot order (1 Sword, 2 ThrowingKnives, 3 Pistol, 4 Bow, 5 Hammer).
   # Each slot is a combatWeapon (Combat/Weapons.yml: damage, combo, draw time) whose weaponDefinition of the same id

@@ -1,0 +1,49 @@
+# Unarmed movement keyframe 3. Walk, feet apart: left foot reaching forward. The right-foot half of the stride is this pose mirrored (Walk_Apart_Mirror).
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
+- type: pose
+  id: "Walk_Apart"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.067317, 0.095237, -0.011072, 0.993114]
+  - bone: "forearm.L"
+    rotation: [0.317737, 0.188897, -0.139947, 0.918573]
+  - bone: "forearm.R"
+    rotation: [0.415938, -0.170373, 0.080018, 0.8897]
+  - bone: "head"
+    rotation: [0.103501, -0.000785, -0.002094, 0.994627]
+  - bone: "hips"
+    rotation: [0.734244, -0.02564, -0.023676, 0.677989]
+    position: [0, -0.001313, 0.027918]
+  - bone: "shin.L"
+    rotation: [0.277342, 0.004044, 0.016184, 0.960626]
+  - bone: "shin.R"
+    rotation: [0.198058, -0.002647, -0.000501, 0.980187]
+  - bone: "spine"
+    rotation: [0.04795, -0.000122, -0.001089, 0.998849]
+  - bone: "thigh.L"
+    rotation: [0.964337, 0.060618, -0.004617, 0.257602]
+  - bone: "thigh.R"
+    rotation: [0.99886, -0.043533, 0.015322, -0.012171]
+  - bone: "upper_arm.L"
+    rotation: [-0.420035, 0.667721, -0.245387, 0.563476]
+  - bone: "upper_arm.R"
+    rotation: [-0.418206, -0.620153, 0.325864, 0.57821]
+  effectors:
+  - bone: "foot.L"
+    sourceBone: "thigh.L"
+    parentHops: 2
+    target: [0.21372, 0.126916, 0.153566]
+  - bone: "foot.R"
+    sourceBone: "thigh.R"
+    parentHops: 2
+    target: [-0.21372, 0.156915, -0.246434]
+  - bone: "hand.L"
+    sourceBone: "upper_arm.L"
+    parentHops: 2
+    target: [0.335084, 1.040954, -0.015172]
+  - bone: "hand.R"
+    sourceBone: "upper_arm.R"
+    parentHops: 2
+    target: [-0.335083, 1.080953, 0.224828]

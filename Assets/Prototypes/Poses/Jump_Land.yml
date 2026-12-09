@@ -1,0 +1,33 @@
+# Unarmed movement keyframe 12. Jump landing: knees up reaching for the ground on the way down.
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
+- type: pose
+  id: "Jump_Land"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.042926, 0, 0, 0.999078]
+  - bone: "foot.L"
+    rotation: [-0.608262, -0.093623, -0.098265, 0.782046]
+  - bone: "foot.R"
+    rotation: [-0.608262, 0.093625, 0.098264, 0.782046]
+  - bone: "forearm.L"
+    rotation: [0.487315, 0.183468, -0.085817, 0.849411]
+  - bone: "forearm.R"
+    rotation: [0.487315, -0.183468, 0.085817, 0.849411]
+  - bone: "neck"
+    rotation: [0.030745, 0, 0, 0.999527]
+  - bone: "shin.L"
+    rotation: [0.68275, -0.000461, -0.004278, 0.730639]
+  - bone: "shin.R"
+    rotation: [0.643576, 0.000236, 0.004296, 0.76537]
+  - bone: "spine"
+    rotation: [0.13659, -0, 0, 0.990628]
+  - bone: "thigh.L"
+    rotation: [0.861686, 0.041164, 0.007072, 0.50572]
+  - bone: "thigh.R"
+    rotation: [0.894865, -0.041557, -0.004184, 0.444379]
+  - bone: "upper_arm.L"
+    rotation: [-0.039363, 0.532193, -0.196645, 0.822528]
+  - bone: "upper_arm.R"
+    rotation: [-0.039363, -0.532193, 0.196645, 0.822528]

@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
@@ -14,13 +14,11 @@ namespace Asswipe.Client.Systems.Movement;
 /// Input actions (<see cref="InputActions"/>, rebindable in Options > Controls) to <see cref="MovementIntent"/> for characters with <see cref="CombatMovementComponent.PlayerControlled"/>, while a
 /// <see cref="CombatCameraComponent"/> camera is active (console: <c>combat on</c>).
 ///
-/// <para>Lane mode (side camera): A/D run along the track, W/S hop a lane away/toward the camera. With the aim camera
-/// (<see cref="AimCameraSystem"/>) lanes use tank controls too: W/S drive along the facing, A/D turn round, Q/E hop to the lane
-/// on the body's left/right. Free-roam zones (tank controls):
-/// W/S forward/back, A/D turn. Both: Shift run, Space jump (near a wall in the air: wall run / climb; on a wall: wall
-/// jump), Q/E dodge leap (to the lane on that side, or sideways in free roam, with evasion frames), Alt (or double-tapping
-/// S in tank mode): backstep (with C held a back roll that stays low, else a back handspring), F quick duck, C crouch. Keys are ignored while UI has the keyboard (console, text fields). The keys named here are the defaults; every
-/// one is a <see cref="GameAction"/>, and nothing in this system reads a raw key.</para>
+/// <para>Overgrowth-style controls for the unarmed player: WASD push the body relative to the camera, Shift runs (the
+/// speed builds from the walk to the run), Space jumps (near a wall: wall run / climb; on a wall: wall jump), Ctrl
+/// crouches when slow, rolls when running and flips in the air, toward the keys held; C crouches too. Keys are ignored
+/// while UI has the keyboard (console, text fields). The keys named here are the defaults; every one is a
+/// <see cref="GameAction"/>, and nothing in this system reads a raw key.</para>
 ///
 /// Runs at Main / -75, before CombatMovementSystem.
 /// </summary>
@@ -31,19 +29,15 @@ public sealed class CombatInputSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -75;
 
-    /// <summary>Seconds between two "back" taps that count as a backdash.</summary>
-    public float DoubleTapWindow = 0.25f;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent>();
     private readonly QueryDescription _combatCameras = new QueryDescription().WithAll<Asswipe.Shared.Components.Graphics.CameraComponent, CombatCameraComponent>();
 
     /// <summary>Read the keyboard even without an active combat camera (tests, custom cameras).</summary>
     public bool AlwaysRead;
-    private float _sinceBackTap = 10f;
 
     public override void Update(float deltaTime)
     {
-        _sinceBackTap += deltaTime;
         bool combatCamera = AlwaysRead;
         Core.World.Query(in _combatCameras, (ref Asswipe.Shared.Components.Graphics.CameraComponent c) => combatCamera |= c.IsActive);
         combatCamera |= _aimCamera.Active;
@@ -67,18 +61,6 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         intent.Roll = InputActions.IsDown(GameAction.Roll);
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
-        if (InputActions.IsPressed(GameAction.DodgeLeft)) intent.Dodge = -1;
-        if (InputActions.IsPressed(GameAction.DodgeRight)) intent.Dodge = 1;
-        if (InputActions.IsPressed(GameAction.QuickDuck)) intent.QuickDuck = true;
-        if (InputActions.IsPressed(GameAction.Backstep)) intent.Backstep = true;
-        if (InputActions.IsPressed(GameAction.StanceDown)) intent.StanceDown = true;
-
-        // Double-tap back in tank mode. In lane mode A/D turn the character around, so backstep is its own action there.
-        if (move.InFreeZone && InputActions.IsPressed(GameAction.MoveBack))
-        {
-            if (_sinceBackTap < DoubleTapWindow) { intent.Backstep = true; _sinceBackTap = 10f; }
-            else _sinceBackTap = 0f;
-        }
         move.Intent = intent;
     }
 

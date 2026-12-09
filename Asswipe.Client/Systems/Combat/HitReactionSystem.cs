@@ -329,8 +329,8 @@ public sealed class HitReactionSystem : EntitySystem
         float muscle = reaction.RestoreMuscle, balance = reaction.RestoreBalance, poseMatch = reaction.RestorePoseMatch;
         bool quick = recoverySeconds <= QuickRecoverySeconds + 1e-3f;
         _ragdolls.ExitRagdoll(entity, recoverySeconds); // may restructure the entity: re-fetch components below
-        // Not a glide back to idle: the snapshot of where the body lies blends into the prone end of the stance chain, and
-        // the movement system walks it up through the get-up (duck) pose and the crouch to standing, with real durations.
+        // Not a glide back to idle: the snapshot of where the body lies blends into the crouch, which holds until the snapshot
+        // has blended in, then the crouch spring stands the body up (the 13-keyframe set has no prone or duck stage).
         if (entity.Has<CombatMovementComponent>())
             CombatMovementSystem.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds);
         if (entity.Has<RagdollComponent>())
