@@ -51,8 +51,8 @@
     runSpeed: 5.5
     # With run held the speed builds from walking pace to the run over runRampTime (s); releasing run or stopping eases
     # back down, braking at deceleration (m/s^2) instead of the 30 m/s^2 acceleration.
-    runRampTime: 1.5
-    runRampDownTime: 0.8
+    runRampTime: 1.0
+    runRampDownTime: 1.0
     deceleration: 7.0
     jumpSpeed: 5.2
     wallRunMaxTime: 1.1
@@ -173,6 +173,16 @@
       minAngleDegrees: 0.0
       maxHingeAngleDegrees: 145.0
       allowTwist: true
+    - boneName: "foot.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: -120.0
+      maxHingeAngleDegrees: 15.0
+    - boneName: "foot.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: -110.0
+      maxHingeAngleDegrees: 15.0
   # Per-bone softness (the talk's "softness parameter for each bone", 12:47): the tip of each listed bone is a little
   # under-damped spring behind the final pose, so the arms wobble when he runs, turns, lands or changes animation, and
   # settle back onto the keys at rest. 0 = rigid, 1 = loosest (softFrequency). Parents first carry their children.
