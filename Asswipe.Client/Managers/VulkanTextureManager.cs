@@ -385,10 +385,30 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
                 throw new InvalidOperationException($"Texture array mismatch at '{texturePaths[i]}': all layers must be {images[0].Width}x{images[0].Height}.");
         }
 
-        uint width = (uint)images[0].Width;
-        uint height = (uint)images[0].Height;
+        var layers = new byte[layerCount][];
+        for (int i = 0; i < layerCount; i++) layers[i] = images[i].Data;
+
+        return CreateTextureArray(layers, (uint)images[0].Width, (uint)images[0].Height, format);
+    }
+
+    /// <summary>
+    /// Builds a 2D texture array from raw RGBA8 layers (all <paramref name="width"/> x <paramref name="height"/>) and
+    /// registers it. One descriptor then serves every layer, so instances that use different layers (picked per
+    /// instance or per triangle in the shader) still draw in a single instanced call.
+    /// </summary>
+    public unsafe uint CreateTextureArray(IReadOnlyList<byte[]> rgbaLayers, uint width, uint height, Format format = Format.R8G8B8A8Srgb)
+    {
+        if (rgbaLayers == null || rgbaLayers.Count == 0)
+            throw new ArgumentException("At least one layer is required.", nameof(rgbaLayers));
+
+        uint layerCount = (uint)rgbaLayers.Count;
         ulong singleLayerBytes = (ulong)(width * height * 4);
         ulong totalBytes = singleLayerBytes * layerCount;
+        for (int i = 0; i < layerCount; i++)
+        {
+            if ((ulong)rgbaLayers[i].Length < singleLayerBytes)
+                throw new ArgumentException($"Layer {i} holds {rgbaLayers[i].Length} bytes; {width}x{height} RGBA needs {singleLayerBytes}.", nameof(rgbaLayers));
+        }
 
         // 2. Pack all layers contiguously into one staging buffer
         CreateBuffer(
@@ -405,7 +425,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
         for (int i = 0; i < layerCount; i++)
         {
-            fixed (byte* srcPtr = images[i].Data)
+            fixed (byte* srcPtr = rgbaLayers[i])
             {
                 System.Buffer.MemoryCopy(srcPtr, dstBase + (ulong)i * singleLayerBytes, singleLayerBytes, singleLayerBytes);
             }

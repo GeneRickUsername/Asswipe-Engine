@@ -30,6 +30,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
         ref var matComp = ref ev.Entity.Get<MaterialComponent>();
         if (matComp.ResourcePaths == null || matComp.ResourcePaths.Length == 0)
         {
+            // Surface-material-only components (Slots, no descriptor resources) need no descriptor set of their own.
+            if (matComp.Slots is { Length: > 0 })
+                return;
+
             LogError($"Material ResourcePaths are empty for entity {ev.Entity.Id}");
             return;
         }

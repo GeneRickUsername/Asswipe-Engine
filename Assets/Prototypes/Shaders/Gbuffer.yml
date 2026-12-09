@@ -18,4 +18,5 @@
   descriptorLayouts:
     - gbufferMaterial
     - skinning
+    - surfaceMaterial
   shaderType: GBuffer

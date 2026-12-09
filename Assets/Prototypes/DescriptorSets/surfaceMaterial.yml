@@ -1,0 +1,19 @@
+# G-buffer set 2 (see FoxPipelineFactory.CreateSurfaceMaterialDescriptorSetLayout, which must match).
+- type: descriptorSet
+  id: surfaceMaterial
+  bindings:
+    # Per-instance material slots (three colours + dirty/damage/dirt + surface type), indexed by InstanceData
+    - binding: 0
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
+    # sampler2DArray: one detail/overlay texture per surface type (flesh, metal, leather, wood, plastic), sampled on UV2
+    - binding: 1
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    # sampler2DArray: effect masks (0 = dirt, 1 = damage), sampled on UV0
+    - binding: 2
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

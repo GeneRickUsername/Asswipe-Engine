@@ -4,15 +4,45 @@ layout(set = 0, binding = 0) uniform sampler2D u_AlbedoMap;
 layout(set = 0, binding = 1) uniform sampler2D u_NormalMap;
 layout(set = 0, binding = 2) uniform sampler2D u_BayerMatrixMap; // 8x8 Bayer Matrix
 
+// -----------------------------------------------------------------------------
+// Set 2: surface materials (bound once per frame for every batch, so instances keep sharing draw calls)
+// -----------------------------------------------------------------------------
+struct MaterialSlot {
+    vec4 colorA;  // rgb: base colour
+    vec4 colorB;  // rgb: where the detail texture's R mask is set
+    vec4 colorC;  // rgb: where the detail texture's G mask is set
+    vec4 params;  // x = dirty, y = damage, z = dirt, w = surface type
+};
+
+layout(std430, set = 2, binding = 0) readonly buffer MaterialSlotBuffer {
+    MaterialSlot materialSlots[];
+};
+
+// One layer per surface type, sampled on UV2. R = colour B mask, G = colour C mask, B = grain (0.5 neutral), A = roughness variation.
+layout(set = 2, binding = 1) uniform sampler2DArray u_SurfaceDetail;
+// Effect masks sampled on UV0. Layer 0 = dirt, layer 1 = damage.
+layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
+
+// Keep in step with SurfaceMaterial.cs
+const uint SURFACE_FLESH   = 0u;
+const uint SURFACE_METAL   = 1u;
+const uint SURFACE_LEATHER = 2u;
+const uint SURFACE_WOOD    = 3u;
+const uint SURFACE_PLASTIC = 4u;
+const uint SURFACE_COUNT   = 5u;
+
 layout(location = 0) in vec3 v_WorldPos;
 layout(location = 1) in vec3 v_Normal;
-layout(location = 2) in vec2 v_UV;
+layout(location = 2) in vec2 v_UV;  // UV0
 layout(location = 3) in vec4 v_Color; // vertex colour (imported meshes: white; map brushes: their colour)
+layout(location = 4) in vec2 v_UV2;
+layout(location = 5) flat in vec2 v_TriangleData;    // UV1: x = material slot, y = extra per-triangle data
+layout(location = 6) flat in uvec2 v_MaterialSlots;  // x = first slot (absolute), y = slot count
 
 // RT Outputs
 layout(location = 0) out vec4 out_RT0; // RGB: Projected Albedo/Cubemap, A: Decal Mask
 layout(location = 1) out vec4 out_RT1; // RGB: Encoded Normal, A: Cubemap Specular Mask
-layout(location = 2) out vec4 out_RT2; // R: Roughness, G: Opacity, B: Material ID, A: Specular Intensity
+layout(location = 2) out vec4 out_RT2; // R: Roughness, G: Opacity (surface materials: metallic), B: Material ID, A: Specular Intensity
 
 layout(push_constant) uniform MaterialConstants {
     uint materialID;
@@ -20,19 +50,134 @@ layout(push_constant) uniform MaterialConstants {
     float alphaCutoff;
 } u_Material;
 
+struct SurfaceResult {
+    vec3 albedo;
+    float roughness;
+    float metallic;
+    float specular;
+};
+
+float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Mask that turns on as `amount` rises past (1 - mask): bright mask texels show the effect first.
+float effectMask(float mask, float amount) {
+    if (amount <= 0.0) return 0.0;
+    float t = 1.0 - amount;
+    return smoothstep(t, t + 0.12, mask);
+}
+
+SurfaceResult resolveSurface(MaterialSlot m) {
+    uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
+    float dirty = m.params.x;
+    float damage = m.params.y;
+    float dirt = m.params.z;
+
+    vec4 detail = texture(u_SurfaceDetail, vec3(v_UV2, float(type)));
+
+    // Three colours, blended through the detail texture's masks; grain modulates brightness around 1.
+    vec3 base = mix(mix(m.colorA.rgb, m.colorB.rgb, detail.r), m.colorC.rgb, detail.g);
+    float grain = detail.b * 2.0;          // 1.0 = neutral
+    float roughVar = detail.a - 0.5;       // -0.5 .. 0.5
+
+    SurfaceResult r;
+    r.metallic = 0.0;
+    r.specular = 0.5;
+
+    float damageMask = effectMask(texture(u_EffectMasks, vec3(v_UV, 1.0)).r, damage);
+
+    if (type == SURFACE_FLESH) {
+        base *= mix(1.0, grain, 0.6);
+        r.roughness = 0.55 + roughVar * 0.2;
+        r.specular = 0.35;
+        // Cuts: deep red, wet (glossy) wound tissue.
+        base = mix(base, vec3(0.32, 0.015, 0.02), damageMask);
+        r.roughness = mix(r.roughness, 0.2, damageMask);
+        r.specular = mix(r.specular, 0.8, damageMask);
+    } else if (type == SURFACE_METAL) {
+        base *= mix(1.0, grain, 0.8);
+        r.metallic = 1.0;
+        r.roughness = 0.3 + roughVar * 0.3;
+        r.specular = 1.0;
+        // Scratches: bright bare metal, a little glossier than the finish around them.
+        base = mix(base, min(base * 1.6 + 0.25, vec3(1.0)), damageMask);
+        r.roughness = mix(r.roughness, 0.18, damageMask);
+    } else if (type == SURFACE_LEATHER) {
+        base *= mix(1.0, grain, 0.9);
+        r.roughness = 0.7 + roughVar * 0.3;
+        r.specular = 0.3;
+        // Scuffs: lighter, duller, desaturated.
+        vec3 scuff = mix(vec3(luminance(base)), base, 0.5) * 1.45;
+        base = mix(base, scuff, damageMask);
+        r.roughness = mix(r.roughness, 0.95, damageMask);
+    } else if (type == SURFACE_WOOD) {
+        base *= mix(1.0, grain, 0.9);
+        r.roughness = 0.75 + roughVar * 0.25;
+        r.specular = 0.25;
+        // Gouges and splinters: raw, pale wood.
+        base = mix(base, vec3(0.78, 0.63, 0.44) * mix(1.0, grain, 0.5), damageMask);
+        r.roughness = mix(r.roughness, 0.95, damageMask);
+    } else { // SURFACE_PLASTIC
+        base *= mix(1.0, grain, 0.2);
+        r.roughness = 0.4 + roughVar * 0.1;
+        r.specular = 0.5;
+        // Stress whitening and chips.
+        base = mix(base, mix(base, vec3(0.92), 0.55), damageMask);
+        r.roughness = mix(r.roughness, 0.75, damageMask);
+    }
+
+    // Dirty: grime over the whole surface, darker and duller. A stretched read of the dirt layer makes it patchy.
+    if (dirty > 0.0) {
+        float grimePatch = texture(u_EffectMasks, vec3(v_UV * 0.37, 0.0)).r;
+        float g = dirty * (0.55 + 0.45 * grimePatch);
+        vec3 grimed = mix(vec3(luminance(base)), base, 0.6) * vec3(0.55, 0.5, 0.44);
+        base = mix(base, grimed, g);
+        r.roughness = mix(r.roughness, 0.9, g * 0.6);
+        r.specular *= 1.0 - g * 0.5;
+    }
+
+    // Dirt: caked mud wherever the dirt mask passes the amount. Fully covers the surface (no metal shine underneath).
+    float mud = texture(u_EffectMasks, vec3(v_UV, 0.0)).r;
+    float dirtMask = effectMask(mud, dirt);
+    vec3 mudColour = vec3(0.24, 0.18, 0.12) * (0.75 + 0.5 * mud);
+    base = mix(base, mudColour, dirtMask);
+    r.roughness = mix(r.roughness, 0.97, dirtMask);
+    r.metallic = mix(r.metallic, 0.0, dirtMask);
+    r.specular = mix(r.specular, 0.15, dirtMask);
+
+    r.albedo = clamp(base, 0.0, 1.0);
+    r.roughness = clamp(r.roughness, 0.04, 1.0);
+    return r;
+}
+
 void main() {
     // Bayer Matrix Dither Alpha Test (Fox Engine LOD/Alpha Transition Style)
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
     float bayerValue = texelFetch(u_BayerMatrixMap, screenCoord, 0).r;
-    
+
+    vec3 N = normalize(v_Normal);
+    vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
+
+    uint slotCount = v_MaterialSlots.y;
+    if (slotCount > 0u) {
+        // Surface material path: UV1.x picks the slot, the slot's type picks how it is shaded.
+        uint slot = min(uint(max(v_TriangleData.x + 0.5, 0.0)), slotCount - 1u);
+        MaterialSlot m = materialSlots[v_MaterialSlots.x + slot];
+        SurfaceResult s = resolveSurface(m);
+        uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
+
+        out_RT0 = vec4(s.albedo * tint, 1.0);
+        out_RT1 = vec4(N * 0.5 + 0.5, 1.0);
+        // B: surface type + 1 (0 stays "no surface material" so the lighting pass leaves those pixels as before).
+        out_RT2 = vec4(s.roughness, s.metallic, float(type + 1u) / 255.0, s.specular);
+        return;
+    }
+
+    // Legacy path: no MaterialComponent slots on this instance.
     vec4 albedoSample = texture(u_AlbedoMap, v_UV);
     if (albedoSample.a - u_Material.alphaCutoff < bayerValue) {
         discard;
     }
 
-    vec3 N = normalize(v_Normal);
-
-    vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
     out_RT0 = vec4(albedoSample.rgb * tint, 1.0); // RT0
     out_RT1 = vec4(N * 0.5 + 0.5, 1.0);     // RT1
     out_RT2 = vec4(u_Material.roughness, 1.0, float(u_Material.materialID) / 255.0, 1.0); // RT2

@@ -47,6 +47,16 @@ public static class FoxPipelineFactory
             Binding(1, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
             Binding(2, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
 
+    /// <summary>
+    /// G-buffer set 2: per-instance material slots plus the two texture arrays the shader resolves surfaces from.
+    /// Must match Assets/Prototypes/DescriptorSets/surfaceMaterial.yml (the pipeline is built from that one).
+    /// </summary>
+    public static DescriptorSetLayout CreateSurfaceMaterialDescriptorSetLayout(Vk vk, Device device)
+        => CreateDescriptorSetLayout(vk, device,
+            Binding(0, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
+            Binding(1, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
+            Binding(2, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
+
     public static DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
         => CreateDescriptorSetLayout(vk, device,
             Binding(0, DescriptorType.AccelerationStructureKhr, ShaderStageFlags.FragmentBit | ShaderStageFlags.RaygenBitKhr));
