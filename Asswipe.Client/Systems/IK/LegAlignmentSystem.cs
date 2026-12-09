@@ -65,6 +65,13 @@ public sealed class LegAlignmentSystem : EntitySystem
 
     private void Align(Entity rig, string side, IReadOnlyDictionary<string, Asswipe.Shared.Components.Animation.BonePoseSample> rest)
     {
+        // Out of a ragdoll the legs are the lying pose's (the recovery snapshot): the constraint grows in as it fades.
+        float weight = 1f;
+        if (rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>())
+        {
+            var fight = rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>();
+            if (fight.TemporaryRecoveryPose != null) { float w = Math.Clamp(fight.Weight, 0f, 1f); weight = 1f - w * w * (3f - 2f * w); }
+        }
         if (!_names.TryGetValue("thigh." + side, out var thigh) || !_names.TryGetValue("shin." + side, out var shin)
             || !_names.TryGetValue("foot." + side, out var foot) || !_names.TryGetValue("toe." + side, out var toe)) return;
         if (!rest.TryGetValue("foot." + side, out var footRest)) return;
@@ -79,11 +86,13 @@ public sealed class LegAlignmentSystem : EntitySystem
         Quaternion twist = Quaternion.Normalize(local * Quaternion.Inverse(restLocal) * Quaternion.Inverse(swing));
         float roll = SignedAngle(twist, fwd);
         float maxRoll = MaxFootRoll * MathF.PI / 180f;
-        if (MathF.Abs(roll) > maxRoll && float.IsFinite(roll))
+        if (MathF.Abs(roll) > maxRoll && float.IsFinite(roll) && weight > 0f)
         {
-            var clamped = Quaternion.CreateFromAxisAngle(Vector3.Normalize(fwd), MathF.Sign(roll) * maxRoll);
+            float limited = MathF.Sign(roll) * maxRoll;
+            limited = roll + (limited - roll) * weight;
+            var clamped = Quaternion.CreateFromAxisAngle(Vector3.Normalize(fwd), limited);
             footT.Rotation = Quaternion.Normalize(clamped * swing * restLocal);
-            roll = MathF.Sign(roll) * maxRoll;
+            roll = limited;
         }
 
         // ---- knee over the foot: turn the leg about the hip-ankle line
@@ -94,13 +103,21 @@ public sealed class LegAlignmentSystem : EntitySystem
         {
             axis = Vector3.Normalize(axis);
             Vector3 kd = knee - hip; kd -= axis * Vector3.Dot(kd, axis);
+            float footLen = Vector3.Distance(toeP, ankle);
             Vector3 fd = toeP - ankle; fd -= axis * Vector3.Dot(fd, axis);
-            if (kd.Length() > StraightLeg && fd.LengthSquared() > 1e-5f)
+            // The foot must have a direction across the leg (not pointing along it) to line the knee up with.
+            if (kd.Length() > StraightLeg && fd.Length() > 0.3f * footLen)
             {
                 kd = Vector3.Normalize(kd); fd = Vector3.Normalize(fd);
                 float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(kd, fd), axis), Vector3.Dot(kd, fd));
+                // The knee's plane only has to contain the foot: a foot pointed back past the knee (kneeling, toes
+                // behind) is in line too, so fold the turn into +-90 degrees instead of swinging the knee round.
+                if (angle > MathF.PI / 2f) angle -= MathF.PI;
+                else if (angle < -MathF.PI / 2f) angle += MathF.PI;
                 kneeOff = angle * 180f / MathF.PI;
-                float turn = angle * Math.Clamp(KneeFollow, 0f, 1f);
+                // Near 90 degrees the fold flips sides, so the turn eases out between 60 and 90 (continuous through it).
+                float edge = Math.Clamp((90f - MathF.Abs(kneeOff)) / 30f, 0f, 1f);
+                float turn = angle * Math.Clamp(KneeFollow, 0f, 1f) * weight * edge * edge * (3f - 2f * edge);
                 if (MathF.Abs(turn) > 1e-4f && float.IsFinite(turn))
                 {
                     Quaternion footWorld = FABRIKSolverSystem.ComputeWorldRotation(foot);
