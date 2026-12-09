@@ -319,7 +319,7 @@ public static class InputActions
             new(GameAction.QuickDuck, "Quick duck", Mn, G, new[] { K(Key.F) }),
             new(GameAction.Backstep, "Backstep (back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.Roll, "Roll / crouch (run: roll, air: flip, hold: crouch)", Mn, G, new[] { K(Key.ControlLeft), K(Key.ControlRight) }),
-            new(GameAction.StanceDown, "Stance down: crawl, then prone (Jump: back up)", Mv, G, new[] { K(Key.Tab) }),
+            new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
 
             new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
             new(GameAction.HeavyAttack, "Heavy attack", Cb, G, new[] { K(Key.K) }),

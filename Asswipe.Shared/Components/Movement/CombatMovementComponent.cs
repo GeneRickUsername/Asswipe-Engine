@@ -260,9 +260,21 @@ public struct CombatMovementComponent : IComponent
     /// 3 prone. The body follows it continuously through <see cref="Stance"/>.
     /// </summary>
     [YamlIgnore] public int StanceLevel;
-    /// <summary>0 crouched .. 1 hands and knees .. 2 prone: a critically damped spring toward StanceLevel - 1.</summary>
+    /// <summary>0 crouched .. 1 ducked (down on the hands) .. 2 prone: a spring toward StanceLevel - 1 that only moves once the
+    /// crouch is in (going down) and must be back at 0 before the crouch lets go (going up).</summary>
     [YamlIgnore] public float Low;
     [YamlIgnore] public float LowVelocity;
+    /// <summary>
+    /// Timed get-up in progress (after a ragdoll, a collapse or a faint): 3 lying prone, 2 up onto the hands (the duck /
+    /// get-up pose), 1 crouched, 0 none. The stance chain carries the body through each stage with its springs.
+    /// </summary>
+    [YamlIgnore] public int GetUpStage;
+    /// <summary>Seconds spent in the current get-up stage.</summary>
+    [YamlIgnore] public float GetUpTime;
+    /// <summary>Get-up dwell times (s): lying, on the hands, crouched (each after the springs have arrived).</summary>
+    public float GetUpProneHold, GetUpDuckHold, GetUpCrouchHold;
+    /// <summary>Low-spring frequency (Hz) while getting up: slower than <see cref="LowFrequency"/>, the push up off the belly is effortful.</summary>
+    public float GetUpLowFrequency;
     /// <summary>Seconds of evasion left (sidestep/backdash i-frames; the defense layer reads it).</summary>
     [YamlIgnore] public float EvadeTime;
     /// <summary>+1 / -1: which way along the track the character faces in lane mode.</summary>
@@ -296,7 +308,7 @@ public struct CombatMovementComponent : IComponent
         BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
-        LowFrequency = 1.6f; LowDamping = 0.8f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
+        LowFrequency = 1.6f; LowDamping = 0.8f; GetUpProneHold = 0.35f; GetUpDuckHold = 0.25f; GetUpCrouchHold = 0.2f; GetUpLowFrequency = 1.15f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f; LandingPulseTime = 0.09f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;

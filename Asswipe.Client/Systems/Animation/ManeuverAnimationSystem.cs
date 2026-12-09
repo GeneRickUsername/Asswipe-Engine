@@ -107,6 +107,14 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     // Pose
     // ---------------------------------------------------------------------------------------------------------
 
+    private readonly BakedPose?[] _stanceKeys = new BakedPose?[3];
+
+    private BakedPose?[] FillStanceKeys(BakedPose? crouch, BakedPose? duck, BakedPose? prone)
+    {
+        _stanceKeys[0] = crouch; _stanceKeys[1] = duck; _stanceKeys[2] = prone;
+        return _stanceKeys;
+    }
+
     private void Pose(Entity rig, ref CombatMovementComponent move, in PoseEvaluationEvent ev)
     {
         float crouch = Math.Clamp(move.Crouch, 0f, 1.3f);
@@ -121,13 +129,34 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         // The held crouch (a sneak gait already strides crouched). It stays under the duck: the duck's chain blends in from
         // the live pose and back out to it, so ducking out of a crouch or a run doesn't snap to standing at either end.
-        // Below the crouch (stance 1 -> 2 -> 3) the crawl and prone poses take over; moving, their gaits carry them.
-        float crawl = Math.Clamp(move.Low, 0f, 1f), prone = Math.Clamp(move.Low - 1f, 0f, 1f);
+        // Below the crouch the stance chain runs Crouch -> Duck -> Prone along Low (0 = crouch, 1 = duck, 2 = prone):
+        // one piecewise lerp between neighbouring baked keys, so Tab-to-prone passes through every stage with no
+        // pose popping in or out. Moving, the crawl gaits carry the low stances instead.
+        float low = Math.Clamp(move.Low, 0f, 2f);
         float lowStill = 1f - Stride(rig);
-        float crouchWeight = crouch * (1f - SneakStride(rig)) * (1f - crawl);
-        if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
-        if (crawl > 0.001f) ev.BlendPose(CrawlPose, crawl * (1f - prone) * lowStill + crawl * (1f - lowStill) * (1f - HasLowGaits(rig)));
-        if (prone > 0.001f) ev.BlendPose(PronePose, prone * lowStill + prone * (1f - lowStill) * (1f - HasLowGaits(rig)));
+        float crouchWeight = crouch * (1f - SneakStride(rig));
+        float lowWeight = lowStill + (1f - lowStill) * (1f - HasLowGaits(rig));
+        var kCrouch = ev.Bake(CrouchPose);
+        var kDuck = ev.Bake(DuckFacePose);
+        var kProne = ev.Bake(PronePose);
+        if (low <= 0.001f)
+        {
+            if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
+        }
+        else if (ev.Baked != null && kCrouch != null && kDuck != null && kProne != null)
+        {
+            float w = crouchWeight + (lowWeight - crouchWeight) * Math.Clamp(low / 0.15f, 0f, 1f);
+            if (w > 0.001f)
+                PoseBaking.BlendAlong(ev.WorkingBones, ev.Baked.Skeleton, FillStanceKeys(kCrouch, kDuck, kProne), low, w);
+        }
+        else
+        {
+            float duck = Math.Clamp(low, 0f, 1f), prone = Math.Clamp(low - 1f, 0f, 1f);
+            if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight * (1f - duck));
+            ev.BlendPose(DuckFacePose, duck * (1f - prone) * lowWeight);
+            if (prone > 0.001f) ev.BlendPose(PronePose, prone * lowWeight);
+        }
+        LastStance = move.Stance;
         LastStance = move.Stance;
 
         // Jumps (not maneuvers): up while rising, down (knees up for the landing) while falling.

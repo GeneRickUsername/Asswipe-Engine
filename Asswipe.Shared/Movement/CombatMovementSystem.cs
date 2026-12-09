@@ -213,13 +213,24 @@ public sealed class CombatMovementSystem : EntitySystem
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
         speed = LowSpeed(in move, speed);
 
-        // ------------------------------------------------------------------ stance tiers (crouch -> hands and knees -> prone)
-        if (intent.StanceDown && move.Grounded && move.Maneuver == Maneuver.None)
-            move.StanceLevel = Math.Min(3, Math.Max(move.StanceLevel, 1) + 1);
+        // ------------------------------------------------------------------ stance chain (idle -> crouch -> duck -> prone)
+        // Tab goes prone. It sets the target tier only: StepCrouch walks the body down the chain one spring at a time (the
+        // crouch first, then down onto the hands, then onto the belly), so it never phases straight from standing to prone.
+        if (intent.StanceDown && move.Grounded && move.Maneuver == Maneuver.None && move.GetUpStage == 0)
+            move.StanceLevel = 3;
+        if (move.GetUpStage > 0)
+        {
+            StepGetUp(ref move, dt);
+            intent.Move = Vector2.Zero; intent.Jump = false; intent.Dodge = 0; intent.Backstep = false; intent.QuickDuck = false;
+            intent.Roll = false; intent.Run = false; rollPressed = false; runRoll = false;
+            speed = 0f;
+        }
         if (intent.Jump && move.StanceLevel > 0 && move.Grounded && move.Maneuver == Maneuver.None && !(move.StanceLevel == 1 && intent.Duck))
         {
-            // Jump climbs one tier back up instead of jumping (prone -> hands and knees -> crouch -> standing).
-            move.StanceLevel--;
+            // Jump climbs back up instead of jumping. From prone it is the timed get-up (prone -> duck -> crouch -> idle,
+            // a hold at each stage); from the duck or the crouch it climbs one tier.
+            if (move.StanceLevel >= 3 && move.GetUpStage == 0) { move.StanceLevel = 2; move.GetUpStage = 2; move.GetUpTime = 0f; }
+            else if (move.GetUpStage == 0) move.StanceLevel--;
             intent.Jump = false;
         }
         if (move.Low > 0.3f)
@@ -852,16 +863,66 @@ public sealed class CombatMovementSystem : EntitySystem
 
         // Tiers below the crouch: a spring-damper too (LowFrequency / LowDamping), slightly underdamped so getting down onto
         // the hands or the belly settles with a little follow-through instead of a linear slide between the poses.
+        // The chain is travelled in order: the low spring only heads down once the crouch is (nearly) in, and the crouch only
+        // lets go once the low spring is back up, so idle -> crouch -> duck -> prone (and back) passes through every stage.
         float lowTarget = move.Maneuver == Maneuver.None ? Math.Clamp(move.StanceLevel - 1, 0, 2) : 0f;
-        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Low, ref move.LowVelocity, lowTarget, move.LowFrequency, move.LowDamping, dt);
+        if (lowTarget > move.Low && move.Crouch < 0.85f) lowTarget = move.Low > 0.02f ? move.Low : 0f;
+        if (lowTarget > 1f && move.Low < 0.9f) lowTarget = 1f; // down onto the hands (the duck) before the belly
+        float lowFreq = move.GetUpStage > 0 && move.GetUpLowFrequency > 0f ? move.GetUpLowFrequency : move.LowFrequency;
+        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Low, ref move.LowVelocity, lowTarget, lowFreq, move.LowDamping, dt);
         move.Low = Math.Clamp(move.Low, 0f, 2.1f);
+        if (lowTarget <= move.Low && move.LowVelocity > 0f && move.Crouch < 0.85f) move.LowVelocity = 0f;
 
         // The stance's crouch stays under a quick duck (the duck's chain does its own bending on top).
         bool stanceHolds = move.Maneuver is Maneuver.None or Maneuver.QuickDuck;
         float target = MathF.Max(CrouchTarget(move, intent.Duck), move.StanceLevel >= 1 && stanceHolds ? 1f : 0f);
+        if (move.Low > 0.05f) target = 1f; // still on the hands or the belly: the crouch holds
         float freq = move.CrouchFrequency;
         Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, freq, move.CrouchDamping, dt);
         move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);
+    }
+
+    /// <summary>
+    /// Starts the timed get-up from lying on the ground: the body is put at the prone end of the stance chain (the
+    /// recovery snapshot blends the ragdoll's pose into it), then <see cref="StepGetUp"/> walks it up stage by stage.
+    /// <paramref name="quick"/> (the Overgrowth pop-up) starts crouched instead and stands straight from there.
+    /// </summary>
+    /// <paramref name="settle"/> is how long the ragdoll snapshot takes to blend into the prone pose: the body stays prone
+    /// until it has (plus <see cref="CombatMovementComponent.GetUpProneHold"/>), so the lift never stacks on that blend.
+    public static void BeginGetUp(ref CombatMovementComponent move, bool quick, float settle = 0f)
+    {
+        move.Maneuver = Maneuver.None;
+        move.Velocity = Vector3.Zero;
+        move.Crouch = 1f; move.CrouchVelocity = 0f; move.LandingPending = 0f;
+        move.LowVelocity = 0f;
+        if (quick) { move.Low = 0f; move.StanceLevel = 0; move.GetUpStage = 0; return; }
+        move.Low = 2f;
+        move.StanceLevel = 3;
+        move.GetUpStage = 3;
+        move.GetUpTime = -MathF.Max(0f, settle);
+    }
+
+    /// <summary>One get-up stage per tier: hold, step the target up a tier once the springs have arrived, repeat.</summary>
+    public static void StepGetUp(ref CombatMovementComponent move, float dt)
+    {
+        move.GetUpTime += dt;
+        switch (move.GetUpStage)
+        {
+            case 3:
+                if (move.GetUpTime >= move.GetUpProneHold) { move.StanceLevel = 2; move.GetUpStage = 2; move.GetUpTime = 0f; }
+                break;
+            case 2:
+                if (MathF.Abs(move.Low - 1f) > 0.08f) move.GetUpTime = 0f; // still pushing up onto the hands
+                else if (move.GetUpTime >= move.GetUpDuckHold) { move.StanceLevel = 1; move.GetUpStage = 1; move.GetUpTime = 0f; }
+                break;
+            case 1:
+                if (move.Low > 0.05f) move.GetUpTime = 0f;          // still coming up off the hands
+                else if (move.GetUpTime >= move.GetUpCrouchHold) { move.StanceLevel = 0; move.GetUpStage = 0; move.GetUpTime = 0f; }
+                break;
+            default:
+                move.GetUpStage = 0;
+                break;
+        }
     }
 
     private void Initialize(Entity entity, ref CombatMovementComponent move, in TransformComponent transform, Vector3 up)
