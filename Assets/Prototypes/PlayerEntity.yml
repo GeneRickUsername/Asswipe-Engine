@@ -56,9 +56,6 @@
     deceleration: 7.0
     jumpSpeed: 5.2
     wallRunMaxTime: 1.1
-  # Shared damage model (DamageSystem): hit points, and armor plates authored in Editor Selector > Armor Editor.
-  - type: Health
-    max: 100
   #- type: ChildSpawner
   #  children:
   #  - childProto

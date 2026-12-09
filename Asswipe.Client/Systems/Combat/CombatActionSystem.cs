@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Components.Body;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -116,7 +117,7 @@ public sealed class CombatActionSystem : EntitySystem
     private static bool Disabled(Entity e) =>
         (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
         || (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead))
-        || (e.Has<HealthComponent>() && e.Get<HealthComponent>().Dead);
+        || e.Has<DeadComponent>();
 
     private void Step(Entity e, float dt)
     {

@@ -19,7 +19,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <list type="bullet">
 /// <item><b>Hits</b>: a shot from a character this client owns outright (single player: no NetworkId) goes through
 /// <see cref="DamageSystem.Fire"/> (bone colliders, armor, hit reactions). A networked character's shots are resolved by
-/// the server, whose Health replicates back, so nothing is applied here (no double damage).</item>
+/// the server, whose verdict (DeadComponent) replicates back, so nothing is applied here (no double damage).</item>
 /// <item><b>HUD</b>: the FirearmHud widget (not a screen, so it never takes the keyboard) shows the local player's gun
 /// state and the handling keys while the gun is drawn.</item>
 /// <item><b>Console</b>: <c>gun</c> prints the state; <c>gun step &lt;Step&gt;</c> and <c>gun fire</c> work it.</item>

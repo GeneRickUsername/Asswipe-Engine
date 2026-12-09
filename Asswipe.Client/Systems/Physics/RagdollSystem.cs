@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
@@ -184,7 +185,7 @@ public sealed class RagdollSystem : EntitySystem
             }
 
             Reconcile(instance, ragdoll);
-            bool dead = rig.Has<HealthComponent>() && rig.Get<HealthComponent>().Dead;
+            bool dead = rig.Has<DeadComponent>();
             if (dead) ragdoll.Consciousness = 0f;
             DetectImpacts(instance, ragdoll, deltaTime);
             float step = _bepu.PeekStepTime(deltaTime);

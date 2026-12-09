@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Components.Body;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -20,7 +21,7 @@ public record struct FirearmTriggerEvent(Entity Shooter, TriggerResult Result, V
 public record struct FirearmStepEvent(Entity Owner, FirearmStep Step, bool Completed);
 
 /// <summary>A character hit by a server-resolved shot.</summary>
-public record struct FirearmHitEvent(Entity Shooter, Entity Target, Vector3 Point, bool Head, float Damage, float HealthLeft);
+public record struct FirearmHitEvent(Entity Shooter, Entity Target, Vector3 Point, bool Head, float Damage, bool Killed);
 
 /// <summary>
 /// Runs every <see cref="FirearmComponent"/>: starts the requested handling step, advances the one in progress, pulls the
@@ -31,8 +32,10 @@ public record struct FirearmHitEvent(Entity Shooter, Entity Target, Vector3 Poin
 /// receive the server's state.</para>
 ///
 /// <para>Hits: on the server a shot is resolved here against character capsules, occluded by map geometry
-/// (<see cref="Core.WorldQuery"/>), and lowers <see cref="HealthComponent"/>, which replicates. In single player the client's
-/// FirearmEffectsSystem sends the shot through DamageSystem.Fire instead (bone colliders, armor, hit reactions).</para>
+/// (<see cref="Core.WorldQuery"/>). The server has no organ entities, so it only decides the clear case: a head shot that
+/// out-damages the brain (the body's Brain organ) kills, adding <see cref="DeadComponent"/>, which replicates. In single
+/// player the client's FirearmEffectsSystem sends the shot through DamageSystem.Fire instead (bone colliders, armor, hit
+/// reactions, organs, bleeding and pain).</para>
 ///
 /// Main / -66: after input (-75), the aim camera (-77) and the network input capture (-72), so the step and trigger
 /// edges are sent before this consumes them; before CombatActionSystem (-65).
@@ -51,7 +54,7 @@ public sealed class FirearmSystem : EntitySystem
     public float HeadMultiplier = 2.5f;
 
     private static readonly QueryDescription Firearms = new QueryDescription().WithAll<FirearmComponent>();
-    private static readonly QueryDescription Targets = new QueryDescription().WithAll<HealthComponent, TransformComponent, CombatMovementComponent>();
+    private static readonly QueryDescription Targets = new QueryDescription().WithAll<BodyComponent, TransformComponent, CombatMovementComponent>();
     private readonly List<Entity> _scratch = new();
 
     public override void RegisterSystem()
@@ -203,13 +206,20 @@ public sealed class FirearmSystem : EntitySystem
 
         var ammo = Proto.TryIndex<AmmoPrototype>(ammoId);
         float damage = (ammo?.BaseDamage ?? 30f) * (bestHead ? HeadMultiplier : 1f);
-        ref var hp = ref best.Get<HealthComponent>();
-        if (!hp.Initialized) { hp.Current = hp.Max; hp.Initialized = true; }
-        hp.Current = MathF.Max(0f, hp.Current - damage);
-        LogInfo($"Shot by #{shooter.Id} hit #{best.Id}{(bestHead ? " (head)" : string.Empty)} at {bestDist:0.0} m for {damage:0}; health {hp.Current:0}/{hp.Max:0}.");
-        var ev = new FirearmHitEvent(shooter, best, bestPoint, bestHead, damage, hp.Current);
+        bool killed = bestHead && damage >= BrainHealth(best);
+        if (killed && !best.Has<DeadComponent>()) AddComponent(best, new DeadComponent("shot in the head"));
+        LogInfo($"Shot by #{shooter.Id} hit #{best.Id}{(bestHead ? " (head)" : string.Empty)} at {bestDist:0.0} m for {damage:0}{(killed ? ", killed" : string.Empty)}.");
+        var ev = new FirearmHitEvent(shooter, best, bestPoint, bestHead, damage, killed);
         EventBus.Send(ref ev);
         return true;
+    }
+
+    /// <summary>Health of the body's brain (its Brain organ in the Body plan); a body without one cannot be shot dead here.</summary>
+    private static float BrainHealth(Entity e)
+    {
+        foreach (var organ in e.Get<BodyComponent>().Organs ?? new List<OrganDefinition>())
+            if (organ.Kind == OrganKind.Brain) return organ.MaxHealth;
+        return float.PositiveInfinity;
     }
 
     /// <summary>Nearest living character capsule along a ray (closer than <paramref name="maxDistance"/>).</summary>
@@ -218,9 +228,9 @@ public sealed class FirearmSystem : EntitySystem
         Entity best = Entity.Null;
         float bestDist = maxDistance;
         bool bestHead = false;
-        Core.World.Query(in Targets, (Entity e, ref HealthComponent health, ref TransformComponent t) =>
+        Core.World.Query(in Targets, (Entity e, ref TransformComponent t) =>
         {
-            if (e == ignore || (health.Initialized && health.Current <= 0f)) return;
+            if (e == ignore || e.Has<DeadComponent>()) return;
             Vector3 feet = t.Position.ToFloat();
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
             if (RayCapsule(origin, direction, feet + up * CapsuleBottom, feet + up * CapsuleTop, CapsuleRadius, out float d) && d < bestDist)
