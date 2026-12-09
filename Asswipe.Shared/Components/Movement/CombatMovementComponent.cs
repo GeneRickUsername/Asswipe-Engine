@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Movement;
@@ -14,7 +14,21 @@ public enum MovementMode : byte
     /// <summary>Off the ground: jump, fall, wall jump.</summary>
     Airborne,
     /// <summary>Locked by a ragdoll, knockdown or scripted move; movement does nothing.</summary>
-    Disabled
+    Disabled,
+    /// <summary>Hanging from a ledge by the hands (Overgrowth's ledge grab): shimmy along it, climb up, or drop.</summary>
+    LedgeHang,
+    /// <summary>Pulling up over a ledge onto its top (a scripted path; ends standing on top).</summary>
+    LedgeClimb
+}
+
+/// <summary>Which way a ragdoll came to rest, which picks the get-up key (<see cref="CombatMovementComponent.GetUpKind"/>).</summary>
+public enum GetUpKind : byte
+{
+    None = 0,
+    /// <summary>Hips facing the floor: up from hands and knees.</summary>
+    FaceDown,
+    /// <summary>Hips facing the sky: sit up, then up onto the feet.</summary>
+    FaceUp
 }
 
 /// <summary>
@@ -24,26 +38,17 @@ public enum MovementMode : byte
 public enum Maneuver : byte
 {
     None = 0,
-    /// <summary>Q/E: a leap to the side (the lane on that side, or a strafe in free roam), knees tucked, evasive in the air.</summary>
-    LeapLeft,
-    LeapRight,
     /// <summary>
-    /// F: a duck played as a pose sequence (current pose, crouch, down on the hands and up off the face, crouch, current
-    /// pose): low under high attacks and head shots for most of it.
-    /// </summary>
-    QuickDuck,
-    /// <summary>Backstep: a quick, low hop backwards (crouched or not); the feet reach for the ground with IK and plant on landing.</summary>
-    BackLeap,
-    /// <summary>
-    /// A low ground roll (Overgrowth-style): Ctrl pressed while running (or Q / E while crouched, to the side). One full
-    /// turn along the ground at the current speed; holding Ctrl through the end comes out of it in a crouch (sneak),
+    /// A low ground roll (Overgrowth-style): Ctrl pressed while running, rolling the way the keys push (or the way the
+    /// body is going). One or more turns along the ground at the current speed; holding Ctrl through the end comes out of it in a crouch (sneak),
     /// otherwise standing. Posed from two keyframes, an over-the-head tuck and a side tuck, mixed by the roll's angle to the
     /// body, with the tucked body kept on the floor.
     /// </summary>
     Roll,
     /// <summary>
-    /// Ctrl pressed in the air: a flip (forward over the head the way it is going, or to the side), with extra air control
-    /// to adjust the landing. It finishes upright for a landing on the feet (crouched if Ctrl is still held); touching down
+    /// Ctrl pressed in the air: a flip in the direction the keys push (forward, back, to either side or anything between;
+    /// with no key, the way it is flying), with extra air control to adjust the landing. It winds up (anticipation), spins
+    /// tucked into the Flip pose, then slows as it opens back out into the jump pose. It finishes upright for a landing on the feet (crouched if Ctrl is still held); touching down
     /// mid-turn finishes the turn as a ground roll.
     /// </summary>
     AirFlip,
@@ -56,12 +61,6 @@ public struct MovementIntent
     public Vector2 Move;
     public bool Run;
     public bool Jump;
-    /// <summary>-1 / +1 (edge): dodge leap to the left / right of the body (on lanes: to the lane on that side).</summary>
-    public int Dodge;
-    /// <summary>Edge: backstep (always a back leap; rolling is the Roll key's).</summary>
-    public bool Backstep;
-    /// <summary>Edge: quick duck.</summary>
-    public bool QuickDuck;
     /// <summary>Held crouch.</summary>
     public bool Duck;
     /// <summary>
@@ -70,14 +69,12 @@ public struct MovementIntent
     /// movement) while knocked down, pop back up and roll clear.
     /// </summary>
     public bool Roll;
-    /// <summary>Edge: drop one stance tier (crouch -> hands and knees -> prone). Jump climbs back up one tier.</summary>
-    public bool StanceDown;
 }
 
 /// <summary>
 /// Character movement for the combat game (<c>- type: CombatMovement</c>), shared by the player and enemies. Lane mode on
 /// a 5-lane combat plane, tank controls inside free-roam zones, jumps, wall runs and wall jumps, a crouch spring, and the
-/// evasive maneuvers (dodge leaps, quick duck, rolls, back leap). CombatMovementSystem drives the transform and writes ProceduralLocomotion's MoveSpeed/MoveDirection.
+/// Overgrowth-style rolls and air flips. CombatMovementSystem drives the transform and writes ProceduralLocomotion's MoveSpeed/MoveDirection.
 /// </summary>
 public struct CombatMovementComponent : IComponent
 {
@@ -118,6 +115,23 @@ public struct CombatMovementComponent : IComponent
     /// </summary>
     [YamlIgnore] public bool CameraRelativeMove;
 
+    /// <summary>
+    /// Overgrowth-style movement (the player): the keys are an acceleration relative to the camera, applied to the velocity
+    /// and nothing else; the body faces the way it is actually going (sliding along a wall it turns along the wall, not
+    /// into it) and tilts into its acceleration (<see cref="Tilt"/>). Lanes are ignored: always free movement.
+    /// </summary>
+    public bool VelocityFacing;
+    /// <summary>Degrees per second the body turns toward its velocity (<see cref="VelocityFacing"/>).</summary>
+    public float FacingTurnRate;
+    /// <summary>Ground speed (m/s) below which the facing holds still instead of chasing a tiny velocity.</summary>
+    public float FacingMinSpeed;
+    /// <summary>Acceleration tilt: degrees of lean per m/s^2 of horizontal acceleration, and the most it leans.</summary>
+    public float TiltPerAcceleration;
+    public float MaxTilt;
+    /// <summary>Tilt spring: natural frequency (Hz) and damping ratio (below 1 it rocks back a little after a stop).</summary>
+    public float TiltFrequency;
+    public float TiltDamping;
+
     public float WalkSpeed;
     public float RunSpeed;
     public float Acceleration;
@@ -135,17 +149,6 @@ public struct CombatMovementComponent : IComponent
     public float Gravity;
     /// <summary>Recovery after any maneuver before the next can start (s).</summary>
     public float DashCooldown;
-    /// <summary>Dodge leap: sideways distance in free roam (m; on lanes it is one lane), duration (s), apex height (m).</summary>
-    public float LeapDistance;
-    public float LeapTime;
-    public float LeapHeight;
-    /// <summary>Quick duck: duration (s) and forward slip speed (m/s).</summary>
-    public float QuickDuckTime;
-    public float QuickDuckSlip;
-    /// <summary>Back leap: distance (m), apex height (m) and how long the feet stay planted after landing (s).</summary>
-    public float BackLeapDistance;
-    public float BackLeapHeight;
-    public float BackLeapSettle;
     /// <summary>Ball roll: slowest rolling speed (m/s), fastest, and how fast speed above the slowest bleeds off (m/s^2).</summary>
     public float RollMinSpeed;
     public float RollMaxSpeed;
@@ -176,15 +179,6 @@ public struct CombatMovementComponent : IComponent
     public float RollEase;
     /// <summary>Seconds a knocked-down character must be down before the roll / movement keys pop it back up.</summary>
     public float QuickGetUpDelay;
-    /// <summary>
-    /// Stance tiers below the crouch: the low spring (<see cref="Low"/>) natural frequency (Hz), and the top speeds on hands
-    /// and knees and flat on the belly (m/s).
-    /// </summary>
-    public float LowFrequency;
-    /// <summary>Damping ratio of the low spring (below 1 it settles with a little follow-through).</summary>
-    public float LowDamping;
-    public float CrawlSpeed;
-    public float ProneSpeed;
     /// <summary>Body mass (kg): leaps, jumps and back leaps add their take-off impulse to the velocity (dv = J / m).</summary>
     public float Mass;
     /// <summary>
@@ -207,6 +201,24 @@ public struct CombatMovementComponent : IComponent
     public float WallProbe;
     /// <summary>Highest step the character walks up without jumping (m).</summary>
     public float StepHeight;
+    /// <summary>
+    /// Ledge grab (Overgrowth, <i>Animation Bootcamp</i> 11:37): in the air against a wall whose top is within reach, the
+    /// hands catch the edge. One keyframe (Ledge_Hang); the hands, the shimmy along the edge and the pull-up are IK.
+    /// </summary>
+    public bool LedgeGrab;
+    /// <summary>Lowest and highest ledge top the hands catch (m above the feet).</summary>
+    public float LedgeMinHeight;
+    public float LedgeMaxHeight;
+    /// <summary>Ledge top above the feet while hanging (arms up). A lower ledge is climbed straight away (a mantle).</summary>
+    public float HangHeight;
+    /// <summary>Sideways speed along the ledge (m/s).</summary>
+    public float ShimmySpeed;
+    /// <summary>Seconds to pull up from the hang onto the top.</summary>
+    public float ClimbTime;
+    /// <summary>Get-up from a ragdoll: seconds lying in the get-up key while the ragdoll blends out, then seconds turning up
+    /// off the floor into the crouch (the crouch spring stands the body after).</summary>
+    public float GetUpHold;
+    public float GetUpRise;
 
     [YamlIgnore] public MovementIntent Intent;
     [YamlIgnore] public MovementMode Mode;
@@ -215,13 +227,31 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public Vector3 Velocity;
     /// <summary>0 walking pace .. 1 full run: the run build-up (<see cref="RunRampTime"/>).</summary>
     [YamlIgnore] public float RunRamp;
-    /// <summary>A back leap's air time (s); its maneuver length is this plus <see cref="BackLeapSettle"/>.</summary>
-    [YamlIgnore] public float ManeuverAirTime;
     [YamlIgnore] public float Yaw;
     [YamlIgnore] public bool Grounded;
     [YamlIgnore] public Vector3 WallNormal;
     [YamlIgnore] public bool WallIsFront;
     [YamlIgnore] public float WallRunTime;
+    /// <summary>Get-up in progress (None otherwise) and seconds since it began.</summary>
+    [YamlIgnore] public GetUpKind GetUpKind;
+    [YamlIgnore] public float GetUpTime;
+    /// <summary>Get-up progress off the floor: 0 lying in the get-up key, 1 up in the crouch.</summary>
+    public readonly float GetUpRiseProgress => GetUpKind == GetUpKind.None ? 1f : Math.Clamp((GetUpTime - GetUpHold) / MathF.Max(0.05f, GetUpRise), 0f, 1f);
+    /// <summary>Ledge: top above the feet (m) when the hang or climb began.</summary>
+    [YamlIgnore] public float LedgeHeight;
+    /// <summary>Ledge: horizontal distance from the body centre to the face (m), along -<see cref="WallNormal"/>.</summary>
+    [YamlIgnore] public float LedgeDistance;
+    /// <summary>Ledge: seconds in the hang or the climb.</summary>
+    [YamlIgnore] public float LedgeTime;
+    /// <summary>Ledge: signed distance shimmied along the edge (m, + toward the body's left); drives the hand steps.</summary>
+    [YamlIgnore] public float LedgeTravel;
+    /// <summary>Ledge: shimmy speed (m/s, + toward the body's left).</summary>
+    [YamlIgnore] public float ShimmyVelocity;
+    /// <summary>Ledge climb: height and forward distance travelled so far (m).</summary>
+    [YamlIgnore] public float ClimbRise;
+    [YamlIgnore] public float ClimbForward;
+    /// <summary>Climb progress 0..1 (0 while hanging).</summary>
+    public readonly float ClimbProgress => Mode == MovementMode.LedgeClimb ? Math.Clamp(LedgeTime / MathF.Max(0.05f, ClimbTime), 0f, 1f) : 0f;
     [YamlIgnore] public float DashCooldownLeft;
     /// <summary>The maneuver in progress (None when free).</summary>
     [YamlIgnore] public Maneuver Maneuver;
@@ -259,6 +289,16 @@ public struct CombatMovementComponent : IComponent
     /// <summary>0 = standing .. 1 = full crouch; a spring (may overshoot slightly). Animation and speed read it.</summary>
     [YamlIgnore] public float Crouch;
     [YamlIgnore] public float CrouchVelocity;
+    /// <summary>Seconds the crouch spring is still held down (a get-up waits out the ragdoll snapshot crouched).</summary>
+    [YamlIgnore] public float CrouchHold;
+    /// <summary>
+    /// Acceleration tilt (degrees) in the body's frame: X leans forward (+) / back, Y leans to the body's left (+) / right.
+    /// A spring toward <see cref="TiltPerAcceleration"/> x the horizontal acceleration, so it is reactive and settles.
+    /// </summary>
+    [YamlIgnore] public Vector2 Tilt;
+    [YamlIgnore] public Vector2 TiltVelocity;
+    /// <summary>Last step's horizontal velocity (the tilt's acceleration is its change).</summary>
+    [YamlIgnore] public Vector3 LastGroundVelocity;
     /// <summary>
     /// Landing compression still to be fed into the crouch spring (crouch velocity units). A landing queues it and
     /// <see cref="LandingPulseTime"/> spreads it out, so the knees bend through the spring instead of jumping in one frame.
@@ -266,30 +306,6 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float LandingPending;
     /// <summary>Seconds over which a landing's compression is pushed into the crouch spring.</summary>
     public float LandingPulseTime;
-    /// <summary>
-    /// Stance tier chosen with StanceDown / Jump: 0 standing (crouch key still crouches), 1 crouched, 2 on hands and knees,
-    /// 3 prone. The body follows it continuously through <see cref="Stance"/>.
-    /// </summary>
-    [YamlIgnore] public int StanceLevel;
-    /// <summary>0 crouched .. 1 ducked (down on the hands) .. 2 prone: a spring toward StanceLevel - 1 that only moves once the
-    /// crouch is in (going down) and must be back at 0 before the crouch lets go (going up).</summary>
-    [YamlIgnore] public float Low;
-    [YamlIgnore] public float LowVelocity;
-    /// <summary>
-    /// Timed get-up in progress (after a ragdoll, a collapse or a faint): 3 lying prone, 2 up onto the hands (the duck /
-    /// get-up pose), 1 crouched, 0 none. The stance chain carries the body through each stage with its springs.
-    /// </summary>
-    [YamlIgnore] public int GetUpStage;
-    /// <summary>Seconds spent in the current get-up stage.</summary>
-    [YamlIgnore] public float GetUpTime;
-    /// <summary>The get-up's moving low-spring target: it eases toward each stage instead of stepping, so each push starts gently.</summary>
-    [YamlIgnore] public float GetUpLowTarget;
-    /// <summary>Get-up dwell times (s): lying, on the hands, crouched (each after the springs have arrived).</summary>
-    public float GetUpProneHold, GetUpDuckHold, GetUpCrouchHold;
-    /// <summary>Low-spring frequency (Hz) while getting up: slower than <see cref="LowFrequency"/>, the push up off the belly is effortful.</summary>
-    public float GetUpLowFrequency;
-    /// <summary>How fast (tiers per second) the get-up's target moves from one stage to the next.</summary>
-    public float GetUpRate;
     /// <summary>Seconds of evasion left (sidestep/backdash i-frames; the defense layer reads it).</summary>
     [YamlIgnore] public float EvadeTime;
     /// <summary>+1 / -1: which way along the track the character faces in lane mode.</summary>
@@ -318,17 +334,17 @@ public struct CombatMovementComponent : IComponent
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
         MoveTurnRate = 600f; MaxPelvisOffset = 60f; BackpedalSpeed = 0.75f;
         DashCooldown = 0.2f;
-        LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
-        QuickDuckTime = 1.1f; QuickDuckSlip = 0.5f;
-        BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollContinueSpeed = 4.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
-        LowFrequency = 1.6f; LowDamping = 0.8f; GetUpProneHold = 0.35f; GetUpDuckHold = 0.25f; GetUpCrouchHold = 0.2f; GetUpLowFrequency = 1.15f; GetUpRate = 1.6f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
+        VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;
+        TiltPerAcceleration = 1.6f; MaxTilt = 18f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f; LandingPulseTime = 0.09f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
-        Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; ManeuverAirTime = 0f; Yaw = 0f; Grounded = true;
+        GetUpHold = 0.75f; GetUpRise = 0.8f;
+        LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
+        Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;
         Crouch = 0f; CrouchVelocity = 0f; EvadeTime = 0f; Facing = 1; Initialized = false; InFreeZone = false;
@@ -337,18 +353,11 @@ public struct CombatMovementComponent : IComponent
 
     public readonly bool Evading => EvadeTime > 0f;
 
-    /// <summary>
-    /// Continuous stance: 0 standing, 1 crouched, 2 on hands and knees, 3 prone. Whole numbers are the tiers; the fractions
-    /// between them are the transitions (0 -> 1 crouching down, 1 -> 2 down onto the hands or getting up off them, 2 -> 3
-    /// lying flat). Animation picks each tier's walk cycle and blends between neighbouring tiers by the fraction.
-    /// </summary>
-    public readonly float Stance => Math.Clamp(Crouch, 0f, 1f) + Math.Clamp(Low, 0f, 2f);
-
     /// <summary>0..1 through the current maneuver.</summary>
     public readonly float ManeuverProgress => ManeuverLength > 0f ? Math.Clamp(ManeuverTime / ManeuverLength, 0f, 1f) : 0f;
 
-    /// <summary>Low enough to duck high attacks (held crouch past half way, a quick duck, or a roll).</summary>
-    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.QuickDuck or Maneuver.Roll;
+    /// <summary>Low enough to duck high attacks (held crouch past half way, or a roll).</summary>
+    public readonly bool IsLow => Crouch > 0.5f || Maneuver is Maneuver.Roll;
 
     /// <summary>Ball rolling along the ground.</summary>
     public readonly bool IsRolling => Maneuver is Maneuver.Roll or Maneuver.AirFlip;

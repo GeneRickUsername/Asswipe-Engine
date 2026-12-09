@@ -1,0 +1,36 @@
+# Get-up keyframe, face up (the hips faced the sky when the ragdoll came to rest): sitting up, knees bent, leaning back
+# on the hands. The body is turned back onto the floor about the hips by ManeuverAnimationSystem (so here the torso is
+# upright, thighs drawn up and the arms reaching back, which puts the seat, feet and hands on the floor), then rises into
+# the Crouch key while this one fades, and the crouch spring stands it up.
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
+- type: pose
+  id: "GetUp_FaceUp"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "spine"
+    rotation: [0.061049, 0, 0, 0.998135]
+  - bone: "chest"
+    rotation: [0.087156, 0, 0, 0.996195]
+  - bone: "neck"
+    rotation: [0.258819, 0, 0, 0.965926]
+  - bone: "upper_arm.L"
+    rotation: [-0.638060, 0.722420, -0.074064, 0.255935]
+  - bone: "upper_arm.R"
+    rotation: [-0.638060, -0.722420, 0.074064, 0.255935]
+  - bone: "forearm.L"
+    rotation: [0.491017, 0.183092, -0.086616, 0.847277]
+  - bone: "forearm.R"
+    rotation: [0.491017, -0.183092, 0.086616, 0.847277]
+  - bone: "thigh.L"
+    rotation: [0.499669, 0.034977, -0.009993, 0.865452]
+  - bone: "thigh.R"
+    rotation: [0.499669, -0.034977, 0.009993, 0.865452]
+  - bone: "shin.L"
+    rotation: [0.965916, 0.002000, -0.004000, 0.258816]
+  - bone: "shin.R"
+    rotation: [0.965916, -0.002000, 0.004000, 0.258816]
+  - bone: "foot.L"
+    rotation: [-0.523184, -0.103382, -0.087941, 0.841343]
+  - bone: "foot.R"
+    rotation: [-0.523184, 0.103383, 0.08794, 0.841342]

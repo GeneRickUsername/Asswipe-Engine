@@ -1,0 +1,33 @@
+# Unarmed movement keyframe 7. Crouch walk, feet apart. Mirrored for the other half.
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
+- type: pose
+  id: "CrouchWalk_Apart"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.008032, 0, 0, 0.999968]
+  - bone: "foot.L"
+    rotation: [-0.631861, -0.090578, -0.101079, 0.763106]
+  - bone: "foot.R"
+    rotation: [-0.631861, 0.09058, 0.101078, 0.763106]
+  - bone: "forearm.L"
+    rotation: [0.646877, 0.162676, -0.120672, 0.735204]
+  - bone: "forearm.R"
+    rotation: [0.646877, -0.162676, 0.120672, 0.735204]
+  - bone: "neck"
+    rotation: [-0.021609, 0, 0, 0.999767]
+  - bone: "shin.L"
+    rotation: [0.631475, -0.000169, -0.0043, 0.775385]
+  - bone: "shin.R"
+    rotation: [0.673773, 0.000408, 0.004284, 0.738926]
+  - bone: "spine"
+    rotation: [0.222409, -0, 0, 0.974953]
+  - bone: "thigh.L"
+    rotation: [0.822532, 0.040539, 0.010054, 0.567183]
+  - bone: "thigh.R"
+    rotation: [0.95242, -0.041707, 0.002237, 0.301914]
+  - bone: "upper_arm.L"
+    rotation: [-0.325764, 0.576446, -0.380638, 0.645525]
+  - bone: "upper_arm.R"
+    rotation: [-0.235529, -0.501121, 0.454131, 0.697975]

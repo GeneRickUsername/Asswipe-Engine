@@ -1,0 +1,33 @@
+# Unarmed movement keyframe 13. Flip: the tight ball of an air flip. Tucked while the turn is fast, opening back into the jump pose as it slows.
+# Bone values are local transforms; omitted channels keep the rest pose. Edit in the Animation Editor.
+- type: pose
+  id: "Flip"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [0.131214, 0, -0, 0.991354]
+  - bone: "foot.L"
+    rotation: [-0.377147, -0.116478, -0.069672, 0.916154]
+  - bone: "foot.R"
+    rotation: [-0.377147, 0.11648, 0.06967, 0.916154]
+  - bone: "forearm.L"
+    rotation: [0.89698, 0.096437, -0.178115, 0.392939]
+  - bone: "forearm.R"
+    rotation: [0.89698, -0.096437, 0.178116, 0.392939]
+  - bone: "neck"
+    rotation: [0.271639, 0, 0, 0.962399]
+  - bone: "shin.L"
+    rotation: [0.961538, -0.002598, -0.00343, 0.274638]
+  - bone: "shin.R"
+    rotation: [0.961538, 0.002598, 0.00343, 0.274638]
+  - bone: "spine"
+    rotation: [0.355932, -0, 0, 0.934512]
+  - bone: "thigh.L"
+    rotation: [0.439423, 0.030423, 0.028617, 0.897309]
+  - bone: "thigh.R"
+    rotation: [0.439423, -0.030422, -0.028618, 0.897309]
+  - bone: "upper_arm.L"
+    rotation: [-0.186906, 0.418723, -0.556893, 0.692537]
+  - bone: "upper_arm.R"
+    rotation: [-0.186906, -0.418723, 0.556893, 0.692537]

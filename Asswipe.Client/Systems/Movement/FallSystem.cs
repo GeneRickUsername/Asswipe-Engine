@@ -48,6 +48,8 @@ public sealed class FallSystem : EntitySystem
     public float FlailSpeed { get; set; } = 8f;
     /// <summary>...for this long (s), or falling at all for <see cref="FlailFallTime"/>, starts the flail.</summary>
     public float FlailDelay { get; set; } = 0.35f;
+    /// <summary>A knocked-down body moving faster than this (m/s) is driven by the flail / protect / brace poses too.</summary>
+    public float KnockdownFlailSpeed { get; set; } = 3f;
     public float FlailFallTime { get; set; } = 1.4f;
     /// <summary>Muscle of the flailing ragdoll (enough to show the poses, not to hold the body rigid).</summary>
     public float FlailMuscle { get; set; } = 0.6f;
@@ -107,6 +109,21 @@ public sealed class FallSystem : EntitySystem
         bool dead = rig.Has<HealthComponent>() && rig.Get<HealthComponent>().Dead;
         float down = -move.Velocity.Y;
         state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;
+        // Any knockdown that sends the body flying (a launch, a big hit, a fall off a ledge mid-ragdoll) is driven by the
+        // same three poses while it moves fast (Overgrowth's active ragdoll: flail in the open, curl up near a surface,
+        // brace against one in front). A ragdoll gone limp on purpose (the ragdoll key) stays limp.
+        if (!dead && ragdoll.Mode == RagdollMode.Active && rig.Has<HitReactionComponent>())
+        {
+            var r = rig.Get<HitReactionComponent>();
+            if (r.KnockedDown && !r.SelfRagdoll && _ragdolls.RootBodySpeed(rig) > KnockdownFlailSpeed)
+            {
+                state.Flailing = true;
+                state.Time = 0f;
+                state.Protect = state.Brace = 0f;
+                state.PlacedRoot = rig.Get<TransformComponent>().Position;
+            }
+            return;
+        }
         if (move.Grounded || dead || ragdoll.Mode != RagdollMode.Animated) return;
         if (state.FastTime < FlailDelay && move.FallTime < FlailFallTime) return;
 
@@ -200,6 +217,8 @@ public sealed class FallSystem : EntitySystem
         {
             ref var r = ref rig.Get<HitReactionComponent>();
             if (speed > 2.5f) r.HeldDown = true;
+            // Without nerves nothing else lets go of it: once it has slowed down, the usual get-up rules apply.
+            else if (speed < 1f && !rig.Has<Asswipe.Shared.Components.Body.NerveComponent>()) r.HeldDown = false;
         }
     }
 

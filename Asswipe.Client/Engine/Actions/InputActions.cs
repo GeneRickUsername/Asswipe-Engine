@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using Silk.NET.Input;
 using YamlDotNet.Serialization;
 
@@ -307,19 +307,20 @@ public static class InputActions
         var list = new List<ActionInfo>
         {
             new(GameAction.MoveForward, "Move forward / lane up", Mv, G, new[] { K(Key.W) }),
-            new(GameAction.MoveBack, "Move back / lane down (double-tap: backstep)", Mv, G, new[] { K(Key.S) }),
-            new(GameAction.MoveLeft, "Turn left / run left", Mv, G, new[] { K(Key.A) }),
-            new(GameAction.MoveRight, "Turn right / run right", Mv, G, new[] { K(Key.D) }),
+            new(GameAction.MoveBack, "Move back", Mv, G, new[] { K(Key.S) }),
+            new(GameAction.MoveLeft, "Move left", Mv, G, new[] { K(Key.A) }),
+            new(GameAction.MoveRight, "Move right", Mv, G, new[] { K(Key.D) }),
             new(GameAction.Run, "Run", Mv, G, new[] { K(Key.ShiftLeft), K(Key.ShiftRight) }),
             new(GameAction.Jump, "Jump / wall run (fly camera: up)", Mv, G, new[] { K(Key.Space) }),
             new(GameAction.Crouch, "Crouch (hold)", Mv, G, new[] { K(Key.C) }),
 
-            new(GameAction.DodgeLeft, "Dodge leap left", Mn, G, new[] { K(Key.Q) }),
-            new(GameAction.DodgeRight, "Dodge leap right", Mn, G, new[] { K(Key.E) }),
-            new(GameAction.QuickDuck, "Quick duck", Mn, G, new[] { K(Key.F) }),
-            new(GameAction.Backstep, "Backstep (back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
+            // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.DodgeLeft, "Dodge leap left", Mn, G, new[] { K(Key.Q) }),
+            // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.DodgeRight, "Dodge leap right", Mn, G, new[] { K(Key.E) }),
+            // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.QuickDuck, "Quick duck", Mn, G, new[] { K(Key.F) }),
+            // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.Backstep, "Backstep (back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.Roll, "Roll / crouch (run: roll, air: flip, hold: crouch)", Mn, G, new[] { K(Key.ControlLeft), K(Key.ControlRight) }),
-            new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
+            new(GameAction.Ragdoll, "Ragdoll (go limp; again: get up)", Mn, G, new[] { K(Key.Q) }),
+            // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
 
             new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
             new(GameAction.HeavyAttack, "Heavy attack", Cb, G, new[] { K(Key.K) }),

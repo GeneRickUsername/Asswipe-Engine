@@ -43,7 +43,7 @@ public sealed class PoseCache : EngineClass
         if (_compiled.TryGetValue(key, out pose!))
             return true;
 
-        var proto = _prototypes.TryIndex<PosePrototype>(key);
+        var proto = _prototypes.TryIndex<PosePrototype>(key) ?? TryMirror(key);
         if (proto == null)
         {
             if (_reportedMissing.Add(key))
@@ -55,6 +55,69 @@ public sealed class PoseCache : EngineClass
         pose = Compile(proto, Revision);
         _compiled[key] = pose;
         return true;
+    }
+
+    /// <summary>
+    /// Suffix of a mirrored pose id: <c>Walk_Apart_Mirror</c> is <c>Walk_Apart</c> reflected left to right (the .L and .R
+    /// bones swapped, the character's X axis flipped). Locomotion keys only author the left-foot-forward half of a cycle; the
+    /// right half is this mirror, so a two-key stride (feet apart, feet together) plays as a four-key loop.
+    /// </summary>
+    public const string MirrorSuffix = "_Mirror";
+
+    /// <summary>
+    /// Builds and registers the mirror of a loaded pose when <paramref name="key"/> names one (see <see cref="MirrorSuffix"/>),
+    /// so it is an ordinary prototype from then on: the editor lists it, and rig bakes find its mirrored effectors.
+    /// </summary>
+    private PosePrototype? TryMirror(string key)
+    {
+        if (!key.EndsWith(MirrorSuffix, StringComparison.Ordinal)) return null;
+        var source = _prototypes.TryIndex<PosePrototype>(key[..^MirrorSuffix.Length]);
+        if (source == null) return null;
+        var mirrored = Mirror(source, key);
+        _prototypes.RegisterDataPrototype(mirrored);
+        return mirrored;
+    }
+
+    /// <summary>
+    /// The left-right mirror of <paramref name="source"/>. This rig's bones are authored as mirror pairs (thigh.L's rest
+    /// rotation is thigh.R's with Y and Z negated), so a local rotation mirrors to (x, -y, -z, w) on the opposite bone and a
+    /// position or an effector target to (-x, y, z). Centre bones (hips, spine, chest, neck, head) mirror onto themselves.
+    /// </summary>
+    public static PosePrototype Mirror(PosePrototype source, string id)
+    {
+        var pose = new PosePrototype { ID = id, Skeleton = source.Skeleton, BlendDuration = source.BlendDuration };
+        foreach (var b in source.Bones)
+        {
+            if (b == null) continue;
+            pose.Bones.Add(new PoseBoneEntry
+            {
+                Bone = MirrorBoneName(b.Bone),
+                Rotation = b.Rotation is { } q ? new Quaternion(q.X, -q.Y, -q.Z, q.W) : null,
+                Position = b.Position is { } p ? new Vector3(-p.X, p.Y, p.Z) : null,
+                Scale = b.Scale,
+                Weight = b.Weight,
+            });
+        }
+        foreach (var e in source.Effectors)
+        {
+            if (e == null) continue;
+            pose.Effectors.Add(new PoseEffectorEntry
+            {
+                Bone = MirrorBoneName(e.Bone),
+                SourceBone = MirrorBoneName(e.SourceBone),
+                ParentHops = e.ParentHops,
+                Target = new Vector3(-e.Target.X, e.Target.Y, e.Target.Z),
+                Rotation = e.Rotation is { } r ? new Quaternion(r.X, -r.Y, -r.Z, r.W) : null,
+            });
+        }
+        return pose;
+    }
+
+    /// <summary>Swaps a ".L" / ".R" side tag (also before a ".001"-style suffix): thigh.L -> thigh.R.</summary>
+    public static string MirrorBoneName(string bone)
+    {
+        if (string.IsNullOrEmpty(bone)) return bone;
+        return System.Text.RegularExpressions.Regex.Replace(bone, @"\.(L|R)(?=\.|$)", m => m.Value == ".L" ? ".R" : ".L");
     }
 
     public CompiledPose? Get(ProtoId<PosePrototype> id) => TryGet(id, out var pose) ? pose : null;
