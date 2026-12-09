@@ -1,0 +1,150 @@
+using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Engine;
+using Asswipe.Systems.IK;
+
+namespace Asswipe.Client.Systems.IK;
+
+/// <summary>
+/// Anatomical foot constraint, after the leg IK (FABRIK at PostPhysics 0) and before the secondary motion:
+/// <list type="bullet">
+/// <item><b>Foot roll</b>: the foot may roll (tip onto its inner or outer edge) only <see cref="MaxFootRoll"/> degrees
+/// against the shin, measured from the rest pose; more is turned back about the foot's own length, so the toe stays put.</item>
+/// <item><b>Foot in line with the knee</b>: the knee points the way the foot does. The whole leg turns about the line from
+/// the hip to the ankle until the knee is over the foot, and the foot keeps its world orientation, so turning a foot out
+/// turns the knee out with it. Hip and ankle do not move, so the IK's foot placement is untouched.</item>
+/// </list>
+/// Skipped while the ragdoll drives the body.
+/// </summary>
+public sealed class LegAlignmentSystem : EntitySystem
+{
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 2;
+
+    [Dependency] private AnimationEvaluationSystem _evaluation = default!;
+
+    /// <summary>How far (degrees) the foot may roll against the shin, either way.</summary>
+    public float MaxFootRoll { get; set; } = 12f;
+    /// <summary>Share of the knee-over-foot turn applied (1 = the knee always lines up with the foot).</summary>
+    public float KneeFollow { get; set; } = 1f;
+    /// <summary>Below this bend (m of the knee off the hip-ankle line) the leg is straight and has no knee direction.</summary>
+    public float StraightLeg { get; set; } = 0.025f;
+
+    private readonly QueryDescription _query = new QueryDescription().WithAll<SkeletonComponent, CombatMovementComponent, TransformComponent>();
+    private readonly List<Entity> _rigs = new();
+    private readonly Dictionary<string, Entity> _names = new(StringComparer.Ordinal);
+
+    /// <summary>Last frame's knee-to-foot misalignment before the fix and the foot roll after it, degrees (tests, debug).</summary>
+    public readonly Dictionary<(Entity Rig, string Side), (float KneeOff, float Roll)> Last = new();
+
+    public override void Update(float deltaTime)
+    {
+        _rigs.Clear();
+        Core.World.Query(in _query, (Entity rig) => _rigs.Add(rig));
+        foreach (var rig in _rigs)
+        {
+            if (!SkeletonHierarchy.IsAlive(rig)) continue;
+            if (rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode != RagdollMode.Animated) continue;
+            var rest = _evaluation.GetRestPose(rig);
+            if (rest == null) continue;
+            _names.Clear();
+            SkeletonHierarchy.BuildBoneNameMap(rig, _names);
+            foreach (var side in Sides) Align(rig, side, rest);
+        }
+        if (Last.Count > 1024) Last.Clear();
+    }
+
+    private static readonly string[] Sides = { "L", "R" };
+
+    private void Align(Entity rig, string side, IReadOnlyDictionary<string, Asswipe.Shared.Components.Animation.BonePoseSample> rest)
+    {
+        if (!_names.TryGetValue("thigh." + side, out var thigh) || !_names.TryGetValue("shin." + side, out var shin)
+            || !_names.TryGetValue("foot." + side, out var foot) || !_names.TryGetValue("toe." + side, out var toe)) return;
+        if (!rest.TryGetValue("foot." + side, out var footRest)) return;
+
+        // ---- foot roll, in the shin's frame: the twist about the foot's length beyond the rest pose's, clamped
+        ref var footT = ref foot.Get<TransformComponent>();
+        Quaternion local = Quaternion.Normalize(footT.Rotation);
+        Quaternion restLocal = Quaternion.Normalize(footRest.Rotation);
+        Vector3 restFwd = Vector3.Transform(Vector3.UnitY, restLocal);
+        Vector3 fwd = Vector3.Transform(Vector3.UnitY, local);
+        Quaternion swing = FromTo(restFwd, fwd);
+        Quaternion twist = Quaternion.Normalize(local * Quaternion.Inverse(restLocal) * Quaternion.Inverse(swing));
+        float roll = SignedAngle(twist, fwd);
+        float maxRoll = MaxFootRoll * MathF.PI / 180f;
+        if (MathF.Abs(roll) > maxRoll && float.IsFinite(roll))
+        {
+            var clamped = Quaternion.CreateFromAxisAngle(Vector3.Normalize(fwd), MathF.Sign(roll) * maxRoll);
+            footT.Rotation = Quaternion.Normalize(clamped * swing * restLocal);
+            roll = MathF.Sign(roll) * maxRoll;
+        }
+
+        // ---- knee over the foot: turn the leg about the hip-ankle line
+        Vector3 hip = P(thigh), knee = P(shin), ankle = P(foot), toeP = P(toe);
+        Vector3 axis = ankle - hip;
+        float kneeOff = 0f;
+        if (axis.LengthSquared() > 1e-4f)
+        {
+            axis = Vector3.Normalize(axis);
+            Vector3 kd = knee - hip; kd -= axis * Vector3.Dot(kd, axis);
+            Vector3 fd = toeP - ankle; fd -= axis * Vector3.Dot(fd, axis);
+            if (kd.Length() > StraightLeg && fd.LengthSquared() > 1e-5f)
+            {
+                kd = Vector3.Normalize(kd); fd = Vector3.Normalize(fd);
+                float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(kd, fd), axis), Vector3.Dot(kd, fd));
+                kneeOff = angle * 180f / MathF.PI;
+                float turn = angle * Math.Clamp(KneeFollow, 0f, 1f);
+                if (MathF.Abs(turn) > 1e-4f && float.IsFinite(turn))
+                {
+                    Quaternion footWorld = FABRIKSolverSystem.ComputeWorldRotation(foot);
+                    Quaternion spin = Quaternion.CreateFromAxisAngle(axis, turn);
+                    SetWorldRotation(thigh, Quaternion.Normalize(spin * FABRIKSolverSystem.ComputeWorldRotation(thigh)));
+                    SetWorldRotation(foot, footWorld); // the foot stays as it was; only the knee swings over it
+                }
+            }
+        }
+        Last[(rig, side)] = (kneeOff, roll * 180f / MathF.PI);
+    }
+
+    private static Vector3 P(Entity bone) => SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation().ToFloat();
+
+    private static void SetWorldRotation(Entity bone, Quaternion world)
+    {
+        Quaternion parent = SkeletonHierarchy.TryGetParent(bone, out var p) ? FABRIKSolverSystem.ComputeWorldRotation(p) : Quaternion.Identity;
+        var q = Quaternion.Normalize(Quaternion.Inverse(parent) * world);
+        if (float.IsFinite(q.W)) bone.Get<TransformComponent>().Rotation = q;
+    }
+
+    private static Quaternion FromTo(Vector3 a, Vector3 b)
+    {
+        a = Vector3.Normalize(a); b = Vector3.Normalize(b);
+        float d = Vector3.Dot(a, b);
+        if (d > 0.99999f) return Quaternion.Identity;
+        Vector3 c = Vector3.Cross(a, b);
+        if (d < -0.9999f)
+        {
+            Vector3 o = MathF.Abs(a.X) < 0.9f ? Vector3.UnitX : Vector3.UnitY;
+            return Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(a, o)), MathF.PI);
+        }
+        return Quaternion.Normalize(new Quaternion(c, 1f + d));
+    }
+
+    /// <summary>The angle (radians, -pi..pi) of <paramref name="q"/> about <paramref name="axis"/> (its twist part).</summary>
+    private static float SignedAngle(Quaternion q, Vector3 axis)
+    {
+        axis = Vector3.Normalize(axis);
+        Vector3 v = new(q.X, q.Y, q.Z);
+        float proj = Vector3.Dot(v, axis);
+        float a = 2f * MathF.Atan2(proj, q.W);
+        if (a > MathF.PI) a -= 2f * MathF.PI;
+        if (a < -MathF.PI) a += 2f * MathF.PI;
+        return a;
+    }
+}
