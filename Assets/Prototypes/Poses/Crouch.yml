@@ -31,3 +31,40 @@
     rotation: [-0.264102, 0.479074, -0.505913, 0.666926]
   - bone: "upper_arm.R"
     rotation: [-0.264102, -0.479074, 0.505913, 0.666926]
+  effectors:
+  - bone: "chest"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0, 1.39748, 0.169111]
+    rotation: [0.330045, 0, -0, 0.943965]
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.261151, 1.262052, 0.495388]
+    rotation: [0.650018, -0.430106, -0.487774, 0.393145]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.208699, 1.259987, 0.457812]
+    rotation: [0.710145, 0.586378, 0.233178, 0.312223]
+  - bone: "head"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0, 1.694813, 0.39573]
+    rotation: [0.406997, 0, -0, 0.91343]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.171969, 0.605552, 0.044211]
+    rotation: [0.891279, 0.176747, -0.026011, 0.416781]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.176291, 0.558785, 0.042475]
+    rotation: [0.891225, -0.177, 0.025488, 0.41682]

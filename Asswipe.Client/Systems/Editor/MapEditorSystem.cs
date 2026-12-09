@@ -42,6 +42,7 @@ public sealed class MapEditorSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private MapSystem _maps = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     public const string ScreenId = "MapEditor";
     public const string NewMapId = "NewMap";
@@ -69,7 +70,11 @@ public sealed class MapEditorSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
 
-    private sealed record Prop(string Name, Func<string> Show, Action<int> Step);
+    /// <summary>A row of the property table: the arrows step it (x10 with the coarse step), typing sets it.</summary>
+    private PropertyTable.Row Prop(string name, Func<string> show, Action<int> step, Action<float>? number = null, Func<string, bool>? text = null) =>
+        new(name, show, s => step(s * (_coarse ? 10 : 1)), number, text);
+    private PropertyTable? _table;
+    private Entity _propTable = Entity.Null;
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
@@ -82,7 +87,7 @@ public sealed class MapEditorSystem : EntitySystem
     private int _fileIndex;
     private MapObjectKind? _selKind;
     private int _selIndex = -1;
-    private readonly List<Prop> _props = new();
+    private readonly List<PropertyTable.Row> _props = new();
     private int _propIndex;
     private int _gridIndex = 2;
     private bool _coarse;
@@ -141,6 +146,7 @@ public sealed class MapEditorSystem : EntitySystem
         if (_worldDirty) Rebuild();
         DrawOverlay();
         if (_uiDirty) RefreshUi();
+        _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
 
     // =====================================================================================================
@@ -161,6 +167,8 @@ public sealed class MapEditorSystem : EntitySystem
         _gridLabel = Proto.FindWidget(root, "GridLabel");
         _countLabel = Proto.FindWidget(root, "CountLabel");
         _stepButton = Proto.FindWidget(root, "StepButton");
+        _propTable = Proto.FindWidget(root, "PropTable");
+        (_table ??= new PropertyTable(Proto, "map", visibleRows: 18)).Detach();
 
         _characterProtos.Clear();
         _allProtos.Clear();
@@ -298,6 +306,16 @@ public sealed class MapEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (_table != null && _table.Owns(action))
+        {
+            // The property table: every property of the selection listed, stepped with its arrows or typed into.
+            if (_table.TryHandle(action, widget, text, _props, out int row, out bool changed))
+            {
+                _propIndex = row;
+                if (changed) { Edited(); BuildProps(); }
+            }
+            return;
+        }
         int dir = action.EndsWith("next") || action.EndsWith("inc") ? 1 : -1;
         switch (action)
         {
@@ -369,7 +387,7 @@ public sealed class MapEditorSystem : EntitySystem
                 break;
             case "map:val-dec":
             case "map:val-inc":
-                if (_propIndex < _props.Count) { _props[_propIndex].Step(dir * (_coarse ? 10 : 1)); Edited(); }
+                if (_propIndex < _props.Count) { _props[_propIndex].Step(dir); Edited(); }
                 break;
             case "map:step": _coarse = !_coarse; break;
             case "map:grid": _gridIndex = (_gridIndex + 1) % Grids.Length; break;
@@ -902,67 +920,83 @@ public sealed class MapEditorSystem : EntitySystem
 
         void Vec(string name, Func<Vector3> get, Action<Vector3> set, Func<float> unit, float min = float.MinValue)
         {
-            _props.Add(new Prop(name + " X", () => F(get().X), s => set(get() with { X = MathF.Max(min, get().X + s * unit()) })));
-            _props.Add(new Prop(name + " Y", () => F(get().Y), s => set(get() with { Y = MathF.Max(min, get().Y + s * unit()) })));
-            _props.Add(new Prop(name + " Z", () => F(get().Z), s => set(get() with { Z = MathF.Max(min, get().Z + s * unit()) })));
+            _props.Add(Prop(name + " X", () => F(get().X), s => set(get() with { X = MathF.Max(min, get().X + s * unit()) }), v => set(get() with { X = MathF.Max(min, v) })));
+            _props.Add(Prop(name + " Y", () => F(get().Y), s => set(get() with { Y = MathF.Max(min, get().Y + s * unit()) }), v => set(get() with { Y = MathF.Max(min, v) })));
+            _props.Add(Prop(name + " Z", () => F(get().Z), s => set(get() with { Z = MathF.Max(min, get().Z + s * unit()) }), v => set(get() with { Z = MathF.Max(min, v) })));
         }
+        // The id (typed; kept unique by the map's own rules on save).
+        void Id(Func<string> get, Action<string> set) =>
+            _props.Add(Prop("Id", () => get().Length == 0 ? "(none)" : get(), _ => { }, null, t => { set(t.Trim()); return true; }));
+        float Num(float v, float lo, float hi) => Math.Clamp(v, lo, hi);
 
         switch (_selKind)
         {
             case MapObjectKind.Brush:
             {
                 var b = _doc.Geometry[i];
+                Id(() => b.Id, v => b.Id = v);
                 Vec("Position", () => b.Position, v => b.Position = v, g);
                 Vec("Size", () => b.Size, v => b.Size = v, g, 0.05f);
                 Vec("Rotation", () => b.Rotation, v => b.Rotation = new Vector3(Wrap(v.X), Wrap(v.Y), Wrap(v.Z)), () => 5f);
-                _props.Add(new Prop("Colour", () => Palette.FirstOrDefault(p => p.Color == b.Color).Name ?? "custom", s =>
+                _props.Add(Prop("Colour", () => Palette.FirstOrDefault(p => p.Color == b.Color).Name ?? "custom", s =>
                 {
                     int at = Array.FindIndex(Palette, p => p.Color == b.Color);
                     b.Color = Palette[((at < 0 ? 0 : at) + Math.Sign(s) + Palette.Length) % Palette.Length].Color;
                 }));
-                _props.Add(new Prop("Tag", () => b.Tag.ToString(), s => b.Tag = (BrushTag)(((int)b.Tag + Math.Sign(s) + 6) % 6)));
-                _props.Add(new Prop("Collide", () => b.Collide ? "yes" : "no", _ => b.Collide = !b.Collide));
-                _props.Add(new Prop("Visible", () => b.Visible ? "yes" : "no", _ => b.Visible = !b.Visible));
+                _props.Add(Prop("Colour R", () => F(b.Color.X), s => b.Color = b.Color with { X = Num(b.Color.X + s * 0.05f, 0f, 1f) }, v => b.Color = b.Color with { X = Num(v, 0f, 1f) }));
+                _props.Add(Prop("Colour G", () => F(b.Color.Y), s => b.Color = b.Color with { Y = Num(b.Color.Y + s * 0.05f, 0f, 1f) }, v => b.Color = b.Color with { Y = Num(v, 0f, 1f) }));
+                _props.Add(Prop("Colour B", () => F(b.Color.Z), s => b.Color = b.Color with { Z = Num(b.Color.Z + s * 0.05f, 0f, 1f) }, v => b.Color = b.Color with { Z = Num(v, 0f, 1f) }));
+                _props.Add(Prop("Opacity", () => F(b.Color.W), s => b.Color = b.Color with { W = Num(b.Color.W + s * 0.05f, 0f, 1f) }, v => b.Color = b.Color with { W = Num(v, 0f, 1f) }));
+                _props.Add(Prop("Tag", () => b.Tag.ToString(), s => b.Tag = (BrushTag)(((int)b.Tag + Math.Sign(s) + 6) % 6)));
+                _props.Add(Prop("Collide", () => b.Collide ? "yes" : "no", _ => b.Collide = !b.Collide));
+                _props.Add(Prop("Visible", () => b.Visible ? "yes" : "no", _ => b.Visible = !b.Visible));
                 break;
             }
             case MapObjectKind.Lane:
             {
                 var l = _doc.Lanes[i];
+                Id(() => l.Id, v => l.Id = v);
                 Vec("Position", () => l.Position, v => l.Position = v, g);
-                _props.Add(new Prop("Yaw", () => F(l.Yaw), s => l.Yaw = Wrap(l.Yaw + s * 5f)));
-                _props.Add(new Prop("Lanes", () => l.LaneCount.ToString(), s => l.LaneCount = Math.Clamp(l.LaneCount + Math.Sign(s), 1, 9)));
-                _props.Add(new Prop("Lane width", () => F(l.LaneWidth), s => l.LaneWidth = MathF.Max(0.4f, l.LaneWidth + s * 0.1f)));
-                _props.Add(new Prop("Half length", () => l.HalfLength <= 0 ? "endless" : F(l.HalfLength), s => l.HalfLength = MathF.Max(0f, l.HalfLength + s * g())));
-                _props.Add(new Prop("-X end", () => EndLabel(l, -1), s => l.EndMin = NextEnd(l.EndMin, s)));
-                _props.Add(new Prop("+X end", () => EndLabel(l, +1), s => l.EndMax = NextEnd(l.EndMax, s)));
+                _props.Add(Prop("Yaw", () => F(l.Yaw), s => l.Yaw = Wrap(l.Yaw + s * 5f), v => l.Yaw = Wrap(v)));
+                _props.Add(Prop("Lanes", () => l.LaneCount.ToString(), s => l.LaneCount = Math.Clamp(l.LaneCount + Math.Sign(s), 1, 9), v => l.LaneCount = Math.Clamp((int)MathF.Round(v), 1, 9)));
+                _props.Add(Prop("Lane width", () => F(l.LaneWidth), s => l.LaneWidth = MathF.Max(0.4f, l.LaneWidth + s * 0.1f), v => l.LaneWidth = MathF.Max(0.4f, v)));
+                _props.Add(Prop("Half length", () => l.HalfLength <= 0 ? "endless" : F(l.HalfLength), s => l.HalfLength = MathF.Max(0f, l.HalfLength + s * g()), v => l.HalfLength = MathF.Max(0f, v)));
+                _props.Add(Prop("-X end", () => EndLabel(l, -1), s => l.EndMin = NextEnd(l.EndMin, s)));
+                _props.Add(Prop("+X end", () => EndLabel(l, +1), s => l.EndMax = NextEnd(l.EndMax, s)));
                 break;
             }
             case MapObjectKind.Zone:
             {
                 var z = _doc.Zones[i];
+                Id(() => z.Id, v => z.Id = v);
                 Vec("Position", () => z.Position, v => z.Position = v, g);
                 Vec("Half extents", () => z.HalfExtents, v => z.HalfExtents = v, g, 0.5f);
-                _props.Add(new Prop("Yaw", () => F(z.Yaw), s => z.Yaw = Wrap(z.Yaw + s * 5f)));
+                _props.Add(Prop("Yaw", () => F(z.Yaw), s => z.Yaw = Wrap(z.Yaw + s * 5f), v => z.Yaw = Wrap(v)));
                 break;
             }
             case MapObjectKind.Spawn:
             {
                 var sp = _doc.Spawns[i];
+                Id(() => sp.Id, v => sp.Id = v);
                 Vec("Position", () => sp.Position, v => sp.Position = v, g);
-                _props.Add(new Prop("Yaw", () => F(sp.Yaw), s => sp.Yaw = Wrap(sp.Yaw + s * 15f)));
-                _props.Add(new Prop("Kind", () => sp.Kind.ToString(), s => sp.Kind = (SpawnKind)(((int)sp.Kind + Math.Sign(s) + 3) % 3)));
-                _props.Add(new Prop("Team", () => sp.Team.ToString(), s => sp.Team = Math.Clamp(sp.Team + Math.Sign(s), 0, 8)));
-                _props.Add(new Prop("Prototype", () => sp.Prototype.Length == 0 ? "(default)" : sp.Prototype, s =>
-                    sp.Prototype = Cycle(sp.Kind == SpawnKind.Item ? _allProtos : _characterProtos, sp.Prototype, Math.Sign(s), allowEmpty: true)));
+                _props.Add(Prop("Yaw", () => F(sp.Yaw), s => sp.Yaw = Wrap(sp.Yaw + s * 15f), v => sp.Yaw = Wrap(v)));
+                _props.Add(Prop("Kind", () => sp.Kind.ToString(), s => sp.Kind = (SpawnKind)(((int)sp.Kind + Math.Sign(s) + 3) % 3)));
+                _props.Add(Prop("Team", () => sp.Team.ToString(), s => sp.Team = Math.Clamp(sp.Team + Math.Sign(s), 0, 8), v => sp.Team = Math.Clamp((int)MathF.Round(v), 0, 8)));
+                _props.Add(Prop("Prototype", () => sp.Prototype.Length == 0 ? "(default)" : sp.Prototype, s =>
+                    sp.Prototype = Cycle(sp.Kind == SpawnKind.Item ? _allProtos : _characterProtos, sp.Prototype, Math.Sign(s), allowEmpty: true),
+                    null, t => { var hit = _allProtos.FirstOrDefault(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase)); if (hit == null) return false; sp.Prototype = hit; return true; }));
                 break;
             }
             case MapObjectKind.Prop:
             {
                 var p = _doc.Props[i];
+                Id(() => p.Id, v => p.Id = v);
                 Vec("Position", () => p.Position, v => p.Position = v, g);
                 Vec("Rotation", () => p.Rotation, v => p.Rotation = new Vector3(Wrap(v.X), Wrap(v.Y), Wrap(v.Z)), () => 5f);
-                _props.Add(new Prop("Scale", () => F(p.Scale.X), s => p.Scale = new Vector3(MathF.Max(0.05f, p.Scale.X + s * 0.1f))));
-                _props.Add(new Prop("Prototype", () => p.Proto, s => p.Proto = Cycle(_allProtos, p.Proto, Math.Sign(s), allowEmpty: false)));
+                _props.Add(Prop("Scale", () => F(p.Scale.X), s => p.Scale = new Vector3(MathF.Max(0.05f, p.Scale.X + s * 0.1f)), v => p.Scale = new Vector3(MathF.Max(0.05f, v))));
+                Vec("Scale", () => p.Scale, v => p.Scale = v, () => 0.1f, 0.05f);
+                _props.Add(Prop("Prototype", () => p.Proto, s => p.Proto = Cycle(_allProtos, p.Proto, Math.Sign(s), allowEmpty: false),
+                    null, t => { var hit = _allProtos.FirstOrDefault(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase)); if (hit == null) return false; p.Proto = hit; return true; }));
                 break;
             }
         }
@@ -988,6 +1022,10 @@ public sealed class MapEditorSystem : EntitySystem
     }
 
     public IEnumerable<string> PropertyNames => _props.Select(p => p.Name);
+    /// <summary>The property table's row widgets (tests).</summary>
+    public IReadOnlyList<Entity> PropertyRowWidgets => _table?.RowWidgets ?? Array.Empty<Entity>();
+    /// <summary>A property's shown value by name (tests, console).</summary>
+    public string PropertyValue(string name) => _props.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Show() ?? string.Empty;
 
     // =====================================================================================================
     // UI

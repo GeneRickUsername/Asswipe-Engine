@@ -8,7 +8,7 @@
 #   anim:turn:<axis><sign>   e.g. anim:turn:y- (turns the selected effector 15 deg about a gizmo axis; switches its rotation on)
 #   anim:rot-toggle (effector drives the bone's rotation too, or position only) / anim:gizmo-space (local / world axes)
 # The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
-#   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset
+#   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset / anim:effectors-chains
 #   anim:pose-dropdown (click the pose name: opens the list of every pose) / anim:pose-pick (a row: picks and loads it)
 #   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
 # Sequencer (pose chains, right-hand panel; AnimationEditorSystem.Sequencer.cs):
@@ -471,6 +471,12 @@
         text: Reset all effectors to the current pose
       - type: WidgetClickAction
         action: anim:effectors-reset
+    - widget: SmallButton
+      components:
+      - type: WidgetText
+        text: Effectors on every chain (from the current pose)
+      - type: WidgetClickAction
+        action: anim:effectors-chains
 
     # --- Pose ---------------------------------------------------------------------------------------
     - widget: AnimEditorSection

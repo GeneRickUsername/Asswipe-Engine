@@ -7,7 +7,7 @@
 #   map:file-prev / map:file-next / map:load / map:new / map:save / map:id (submit) / map:name (submit) / map:play
 #   map:add-floor / -wall / -platform / -ramp / -cover / -lane / -zone / -player / -enemy / -prop
 #   map:sel-prev / map:sel-next / map:duplicate / map:delete / map:focus
-#   map:prop-prev / map:prop-next / map:val-dec / map:val-inc / map:step / map:grid
+#   map:prop-select / map:prop-dec / map:prop-inc / map:prop-set (the property table) / map:step / map:grid
 - type: widget
   id: MapEditor
   components:
@@ -286,44 +286,18 @@
       components:
       - type: WidgetText
         text: "Properties"
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: map:prop-prev
-      - widget: AnimEditorValue
-        name: PropLabel
-        components:
-        - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: map:prop-next
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: map:val-dec
-      - widget: AnimEditorValue
-        name: ValueLabel
-        components:
-        - type: WidgetRect
-          size: [244, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: map:val-inc
+    # Every property of the selection, one row each: the arrows step it (x10 with "Step x10"), click the value to type.
+    - name: PropTable
+      components:
+      - type: WidgetRect
+        size: [310, 0]
+        clipChildren: true
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 1
+        padding: [0, 2, 0, 2]
+      - type: WidgetPanel
+        color: [0.04, 0.04, 0.045, 1.0]
     - widget: HRow
       children:
       - widget: SmallButton

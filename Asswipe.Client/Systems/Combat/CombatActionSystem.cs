@@ -602,7 +602,10 @@ public sealed class CombatActionSystem : EntitySystem
         a.ChainQueued = a.ThrowQueued = false;
         a.ComboIndex = 0;
         Enter(ref a, CombatActionState.Staggered, a.StaggerTime * scale);
-        if (recoilImpulse > 0f && e.Has<TransformComponent>())
+        // Bare fists recoil in the animation (AttackAnimationSystem's crossfade out of the cut-off punch), not by throwing
+        // the forearm into a partial ragdoll, which made the arms flail between keys.
+        bool unarmed = e.Has<LoadoutComponent>() && e.Get<LoadoutComponent>().Current < 0;
+        if (recoilImpulse > 0f && !unarmed && e.Has<TransformComponent>())
         {
             var t = e.Get<TransformComponent>();
             Vector3 back = -Facing(t);
