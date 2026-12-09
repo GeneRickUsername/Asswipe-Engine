@@ -1,0 +1,32 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Fall_Brace"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.12
+  bones:
+  - bone: "chest"
+    rotation: [-0.129838, 0, 0, 0.991535]
+  - bone: "foot.L"
+    rotation: [-0.41675, -0.113328, -0.074686, 0.898832]
+  - bone: "foot.R"
+    rotation: [-0.416751, 0.11333, 0.074685, 0.898831]
+  - bone: "forearm.L"
+    rotation: [0.300063, 0.197301, -0.045796, 0.932168]
+  - bone: "forearm.R"
+    rotation: [0.300063, -0.197301, 0.045796, 0.932168]
+  - bone: "neck"
+    rotation: [-0.160539, 0, 0, 0.98703]
+  - bone: "shin.L"
+    rotation: [0.367463, 0.001139, -0.004149, 0.930028]
+  - bone: "shin.R"
+    rotation: [0.326546, -0.001319, 0.004096, 0.945172]
+  - bone: "spine"
+    rotation: [-0.02006, -0, -0, 0.999799]
+  - bone: "thigh.L"
+    rotation: [0.979387, 0.041224, -0.006715, 0.19763]
+  - bone: "thigh.R"
+    rotation: [0.994679, -0.040296, 0.010986, 0.094173]
+  - bone: "upper_arm.L"
+    rotation: [0.101924, 0.174364, -0.579725, 0.789384]
+  - bone: "upper_arm.R"
+    rotation: [0.101924, -0.174364, 0.579725, 0.789384]

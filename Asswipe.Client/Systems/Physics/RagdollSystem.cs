@@ -218,8 +218,42 @@ public sealed class RagdollSystem : EntitySystem
             _pendingImpulses.Add((rig, bone, impulse, worldPoint, 3));
     }
 
+    private readonly List<(Entity Rig, Vector3 Velocity, int FramesLeft)> _pendingVelocities = new();
+
+    /// <summary>
+    /// Gives every dynamic body of the rig this linear velocity (a character that was moving when it went ragdoll keeps
+    /// its momentum). Waits a few frames for bodies that are about to be created.
+    /// </summary>
+    public void QueueVelocity(Entity rig, Vector3 velocity)
+    {
+        if (!SetVelocity(rig, velocity)) _pendingVelocities.Add((rig, velocity, 4));
+    }
+
+    private bool SetVelocity(Entity rig, Vector3 velocity)
+    {
+        if (!_instances.TryGetValue(rig, out var instance)) return false;
+        bool any = false;
+        foreach (var s in instance.Slots)
+        {
+            if (!s.Exists || s.Body.Kinematic) continue;
+            _bepu.SetVelocity(s.Body.Handle, new BodyVelocity(velocity, Vector3.Zero));
+            s.PrevVelocity = velocity;
+            any = true;
+        }
+        return any;
+    }
+
     private void FlushPendingImpulses()
     {
+        for (int i = _pendingVelocities.Count - 1; i >= 0; i--)
+        {
+            var p = _pendingVelocities[i];
+            if (SetVelocity(p.Rig, p.Velocity) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
+                _pendingVelocities.RemoveAt(i);
+            else
+                _pendingVelocities[i] = p with { FramesLeft = p.FramesLeft - 1 };
+        }
+
         for (int i = _pendingImpulses.Count - 1; i >= 0; i--)
         {
             var p = _pendingImpulses[i];
