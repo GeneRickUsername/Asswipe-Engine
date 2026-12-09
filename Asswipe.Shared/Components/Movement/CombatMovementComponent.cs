@@ -278,6 +278,13 @@ public struct CombatMovementComponent : IComponent
     /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
     /// takes the combat stance.</summary>
     [YamlIgnore] public bool SquaredUp;
+    /// <summary>Running into a wall faster than this (m/s of speed lost to it) throws the body into the ragdoll. Mid air
+    /// roll any hit does. 0 = off.</summary>
+    public float CrashSpeed = 8f;
+    /// <summary>Set by the movement when the body slams into something (see <see cref="CrashSpeed"/>); the fall system
+    /// consumes it and ragdolls the body at <see cref="CrashVelocity"/> until it gets up or rolls out.</summary>
+    [YamlIgnore] public bool Crashed;
+    [YamlIgnore] public Vector3 CrashVelocity;
     /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
     [YamlIgnore] public bool HasFaceTarget;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> FaceTarget;
