@@ -319,7 +319,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         var info = new ChainInfo();
         if (string.IsNullOrEmpty(spec.EndEffectorBone) || !_boneLookup.TryGetValue(spec.EndEffectorBone, out var current)) return info;
         bool hasSource = !string.IsNullOrWhiteSpace(spec.SourceBone);
-        int maxHops = spec.MaxChainLength > 0 ? spec.MaxChainLength : 16;
+        int maxHops = hasSource || spec.MaxChainLength <= 0 ? 16 : spec.MaxChainLength; // as the solver: a source bone wins
         var bones = new List<Entity>();
         for (int hop = 0; hop <= maxHops && SkeletonHierarchy.IsAlive(current) && current != _view.Preview; hop++)
         {
@@ -328,6 +328,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             if (!SkeletonHierarchy.TryGetParent(current, out var parent) || bones.Contains(parent)) break;
             current = parent;
         }
+        if (spec.HoldSource && bones.Count > 2) bones.RemoveAt(bones.Count - 1); // held source: as the solver
         bones.Reverse();
         foreach (var b in bones)
         {
@@ -583,6 +584,19 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         RefreshChain(_chain);
     }
 
+    /// <summary>
+    /// After the effector changes: a source bone that is no longer above it would leave a chain that cannot be resolved
+    /// (the solver skips it, so the chain looked dead). Drop it back to climbing by hops and say so.
+    /// </summary>
+    private FabrikChainSpec KeepSourceAbove(FabrikChainSpec s)
+    {
+        if (string.IsNullOrEmpty(s.SourceBone) || SourceChoices(s.EndEffectorBone).Contains(s.SourceBone)) return s;
+        SetStatus($"'{s.SourceBone}' is not above '{s.EndEffectorBone}': the chain climbs by hops now. Pick a new source bone.");
+        s.SourceBone = string.Empty;
+        if (s.MaxChainLength <= 0) s.MaxChainLength = 2;
+        return s;
+    }
+
     private bool TrySetBone(string text, List<string> choices, BoneSetter set)
     {
         string t = text.Trim();
@@ -736,12 +750,14 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         if (_chain >= 0 && _chain < _chains.Count)
         {
             _props.Add(new Prop("Effector bone", () => Or(_chains[_chain].EndEffectorBone, "(none)"),
-                d => EditChainBones(s => { s.EndEffectorBone = StepBone(BoneNames(), s.EndEffectorBone, d); return s; }),
-                SetText: t => TrySetBone(t, BoneNames(), (ref FabrikChainSpec s, string b) => s.EndEffectorBone = b)));
+                d => EditChainBones(s => { s.EndEffectorBone = StepBone(BoneNames(), s.EndEffectorBone, d); return KeepSourceAbove(s); }),
+                SetText: t => TrySetBone(t, BoneNames(), (ref FabrikChainSpec s, string b) => { s.EndEffectorBone = b; s = KeepSourceAbove(s); })));
             _props.Add(new Prop("Source bone", () => Or(_chains[_chain].SourceBone, "(by hops)"),
                 d => EditChainBones(s => { s.SourceBone = StepBone(SourceChoices(s.EndEffectorBone), s.SourceBone ?? string.Empty, d); return s; }),
                 SetText: t => TrySetBone(t, SourceChoices(_chains[_chain].EndEffectorBone), (ref FabrikChainSpec s, string b) => s.SourceBone = b)));
-            _props.Add(new Prop("Max hops", () => _chains[_chain].MaxChainLength > 0 ? $"{_chains[_chain].MaxChainLength}" : "auto (16)",
+            _props.Add(new Prop("Hold source", () => _chains[_chain].HoldSource ? "yes (only the bones below it turn)" : "no (it turns too)",
+                _ => EditChainBones(s => { s.HoldSource = !s.HoldSource; return s; })));
+            _props.Add(new Prop("Max hops", () => !string.IsNullOrEmpty(_chains[_chain].SourceBone) ? "(up to the source bone)" : _chains[_chain].MaxChainLength > 0 ? $"{_chains[_chain].MaxChainLength}" : "auto (16)",
                 d => EditChainBones(s => { s.MaxChainLength = Math.Clamp(s.MaxChainLength + d, 0, 16); return s; }),
                 v => EditChainBones(s => { s.MaxChainLength = Math.Clamp((int)MathF.Round(v), 0, 16); return s; })));
             _props.Add(new Prop("Iterations", () => $"{(_chains[_chain].Iterations > 0 ? _chains[_chain].Iterations : 10)}",
@@ -909,6 +925,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         spec.Tolerance = working.Tolerance;
         spec.TargetPosition = PoseAuthoring.GetRigFrame(preview).ToWorld(_target);
         spec.HasTargetRotation = false;
+        spec.Claimed = true; // the preview solves the selected chain, a pose-only one too
         source.Chains[0] = spec;
     }
 

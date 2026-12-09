@@ -3,6 +3,8 @@
   id: "Atk_HookWindup"
   skeleton: "PlayerEntity"
   blendDuration: 0.12
+  handL: "Hand_Fist"
+  handR: "Hand_Fist"
   bones:
   - bone: "chest"
     rotation: [-0.076068, -0.207282, 0.016169, 0.975185]

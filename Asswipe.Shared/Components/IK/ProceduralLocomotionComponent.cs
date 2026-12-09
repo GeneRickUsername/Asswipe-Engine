@@ -26,6 +26,12 @@ public struct ProceduralLocomotionComponent : IComponent
     /// </summary>
     [YamlDotNet.Serialization.YamlIgnore] public float PendingTravel;
     [YamlDotNet.Serialization.YamlIgnore] public bool TravelFed;
+    /// <summary>
+    /// When above zero, the length (m) of one cycle in place of the limbs' stride (two steps), written by the movement system
+    /// while the stride comes from elsewhere (a wall run: <see cref="Asswipe.Shared.Movement.WallGait"/>), so the keys' arm
+    /// pump runs at the same cadence as the feet. Zero: the gait's own stride.
+    /// </summary>
+    [YamlDotNet.Serialization.YamlIgnore] public float CycleLengthOverride;
     public List<ProceduralGaitLimbData> Limbs;
 
     /// <summary>Advance the phase by ground distance / stride instead of time * <see cref="CycleSpeed"/>.</summary>

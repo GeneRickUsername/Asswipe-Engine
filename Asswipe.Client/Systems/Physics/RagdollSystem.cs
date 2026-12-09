@@ -180,9 +180,16 @@ public sealed class RagdollSystem : EntitySystem
 
             if (ragdoll.Mode == RagdollMode.Animated)
             {
+                ragdoll.HasRootBody = false;
                 DestroyInstance(instance);
                 return;
             }
+            if (ragdoll.Mode is RagdollMode.Active or RagdollMode.Limp && instance.RootSlot >= 0 && instance.Slots[instance.RootSlot].Exists)
+            {
+                ragdoll.RootBodyPosition = _bepu.GetPose(instance.Slots[instance.RootSlot].Body.Handle).Position.ToDouble();
+                ragdoll.HasRootBody = true;
+            }
+            else ragdoll.HasRootBody = false;
 
             Reconcile(instance, ragdoll);
             bool dead = rig.Has<DeadComponent>();

@@ -205,6 +205,12 @@ public sealed class CombatActionSystem : EntitySystem
             {
                 if (intent.SwapTo != null || intent.SwapStep != 0) { EndChain(ref a); StartSwap(ref a, ref loadout, intent); return; }
                 if (a.ThrowQueued && CanThrow(weapon)) { a.ChainCount = a.ComboIndex + 2; StartThrow(ref a, chained: true); return; }
+                if (a.ChainQueued && weapon != null && weapon.Kind == WeaponKind.Unarmed && a.StateTime <= a.ChainWindow && UnarmedKick(e, weapon))
+                {
+                    // The opponent stepped out of punching range: the next press kicks.
+                    StartAttack(ref a, weapon, heavy: true, keepCombo: false);
+                    return;
+                }
                 if (a.ChainQueued && weapon != null && !a.HeavyAttack && a.ComboIndex + 1 < weapon.Combo.Count && a.StateTime <= a.ChainWindow)
                 {
                     a.ComboIndex++;
@@ -252,7 +258,76 @@ public sealed class CombatActionSystem : EntitySystem
         }
 
         if (intent.Heavy && weapon.Heavy != null) StartAttack(ref a, weapon, heavy: true, keepCombo: false);
-        else if (intent.Attack && weapon.Combo.Count > 0) StartAttack(ref a, weapon, heavy: false, keepCombo: false);
+        else if (intent.Attack && weapon.Combo.Count > 0) StartAttack(ref a, weapon, heavy: UnarmedKick(e, weapon), keepCombo: false);
+    }
+
+    // =========================================================================================================
+    // Unarmed: punch or kick by range
+    // =========================================================================================================
+
+    /// <summary>
+    /// Unarmed, the attack button picks the strike by how far the nearest opponent in front is (centre to centre, m): up
+    /// close (within <see cref="UnarmedKickFrom"/>) the punch combo, further out (up to <see cref="UnarmedKickTo"/>) the kick,
+    /// whose longer leg and lunge cover the gap. With nobody in range it punches.
+    /// </summary>
+    public float UnarmedKickFrom = 1.15f;
+    public float UnarmedKickTo = 2.3f;
+    /// <summary>How far round from the facing an opponent still counts as in front (degrees).</summary>
+    public float UnarmedTargetArc = 75f;
+
+    /// <summary>Last unarmed choice (tests, debug): distance to the opponent (or -1) and whether it kicked.</summary>
+    public (float Distance, bool Kick) LastUnarmedChoice { get; private set; } = (-1f, false);
+
+    private readonly QueryDescription _opponents = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
+
+    private bool UnarmedKick(Entity e, CombatWeaponPrototype weapon)
+    {
+        if (weapon.Kind != WeaponKind.Unarmed || weapon.Heavy == null) return false;
+        float d = NearestOpponent(e, out Entity target);
+        bool kick = d > UnarmedKickFrom && d <= UnarmedKickTo;
+        LastUnarmedChoice = (target == Entity.Null ? -1f : d, kick);
+        // Square up to who we strike at (the punch or kick goes along the facing).
+        if (target != Entity.Null && e.Has<CombatMovementComponent>())
+        {
+            var me = e.Get<TransformComponent>().Position;
+            var them = target.Get<TransformComponent>().Position;
+            ref var move = ref e.Get<CombatMovementComponent>();
+            Vector3 up = Up(e.Get<TransformComponent>());
+            Vector3 to = (them - me).ToFloat();
+            to -= up * Vector3.Dot(to, up);
+            if (to.LengthSquared() > 1e-4f)
+            {
+                move.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
+                ref var t = ref e.Get<TransformComponent>();
+                t.Rotation = Asswipe.Shared.Movement.CombatMovementSystem.Orientation(up, move.Yaw);
+            }
+        }
+        return kick;
+    }
+
+    /// <summary>Horizontal distance to the nearest living character in front (float.MaxValue when none).</summary>
+    public float NearestOpponent(Entity e, out Entity target)
+    {
+        target = Entity.Null;
+        float best = float.MaxValue;
+        var t = e.Get<TransformComponent>();
+        Vector3 up = Up(t), facing = Facing(t);
+        float cosArc = MathF.Cos(UnarmedTargetArc * MathF.PI / 180f);
+        Entity found = Entity.Null;
+        Core.World.Query(in _opponents, (Entity o, ref TransformComponent ot) =>
+        {
+            if (o == e || o.Has<DeadComponent>()) return;
+            if (o.Has<HitReactionComponent>() && o.Get<HitReactionComponent>().Dead) return;
+            Vector3 to = (ot.Position - t.Position).ToFloat();
+            to -= up * Vector3.Dot(to, up);
+            float d = to.Length();
+            if (d < 1e-3f || d >= best || d > 4f) return;
+            if (Vector3.Dot(to / d, facing) < cosArc) return;
+            best = d;
+            found = o;
+        });
+        target = found;
+        return best;
     }
 
     private static void Enter(ref CombatActionComponent a, CombatActionState state, float length)

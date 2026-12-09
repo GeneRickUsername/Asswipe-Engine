@@ -108,6 +108,13 @@ public sealed class FallSystem : EntitySystem
         var move = rig.Get<CombatMovementComponent>();
         var ragdoll = rig.Get<RagdollComponent>();
         bool dead = rig.Has<DeadComponent>();
+        if (move.Crashed)
+        {
+            // Slammed into something (a high-speed hit, or anything mid air roll): the ragdoll takes it, then it gets
+            // up by itself or rolls out (the quick get-up).
+            rig.Get<CombatMovementComponent>().Crashed = false;
+            if (!dead && ragdoll.Mode == RagdollMode.Animated) { StartFlail(rig, move.CrashVelocity); return; }
+        }
         float down = -move.Velocity.Y;
         state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;
         // Any knockdown that sends the body flying (a launch, a big hit, a fall off a ledge mid-ragdoll) is driven by the

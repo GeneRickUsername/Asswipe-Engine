@@ -18,7 +18,9 @@ public enum MovementMode : byte
     /// <summary>Hanging from a ledge by the hands (Overgrowth's ledge grab): shimmy along it, climb up, or drop.</summary>
     LedgeHang,
     /// <summary>Pulling up over a ledge onto its top (a scripted path; ends standing on top).</summary>
-    LedgeClimb
+    LedgeClimb,
+    /// <summary>Holding a wall with the block / climb button: hands and feet on it, moving up, down and along it.</summary>
+    Climb
 }
 
 /// <summary>Which way a ragdoll came to rest, which picks the get-up key (<see cref="CombatMovementComponent.GetUpKind"/>).</summary>
@@ -69,6 +71,8 @@ public struct MovementIntent
     /// movement) while knocked down, pop back up and roll clear.
     /// </summary>
     public bool Roll;
+    /// <summary>Block / climb held (right mouse): at a wall the hands grab it and the body climbs; elsewhere it guards.</summary>
+    public bool Grip;
 }
 
 /// <summary>
@@ -187,7 +191,8 @@ public struct CombatMovementComponent : IComponent
     /// </summary>
     public float CrouchFrequency;
     public float CrouchDamping;
-    /// <summary>Crouch velocity added per m/s of landing speed (landings compress the knees, then spring back).</summary>
+    /// <summary>Crouch-spring velocity added per m/s of landing speed (1/s per m/s): a landing kicks the 1D stand/crouch
+    /// spring toward crouched, the knees give, and it springs back up.</summary>
     public float LandingCompression;
     public float WallRunMinSpeed;
     public float WallRunMaxTime;
@@ -201,6 +206,23 @@ public struct CombatMovementComponent : IComponent
     public float WallProbe;
     /// <summary>Highest step the character walks up without jumping (m).</summary>
     public float StepHeight;
+    /// <summary>
+    /// How close the body centre may come to a wall (m). It is pushed back out to this every step, in every direction, so
+    /// the shoulders, arms and knees never end up inside a wall however the body comes at it.
+    /// </summary>
+    public float WallClearance;
+    /// <summary>Distance the body centre is held from the wall while wall running (m): the feet reach the wall below it.</summary>
+    public float WallRunDistance;
+    /// <summary>
+    /// Climbing (hold block / climb at a wall): speed on the wall (m/s) and the distance the body centre is held from it (m).
+    /// The keys move the body up, down and along the wall; at the top it pulls up over the edge.
+    /// </summary>
+    public float ClimbSpeed;
+    public float ClimbDistance;
+    /// <summary>Gravity multiplier running straight up a wall (side runs use <see cref="WallRunGravityScale"/>, between blend).</summary>
+    public float WallClimbGravityScale;
+    /// <summary>How much of the speed into the wall turns into speed up it when a wall run starts (head-on = straight up).</summary>
+    public float WallRunRedirect;
     /// <summary>
     /// Ledge grab (Overgrowth, <i>Animation Bootcamp</i> 11:37): in the air against a wall whose top is within reach, the
     /// hands catch the edge. One keyframe (Ledge_Hang); the hands, the shimmy along the edge and the pull-up are IK.
@@ -232,6 +254,46 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public Vector3 WallNormal;
     [YamlIgnore] public bool WallIsFront;
     [YamlIgnore] public float WallRunTime;
+    /// <summary>
+    /// Wall run direction in the wall plane: 0 along it (left or right), 1 straight up. Set from the run's velocity each
+    /// step; above ~0.55 the body faces the wall (<see cref="WallIsFront"/>).
+    /// </summary>
+    [YamlIgnore] public float WallVertical;
+    /// <summary>Off a wall run that ran out of momentum: the body keeps the facing it had on the wall (it does not swing
+    /// round to its velocity) until it lands, catches a ledge or runs again.</summary>
+    [YamlIgnore] public bool HoldFacing;
+
+    /// <summary>Within this distance (m) of another character the body turns to face them (a target override on the
+    /// facing; the keys still move it). 0 = off.</summary>
+    public float FaceTargetRange = 2.5f;
+    /// <summary>Within this distance (m), a character in front draws the head's look to their head. 0 = off.</summary>
+    public float LookTargetRange = 5f;
+    /// <summary>How fast the body turns to a face target (1/s, eased).</summary>
+    public float FaceTargetTurn = 8f;
+    /// <summary>Above this ground speed (m/s) the body stops squaring up and faces where it runs (running past or fleeing).</summary>
+    public float FaceTargetMaxSpeed = 4f;
+    /// <summary>How far the combat stance bends the knees (crouch spring target, 0..1) while squared up.</summary>
+    public float CombatStanceCrouch = 0.2f;
+    /// <summary>Set each frame: the target override is on (on the feet, near a character, below the speed limit, no
+    /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
+    /// takes the combat stance.</summary>
+    [YamlIgnore] public bool SquaredUp;
+    /// <summary>Running into a wall faster than this (m/s of speed lost to it) throws the body into the ragdoll. Mid air
+    /// roll any hit does. 0 = off.</summary>
+    public float CrashSpeed = 8f;
+    /// <summary>Set by the movement when the body slams into something (see <see cref="CrashSpeed"/>); the fall system
+    /// consumes it and ragdolls the body at <see cref="CrashVelocity"/> until it gets up or rolls out.</summary>
+    [YamlIgnore] public bool Crashed;
+    [YamlIgnore] public Vector3 CrashVelocity;
+    /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
+    [YamlIgnore] public bool HasFaceTarget;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> FaceTarget;
+    [YamlIgnore] public bool HasLookTarget;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> LookTarget;
+    /// <summary>Climbing: velocity on the wall (x along it to the body's right, y up, m/s) and distance climbed along each (m)
+    /// (the hands' and feet's surveyor wheels).</summary>
+    [YamlIgnore] public Vector2 ClimbVelocity;
+    [YamlIgnore] public Vector2 ClimbTravel;
     /// <summary>Get-up in progress (None otherwise) and seconds since it began.</summary>
     [YamlIgnore] public GetUpKind GetUpKind;
     [YamlIgnore] public float GetUpTime;
@@ -304,6 +366,9 @@ public struct CombatMovementComponent : IComponent
     /// <see cref="LandingPulseTime"/> spreads it out, so the knees bend through the spring instead of jumping in one frame.
     /// </summary>
     [YamlIgnore] public float LandingPending;
+    /// <summary>Where the crouch spring is heading this frame (0 standing, 1 crouched): what is above it is a landing's
+    /// (or other kick's) give, which the animation shows even mid-stride.</summary>
+    [YamlIgnore] public float CrouchRest;
     /// <summary>Seconds over which a landing's compression is pushed into the crouch spring.</summary>
     public float LandingPulseTime;
     /// <summary>Seconds of evasion left (sidestep/backdash i-frames; the defense layer reads it).</summary>
@@ -338,14 +403,15 @@ public struct CombatMovementComponent : IComponent
         RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
         VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;
         TiltPerAcceleration = 1.6f; MaxTilt = 18f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
-        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f; LandingPulseTime = 0.09f;
+        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 3.5f; LandingPulseTime = 0f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
+        ClimbSpeed = 0.9f; ClimbDistance = 0.4f; WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;
         GetUpHold = 0.75f; GetUpRise = 0.8f;
         LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
         Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;
-        WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
+        WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; WallVertical = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;
         Crouch = 0f; CrouchVelocity = 0f; EvadeTime = 0f; Facing = 1; Initialized = false; InFreeZone = false;
         FollowLook = false; TurningInPlace = false; CameraRelativeMove = false;

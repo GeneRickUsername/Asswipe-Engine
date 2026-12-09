@@ -68,21 +68,22 @@
   # every frame by ProceduralLocomotion below; the targetPosition here is only the value before the first frame.
   - type: FabrikChainSource
     chains:
-    - sourceBone: "thigh.L"          # hip -> knee -> ankle
-      endEffectorBone: "foot.L"
+    # The rig's chains (also the Animation Editor's effectors, in this order): the torso from the hips, then the arms and
+    # the head from the chest, then the legs from the hips. Every source bone is held (holdSource): it is where the chain
+    # hangs from and stays as posed, so a leg never swings the pelvis and an arm never twists the chest; the torso chain
+    # bends the spine and chest, and everything above follows it. The torso is listed first so the arms and head solve
+    # on the bent chest.
+    - sourceBone: "hips"             # spine -> chest (posing; nothing in game targets it, so it keeps the pose)
+      endEffectorBone: "chest"
+      holdSource: true
+      poseOnly: true
       iterations: 12
       tolerance: 0.0005
-      softReach: 0.02
-      targetPosition: [0.20, 0.17, -0.03]
-    - sourceBone: "thigh.R"
-      endEffectorBone: "foot.R"
-      iterations: 12
-      tolerance: 0.0005
-      softReach: 0.02
-      targetPosition: [-0.20, 0.17, -0.03]
+      targetPosition: [0.0, 1.35, 0.0]
     # Arms: locked to the pose (ManeuverAnimationSystem) unless a layer claims the hand this frame.
-    - sourceBone: "chest"      # shoulder joint -> elbow -> wrist (the clavicle bone stays animated, not IK'd)
+    - sourceBone: "chest"            # shoulder -> upper arm -> forearm -> hand; the chest stays as posed
       endEffectorBone: "hand.L"
+      holdSource: true
       iterations: 12
       tolerance: 0.0005
       targetPosition: [0.31, 1.07, 0.15]
@@ -96,6 +97,7 @@
       effectorConeDegrees: 115.0          # the wrist bends at most this far off the forearm; the arm makes up the rest
     - sourceBone: "chest"
       endEffectorBone: "hand.R"
+      holdSource: true
       iterations: 12
       tolerance: 0.0005
       targetPosition: [-0.31, 1.07, 0.15]
@@ -105,15 +107,30 @@
       effectorSocketPosition: [-0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, -0.1365, -0.6589, 0.1066]
       effectorConeDegrees: 115.0
-    # spine -> chest -> neck -> head: driven by ProceduralLocomotion's head look (look: below), which keeps the head
-    # where the pose has it and turns it toward the aim. Listed last so it solves after the arm chains, which also
-    # bend the chest: solved first, the arms would swing the head away again.
-    - sourceBone: "spine"
+    # neck -> head from the chest: driven by ProceduralLocomotion's head look (look: below), which keeps the head where
+    # the pose has it and turns it toward the aim.
+    - sourceBone: "chest"
       endEffectorBone: "head"
+      holdSource: true
       iterations: 12
       tolerance: 0.0005
       softReach: 0.02
       targetPosition: [0.0, 1.70, 0.05]
+    # Legs from the hips: thigh -> shin -> foot (the hips stay as posed). Targets come from ProceduralLocomotion.
+    - sourceBone: "hips"
+      endEffectorBone: "foot.L"
+      holdSource: true
+      iterations: 12
+      tolerance: 0.0005
+      softReach: 0.02
+      targetPosition: [0.20, 0.17, -0.03]
+    - sourceBone: "hips"
+      endEffectorBone: "foot.R"
+      holdSource: true
+      iterations: 12
+      tolerance: 0.0005
+      softReach: 0.02
+      targetPosition: [-0.20, 0.17, -0.03]
     # Body volumes the arms keep out of (bone position + rig-oriented offset, metres).
     avoidCapsules:
     - name: torso
@@ -160,18 +177,19 @@
   # under-damped spring behind the final pose, so the arms wobble when he runs, turns, lands or changes animation, and
   # settle back onto the keys at rest. 0 = rigid, 1 = loosest (softFrequency). Parents first carry their children.
   - type: SecondaryMotion
-    stiffFrequency: 14.0
-    softFrequency: 3.2
-    dampingRatio: 0.45
-    maxAngle: 35.0
+    stiffFrequency: 16.0
+    softFrequency: 6.0
+    dampingRatio: 1.0
+    maxAngle: 14.0
+    inertia: 0.15
     bones:
-    - { bone: "upper_arm.L", softness: 0.35 }
-    - { bone: "upper_arm.R", softness: 0.35 }
-    - { bone: "forearm.L", softness: 0.5 }
-    - { bone: "forearm.R", softness: 0.5 }
-    - { bone: "hand.L", softness: 0.6 }
-    - { bone: "hand.R", softness: 0.6 }
-    - { bone: "head", softness: 0.12 }
+    - { bone: "upper_arm.L", softness: 0.2 }
+    - { bone: "upper_arm.R", softness: 0.2 }
+    - { bone: "forearm.L", softness: 0.3 }
+    - { bone: "forearm.R", softness: 0.3 }
+    - { bone: "hand.L", softness: 0.35 }
+    - { bone: "hand.R", softness: 0.35 }
+    - { bone: "head", softness: 0.08 }
   # Unarmed locomotion on the 13 keyframes (Assets/Prototypes/Poses), Overgrowth-style:
   #   Idle, Crouch, Walk/Run/CrouchWalk x (Apart, Together), Roll_Side, Roll_Front, Jump_Up, Jump_Land, Flip.
   # Each stride is two authored keys, feet apart (left foot forward) and feet together (legs passing); the other half of the

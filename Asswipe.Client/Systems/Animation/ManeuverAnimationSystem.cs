@@ -28,8 +28,9 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item><b>Roll</b>: the same turn on the ground with <c>Roll_Front</c> and <c>Roll_Side</c>, interpolated by the roll's
 /// angle to the body, so it always goes over a shoulder; the tucked body is kept on the floor.</item>
 /// <item><b>Acceleration tilt</b>: the whole body leans about the feet by <see cref="CombatMovementComponent.Tilt"/>.</item>
-/// <item><b>Wall run</b>: the run cycle keeps going (its surveyor wheel turns with the speed along the wall) and the body
-/// leans out from the wall about the hips, so the feet run on the wall instead of the body sliding along it.</item>
+/// <item><b>Wall run</b>: along the wall, straight up it, or anything between. The body leans out from the wall about the
+/// hips (back from it going up), the arms keep the run key's pump, and the feet are IK on the face: a surveyor wheel in the
+/// run's direction on the wall, planted below the hips and swinging off the face between steps. Hands are kept out of it.</item>
 /// <item><b>Ledge</b>: <c>Ledge_Hang</c>, with the hands put on the edge by IK and stepping along it as it shimmies (a surveyor
 /// wheel for the hands); the pull-up keeps the hands on the edge while the body rises and blends into <c>Crouch</c>.</item>
 /// <item><b>Get-up</b>: out of a ragdoll, <c>GetUp_FaceDown</c> (hands and knees) or <c>GetUp_FaceUp</c> (sitting) by which way
@@ -97,6 +98,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Jump pose spring: natural frequency (Hz) and damping ratio (below 1 it follows through a little).</summary>
     public float AirFrequency = 2.6f;
     public float AirDamping = 0.7f;
+    /// <summary>Jump layer blend-out after touch-down (Hz, critically damped).</summary>
+    public float AirOutFrequency = 1.4f;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -107,9 +110,24 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         switch (ev.Stage)
         {
-            case PoseEvaluationStage.Overlay: Pose(rig, ref move, ev); break;
+            case PoseEvaluationStage.Overlay: Pose(rig, ref move, ev); BlendRecovery(rig, ev); break;
             case PoseEvaluationStage.IkOverrides: PlaceTargets(rig, in move, ev); break;
         }
+    }
+
+    /// <summary>
+    /// Out of a ragdoll: the snapshot of the pose it lay in goes over everything this layer did (the get-up key, the turn
+    /// onto the floor, the foot plant, the tilt), so the first frame is exactly the ragdoll's pose and the get-up grows out
+    /// of it as the snapshot's weight decays (AnimationFightSystem), instead of snapping to the get-up's turn.
+    /// </summary>
+    private static void BlendRecovery(Entity rig, in PoseEvaluationEvent ev)
+    {
+        if (!rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()) return;
+        var fight = rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>();
+        if (fight.TemporaryRecoveryPose == null || fight.Weight <= 1e-4f) return;
+        // Eased: the body leaves the lying pose slowly, then moves into the get-up.
+        float w = Math.Clamp(fight.Weight, 0f, 1f);
+        Asswipe.Shared.Extensions.PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -126,23 +144,28 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // The debug values follow the player (every rig runs through here; the last one would win otherwise).
         bool record = move.PlayerControlled;
         if (record) { LastTilt = tilt; LastCrouchWeight = 0f; LastFlipTuck = 0f; }
+        if (_nearWalls.TryGetValue(rig, out var staleWalls)) staleWalls.Clear(); // found again below when it applies
 
+        if (move.Mode == MovementMode.Climb || _climb.ContainsKey(rig))
+        {
+            if (PoseClimb(rig, in move, ev, record)) return;
+        }
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _hang.ContainsKey(rig))
         {
             if (PoseLedge(rig, in move, ev, air, record)) return;
         }
         float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
+        PoseGuard(rig, in move, ev, record);
 
-        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f) return;
+        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
+            && !_wallPitch.ContainsKey(rig) && !_jumpLean.ContainsKey(rig))
+        {
+            if (RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
+            return;
+        }
         float angle = 0f;        // whole-body turn this frame, degrees
         Vector3 turnAxis = Vector3.UnitX;
         bool grounded = false;   // a ground roll: keep the tucked body on the floor
-
-        // Idle <-> crouch: the spring's value is the Crouch key's weight (it may overshoot a little past the pose and settle).
-        // While striding, the crouch walk keys carry the crouch, so the key fades with the stride.
-        float crouchWeight = crouch * (1f - SneakStride(rig));
-        if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
-        if (record) LastCrouchWeight = crouchWeight;
 
         // Jumps and flips: up while rising, the landing reach while falling. A flip opens back out into these.
         if (air > 0.001f)
@@ -152,6 +175,18 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             ev.BlendPose(JumpUpPose, air);
             ev.BlendPose(JumpLandPose, air * down);
         }
+
+        // The crouch spring goes on top of the jump layer: a landing's give shows while the jump pose is still fading out
+        // (under it, the jump pose hid most of the compression).
+        // Idle <-> crouch: the spring's value is the Crouch key's weight (it may overshoot a little past the pose and settle).
+        // While striding, the crouch walk keys carry the crouch, so the key fades with the stride.
+        float crouchWeight = crouch * (1f - SneakStride(rig));
+        // A landing's give (the spring pushed past where it is heading) shows even mid-stride: the knees take a running
+        // landing too, not only a standing one.
+        float give = Math.Clamp(crouch - move.CrouchRest, 0f, 1f);
+        crouchWeight = MathF.Max(crouchWeight, give);
+        if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
+        if (record) LastCrouchWeight = crouchWeight;
 
         if (kind == Maneuver.AirFlip)
         {
@@ -245,7 +280,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             }
         }
 
+        PitchAlongWall(rig, rootBone, in move, ev, record);
         if (wallLean > 0.001f) LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
+        LeanIntoJump(rig, rootBone, in move, ev, air, record);
 
         if (tilted)
         {
@@ -256,6 +293,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                                               Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -tilt.Y * deg));
             RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, lean, Vector3.Zero, Vector3.Zero);
         }
+
+        // Last: nothing of the posed body inside a wall (a wall run places its own limbs on the face).
+        if (move.Mode != MovementMode.WallRun) KeepOffWalls(rig, rootBone, ev, record);
+        else _nearWalls.Remove(rig);
     }
 
     /// <summary>
@@ -277,7 +318,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Per rig: how much the feet are planted (0 in the air, 1 on the ground) and its rate.</summary>
     private readonly Dictionary<Entity, (float Weight, float Velocity)> _plant = new();
     /// <summary>Foot planting spring: natural frequency (Hz), critically damped.</summary>
-    public float PlantFrequency = 4.5f;
+    public float PlantFrequency = 9f;
 
     /// <summary>Last frame's foot-planting weight (tests, debug).</summary>
     public float LastPlantWeight { get; private set; }
@@ -300,7 +341,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // the crouch spring takes the landing impulse (CombatMovementSystem), so there is no separate landing snap.
         bool inAir = !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver is Maneuver.None or Maneuver.AirFlip;
         var (w, v) = _air.GetValueOrDefault(rig);
-        SpringDamper.Step(ref w, ref v, inAir ? 1f : 0f, AirFrequency, AirDamping, MathF.Max(0f, dt));
+        // In with a little follow-through; out slower and critically damped, so a landing passes through the jump pose
+        // into the crouch spring's give instead of cutting straight to the idle or the walk cycle.
+        if (inAir) SpringDamper.Step(ref w, ref v, 1f, AirFrequency, AirDamping, MathF.Max(0f, dt));
+        else SpringDamper.Step(ref w, ref v, 0f, AirOutFrequency, 1f, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1.1f);
         if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); return 0f; }
         _air[rig] = (w, v);
@@ -402,6 +446,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         bool air = _air.ContainsKey(rig);
         bool maneuver = move.Maneuver != Maneuver.None;
         bool low = move.Crouch > 0.05f;
+        // Out of a ragdoll the limbs are the lying pose's at once (no ground placement pulling the feet to it mid blend).
+        bool recovering = rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()
+            && rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>().TemporaryRecoveryPose != null;
         float step = ev.DeltaTime / MathF.Max(0.01f, PoseLockTime);
         Dictionary<string, Entity>? bones = null;
 
@@ -420,19 +467,25 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             if (name == "head" && move.IsRolling) want = 1f; // the head look would push the upside-down head into the floor
             // Running on a wall or hanging from a ledge, the feet belong to the keys (the ground placement would pull them
             // down to the floor); on a ledge the feet and hands are claimed below while they are on the wall or the edge.
-            if (foot && (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb)) want = 1f;
+            if (foot && (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb)) want = 1f;
             var spec = chains[i];
 
             var key = (rig, name);
             float current = _locks.GetValueOrDefault(key);
             current = want > current ? MathF.Min(want, current + step) : MathF.Max(want, current - step);
+            if (recovering && limb) current = 1f;
             if (current <= 0f) _locks.Remove(key); else _locks[key] = current;
             spec.PoseLock = Smooth(current);
             chains[i] = spec;
         }
         if (_locks.Count > 4096) _locks.Clear();
 
-        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
+        if (move.Mode == MovementMode.Climb || (_climb.ContainsKey(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
+            ClaimClimbLimbs(rig, in move, chains);
+        else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
+        else if (_wall.ContainsKey(rig)) ClaimWallLimbs(rig, in move, chains);
+        if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
+            PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);
     }
 
     // ---------------------------------------------------------------------------------------------------------

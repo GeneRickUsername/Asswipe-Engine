@@ -31,6 +31,12 @@ public struct SecondaryMotionComponent : IComponent
     public float MaxAngle;
     /// <summary>Overall scale on every softness (0 turns it off).</summary>
     public float Weight;
+    /// <summary>
+    /// How much of the whole body's own travel the soft bones feel (0..1). 0: the springs ride along with the character
+    /// and only react to the animation itself (the keys changing, the chest turning). 1: they trail behind in world space,
+    /// so a running body drags its arms back by its speed, which reads as jiggle. A little keeps starts and stops alive.
+    /// </summary>
+    public float Inertia;
 
     public SecondaryMotionComponent()
     {
@@ -40,5 +46,6 @@ public struct SecondaryMotionComponent : IComponent
         DampingRatio = 0.45f;
         MaxAngle = 35f;
         Weight = 1f;
+        Inertia = 0.15f;
     }
 }

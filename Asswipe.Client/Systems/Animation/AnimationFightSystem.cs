@@ -34,7 +34,9 @@ public sealed partial class AnimationFightSystem : EntitySystem
         }
 
         // Stored temporary recovery snapshot (e.g., hit reaction / ragdoll exit)
-        if (fight.TemporaryRecoveryPose != null)
+        // Characters that move (CombatMovement) get it from ManeuverAnimationSystem instead, on top of everything that
+        // turns or drops the body, so a ragdoll's get-up starts exactly from where it lies.
+        if (fight.TemporaryRecoveryPose != null && !ev.RootEntity.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, weight);
 
         float decay = fight.DecayRate > 0f ? fight.DecayRate : 3.5f;

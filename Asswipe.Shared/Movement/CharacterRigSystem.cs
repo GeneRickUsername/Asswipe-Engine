@@ -81,6 +81,48 @@ public sealed class CharacterRigSystem : EntitySystem
         r.Camera = rig.Camera;
     }
 
+    /// <summary>Per character: the camera pivot while it follows a ragdoll (world, smoothed).</summary>
+    private readonly Dictionary<Entity, Vector3> _follow = new();
+    /// <summary>Follow smoothing (1/s) and how far above the pelvis the pivot sits while ragdolled (m).</summary>
+    public float RagdollFollowSmoothing = 8f;
+    public float RagdollPivotAboveHips = 0.45f;
+
+    /// <summary>
+    /// While the body is a ragdoll its bones leave the character's transform behind (the transform stays where it went
+    /// limp until it gets up). The camera follows the pelvis instead, weighted by how much physics drives the pose, and
+    /// eases back onto the body as it gets up.
+    /// </summary>
+    private Vector3 RagdollFollow(Entity e, Vector3 bodyPos, Vector3 up, float dt)
+    {
+        Vector3 want = Vector3.Zero;
+        if (e.Has<Asswipe.Shared.Components.Physics.RagdollComponent>())
+        {
+            float w = Math.Clamp(e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>().PhysicsWeight, 0f, 1f);
+            bool whole = e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>().Mode is Asswipe.Shared.Components.Physics.RagdollMode.Active
+                or Asswipe.Shared.Components.Physics.RagdollMode.Limp;
+            var rd = e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>();
+            if (whole && w > 0f && rd.HasRootBody)
+            {
+                Vector3 target = rd.RootBodyPosition.ToFloat() + up * RagdollPivotAboveHips;
+                Vector3 standing = bodyPos + up * e.Get<CharacterRigComponent>().PoleHeight;
+                want = (target - standing) * w;
+            }
+        }
+        // Smoothed in world space, so the body jumping to the ragdoll when it gets up does not jerk the view.
+        Vector3 standingPivot = bodyPos + up * e.Get<CharacterRigComponent>().PoleHeight;
+        Vector3 goal = standingPivot + want;
+        if (!_follow.TryGetValue(e, out var pivot))
+        {
+            if (want == Vector3.Zero) return Vector3.Zero;
+            pivot = standingPivot;
+        }
+        pivot += (goal - pivot) * (1f - MathF.Exp(-RagdollFollowSmoothing * MathF.Max(0f, dt)));
+        if (want == Vector3.Zero && Vector3.DistanceSquared(pivot, standingPivot) < 1e-4f) { _follow.Remove(e); return Vector3.Zero; }
+        _follow[e] = pivot;
+        if (_follow.Count > 256) _follow.Clear();
+        return pivot - standingPivot;
+    }
+
     private void Pose(Entity e, float dt)
     {
         ref var rig = ref e.Get<CharacterRigComponent>();
@@ -107,6 +149,7 @@ public sealed class CharacterRigSystem : EntitySystem
         Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up) + new Vector3(0, 1e-6f, 0));
         Vector3 bodyPos = body.Position.ToFloat();
         Vector3 pivot = bodyPos + up * rig.PoleHeight;
+        pivot += RagdollFollow(e, bodyPos, up, dt);
 
         // Arena (free movement off the lanes): centred above and behind the head; on lanes, and while aiming, over the shoulder.
         bool arena = e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().Initialized && e.Get<CombatMovementComponent>().InFreeZone;

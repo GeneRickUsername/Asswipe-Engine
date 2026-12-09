@@ -50,7 +50,16 @@ public sealed class CombatInputSystem : EntitySystem
             if (!move.PlayerControlled) return;
             if (ragdollKey) _ragdollToggles.Add(e);
             Read(ref move);
-            if (e.Has<CombatActionComponent>()) ReadCombat(ref e.Get<CombatActionComponent>());
+            if (e.Has<CombatActionComponent>())
+            {
+                ReadCombat(ref e.Get<CombatActionComponent>());
+                // On a wall the block button is the grip: no guard (or swing) while climbing.
+                if (move.Mode is MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb)
+                {
+                    ref var ci = ref e.Get<CombatActionComponent>().Intent;
+                    ci.Block = false; ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                }
+            }
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
         });
         // After the query: going limp adds components (structural change).
@@ -68,6 +77,7 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Run = InputActions.IsDown(GameAction.Run);
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         intent.Roll = InputActions.IsDown(GameAction.Roll);
+        intent.Grip = InputActions.IsDown(GameAction.Block);
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
         move.Intent = intent;
     }

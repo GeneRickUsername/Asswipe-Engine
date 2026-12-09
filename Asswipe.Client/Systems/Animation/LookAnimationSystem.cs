@@ -57,16 +57,27 @@ public sealed partial class LookAnimationSystem : EntitySystem
         if (!rig.Has<AimComponent>() || !rig.Has<CombatMovementComponent>()) return;
         var aim = rig.Get<AimComponent>();
         var move = rig.Get<CombatMovementComponent>();
-        if (!aim.Initialized || (move.PlayerControlled && !move.FollowLook)) { _state.Remove(rig); return; }
+        // A nearby character (TargetAwarenessSystem) overrides the camera: the spine, chest and neck turn to them.
+        bool targeted = move.HasLookTarget;
+        if (!targeted && (!aim.Initialized || (move.PlayerControlled && !move.FollowLook))) { _state.Remove(rig); return; }
         // A roll or flip turns the whole body; a look still fading out would twist the turned spine into the floor.
         if (move.IsRolling) { _state.Remove(rig); return; }
 
         const float deg = MathF.PI / 180f;
-        float yaw = Math.Clamp(LaneMath.WrapAngle(aim.Yaw - move.Yaw), -MaxYaw * deg, MaxYaw * deg);
-        float pitch = Math.Clamp(aim.Pitch, -MaxPitch * deg, MaxPitch * deg);
+        float aimYaw = aim.Yaw, aimPitch = aim.Pitch;
+        Vector3 bodyUp = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
+        if (targeted && TargetDirection(rig, move, out var toTarget))
+        {
+            aimYaw = CombatMovementSystem.YawOf(bodyUp, toTarget);
+            aimPitch = MathF.Asin(Math.Clamp(Vector3.Dot(toTarget, bodyUp), -1f, 1f));
+        }
+        else if (targeted && (!aim.Initialized || (move.PlayerControlled && !move.FollowLook))) { _state.Remove(rig); return; }
+        else targeted = false;
+        float yaw = Math.Clamp(LaneMath.WrapAngle(aimYaw - move.Yaw), -MaxYaw * deg, MaxYaw * deg);
+        float pitch = Math.Clamp(aimPitch, -MaxPitch * deg, MaxPitch * deg);
         float weight = move.Maneuver == Maneuver.None ? 1f : 0f;
         float cutoff = 1f;
-        if (move.CameraRelativeMove && move.InFreeZone && !CombatStance.IsLocked(rig))
+        if (!targeted && move.CameraRelativeMove && move.InFreeZone && !CombatStance.IsLocked(rig))
         {
             // Off the path: measure the camera against where the character is going (or facing, when it stands).
             Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
@@ -97,5 +108,19 @@ public sealed partial class LookAnimationSystem : EntitySystem
                 Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Yaw * yawShare * s.Weight));
             RigPoseMath.RotateBoneInCharSpace(rig, bone, ev.WorkingBones, rot);
         }
+    }
+
+    /// <summary>The unit direction from the character's neck to its look target's head, world space.</summary>
+    private bool TargetDirection(Entity rig, in CombatMovementComponent move, out Vector3 dir)
+    {
+        dir = default;
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        if (!_bones.TryGetValue("neck", out var neck)) return false;
+        var m = SkeletonHierarchy.ComputeWorldMatrix(neck);
+        Vector3 d = new((float)(move.LookTarget.X - m.M41), (float)(move.LookTarget.Y - m.M42), (float)(move.LookTarget.Z - m.M43));
+        if (d.LengthSquared() < 1e-4f || !float.IsFinite(d.X + d.Y + d.Z)) return false;
+        dir = Vector3.Normalize(d);
+        return true;
     }
 }

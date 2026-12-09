@@ -139,11 +139,12 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         float rate;
         float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
         float advance;
-        if (loco.SyncPhaseToGroundTravel && stride > 1e-3f)
+        if (loco.SyncPhaseToGroundTravel && (stride > 1e-3f || loco.CycleLengthOverride > 1e-3f))
         {
             // Stance covers half a cycle and the planted foot sweeps one stride: the wheel turns by the distance travelled.
             float travel = loco.TravelFed ? MathF.Max(0f, loco.PendingTravel) : speed * dt;
-            advance = travel / (2f * stride);
+            float cycleLength = loco.CycleLengthOverride > 1e-3f ? loco.CycleLengthOverride : 2f * stride;
+            advance = travel / cycleLength;
             // Backstepping turns the wheel the other way (see PlaceIkTargets): the cycle is continuous through a reversal.
             if (loco.Reverse) advance = -advance;
         }

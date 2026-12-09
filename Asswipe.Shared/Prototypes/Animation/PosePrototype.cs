@@ -31,6 +31,14 @@ public sealed class PosePrototype : IPrototype
 
     /// <summary>IK effector targets the pose was authored with (editor round-trip; see <see cref="PoseEffectorEntry"/>).</summary>
     public List<PoseEffectorEntry> Effectors = new();
+
+    /// <summary>
+    /// Baked finger pose for the left / right hand: the id of a hand-shape pose (<c>Hand_Fist</c>, <c>Hand_Open</c>, or
+    /// any pose that keys finger bones). Its finger bones on that side (everything below <c>hand.L</c> / <c>hand.R</c>)
+    /// replace this pose's own when the pose is baked. Empty: the pose's own fingers (the rest pose if it keys none).
+    /// </summary>
+    public string HandL = string.Empty;
+    public string HandR = string.Empty;
 }
 
 public sealed class PoseBoneEntry
@@ -63,6 +71,9 @@ public sealed class PoseEffectorEntry
     public string SourceBone = string.Empty;
 
     public int ParentHops = 2;
+
+    /// <summary>The source bone stays as posed; only the bones below it turn (see <c>FabrikChainSpec.HoldSource</c>).</summary>
+    public bool HoldSource;
 
     public Vector3 Target;
 
