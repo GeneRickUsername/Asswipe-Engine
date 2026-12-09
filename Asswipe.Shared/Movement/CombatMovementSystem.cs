@@ -76,6 +76,12 @@ public sealed class CombatMovementSystem : EntitySystem
     private readonly Dictionary<Entity, float> _wallCooldowns = new();
     /// <summary>Time left on a jump's wall window: a jump pressed short of a wall still runs on it once the body reaches it.</summary>
     private readonly Dictionary<Entity, float> _wallJumpWindow = new();
+    /// <summary>The wall a run just ended on (its normal): it is not caught again until the feet touch the ground, so a
+    /// run that ends does not re-start on the same wall a moment later (the stop-start "jank").</summary>
+    private readonly Dictionary<Entity, Vector3> _spentWall = new();
+
+    private bool Spent(Entity entity, Vector3 normal) =>
+        _spentWall.TryGetValue(entity, out var spent) && Vector3.Dot(spent, normal) > 0.9f;
     private const float WallJumpWindow = 0.7f;
     private readonly Dictionary<Entity, bool> _laneAxisHeld = new();
     private readonly Dictionary<Entity, float> _hopSpeed = new();
@@ -313,6 +319,21 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Intent.Jump = false;
             return;
         }
+        // Grip (block / climb held) only catches edges: a ledge whose top the hands reach, from the ground (pushing into
+        // the wall), in the air or off a wall run. It hangs there (shimmy, pull up, drop). Flat walls are not climbed: the
+        // free climb below is switched off (StartClimb and StepClimb are kept for later).
+        if (intent.Grip && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane or MovementMode.Airborne or MovementMode.WallRun
+            && !_ledgeCooldowns.ContainsKey(entity) && TryGripEdge(pos, up, forward, wish, in move, out float gripTop, out Vector3 gripNormal, out float gripDist))
+        {
+            GrabLedge(ref move, ref pos, up, gripTop, gripNormal, gripDist);
+            transform.Position = pos;
+            transform.Rotation = Orientation(up, move.Yaw);
+            if (hasLoco) { ref var l = ref entity.Get<ProceduralLocomotionComponent>(); l.MoveSpeed = 0f; l.PendingTravel = 0f; l.CycleLengthOverride = 0f; }
+            _rollWasHeld[entity] = move.Intent.Roll;
+            move.Intent.Jump = false;
+            return;
+        }
+        /* Free climbing on any wall (switched off: grip catches edges only).
         if (intent.Grip && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane or MovementMode.Airborne or MovementMode.WallRun
             && !_climbCooldowns.ContainsKey(entity) && TryStartClimb(pos, up, forward, wish, in move, out var climbWall))
         {
@@ -323,6 +344,7 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Intent.Jump = false;
             return;
         }
+        */
         if (_climbCooldowns.TryGetValue(entity, out float cc)) { if (cc - dt <= 0f) _climbCooldowns.Remove(entity); else _climbCooldowns[entity] = cc - dt; }
         if (_ledgeCooldowns.TryGetValue(entity, out float lc)) { if (lc - dt <= 0f) _ledgeCooldowns.Remove(entity); else _ledgeCooldowns[entity] = lc - dt; }
 
@@ -505,7 +527,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 _wallCooldowns[entity] = WallCooldown;
                 _leftLane[entity] = !free; // ride the jump off the lane; land back on the nearest lane
             }
-            else if (TryWallRunStart(chest, wish, forward, hVel, intent, in move, speed, out var runWall, out float into))
+            else if (TryWallRunStart(chest, wish, forward, hVel, intent, in move, speed, out var runWall, out float into) && !Spent(entity, runWall.Normal))
             {
                 // A jump at a wall the body runs (or presses) toward: run on it, up it as much as the run came at it head-on.
                 if (move.Grounded) vUp = MathF.Max(vUp, move.JumpSpeed * 0.75f); // the jump's own kick: even a walk scrambles a body-height up
@@ -522,7 +544,7 @@ public sealed class CombatMovementSystem : EntitySystem
             }
         }
         else if (move.Mode == MovementMode.Airborne && _wallJumpWindow.ContainsKey(entity) && _wallCooldowns.GetValueOrDefault(entity) <= 0f
-                 && TryWallRunStart(chest, wish, forward, hVel, intent, in move, speed, out var lateWall, out float lateInto))
+                 && TryWallRunStart(chest, wish, forward, hVel, intent, in move, speed, out var lateWall, out float lateInto) && !Spent(entity, lateWall.Normal))
         {
             // The jump was pressed a few steps short of the wall: take the wall as the body reaches it, from any angle.
             _wallJumpWindow.Remove(entity);
@@ -538,6 +560,7 @@ public sealed class CombatMovementSystem : EntitySystem
             {
                 if (!TryWall(chest, probe, out var wall)) continue;
                 if (MathF.Abs(Vector3.Dot(dir, wall.Normal)) > 0.6f) continue; // glancing: head-on runs need a jump press
+                if (Spent(entity, wall.Normal)) continue; // this run already ended on it
                 StartWallRun(entity, ref move, wall.Normal, MathF.Max(0f, Vector3.Dot(hVel, -wall.Normal)), ref hVel, ref vUp);
                 break;
             }
@@ -581,23 +604,34 @@ public sealed class CombatMovementSystem : EntitySystem
             }
             UpdateWallDirection(ref move, tangent, vUp);
             bool tooSlow = !move.WallIsFront && tangent.Length() < move.WallRunMinSpeed * 0.5f && vUp < 1f;
-            if (!stillOnWall || move.WallRunTime > move.WallRunMaxTime || (move.WallIsFront && vUp <= 0f) || tooSlow)
+            // A side run does not stop on a timer: past WallRunMaxTime it gets heavier (below) until it is sliding down the
+            // wall, and comes off once it is falling. (A hard stop at the time limit dropped it off mid-run, and the air
+            // catch put it straight back on: a stop-start every second or so.)
+            bool falling = !move.WallIsFront && vUp < -2.5f;
+            bool spent = move.WallRunTime > move.WallRunMaxTime * 3f;
+            if (!stillOnWall || spent || (move.WallIsFront && vUp <= 0f) || tooSlow || falling)
             {
                 if (move.WallIsFront && stillOnWall)
                 {
-                    // Top of the climb: kick off the wall backwards.
-                    hVel = n * (move.WallJumpOutSpeed * 0.6f) + tangent * 0.5f;
-                    vUp = MathF.Max(vUp, move.WallJumpUpSpeed * 0.5f);
-                    move.Yaw = YawOf(up, n);
+                    // Out of momentum going up: let go and drop, pushed just clear of the face, still facing it. (It used
+                    // to kick off backwards and snap round to face away: a jump in the motion.) A ledge in reach is still
+                    // caught on the way down; Space on the wall is the deliberate kick-off.
+                    hVel = n * 1.2f + tangent * 0.5f;
+                    vUp = MathF.Min(vUp, 0f);
+                    move.HoldFacing = true;
                 }
                 else hVel = tangent + n * 0.8f; // peel off the wall
                 move.Mode = MovementMode.Airborne;
                 _wallCooldowns[entity] = WallCooldown;
+                _spentWall[entity] = n;
             }
             else
             {
                 // Lighter on a run along the wall, heavier going straight up it, anything between a blend.
                 gravityScale = float.Lerp(move.WallRunGravityScale, move.WallClimbGravityScale, move.WallVertical);
+                // Past the run's time the wall stops holding the body up: gravity eases back to full over another run time.
+                float tired = Math.Clamp((move.WallRunTime - move.WallRunMaxTime) / MathF.Max(0.1f, move.WallRunMaxTime), 0f, 1f);
+                gravityScale = float.Lerp(gravityScale, 1f, tired * tired * (3f - 2f * tired));
                 // On the wall plane, held at the run distance (the feet reach the wall below the body).
                 float err = wall.Distance - move.WallRunDistance;
                 hVel = tangent - n * Math.Clamp(err * 10f, -3f, 3f);
@@ -655,6 +689,8 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Grounded = false;
         }
         move.FallTime = !move.Grounded && vUp < -1f ? move.FallTime + dt : move.Grounded ? 0f : move.FallTime;
+        if (move.Grounded) { _spentWall.Remove(entity); move.HoldFacing = false; }
+        if (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb) move.HoldFacing = false;
 
         if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip)
         {
@@ -1241,6 +1277,21 @@ public sealed class CombatMovementSystem : EntitySystem
         return Core.WorldQuery.RaycastWorld(head, -n, BodyRadius + 0.8f, out var top) && Vector3.Dot(top.Normal, n) > 0.7f;
     }
 
+    /// <summary>
+    /// Grip at an edge: a ledge (<see cref="TryLedge"/>) the way the keys push (else the facing; off a wall run, into the
+    /// wall). On the ground the keys must push into the wall, so holding the button in front of a wall still blocks.
+    /// </summary>
+    private bool TryGripEdge(Vector3D<double> pos, Vector3 up, Vector3 forward, Vector3 wish, in CombatMovementComponent move,
+                             out float top, out Vector3 normal, out float distance)
+    {
+        top = 0f; normal = Vector3.Zero; distance = 0f;
+        Vector3 toward = move.Mode == MovementMode.WallRun ? -move.WallNormal : wish.LengthSquared() > 0.01f ? Vector3.Normalize(wish) : forward;
+        if (!TryLedge(pos, up, toward, in move, out top, out normal, out distance)) return false;
+        if (Vector3.Dot(toward, -normal) < 0.5f) return false;
+        if (move.Grounded && move.Mode != MovementMode.WallRun && Vector3.Dot(wish, -normal) < 0.5f) return false;
+        return true;
+    }
+
     private void StartClimb(ref CombatMovementComponent move, ref Vector3D<double> pos, Vector3 up, in WorldHit wall)
     {
         Vector3 n = wall.Normal - up * Vector3.Dot(wall.Normal, up);
@@ -1608,7 +1659,7 @@ public sealed class CombatMovementSystem : EntitySystem
         const float deg = MathF.PI / 180f;
         float groundSpeed = hVel.Length();
         bool free = move.Maneuver == Maneuver.None && move.Mode != MovementMode.WallRun;
-        if (move.VelocityFacing && free && groundSpeed > move.FacingMinSpeed)
+        if (move.VelocityFacing && free && !move.HoldFacing && groundSpeed > move.FacingMinSpeed)
         {
             float delta = LaneMath.WrapAngle(YawOf(up, hVel) - move.Yaw);
             float stepMax = move.FacingTurnRate * deg * dt;

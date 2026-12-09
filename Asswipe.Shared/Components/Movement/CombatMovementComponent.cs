@@ -258,6 +258,9 @@ public struct CombatMovementComponent : IComponent
     /// step; above ~0.55 the body faces the wall (<see cref="WallIsFront"/>).
     /// </summary>
     [YamlIgnore] public float WallVertical;
+    /// <summary>Off a wall run that ran out of momentum: the body keeps the facing it had on the wall (it does not swing
+    /// round to its velocity) until it lands, catches a ledge or runs again.</summary>
+    [YamlIgnore] public bool HoldFacing;
     /// <summary>Climbing: velocity on the wall (x along it to the body's right, y up, m/s) and distance climbed along each (m)
     /// (the hands' and feet's surveyor wheels).</summary>
     [YamlIgnore] public Vector2 ClimbVelocity;
