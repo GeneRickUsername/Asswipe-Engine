@@ -23,6 +23,13 @@ public class ShaderPrototype : IPrototype
     public bool BlendEnable = false;
     public bool AdditiveBlend = false;
 
+    /// <summary>
+    /// Per colour attachment write mask, in <see cref="ColorFormats"/> order: any of the letters R, G, B, A, or "None".
+    /// Empty (the default) or a missing entry writes RGBA. Lets a pass blend into one g-buffer target and leave the
+    /// others alone (particles write only the albedo).
+    /// </summary>
+    public List<string> ColorWriteMasks = new();
+
     // Push Constants
     public uint PushConstantSize = 128;
 

@@ -8,16 +8,16 @@ using Silk.NET.Vulkan;
 namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>
-/// Draws every live particle in one instanced call (6 vertices per particle, no vertex buffer) on top of the lit image,
-/// inside the deferred lighting pass. Particles are tested against the g-buffer depth in the fragment shader, so walls
-/// and characters hide the rain behind them. Fed by <c>ParticleSystem</c> through <see cref="Upload"/>.
+/// Draws every live particle in one instanced call (6 vertices per particle, no vertex buffer) into the g-buffer, at the
+/// end of the g-buffer pass. Only the albedo target is written (blended), and the hardware depth test against the
+/// g-buffer depth hides particles behind walls and characters. The lighting pass then lights them like the surface
+/// behind them. Fed by <c>ParticleSystem</c> through <see cref="Stage"/>.
 /// </summary>
 public sealed class ParticleRenderPass : EngineClass, IDisposable
 {
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private VulkanBufferManager _buffer = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
-    [Dependency] private DeferredRenderPass _deferred = default!;
 
     public const string PipelineId = "particles";
     public const string DescriptorLayoutId = "particles";
@@ -39,7 +39,6 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
     public int ParticleCount { get; private set; }
 
     private DescriptorSet _set;
-    private ImageView _boundDepthView;
     private bool _missingPipelineWarned;
 
     public int RegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxParticlesPerFrame;
@@ -67,8 +66,8 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
     }
 
     /// <summary>
-    /// Records the particle draw into the current rendering pass (the swapchain colour target, after lighting).
-    /// The g-buffer depth must already be in ShaderReadOnlyOptimal.
+    /// Records the particle draw into the current rendering pass: the g-buffer pass (three colour targets plus depth),
+    /// after the opaque geometry.
     /// </summary>
     public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewProjection, Vector3 cameraPosition)
     {
@@ -95,51 +94,34 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
         vk.CmdDraw(cmd, 6, (uint)ParticleCount, 0, (uint)RegionBase(frameIndex));
     }
 
-    /// <summary>Allocates the set on first use, and re-points it at the depth target when a resize recreated it.</summary>
+    /// <summary>Allocates the set (the particle SSBO only) on first use.</summary>
     private unsafe void EnsureDescriptorSet()
     {
-        ImageView depthView = _deferred.DepthTarget.ImageView;
-        if (_set.Handle != 0 && depthView.Handle == _boundDepthView.Handle) return;
+        if (_set.Handle != 0) return;
+        if (!_pipeline.DescriptorSetLayouts.TryGetValue(DescriptorLayoutId, out var layout)) return;
 
         var vk = _vulkan.Vk;
-        if (_set.Handle == 0)
+        DescriptorSetAllocateInfo alloc = new()
         {
-            if (!_pipeline.DescriptorSetLayouts.TryGetValue(DescriptorLayoutId, out var layout)) return;
-            DescriptorSetAllocateInfo alloc = new()
-            {
-                SType = StructureType.DescriptorSetAllocateInfo,
-                DescriptorPool = _vulkan.DescriptorPool,
-                DescriptorSetCount = 1,
-                PSetLayouts = &layout
-            };
-            if (vk.AllocateDescriptorSets(_vulkan.Device, &alloc, out _set) != Result.Success)
-            {
-                LogError("Failed to allocate the particle descriptor set.");
-                _set = default;
-                return;
-            }
-
-            DescriptorBufferInfo bufferInfo = new() { Buffer = ParticleSsbo.Handle, Offset = 0, Range = Vk.WholeSize };
-            WriteDescriptorSet ssboWrite = new()
-            {
-                SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 0, DescriptorCount = 1,
-                DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bufferInfo
-            };
-            vk.UpdateDescriptorSets(_vulkan.Device, 1, &ssboWrite, 0, null);
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = _vulkan.DescriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout
+        };
+        if (vk.AllocateDescriptorSets(_vulkan.Device, &alloc, out _set) != Result.Success)
+        {
+            LogError("Failed to allocate the particle descriptor set.");
+            _set = default;
+            return;
         }
 
-        // The depth image is recreated on resize (the device is idle then), so rewriting the binding here is safe.
-        DescriptorImageInfo depthInfo = new()
+        DescriptorBufferInfo bufferInfo = new() { Buffer = ParticleSsbo.Handle, Offset = 0, Range = Vk.WholeSize };
+        WriteDescriptorSet ssboWrite = new()
         {
-            Sampler = _deferred.GBufferSampler, ImageView = depthView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+            SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 0, DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bufferInfo
         };
-        WriteDescriptorSet depthWrite = new()
-        {
-            SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 1, DescriptorCount = 1,
-            DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &depthInfo
-        };
-        vk.UpdateDescriptorSets(_vulkan.Device, 1, &depthWrite, 0, null);
-        _boundDepthView = depthView;
+        vk.UpdateDescriptorSets(_vulkan.Device, 1, &ssboWrite, 0, null);
     }
 
     public void Dispose()

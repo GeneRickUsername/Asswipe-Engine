@@ -15,7 +15,7 @@ struct InstanceData {
     uint boneBufferOffset;
     uint materialSlotOffset; // absolute index into the material slot SSBO (set 2, binding 0)
     uint materialSlotCount;  // 0 = no surface materials: draw the old way
-    uint padding2;
+    uint damageLayer;        // layer of this body's damage texture (set 2, binding 3); 0 = none
 };
 
 // Set 1, Binding 0: Dynamic SSBO for Instanced Draw Call
@@ -42,6 +42,7 @@ layout(location = 4) out vec2 outUV2;
 // Flat: a triangle takes these from its provoking (first) vertex, which makes UV1 per-triangle data.
 layout(location = 5) flat out vec2 outTriangleData;
 layout(location = 6) flat out uvec2 outMaterialSlots; // x = offset, y = count
+layout(location = 7) flat out uint outDamageLayer;
 
 void main() {
     InstanceData instance = instances[gl_InstanceIndex];
@@ -79,6 +80,7 @@ void main() {
     outUV2 = inUV2;
     outTriangleData = inUV1;
     outMaterialSlots = uvec2(instance.materialSlotOffset, instance.materialSlotCount);
+    outDamageLayer = instance.damageLayer;
 
     gl_Position = pc.viewProjection * worldPosition;
 }

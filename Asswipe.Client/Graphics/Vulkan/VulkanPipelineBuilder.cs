@@ -194,6 +194,14 @@ public unsafe class VulkanPipelineBuilder
         return this;
     }
 
+    /// <summary>Overrides the write mask of the first <paramref name="masks"/>.Length colour attachments (call after the blending setup).</summary>
+    public VulkanPipelineBuilder SetColorWriteMasks(ColorComponentFlags[] masks)
+    {
+        for (int i = 0; i < masks.Length && i < _colorBlendAttachments.Length; i++)
+            _colorBlendAttachments[i].ColorWriteMask = masks[i];
+        return this;
+    }
+
     public VulkanPipelineBuilder SetAdditiveBlending()
     {
         _colorBlendAttachments = new PipelineColorBlendAttachmentState[1]

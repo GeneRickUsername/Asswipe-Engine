@@ -247,7 +247,10 @@ public class VulkanPipelineManager : EngineClass, IDisposable
                 BlendEnable: proto.BlendEnable,
                 AdditiveBlend: proto.AdditiveBlend,
                 PushConstantSize: proto.PushConstantSize,
-                PushStages: proto.PushStages
+                PushStages: proto.PushStages,
+                ColorWriteMasks: proto.ColorWriteMasks.Count > 0
+                    ? proto.ColorWriteMasks.Select(FoxPipelineFactory.ParseColorWriteMask).ToArray()
+                    : null
             );
 
             // 6. Resolve vertex input layout
