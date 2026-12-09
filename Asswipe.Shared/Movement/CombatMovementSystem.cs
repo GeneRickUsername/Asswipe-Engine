@@ -759,8 +759,11 @@ public sealed class CombatMovementSystem : EntitySystem
         transform.Position = pos;
         // Target override: close to another character the body squares up to them (after whatever turned it above), as
         // long as it is on its feet and free to turn. The keys still move it, so it circles and backs off facing them.
-        if (move.HasFaceTarget && free && move.Grounded && move.Maneuver == Maneuver.None
-            && move.Mode is MovementMode.Free or MovementMode.Lane && move.GetUpKind == GetUpKind.None)
+        // Not while running past or fleeing (above FaceTargetMaxSpeed), wall running, in the air or rolling.
+        move.SquaredUp = move.HasFaceTarget && free && move.Grounded && move.Maneuver == Maneuver.None
+            && move.Mode is MovementMode.Free or MovementMode.Lane && move.GetUpKind == GetUpKind.None
+            && hVel.Length() <= move.FaceTargetMaxSpeed;
+        if (move.SquaredUp)
         {
             Vector3 toTarget = (move.FaceTarget - pos).ToFloat();
             toTarget -= up * Vector3.Dot(toTarget, up);
@@ -995,7 +998,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         Maneuver.Roll => 1f,
         Maneuver.AirFlip => 0.6f,
-        _ => duckHeld ? 1f : 0f,
+        _ => duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f,
     };
 
     /// <summary>
@@ -1622,7 +1625,7 @@ public sealed class CombatMovementSystem : EntitySystem
         const float deg = MathF.PI / 180f;
         float delta = LaneMath.WrapAngle(entity.Get<AimComponent>().Yaw - move.Yaw);
         bool moving = MathF.Abs(intent.Move.Y) > 0.1f || MathF.Abs(intent.Move.X) > 0.1f || !move.Grounded;
-        if (move.HoldFacing) { move.TurningInPlace = false; return; } // off a wall: the facing holds until landing
+        if (move.HoldFacing || move.SquaredUp) { move.TurningInPlace = false; return; } // off a wall: the facing holds until landing; near a target it faces them
         if (moving)
         {
             move.TurningInPlace = false;
@@ -1684,7 +1687,7 @@ public sealed class CombatMovementSystem : EntitySystem
         const float deg = MathF.PI / 180f;
         float groundSpeed = hVel.Length();
         bool free = move.Maneuver == Maneuver.None && move.Mode != MovementMode.WallRun;
-        if (move.VelocityFacing && free && !move.HoldFacing && groundSpeed > move.FacingMinSpeed)
+        if (move.VelocityFacing && free && !move.HoldFacing && !move.SquaredUp && groundSpeed > move.FacingMinSpeed)
         {
             float delta = LaneMath.WrapAngle(YawOf(up, hVel) - move.Yaw);
             float stepMax = move.FacingTurnRate * deg * dt;
@@ -1765,7 +1768,7 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         else _backpedal.Remove(entity);
 
-        if (!move.HoldFacing) // off a wall the facing holds until landing (no righting toward the keys mid-air)
+        if (!move.HoldFacing && !move.SquaredUp) // off a wall the facing holds until landing (no righting toward the keys mid-air); squared up it faces the target
             move.Yaw += Math.Clamp(LaneMath.WrapAngle(targetYaw - move.Yaw), -move.MoveTurnRate * deg * dt, move.MoveTurnRate * deg * dt);
         hVel = LaneMath.MoveTowards(hVel, dir * mag * spd, Rate(move, hVel.Length(), mag * spd) * dt);
     }

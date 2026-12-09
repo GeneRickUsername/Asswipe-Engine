@@ -270,6 +270,14 @@ public struct CombatMovementComponent : IComponent
     public float LookTargetRange = 5f;
     /// <summary>How fast the body turns to a face target (1/s, eased).</summary>
     public float FaceTargetTurn = 8f;
+    /// <summary>Above this ground speed (m/s) the body stops squaring up and faces where it runs (running past or fleeing).</summary>
+    public float FaceTargetMaxSpeed = 4f;
+    /// <summary>How far the combat stance bends the knees (crouch spring target, 0..1) while squared up.</summary>
+    public float CombatStanceCrouch = 0.2f;
+    /// <summary>Set each frame: the target override is on (on the feet, near a character, below the speed limit, no
+    /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
+    /// takes the combat stance.</summary>
+    [YamlIgnore] public bool SquaredUp;
     /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
     [YamlIgnore] public bool HasFaceTarget;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> FaceTarget;

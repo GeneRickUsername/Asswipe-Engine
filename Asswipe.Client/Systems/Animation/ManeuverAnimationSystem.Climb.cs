@@ -151,6 +151,8 @@ public sealed partial class ManeuverAnimationSystem
             && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().Blocking
             && rig.Has<Asswipe.Shared.Components.Combat.LoadoutComponent>() && rig.Get<Asswipe.Shared.Components.Combat.LoadoutComponent>().Current < 0
             && move.Mode is not (MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
+        // Combat stance: squared up to a nearby character (the target override), the fists come up too.
+        blocking |= move.SquaredUp && (!rig.Has<Asswipe.Shared.Components.Combat.LoadoutComponent>() || rig.Get<Asswipe.Shared.Components.Combat.LoadoutComponent>().Current < 0);
         if (!blocking && !_guard.ContainsKey(rig)) { if (record) LastGuardWeight = 0f; return; }
         var (w, v) = _guard.TryGetValue(rig, out var st) ? st : (0f, 0f);
         SpringDamper.Step(ref w, ref v, blocking ? 1f : 0f, GuardFrequency, GuardDamping, MathF.Max(0f, ev.DeltaTime));
