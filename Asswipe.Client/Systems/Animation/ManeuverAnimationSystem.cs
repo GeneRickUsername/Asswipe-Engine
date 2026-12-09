@@ -133,7 +133,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // Jumps (not maneuvers): up while rising, down (knees up for the landing) while falling.
         if (air > 0.001f && kind == Maneuver.None)
         {
-            float down = JumpDownFraction(rig, in move);
+            float down = StepDown(rig, in move, ev.DeltaTime);
             LastJump = (air, down);
             ev.BlendPose(JumpUpPose, air);
             ev.BlendPose(JumpDownPose, air * down);
@@ -228,12 +228,15 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             return; // the body is off its feet; planting them would fight the turn
         }
 
-        if (!PlantFeet || !move.Grounded) return;
+        // How much the feet are planted: a spring toward 1 on the ground and 0 in the air. It used to switch on in the frame
+        // of touch-down, dropping the hips by the whole of the airborne pose's tucked feet at once (the landing snap).
+        float plant = StepPlant(rig, PlantFeet && move.Grounded, ev.DeltaTime);
+        if (!PlantFeet || plant <= 1e-3f) return;
 
         // Foot planting: drop the root until the lower foot is back at its rest height, so a crouch bends the knees
         // instead of lowering the model through the floor (and the spring's overshoot is a real dip).
         float posed = move.Low > 0.02f ? LowestContact(rig, ev, out float rest) : LowestFoot(rig, ev, out rest);
-        float drop = posed - rest;
+        float drop = (posed - rest) * plant;
         if (MathF.Abs(drop) > 0.0005f && float.IsFinite(drop))
         {
             LastRootDrop = -drop;
@@ -254,6 +257,25 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         face = p <= a || p >= c ? 0f : p < b ? Smooth((p - a) / (b - a)) : 1f - Smooth((p - b) / (c - b));
     }
 
+    /// <summary>Per rig: how much the feet are planted (0 in the air, 1 on the ground) and its rate.</summary>
+    private readonly Dictionary<Entity, (float Weight, float Velocity)> _plant = new();
+    /// <summary>Foot planting spring: natural frequency (Hz), critically damped.</summary>
+    public float PlantFrequency = 4.5f;
+
+    /// <summary>Last frame's foot-planting weight (tests, debug).</summary>
+    public float LastPlantWeight { get; private set; }
+
+    private float StepPlant(Entity rig, bool grounded, float dt)
+    {
+        var (w, v) = _plant.TryGetValue(rig, out var st) ? st : (grounded ? 1f : 0f, 0f);
+        SpringDamper.Step(ref w, ref v, grounded ? 1f : 0f, PlantFrequency, 1f, MathF.Max(0f, dt));
+        w = Math.Clamp(w, 0f, 1f);
+        _plant[rig] = (w, v);
+        if (_plant.Count > 512) _plant.Clear();
+        LastPlantWeight = w;
+        return w;
+    }
+
     /// <summary>Eases the jump layer in while airborne (not wall running, no maneuver) and out after landing.</summary>
     private float StepAir(Entity rig, in CombatMovementComponent move, float dt)
     {
@@ -263,10 +285,30 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         var (w, v) = _air.GetValueOrDefault(rig);
         SpringDamper.Step(ref w, ref v, inAir ? 1f : 0f, AirFrequency, AirDamping, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1.1f);
-        if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); return 0f; }
+        if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); return 0f; }
         _air[rig] = (w, v);
         if (_air.Count > 512) _air.Clear();
         return w;
+    }
+
+    /// <summary>Per rig: the jump layer's Jump_Up .. Jump_Down mix and its rate.</summary>
+    private readonly Dictionary<Entity, (float Value, float Velocity)> _down = new();
+
+    /// <summary>
+    /// The Jump_Up .. Jump_Down mix, followed by a spring while airborne and <em>held</em> once grounded. It used to be read
+    /// straight from the vertical speed, so the frame the feet touched (speed 0) it jumped from Jump_Down to a half-and-half
+    /// mix with Jump_Up: the arms and legs snapped to another keyframe on every landing.
+    /// </summary>
+    private float StepDown(Entity rig, in CombatMovementComponent move, float dt)
+    {
+        float target = JumpDownFraction(rig, in move);
+        var (d, v) = _down.TryGetValue(rig, out var st) ? st : (target, 0f);
+        if (!move.Grounded) SpringDamper.Step(ref d, ref v, target, 5f, 1f, MathF.Max(0f, dt));
+        else v = 0f;
+        d = Math.Clamp(d, 0f, 1f);
+        _down[rig] = (d, v);
+        if (_down.Count > 512) _down.Clear();
+        return d;
     }
 
     /// <summary>0 at take-off speed going up, 0.5 at the apex, 1 falling at half the take-off speed.</summary>
@@ -321,7 +363,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     // ---------------------------------------------------------------------------------------------------------
 
     /// <summary>Seconds a limb takes to hand over between the pose and secondary IK (both ways).</summary>
-    public float PoseLockTime = 0.14f;
+    public float PoseLockTime = 0.22f;
 
     /// <summary>Per rig and effector bone: how far the pose owns the chain (0 = secondary IK, 1 = the baked pose).</summary>
     private readonly Dictionary<(Entity Rig, string Bone), float> _locks = new();

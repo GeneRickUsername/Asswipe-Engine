@@ -249,6 +249,13 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float Crouch;
     [YamlIgnore] public float CrouchVelocity;
     /// <summary>
+    /// Landing compression still to be fed into the crouch spring (crouch velocity units). A landing queues it and
+    /// <see cref="LandingPulseTime"/> spreads it out, so the knees bend through the spring instead of jumping in one frame.
+    /// </summary>
+    [YamlIgnore] public float LandingPending;
+    /// <summary>Seconds over which a landing's compression is pushed into the crouch spring.</summary>
+    public float LandingPulseTime;
+    /// <summary>
     /// Stance tier chosen with StanceDown / Jump: 0 standing (crouch key still crouches), 1 crouched, 2 on hands and knees,
     /// 3 prone. The body follows it continuously through <see cref="Stance"/>.
     /// </summary>
@@ -290,7 +297,7 @@ public struct CombatMovementComponent : IComponent
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
         LowFrequency = 1.6f; LowDamping = 0.8f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
-        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f;
+        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f; LandingPulseTime = 0.09f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;

@@ -60,10 +60,32 @@ public sealed class HitReactionSystem : EntitySystem
     /// <summary>Last decisions (tests, console, profiler).</summary>
     public readonly List<(Entity Target, HitReactionDecision Decision, HitReactionTier Applied)> RecentDecisions = new();
 
+    /// <summary>
+    /// Seconds over which a hit's angular push is fed into the flinch spring. A hit used to set the spring's velocity in one
+    /// frame, so the struck bone jumped by up to the whole clamp at once; fed in over this time it accelerates into the
+    /// reaction, and a second hit adds to whatever the spring is doing (blending from the current reaction).
+    /// </summary>
+    public float FlinchRampTime { get; set; } = 0.08f;
+
+    private struct FlinchBone
+    {
+        public Vector3 Angle;    // raw spring state (radians, bone-local axis-angle)
+        public Vector3 Velocity;
+        public Vector3 Push;     // angular velocity still to be fed in
+    }
+
     private sealed class Flinch
     {
-        public readonly Dictionary<string, (Vector3 Angle, Vector3 Velocity)> Bones = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, FlinchBone> Bones = new(StringComparer.Ordinal);
         public float MaxRadians;
+    }
+
+    /// <summary>Soft limit: the shown rotation approaches <paramref name="max"/> smoothly instead of being clipped to it.</summary>
+    private static Vector3 SoftLimit(Vector3 angle, float max)
+    {
+        float len = angle.Length();
+        if (len < 1e-6f || max <= 0f) return angle;
+        return angle * (max * MathF.Tanh(len / max) / len);
     }
 
     private readonly Dictionary<Entity, Flinch> _flinches = new();
@@ -130,13 +152,13 @@ public sealed class HitReactionSystem : EntitySystem
                 break;
 
             case HitReactionTier.Knockdown:
-                if (mode == RagdollMode.Partial) _ragdolls.ExitRagdoll(target, 0f);
+                // From a partial reaction straight into the full ragdoll: the bodies already simulated keep their state (the
+                // old exit with no recovery snapped the hit limb back to the animation for one frame first).
                 KnockDown(target, decision.Muscle);
                 _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
                 break;
 
             case HitReactionTier.Limp:
-                if (mode == RagdollMode.Partial) _ragdolls.ExitRagdoll(target, 0f);
                 reaction.Dead = true;
                 reaction.KnockedDown = false;
                 if (hasRagdoll)
@@ -163,8 +185,6 @@ public sealed class HitReactionSystem : EntitySystem
         if (!target.Has<AnimationFightComponent>()) AddComponent(target, new AnimationFightComponent());
         ref var reaction = ref target.Get<HitReactionComponent>();
         if (reaction.Dead) return false;
-        var mode = target.Get<RagdollComponent>().Mode;
-        if (mode == RagdollMode.Partial) _ragdolls.ExitRagdoll(target, 0f);
         if (!reaction.KnockedDown)
         {
             reaction.RestoreMuscle = target.Get<RagdollComponent>().Muscle;
@@ -358,7 +378,7 @@ public sealed class HitReactionSystem : EntitySystem
 
             string name = current.Get<BoneComponent>().BoneName ?? string.Empty;
             flinch.Bones.TryGetValue(name, out var state);
-            state.Velocity += local;
+            state.Push += local; // fed in over FlinchRampTime by StepFlinches
             flinch.Bones[name] = state;
 
             falloff *= 0.5f;
@@ -380,21 +400,28 @@ public sealed class HitReactionSystem : EntitySystem
             bool active = false;
             foreach (var name in flinch.Bones.Keys.ToList())
             {
-                var (angle, velocity) = flinch.Bones[name];
-                // Semi-implicit Euler, substepped so stiff springs stay stable at low frame rates.
+                var st = flinch.Bones[name];
+                // Semi-implicit Euler, substepped so stiff springs stay stable at low frame rates. The pending push is an
+                // angular acceleration over the ramp, not a velocity step.
                 int steps = Math.Max(1, (int)MathF.Ceiling(dt / 0.008f));
                 float h = dt / steps;
+                float ramp = MathF.Max(0.005f, FlinchRampTime);
                 for (int i = 0; i < steps; i++)
                 {
-                    velocity += (-k * angle - c * velocity) * h;
-                    angle += velocity * h;
+                    Vector3 feed = st.Push * MathF.Min(1f, h / ramp);
+                    st.Push -= feed;
+                    st.Velocity += feed + (-k * st.Angle - c * st.Velocity) * h;
+                    st.Angle += st.Velocity * h;
                 }
-                float len = angle.Length();
-                if (len > flinch.MaxRadians) { angle *= flinch.MaxRadians / len; velocity *= 0.5f; }
-                flinch.Bones[name] = (angle, velocity);
+                if (st.Push.LengthSquared() < 1e-8f) st.Push = Vector3.Zero;
+                // Guard only against runaway values; the visible limit is the soft one applied when posing.
+                float len = st.Angle.Length(), hard = flinch.MaxRadians * 3f;
+                if (len > hard) { st.Angle *= hard / len; st.Velocity *= 0.5f; }
+                flinch.Bones[name] = st;
+                float shown = SoftLimit(st.Angle, flinch.MaxRadians).Length();
                 if (_flinchPeaks.Count < 4096 || _flinchPeaks.ContainsKey((rig, name)))
-                    _flinchPeaks[(rig, name)] = MathF.Max(_flinchPeaks.GetValueOrDefault((rig, name)), angle.Length());
-                if (angle.LengthSquared() > 1e-6f || velocity.LengthSquared() > 1e-4f) active = true;
+                    _flinchPeaks[(rig, name)] = MathF.Max(_flinchPeaks.GetValueOrDefault((rig, name)), shown);
+                if (st.Angle.LengthSquared() > 1e-6f || st.Velocity.LengthSquared() > 1e-4f || st.Push.LengthSquared() > 1e-6f) active = true;
             }
             if (!active) _scratch.Add(rig);
         }
@@ -409,9 +436,10 @@ public sealed class HitReactionSystem : EntitySystem
         foreach (var (bone, state) in flinch.Bones)
         {
             if (!ev.WorkingBones.TryGetValue(bone, out var sample)) continue;
-            float angle = state.Angle.Length();
+            Vector3 shown = SoftLimit(state.Angle, flinch.MaxRadians);
+            float angle = shown.Length();
             if (angle < 1e-5f) continue;
-            var perturb = Quaternion.CreateFromAxisAngle(state.Angle / angle, angle);
+            var perturb = Quaternion.CreateFromAxisAngle(shown / angle, angle);
             // Rotate in the bone's own frame, after its animated local rotation.
             sample.Rotation = Quaternion.Normalize(Quaternion.Concatenate(perturb, sample.Rotation));
             ev.WorkingBones[bone] = sample;
@@ -420,7 +448,7 @@ public sealed class HitReactionSystem : EntitySystem
 
     /// <summary>Current flinch rotation of a bone in radians (tests / debug).</summary>
     public float FlinchAngle(Entity rig, string bone) =>
-        _flinches.TryGetValue(rig, out var f) && f.Bones.TryGetValue(bone, out var s) ? s.Angle.Length() : 0f;
+        _flinches.TryGetValue(rig, out var f) && f.Bones.TryGetValue(bone, out var s) ? SoftLimit(s.Angle, f.MaxRadians).Length() : 0f;
 
     /// <summary>
     /// Unit lever arm perpendicular to <paramref name="dir"/>. A hit at the pivot, or one pushing straight along the bone,

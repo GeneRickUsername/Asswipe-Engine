@@ -617,8 +617,9 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         if (move.Grounded && !wasGrounded)
         {
-            // Landing: the knees take it (crouch spring kick), then spring back up.
-            move.CrouchVelocity += fallSpeed * move.LandingCompression * move.CrouchFrequency;
+            // Landing: the knees take it through the crouch spring, then spring back up. The kick is queued and fed in over
+            // LandingPulseTime (a short force, not an instant velocity change), so the first grounded frame does not jump.
+            move.LandingPending += fallSpeed * move.LandingCompression * move.CrouchFrequency;
             if (move.Maneuver is Maneuver.LeapLeft or Maneuver.LeapRight) EndManeuver(ref move);
         }
         StepManeuver(ref move, dt);
@@ -672,10 +673,17 @@ public sealed class CombatMovementSystem : EntitySystem
             loco.Crawl = Math.Clamp(move.Low, 0f, 1f);
             loco.Prone = Math.Clamp(move.Low - 1f, 0f, 1f);
             if (move.Mode == MovementMode.WallRun && move.WallIsFront) loco.MoveSpeed = MathF.Abs(vUp);
-            if (groundSpeed > 0.05f) loco.MoveDirection = hVel / groundSpeed;
-            // Backstepping: moving against the facing plays the gait backwards (with hysteresis, so a strafe never flickers).
-            float along = groundSpeed > 0.3f ? Vector3.Dot(hVel / groundSpeed, Forward(up, move.Yaw)) : 0f;
-            loco.Reverse = feetMoving && (loco.Reverse ? along < -0.2f : along < -0.4f);
+            // Backstepping: moving against the facing runs the gait cycle backwards. The flag follows the direction (cosine to
+            // the facing, with hysteresis so a strafe never flickers) and changes in the same frame as the move direction does
+            // when the velocity passes through zero, so the stride direction the feet use (MoveDirection, flipped when
+            // reversing) stays on the facing side and the phase simply starts running the other way: no leg swap. It is kept,
+            // not reset, while nearly stopped (the old reset swapped the legs on every stop after a backstep).
+            if (groundSpeed > 0.05f)
+            {
+                loco.MoveDirection = hVel / groundSpeed;
+                float cos = Vector3.Dot(hVel / groundSpeed, Forward(up, move.Yaw));
+                loco.Reverse = loco.Reverse ? cos < 0.2f : cos < -0.2f;
+            }
         }
 
         _rollWasHeld[entity] = move.Intent.Roll;
@@ -831,6 +839,17 @@ public sealed class CombatMovementSystem : EntitySystem
 
     private static void StepCrouch(ref CombatMovementComponent move, in MovementIntent intent, float dt)
     {
+        if (move.LandingPending > 0f)
+        {
+            // Spread the landing kick: the share of what is left that this step's slice of the pulse carries.
+            float pulse = MathF.Max(0.01f, move.LandingPulseTime);
+            float share = move.LandingPending * Math.Clamp(dt / pulse, 0f, 1f) * 1.6f;
+            share = MathF.Min(share, move.LandingPending);
+            move.CrouchVelocity += share;
+            move.LandingPending -= share;
+            if (move.LandingPending < 1e-3f) move.LandingPending = 0f;
+        }
+
         // Tiers below the crouch: a spring-damper too (LowFrequency / LowDamping), slightly underdamped so getting down onto
         // the hands or the belly settles with a little follow-through instead of a linear slide between the poses.
         float lowTarget = move.Maneuver == Maneuver.None ? Math.Clamp(move.StanceLevel - 1, 0, 2) : 0f;
