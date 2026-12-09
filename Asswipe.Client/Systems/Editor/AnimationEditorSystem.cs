@@ -637,6 +637,10 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 SetStatus(Gizmo.Local ? "Gizmo axes follow the effector's rotation." : "Gizmo axes are the world axes.");
                 break;
 
+            case "anim:effectors-chains":
+                ChainEffectorsFromPose();
+                break;
+
             case "anim:effectors-reset":
                 if (_rigReady) _resnapStage = 2;
                 SetStatus("Effectors reset to the pose without IK.");
@@ -716,6 +720,44 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _chainsDirty = true;
         SetStatus($"Added effector '{bone}' ({_hops} parent hops). Drag its marker to pose.");
     }
+
+    /// <summary>
+    /// One effector per chain the character's prototype authors (hips-chest, chest-hands, chest-head, hips-feet), each
+    /// with that chain's source and hold, placed where its bone is in the pose shown now (with its rotation), replacing
+    /// the effectors there were. Saving then gives the pose the full chain set without changing how it looks.
+    /// </summary>
+    public int ChainEffectorsFromPose()
+    {
+        if (!_rigReady || _authoredChains.Count == 0) { SetStatus("No authored chains on the preview."); return 0; }
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        var made = new List<Effector>();
+        foreach (var chain in _authoredChains)
+        {
+            string bone = chain.EndEffectorBone;
+            if (string.IsNullOrEmpty(bone) || !_boneLookup.ContainsKey(bone) || made.Any(m => m.Bone == bone)) continue;
+            made.Add(new Effector
+            {
+                Bone = bone,
+                SourceBone = chain.SourceBone ?? string.Empty,
+                HoldSource = chain.HoldSource,
+                ParentHops = string.IsNullOrEmpty(chain.SourceBone) ? Math.Max(1, chain.MaxChainLength - 1) : DefaultHops,
+                Local = frame.ToLocal(BoneWorldPosition(bone)),
+                Rotation = BoneRigRotation(bone, frame),
+                UseRotation = true,
+                Enabled = true
+            });
+        }
+        _effectors.Clear();
+        _effectors.AddRange(made);
+        _selected = _effectors.Count > 0 ? 0 : -1;
+        _chainsDirty = true;
+        _resnapStage = 2; // placed on the pose as it is without any IK (no leftover effectors pulling it), next frames
+        SetStatus($"{made.Count} effectors, one per chain, from the current pose. Save to keep them.");
+        return made.Count;
+    }
+
+    /// <summary>Saves the shown pose under <paramref name="id"/> (tests, batch authoring).</summary>
+    public void SaveCurrentPose(string id) => SavePose(id);
 
     private void Nudge(string axis)
     {
