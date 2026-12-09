@@ -11,6 +11,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Maps;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -135,7 +136,7 @@ public sealed class MapEditorSystem : EntitySystem
         }
         if (_handedOff) return;
 
-        _view.UpdateCamera();
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging);
         HandleViewportInput();
         if (_worldDirty) Rebuild();
         DrawOverlay();
@@ -671,7 +672,10 @@ public sealed class MapEditorSystem : EntitySystem
             }
         }
 
-        if (Input.IsMouseCapturedByUi && !_dragging) return;
+        if (Input.IsMouseCapturedByUi && !_dragging && !Gizmo.Dragging) return;
+
+        // The selected brush or prop gets a move / rotate / scale gizmo; its handles win over picking and plane drags.
+        if (!_dragging && UpdateGizmo()) return;
 
         if (Input.IsMouseButtonPressed(MouseButton.Left) && EditorViewport.TryMouseRay(out var origin, out var dir))
         {
@@ -701,6 +705,70 @@ public sealed class MapEditorSystem : EntitySystem
                     SetPosition(_selKind.Value, _selIndex, snapped);
             }
         }
+    }
+
+    // =====================================================================================================
+    // Gizmo (brushes and props)
+    // =====================================================================================================
+
+    /// <summary>Move (grid snapped), rotate (15 deg snaps) and scale for the selected brush (its size in metres) or prop (its scale).</summary>
+    public TransformGizmo Gizmo { get; } = new() { ShowScale = true, Local = true, RotateSnapDegrees = 15f };
+
+    private Vector3D<double> EyePosition => SkeletonHierarchy.IsAlive(_view.Camera)
+        ? _view.Camera.Get<Shared.Components.TransformComponent>().Position : _view.Focus;
+
+    /// <summary>The selected object's transform for the gizmo (brushes and props only).</summary>
+    public bool TryGizmoTarget(out Vector3 position, out Quaternion rotation, out Vector3 scale)
+    {
+        position = default; rotation = Quaternion.Identity; scale = Vector3.One;
+        switch (_selKind)
+        {
+            case MapObjectKind.Brush when _selIndex >= 0 && _selIndex < _doc.Geometry.Count:
+                var b = _doc.Geometry[_selIndex];
+                position = b.Position; rotation = b.Orientation; scale = b.Size;
+                return true;
+            case MapObjectKind.Prop when _selIndex >= 0 && _selIndex < _doc.Props.Count:
+                var p = _doc.Props[_selIndex];
+                position = p.Position; rotation = MapMath.Euler(p.Rotation); scale = p.Scale;
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Writes a gizmo result back into the selected brush or prop.</summary>
+    public void ApplyGizmo(Vector3 position, Quaternion rotation, Vector3 scale)
+    {
+        Vector3 euler = QuaternionExtensions.ToEulerZYX(rotation) * (180f / MathF.PI);
+        euler = new Vector3(MathF.Round(euler.X, 3), MathF.Round(euler.Y, 3), MathF.Round(euler.Z, 3));
+        switch (_selKind)
+        {
+            case MapObjectKind.Brush:
+                var b = _doc.Geometry[_selIndex];
+                b.Position = position; b.Rotation = euler; b.Size = Vector3.Max(scale, new Vector3(0.05f));
+                break;
+            case MapObjectKind.Prop:
+                var p = _doc.Props[_selIndex];
+                p.Position = position; p.Rotation = euler; p.Scale = Vector3.Max(scale, new Vector3(0.01f));
+                break;
+            default: return;
+        }
+        Edited();
+    }
+
+    /// <summary>Runs the gizmo for the selection; true while the mouse is on (or dragging) one of its handles.</summary>
+    private bool UpdateGizmo()
+    {
+        if (!TryGizmoTarget(out var position, out var rotation, out var scale)) return false;
+        Gizmo.MoveSnap = Grid;
+        // Brush sizes are metres (snap to half the grid); prop scales are multipliers.
+        bool brush = _selKind == MapObjectKind.Brush;
+        Gizmo.ScaleSnap = brush ? Grid * 0.5f : 0.05f;
+        Gizmo.MinScale = brush ? 0.05f : 0.01f;
+        var pos = position.ToDouble();
+        var rot = rotation;
+        if (Gizmo.Update(ref pos, ref rot, ref scale, EyePosition, !Input.IsMouseCapturedByUi))
+            ApplyGizmo(pos.ToFloat(), rot, scale);
+        return Gizmo.Dragging || Gizmo.Hover != TransformGizmo.Handle.None;
     }
 
     /// <summary>The world axis (X or Z) closest to a flat direction, so nudges stay on the grid.</summary>
@@ -802,6 +870,7 @@ public sealed class MapEditorSystem : EntitySystem
             var b = _doc.Geometry[_selIndex];
             Box(b.Position, b.Orientation, b.Size * 0.5f + new Vector3(0.02f), SelectColor, 3f);
         }
+        if (TryGizmoTarget(out var gp, out var gr, out _)) Gizmo.Draw(_view.Pen, gp.ToDouble(), gr, EyePosition);
 
         _view.EndDots();
     }

@@ -68,7 +68,11 @@ public sealed partial class ArmorEditorSystem
     private int _hoverPanel = -1;
 
     /// <summary>Moves and turns the selected panel (pieces mode).</summary>
-    public TransformGizmo Gizmo { get; } = new();
+    /// <summary>
+    /// Moves, turns and scales the selected panel: the X / Y handles set its width and height (metres), the ring both.
+    /// There is no Z handle: a panel's thickness comes from its material layers.
+    /// </summary>
+    public TransformGizmo Gizmo { get; } = new() { ShowScale = true, ScaleAxes = 0b011, ScaleSnap = 0.005f, MinScale = 0.01f };
     public int HoveredPanel => _hoverPanel;
     public Vector3D<double> CameraPosition => SkeletonHierarchy.IsAlive(_view.Camera) ? _view.Camera.Get<TransformComponent>().Position : PreviewOrigin;
 
@@ -528,13 +532,29 @@ public sealed partial class ArmorEditorSystem
         if (CurrentPanel is { } panel)
         {
             ArmorPieceSystem.PanelWorld(panel, origin, prot, out var pos, out var rot);
-            if (Gizmo.Update(ref pos, ref rot, eye, allow)) SetPanelWorld(pos, rot);
+            var size = new Vector3(panel.Size.X, panel.Size.Y, 1f);
+            if (Gizmo.Update(ref pos, ref rot, ref size, eye, allow))
+            {
+                if (Gizmo.Active >= TransformGizmo.Handle.ScaleX) SetPanelSize(size);
+                else SetPanelWorld(pos, rot);
+            }
             if (Gizmo.Dragging || Gizmo.Hover != TransformGizmo.Handle.None) return;
         }
         if (!allow || !EditorViewport.TryMouseRay(out var ro, out var rd)) return;
         if (!PickPanel(ro, rd, out var hit)) return;
         _hoverPanel = hit.Panel;
         if (Input.IsMouseButtonPressed(MouseButton.Left)) ClickPanel(ro, rd, hit);
+    }
+
+    /// <summary>Sets the selected panel's width and height (X, Y; metres), what a gizmo scale drag does.</summary>
+    public bool SetPanelSize(Vector3 size)
+    {
+        if (CurrentPanel is not { } panel) return false;
+        panel.Size = new Vector2(MathF.Max(0.01f, size.X), MathF.Max(0.01f, size.Y));
+        _pieceDirty = true;
+        _uiDirty = true;
+        SetStatus($"'{panel.Name}' is {panel.Size.X * 100f:0.#} x {panel.Size.Y * 100f:0.#} cm.");
+        return true;
     }
 
     /// <summary>Puts the selected panel at a world pose (what a gizmo drag does), stored in the piece's frame.</summary>
