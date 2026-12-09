@@ -72,6 +72,10 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         public Vector3 Target;
         /// <summary>Solved bend-plane normal of a two-bone chain (the axis the middle joint flexed about); zero for FABRIK.</summary>
         public Vector3 BendNormal;
+        /// <summary>Where the source bone's limit is measured from (its starting direction), and the end bone's solved
+        /// direction (its own axis; zero when it has no target rotation).</summary>
+        public Vector3 RootReference;
+        public Vector3 EndDirection;
         public float TotalLength;
         public FabrikSolver.Result Result;
         /// <summary><see cref="FABRIKSolverSystem.SolveCount"/> when this was recorded (stale when older).</summary>
@@ -355,19 +359,27 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         // FABRIK path: a socket target still moves the effector so its socket lands on the target.
         Quaternion? effectorWorld = EffectorTargetRotation(in spec);
+        Vector3 aimTarget = target;
         if (effectorWorld.HasValue && spec.TargetIsSocket)
-            target -= Vector3.Transform(spec.EffectorSocketPosition, effectorWorld.Value);
+            aimTarget -= Vector3.Transform(spec.EffectorSocketPosition, effectorWorld.Value);
 
+        // The source bone's limit is measured from where the chain starts out (the animated or rest pose).
+        _rootReference = _limits[0].Type != IKConstraintType.None ? _initialPositions[1] - _initialPositions[0] : Vector3.Zero;
         var result = FabrikSolver.Solve(
             _positions.AsSpan(0, n),
             _lengths.AsSpan(0, n - 1),
-            target,
+            aimTarget,
             spec.Iterations,
             spec.Tolerance,
-            _limits.AsSpan(0, n));
+            _limits.AsSpan(0, n),
+            _rootReference);
 
         if (result == FabrikSolver.Result.Skipped)
             return;
+
+        // The end bone's limit: its rotation (from the target) against the last link.
+        effectorWorld = LimitEnd(rigEntity, chain, n, effectorWorld);
+        target = aimTarget;
 
         if (watchIndex >= 0) Record(watchIndex, chain, n, origin, target, Vector3.Zero, totalLength, result);
 
@@ -404,9 +416,37 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         }
         r.Target = target;
         r.BendNormal = bendNormal;
+        r.RootReference = _rootReference;
+        r.EndDirection = _endDirection;
         r.TotalLength = totalLength;
         r.Result = result;
         r.Frame = SolveCount;
+    }
+
+    private Vector3 _rootReference, _endDirection;
+
+    /// <summary>
+    /// The end bone's limit: with a target rotation, the end bone's own axis is held within its cone or hinge range of the
+    /// last link (the hinge axis in the end bone's frame at the target rotation). Without one the end bone keeps its pose.
+    /// Sets <see cref="_endDirection"/> for the editor.
+    /// </summary>
+    private Quaternion? LimitEnd(Entity rigEntity, List<Entity> chain, int n, Quaternion? effectorWorld)
+    {
+        _endDirection = Vector3.Zero;
+        if (!effectorWorld.HasValue || n < 2) return effectorWorld;
+        Vector3 axisLocal = EffectorAxisLocal(chain[n - 1]);
+        if (axisLocal == Vector3.Zero) axisLocal = Vector3.UnitY; // a bone points along its local +Y
+        Vector3 dir = Vector3.Transform(axisLocal, effectorWorld.Value);
+        _endDirection = dir;
+        if (_limits[n - 1].Type == IKConstraintType.None || !TryGetConstraint(rigEntity, chain[n - 1], out var c)) return effectorWorld;
+        if (!FabrikSolver.TryNormalize(_positions[n - 1] - _positions[n - 2], out var last) || !FabrikSolver.TryNormalize(dir, out dir)) return effectorWorld;
+        var limit = FabrikJointLimit.From(c, effectorWorld.Value);
+        _limits[n - 1] = limit;
+        Vector3 limited = FabrikSolver.ConstrainDirection(last, dir, limit);
+        if (!FabrikSolver.IsFinite(limited)) return effectorWorld;
+        _endDirection = limited;
+        if (Vector3.Dot(limited, dir) > 1f - 1e-6f) return effectorWorld;
+        return Quaternion.Normalize(Quaternion.Concatenate(effectorWorld.Value, FabrikSolver.FromToRotation(dir, limited)));
     }
 
     /// <summary>Per-bone <see cref="IKJointConstraintComponent"/> first, then the rig's name-keyed list.</summary>
