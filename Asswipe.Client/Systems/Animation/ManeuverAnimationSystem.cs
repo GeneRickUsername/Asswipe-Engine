@@ -152,6 +152,17 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         Vector3 turnAxis = Vector3.UnitX;
         bool grounded = false;   // a ground roll: keep the tucked body on the floor
 
+        // Jumps and flips: up while rising, the landing reach while falling. A flip opens back out into these.
+        if (air > 0.001f)
+        {
+            float down = StepDown(rig, in move, ev.DeltaTime);
+            if (record) LastJump = (air, down);
+            ev.BlendPose(JumpUpPose, air);
+            ev.BlendPose(JumpLandPose, air * down);
+        }
+
+        // The crouch spring goes on top of the jump layer: a landing's give shows while the jump pose is still fading out
+        // (under it, the jump pose hid most of the compression).
         // Idle <-> crouch: the spring's value is the Crouch key's weight (it may overshoot a little past the pose and settle).
         // While striding, the crouch walk keys carry the crouch, so the key fades with the stride.
         float crouchWeight = crouch * (1f - SneakStride(rig));
@@ -161,15 +172,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         crouchWeight = MathF.Max(crouchWeight, give);
         if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
         if (record) LastCrouchWeight = crouchWeight;
-
-        // Jumps and flips: up while rising, the landing reach while falling. A flip opens back out into these.
-        if (air > 0.001f)
-        {
-            float down = StepDown(rig, in move, ev.DeltaTime);
-            if (record) LastJump = (air, down);
-            ev.BlendPose(JumpUpPose, air);
-            ev.BlendPose(JumpLandPose, air * down);
-        }
 
         if (kind == Maneuver.AirFlip)
         {
@@ -301,7 +303,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Per rig: how much the feet are planted (0 in the air, 1 on the ground) and its rate.</summary>
     private readonly Dictionary<Entity, (float Weight, float Velocity)> _plant = new();
     /// <summary>Foot planting spring: natural frequency (Hz), critically damped.</summary>
-    public float PlantFrequency = 4.5f;
+    public float PlantFrequency = 9f;
 
     /// <summary>Last frame's foot-planting weight (tests, debug).</summary>
     public float LastPlantWeight { get; private set; }
