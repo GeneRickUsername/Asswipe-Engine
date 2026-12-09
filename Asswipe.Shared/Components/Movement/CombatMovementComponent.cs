@@ -18,7 +18,9 @@ public enum MovementMode : byte
     /// <summary>Hanging from a ledge by the hands (Overgrowth's ledge grab): shimmy along it, climb up, or drop.</summary>
     LedgeHang,
     /// <summary>Pulling up over a ledge onto its top (a scripted path; ends standing on top).</summary>
-    LedgeClimb
+    LedgeClimb,
+    /// <summary>Holding a wall with the block / climb button: hands and feet on it, moving up, down and along it.</summary>
+    Climb
 }
 
 /// <summary>Which way a ragdoll came to rest, which picks the get-up key (<see cref="CombatMovementComponent.GetUpKind"/>).</summary>
@@ -69,6 +71,8 @@ public struct MovementIntent
     /// movement) while knocked down, pop back up and roll clear.
     /// </summary>
     public bool Roll;
+    /// <summary>Block / climb held (right mouse): at a wall the hands grab it and the body climbs; elsewhere it guards.</summary>
+    public bool Grip;
 }
 
 /// <summary>
@@ -208,6 +212,12 @@ public struct CombatMovementComponent : IComponent
     public float WallClearance;
     /// <summary>Distance the body centre is held from the wall while wall running (m): the feet reach the wall below it.</summary>
     public float WallRunDistance;
+    /// <summary>
+    /// Climbing (hold block / climb at a wall): speed on the wall (m/s) and the distance the body centre is held from it (m).
+    /// The keys move the body up, down and along the wall; at the top it pulls up over the edge.
+    /// </summary>
+    public float ClimbSpeed;
+    public float ClimbDistance;
     /// <summary>Gravity multiplier running straight up a wall (side runs use <see cref="WallRunGravityScale"/>, between blend).</summary>
     public float WallClimbGravityScale;
     /// <summary>How much of the speed into the wall turns into speed up it when a wall run starts (head-on = straight up).</summary>
@@ -248,6 +258,10 @@ public struct CombatMovementComponent : IComponent
     /// step; above ~0.55 the body faces the wall (<see cref="WallIsFront"/>).
     /// </summary>
     [YamlIgnore] public float WallVertical;
+    /// <summary>Climbing: velocity on the wall (x along it to the body's right, y up, m/s) and distance climbed along each (m)
+    /// (the hands' and feet's surveyor wheels).</summary>
+    [YamlIgnore] public Vector2 ClimbVelocity;
+    [YamlIgnore] public Vector2 ClimbTravel;
     /// <summary>Get-up in progress (None otherwise) and seconds since it began.</summary>
     [YamlIgnore] public GetUpKind GetUpKind;
     [YamlIgnore] public float GetUpTime;
@@ -358,7 +372,7 @@ public struct CombatMovementComponent : IComponent
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
-        WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;
+        ClimbSpeed = 0.9f; ClimbDistance = 0.4f; WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;
         GetUpHold = 0.75f; GetUpRise = 0.8f;
         LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
         Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;

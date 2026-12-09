@@ -141,7 +141,8 @@ public sealed class HolsterSystem : EntitySystem
                 if (!st.GuardInit) { st.GuardPos = pos; st.GuardRot = rot; }
                 st.GuardPos = Vector3.Lerp(st.GuardPos, pos, k);
                 st.GuardRot = Quaternion.Slerp(st.GuardRot, rot, k);
-                if (weapon != null || loadout.Current < 0) SetHand(e, "hand.R", st.GuardPos, st.GuardRot);
+                // Unarmed without holsters (the player) the guard is the Atk_Guard key instead (ManeuverAnimationSystem).
+                if (weapon != null || (loadout.Current < 0 && e.Has<HolsterComponent>())) SetHand(e, "hand.R", st.GuardPos, st.GuardRot);
 
                 // A one-handed weapon with a shield on the other arm: the shield covers the same zone, a hand's width
                 // further out and to the shield side.

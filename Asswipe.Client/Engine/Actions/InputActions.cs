@@ -325,7 +325,7 @@ public static class InputActions
             new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
             new(GameAction.HeavyAttack, "Heavy attack", Cb, G, new[] { K(Key.K) }),
             new(GameAction.Throw, "Throw (during a swing: cut to throw)", Cb, G, new[] { K(Key.T) }),
-            new(GameAction.Block, "Block / parry", Cb, G, new[] { K(Key.L) }),
+            new(GameAction.Block, "Block / climb (at a wall: grab it and climb)", Cb, G, new[] { M(MouseButton.Right), K(Key.L) }),
             new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
             new(GameAction.NextWeapon, "Next weapon", Cb, G, new[] { K(Key.X) }),
             new(GameAction.Slot1, "Weapon slot 1", Cb, G, new[] { K(Key.Number1) }),
@@ -343,7 +343,7 @@ public static class InputActions
             new(GameAction.PressCheck, "Press check", Fa, ActionContext.Firearm, new[] { K(Key.H) }),
             new(GameAction.CockHammer, "Cock hammer", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
 
-            new(GameAction.AimDownSights, "Aim down sights (side camera: block)", Cam, G, new[] { M(MouseButton.Right) }),
+            new(GameAction.AimDownSights, "Aim down sights (zoom)", Cam, G, new[] { M(MouseButton.Middle) }),
             new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
             new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
         };

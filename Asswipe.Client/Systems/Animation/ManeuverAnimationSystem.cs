@@ -129,11 +129,16 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (record) { LastTilt = tilt; LastCrouchWeight = 0f; LastFlipTuck = 0f; }
         if (_nearWalls.TryGetValue(rig, out var staleWalls)) staleWalls.Clear(); // found again below when it applies
 
+        if (move.Mode == MovementMode.Climb || _climb.ContainsKey(rig))
+        {
+            if (PoseClimb(rig, in move, ev, record)) return;
+        }
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _hang.ContainsKey(rig))
         {
             if (PoseLedge(rig, in move, ev, air, record)) return;
         }
         float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
+        PoseGuard(rig, in move, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None)
         {
@@ -430,7 +435,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             if (name == "head" && move.IsRolling) want = 1f; // the head look would push the upside-down head into the floor
             // Running on a wall or hanging from a ledge, the feet belong to the keys (the ground placement would pull them
             // down to the floor); on a ledge the feet and hands are claimed below while they are on the wall or the edge.
-            if (foot && (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb)) want = 1f;
+            if (foot && (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb)) want = 1f;
             var spec = chains[i];
 
             var key = (rig, name);
@@ -442,7 +447,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         }
         if (_locks.Count > 4096) _locks.Clear();
 
-        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
+        if (move.Mode == MovementMode.Climb || (_climb.ContainsKey(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
+            ClaimClimbLimbs(rig, in move, chains);
+        else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
         else if (_wall.ContainsKey(rig)) ClaimWallLimbs(rig, in move, chains);
         if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
             PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);

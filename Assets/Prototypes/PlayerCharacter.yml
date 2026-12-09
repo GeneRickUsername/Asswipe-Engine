@@ -4,8 +4,8 @@
 # actually moves and tilts into its acceleration. Spawned by Single Player at a map's player spawn, and by the dedicated
 # server for every connecting client.
 #
-# No equipment: the firearm and the spawn kit (LoadKit) are switched off below, and HumanBody carries no armor, loadout,
-# holsters or combat actions (those are on PlayerEntity, which the enemies and editors use). The systems are untouched;
+# No equipment: the firearm and the spawn kit (LoadKit) are switched off below, and HumanBody carries no armor or
+# holsters (those are on PlayerEntity, which the enemies and editors use). The loadout here holds only the fists. The systems are untouched;
 # uncomment the blocks (and parent PlayerEntity) to arm the player again.
 - type: entity
   id: PlayerCharacter
@@ -40,6 +40,21 @@
     lookSensitivity: 0.0025
     shoulderHeight: 1.42
   - type: Aim
+  # Unarmed fighting (CombatActionSystem): left mouse strikes with the Fists (Combat/Weapons.yml), picking by range: the
+  # jab-cross-hook combo up close, the kick (its longer reach and lunge) when the opponent is further out. Right mouse
+  # holds the guard (Atk_Guard key), or grabs and climbs a wall the keys push into. No weapon slots: the loadout only
+  # carries the fists, so no weapons, holsters or inventory are involved.
+  - type: Loadout
+    slots: []
+    unarmed: Fists
+    start: -1
+  - type: CombatAction
+  # Guard zones (rig frame: +X left, +Y up, +Z forward): hits landing in the zone the guard covers are blocked.
+  - type: BlockZones
+    zones:
+    - { name: "High", center: [0.0, 1.70, 0.30], halfExtents: [0.32, 0.18, 0.30], guardHand: [-0.18, 1.72, 0.32], guardForward: [1.0, 0.15, 0.0], guardUp: [0.0, 1.0, 0.2] }
+    - { name: "Mid", center: [0.0, 1.25, 0.32], halfExtents: [0.32, 0.22, 0.30], guardHand: [-0.15, 1.12, 0.36], guardForward: [0.25, 1.0, 0.05], guardUp: [0.0, 0.0, 1.0] }
+    - { name: "Low", center: [0.0, 0.75, 0.30], halfExtents: [0.32, 0.28, 0.30], guardHand: [-0.15, 1.0, 0.35], guardForward: [0.2, -1.0, 0.15], guardUp: [0.0, 0.0, 1.0] }
   # Receiver-style handgun (FirearmSystem): every part of its state is explicit and each handling step is its own key
   # while the Pistol slot is in hand (3): LMB fire, G drop the magazine, Z seat one, R rack, B slide stop, N safety,
   # H press check, Y cock the hammer. Spawns with a full magazine in and an empty chamber: rack before the first shot.

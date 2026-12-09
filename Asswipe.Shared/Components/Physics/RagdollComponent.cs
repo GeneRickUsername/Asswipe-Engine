@@ -57,6 +57,11 @@ public struct RagdollComponent : IComponent
     /// <summary>0 = pure animation .. 1 = bones fully follow the simulated bodies (ramps on enter/exit).</summary>
     [YamlIgnore] public float PhysicsWeight;
 
+    /// <summary>World position of the simulated pelvis while the whole body is simulated (set by the ragdoll each step;
+    /// <see cref="HasRootBody"/> false otherwise). The camera follows it.</summary>
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> RootBodyPosition;
+    [YamlIgnore] public bool HasRootBody;
+
     /// <summary>Seconds left before a partial reaction ends (Partial only).</summary>
     [YamlIgnore] public float PartialTimeLeft;
 
