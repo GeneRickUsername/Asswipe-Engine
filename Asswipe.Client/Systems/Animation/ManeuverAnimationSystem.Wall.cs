@@ -30,10 +30,10 @@ public sealed partial class ManeuverAnimationSystem
     public float WallClimbLean = 14f;
     /// <summary>Forward lean into a run along the wall (degrees).</summary>
     public float WallRunForwardLean = 10f;
-    /// <summary>Wall-run feet: how far below the hips they land on the wall, the length of one stride, how far a swinging
+    /// <summary>Wall-run feet: how far below the hips they land on the wall, the longest step (it grows with speed up to this, see WallGait), how far a swinging
     /// foot comes off the wall, and how thick the foot is (its centre is held this far out of the face).</summary>
     public float WallFootDrop = 0.55f;
-    public float WallStride = 0.34f;
+    public float WallStride = Asswipe.Shared.Movement.WallGait.MaxStep;
     public float WallFootLift = 0.18f;
     public float WallFootThickness = 0.07f;
     /// <summary>Closest a hand may come to the wall face while wall running (m); IK pushes it out if the key puts it nearer.</summary>
@@ -133,12 +133,16 @@ public sealed partial class ManeuverAnimationSystem
         lateral = lateral.LengthSquared() > 0.01f ? lateral : Vector3.Zero;
 
         float speed = vel.Length();
-        float stride = WallStride * Math.Clamp(0.6f + speed * 0.08f, 0.6f, 1.3f);
-        float cycle = 2f * MathF.Max(0.05f, stride);
-        float travel = _wallTravel.GetValueOrDefault(rig);
+        // The wall gait (shared with the movement, which turns the run cycle at the same cadence): long steps at speed.
+        float stride = Asswipe.Shared.Movement.WallGait.Step(speed, WallStride);
+        float cycle = 2f * stride;
+        // The phase: the run cycle's own, so the feet land in time with the keys' arm pump (stance is [0, 0.5) for both);
+        // without a locomotion component, the distance run on the wall.
+        bool locoPhase = rig.Has<ProceduralLocomotionComponent>() && rig.Get<ProceduralLocomotionComponent>().CycleLengthOverride > 0f;
+        float basePhase = locoPhase ? rig.Get<ProceduralLocomotionComponent>().CurrentPhase : _wallTravel.GetValueOrDefault(rig) / cycle;
         Vector3D<double> Foot(float side, float phaseOffset)
         {
-            float phase = Wrap01(travel / cycle + phaseOffset);
+            float phase = Wrap01(basePhase + phaseOffset);
             float along, lift = 0f;
             if (phase < 0.5f) along = float.Lerp(stride * 0.5f, -stride * 0.5f, phase / 0.5f); // planted: the body passes over
             else

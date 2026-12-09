@@ -74,6 +74,9 @@ public sealed class CombatMovementSystem : EntitySystem
     private readonly List<(Vector3D<double> Center, Quaternion Rotation, Vector3 HalfExtents)> _zoneList = new();
     private readonly List<(Vector3D<double> Center, double Radius)> _planetList = new();
     private readonly Dictionary<Entity, float> _wallCooldowns = new();
+    /// <summary>Time left on a jump's wall window: a jump pressed short of a wall still runs on it once the body reaches it.</summary>
+    private readonly Dictionary<Entity, float> _wallJumpWindow = new();
+    private const float WallJumpWindow = 0.7f;
     private readonly Dictionary<Entity, bool> _laneAxisHeld = new();
     private readonly Dictionary<Entity, float> _hopSpeed = new();
     private readonly Dictionary<Entity, bool> _leftLane = new();
@@ -233,6 +236,7 @@ public sealed class CombatMovementSystem : EntitySystem
         move.EvadeTime = MathF.Max(0f, move.EvadeTime - dt);
         move.DashCooldownLeft = MathF.Max(0f, move.DashCooldownLeft - dt);
         if (_wallCooldowns.TryGetValue(entity, out float wc)) _wallCooldowns[entity] = wc - dt;
+        if (_wallJumpWindow.TryGetValue(entity, out float wjw)) { if (wjw - dt <= 0f) _wallJumpWindow.Remove(entity); else _wallJumpWindow[entity] = wjw - dt; }
 
         // Where are we: track + zone.
         int trackIndex = move.VelocityFacing ? -1 : NearestTrack(pos); // Overgrowth movement: free everywhere
@@ -504,7 +508,7 @@ public sealed class CombatMovementSystem : EntitySystem
             else if (TryWallRunStart(chest, wish, forward, hVel, intent, in move, speed, out var runWall, out float into))
             {
                 // A jump at a wall the body runs (or presses) toward: run on it, up it as much as the run came at it head-on.
-                if (move.Grounded) vUp = MathF.Max(vUp, 2.5f); // the jump's own kick
+                if (move.Grounded) vUp = MathF.Max(vUp, move.JumpSpeed * 0.75f); // the jump's own kick: even a walk scrambles a body-height up
                 move.Grounded = false;
                 StartWallRun(entity, ref move, runWall.Normal, into, ref hVel, ref vUp);
             }
@@ -514,7 +518,15 @@ public sealed class CombatMovementSystem : EntitySystem
                 AddImpulse(in move, ref hVel, ref vUp, up, up * (move.Mass * move.JumpSpeed));
                 move.Grounded = false;
                 move.Mode = MovementMode.Airborne;
+                _wallJumpWindow[entity] = WallJumpWindow;
             }
+        }
+        else if (move.Mode == MovementMode.Airborne && _wallJumpWindow.ContainsKey(entity) && _wallCooldowns.GetValueOrDefault(entity) <= 0f
+                 && TryWallRunStart(chest, wish, forward, hVel, intent, in move, speed, out var lateWall, out float lateInto))
+        {
+            // The jump was pressed a few steps short of the wall: take the wall as the body reaches it, from any angle.
+            _wallJumpWindow.Remove(entity);
+            StartWallRun(entity, ref move, lateWall.Normal, lateInto, ref hVel, ref vUp);
         }
 
         if (move.Mode == MovementMode.Airborne && _wallCooldowns.GetValueOrDefault(entity) <= 0f && hVel.Length() >= move.WallRunMinSpeed)
@@ -541,7 +553,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 GrabLedge(ref move, ref pos, up, top, ledgeNormal, ledgeDist);
                 transform.Position = pos;
                 transform.Rotation = Orientation(up, move.Yaw);
-                if (hasLoco) { ref var l = ref entity.Get<ProceduralLocomotionComponent>(); l.MoveSpeed = 0f; l.PendingTravel = 0f; }
+                if (hasLoco) { ref var l = ref entity.Get<ProceduralLocomotionComponent>(); l.MoveSpeed = 0f; l.PendingTravel = 0f; l.CycleLengthOverride = 0f; }
                 _rollWasHeld[entity] = move.Intent.Roll;
                 move.Intent.Jump = false;
                 return;
@@ -714,6 +726,8 @@ public sealed class CombatMovementSystem : EntitySystem
             loco.MoveSpeed = feetMoving ? runSpeed : 0f;
             loco.PendingTravel += feetMoving ? runSpeed * dt : 0f;
             loco.TravelFed = true;
+            // On a wall the feet take the wall gait's long steps: the arm pump turns at the same cadence.
+            loco.CycleLengthOverride = onWall ? WallGait.Cycle(runSpeed) : 0f;
             loco.Sneak = Math.Clamp(move.Crouch, 0f, 1f);
             // Backstepping: moving against the facing runs the gait cycle backwards. The flag follows the direction (cosine to
             // the facing, with hysteresis so a strafe never flickers) and changes in the same frame as the move direction does
@@ -1194,6 +1208,7 @@ public sealed class CombatMovementSystem : EntitySystem
             ref var loco = ref entity.Get<ProceduralLocomotionComponent>();
             loco.MoveSpeed = 0f;
             loco.PendingTravel = 0f;
+            loco.CycleLengthOverride = 0f;
             loco.Sneak = Math.Clamp(move.Crouch, 0f, 1f);
         }
     }
@@ -1342,6 +1357,7 @@ public sealed class CombatMovementSystem : EntitySystem
             ref var loco = ref entity.Get<ProceduralLocomotionComponent>();
             loco.MoveSpeed = 0f;
             loco.PendingTravel = 0f;
+            loco.CycleLengthOverride = 0f;
             loco.Sneak = 0f;
         }
     }
@@ -1366,9 +1382,9 @@ public sealed class CombatMovementSystem : EntitySystem
         into = MathF.Max(MathF.Max(0f, Vector3.Dot(hVel, -n)), push);
         Vector3 tangent = hVel - n * Vector3.Dot(hVel, n);
         float approach = MathF.Max(hVel.Length(), push);
-        if (approach < 2.5f) return false;
+        if (approach < 1.5f) return false; // a walk counts: a jump while walking into a wall still scrambles up it
         // Glancing runs need some speed along the wall; head-on ones some speed into it.
-        return into > 1.5f || tangent.Length() >= move.WallRunMinSpeed;
+        return into > 1.2f || tangent.Length() >= move.WallRunMinSpeed;
     }
 
     /// <summary>
@@ -1382,7 +1398,7 @@ public sealed class CombatMovementSystem : EntitySystem
         move.WallRunTime = 0f;
         Vector3 tangent = hVel - normal * Vector3.Dot(hVel, normal);
         float upFromRun = MathF.Min(into * move.WallRunRedirect, move.WallClimbSpeed);
-        vUp = MathF.Max(Math.Clamp(vUp, 1.0f, 2.5f), upFromRun); // at least a little lift, like a kick off the wall
+        vUp = MathF.Max(Math.Clamp(vUp, 1.0f, 4f), upFromRun); // at least a little lift, like a kick off the wall
         float along = tangent.Length();
         if (along > into && along > 0.5f && along < move.RunSpeed) tangent = tangent / along * move.RunSpeed; // a side run keeps its pace
         hVel = tangent;
