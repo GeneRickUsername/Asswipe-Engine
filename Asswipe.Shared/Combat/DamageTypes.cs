@@ -71,6 +71,8 @@ public struct DamageInput
     public Asswipe.Shared.Prototypes.Combat.AttackHeight Height;
     /// <summary>A swing or thrust (as opposed to a projectile). Guards without a shield only stop melee.</summary>
     public bool IsMelee;
+    /// <summary>The guard was already settled (a clash that drove through it): skip the defense rules.</summary>
+    public bool IgnoreGuard;
 
     public static DamageInput Projectile(DamageType type, in AmmunitionComponent ammo, float velocityMps, float baseDamage) => new()
     {

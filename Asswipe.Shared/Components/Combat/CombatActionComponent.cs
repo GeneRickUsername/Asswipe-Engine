@@ -12,7 +12,9 @@ public enum CombatActionState : byte
     Swapping,
     Reloading,
     Drawing,
-    Staggered
+    Staggered,
+    /// <summary>A blow and a guard locked together on a rail (both sides), see CombatActionSystem's clash.</summary>
+    Bound
 }
 
 /// <summary>What a controller asks of the combat layer this frame (edge fields are consumed).</summary>
@@ -30,6 +32,8 @@ public struct CombatActionIntent
     public int? SwapTo;
     /// <summary>+1 / -1: cycle slots.</summary>
     public int SwapStep;
+    /// <summary>Direction held with the attack (move map): forward, back, left or right of the facing, or neutral.</summary>
+    public Asswipe.Shared.Prototypes.Combat.MoveDirection Direction;
 }
 
 /// <summary>
@@ -61,6 +65,17 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public List<Entity>? HitThisSwing;
     /// <summary>Combo/chain counter for the last finished chain (UI, tests).</summary>
     [YamlIgnore] public int ChainCount;
+    /// <summary>The guard coming up, 0..1 (at the defender's agility); a block counts only once it is up.</summary>
+    [YamlIgnore] public float GuardRaise;
+    /// <summary>Move-map input pressed during a move, picked from its links when it can chain.</summary>
+    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveInput QueuedInput;
+    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveDirection QueuedDirection;
+    /// <summary>Bound: the other side of the bind, whether this side is the attacker, and the strike weight held.</summary>
+    [YamlIgnore] public Entity BindWith;
+    [YamlIgnore] public bool BindAttacker;
+    [YamlIgnore] public float BindStrike;
+    /// <summary>Speed multiplier of the actions (agility), refreshed each frame.</summary>
+    [YamlIgnore] public float Speed;
 
     public CombatActionComponent()
     {
@@ -71,6 +86,8 @@ public struct CombatActionComponent : IComponent
         StateTime = 0f; StateLength = 0f; ComboIndex = 0; HeavyAttack = false; ChainQueued = false; ThrowQueued = false;
         Blocking = false; BlockTime = 0f; Ducking = false; SwapTarget = -1; FireCooldown = 0f; DrawAmount = 0f;
         HitThisSwing = null; ChainCount = 0;
+        GuardRaise = 0f; QueuedInput = default; QueuedDirection = default;
+        BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;

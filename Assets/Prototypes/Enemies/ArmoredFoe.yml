@@ -20,18 +20,35 @@
   # A bigger build: more blood to lose than the player's 5 L.
   - type: Circulation
     maxBlood: 6.5
-  - type: Armor
-    profile: ArmoredFoeArmor
+  # Unarmed focus: the plate is switched off (uncomment to armor it again).
+  # - type: Armor
+  #   profile: ArmoredFoeArmor
   - type: CombatMovement
     playerControlled: false
+    velocityFacing: true          # the brain steers by direction (free movement, no lanes); the body faces where it goes
     walkSpeed: 1.6
     runSpeed: 3.8
     jumpSpeed: 3.5
     wallRunMaxTime: 0
+  # Unarmed focus: sword and shield switched off; it fights with its fists.
+  # - type: Loadout
+  #   slots: [Sword]
+  #   offhand: RoundShield
+  #   unarmed: Fists
+  #   start: 0
   - type: Loadout
-    slots: [Sword]
-    offhand: RoundShield
+    slots: []
     unarmed: Fists
-    start: 0
+    start: -1
   - type: CombatAction
     staggerTime: 0.6
+  # Brain (AiSystem): sweeps its look across the view, remembers any enemy it sees (entity and position), walks or runs to
+  # where it last saw it and fights it with the move map, guarding when it sees a blow coming.
+  - type: Ai
+    team: 1
+    viewDistance: 14
+    viewAngle: 55
+    scanSweep: 70
+    attackRange: 1.05
+    reactionTime: 0.12
+    guardChance: 0.7

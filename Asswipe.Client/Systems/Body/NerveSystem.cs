@@ -173,7 +173,8 @@ public sealed partial class NerveSystem : EntitySystem
         Entity rig = ev.Target;
         if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<NerveComponent>() || ev.Result.BodyDamage <= 0f) return;
         ref var n = ref rig.Get<NerveComponent>();
-        float pain = ev.Result.BodyDamage * n.Sensitivity * ZoneSensitivity(ev.Zone);
+        // Constitution is pain tolerance: a tougher body feels less from the same blow.
+        float pain = ev.Result.BodyDamage * n.Sensitivity * ZoneSensitivity(ev.Zone) / AttributesComponent.ConstitutionOf(rig);
         n.Pain += pain;
 
         if (_body.IsDeadOrDying(rig) || n.Pain < n.ClutchPain) return;
@@ -189,7 +190,7 @@ public sealed partial class NerveSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(ev.Owner) || !ev.Owner.Has<NerveComponent>() || !SkeletonHierarchy.IsAlive(ev.Organ)) return;
         var organ = ev.Organ.Get<OrganComponent>();
         ref var n = ref ev.Owner.Get<NerveComponent>();
-        n.Pain += ev.Damage * organ.PainScale;
+        n.Pain += ev.Damage * organ.PainScale / AttributesComponent.ConstitutionOf(ev.Owner);
         if (organ.Kind == OrganKind.Brain)
             n.Daze = MathF.Min(1.2f, n.Daze + ev.Damage / MathF.Max(1f, organ.MaxHealth) * 2.5f);
     }

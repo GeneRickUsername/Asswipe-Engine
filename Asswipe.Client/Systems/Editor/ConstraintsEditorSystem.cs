@@ -155,7 +155,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     /// <summary>Selects a joint of the current chain by bone name.</summary>
     public bool SelectJoint(string bone)
     {
-        for (int i = 0; i < JointCount; i++)
+        // Only middle joints carry limits: the chain's source (root) and end (effector) bones have none in the solver.
+        for (int i = 1; i < JointCount - 1; i++)
         {
             if (JointName(i) != bone) continue;
             _joint = i;
@@ -403,9 +404,10 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             case "ik:joint-prev":
             case "ik:joint-next":
             {
-                int n = JointCount;
-                if (n == 0) break;
-                _joint = (_joint + dir + n) % n;
+                // Cycle the middle joints only (the source and end bones take no limits).
+                int middle = JointCount - 2;
+                if (middle <= 0) break;
+                _joint = 1 + ((Math.Clamp(_joint, 1, middle) - 1 + dir + middle) % middle);
                 RebuildProps();
                 break;
             }
@@ -474,6 +476,9 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private int JointCount => _chain >= 0 && _chain < _chainInfo.Count ? _chainInfo[_chain].Joints.Count : 0;
 
+    /// <summary>A joint between the chain's source and end bones: the only ones the solver limits.</summary>
+    private bool IsMiddleJoint(int index) => index > 0 && index < JointCount - 1;
+
     private string JointName(int index) =>
         _chain >= 0 && _chain < _chainInfo.Count && index >= 0 && index < _chainInfo[_chain].Joints.Count ? _chainInfo[_chain].Joints[index] : string.Empty;
 
@@ -493,7 +498,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         // Start on the first joint with a limit (the knee/elbow), else the first middle joint.
         int n = JointCount;
-        _joint = Math.Min(1, Math.Max(0, n - 1));
+        _joint = n > 2 ? 1 : -1; // -1: no middle joint, nothing to limit
         for (int i = 1; i < n - 1; i++)
             if (FindConstraint(JointName(i)) >= 0) { _joint = i; break; }
 
@@ -558,6 +563,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private void EditJoint(Func<IKBoneConstraint, IKBoneConstraint> edit)
     {
+        if (!IsMiddleJoint(_joint)) return; // source and end bones take no limits
         string bone = JointName(_joint);
         if (bone.Length == 0) return;
         SetConstraint(edit(GetConstraint(bone)));
@@ -647,7 +653,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         int joint = _joint;
         int prop = _propIndex;
         SelectChain(index);
-        _joint = Math.Clamp(joint, 0, Math.Max(0, JointCount - 1));
+        _joint = JointCount > 2 ? Math.Clamp(joint, 1, JointCount - 2) : -1;
         RebuildProps();
         _propIndex = Math.Clamp(prop, 0, Math.Max(0, _props.Count - 1));
         _dirty = true;
@@ -714,7 +720,12 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     private void RebuildProps()
     {
         _props.Clear();
-        string bone = JointName(_joint);
+        string bone = IsMiddleJoint(_joint) ? JointName(_joint) : string.Empty;
+        if (bone.Length == 0)
+        {
+            // The solver limits only the joints between the source and end bones; a chain of two bones has none.
+            _props.Add(new Prop("Limit", () => JointCount > 2 ? "(pick a middle joint)" : "(none: a two-bone chain has no middle joint)", _ => { }));
+        }
         if (bone.Length > 0)
         {
             var c = GetConstraint(bone);
@@ -1009,7 +1020,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
             for (int i = 0; i < r.Count; i++)
             {
-                var type = i < r.Count && i > 0 && i < r.Count - 1 ? r.Limits[i].Type : GetConstraint(JointName(i)).Type;
+                // The source and end bones are never limited: drawn as free joints whatever the list holds for them.
+                var type = i > 0 && i < r.Count - 1 ? r.Limits[i].Type : IKConstraintType.None;
                 var color = i == _joint ? SelectedColor : type == IKConstraintType.Hinge ? JointHingeColor : type == IKConstraintType.Cone ? JointConeColor : JointNoneColor;
                 pen.Point(r.World(i), color, i == _joint ? 11f : 7f);
             }
@@ -1119,8 +1131,9 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         int n = JointCount;
         string bone = JointName(_joint);
         var c = GetConstraint(bone);
-        string role = _joint == 0 ? "root" : _joint == n - 1 ? "effector" : "joint";
-        SetText(_jointLabel, bone.Length > 0 ? $"{_joint + 1}/{n} {bone} ({role})" : "(no skeleton yet)");
+        string role = IsMiddleJoint(_joint) ? "joint" : _joint == 0 ? "source" : "end";
+        SetText(_jointLabel, bone.Length > 0 ? $"{_joint}/{Math.Max(0, n - 2)} {bone} (between {JointName(0)} and {JointName(n - 1)})"
+            : n == 0 ? "(no skeleton yet)" : n == 2 ? $"no middle joint ({JointName(0)} -> {JointName(1)})" : "(pick a joint)");
         SetText(_stepButton, _coarse ? "coarse" : "fine");
         SetText(_modeLabel, _mode switch { TargetMode.Free => "Free (gizmo)", TargetMode.Orbit => "Orbit sweep", TargetMode.Reach => "Reach sweep", _ => "Bend sweep" });
         SetText(_pauseButton, _paused ? "Play" : "Pause");
@@ -1139,7 +1152,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         if (role != "joint")
         {
-            lines.Add(c.Type == IKConstraintType.None ? $"{role}: limits only act on middle joints." : $"{role}: this limit has no effect (only middle joints are limited).");
+            lines.Add("Only the joints between the source and end bones are limited; this chain has none to edit.");
         }
         else if (TryMeasure(r, _joint, out float deg, out bool atLimit))
         {

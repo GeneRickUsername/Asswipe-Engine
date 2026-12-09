@@ -72,7 +72,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         BlendCarry(rig, ev);
     }
 
-    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
 
     /// <summary>A new attack starting (from rest, mid recovery, or chained), or one cut off before its recovery: hold the
     /// pose the body was in (last frame's final pose) and fade it out over <see cref="TransitionTime"/>.</summary>
@@ -105,7 +105,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         Entity rig = ev.RootEntity;
         if (!rig.Has<CombatActionComponent>()) return;
         ref readonly var action = ref rig.Get<CombatActionComponent>();
-        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)) return;
+        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound)) return;
+        if (action.State == CombatActionState.Bound && !action.BindAttacker) return; // the defender just holds its guard
 
         var weapon = _combat.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
@@ -151,6 +152,11 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 // out of the windup instead of jumping to the extended key).
                 windup = 1f;
                 strike = Smooth(Math.Clamp(t / 0.75f, 0f, 1f));
+                break;
+            case CombatActionState.Bound:
+                // Held where the blow met the guard (the hand's IK target is pinned to the bind rail).
+                windup = 1f;
+                strike = a.BindAttacker ? a.BindStrike : 0f;
                 break;
             case CombatActionState.Recovery:
                 // Out to locomotion. The windup fades with the strike: it sits under it, so it only shows on bones the strike
@@ -273,6 +279,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Bound on a guard: the striking hand (or foot) stays on the bind rail.
+            if (name == striker && _combat.TryBindPoint(rig, out var bindPoint)) spec.TargetPosition = bindPoint;
             chains[i] = spec;
         }
     }

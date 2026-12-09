@@ -36,6 +36,13 @@ public sealed class LegAlignmentSystem : EntitySystem
     public float KneeFollow { get; set; } = 1f;
     /// <summary>Below this bend (m of the knee off the hip-ankle line) the leg is straight and has no knee direction.</summary>
     public float StraightLeg { get; set; } = 0.025f;
+    /// <summary>Fastest the knee turn may change (degrees per second).</summary>
+    public float MaxKneeSpeed { get; set; } = 600f;
+
+    private readonly Dictionary<(Entity, string), float> _applied = new();
+    private float _dt;
+
+    private static float Smooth01(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3f - 2f * x); }
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<SkeletonComponent, CombatMovementComponent, TransformComponent>();
     private readonly List<Entity> _rigs = new();
@@ -46,6 +53,8 @@ public sealed class LegAlignmentSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        _dt = deltaTime;
+        if (_applied.Count > 1024) _applied.Clear();
         _rigs.Clear();
         Core.World.Query(in _query, (Entity rig) => _rigs.Add(rig));
         foreach (var rig in _rigs)
@@ -106,8 +115,13 @@ public sealed class LegAlignmentSystem : EntitySystem
             float footLen = Vector3.Distance(toeP, ankle);
             Vector3 fd = toeP - ankle; fd -= axis * Vector3.Dot(fd, axis);
             // The foot must have a direction across the leg (not pointing along it) to line the knee up with.
-            if (kd.Length() > StraightLeg && fd.Length() > 0.3f * footLen)
+            float kdLen = kd.Length(), fdLen = fd.Length();
+            float turn = 0f;
+            if (kdLen > StraightLeg && fdLen > 0.3f * footLen)
             {
+                // Both directions fade in from where they stop being defined (a leg just bending, a foot just turning
+                // across it), so the turn grows from nothing instead of snapping on at the threshold.
+                float defined = Smooth01((kdLen - StraightLeg) / (0.5f * StraightLeg)) * Smooth01((fdLen / MathF.Max(1e-4f, footLen) - 0.3f) / 0.08f);
                 kd = Vector3.Normalize(kd); fd = Vector3.Normalize(fd);
                 float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(kd, fd), axis), Vector3.Dot(kd, fd));
                 // The knee's plane only has to contain the foot: a foot pointed back past the knee (kneeling, toes
@@ -117,14 +131,22 @@ public sealed class LegAlignmentSystem : EntitySystem
                 kneeOff = angle * 180f / MathF.PI;
                 // Near 90 degrees the fold flips sides, so the turn eases out between 60 and 90 (continuous through it).
                 float edge = Math.Clamp((90f - MathF.Abs(kneeOff)) / 30f, 0f, 1f);
-                float turn = angle * Math.Clamp(KneeFollow, 0f, 1f) * weight * edge * edge * (3f - 2f * edge);
-                if (MathF.Abs(turn) > 1e-4f && float.IsFinite(turn))
-                {
-                    Quaternion footWorld = FABRIKSolverSystem.ComputeWorldRotation(foot);
-                    Quaternion spin = Quaternion.CreateFromAxisAngle(axis, turn);
-                    SetWorldRotation(thigh, Quaternion.Normalize(spin * FABRIKSolverSystem.ComputeWorldRotation(thigh)));
-                    SetWorldRotation(foot, footWorld); // the foot stays as it was; only the knee swings over it
-                }
+                turn = angle * Math.Clamp(KneeFollow, 0f, 1f) * weight * defined * edge * edge * (3f - 2f * edge);
+            }
+            // And the knee swings at a limb's speed, never a jump: the applied turn changes by at most MaxKneeSpeed (also
+            // on the way back to none).
+            var key = (rig, side);
+            float maxStep = MaxKneeSpeed * MathF.PI / 180f * MathF.Max(_dt, 1e-3f);
+            float was = _applied.GetValueOrDefault(key);
+            turn = was + Math.Clamp(turn - was, -maxStep, maxStep);
+            if (!float.IsFinite(turn)) turn = 0f;
+            if (MathF.Abs(turn) > 1e-4f) _applied[key] = turn; else _applied.Remove(key);
+            if (MathF.Abs(turn) > 1e-4f)
+            {
+                Quaternion footWorld = FABRIKSolverSystem.ComputeWorldRotation(foot);
+                Quaternion spin = Quaternion.CreateFromAxisAngle(axis, turn);
+                SetWorldRotation(thigh, Quaternion.Normalize(spin * FABRIKSolverSystem.ComputeWorldRotation(thigh)));
+                SetWorldRotation(foot, footWorld); // the foot stays as it was; only the knee swings over it
             }
         }
         Last[(rig, side)] = (kneeOff, roll * 180f / MathF.PI);

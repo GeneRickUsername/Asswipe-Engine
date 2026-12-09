@@ -144,6 +144,12 @@ public sealed class CombatInputSystem : EntitySystem
         if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = true;
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
         if (InputActions.IsPressed(GameAction.HeavyAttack)) intent.Heavy = true;
+        // The direction held picks among the move map's moves (forward and back win over the sides).
+        intent.Direction = InputActions.IsDown(GameAction.MoveForward) ? MoveDirection.Forward
+            : InputActions.IsDown(GameAction.MoveBack) ? MoveDirection.Back
+            : InputActions.IsDown(GameAction.MoveLeft) ? MoveDirection.Left
+            : InputActions.IsDown(GameAction.MoveRight) ? MoveDirection.Right
+            : MoveDirection.Neutral;
         if (InputActions.IsPressed(GameAction.Throw)) intent.Throw = true;
         intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
         intent.Duck = InputActions.IsDown(GameAction.Crouch);

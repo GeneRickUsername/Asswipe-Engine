@@ -261,6 +261,8 @@ public sealed class BodySystem : EntitySystem
         if (damage <= 0f || !SkeletonHierarchy.IsAlive(organ)) return 0f;
         ref var c = ref organ.Get<OrganComponent>();
         if (c.Health <= 0f) return 0f;
+        // Constitution toughens the organs.
+        damage /= AttributesComponent.ConstitutionOf(rig);
         float dealt = MathF.Min(c.Health, damage);
         c.Health -= dealt;
         bool destroyed = c.Health <= 0f;
