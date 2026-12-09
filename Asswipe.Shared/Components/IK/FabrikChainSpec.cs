@@ -14,8 +14,16 @@ public struct FabrikChainSpec
     public string SourceBone;
     public string EndEffectorBone;
 
-    /// <summary>Most parent hops from the effector when resolving the chain (0 = up to 16, or until <see cref="SourceBone"/>).</summary>
+    /// <summary>Most parent hops from the effector when resolving the chain (0 = up to 16). Ignored when
+    /// <see cref="SourceBone"/> is set: the chain always runs up to the source bone.</summary>
     public int MaxChainLength;
+
+    /// <summary>
+    /// The source bone is where the chain hangs from and is held as posed: only the bones below it turn. A leg from the
+    /// hips bends the thigh, shin and foot without swinging the pelvis (and with it the whole upper body); an arm from the
+    /// chest leaves the chest to the torso chain. Off: the source bone turns with the chain too.
+    /// </summary>
+    public bool HoldSource;
 
     /// <summary>Joints in the resolved chain (0 until resolved).</summary>
     public readonly int ChainLength => ResolvedEntities?.Count ?? 0;
@@ -97,8 +105,14 @@ public struct FabrikChainSpec
     /// </summary>
     [YamlDotNet.Serialization.YamlIgnore] public bool Claimed;
 
-    /// <summary>The lock the solver applies: none for a claimed chain.</summary>
-    public readonly float EffectiveLock => Claimed ? 0f : Math.Clamp(PoseLock, 0f, 1f);
+    /// <summary>
+    /// A chain for posing (the torso from the hips): nothing in game targets it, so it keeps the animated pose unless a layer
+    /// claims it (<see cref="Claimed"/>). The Animation Editor solves it like any other chain to author poses with.
+    /// </summary>
+    public bool PoseOnly;
+
+    /// <summary>The lock the solver applies: none for a claimed chain, full for an unclaimed <see cref="PoseOnly"/> one.</summary>
+    public readonly float EffectiveLock => Claimed ? 0f : PoseOnly ? 1f : Math.Clamp(PoseLock, 0f, 1f);
 
     // Cached chain entities from Source/Root (0) to End-Effector (N-1), linked by ParentComponent.
     [YamlDotNet.Serialization.YamlIgnore] public bool IsResolved;

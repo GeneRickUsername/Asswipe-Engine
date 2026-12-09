@@ -231,7 +231,10 @@ public static class IkConstraintAuthoring
 
         Put("sourceBone", PrototypeFileWriter.Quote(s.SourceBone ?? string.Empty), !string.IsNullOrEmpty(s.SourceBone), old => old == (s.SourceBone ?? string.Empty));
         Put("endEffectorBone", PrototypeFileWriter.Quote(s.EndEffectorBone ?? string.Empty), true, old => old == (s.EndEffectorBone ?? string.Empty));
-        Put("maxChainLength", s.MaxChainLength.ToString(CultureInfo.InvariantCulture), s.MaxChainLength > 0, old => SameText(old, s.MaxChainLength.ToString(CultureInfo.InvariantCulture)));
+        bool hops = s.MaxChainLength > 0 && string.IsNullOrEmpty(s.SourceBone); // a source bone makes the hop count moot
+        Put("maxChainLength", s.MaxChainLength.ToString(CultureInfo.InvariantCulture), hops, old => SameText(old, s.MaxChainLength.ToString(CultureInfo.InvariantCulture)));
+        Put("holdSource", "true", s.HoldSource, old => SameText(old, "true"));
+        Put("poseOnly", "true", s.PoseOnly, old => SameText(old, "true"));
         if (s.Iterations > 0) Put("iterations", s.Iterations.ToString(CultureInfo.InvariantCulture), true, old => SameText(old, s.Iterations.ToString(CultureInfo.InvariantCulture)));
         if (s.Tolerance > 0f) Num("tolerance", s.Tolerance);
         // Two-bone tuning: written when set, removed when cleared; a key whose value already reads the same is left as
@@ -250,7 +253,9 @@ public static class IkConstraintAuthoring
         var keys = new List<(string Key, string Value)>();
         if (!string.IsNullOrEmpty(s.SourceBone)) keys.Add(("sourceBone", PrototypeFileWriter.Quote(s.SourceBone)));
         keys.Add(("endEffectorBone", PrototypeFileWriter.Quote(s.EndEffectorBone ?? string.Empty)));
-        if (s.MaxChainLength > 0) keys.Add(("maxChainLength", s.MaxChainLength.ToString(CultureInfo.InvariantCulture)));
+        if (s.MaxChainLength > 0 && string.IsNullOrEmpty(s.SourceBone)) keys.Add(("maxChainLength", s.MaxChainLength.ToString(CultureInfo.InvariantCulture)));
+        if (s.HoldSource) keys.Add(("holdSource", "true"));
+        if (s.PoseOnly) keys.Add(("poseOnly", "true"));
         if (s.Solver != IKSolverKind.Auto) keys.Add(("solver", s.Solver.ToString()));
         keys.Add(("iterations", (s.Iterations > 0 ? s.Iterations : 10).ToString(CultureInfo.InvariantCulture)));
         keys.Add(("tolerance", PrototypeFileWriter.F(s.Tolerance > 0f ? s.Tolerance : 1e-3f)));

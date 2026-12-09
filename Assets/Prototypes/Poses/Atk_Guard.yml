@@ -3,6 +3,8 @@
   id: "Atk_Guard"
   skeleton: "PlayerEntity"
   blendDuration: 0.15
+  handL: "Hand_Fist"
+  handR: "Hand_Fist"
   bones:
   - bone: "forearm.L"
     rotation: [0.794906, 0.120857, -0.168483, 0.570203]

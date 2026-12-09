@@ -87,7 +87,7 @@ public static class PoseAuthoring
         proto.Bones.Sort((a, b) => string.CompareOrdinal(a.Bone, b.Bone));
 
         if (effectors != null)
-            proto.Effectors.AddRange(effectors.Select(e => new PoseEffectorEntry { Bone = e.Bone, SourceBone = e.SourceBone, ParentHops = e.ParentHops, Target = e.Target, Rotation = e.Rotation }));
+            proto.Effectors.AddRange(effectors.Select(e => new PoseEffectorEntry { Bone = e.Bone, SourceBone = e.SourceBone, ParentHops = e.ParentHops, HoldSource = e.HoldSource, Target = e.Target, Rotation = e.Rotation }));
 
         return proto;
     }
@@ -108,6 +108,10 @@ public static class PoseAuthoring
         if (pose.Skeleton.IsValid)
             sb.Append("  skeleton: ").Append(Quote(pose.Skeleton.Id!)).Append('\n');
         sb.Append("  blendDuration: ").Append(F(pose.BlendDuration)).Append('\n');
+        if (!string.IsNullOrEmpty(pose.HandL))
+            sb.Append("  handL: ").Append(Quote(pose.HandL)).Append('\n');
+        if (!string.IsNullOrEmpty(pose.HandR))
+            sb.Append("  handR: ").Append(Quote(pose.HandR)).Append('\n');
 
         if (pose.Bones.Count == 0)
         {
@@ -139,6 +143,8 @@ public static class PoseAuthoring
                 if (!string.IsNullOrEmpty(e.SourceBone))
                     sb.Append("    sourceBone: ").Append(Quote(e.SourceBone)).Append('\n');
                 sb.Append("    parentHops: ").Append(e.ParentHops.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                if (e.HoldSource)
+                    sb.Append("    holdSource: true\n");
                 sb.Append("    target: ").Append(V(e.Target)).Append('\n');
                 if (e.Rotation is { } er)
                     sb.Append("    rotation: [").Append(F(er.X)).Append(", ").Append(F(er.Y)).Append(", ").Append(F(er.Z)).Append(", ").Append(F(er.W)).Append("]\n");

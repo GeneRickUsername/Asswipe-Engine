@@ -3,6 +3,8 @@
   id: "Atk_Jab"
   skeleton: "PlayerEntity"
   blendDuration: 0.12
+  handL: "Hand_Fist"
+  handR: "Hand_Fist"
   bones:
   - bone: "chest"
     rotation: [-0.07681, -0.155961, 0.012165, 0.984697]

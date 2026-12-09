@@ -101,6 +101,10 @@ public sealed class BakedPose
     public int SolvedEffectors;
     /// <summary>Worst distance (rig units) between an effector and its target after the bake.</summary>
     public float EffectorError;
+    /// <summary>Revisions of the hand-shape poses baked in (a re-saved hand shape bakes the pose again).</summary>
+    public int HandStamp;
+    /// <summary>Finger bones a hand-shape pose set (tests, editor).</summary>
+    public int HandBones;
 }
 
 /// <summary>Bakes compiled poses for one rig and keeps them until the pose or the skeleton changes.</summary>
@@ -126,14 +130,29 @@ public sealed class BakedPoseSet
     {
         baked = null!;
         if (!_poses.TryGet(id, out var compiled)) return false;
-        if (_baked.TryGetValue(compiled.Id, out baked!) && baked.Revision == compiled.Revision) return true;
-        baked = PoseBaking.Bake(Skeleton, compiled, _prototypes(compiled.Id));
+        var proto = _prototypes(compiled.Id);
+        int handStamp = HandStamp(proto);
+        if (_baked.TryGetValue(compiled.Id, out baked!) && baked.Revision == compiled.Revision && baked.HandStamp == handStamp) return true;
+        baked = PoseBaking.Bake(Skeleton, compiled, proto, HandPose);
+        baked.HandStamp = handStamp;
         _baked[compiled.Id] = baked;
         BakeCount++;
         return true;
     }
 
     public BakedPose? Get(ProtoId<PosePrototype> id) => TryGet(id, out var b) ? b : null;
+
+    private CompiledPose? HandPose(string id) => !string.IsNullOrEmpty(id) && _poses.TryGet(id, out var hand) ? hand : null;
+
+    private int HandStamp(PosePrototype? proto)
+    {
+        if (proto == null) return 0;
+        // Which hand shapes and their revisions: picking another shape (the editor) or re-saving one bakes the pose again.
+        int stamp = HashCode.Combine(proto.HandL ?? string.Empty, proto.HandR ?? string.Empty);
+        if (HandPose(proto.HandL) is { } l) stamp = stamp * 31 + l.Revision + 1;
+        if (HandPose(proto.HandR) is { } r) stamp = stamp * 31 + r.Revision + 7;
+        return stamp;
+    }
 
     /// <summary>Bakes a pose that is not in the cache (a snapshot) against this rig.</summary>
     public BakedPose Bake(CompiledPose pose) => PoseBaking.Bake(Skeleton, pose, null);
@@ -152,7 +171,7 @@ public static class PoseBaking
     /// Step 1 of the pipeline: the pose's bone entries over the rest pose, then its effectors solved with FABRIK (joint
     /// limits from the rig's constraints), giving local transforms for every bone.
     /// </summary>
-    public static BakedPose Bake(RigSkeleton rig, CompiledPose pose, PosePrototype? proto)
+    public static BakedPose Bake(RigSkeleton rig, CompiledPose pose, PosePrototype? proto, Func<string, CompiledPose?>? handPoses = null)
     {
         int n = rig.Count;
         var baked = new BakedPose
@@ -174,6 +193,13 @@ public static class PoseBaking
             baked.Mask[i] = pose.Weights[k];
         }
 
+        // Baked finger poses: the hand-shape pose's finger bones on each side replace the pose's own.
+        if (proto != null && handPoses != null)
+        {
+            if (!string.IsNullOrEmpty(proto.HandL) && handPoses(proto.HandL) is { } left) baked.HandBones += ApplyHand(rig, baked, left, "hand.L");
+            if (!string.IsNullOrEmpty(proto.HandR) && handPoses(proto.HandR) is { } right) baked.HandBones += ApplyHand(rig, baked, right, "hand.R");
+        }
+
         if (proto?.Effectors is { Count: > 0 } effectors)
         {
             foreach (var effector in effectors)
@@ -181,6 +207,31 @@ public static class PoseBaking
         }
 
         return baked;
+    }
+
+    /// <summary>Every bone below <paramref name="handBone"/> takes the hand-shape pose's value where it keys one.</summary>
+    private static int ApplyHand(RigSkeleton rig, BakedPose baked, CompiledPose hand, string handBone)
+    {
+        if (!rig.TryFind(handBone, out int root)) return 0;
+        int count = 0;
+        for (int i = 0; i < rig.Count; i++)
+        {
+            if (i == root || !IsBelow(rig, i, root) || !hand.TryFind(rig.Names[i], out int k)) continue;
+            var channels = hand.Channels[k] & PoseChannels.Rotation; // fingers bend; their lengths stay the rig's
+            if (channels == 0) continue;
+            baked.Bones[i] = PoseMath.BlendSample(rig.Rest[i], hand.Samples[k], channels, 1f);
+            baked.Channels[i] |= channels;
+            baked.Mask[i] = MathF.Max(baked.Mask[i], hand.Weights[k]);
+            count++;
+        }
+        return count;
+    }
+
+    private static bool IsBelow(RigSkeleton rig, int bone, int ancestor)
+    {
+        for (int b = rig.Parents[bone], guard = 0; b >= 0 && guard < 64; b = rig.Parents[b], guard++)
+            if (b == ancestor) return true;
+        return false;
     }
 
     private static bool SolveEffector(RigSkeleton rig, BakedPose baked, PoseEffectorEntry effector)
@@ -198,6 +249,7 @@ public static class PoseBaking
             if (bySource ? rig.Names[b] == effector.SourceBone : h >= hops) break;
         }
         if (bySource && rig.Names[chain[^1]] != effector.SourceBone) return false;
+        if (effector.HoldSource && chain.Count > 2) chain.RemoveAt(chain.Count - 1); // the source stays as posed
         if (chain.Count < 2) return false;
         chain.Reverse(); // root .. effector
 

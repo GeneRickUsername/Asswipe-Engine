@@ -3,6 +3,8 @@
   id: "Atk_KickExtend"
   skeleton: "PlayerEntity"
   blendDuration: 0.12
+  handL: "Hand_Fist"
+  handR: "Hand_Fist"
   bones:
   - bone: "foot.R"
     rotation: [-0.212329, 0.126808, 0.048386, 0.967727]

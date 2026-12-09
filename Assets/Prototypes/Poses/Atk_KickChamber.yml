@@ -3,6 +3,8 @@
   id: "Atk_KickChamber"
   skeleton: "PlayerEntity"
   blendDuration: 0.12
+  handL: "Hand_Fist"
+  handR: "Hand_Fist"
   bones:
   - bone: "foot.R"
     rotation: [-0.336826, 0.119408, 0.064523, 0.931733]

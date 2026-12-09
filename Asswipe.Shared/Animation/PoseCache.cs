@@ -85,7 +85,7 @@ public sealed class PoseCache : EngineClass
     /// </summary>
     public static PosePrototype Mirror(PosePrototype source, string id)
     {
-        var pose = new PosePrototype { ID = id, Skeleton = source.Skeleton, BlendDuration = source.BlendDuration };
+        var pose = new PosePrototype { ID = id, Skeleton = source.Skeleton, BlendDuration = source.BlendDuration, HandL = source.HandR, HandR = source.HandL };
         foreach (var b in source.Bones)
         {
             if (b == null) continue;
@@ -106,6 +106,7 @@ public sealed class PoseCache : EngineClass
                 Bone = MirrorBoneName(e.Bone),
                 SourceBone = MirrorBoneName(e.SourceBone),
                 ParentHops = e.ParentHops,
+                HoldSource = e.HoldSource,
                 Target = new Vector3(-e.Target.X, e.Target.Y, e.Target.Z),
                 Rotation = e.Rotation is { } r ? new Quaternion(r.X, -r.Y, -r.Z, r.W) : null,
             });

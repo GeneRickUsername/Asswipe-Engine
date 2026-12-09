@@ -184,7 +184,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         // Walk ParentComponent links from the effector towards the source bone.
         _tempChain.Clear();
         Entity current = effectorBone;
-        int maxHops = spec.MaxChainLength > 0 ? spec.MaxChainLength : MaxDefaultChainHops;
+        // A named source bone wins over the hop count: the chain runs up to it (a stale hop count from the editor used to
+        // cut the walk short, so the source was never reached and the chain silently stopped solving).
+        int maxHops = hasSourceBone || spec.MaxChainLength <= 0 ? MaxDefaultChainHops : spec.MaxChainLength;
 
         for (int hop = 0; hop <= maxHops; hop++)
         {
@@ -207,6 +209,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         if (_tempChain.Count < 2)
             return false;
+
+        // A held source bone is where the chain hangs from: it stays as posed, the chain starts at its child.
+        if (spec.HoldSource && _tempChain.Count > 2) _tempChain.RemoveAt(_tempChain.Count - 1);
 
         _tempChain.Reverse(); // Source/Root (0) -> End-Effector (N-1)
         spec.ResolvedEntities.AddRange(_tempChain);
