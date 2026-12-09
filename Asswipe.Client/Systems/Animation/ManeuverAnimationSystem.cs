@@ -206,7 +206,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 // stretch of the turn so the body comes up into the crouch (Ctrl held) or onto its feet.
                 float tuck = Smooth(Math.Clamp(MathF.Max(move.ManeuverTime / 0.1f, move.RollAngle / 40f), 0f, 1f));
                 float toUpright = 360f - Math.Clamp(move.RollAngle, 0f, 360f);
-                tuck *= Smooth(Math.Clamp(toUpright / 90f, 0f, 1f));
+                // A turn that runs into another stays tucked through the upright point.
+                if (!(kind == Maneuver.Roll && move.RollContinues)) tuck *= Smooth(Math.Clamp(toUpright / 90f, 0f, 1f));
                 LastRollMix = (tuck * (1f - side), tuck * side);
                 ev.BlendPose(RollForwardTuck, tuck);
                 ev.BlendPose(RollSideTuck, tuck * side);

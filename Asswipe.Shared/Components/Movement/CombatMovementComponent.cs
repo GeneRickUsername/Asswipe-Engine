@@ -150,6 +150,11 @@ public struct CombatMovementComponent : IComponent
     public float RollMinSpeed;
     public float RollMaxSpeed;
     public float RollFriction;
+    /// <summary>
+    /// A ground roll keeps turning while it would still be at least this fast (m/s) at the end of the next turn: a roll out
+    /// of a run or a fall carries on over the shoulder until the speed has bled off, instead of standing up mid-slide.
+    /// </summary>
+    public float RollContinueSpeed;
     /// <summary>Radius of the tucked body (m): the turn rate is speed / radius, like a ball.</summary>
     public float RollRadius;
     /// <summary>Degrees either side of upright where a released roll may come out into a crouch.</summary>
@@ -235,6 +240,12 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float RollPhase;
     /// <summary>Ball roll: seconds the turn takes, fixed at the start from the roll speed (speed / radius, at least 650 deg/s).</summary>
     [YamlIgnore] public float RollDuration;
+    /// <summary>This turn of the roll is followed by another (no ease-out, no opening up at its end).</summary>
+    [YamlIgnore] public bool RollContinues;
+    /// <summary>A continuing turn's end slope: this turn's length over the next one's, so the turn rate meets the next turn's.</summary>
+    [YamlIgnore] public float RollEndSlope;
+    /// <summary>This turn follows another (no ease-in at its start).</summary>
+    [YamlIgnore] public bool RollContinued;
     /// <summary>Ball roll: the key that keeps it going is still held.</summary>
     [YamlIgnore] public bool RollHeld;
     /// <summary>Ball roll started from a crouch (Q / E).</summary>
@@ -271,10 +282,14 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public int GetUpStage;
     /// <summary>Seconds spent in the current get-up stage.</summary>
     [YamlIgnore] public float GetUpTime;
+    /// <summary>The get-up's moving low-spring target: it eases toward each stage instead of stepping, so each push starts gently.</summary>
+    [YamlIgnore] public float GetUpLowTarget;
     /// <summary>Get-up dwell times (s): lying, on the hands, crouched (each after the springs have arrived).</summary>
     public float GetUpProneHold, GetUpDuckHold, GetUpCrouchHold;
     /// <summary>Low-spring frequency (Hz) while getting up: slower than <see cref="LowFrequency"/>, the push up off the belly is effortful.</summary>
     public float GetUpLowFrequency;
+    /// <summary>How fast (tiers per second) the get-up's target moves from one stage to the next.</summary>
+    public float GetUpRate;
     /// <summary>Seconds of evasion left (sidestep/backdash i-frames; the defense layer reads it).</summary>
     [YamlIgnore] public float EvadeTime;
     /// <summary>+1 / -1: which way along the track the character faces in lane mode.</summary>
@@ -306,9 +321,9 @@ public struct CombatMovementComponent : IComponent
         LeapDistance = 2.2f; LeapTime = 0.42f; LeapHeight = 0.55f;
         QuickDuckTime = 1.1f; QuickDuckSlip = 0.5f;
         BackLeapDistance = 1.6f; BackLeapHeight = 0.3f; BackLeapSettle = 0.22f;
-        RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
-        RollRunSpeed = 2.6f; FlipTime = 0.45f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
-        LowFrequency = 1.6f; LowDamping = 0.8f; GetUpProneHold = 0.35f; GetUpDuckHold = 0.25f; GetUpCrouchHold = 0.2f; GetUpLowFrequency = 1.15f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
+        RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollContinueSpeed = 4.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
+        RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
+        LowFrequency = 1.6f; LowDamping = 0.8f; GetUpProneHold = 0.35f; GetUpDuckHold = 0.25f; GetUpCrouchHold = 0.2f; GetUpLowFrequency = 1.15f; GetUpRate = 1.6f; CrawlSpeed = 0.9f; ProneSpeed = 0.45f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f; LandingPulseTime = 0.09f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
