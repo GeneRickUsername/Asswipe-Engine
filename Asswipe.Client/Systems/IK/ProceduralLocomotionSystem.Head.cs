@@ -58,6 +58,16 @@ public sealed partial class ProceduralLocomotionSystem
             ref var aim = ref rig.Get<AimComponent>();
             if (aim.Initialized && FabrikSolver.IsFinite(aim.Direction) && aim.Direction.LengthSquared() > 0.5f) wanted = Vector3.Normalize(aim.Direction);
         }
+        // Close to another character, the head turns to face their head (TargetAwarenessSystem picks them).
+        if (rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
+        {
+            var mv = rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+            if (mv.HasLookTarget)
+            {
+                Vector3 toHead = (mv.LookTarget - headPos).ToFloat();
+                if (toHead.LengthSquared() > 1e-4f && FabrikSolver.IsFinite(toHead)) wanted = Vector3.Normalize(toHead);
+            }
+        }
 
         // Limit the turn relative to the body (rig frame: +X left, +Y up, +Z forward).
         Vector3 local = Vector3.Transform(wanted, Quaternion.Inverse(rootRot));

@@ -716,9 +716,9 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         if (move.Grounded && !wasGrounded)
         {
-            // Landing: the knees take it through the crouch spring, then spring back up. The kick is queued and fed in over
-            // LandingPulseTime (a short force, not an instant velocity change), so the first grounded frame does not jump.
-            move.LandingPending += fallSpeed * move.LandingCompression * move.CrouchFrequency;
+            // Landing: the knees take it through the crouch spring, then spring back up. A plain 1D spring: the landing
+            // adds velocity to it (toward crouched) in proportion to the speed it came down at, and the spring does the rest.
+            move.CrouchVelocity += fallSpeed * move.LandingCompression;
         }
         StepManeuver(ref move, dt);
         StepCrouch(ref move, intent, dt);
@@ -757,6 +757,20 @@ public sealed class CombatMovementSystem : EntitySystem
 
         // ------------------------------------------------------------------ write back
         transform.Position = pos;
+        // Target override: close to another character the body squares up to them (after whatever turned it above), as
+        // long as it is on its feet and free to turn. The keys still move it, so it circles and backs off facing them.
+        if (move.HasFaceTarget && free && move.Grounded && move.Maneuver == Maneuver.None
+            && move.Mode is MovementMode.Free or MovementMode.Lane && move.GetUpKind == GetUpKind.None)
+        {
+            Vector3 toTarget = (move.FaceTarget - pos).ToFloat();
+            toTarget -= up * Vector3.Dot(toTarget, up);
+            if (toTarget.LengthSquared() > 1e-4f)
+            {
+                float delta = LaneMath.WrapAngle(YawOf(up, toTarget) - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
+                move.Yaw += Math.Clamp(delta, -10f * dt, 10f * dt);
+                move.TurningInPlace = false;
+            }
+        }
         StepFacingAndTilt(ref move, hVel, up, dt);
         transform.Rotation = Orientation(up, move.Yaw);
 
@@ -1006,6 +1020,7 @@ public sealed class CombatMovementSystem : EntitySystem
 
         float target = CrouchTarget(move, intent.Duck);
         if (move.CrouchHold > 0f) { move.CrouchHold = MathF.Max(0f, move.CrouchHold - dt); target = 1f; }
+        move.CrouchRest = target;
         Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, move.CrouchFrequency, move.CrouchDamping, dt);
         move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);
     }

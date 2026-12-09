@@ -98,6 +98,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Jump pose spring: natural frequency (Hz) and damping ratio (below 1 it follows through a little).</summary>
     public float AirFrequency = 2.6f;
     public float AirDamping = 0.7f;
+    /// <summary>Jump layer blend-out after touch-down (Hz, critically damped).</summary>
+    public float AirOutFrequency = 1.4f;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -153,6 +155,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // Idle <-> crouch: the spring's value is the Crouch key's weight (it may overshoot a little past the pose and settle).
         // While striding, the crouch walk keys carry the crouch, so the key fades with the stride.
         float crouchWeight = crouch * (1f - SneakStride(rig));
+        // A landing's give (the spring pushed past where it is heading) shows even mid-stride: the knees take a running
+        // landing too, not only a standing one.
+        float give = Math.Clamp(crouch - move.CrouchRest, 0f, 1f);
+        crouchWeight = MathF.Max(crouchWeight, give);
         if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
         if (record) LastCrouchWeight = crouchWeight;
 
@@ -318,7 +324,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // the crouch spring takes the landing impulse (CombatMovementSystem), so there is no separate landing snap.
         bool inAir = !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver is Maneuver.None or Maneuver.AirFlip;
         var (w, v) = _air.GetValueOrDefault(rig);
-        SpringDamper.Step(ref w, ref v, inAir ? 1f : 0f, AirFrequency, AirDamping, MathF.Max(0f, dt));
+        // In with a little follow-through; out slower and critically damped, so a landing passes through the jump pose
+        // into the crouch spring's give instead of cutting straight to the idle or the walk cycle.
+        if (inAir) SpringDamper.Step(ref w, ref v, 1f, AirFrequency, AirDamping, MathF.Max(0f, dt));
+        else SpringDamper.Step(ref w, ref v, 0f, AirOutFrequency, 1f, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1.1f);
         if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); return 0f; }
         _air[rig] = (w, v);

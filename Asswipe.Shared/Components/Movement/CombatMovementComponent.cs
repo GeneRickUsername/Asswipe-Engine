@@ -191,7 +191,8 @@ public struct CombatMovementComponent : IComponent
     /// </summary>
     public float CrouchFrequency;
     public float CrouchDamping;
-    /// <summary>Crouch velocity added per m/s of landing speed (landings compress the knees, then spring back).</summary>
+    /// <summary>Crouch-spring velocity added per m/s of landing speed (1/s per m/s): a landing kicks the 1D stand/crouch
+    /// spring toward crouched, the knees give, and it springs back up.</summary>
     public float LandingCompression;
     public float WallRunMinSpeed;
     public float WallRunMaxTime;
@@ -261,6 +262,19 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Off a wall run that ran out of momentum: the body keeps the facing it had on the wall (it does not swing
     /// round to its velocity) until it lands, catches a ledge or runs again.</summary>
     [YamlIgnore] public bool HoldFacing;
+
+    /// <summary>Within this distance (m) of another character the body turns to face them (a target override on the
+    /// facing; the keys still move it). 0 = off.</summary>
+    public float FaceTargetRange = 2.5f;
+    /// <summary>Within this distance (m), a character in front draws the head's look to their head. 0 = off.</summary>
+    public float LookTargetRange = 5f;
+    /// <summary>How fast the body turns to a face target (1/s, eased).</summary>
+    public float FaceTargetTurn = 8f;
+    /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
+    [YamlIgnore] public bool HasFaceTarget;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> FaceTarget;
+    [YamlIgnore] public bool HasLookTarget;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> LookTarget;
     /// <summary>Climbing: velocity on the wall (x along it to the body's right, y up, m/s) and distance climbed along each (m)
     /// (the hands' and feet's surveyor wheels).</summary>
     [YamlIgnore] public Vector2 ClimbVelocity;
@@ -337,6 +351,9 @@ public struct CombatMovementComponent : IComponent
     /// <see cref="LandingPulseTime"/> spreads it out, so the knees bend through the spring instead of jumping in one frame.
     /// </summary>
     [YamlIgnore] public float LandingPending;
+    /// <summary>Where the crouch spring is heading this frame (0 standing, 1 crouched): what is above it is a landing's
+    /// (or other kick's) give, which the animation shows even mid-stride.</summary>
+    [YamlIgnore] public float CrouchRest;
     /// <summary>Seconds over which a landing's compression is pushed into the crouch spring.</summary>
     public float LandingPulseTime;
     /// <summary>Seconds of evasion left (sidestep/backdash i-frames; the defense layer reads it).</summary>
@@ -371,7 +388,7 @@ public struct CombatMovementComponent : IComponent
         RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.45f; FlipAnticipation = 1.7f; RollEase = 0.6f;
         VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;
         TiltPerAcceleration = 1.6f; MaxTilt = 18f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
-        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 0.6f; LandingPulseTime = 0.09f;
+        CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 3.5f; LandingPulseTime = 0f;
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
