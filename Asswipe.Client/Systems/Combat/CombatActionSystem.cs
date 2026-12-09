@@ -61,6 +61,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     public float ChainedThrowWindup = 0.06f;
     public float ChainedThrowSpeedBonus = 1.25f;
     public float SweepRadius = 0.22f;
+    /// <summary>Sweep radius of a fist or foot (m): about the fist itself.</summary>
+    public float UnarmedSweepRadius = 0.08f;
     public float Gravity = 9.81f;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
@@ -147,6 +149,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (Disabled(e))
         {
             if (a.State == CombatActionState.Bound) _binds.Remove(e);
+            a.Defense = AutoDefense.None; a.DefendWeight = a.DefendVelocity = 0f; a.DefendFrom = Entity.Null; a.DefendTimer = -1f;
+            a.QueuedStart = false;
             a.GuardRaise = 0f;
             a.State = CombatActionState.Idle;
             a.Blocking = a.Ducking = a.ChainQueued = a.ThrowQueued = false;
@@ -164,12 +168,18 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels). A bound defender keeps its guard.
         bool canGuard = a.State is CombatActionState.Idle or CombatActionState.Recovery or CombatActionState.Drawing;
+        // Auto-defence: only while not attacking (idle), and a press of attack goes ahead as a counter.
+        bool pressing = intent.Attack || intent.Heavy;
+        StepDefense(e, ref a, dt, speed, a.State == CombatActionState.Idle && !pressing && weapon != null && !weapon.IsRanged, intent.Block);
         bool wasBlocking = a.Blocking;
-        a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Bound && !a.BindAttacker);
+        a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Bound && !a.BindAttacker)
+            || (a.State == CombatActionState.Idle && DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.
         float raise = DefenderGuard(e)?.GuardRaiseTime ?? 0f;
         if (a.Blocking) a.GuardRaise = raise <= 0f ? 1f : MathF.Min(1f, a.GuardRaise + dt * speed / raise);
         else a.GuardRaise = raise <= 0f ? 0f : MathF.Max(0f, a.GuardRaise - dt * speed / (raise * 1.5f));
+        // An auto-defence block counts once the limb is in the blow's path (its own spring, at agility), whatever the timer.
+        if (a.Blocking && !intent.Block && DefenseBlocks(a) && a.DefendWeight >= 0.85f) a.GuardRaise = 1f;
         a.BlockTime = a.Blocking ? (wasBlocking ? a.BlockTime + dt : 0f) : 0f;
         a.Ducking = intent.Duck && a.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Staggered);
         if (a.Blocking && a.State == CombatActionState.Recovery) EndChain(ref a);
@@ -180,6 +190,10 @@ public sealed partial class CombatActionSystem : EntitySystem
             if (intent.Attack) a.ChainQueued = true;
             if (intent.Throw) a.ThrowQueued = true;
         }
+
+        // A strike that is out is committed to its line: the body doesn't turn after an opponent who slips it.
+        if (e.Has<CombatMovementComponent>())
+            e.Get<CombatMovementComponent>().Committed = a.State is CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
 
         if (a.State == CombatActionState.Bound) { StepBound(e, ref a, weapon); return; }
         if (weapon != null && weapon.HasMoves && StepMoves(e, ref a, weapon, intent)) return;
@@ -221,7 +235,7 @@ public sealed partial class CombatActionSystem : EntitySystem
                 var atk = CurrentAttack(weapon, a);
                 if (weapon != null && atk != null)
                 {
-                    Lunge(e, atk.Lunge / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed);
+                    Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed);
                     Sweep(e, ref a, weapon, atk);
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
                 }
@@ -233,13 +247,13 @@ public sealed partial class CombatActionSystem : EntitySystem
             {
                 if (intent.SwapTo != null || intent.SwapStep != 0) { EndChain(ref a); StartSwap(ref a, ref loadout, intent); return; }
                 if (a.ThrowQueued && CanThrow(weapon)) { a.ChainCount = a.ComboIndex + 2; StartThrow(ref a, chained: true); return; }
-                if (a.ChainQueued && weapon != null && weapon.Kind == WeaponKind.Unarmed && a.StateTime <= a.ChainWindow && UnarmedKick(e, weapon))
+                if (a.ChainQueued && weapon != null && weapon.Kind == WeaponKind.Unarmed && a.StateTime >= LinkPoint * a.StateLength && UnarmedKick(e, weapon))
                 {
                     // The opponent stepped out of punching range: the next press kicks.
                     StartAttack(ref a, weapon, heavy: true, keepCombo: false);
                     return;
                 }
-                if (a.ChainQueued && weapon != null && !a.HeavyAttack && a.ComboIndex + 1 < weapon.Combo.Count && a.StateTime <= a.ChainWindow)
+                if (a.ChainQueued && weapon != null && !a.HeavyAttack && a.ComboIndex + 1 < weapon.Combo.Count && a.StateTime >= LinkPoint * a.StateLength)
                 {
                     a.ComboIndex++;
                     StartAttack(ref a, weapon, heavy: false, keepCombo: true);
@@ -259,7 +273,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         // Idle.
         if (intent.SwapTo != null || intent.SwapStep != 0) { StartSwap(ref a, ref loadout, intent); return; }
-        if (weapon == null || a.Blocking) return;
+        if (weapon == null || (a.Blocking && intent.Block)) return;
 
         if (intent.Throw && CanThrow(weapon)) { StartThrow(ref a, chained: false); return; }
 
@@ -358,6 +372,12 @@ public sealed partial class CombatActionSystem : EntitySystem
         target = found;
         return best;
     }
+
+    /// <summary>
+    /// Share of a move's recovery after which a press queued during it starts the next move. Before it the move plays out
+    /// (the fist comes back), so mashing the button queues one follow-up instead of cutting every move short.
+    /// </summary>
+    public const float LinkPoint = 0.45f;
 
     private static void Enter(ref CombatActionComponent a, CombatActionState state, float length)
     {
@@ -465,6 +485,9 @@ public sealed partial class CombatActionSystem : EntitySystem
             float limbLength = limb.Length();
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
             var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
+            // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
+            // shoulder: a bent arm up close does not count as having landed.
+            if (w.Kind == WeaponKind.Unarmed) root = root + (tip - root) * 0.5;
             bool hit = Cast(e, ref a, w, atk, root, tipOut, facing);
             if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing);
             _lastTip[e] = tipOut;
@@ -488,10 +511,17 @@ public sealed partial class CombatActionSystem : EntitySystem
         float length = seg.Length();
         if (LastSweeps.Count > 64) LastSweeps.RemoveAt(0);
         LastSweeps.Add((from, to));
-        if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, SweepRadius)) return false;
+        float radius = w.Kind != WeaponKind.Unarmed ? SweepRadius
+            : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? UnarmedSweepRadius * 1.75f : UnarmedSweepRadius;
+        if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, radius)) return false;
+        // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
+        // up in the stance (they are in the way at any fighting distance) to the head or body behind them.
+        if (w.Kind == WeaponKind.Unarmed && IsArm(hit.Bone) && !Guarding(hit.Target)
+            && !_damage.Raycast(from, seg / length, length, out hit, e, radius, IsBody)) return false;
         a.HitThisSwing ??= new List<Entity>();
         if (a.HitThisSwing.Contains(hit.Target)) return true;
         a.HitThisSwing.Add(hit.Target);
+        RecordContact(e, hit, to, facing);
 
         float massScale = a.HeavyAttack ? 1.6f : 1f;
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not

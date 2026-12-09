@@ -106,6 +106,9 @@ public sealed partial class CombatActionSystem
 
     private void StartMove(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
     {
+        ClearContact(e);
+        a.QueuedStart = false;
+        a.Blocking = false;
         a.ComboIndex = index;
         a.HeavyAttack = false;
         a.ChainQueued = a.ThrowQueued = false;
@@ -113,13 +116,19 @@ public sealed partial class CombatActionSystem
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
         float d = NearestOpponent(e, out var target);
+        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches.
+        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - RangedContactDistance - atk.Lunge, 0f, 0.8f) : 0f;
         LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
         SquareUp(e, target);
         Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
     }
 
+    /// <summary>Centre-to-centre distance (m) at which a kick lands with the leg out (its lunge makes up the rest).</summary>
+    public float RangedContactDistance = 1.1f;
+
     private static void EndMoves(ref CombatActionComponent a)
     {
+        a.QueuedStart = false;
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;
@@ -155,20 +164,32 @@ public sealed partial class CombatActionSystem
 
             case CombatActionState.Recovery:
             {
+                // One press is queued (the last one wins) and goes when this move has played out to its link point: a
+                // linked move then, or, when the move has no link for it, a fresh start once the recovery is over.
                 if (pressed) { a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction; }
-                if (a.ChainQueued && a.StateTime <= a.ChainWindow)
+                if (a.ChainQueued && !a.QueuedStart && a.StateTime >= LinkPoint * a.StateLength)
                 {
                     int next = PickMove(e, w, Links(w, a.ComboIndex), a.QueuedInput, a.QueuedDirection);
                     if (next >= 0) { StartMove(e, ref a, w, next, chained: true); return true; }
-                    a.ChainQueued = false; // no link for that press: the chain ends with this move
+                    a.QueuedStart = true;
                 }
-                if (a.StateTime >= a.StateLength) EndMoves(ref a);
+                if (a.StateTime >= a.StateLength)
+                {
+                    bool queued = a.ChainQueued;
+                    var qi = a.QueuedInput; var qd = a.QueuedDirection;
+                    EndMoves(ref a);
+                    if (queued)
+                    {
+                        int start = PickMove(e, w, Starters(w), qi, qd);
+                        if (start >= 0) StartMove(e, ref a, w, start, chained: false);
+                    }
+                }
                 return true;
             }
 
             case CombatActionState.Idle:
             {
-                if (!pressed || a.Blocking) return false;
+                if (!pressed || (a.Blocking && intent.Block)) return false;
                 int start = PickMove(e, w, Starters(w), input, intent.Direction);
                 if (start < 0) return false;
                 StartMove(e, ref a, w, start, chained: false);
@@ -245,7 +266,14 @@ public sealed partial class CombatActionSystem
         // lands outside the guard zone's box (the fists cover the face, above the mid zone).
         bool onArm = IsArm(hit.Bone);
         bool frontal = Vector3.Dot(-input.Direction, defender.Facing) > MathF.Cos(guard.GuardArcDegrees * 0.5f * MathF.PI / 180f);
-        if (outcome == DefenseOutcome.None && defender.Blocking && onArm && frontal) outcome = DefenseOutcome.Blocked;
+        // The raised forearms also cover what is right behind them (head, neck, upper chest): a fist (thin, unlike the old
+        // wide sweep) can reach those past the arms' colliders, but not past a real guard.
+        bool behindArms = hit.Bone is "head" or "neck" or "chest";
+        if (outcome == DefenseOutcome.None && defender.Blocking && (onArm || behindArms) && frontal) outcome = DefenseOutcome.Blocked;
+        // A kick checked by the raised shin (the auto-defence's check) is on the guard too.
+        ref readonly var ta = ref target.Get<CombatActionComponent>();
+        bool checkedLeg = ta.Defense == AutoDefense.Check && ta.Blocking && ta.GuardRaise >= 0.999f && IsLeg(hit.Bone);
+        if (outcome == DefenseOutcome.None && checkedLeg) outcome = DefenseOutcome.Blocked;
         if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
 
         float attack = AttributesComponent.StrengthOf(e) * atk.Power;
@@ -296,12 +324,12 @@ public sealed partial class CombatActionSystem
             return true;
         }
 
-        if (ratio < guard.BounceRatio)
+        if (ratio < guard.BounceRatio || (checkedLeg && ratio < guard.OverwhelmRatio))
         {
             // Bounces off: the striking arm recoils, the guard barely moves.
             LastClash = (ClashOutcome.Bounce, ratio, hit.Point);
-            string limb = EffectorBone(atk.Limb);
-            _reactions.React(new CharacterHitEvent(e, limb, tip, -dir, MathF.Max(6f, input.Momentum * 0.5f), 0f, HitFlags.Blocked));
+            // The striking arm recoils in the animation (the crossfade out of the cut-off strike, see Stagger), not by
+            // throwing it into a partial ragdoll, which left bare arms flopping about after the clash.
             if (arm != Entity.Null)
                 _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.2f, 0f, HitFlags.Blocked));
             Stagger(e, 0.6f, 0f);
@@ -354,6 +382,8 @@ public sealed partial class CombatActionSystem
 
     private static bool IsArm(string bone) => bone.Contains("arm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal)
         || bone.StartsWith("finger", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal);
+    private static bool IsLeg(string bone) => bone.StartsWith("shin", StringComparison.Ordinal) || bone.StartsWith("thigh", StringComparison.Ordinal)
+        || bone.StartsWith("foot", StringComparison.Ordinal);
     private static bool IsBody(string bone) => !IsArm(bone) && !bone.StartsWith("shoulder", StringComparison.Ordinal);
 
     private static void Weights(in CombatActionComponent a, out float strike)

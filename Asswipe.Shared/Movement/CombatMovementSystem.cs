@@ -791,7 +791,7 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             Vector3 toTarget = (move.FaceTarget - pos).ToFloat();
             toTarget -= up * Vector3.Dot(toTarget, up);
-            if (toTarget.LengthSquared() > 1e-4f)
+            if (toTarget.LengthSquared() > 1e-4f && !move.Committed)
             {
                 float delta = LaneMath.WrapAngle(YawOf(up, toTarget) - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
                 move.Yaw += Math.Clamp(delta, -10f * dt, 10f * dt);

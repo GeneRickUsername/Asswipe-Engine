@@ -88,7 +88,9 @@ public sealed class AiSystem : EntitySystem
         }
 
         // ---------------------------------------------------------------- look and see
+        float phase0 = ai.ScanPhase;
         ai.ScanPhase += dt * ai.ScanRate * MathF.Tau;
+        bool sweptRound = MathF.Floor(ai.ScanPhase / MathF.Tau) > MathF.Floor(phase0 / MathF.Tau);
         float sweep = ai.State is AiState.Scan or AiState.Search ? MathF.Sin(ai.ScanPhase) * ai.ScanSweep * MathF.PI / 180f : 0f;
         ai.Look = CombatMovementSystem.Forward(up, move.Yaw + sweep);
         See(e, ref ai, t.Position, up);
@@ -113,8 +115,17 @@ public sealed class AiSystem : EntitySystem
         {
             ai.Target = Entity.Null;
             ai.State = AiState.Scan;
-            // Nothing in mind: the body turns slowly with the scan so the look covers all round over time.
-            move.Yaw = LaneMath.WrapAngle(move.Yaw + dt * ai.ScanRate * 1.6f);
+            // Nothing in mind: the body stays put and only the look sweeps (the head turns, the torso half as far; see
+            // LookAnimationSystem). It used to turn the whole body with the scan, which read as the fighter spinning round.
+            /* move.Yaw = LaneMath.WrapAngle(move.Yaw + dt * ai.ScanRate * 1.6f); */
+            // After a whole sweep with nothing found, the body turns once to face a new way (135 degrees), then looks again.
+            if (sweptRound) ai.ScanTurn += 135f * MathF.PI / 180f;
+            if (ai.ScanTurn > 0f)
+            {
+                float step = MathF.Min(ai.ScanTurn, ai.TurnRate * 0.4f * MathF.PI / 180f * dt);
+                move.Yaw = LaneMath.WrapAngle(move.Yaw + step);
+                ai.ScanTurn -= step;
+            }
             SetBlock(e, false);
             LastView[e] = (ai.Look, false);
             return;
@@ -122,6 +133,7 @@ public sealed class AiSystem : EntitySystem
 
         var mem = ai.Memory[pick];
         ai.Target = mem.Entity;
+        ai.ScanTurn = 0f;
         LastView[e] = (ai.Look, mem.Visible);
         // Seen now: go for where it is; else for where it was last seen.
         Vector3D<double> goal = mem.Visible ? mem.Entity.Get<TransformComponent>().Position : mem.Position;
@@ -129,6 +141,8 @@ public sealed class AiSystem : EntitySystem
         to -= up * Vector3.Dot(to, up);
         float dist = to.Length();
         Vector3 dir = dist > 1e-3f ? to / dist : facing;
+        // The eyes go to it first; the body turns after (the head leads, the torso follows halfway).
+        if (ai.State != AiState.Search || mem.Visible) ai.Look = dir;
 
         // Turn toward it.
         float want = CombatMovementSystem.YawOf(up, dir);
@@ -184,7 +198,9 @@ public sealed class AiSystem : EntitySystem
         }
         if (threat && ai.GuardHold > 0f) ai.GuardHold = MathF.Max(ai.GuardHold, 0.15f);
         ai.GuardHold = MathF.Max(0f, ai.GuardHold - dt);
-        bool guard = ai.GuardHold > 0f;
+        // With the automatic defence on, the body defends itself (intercept, check, slip, lean): the brain's own guard
+        // timing stays out of its way.
+        bool guard = ai.GuardHold > 0f && !a.AutoDefend;
         SetBlock(e, guard);
         if (guard) return;
 

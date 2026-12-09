@@ -77,6 +77,29 @@ public struct CombatActionComponent : IComponent
     /// <summary>Speed multiplier of the actions (agility), refreshed each frame.</summary>
     [YamlIgnore] public float Speed;
 
+    /// <summary>
+    /// Defend on its own when a blow comes in and the character is not busy attacking: a limb moves to intercept the
+    /// striking limb (an arm into the punch's path, the knee up into a kick) or the body slips or leans out of its line.
+    /// </summary>
+    public bool AutoDefend;
+    /// <summary>Seconds (at agility 1001) between a blow starting and the auto-defence reacting.</summary>
+    public float DefendReaction;
+    /// <summary>The auto-defence running: what it does, who from, toward which side (+1 = the character's left), and how
+    /// far in it is (0..1, sprung).</summary>
+    [YamlIgnore] public AutoDefense Defense;
+    [YamlIgnore] public Entity DefendFrom;
+    [YamlIgnore] public float DefendSide;
+    [YamlIgnore] public float DefendWeight;
+    [YamlIgnore] public float DefendVelocity;
+    [YamlIgnore] public float DefendTimer;
+    /// <summary>The incoming blow's line (world): a point on it at the striking limb's height and its direction.</summary>
+    [YamlIgnore] public System.Numerics.Vector3 DefendPoint;
+    [YamlIgnore] public System.Numerics.Vector3 DefendDirection;
+    /// <summary>A press waiting for the current move to finish (queued input), and whether it is the heavy button.</summary>
+    [YamlIgnore] public bool QueuedStart;
+    /// <summary>Extra lunge (m) for this move: a ranged move (the kick) steps in to close the gap to the opponent.</summary>
+    [YamlIgnore] public float LungeExtra;
+
     public CombatActionComponent()
     {
         StaggerTime = 0.7f;
@@ -88,8 +111,24 @@ public struct CombatActionComponent : IComponent
         HitThisSwing = null; ChainCount = 0;
         GuardRaise = 0f; QueuedInput = default; QueuedDirection = default;
         BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
+        AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
+        DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;
     public readonly bool Busy => State is not (CombatActionState.Idle or CombatActionState.Drawing);
+}
+
+/// <summary>What the automatic defence does against an incoming blow.</summary>
+public enum AutoDefense : byte
+{
+    None = 0,
+    /// <summary>The nearer arm moves into the punch's path (a block: the guard counts).</summary>
+    Intercept,
+    /// <summary>The knee comes up across a kick's path (a check: the guard counts).</summary>
+    Check,
+    /// <summary>The head and chest slip sideways off the punch's line.</summary>
+    Slip,
+    /// <summary>The upper body leans back away from a kick or a hook.</summary>
+    LeanBack,
 }

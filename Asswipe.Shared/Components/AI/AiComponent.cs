@@ -62,6 +62,9 @@ public struct AiComponent : IComponent
     /// <summary>Current look direction (world, horizontal) and the scan phase.</summary>
     [YamlIgnore] public Vector3 Look;
     [YamlIgnore] public float ScanPhase;
+    /// <summary>Body turn still to make (radians): after each full sweep of the look with nothing found, the body turns
+    /// to face a new way (a deliberate turn, not a constant spin).</summary>
+    [YamlIgnore] public float ScanTurn;
     [YamlIgnore] public float AttackTimer;
     [YamlIgnore] public float ReactTimer;
     [YamlIgnore] public float GuardHold;

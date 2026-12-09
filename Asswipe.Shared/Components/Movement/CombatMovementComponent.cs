@@ -286,6 +286,9 @@ public struct CombatMovementComponent : IComponent
     /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
     /// takes the combat stance.</summary>
     [YamlIgnore] public bool SquaredUp;
+    /// <summary>Set by the combat layer while a strike is out (active, recovering, bound): the facing is committed to it
+    /// and squaring up doesn't turn the body after an opponent who moves off the line.</summary>
+    [YamlIgnore] public bool Committed;
     /// <summary>Running into a wall faster than this (m/s of speed lost to it) throws the body into the ragdoll. Mid air
     /// roll any hit does. 0 = off.</summary>
     public float CrashSpeed = 8f;

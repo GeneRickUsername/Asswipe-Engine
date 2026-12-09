@@ -41,6 +41,21 @@ public sealed class SecondaryMotionSystem : EntitySystem
         public bool Primed;
         /// <summary>Rig's world matrix last frame (the springs are carried along by the character's own travel).</summary>
         public Matrix4X4<double> PrevFrame;
+        /// <summary>0..1: how much the combat tension is on (eased).</summary>
+        public float Tension;
+    }
+
+    /// <summary>Share of the softness left while fighting (striking, guarding, squared up in the stance, defending).</summary>
+    public float CombatSoftness = 0f;
+
+    private static bool Fighting(Entity rig)
+    {
+        if (rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() && rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().SquaredUp)
+            return true;
+        if (!rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()) return false;
+        ref readonly var a = ref rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>();
+        return a.State != Asswipe.Shared.Components.Combat.CombatActionState.Idle || a.Blocking
+            || a.Defense != Asswipe.Shared.Components.Combat.AutoDefense.None;
     }
 
     private readonly Dictionary<Entity, RigState> _states = new();
@@ -76,6 +91,11 @@ public sealed class SecondaryMotionSystem : EntitySystem
 
         float weight = Math.Clamp(settings.Weight, 0f, 1f);
         if (rig.Has<RagdollComponent>()) weight *= 1f - Math.Clamp(rig.Get<RagdollComponent>().PhysicsWeight, 0f, 1f);
+        // Fighting, the limbs are held with intent: a strike, a guard, the stance or a defence takes most of the softness out,
+        // so the arms don't trail and wobble behind the moves (or flop when two fighters are close).
+        float tense = Fighting(rig) ? 1f : 0f;
+        state.Tension += (tense - state.Tension) * (1f - MathF.Exp(-dt * (tense > state.Tension ? 20f : 3f)));
+        weight *= 1f - (1f - CombatSoftness) * state.Tension;
         if (weight <= 0.001f) { state.Primed = false; return; }
 
         CollectClaimedBones(rig);
