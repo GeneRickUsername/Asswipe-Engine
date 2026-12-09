@@ -25,6 +25,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
     // Render Passes
     public GBufferRenderPass GBufferPass { get; private set; } = null!;
+    public ParticleRenderPass ParticlePass { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
 
@@ -174,6 +175,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         GBufferPass = new GBufferRenderPass();
         GBufferPass.Initialize(GBufferSkinningSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         MaterialManager.InitializeSurfaceMaterials(GBufferSurfaceMaterialSet2Layout, GBufferPass.MaterialSlotSsbo);
+        ParticlePass = new ParticleRenderPass();
+        ParticlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
