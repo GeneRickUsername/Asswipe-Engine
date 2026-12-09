@@ -24,6 +24,8 @@
     # Landings press the crouch spring down (crouch velocity per m/s of fall speed); the spring then pushes back up.
     landingCompression: 1.0
     wallRunMaxTime: 1.1
+    # Ledge grab (one key, Ledge_Hang; the hands, shimmy and pull-up are IK): jump at a wall whose top is in reach.
+    ledgeGrab: true
   - type: CharacterRig
     poleHeight: 1.55
     poleLength: 2.6

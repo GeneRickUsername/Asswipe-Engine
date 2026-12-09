@@ -50,6 +50,10 @@ public enum GameAction
     AimDownSights,
     ToggleCamera,
     FlyDown,
+
+    // Body
+    /// <summary>Go limp (ragdoll) on the spot; press again to get up.</summary>
+    Ragdoll,
 }
 
 /// <summary>

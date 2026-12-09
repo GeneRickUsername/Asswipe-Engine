@@ -28,6 +28,12 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item><b>Roll</b>: the same turn on the ground with <c>Roll_Front</c> and <c>Roll_Side</c>, interpolated by the roll's
 /// angle to the body, so it always goes over a shoulder; the tucked body is kept on the floor.</item>
 /// <item><b>Acceleration tilt</b>: the whole body leans about the feet by <see cref="CombatMovementComponent.Tilt"/>.</item>
+/// <item><b>Wall run</b>: the run cycle keeps going (its surveyor wheel turns with the speed along the wall) and the body
+/// leans out from the wall about the hips, so the feet run on the wall instead of the body sliding along it.</item>
+/// <item><b>Ledge</b>: <c>Ledge_Hang</c>, with the hands put on the edge by IK and stepping along it as it shimmies (a surveyor
+/// wheel for the hands); the pull-up keeps the hands on the edge while the body rises and blends into <c>Crouch</c>.</item>
+/// <item><b>Get-up</b>: out of a ragdoll, <c>GetUp_FaceDown</c> (hands and knees) or <c>GetUp_FaceUp</c> (sitting) by which way
+/// the hips faced, the body turned onto the floor about the hips, then turning up into the crouch as the key fades.</item>
 /// </list>
 ///
 /// <para>The body is kept on the ground by foot planting: after the pose is blended, the root bone is lowered so the
@@ -45,6 +51,17 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public const string FlipPose = "Flip";
     public const string RollFrontPose = "Roll_Front";
     public const string RollSidePose = "Roll_Side";
+    /// <summary>The ledge grab's one key (14th): the hands, the shimmy and the pull-up around it are IK and the crouch spring.</summary>
+    public const string LedgeHangPose = "Ledge_Hang";
+    /// <summary>Get-up keys, picked by which way the hips faced when the ragdoll came to rest.</summary>
+    public const string GetUpFaceDownPose = "GetUp_FaceDown";
+    public const string GetUpFaceUpPose = "GetUp_FaceUp";
+    /// <summary>How far the body starts turned onto the floor in each get-up key (degrees, about the hips): forward onto
+    /// the hands and knees, back onto the seat.</summary>
+    public float GetUpFaceDownAngle = 76f;
+    public float GetUpFaceUpAngle = 64f;
+    /// <summary>Last frame's get-up: key weight and body angle (tests, debug).</summary>
+    public (float Key, float Angle) LastGetUp { get; private set; }
 
     /// <summary>Before AnimationEvaluationSystem (Main / -50), so the frame's debug values are cleared first.</summary>
     public override int Order => -100;
@@ -110,7 +127,13 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         bool record = move.PlayerControlled;
         if (record) { LastTilt = tilt; LastCrouchWeight = 0f; LastFlipTuck = 0f; }
 
-        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted) return;
+        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _hang.ContainsKey(rig))
+        {
+            if (PoseLedge(rig, in move, ev, air, record)) return;
+        }
+        float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
+
+        if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f) return;
         float angle = 0f;        // whole-body turn this frame, degrees
         Vector3 turnAxis = Vector3.UnitX;
         bool grounded = false;   // a ground roll: keep the tucked body on the floor
@@ -168,6 +191,19 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             if (angle == 0f) angle = 1e-3f;
         }
 
+        if (move.GetUpKind != GetUpKind.None && kind == Maneuver.None)
+        {
+            // Get-up: lying in the face-down or face-up key, turned onto the floor about the hips (the ragdoll's snapshot
+            // blends into this), then turning up off the floor into the crouch on one smooth curve while the key fades.
+            float u = Smooth(move.GetUpRiseProgress);
+            bool down = move.GetUpKind == GetUpKind.FaceDown;
+            ev.BlendPose(down ? GetUpFaceDownPose : GetUpFaceUpPose, 1f - u);
+            float a = (down ? GetUpFaceDownAngle : -GetUpFaceUpAngle) * (1f - u);
+            if (record) LastGetUp = (1f - u, a);
+            if (MathF.Abs(a) > 1e-3f) { angle = a; turnAxis = Vector3.UnitX; grounded = true; }
+        }
+        else if (record) LastGetUp = (0f, 0f);
+
         var rootBone = RootBone(rig);
         if (rootBone == Entity.Null) return;
 
@@ -208,6 +244,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, -drop, 0f));
             }
         }
+
+        if (wallLean > 0.001f) LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
 
         if (tilted)
         {
@@ -352,8 +390,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// (<see cref="FabrikChainSpec.PoseLock"/>), so FABRIK does not solve them at all. They used to be solved toward targets
     /// copied from the posed limbs, warm-started from last frame's solve, which let a knee flip to the other side mid-roll
     /// and dragged the feet through the body between poses. The lock eases in and out over <see cref="PoseLockTime"/>, so
-    /// landing or standing up hands the feet back to ground placement without a snap. A back leap's feet stay with
-    /// secondary IK: they reach for the ground under them and plant where they touched.
+    /// landing or standing up hands the feet back to ground placement without a snap. The hands are always locked to the
+    /// pose unless claimed.
     /// </summary>
     private void PlaceTargets(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev)
     {
@@ -375,7 +413,14 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             bool foot = name.StartsWith("foot", StringComparison.Ordinal);
             float want = 0f;
             if (limb && (maneuver || air || low)) want = 1f;
+            // The arms always belong to the keyframes: they hang off the chest, so they turn with the look twist and lean
+            // with the acceleration tilt. Secondary IK only takes a hand when a layer claims it on purpose (a grip, a
+            // clutch, a ledge), and a claim overrides this lock (FabrikChainSpec.EffectiveLock).
+            if (name.StartsWith("hand", StringComparison.Ordinal)) want = 1f;
             if (name == "head" && move.IsRolling) want = 1f; // the head look would push the upside-down head into the floor
+            // Running on a wall or hanging from a ledge, the feet belong to the keys (the ground placement would pull them
+            // down to the floor); on a ledge the feet and hands are claimed below while they are on the wall or the edge.
+            if (foot && (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb)) want = 1f;
             var spec = chains[i];
 
             var key = (rig, name);
@@ -386,6 +431,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             chains[i] = spec;
         }
         if (_locks.Count > 4096) _locks.Clear();
+
+        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
     }
 
     // ---------------------------------------------------------------------------------------------------------

@@ -83,6 +83,7 @@
       tolerance: 0.0005
       softReach: 0.02
       targetPosition: [-0.20, 0.17, -0.03]
+    # Arms: locked to the pose (ManeuverAnimationSystem) unless a layer claims the hand this frame.
     - sourceBone: "chest"      # shoulder joint -> elbow -> wrist (the clavicle bone stays animated, not IK'd)
       endEffectorBone: "hand.L"
       iterations: 12
@@ -158,6 +159,22 @@
       minAngleDegrees: 0.0
       maxHingeAngleDegrees: 145.0
       allowTwist: true
+  # Per-bone softness (the talk's "softness parameter for each bone", 12:47): the tip of each listed bone is a little
+  # under-damped spring behind the final pose, so the arms wobble when he runs, turns, lands or changes animation, and
+  # settle back onto the keys at rest. 0 = rigid, 1 = loosest (softFrequency). Parents first carry their children.
+  - type: SecondaryMotion
+    stiffFrequency: 14.0
+    softFrequency: 3.2
+    dampingRatio: 0.45
+    maxAngle: 35.0
+    bones:
+    - { bone: "upper_arm.L", softness: 0.35 }
+    - { bone: "upper_arm.R", softness: 0.35 }
+    - { bone: "forearm.L", softness: 0.5 }
+    - { bone: "forearm.R", softness: 0.5 }
+    - { bone: "hand.L", softness: 0.6 }
+    - { bone: "hand.R", softness: 0.6 }
+    - { bone: "head", softness: 0.12 }
   # Unarmed locomotion on the 13 keyframes (Assets/Prototypes/Poses), Overgrowth-style:
   #   Idle, Crouch, Walk/Run/CrouchWalk x (Apart, Together), Roll_Side, Roll_Front, Jump_Up, Jump_Land, Flip.
   # Each stride is two authored keys, feet apart (left foot forward) and feet together (legs passing); the other half of the
@@ -213,20 +230,8 @@
       strideHeight: 0.12
       lateralOffset: 0.0
       restLocalOffset: [-0.20, 0.17, -0.03]
-    - role: LeftHand
-      endEffectorBone: "hand.L"
-      phaseOffset: 0.5
-      strideLength: 0.24
-      strideHeight: 0.04
-      lateralOffset: 0.0
-      restLocalOffset: [0.31, 1.07, 0.15]
-    - role: RightHand
-      endEffectorBone: "hand.R"
-      phaseOffset: 0.0
-      strideLength: 0.24
-      strideHeight: 0.04
-      lateralOffset: 0.0
-      restLocalOffset: [-0.31, 1.07, 0.15]
+    # No hand limbs: the arms come from the keyframes and hang off the chest, so they follow the look twist and the
+    # acceleration tilt. Their IK chains above only solve when a layer claims a hand (grips, clutching, ledge grabs).
 
 # The equipped humanoid: HumanBody plus armor, armor sockets, weapon loadout, aim sockets, holsters, guard zones and combat
 # actions. Enemies (ArmoredFoe, BigBug) and the equipment editors build on this; the player does not.

@@ -14,7 +14,21 @@ public enum MovementMode : byte
     /// <summary>Off the ground: jump, fall, wall jump.</summary>
     Airborne,
     /// <summary>Locked by a ragdoll, knockdown or scripted move; movement does nothing.</summary>
-    Disabled
+    Disabled,
+    /// <summary>Hanging from a ledge by the hands (Overgrowth's ledge grab): shimmy along it, climb up, or drop.</summary>
+    LedgeHang,
+    /// <summary>Pulling up over a ledge onto its top (a scripted path; ends standing on top).</summary>
+    LedgeClimb
+}
+
+/// <summary>Which way a ragdoll came to rest, which picks the get-up key (<see cref="CombatMovementComponent.GetUpKind"/>).</summary>
+public enum GetUpKind : byte
+{
+    None = 0,
+    /// <summary>Hips facing the floor: up from hands and knees.</summary>
+    FaceDown,
+    /// <summary>Hips facing the sky: sit up, then up onto the feet.</summary>
+    FaceUp
 }
 
 /// <summary>
@@ -187,6 +201,24 @@ public struct CombatMovementComponent : IComponent
     public float WallProbe;
     /// <summary>Highest step the character walks up without jumping (m).</summary>
     public float StepHeight;
+    /// <summary>
+    /// Ledge grab (Overgrowth, <i>Animation Bootcamp</i> 11:37): in the air against a wall whose top is within reach, the
+    /// hands catch the edge. One keyframe (Ledge_Hang); the hands, the shimmy along the edge and the pull-up are IK.
+    /// </summary>
+    public bool LedgeGrab;
+    /// <summary>Lowest and highest ledge top the hands catch (m above the feet).</summary>
+    public float LedgeMinHeight;
+    public float LedgeMaxHeight;
+    /// <summary>Ledge top above the feet while hanging (arms up). A lower ledge is climbed straight away (a mantle).</summary>
+    public float HangHeight;
+    /// <summary>Sideways speed along the ledge (m/s).</summary>
+    public float ShimmySpeed;
+    /// <summary>Seconds to pull up from the hang onto the top.</summary>
+    public float ClimbTime;
+    /// <summary>Get-up from a ragdoll: seconds lying in the get-up key while the ragdoll blends out, then seconds turning up
+    /// off the floor into the crouch (the crouch spring stands the body after).</summary>
+    public float GetUpHold;
+    public float GetUpRise;
 
     [YamlIgnore] public MovementIntent Intent;
     [YamlIgnore] public MovementMode Mode;
@@ -200,6 +232,26 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public Vector3 WallNormal;
     [YamlIgnore] public bool WallIsFront;
     [YamlIgnore] public float WallRunTime;
+    /// <summary>Get-up in progress (None otherwise) and seconds since it began.</summary>
+    [YamlIgnore] public GetUpKind GetUpKind;
+    [YamlIgnore] public float GetUpTime;
+    /// <summary>Get-up progress off the floor: 0 lying in the get-up key, 1 up in the crouch.</summary>
+    public readonly float GetUpRiseProgress => GetUpKind == GetUpKind.None ? 1f : Math.Clamp((GetUpTime - GetUpHold) / MathF.Max(0.05f, GetUpRise), 0f, 1f);
+    /// <summary>Ledge: top above the feet (m) when the hang or climb began.</summary>
+    [YamlIgnore] public float LedgeHeight;
+    /// <summary>Ledge: horizontal distance from the body centre to the face (m), along -<see cref="WallNormal"/>.</summary>
+    [YamlIgnore] public float LedgeDistance;
+    /// <summary>Ledge: seconds in the hang or the climb.</summary>
+    [YamlIgnore] public float LedgeTime;
+    /// <summary>Ledge: signed distance shimmied along the edge (m, + toward the body's left); drives the hand steps.</summary>
+    [YamlIgnore] public float LedgeTravel;
+    /// <summary>Ledge: shimmy speed (m/s, + toward the body's left).</summary>
+    [YamlIgnore] public float ShimmyVelocity;
+    /// <summary>Ledge climb: height and forward distance travelled so far (m).</summary>
+    [YamlIgnore] public float ClimbRise;
+    [YamlIgnore] public float ClimbForward;
+    /// <summary>Climb progress 0..1 (0 while hanging).</summary>
+    public readonly float ClimbProgress => Mode == MovementMode.LedgeClimb ? Math.Clamp(LedgeTime / MathF.Max(0.05f, ClimbTime), 0f, 1f) : 0f;
     [YamlIgnore] public float DashCooldownLeft;
     /// <summary>The maneuver in progress (None when free).</summary>
     [YamlIgnore] public Maneuver Maneuver;
@@ -290,6 +342,8 @@ public struct CombatMovementComponent : IComponent
         WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
+        GetUpHold = 0.75f; GetUpRise = 0.8f;
+        LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
         Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; DashCooldownLeft = 0f;
         Maneuver = Maneuver.None; ManeuverTime = 0f; ManeuverLength = 0f; ManeuverDirection = Vector3.Zero; ManeuverDistance = 0f;

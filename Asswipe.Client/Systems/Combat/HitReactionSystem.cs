@@ -127,6 +127,23 @@ public sealed class HitReactionSystem : EntitySystem
         if (!hasRagdoll && tier >= HitReactionTier.Partial) tier = HitReactionTier.Flinch;
 
         var mode = hasRagdoll ? target.Get<RagdollComponent>().Mode : RagdollMode.Animated;
+        if (reaction.Dying)
+        {
+            // Still on its feet after a lethal hit: the next one drops it.
+            Die(target, hit, impulse);
+            Record(target, decision, HitReactionTier.Limp);
+            return HitReactionTier.Limp;
+        }
+        if (tier == HitReactionTier.Limp && !reaction.Dead && hasRagdoll && mode == RagdollMode.Animated && reaction.DeathDelay > 0f
+            && decision.EffectiveImpulse < reaction.KnockdownThreshold * MathF.Max(0.05f, reaction.Stability))
+        {
+            // Delayed ragdoll: it takes the hit, clutches it and stays up a moment before it falls.
+            reaction.Dying = true;
+            reaction.DyingLeft = reaction.DeathDelay * (0.6f + 0.8f * Random.Shared.NextSingle());
+            StartFlinch(target, hit, reaction);
+            Record(target, decision, HitReactionTier.Flinch);
+            return HitReactionTier.Flinch;
+        }
         if (mode is RagdollMode.Active or RagdollMode.Limp && tier != HitReactionTier.Limp)
         {
             // Already on the floor / flying: just push the body that was hit.
@@ -160,13 +177,7 @@ public sealed class HitReactionSystem : EntitySystem
                 break;
 
             case HitReactionTier.Limp:
-                reaction.Dead = true;
-                reaction.KnockedDown = false;
-                if (hasRagdoll)
-                {
-                    _ragdolls.EnterLimp(target);
-                    _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
-                }
+                Die(target, hit, impulse);
                 break;
         }
 
@@ -202,6 +213,32 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.DownTime = 0f;
         reaction.Poise = 0f;
         return true;
+    }
+
+    /// <summary>Goes limp now (pushed by <paramref name="impulse"/> at the hit, if any).</summary>
+    private void Die(Entity target, in CharacterHitEvent hit, Vector3 impulse)
+    {
+        ref var reaction = ref target.Get<HitReactionComponent>();
+        reaction.Dead = true;
+        reaction.Dying = false;
+        reaction.KnockedDown = false;
+        if (!target.Has<RagdollComponent>()) return;
+        _ragdolls.EnterLimp(target);
+        if (impulse.LengthSquared() > 0f) _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
+        else if (target.Has<CombatMovementComponent>()) _ragdolls.QueueVelocity(target, target.Get<CombatMovementComponent>().Velocity);
+    }
+
+    /// <summary>Dying on its feet: the knees give a little more each moment, then it falls.</summary>
+    private void UpdateDying(Entity entity, ref HitReactionComponent reaction, float dt)
+    {
+        reaction.DyingLeft -= dt;
+        if (entity.Has<CombatMovementComponent>())
+        {
+            ref var move = ref entity.Get<CombatMovementComponent>();
+            move.Crouch = MathF.Min(0.8f, move.Crouch + dt * 0.6f);
+        }
+        if (reaction.DyingLeft > 0f) return;
+        Die(entity, new CharacterHitEvent(entity, "chest", default, Vector3.Zero, 0f, 0f, HitFlags.Lethal), Vector3.Zero);
     }
 
     private void Record(Entity target, HitReactionDecision decision, HitReactionTier applied)
@@ -249,6 +286,7 @@ public sealed class HitReactionSystem : EntitySystem
         {
             ref var reaction = ref entity.Get<HitReactionComponent>();
             reaction.Poise = MathF.Max(0f, reaction.Poise - reaction.PoiseRecovery * deltaTime);
+            if (reaction.Dying) { UpdateDying(entity, ref reaction, deltaTime); continue; }
             if (reaction.KnockedDown) UpdateKnockdown(entity, ref reaction, deltaTime);
         }
 
@@ -265,6 +303,16 @@ public sealed class HitReactionSystem : EntitySystem
 
         reaction.DownTime += dt;
         ref var ragdoll = ref entity.Get<RagdollComponent>();
+
+        // Gone limp on purpose (the ragdoll key): stays limp and down until the key is pressed again.
+        if (reaction.SelfRagdoll)
+        {
+            ragdoll.Muscle = 0f;
+            reaction.DownTime = 0f;
+            reaction.StillTime = 0f;
+            if (entity.Has<CombatMovementComponent>()) entity.Get<CombatMovementComponent>().GetUpRequested = false;
+            return;
+        }
 
         // Muscle comes back while lying there (dazed -> bracing), which also damps the tumble.
         ragdoll.Muscle = MathF.Min(reaction.RestoreMuscle, ragdoll.Muscle + dt * 0.25f);
@@ -301,7 +349,10 @@ public sealed class HitReactionSystem : EntitySystem
     /// <remarks>Do not use <paramref name="reaction"/> after this returns: the entity may have moved storage.</remarks>
     public void GetUp(Entity entity, ref HitReactionComponent reaction, float recoverySeconds = 0.7f)
     {
+        bool quick = recoverySeconds <= QuickRecoverySeconds + 1e-3f;
+        GetUpKind kind = GetUpKind.None;
         reaction.KnockedDown = false;
+        reaction.SelfRagdoll = false;
         reaction.StillTime = 0f;
         reaction.Poise = 0f;
 
@@ -320,6 +371,15 @@ public sealed class HitReactionSystem : EntitySystem
             Vector3 delta = (pelvis - rootWorld.GetTranslation()).ToFloat();
             Vector3 along = delta - up * Vector3.Dot(delta, up);
             transform.Position += along.ToDouble();
+            // Which way it lies picks the get-up key, and the body turns to line up with it: face down it faces the way its
+            // head points (up from hands and knees), face up the way its feet point (sitting up toward them).
+            if (!quick && TryLyingFacing(entity, up, out kind, out Vector3 heading))
+            {
+                Quaternion parentRot = Quaternion.Normalize(BoneColliderMath.ExtractRotation(rootWorld) * Quaternion.Inverse(Quaternion.Normalize(transform.Rotation)));
+                float yaw = CombatMovementSystem.YawOf(up, heading);
+                transform.Rotation = Quaternion.Normalize(Quaternion.Inverse(parentRot) * CombatMovementSystem.Orientation(up, yaw));
+                if (entity.Has<CombatMovementComponent>()) entity.Get<CombatMovementComponent>().Yaw = yaw;
+            }
             if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
 
             // Keep the pelvis where it lies for the recovery snapshot: its local offset compensates the root move.
@@ -327,12 +387,11 @@ public sealed class HitReactionSystem : EntitySystem
         }
 
         float muscle = reaction.RestoreMuscle, balance = reaction.RestoreBalance, poseMatch = reaction.RestorePoseMatch;
-        bool quick = recoverySeconds <= QuickRecoverySeconds + 1e-3f;
         _ragdolls.ExitRagdoll(entity, recoverySeconds); // may restructure the entity: re-fetch components below
         // Not a glide back to idle: the snapshot of where the body lies blends into the crouch, which holds until the snapshot
         // has blended in, then the crouch spring stands the body up (the 13-keyframe set has no prone or duck stage).
         if (entity.Has<CombatMovementComponent>())
-            CombatMovementSystem.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds);
+            CombatMovementSystem.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds, kind);
         if (entity.Has<RagdollComponent>())
         {
             ref var ragdoll = ref entity.Get<RagdollComponent>();
@@ -342,13 +401,69 @@ public sealed class HitReactionSystem : EntitySystem
         }
     }
 
+    /// <summary>The get-up picked last (tests, debug).</summary>
+    public GetUpKind LastGetUpKind { get; private set; }
+
+    /// <summary>
+    /// How the ragdoll lies: the pelvis' front (from the hip sockets and the spine) toward the floor is face down, toward the
+    /// sky face up. <paramref name="heading"/> is the ground direction the body should face to get up that way.
+    /// </summary>
+    public bool TryLyingFacing(Entity rig, Vector3 up, out GetUpKind kind, out Vector3 heading)
+    {
+        kind = GetUpKind.None; heading = Vector3.Zero;
+        _boneLookup.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _boneLookup);
+        if (!_boneLookup.TryGetValue("hips", out var hips) || !_boneLookup.TryGetValue("thigh.L", out var thighL)
+            || !_boneLookup.TryGetValue("thigh.R", out var thighR)) return false;
+        Entity upper = _boneLookup.TryGetValue("chest", out var c) ? c : _boneLookup.TryGetValue("spine", out var sp) ? sp : Entity.Null;
+        if (upper == Entity.Null) return false;
+        Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
+        Vector3 left = P(thighL) - P(thighR);
+        Vector3 along = P(upper) - P(hips);
+        if (left.LengthSquared() < 1e-6f || along.LengthSquared() < 1e-6f) return false;
+        // Rig frame: +X left, +Y up, +Z front, so front = left x up.
+        Vector3 front = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(left), Vector3.Normalize(along)));
+        kind = Vector3.Dot(front, up) < 0f ? GetUpKind.FaceDown : GetUpKind.FaceUp;
+        Vector3 headward = along - up * Vector3.Dot(along, up);
+        if (headward.LengthSquared() < 1e-6f) headward = front - up * Vector3.Dot(front, up); // sitting/kneeling upright
+        if (headward.LengthSquared() < 1e-6f) return false;
+        headward = Vector3.Normalize(headward);
+        heading = kind == GetUpKind.FaceDown ? headward : -headward;
+        LastGetUpKind = kind;
+        return true;
+    }
+
+    private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The ragdoll key: goes limp on the spot (an active ragdoll with no muscle that stays down), and a second press gets
+    /// up again through the face-down or face-up get-up.
+    /// </summary>
+    public void ToggleRagdoll(Entity entity)
+    {
+        if (!SkeletonHierarchy.IsAlive(entity) || !entity.Has<RagdollComponent>()) return;
+        if (entity.Has<HitReactionComponent>() && entity.Get<HitReactionComponent>().KnockedDown)
+        {
+            ref var r = ref entity.Get<HitReactionComponent>();
+            if (r.Dead) return;
+            if (!r.SelfRagdoll) return; // knocked down by something else: the usual get-up rules apply
+            r.SelfRagdoll = false;
+            GetUp(entity, ref r);
+            return;
+        }
+        if (!KnockDown(entity, 0f)) return;
+        entity.Get<HitReactionComponent>().SelfRagdoll = true;
+    }
+
     /// <summary>Revives a limp character (respawn, editor reset).</summary>
     public void Revive(Entity entity)
     {
         if (!entity.Has<HitReactionComponent>()) return;
         ref var reaction = ref entity.Get<HitReactionComponent>();
         reaction.Dead = false;
+        reaction.Dying = false;
         reaction.KnockedDown = false;
+        reaction.SelfRagdoll = false;
         reaction.Poise = 0f;
         _ragdolls.ExitRagdoll(entity, 0.4f);
     }

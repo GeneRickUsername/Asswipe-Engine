@@ -33,6 +33,13 @@ public struct HitReactionComponent : IComponent
     /// <summary>Seconds lying still before getting up.</summary>
     public float GetUpDelay;
 
+    /// <summary>
+    /// Delayed ragdoll (Overgrowth, <i>Animation Bootcamp</i> 15:31): a lethal hit that is not a big blow leaves the body
+    /// on its feet this long (s, +-40% at random), clutching the wound and buckling at the knees, before it goes limp. A
+    /// second hit in that time drops it at once. 0 = limp at once.
+    /// </summary>
+    public float DeathDelay;
+
     /// <summary>Stagger lost per second.</summary>
     public float PoiseRecovery;
 
@@ -50,6 +57,11 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float RestorePoseMatch;
     /// <summary>Keeps a knocked-down character on the floor (pain, unconsciousness, a requested ragdoll): no getting up.</summary>
     [YamlIgnore] public bool HeldDown;
+    /// <summary>Went limp with the ragdoll key: stays down until the key is pressed again.</summary>
+    [YamlIgnore] public bool SelfRagdoll;
+    /// <summary>Hit lethally and still standing (see <see cref="DeathDelay"/>): seconds left before the body goes limp.</summary>
+    [YamlIgnore] public bool Dying;
+    [YamlIgnore] public float DyingLeft;
 
     public HitReactionComponent()
     {
@@ -61,6 +73,7 @@ public struct HitReactionComponent : IComponent
         MaxFlinchDegrees = 28f;
         KnockdownMuscle = 0.15f;
         GetUpDelay = 1.0f;
+        DeathDelay = 0.9f;
         PoiseRecovery = 25f;
         PoiseBuildUp = 0.5f;
         Poise = 0f;

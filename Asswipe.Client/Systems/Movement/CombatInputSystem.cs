@@ -25,6 +25,7 @@ namespace Asswipe.Client.Systems.Movement;
 public sealed class CombatInputSystem : EntitySystem
 {
     [Dependency] private AimCameraSystem _aimCamera = default!;
+    [Dependency] private Asswipe.Client.Systems.Combat.HitReactionSystem _hitReactions = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -75;
@@ -42,14 +43,21 @@ public sealed class CombatInputSystem : EntitySystem
         Core.World.Query(in _combatCameras, (ref Asswipe.Shared.Components.Graphics.CameraComponent c) => combatCamera |= c.IsActive);
         combatCamera |= _aimCamera.Active;
         if (!combatCamera) return; // the dev fly camera owns WASD
+        bool ragdollKey = !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.Ragdoll);
+        _ragdollToggles.Clear();
         Core.World.Query(in _query, (Entity e, ref CombatMovementComponent move) =>
         {
             if (!move.PlayerControlled) return;
+            if (ragdollKey) _ragdollToggles.Add(e);
             Read(ref move);
             if (e.Has<CombatActionComponent>()) ReadCombat(ref e.Get<CombatActionComponent>());
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
         });
+        // After the query: going limp adds components (structural change).
+        foreach (var e in _ragdollToggles) _hitReactions.ToggleRagdoll(e);
     }
+
+    private readonly List<Arch.Core.Entity> _ragdollToggles = new();
 
     private void Read(ref CombatMovementComponent move)
     {

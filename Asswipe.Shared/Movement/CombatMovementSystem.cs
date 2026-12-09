@@ -265,6 +265,14 @@ public sealed class CombatMovementSystem : EntitySystem
 
         Vector3 forward = Forward(up, move.Yaw);
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, up));
+        // Getting up off the floor: the keys wait until the body is up in the crouch.
+        if (move.GetUpKind != GetUpKind.None)
+        {
+            move.GetUpTime += dt;
+            if (move.GetUpTime >= move.GetUpHold + move.GetUpRise) move.GetUpKind = GetUpKind.None;
+            else { move.Intent.Move = Vector2.Zero; move.Intent.Jump = false; move.Intent.Roll = false; move.Velocity = Vector3.Zero; }
+        }
+
         float vUp = Vector3.Dot(move.Velocity, up);
         Vector3 hVel = move.Velocity - up * vUp;
         // On a curved planet "up" turns a little as the character moves; don't let that leak into a vertical speed.
@@ -284,6 +292,16 @@ public sealed class CombatMovementSystem : EntitySystem
         // The direction the keys push this frame (unit, ground plane; zero with nothing held). Overgrowth movement reads them
         // relative to the camera; everything else relative to the body (tank) or the track.
         Vector3 wish = WishDirection(entity, in move, intent, up, forward, right, free, frame);
+
+        // ------------------------------------------------------------------ ledge hang / climb
+        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb)
+        {
+            StepLedge(entity, ref move, ref transform, pos, up, wish, intent, dt);
+            _rollWasHeld[entity] = move.Intent.Roll;
+            move.Intent.Jump = false;
+            return;
+        }
+        if (_ledgeCooldowns.TryGetValue(entity, out float lc)) { if (lc - dt <= 0f) _ledgeCooldowns.Remove(entity); else _ledgeCooldowns[entity] = lc - dt; }
 
         // ------------------------------------------------------------------ ground roll (Ctrl while running)
         bool canAct = move.Mode != MovementMode.WallRun && move.Maneuver == Maneuver.None && move.DashCooldownLeft <= 0f;
@@ -491,6 +509,23 @@ public sealed class CombatMovementSystem : EntitySystem
                 if (MathF.Abs(Vector3.Dot(dir, wall.Normal)) > 0.6f) continue;
                 StartWallRun(entity, ref move, wall.Normal, isFront: false, ref hVel, ref vUp);
                 break;
+            }
+        }
+
+        // Ledge grab: in the air (or running up a wall head-on), facing a wall whose top is within the hands' reach.
+        if (move.LedgeGrab && move.Maneuver == Maneuver.None && !_ledgeCooldowns.ContainsKey(entity)
+            && (move.Mode == MovementMode.Airborne || (move.Mode == MovementMode.WallRun && move.WallIsFront)) && !move.Grounded)
+        {
+            Vector3 toward = move.Mode == MovementMode.WallRun ? -move.WallNormal : forward;
+            if (Vector3.Dot(hVel, toward) > -0.5f && TryLedge(pos, up, toward, in move, out float top, out Vector3 ledgeNormal, out float ledgeDist))
+            {
+                GrabLedge(ref move, ref pos, up, top, ledgeNormal, ledgeDist);
+                transform.Position = pos;
+                transform.Rotation = Orientation(up, move.Yaw);
+                if (hasLoco) { ref var l = ref entity.Get<ProceduralLocomotionComponent>(); l.MoveSpeed = 0f; l.PendingTravel = 0f; }
+                _rollWasHeld[entity] = move.Intent.Roll;
+                move.Intent.Jump = false;
+                return;
             }
         }
 
@@ -886,12 +921,18 @@ public sealed class CombatMovementSystem : EntitySystem
     /// seconds (how long the snapshot takes to blend in) so the stand never stacks on that blend; <paramref name="quick"/>
     /// (the Overgrowth pop-up) stands straight away.
     /// </summary>
-    public static void BeginGetUp(ref CombatMovementComponent move, bool quick, float settle = 0f)
+    public static void BeginGetUp(ref CombatMovementComponent move, bool quick, float settle = 0f, GetUpKind kind = GetUpKind.None)
     {
         move.Maneuver = Maneuver.None;
         move.Velocity = Vector3.Zero;
         move.Crouch = 1f; move.CrouchVelocity = 0f; move.LandingPending = 0f;
-        move.CrouchHold = quick ? 0f : MathF.Max(0f, settle) + 0.35f;
+        move.GetUpKind = quick ? GetUpKind.None : kind;
+        move.GetUpTime = 0f;
+        // Face down or up: lying in that key while the ragdoll blends out, turning up off the floor into the crouch, then
+        // the crouch spring stands the body. Without a kind: straight from the ragdoll's snapshot into the crouch.
+        move.CrouchHold = quick ? 0f
+            : move.GetUpKind != GetUpKind.None ? move.GetUpHold + move.GetUpRise + 0.05f
+            : MathF.Max(0f, settle) + 0.35f;
     }
 
     private void Initialize(Entity entity, ref CombatMovementComponent move, in TransformComponent transform, Vector3 up)
@@ -939,11 +980,189 @@ public sealed class CombatMovementSystem : EntitySystem
     private static bool IsDisabled(Entity e)
     {
         if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return true;
-        if (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead)) return true;
+        if (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead || e.Get<HitReactionComponent>().Dying)) return true;
         if (e.Has<HealthComponent>() && e.Get<HealthComponent>().Dead) return true;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().Staggered) return true;
         return false;
     }
+
+    private readonly Dictionary<Entity, float> _ledgeCooldowns = new();
+    /// <summary>Seconds after letting go of a ledge before the hands catch one again.</summary>
+    public float LedgeCooldown = 0.45f;
+
+    /// <summary>
+    /// Finds a ledge in front: a wall face below its top, a walkable top within <see cref="CombatMovementComponent.LedgeMinHeight"/>
+    /// .. <see cref="CombatMovementComponent.LedgeMaxHeight"/> above the feet, and open air just above the lip (not a slot
+    /// under an overhang). <paramref name="top"/> is the top's height above the feet, <paramref name="normal"/> the face's
+    /// outward normal (horizontal), <paramref name="distance"/> the horizontal distance from the body centre to the face.
+    /// </summary>
+    public bool TryLedge(Vector3D<double> pos, Vector3 up, Vector3 toward, in CombatMovementComponent move, out float top, out Vector3 normal, out float distance)
+    {
+        top = 0f; normal = Vector3.Zero; distance = 0f;
+        toward -= up * Vector3.Dot(toward, up);
+        if (toward.LengthSquared() < 1e-6f) return false;
+        toward = Vector3.Normalize(toward);
+        float reach = BodyRadius + 0.55f;
+
+        // The face, a little under the lowest ledge we catch.
+        var low = (pos + (up * MathF.Max(0.5f, move.LedgeMinHeight - 0.2f)).ToDouble()).ToFloat();
+        if (!Core.WorldQuery.RaycastWorld(low, toward, reach, out var face) || MathF.Abs(Vector3.Dot(face.Normal, up)) > 0.5f) return false;
+        Vector3 n = face.Normal - up * Vector3.Dot(face.Normal, up);
+        if (n.LengthSquared() < 1e-6f) return false;
+        n = Vector3.Normalize(n);
+        Vector3 into = -n;
+        float inDist = face.Distance * MathF.Max(0.2f, Vector3.Dot(toward, into));
+
+        // Down onto the top just past the face.
+        float above = move.LedgeMaxHeight + 0.25f;
+        var origin = (pos + (up * above + into * (inDist + 0.12f)).ToDouble()).ToFloat();
+        float span = above - move.LedgeMinHeight + 0.15f;
+        if (!Core.WorldQuery.RaycastWorld(origin, -up, span, out var surface) || Vector3.Dot(surface.Normal, up) < 0.7f) return false;
+        float h = above - surface.Distance;
+        if (h < move.LedgeMinHeight || h > move.LedgeMaxHeight) return false;
+
+        // The face goes all the way up to the lip (a ray in just under it hits the same wall), and nothing is just above it.
+        var lipOrigin = (pos + (up * (h - 0.08f)).ToDouble()).ToFloat();
+        if (!Core.WorldQuery.RaycastWorld(lipOrigin, into, inDist + 0.3f, out var lip) || Vector3.Dot(lip.Normal, n) < 0.7f) return false;
+        var overOrigin = (pos + (up * (h + 0.15f)).ToDouble()).ToFloat();
+        if (Core.WorldQuery.RaycastWorld(overOrigin, into, lip.Distance + 0.3f, out _)) return false;
+        // Room to stand on top.
+        var standOrigin = (pos + (up * (h + 0.05f) + into * (lip.Distance + 0.35f)).ToDouble()).ToFloat();
+        if (Core.WorldQuery.RaycastWorld(standOrigin, up, 1.6f, out _)) return false;
+
+        top = h;
+        normal = n;
+        distance = lip.Distance;
+        return true;
+    }
+
+    /// <summary>Catches the ledge: faces it, hangs at <see cref="CombatMovementComponent.HangHeight"/> just off the face. A
+    /// low ledge (top well under the hang height) is pulled up onto straight away, from where the body is.</summary>
+    private void GrabLedge(ref CombatMovementComponent move, ref Vector3D<double> pos, Vector3 up, float top, Vector3 normal, float distance)
+    {
+        Vector3 into = -normal;
+        move.WallNormal = normal;
+        move.WallIsFront = true;
+        move.Yaw = YawOf(up, into);
+        move.Velocity = Vector3.Zero;
+        move.Grounded = false;
+        move.Maneuver = Maneuver.None;
+        move.Tilt = Vector2.Zero; move.TiltVelocity = Vector2.Zero;
+        move.Crouch = 0f; move.CrouchVelocity = 0f; move.LandingPending = 0f;
+        move.LedgeTime = 0f; move.ShimmyVelocity = 0f; move.ClimbRise = 0f; move.ClimbForward = 0f;
+        float hangDist = BodyRadius + 0.05f;
+        if (top < move.HangHeight - 0.35f)
+        {
+            // A mantle: no hang, straight into the pull-up from here.
+            move.Mode = MovementMode.LedgeClimb;
+            move.LedgeHeight = top;
+            move.LedgeDistance = distance;
+            return;
+        }
+        pos += (up * (top - move.HangHeight) + into * (distance - hangDist)).ToDouble();
+        move.Mode = MovementMode.LedgeHang;
+        move.LedgeHeight = move.HangHeight;
+        move.LedgeDistance = hangDist;
+    }
+
+    /// <summary>
+    /// Hanging: shimmy along the edge with the keys (relative to the camera, like walking), climb with Space or by pushing
+    /// into the wall, let go with Ctrl/C or by pushing away. Climbing: up first, then over the lip, then standing on top
+    /// out of a crouch (the crouch spring takes it from there).
+    /// </summary>
+    private void StepLedge(Entity entity, ref CombatMovementComponent move, ref TransformComponent transform, Vector3D<double> pos, Vector3 up, Vector3 wish, in MovementIntent intent, float dt)
+    {
+        Vector3 n = move.WallNormal, into = -n;
+        Vector3 left = Vector3.Normalize(Vector3.Cross(up, into));
+        bool hasLoco = entity.Has<ProceduralLocomotionComponent>();
+        move.Yaw = YawOf(up, into);
+        move.Grounded = false;
+        move.Tilt = Vector2.Zero; move.TiltVelocity = Vector2.Zero;
+        move.LedgeTime += dt;
+
+        if (move.Mode == MovementMode.LedgeHang)
+        {
+            float push = Vector3.Dot(wish, into), away = Vector3.Dot(wish, n);
+            if (intent.Duck || (away > 0.7f && move.LedgeTime > 0.25f))
+            {
+                // Let go.
+                move.Mode = MovementMode.Airborne;
+                move.Velocity = n * 1.2f;
+                _ledgeCooldowns[entity] = LedgeCooldown;
+            }
+            else if ((intent.Jump || push > 0.7f) && move.LedgeTime > 0.2f)
+            {
+                move.Mode = MovementMode.LedgeClimb;
+                move.LedgeTime = 0f;
+                move.ClimbRise = 0f; move.ClimbForward = 0f;
+                move.ShimmyVelocity = 0f;
+                move.Velocity = Vector3.Zero;
+            }
+            else
+            {
+                // Shimmy: the hands move along the edge only while the edge goes on that way.
+                float target = Vector3.Dot(wish, left) * move.ShimmySpeed;
+                if (MathF.Abs(target) > 1e-3f)
+                {
+                    bool goesOn = TryLedge(pos + (left * (MathF.Sign(target) * 0.35f)).ToDouble(), up, into, in move, out float aheadTop, out _, out _);
+                    if (!goesOn || MathF.Abs(aheadTop - move.HangHeight) > 0.25f) target = 0f;
+                }
+                float accel = 8f * dt;
+                move.ShimmyVelocity += Math.Clamp(target - move.ShimmyVelocity, -accel, accel);
+                pos += (left * (move.ShimmyVelocity * dt)).ToDouble();
+                move.LedgeTravel += move.ShimmyVelocity * dt;
+
+                // Stay on the edge (it may slope or bend); let go if it is gone.
+                if (TryLedge(pos, up, into, in move, out float top, out Vector3 normal, out float distance))
+                {
+                    pos += (up * (top - move.HangHeight) + into * (distance - move.LedgeDistance)).ToDouble();
+                    move.WallNormal = normal;
+                    move.Velocity = left * move.ShimmyVelocity;
+                }
+                else
+                {
+                    move.Mode = MovementMode.Airborne;
+                    move.Velocity = Vector3.Zero;
+                    _ledgeCooldowns[entity] = LedgeCooldown;
+                }
+            }
+        }
+        else
+        {
+            // Pull-up: rise to the top, then over the lip (they overlap a little), then stand.
+            float t = move.ClimbProgress;
+            // The hands stay on the edge while the shoulders come up to it, so the rise is slow enough for the arms to
+            // reach down to the edge (about shoulder height when the body starts over it).
+            float rise = move.LedgeHeight * SmoothStep(t / 0.85f);
+            float over = (move.LedgeDistance + BodyRadius + 0.1f) * SmoothStep((t - 0.35f) / 0.65f);
+            pos += (up * (rise - move.ClimbRise) + into * (over - move.ClimbForward)).ToDouble();
+            float dRise = rise - move.ClimbRise;
+            move.ClimbRise = rise; move.ClimbForward = over;
+            move.Velocity = up * (dRise / MathF.Max(dt, 1e-4f));
+            if (t >= 1f)
+            {
+                move.Mode = MovementMode.Free;
+                move.Grounded = true;
+                move.Velocity = Vector3.Zero;
+                // Up out of a crouch: the crouch spring stands the body the rest of the way.
+                move.Crouch = 1f; move.CrouchVelocity = 0f; move.CrouchHold = 0.05f;
+                _ledgeCooldowns[entity] = LedgeCooldown;
+            }
+        }
+
+        if (move.Mode == MovementMode.Airborne) move.WallRunTime = 0f;
+        transform.Position = pos;
+        transform.Rotation = Orientation(up, move.Yaw);
+        if (hasLoco)
+        {
+            ref var loco = ref entity.Get<ProceduralLocomotionComponent>();
+            loco.MoveSpeed = 0f;
+            loco.PendingTravel = 0f;
+            loco.Sneak = Math.Clamp(move.Crouch, 0f, 1f);
+        }
+    }
+
+    private static float SmoothStep(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3f - 2f * x); }
 
     private void StartWallRun(Entity entity, ref CombatMovementComponent move, Vector3 normal, bool isFront, ref Vector3 hVel, ref float vUp)
     {
