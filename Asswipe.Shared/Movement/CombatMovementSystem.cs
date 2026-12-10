@@ -608,26 +608,31 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 n = move.WallNormal;
             bool stillOnWall = TryWall(chest, -n, out var wall, BodyRadius + 0.9f) && Vector3.Dot(wall.Normal, n) > 0.8f;
             Vector3 tangent = hVel - n * Vector3.Dot(hVel, n);
-            // Steering: the keys bend the run along the wall (left or right), so a climb can turn into a diagonal run.
+            // The run lives on its momentum, not a timer: nothing on the wall adds speed. The wall drags on the run
+            // (WallRunFriction), gravity pulls on it, and it comes off once it has run out of speed.
+            float planeSpeed = MathF.Sqrt(tangent.LengthSquared() + vUp * vUp);
+            // Steering: the keys bend the run along the wall (left or right), so a climb can turn into a diagonal run. They
+            // only turn the speed the run already has (or brake it); they never add to it.
             Vector3 wishAlong = wish - n * Vector3.Dot(wish, n);
-            if (wishAlong.LengthSquared() > 0.04f && !move.WallIsFront)
+            if (wishAlong.LengthSquared() > 0.04f)
             {
-                tangent += wishAlong * (4f * dt);
-                float cap = move.RunSpeed * 1.25f;
-                if (tangent.Length() > cap) tangent = Vector3.Normalize(tangent) * cap;
+                tangent += wishAlong * ((move.WallIsFront ? 3f : 4f) * dt);
+                float steered = MathF.Sqrt(tangent.LengthSquared() + vUp * vUp);
+                if (steered > planeSpeed && steered > 1e-4f)
+                {
+                    float k = planeSpeed / steered;
+                    tangent *= k;
+                    if (vUp > 0f) vUp *= k;
+                }
             }
-            else if (move.WallIsFront && wishAlong.LengthSquared() > 0.04f)
-            {
-                tangent += wishAlong * (3f * dt);
-            }
+            // Friction along the wall: the run slows steadily, so a faster entry runs further.
+            float along = tangent.Length();
+            if (along > 1e-4f) tangent *= MathF.Max(0f, along - move.WallRunFriction * dt) / along;
             UpdateWallDirection(ref move, tangent, vUp);
+            // Out of momentum: too slow along the wall (and not still carried up it), or sliding down it.
             bool tooSlow = !move.WallIsFront && tangent.Length() < move.WallRunMinSpeed * 0.5f && vUp < 1f;
-            // A side run does not stop on a timer: past WallRunMaxTime it gets heavier (below) until it is sliding down the
-            // wall, and comes off once it is falling. (A hard stop at the time limit dropped it off mid-run, and the air
-            // catch put it straight back on: a stop-start every second or so.)
             bool falling = !move.WallIsFront && vUp < -2.5f;
-            bool spent = move.WallRunTime > move.WallRunMaxTime * 3f;
-            if (!stillOnWall || spent || (move.WallIsFront && vUp <= 0f) || tooSlow || falling)
+            if (!stillOnWall || (move.WallIsFront && vUp <= 0f) || tooSlow || falling)
             {
                 if (move.WallIsFront && stillOnWall)
                 {
@@ -647,9 +652,18 @@ public sealed class CombatMovementSystem : EntitySystem
             {
                 // Lighter on a run along the wall, heavier going straight up it, anything between a blend.
                 gravityScale = float.Lerp(move.WallRunGravityScale, move.WallClimbGravityScale, move.WallVertical);
-                // Past the run's time the wall stops holding the body up: gravity eases back to full over another run time.
-                float tired = Math.Clamp((move.WallRunTime - move.WallRunMaxTime) / MathF.Max(0.1f, move.WallRunMaxTime), 0f, 1f);
-                gravityScale = float.Lerp(gravityScale, 1f, tired * tired * (3f - 2f * tired));
+                // The wall only holds the body up while it is moving fast along it: as the run slows, gravity eases back to
+                // full and the run sags down the wall until it comes off. (Full hold from 1.5x WallRunMinSpeed, none at 0.5x.)
+                if (!move.WallIsFront)
+                {
+                    float carried = MathF.Sqrt(tangent.LengthSquared() + MathF.Max(0f, vUp) * MathF.Max(0f, vUp)); // speed along and up it
+                    float hold = Math.Clamp((carried - move.WallRunMinSpeed * 0.5f) / MathF.Max(0.1f, move.WallRunMinSpeed), 0f, 1f);
+                    hold = hold * hold * (3f - 2f * hold);
+                    gravityScale = float.Lerp(1f, gravityScale, hold);
+                    // A fast run barely sinks (feet pushing on the wall); a slow one is let slide until it is falling and
+                    // comes off. So the run's length comes from its speed, never from how long it has been on the wall.
+                    vUp = MathF.Max(vUp, float.Lerp(-4f, -0.4f, hold));
+                }
                 // On the wall plane, held at the run distance (the feet reach the wall below the body).
                 float err = wall.Distance - move.WallRunDistance;
                 hVel = tangent - n * Math.Clamp(err * 6f, -1.8f, 1.8f); // eased in from where the run caught the wall
