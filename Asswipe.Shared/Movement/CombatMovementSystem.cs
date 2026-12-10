@@ -225,6 +225,7 @@ public sealed class CombatMovementSystem : EntitySystem
             move.GetUpMove = move.Intent.Move;
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Mode = MovementMode.Disabled;
+            move.SquaredUp = false; // no combat stance on a body that is down, staggered or dying
             move.Velocity = Vector3.Zero;
             move.Intent = default;
             move.Maneuver = Maneuver.None;
@@ -308,6 +309,7 @@ public sealed class CombatMovementSystem : EntitySystem
         // ------------------------------------------------------------------ ledge hang / climb
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb)
         {
+            move.SquaredUp = false;
             StepLedge(entity, ref move, ref transform, pos, up, wish, intent, dt);
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Intent.Jump = false;
@@ -316,6 +318,7 @@ public sealed class CombatMovementSystem : EntitySystem
         // ------------------------------------------------------------------ climbing
         if (move.Mode == MovementMode.Climb)
         {
+            move.SquaredUp = false;
             StepClimb(entity, ref move, ref transform, pos, up, intent, dt);
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Intent.Jump = false;
@@ -328,6 +331,7 @@ public sealed class CombatMovementSystem : EntitySystem
             && !_ledgeCooldowns.ContainsKey(entity) && TryGripEdge(pos, up, forward, wish, in move, out float gripTop, out Vector3 gripNormal, out float gripDist)
             && (gripTop >= move.HangHeight - 0.35f || PushesUp(intent, wish, -gripNormal))) // a low edge (a mantle) only when going up
         {
+            move.SquaredUp = false;
             GrabLedge(ref move, ref pos, up, gripTop, gripNormal, gripDist, PushesUp(intent, wish, -gripNormal));
             transform.Position = pos;
             transform.Rotation = Orientation(up, move.Yaw);
@@ -776,16 +780,23 @@ public sealed class CombatMovementSystem : EntitySystem
             if (clamped != along) { pos += (frame.Along * (clamped - along)).ToDouble(); hVel -= frame.Along * Vector3.Dot(hVel, frame.Along); }
         }
 
+        // Woozy (KnockoutSystem): the feet go where the sway takes them, trying to stay under the body, more than where the keys say.
+        if (move.Woozy > 0f && move.Grounded && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane)
+        {
+            Vector3 stumble = move.StumbleVelocity - up * Vector3.Dot(move.StumbleVelocity, up);
+            hVel = Vector3.Lerp(hVel, stumble, Math.Clamp(move.Woozy, 0f, 1f) * MathF.Min(1f, 12f * dt));
+        }
         move.Velocity = hVel + up * vUp;
         if (free && move.Mode != MovementMode.WallRun) move.Mode = move.Grounded ? MovementMode.Free : MovementMode.Airborne;
 
         // ------------------------------------------------------------------ write back
         transform.Position = pos;
         // Target override: close to another character the body squares up to them (after whatever turned it above), as
-        // long as it is on its feet and free to turn. The keys still move it, so it circles and backs off facing them.
-        // Not while running past or fleeing (above FaceTargetMaxSpeed), wall running, in the air or rolling.
+        // long as it is actively fighting: on its feet, free to turn, and doing nothing else. The keys still move it, so it
+        // circles and backs off facing them. Not while running past or fleeing (above FaceTargetMaxSpeed), wall running, in
+        // the air, rolling, getting up off the floor or reeling from a knockout (and never while down: see IsDisabled).
         move.SquaredUp = move.HasFaceTarget && free && move.Grounded && move.Maneuver == Maneuver.None
-            && move.Mode is MovementMode.Free or MovementMode.Lane && move.GetUpKind == GetUpKind.None
+            && move.Mode is MovementMode.Free or MovementMode.Lane && !move.GettingUp && move.Woozy < 0.25f
             && hVel.Length() <= move.FaceTargetMaxSpeed;
         if (move.SquaredUp)
         {
@@ -1035,7 +1046,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         Maneuver.Roll => 1f,
         Maneuver.AirFlip => 0.6f,
-        _ => duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f,
+        _ => MathF.Min(1f, (duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f) + MathF.Max(0f, move.WoozyCrouch)),
     };
 
     /// <summary>
@@ -1769,6 +1780,7 @@ public sealed class CombatMovementSystem : EntitySystem
             want = new Vector2(Vector3.Dot(accel, forward), Vector3.Dot(accel, left)) * move.TiltPerAcceleration;
             float len = want.Length();
             if (len > move.MaxTilt && len > 1e-5f) want *= move.MaxTilt / len;
+            want += move.LeanOffset;
         }
         float x = move.Tilt.X, vx = move.TiltVelocity.X, y = move.Tilt.Y, vy = move.TiltVelocity.Y;
         Asswipe.Shared.Animation.SpringDamper.Step(ref x, ref vx, want.X, move.TiltFrequency, move.TiltDamping, dt);

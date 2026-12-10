@@ -348,6 +348,17 @@ public sealed partial class CombatActionSystem : EntitySystem
         return kick;
     }
 
+    /// <summary>Where a character's body is: its pelvis while it lies in its ragdoll, else its root.</summary>
+    public static Vector3D<double> BodyPosition(Entity o, in TransformComponent ot)
+    {
+        if (o.Has<RagdollComponent>() && o.Get<RagdollComponent>() is { HasRootBody: true } r && r.Mode is RagdollMode.Active or RagdollMode.Limp)
+            return r.RootBodyPosition;
+        return ot.Position;
+    }
+
+    /// <summary>A living opponent lying in its ragdoll (knocked down, out cold): only a kick reaches it.</summary>
+    public static bool IsDown(Entity o) => SkeletonHierarchy.IsAlive(o) && Asswipe.Client.Systems.Combat.TargetAwarenessSystem.IsDown(o);
+
     /// <summary>Horizontal distance to the nearest living character in front (float.MaxValue when none).</summary>
     public float NearestOpponent(Entity e, out Entity target)
     {
@@ -361,7 +372,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         {
             if (o == e || o.Has<DeadComponent>()) return;
             if (o.Has<HitReactionComponent>() && o.Get<HitReactionComponent>().Dead) return;
-            Vector3 to = (ot.Position - t.Position).ToFloat();
+            Vector3 to = (BodyPosition(o, ot) - t.Position).ToFloat();
             to -= up * Vector3.Dot(to, up);
             float d = to.Length();
             if (d < 1e-3f || d >= best || d > 4f) return;

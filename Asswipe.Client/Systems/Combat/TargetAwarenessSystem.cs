@@ -30,7 +30,7 @@ public sealed class TargetAwarenessSystem : EntitySystem
     public float EyeHeight = 1.62f;
 
     private readonly QueryDescription _characters = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
-    private readonly List<(Entity E, Vector3D<double> Pos, Vector3 Up, Vector3 Facing, bool Alive)> _all = new();
+    private readonly List<(Entity E, Vector3D<double> Pos, Vector3 Up, Vector3 Facing, bool Alive, bool Living)> _all = new();
     private readonly Dictionary<Entity, Entity> _heads = new();
     private readonly Dictionary<string, Entity> _scratch = new(StringComparer.Ordinal);
 
@@ -44,7 +44,11 @@ public sealed class TargetAwarenessSystem : EntitySystem
         {
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
             Vector3 facing = Vector3.Transform(Vector3.UnitZ, t.Rotation);
-            _all.Add((e, t.Position, up, facing, !Disabled(e)));
+            // A living body that is down (ragdolled) is still a target, where its body lies (not where it fell from).
+            var at = t.Position;
+            if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>() is { HasRootBody: true } r && r.Mode is RagdollMode.Active or RagdollMode.Limp)
+                at = r.RootBodyPosition;
+            _all.Add((e, at, up, facing, !Disabled(e), !Dead(e)));
         });
         LastTargets.Clear();
 
@@ -53,19 +57,22 @@ public sealed class TargetAwarenessSystem : EntitySystem
             ref var move = ref me.E.Get<CombatMovementComponent>();
             move.HasLookTarget = false;
             move.HasFaceTarget = false;
-            if (!me.Alive) continue;
+            move.FaceTargetDown = false;
+            // Only while it can fight: not down, dying, or on its way up off the floor.
+            if (!me.Alive || move.GettingUp) continue;
             float cosArc = MathF.Cos(LookArc * MathF.PI / 180f);
             Entity look = Entity.Null, face = Entity.Null;
             float bestLook = float.MaxValue, bestFace = float.MaxValue;
             Vector3D<double> lookAt = default, faceAt = default;
+            bool faceDown = false;
             foreach (var other in _all)
             {
-                if (other.E == me.E || !other.Alive) continue;
+                if (other.E == me.E || !other.Living) continue;
                 Vector3 to = (other.Pos - me.Pos).ToFloat();
                 to -= me.Up * Vector3.Dot(to, me.Up);
                 float d = to.Length();
                 if (d < 1e-3f) continue;
-                if (d <= move.FaceTargetRange && d < bestFace) { bestFace = d; face = other.E; faceAt = other.Pos; }
+                if (d <= move.FaceTargetRange && d < bestFace) { bestFace = d; face = other.E; faceAt = other.Pos; faceDown = !other.Alive; }
                 if (d <= move.LookTargetRange && d < bestLook && Vector3.Dot(to / d, me.Facing) >= cosArc)
                 {
                     bestLook = d; look = other.E;
@@ -73,7 +80,7 @@ public sealed class TargetAwarenessSystem : EntitySystem
                 }
             }
             if (look != Entity.Null) { move.HasLookTarget = true; move.LookTarget = lookAt; }
-            if (face != Entity.Null) { move.HasFaceTarget = true; move.FaceTarget = faceAt; }
+            if (face != Entity.Null) { move.HasFaceTarget = true; move.FaceTarget = faceAt; move.FaceTargetDown = faceDown; move.FaceTargetEntity = face; }
             if (look != Entity.Null || face != Entity.Null) LastTargets[me.E] = (look, face);
         }
         if (_heads.Count > 256) _heads.Clear();
@@ -93,6 +100,14 @@ public sealed class TargetAwarenessSystem : EntitySystem
             ? SkeletonHierarchy.ComputeWorldMatrix(head).GetTranslation()
             : pos + (up * EyeHeight).ToDouble();
     }
+
+    /// <summary>Dead or dying: no longer anyone's target.</summary>
+    public static bool Dead(Entity e) =>
+        e.Has<DeadComponent>() || (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().Dead || e.Get<HitReactionComponent>().Dying));
+
+    /// <summary>A living character lying in its ragdoll (knocked down, out cold).</summary>
+    public static bool IsDown(Entity e) =>
+        !Dead(e) && e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp;
 
     private static bool Disabled(Entity e)
     {

@@ -67,11 +67,15 @@ public sealed partial class CombatActionSystem
         float dist = -1f;
         int best = -1;
         float bestScore = float.MinValue;
+        // Someone lying on the floor in front: any press is a kick at them (fists don't reach the floor).
+        float downDist = NearestOpponent(e, out Entity nearest);
+        bool down = nearest != Entity.Null && IsDown(nearest) && downDist <= DownKickRange;
         foreach (int i in candidates)
         {
             if (i < 0 || i >= w.Moves.Count) continue;
             var m = w.Moves[i];
             float score;
+            if (down && m.Limb is AttackLimb.FootL or AttackLimb.FootR) { score = 20f; goto scored; }
             if (m.HasRange)
             {
                 if (dist < 0f) dist = NearestOpponent(e, out _);
@@ -116,8 +120,11 @@ public sealed partial class CombatActionSystem
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
         float d = NearestOpponent(e, out var target);
-        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches.
-        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - RangedContactDistance - atk.Lunge, 0f, 0.8f) : 0f;
+        a.StrikeTarget = target;
+        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches (at a body lying on
+        // the floor, a little closer: the kick comes down onto it).
+        float contact = target != Entity.Null && IsDown(target) ? DownContactDistance : RangedContactDistance;
+        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - contact - atk.Lunge, 0f, 0.8f) : 0f;
         LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
         SquareUp(e, target);
         Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
@@ -125,6 +132,10 @@ public sealed partial class CombatActionSystem
 
     /// <summary>Centre-to-centre distance (m) at which a kick lands with the leg out (its lunge makes up the rest).</summary>
     public float RangedContactDistance = 1.1f;
+    /// <summary>The same for a kick down at a body lying on the floor (to its pelvis).</summary>
+    public float DownContactDistance = 0.65f;
+    /// <summary>A body lying this close (m) in front turns any press into a kick at it.</summary>
+    public float DownKickRange = 2.4f;
 
     private static void EndMoves(ref CombatActionComponent a)
     {

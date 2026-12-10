@@ -72,6 +72,8 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveDirection QueuedDirection;
     /// <summary>Bound: the other side of the bind, whether this side is the attacker, and the strike weight held.</summary>
     [YamlIgnore] public Entity BindWith;
+    /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
+    [YamlIgnore] public Entity StrikeTarget;
     [YamlIgnore] public bool BindAttacker;
     [YamlIgnore] public float BindStrike;
     /// <summary>Speed multiplier of the actions (agility), refreshed each frame.</summary>

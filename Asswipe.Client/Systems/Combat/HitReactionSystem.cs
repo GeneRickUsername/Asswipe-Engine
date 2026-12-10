@@ -58,6 +58,9 @@ public sealed class HitReactionSystem : EntitySystem
     /// <summary>Angular velocity (rad/s) per N·s of impulse (perpendicular lever), before <see cref="HitReactionComponent.FlinchStrength"/>.</summary>
     public float FlinchGain { get; set; } = 0.7f;
 
+    /// <summary>Share of the limb spin (RagdollSystem.QueueLimbImpact) a hit on a body already down gives.</summary>
+    public float DownLimbImpactShare { get; set; } = 0.5f;
+
     /// <summary>Last decisions (tests, console, profiler).</summary>
     public readonly List<(Entity Target, HitReactionDecision Decision, HitReactionTier Applied)> RecentDecisions = new();
 
@@ -148,6 +151,7 @@ public sealed class HitReactionSystem : EntitySystem
         {
             // Already on the floor / flying: just push the body that was hit.
             _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
+            _ragdolls.QueueLimbImpact(target, impulse * DownLimbImpactShare);
             if (reaction.KnockedDown) reaction.StillTime = 0f;
             Record(target, decision, mode == RagdollMode.Limp ? HitReactionTier.Limp : HitReactionTier.Knockdown);
             return mode == RagdollMode.Limp ? HitReactionTier.Limp : HitReactionTier.Knockdown;
@@ -174,6 +178,7 @@ public sealed class HitReactionSystem : EntitySystem
                 // old exit with no recovery snapped the hit limb back to the animation for one frame first).
                 KnockDown(target, decision.Muscle);
                 _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
+                _ragdolls.QueueLimbImpact(target, impulse);
                 break;
 
             case HitReactionTier.Limp:
@@ -229,7 +234,11 @@ public sealed class HitReactionSystem : EntitySystem
         if (!target.Has<RagdollComponent>()) return;
         _ragdolls.EnterLimp(target);
         if (target.Has<CombatMovementComponent>()) _ragdolls.QueueVelocity(target, target.Get<CombatMovementComponent>().Velocity);
-        if (impulse.LengthSquared() > 0f) _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
+        if (impulse.LengthSquared() > 0f)
+        {
+            _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
+            _ragdolls.QueueLimbImpact(target, impulse);
+        }
     }
 
     /// <summary>Dying on its feet: the knees give a little more each moment, then it falls.</summary>

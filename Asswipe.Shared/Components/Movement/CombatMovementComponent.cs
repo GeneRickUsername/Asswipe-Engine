@@ -286,6 +286,15 @@ public struct CombatMovementComponent : IComponent
     /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
     /// takes the combat stance.</summary>
     [YamlIgnore] public bool SquaredUp;
+    /// <summary>Set each frame by KnockoutSystem: how woozy the character is (0..1). It drops the combat stance, takes the
+    /// feet off the keys toward <see cref="StumbleVelocity"/> by that much, and bends the knees by <see cref="WoozyCrouch"/>.</summary>
+    [YamlIgnore] public float Woozy;
+    /// <summary>World ground velocity (m/s) the stumbling feet take while woozy (catching the sway).</summary>
+    [YamlIgnore] public Vector3 StumbleVelocity;
+    /// <summary>Extra crouch spring target while woozy (the knees going).</summary>
+    [YamlIgnore] public float WoozyCrouch;
+    /// <summary>Extra body lean (degrees, body frame: X forward, Y left) on top of the acceleration tilt (the woozy sway).</summary>
+    [YamlIgnore] public Vector2 LeanOffset;
     /// <summary>Set by the combat layer while a strike is out (active, recovering, bound): the facing is committed to it
     /// and squaring up doesn't turn the body after an opponent who moves off the line.</summary>
     [YamlIgnore] public bool Committed;
@@ -298,6 +307,9 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public Vector3 CrashVelocity;
     /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
     [YamlIgnore] public bool HasFaceTarget;
+    /// <summary>The face target is a living body that is down (ragdolled): <see cref="FaceTarget"/> is where it lies.</summary>
+    [YamlIgnore] public bool FaceTargetDown;
+    [YamlIgnore] public Entity FaceTargetEntity;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> FaceTarget;
     [YamlIgnore] public bool HasLookTarget;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> LookTarget;
@@ -309,6 +321,8 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public GetUpKind GetUpKind;
     [YamlIgnore] public float GetUpTime;
     /// <summary>Get-up progress off the floor: 0 lying in the get-up key, 1 up in the crouch.</summary>
+    /// <summary>On the way up off the floor (lying in the get-up key, turning up, or held in the crouch before the stand).</summary>
+    public readonly bool GettingUp => GetUpKind != GetUpKind.None || GetUpSpring;
     public readonly float GetUpRiseProgress => GetUpKind == GetUpKind.None ? 1f : Math.Clamp((GetUpTime - GetUpHold) / MathF.Max(0.05f, GetUpRise), 0f, 1f);
     /// <summary>Ledge: top above the feet (m) when the hang or climb began.</summary>
     [YamlIgnore] public float LedgeHeight;
