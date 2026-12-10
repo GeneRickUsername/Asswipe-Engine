@@ -42,7 +42,7 @@ public sealed partial class PoseGraphEditorSystem
         string? keep = _addPose >= 0 && _addPose < _poseIds.Count ? _poseIds[_addPose] : null;
         string? keepLegs = _addLegs >= 0 && _addLegs < _poseIds.Count ? _poseIds[_addLegs] : null;
         _poseIds.Clear();
-        _poseIds.AddRange(Proto.EnumeratePrototypes<PosePrototype>().Select(p => p.ID).OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
+        _poseIds.AddRange(Proto.EnumeratePrototypes<PosePrototype>().Select(p => p.ID).Where(id => !id.StartsWith("__", StringComparison.Ordinal)).OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
         _addPose = keep != null ? _poseIds.IndexOf(keep) : -1;
         if (_addPose < 0) _addPose = Math.Max(0, _poseIds.FindIndex(id => id.StartsWith("Atk_", StringComparison.Ordinal)));
         _addLegs = keepLegs != null ? _poseIds.IndexOf(keepLegs) : -1;

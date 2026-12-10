@@ -23,7 +23,8 @@ namespace Asswipe.Client.Systems.Movement;
 /// Long falls. A character that has been falling fast for too long (off the edge of the arena, down a pit) turns into a
 /// flailing active ragdoll that keeps its momentum, driven by a three-pose animation the ragdoll's muscles track:
 /// <list type="bullet">
-/// <item><see cref="FlailPose"/>: arms and legs windmilling (with a procedural swing on top) while nothing is near;</item>
+/// <item><see cref="FlailPoses"/>: three flail poses the body cycles through (A, B, C, A, ...) every
+/// <see cref="FlailCycleTime"/>, with a light procedural swing on top, while nothing is near;</item>
 /// <item><see cref="ProtectPose"/>: arms wrapped over the head, knees up, when any surface comes within
 /// <see cref="ProtectRange"/>;</item>
 /// <item><see cref="BracePose"/>: arms straight out in front to take the hit, when a surface is close in front of the chest
@@ -41,7 +42,12 @@ public sealed class FallSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -51;
 
-    public const string FlailPose = "Fall_Flail";
+    /// <summary>The flail keys, cycled in order and back to the first (each a full pose: arms and legs somewhere new).</summary>
+    public static readonly string[] FlailPoses = { "Fall_Flail_A", "Fall_Flail_B", "Fall_Flail_C" };
+    /// <summary>Seconds to travel from one flail key to the next.</summary>
+    public float FlailCycleTime { get; set; } = 0.32f;
+    /// <summary>Share of the old procedural windmill kept on top of the flail keys (0 = the keys alone).</summary>
+    public float FlailSwing { get; set; } = 0.35f;
     public const string ProtectPose = "Fall_ProtectHead";
     public const string BracePose = "Fall_Brace";
 
@@ -385,7 +391,7 @@ public sealed class FallSystem : EntitySystem
             // On the floor: only what the reactions ask for, over whatever the body was doing (its tension relaxes the rest).
             // The clutch (NerveSystem) owns the arms while it holds: the writhe pose and the arm swings give way to it.
             float free = 1f - Math.Clamp(state.Clutch, 0f, 1f);
-            if (state.Writhe > 0.001f && free > 0.01f && ev.Poses.TryGet(FlailPose, out var writhePose)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, writhePose, state.Writhe * 0.6f * free);
+            if (state.Writhe > 0.001f && free > 0.01f) BlendFlailCycle(ev, state.Time * 0.5f, state.Writhe * 0.6f * free);
             if (state.HeadGuard > 0.001f && ev.Poses.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard * free);
             if (state.FaceGuard > 0.001f && ev.Poses.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard * free);
             if (state.Writhe <= 0.01f) return;
@@ -405,18 +411,53 @@ public sealed class FallSystem : EntitySystem
         }
 
         float flail = MathF.Max(0f, 1f - state.Protect - state.Brace);
-        if (ev.Poses.TryGet(FlailPose, out var flailPose)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, flailPose, 1f);
+        BlendFlailCycle(ev, state.Time, 1f);
         if (state.Protect > 0.001f && ev.Poses.TryGet(ProtectPose, out var protect)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, protect, state.Protect);
         if (state.Brace > 0.001f && ev.Poses.TryGet(BracePose, out var brace)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, brace, state.Brace);
 
         // Windmill on top of the flail pose: the arms swing round in opposite phase, the legs pedal.
         if (flail <= 0.01f) return;
         SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
-        float t = state.Time * 7.5f;
-        Swing(rig, ev, "upper_arm.L", MathF.Sin(t) * 55f * flail);
-        Swing(rig, ev, "upper_arm.R", MathF.Sin(t + MathF.PI) * 55f * flail);
-        Swing(rig, ev, "thigh.L", MathF.Sin(t * 0.8f) * 25f * flail);
-        Swing(rig, ev, "thigh.R", MathF.Sin(t * 0.8f + MathF.PI) * 25f * flail);
+        float t = state.Time * 7.5f, swing = flail * FlailSwing;
+        if (swing <= 0.001f) return;
+        Swing(rig, ev, "upper_arm.L", MathF.Sin(t) * 55f * swing);
+        Swing(rig, ev, "upper_arm.R", MathF.Sin(t + MathF.PI) * 55f * swing);
+        Swing(rig, ev, "thigh.L", MathF.Sin(t * 0.8f) * 25f * swing);
+        Swing(rig, ev, "thigh.R", MathF.Sin(t * 0.8f + MathF.PI) * 25f * swing);
+    }
+
+    /// <summary>Which two flail keys are mixed at <paramref name="time"/> and how far between them (tests, debug).</summary>
+    public (int From, int To, float T) FlailPhase(float time)
+    {
+        int n = FlailPoses.Length;
+        float cycle = MathF.Max(0.05f, FlailCycleTime);
+        float p = time / cycle;
+        if (!float.IsFinite(p) || p < 0f) p = 0f;
+        int from = (int)MathF.Floor(p) % n;
+        float t = p - MathF.Floor(p);
+        t = t * t * (3f - 2f * t); // ease in and out of every key, so the limbs reverse smoothly
+        return (from, (from + 1) % n, t);
+    }
+
+    /// <summary>
+    /// Lerps the working bones toward the flail cycle at <paramref name="time"/>: the two neighbouring keys, baked for this
+    /// rig (their effector chains solved), mixed by the eased phase. Without a bake it falls back on the compiled poses.
+    /// </summary>
+    private void BlendFlailCycle(in PoseEvaluationEvent ev, float time, float weight)
+    {
+        var (from, to, t) = FlailPhase(time);
+        if (ev.Baked != null)
+        {
+            var a = ev.Bake(FlailPoses[from]);
+            var b = ev.Bake(FlailPoses[to]);
+            if (a != null || b != null)
+            {
+                PoseBaking.BlendBaked(ev.WorkingBones, ev.Baked.Skeleton, a ?? b, b ?? a, t, weight);
+                return;
+            }
+        }
+        if (ev.Poses.TryGet(FlailPoses[from], out var pa)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pa, weight * (1f - t));
+        if (ev.Poses.TryGet(FlailPoses[to], out var pb)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pb, weight * t);
     }
 
     /// <summary>Turns a bone about the character's up axis (+Y): a roll of the trunk from side to side.</summary>

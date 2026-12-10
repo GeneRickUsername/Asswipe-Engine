@@ -109,6 +109,7 @@ public sealed class PoseCache : EngineClass
                 HoldSource = e.HoldSource,
                 Target = new Vector3(-e.Target.X, e.Target.Y, e.Target.Z),
                 Rotation = e.Rotation is { } r ? new Quaternion(r.X, -r.Y, -r.Z, r.W) : null,
+                Pole = e.Pole is { } pv ? new Vector3(-pv.X, pv.Y, pv.Z) : null,
             });
         }
         return pose;

@@ -11,11 +11,12 @@
 #   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset / anim:effectors-chains
 #   anim:pose-dropdown (click the pose name: opens the list of every pose) / anim:pose-pick (a row: picks and loads it)
 #   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
-# Sequencer (pose chains, right-hand panel; AnimationEditorSystem.Sequencer.cs):
-#   anim:seq-prev / anim:seq-next / anim:seq-load / anim:seq-new / anim:seq-id (text)   pick, load, start or rename a chain
-#   anim:seq-select (rows) / anim:seq-add (the pose picked above) / anim:seq-remove / anim:seq-up / anim:seq-down
-#   anim:seq-dur-dec / anim:seq-dur-inc / anim:seq-hold-dec / anim:seq-hold-inc / anim:seq-ease / anim:seq-ret-dec / anim:seq-ret-inc
-#   anim:seq-play / anim:seq-reverse / anim:seq-stop / anim:seq-loop / anim:seq-save
+# Bone overrides (right-hand panel): the bones the pose sets by hand. Only these and the effector chains are saved.
+#   anim:override-add (the bone picked above, or the bone clicked in the viewport) / anim:override-all (every bone)
+#   anim:override-select (rows) / anim:override-remove / anim:override-clear / anim:override-reset (back to rest)
+#   anim:override-capture (the bone as it shows now, IK included)
+# LMB on a joint in the viewport (away from the markers and the gizmo) picks that bone. The gizmo turns the selected
+# override's bone; with an effector selected, anim:pole-toggle adds a pole vector and anim:pole-gizmo moves it.
 
 - type: widget
   id: AnimEditorSection
@@ -111,9 +112,9 @@
     - type: WidgetRect
       size: [280, 0]
 
-# One step of the sequencer's chain: index, pose, travel duration (+ hold) and ease.
+# One bone override: bone name and its local rotation (pitch, yaw, roll).
 - type: widget
-  id: AnimEditorStepRow
+  id: AnimEditorOverrideRow
   components:
   - type: WidgetRect
     size: [0, 22]
@@ -129,22 +130,21 @@
     pressed: [0.08, 0.08, 0.09, 1.0]
   - type: WidgetInteractable
   - type: WidgetClickAction
-    action: anim:seq-select
+    action: anim:override-select
   - type: ListRow
-    list: steps
+    list: overrides
   children:
   - widget: MonoLabel
-    name: StepPoseCell
+    name: OverrideBoneCell
     components:
     - type: WidgetRect
-      size: [176, 0]
+      size: [130, 0]
   - widget: DimMonoLabel
-    name: StepTimeCell
+    name: OverrideValueCell
     components:
     - type: WidgetRect
-      size: [120, 0]
+      size: [180, 0]
 
-# Screen-space marker drawn over each IK effector; press and drag to move the target in the camera plane.
 - type: widget
   id: AnimEditorEffectorMarker
   components:
@@ -254,7 +254,7 @@
     - widget: AnimEditorSection
       components:
       - type: WidgetText
-        text: IK effectors
+        text: Bone (pick, or click a joint) and IK effectors
     - widget: HRow
       children:
       - widget: AnimEditorArrow
@@ -598,7 +598,7 @@
         - type: WidgetRect
           size: [300, 24]
         - type: WidgetText
-          text: "Selected effector"
+          text: "Selected effector / override"
     - name: PropTable
       components:
       - type: WidgetRect
@@ -613,9 +613,8 @@
         cornerRadius: 3
       - type: WidgetInteractable
         blocksInput: true
-  # Sequencer: builds pose chains (each step its own travel duration), previews them forward or reversed, saves them to
-  # Assets/Prototypes/PoseChains.
-  - name: SeqPanel
+  # Bone overrides: the bones this pose sets directly (local rotations). Saving writes only these and the effector chains.
+  - name: OverridePanel
     components:
     - type: WidgetRect
       anchorMin: [1, 0]
@@ -637,64 +636,34 @@
     - widget: AnimEditorSection
       components:
       - type: WidgetText
-        text: Sequencer (pose chain)
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "<"
-        - type: WidgetClickAction
-          action: anim:seq-prev
-      - widget: AnimEditorValue
-        name: SeqChainLabel
-        components:
-        - type: WidgetRect
-          size: [184, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: ">"
-        - type: WidgetClickAction
-          action: anim:seq-next
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [58, 26]
-        - type: WidgetText
-          text: Load
-        - type: WidgetClickAction
-          action: anim:seq-load
-    - widget: HRow
-      children:
-      - widget: TextField
-        name: SeqIdInput
-        components:
-        - type: WidgetRect
-          size: [196, 28]
-        - type: WidgetText
-          fontSize: 13
-          padding: [8, 4, 8, 4]
-        - type: WidgetTextInput
-          placeholder: chain id (Enter renames)
-          action: anim:seq-id
-          maxLength: 64
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [112, 28]
-        - type: WidgetText
-          text: New chain
-        - type: WidgetClickAction
-          action: anim:seq-new
+        text: Bone overrides
     - widget: DimMonoLabel
-      name: SeqInfoLabel
+      name: OverrideInfoLabel
       components:
       - type: WidgetRect
-        size: [316, 20]
+        size: [316, 34]
+        clipChildren: true
       - type: WidgetText
         text: ""
-    - name: SeqStepList             # rows are pooled in here
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [154, 26]
+        - type: WidgetText
+          text: Override picked bone
+        - type: WidgetClickAction
+          action: anim:override-add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [154, 26]
+        - type: WidgetText
+          text: Override all bones
+        - type: WidgetClickAction
+          action: anim:override-all
+    - name: OverrideList            # rows are pooled in here by AnimationEditorSystem.Overrides
       components:
       - type: WidgetRect
         size: [0, 0]
@@ -707,156 +676,83 @@
         cornerRadius: 4
     - widget: HRow
       children:
-      - widget: SmallButton
+      - widget: AnimEditorArrow
         components:
-        - type: WidgetRect
-          size: [76, 26]
-        - type: WidgetText
-          text: + Pose
         - type: WidgetClickAction
-          action: anim:seq-add
+          action: anim:override-page-prev
+      - widget: AnimEditorValue
+        name: OverridePageLabel
+        components:
+        - type: WidgetRect
+          size: [244, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: anim:override-page-next
+    - widget: HRow
+      children:
       - widget: SmallButton
         components:
         - type: WidgetRect
-          size: [76, 26]
+          size: [100, 26]
+        - type: WidgetText
+          text: Capture
+        - type: WidgetClickAction
+          action: anim:override-capture
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: To rest
+        - type: WidgetClickAction
+          action: anim:override-reset
+      - widget: DangerButton
+        components:
+        - type: WidgetRect
+          size: [104, 26]
         - type: WidgetText
           text: Remove
+          fontSize: 14
+          padding: [10, 4, 10, 4]
         - type: WidgetClickAction
-          action: anim:seq-remove
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: Up
-        - type: WidgetClickAction
-          action: anim:seq-up
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: Down
-        - type: WidgetClickAction
-          action: anim:seq-down
-    - widget: HRow
-      children:
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: anim:seq-dur-dec
-      - widget: AnimEditorValue
-        name: SeqDurLabel
-        components:
-        - type: WidgetRect
-          size: [78, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: anim:seq-dur-inc
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: anim:seq-hold-dec
-      - widget: AnimEditorValue
-        name: SeqHoldLabel
-        components:
-        - type: WidgetRect
-          size: [78, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: anim:seq-hold-inc
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        name: SeqEaseButton
-        components:
-        - type: WidgetRect
-          size: [120, 26]
-        - type: WidgetText
-          text: Ease
-        - type: WidgetClickAction
-          action: anim:seq-ease
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "-"
-        - type: WidgetClickAction
-          action: anim:seq-ret-dec
-      - widget: AnimEditorValue
-        name: SeqReturnLabel
-        components:
-        - type: WidgetRect
-          size: [112, 26]
-      - widget: AnimEditorArrow
-        components:
-        - type: WidgetText
-          text: "+"
-        - type: WidgetClickAction
-          action: anim:seq-ret-inc
-    - widget: HRow
-      children:
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [72, 26]
-        - type: WidgetText
-          text: Play
-        - type: WidgetClickAction
-          action: anim:seq-play
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [80, 26]
-        - type: WidgetText
-          text: Reverse
-        - type: WidgetClickAction
-          action: anim:seq-reverse
-      - widget: SmallButton
-        components:
-        - type: WidgetRect
-          size: [66, 26]
-        - type: WidgetText
-          text: Stop
-        - type: WidgetClickAction
-          action: anim:seq-stop
-      - widget: SmallButton
-        name: SeqLoopButton
-        components:
-        - type: WidgetRect
-          size: [76, 26]
-        - type: WidgetText
-          text: Loop off
-        - type: WidgetClickAction
-          action: anim:seq-loop
-    - widget: AnimEditorValue
-      name: SeqTimeline
+          action: anim:override-remove
+    - widget: DangerButton
       components:
       - type: WidgetRect
         size: [316, 26]
-    - widget: Button
-      components:
-      - type: WidgetRect
-        size: [316, 28]
       - type: WidgetText
-        text: Save chain
-        fontSize: 15
-        padding: [8, 4, 8, 4]
-      - type: WidgetStateColors
-        normal: [0.14, 0.32, 0.18, 1.0]
-        hovered: [0.18, 0.42, 0.23, 1.0]
-        pressed: [0.10, 0.24, 0.13, 1.0]
+        text: Clear all overrides
+        fontSize: 14
+        padding: [10, 4, 10, 4]
       - type: WidgetClickAction
-        action: anim:seq-save
+        action: anim:override-clear
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: Pole vector (selected effector)
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: PoleButton
+        components:
+        - type: WidgetRect
+          size: [154, 26]
+        - type: WidgetText
+          text: Pole off
+        - type: WidgetClickAction
+          action: anim:pole-toggle
+      - widget: SmallButton
+        name: PoleGizmoButton
+        components:
+        - type: WidgetRect
+          size: [154, 26]
+        - type: WidgetText
+          text: Gizmo on target
+        - type: WidgetClickAction
+          action: anim:pole-gizmo
   - widget: DimMonoLabel
     name: HelpLabel
     components:
@@ -866,4 +762,4 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB drag a marker: move effector   arrows/rings: move/rotate   Esc: back"
+      text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB drag a marker: move effector   LMB a joint: pick bone   arrows/rings: move/rotate   Esc: back"
