@@ -8,6 +8,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Maps;
 using Asswipe.Engine.Extensions;
 
 namespace Asswipe.Client.Systems.Particles;
@@ -15,7 +16,8 @@ namespace Asswipe.Client.Systems.Particles;
 /// <summary>
 /// CPU particle simulation for rain and blood. Each frame it runs <see cref="ParticleEmitterComponent"/>s, moves and ages
 /// every particle, and hands the live ones to <see cref="ParticleRenderPass"/>, which draws them all in one instanced
-/// call at the end of the g-buffer pass (albedo only, lit with the surface behind it).
+/// call at the end of the g-buffer pass (the whole g-buffer: albedo, the drop's normal and a wet liquid material). A map
+/// unloading (<see cref="MapUnloadedEvent"/>) clears them all, so nothing carries over to the next map.
 /// <list type="bullet">
 /// <item>Rain: streaks spawned in a box above the emitter or the camera. Each drop finds the ground under it once (one
 /// world raycast at spawn) and splashes there.</item>
@@ -36,6 +38,11 @@ public sealed class ParticleSystem : EntitySystem
     private const float RainStretch = 0.025f;   // a streak covers 25 ms of its fall
     private const float BloodStretch = 0.012f;
     private const float StainLifetime = 6f;
+    // The liquid's g-buffer material (lit with the Liquid row of SurfaceLighting.yml).
+    private const float DropRoughness = 0.08f;
+    private const float StainRoughness = 0.15f;
+    private const float DryRoughness = 0.55f;
+    private const float LiquidSpecular = 0.5f;
 
     public static readonly Vector4 DefaultRainColor = new(0.7f, 0.74f, 0.82f, 0.45f);
     public static readonly Vector4 DefaultBloodColor = new(0.42f, 0.02f, 0.02f, 0.95f);
@@ -317,7 +324,19 @@ public sealed class ParticleSystem : EntitySystem
     /// <summary>Swap-remove: order does not matter, and the array stays packed for the upload.</summary>
     private void Kill(int i) => _particles[i] = _particles[--_count];
 
-    public void Clear() => _count = 0;
+    public void Clear()
+    {
+        _count = 0;
+        _emitAccumulator.Clear();
+        _renderPass.Stage(_gpu, 0); // nothing left to draw, even before the next update
+    }
+
+    /// <summary>Rain, blood in flight and stains belong to the map they were made on.</summary>
+    [Event]
+    public void OnMapUnloaded(ref MapUnloadedEvent ev) => Clear();
+
+    [Event]
+    public void OnMapLoaded(ref MapLoadedEvent ev) => Clear();
 
     private void Upload()
     {
@@ -325,11 +344,14 @@ public sealed class ParticleSystem : EntitySystem
         {
             ref readonly Particle p = ref _particles[i];
             float stretch = p.Kind switch { Kind.Rain => RainStretch, Kind.Blood => BloodStretch, Kind.Stain => -1f, _ => 0f };
+            // Wet and glossy in flight; a stain dulls as it dries.
+            float roughness = p.Kind == Kind.Stain ? StainRoughness + (DryRoughness - StainRoughness) * Math.Clamp(p.Age / p.Lifetime, 0f, 1f) : DropRoughness;
             _gpu[i] = new GpuParticle
             {
                 PositionSize = new Vector4(p.Position, p.Size),
                 VelocityStretch = new Vector4(p.Velocity, stretch),
                 Color = p.Color,
+                Material = new Vector4(roughness, LiquidSpecular, 0f, 0f),
             };
         }
 

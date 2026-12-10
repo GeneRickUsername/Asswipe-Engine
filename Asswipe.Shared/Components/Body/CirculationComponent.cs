@@ -40,6 +40,22 @@ public struct CirculationComponent : IComponent
     public float ArterialRate;
     /// <summary>An arterial bleed's clotting rate is the usual one times this.</summary>
     public float ArterialClotScale;
+    /// <summary>
+    /// An artery does not close by itself: while the heart beats, an arterial bleed never clots below this (litres/s),
+    /// pressed or not. Only a stopped heart lets it run dry.
+    /// </summary>
+    public float ArterialFloorRate;
+    /// <summary>Pressing a wound (<see cref="PressWanted"/>) speeds its clotting by 1 + press × this...</summary>
+    public float PressClotBoost;
+    /// <summary>...and holds back this much of its flow at full press.</summary>
+    public float PressFlowCut;
+    /// <summary>The same two for an arterial bleed: pressing slows it, but cannot shut it (see <see cref="ArterialFloorRate"/>).</summary>
+    public float PressArterialClotBoost;
+    public float PressArterialFlowCut;
+    /// <summary>Seconds for the hand to get to the wound and press fully (and to come off it).</summary>
+    public float PressRampTime;
+    /// <summary>A hand clutching a bleeding wound from pain (NerveSystem) presses it this hard without being asked.</summary>
+    public float ClutchPress;
     /// <summary>Blood fraction below which oxygen starts to fall, and at which the character dies.</summary>
     public float FaintBlood;
     public float DeathBlood;
@@ -58,6 +74,15 @@ public struct CirculationComponent : IComponent
     [YamlIgnore] public float PulsePhase;
     /// <summary>Blood pressure now relative to a resting full body (0 = none): the heart's pump and the blood left.</summary>
     [YamlIgnore] public float Pressure;
+    /// <summary>
+    /// Set every frame by whoever has the character press its wound (player input, AI, tests): how hard, 0..1. The
+    /// circulation step reads it and clears it, so pressing stops as soon as nobody asks for it.
+    /// </summary>
+    [YamlIgnore] public float PressWanted;
+    /// <summary>How hard the wound is pressed now (ramps toward <see cref="PressWanted"/> over <see cref="PressRampTime"/>).</summary>
+    [YamlIgnore] public float Press;
+    /// <summary><see cref="Bleed.Id"/> of the wound being pressed, -1 when none (the hand's target for animation).</summary>
+    [YamlIgnore] public int PressedBleedId;
     [YamlIgnore] public float Oxygen;
     [YamlIgnore] public float HeartRate;
     [YamlIgnore] public float Hypoxia;
@@ -81,6 +106,13 @@ public struct CirculationComponent : IComponent
         ArterialDamage = 30f;
         ArterialRate = 0.1f;
         ArterialClotScale = 0.3f;
+        ArterialFloorRate = 0.025f;
+        PressClotBoost = 3f;
+        PressFlowCut = 0.6f;
+        PressArterialClotBoost = 1f;
+        PressArterialFlowCut = 0.45f;
+        PressRampTime = 0.4f;
+        ClutchPress = 0.6f;
         FaintBlood = 0.72f;
         DeathBlood = 0.45f;
         HypoxiaDeath = 20f;
@@ -89,6 +121,9 @@ public struct CirculationComponent : IComponent
         InternalBleeding = 0f;
         Bleeds = null;
         NextBleedId = 0;
+        PressWanted = 0f;
+        Press = 0f;
+        PressedBleedId = -1;
         Oxygen = 1f;
         HeartRate = 70f;
         Hypoxia = 0f;
@@ -117,4 +152,10 @@ public sealed class Bleed
     public float CutLength;
     /// <summary>An artery is open: it spurts with the heartbeat (WoundBleedSystem shows it as a jet).</summary>
     public bool Arterial;
+    /// <summary>How hard a hand presses on it now (0..1): less flow, faster clotting, a weaker jet.</summary>
+    public float Press;
+    /// <summary>Where it is in its bone's frame, and which way it faces out (set by WoundBleedSystem once it has opened it).</summary>
+    public Vector3 Local;
+    public Vector3 LocalOut;
+    public bool HasLocal;
 }

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
@@ -9,9 +9,9 @@ namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>
 /// Draws every live particle in one instanced call (6 vertices per particle, no vertex buffer) into the g-buffer, at the
-/// end of the g-buffer pass. Only the albedo target is written (blended), and the hardware depth test against the
-/// g-buffer depth hides particles behind walls and characters. The lighting pass then lights them like the surface
-/// behind them. Fed by <c>ParticleSystem</c> through <see cref="Stage"/>.
+/// end of the g-buffer pass. They write all three targets (albedo, their own normal, the liquid material), blended, so
+/// the lighting pass lights them as wet drops; the hardware depth test against the g-buffer depth hides particles behind
+/// walls and characters. Fed by <c>ParticleSystem</c> through <see cref="Stage"/>.
 /// </summary>
 public sealed class ParticleRenderPass : EngineClass, IDisposable
 {

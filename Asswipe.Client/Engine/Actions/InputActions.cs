@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Silk.NET.Input;
 using YamlDotNet.Serialization;
 
@@ -320,6 +320,7 @@ public static class InputActions
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.Backstep, "Backstep (back leap)", Mn, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.Roll, "Roll / crouch (run: roll, air: flip, hold: crouch)", Mn, G, new[] { K(Key.ControlLeft), K(Key.ControlRight) }),
             new(GameAction.Ragdoll, "Ragdoll (go limp; again: get up)", Mn, G, new[] { K(Key.Q) }),
+            new(GameAction.PressWound, "Press on a wound (hold)", Mn, G, new[] { K(Key.E) }),
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
 
             new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),

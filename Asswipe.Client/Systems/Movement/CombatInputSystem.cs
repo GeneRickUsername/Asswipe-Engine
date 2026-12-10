@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
@@ -44,6 +44,7 @@ public sealed class CombatInputSystem : EntitySystem
         combatCamera |= _aimCamera.Active;
         if (!combatCamera) return; // the dev fly camera owns WASD
         bool ragdollKey = !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.Ragdoll);
+        bool pressKey = !Input.IsKeyboardCapturedByUi && InputActions.IsDown(GameAction.PressWound);
         _ragdollToggles.Clear();
         Core.World.Query(in _query, (Entity e, ref CombatMovementComponent move) =>
         {
@@ -61,6 +62,16 @@ public sealed class CombatInputSystem : EntitySystem
                 }
             }
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
+            if (pressKey && e.Has<Asswipe.Shared.Components.Body.CirculationComponent>())
+            {
+                // A hand on the wound: it cannot swing or guard at the same time.
+                Asswipe.Client.Systems.Body.CirculationSystem.PressWound(e);
+                if (e.Has<CombatActionComponent>())
+                {
+                    ref var ci = ref e.Get<CombatActionComponent>().Intent;
+                    ci.Block = false; ci.Attack = false; ci.AttackHeld = false; ci.Heavy = false;
+                }
+            }
         });
         // After the query: going limp adds components (structural change).
         foreach (var e in _ragdollToggles) _hitReactions.ToggleRagdoll(e);

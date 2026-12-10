@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -9,6 +9,9 @@ using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Maps;
+
+/// <summary>Raised after <see cref="MapSystem"/> despawned the current map (before a new one loads, or on leaving it).</summary>
+public readonly record struct MapUnloadedEvent(string MapId);
 
 /// <summary>Raised after <see cref="MapSystem"/> instantiated a map (client and server).</summary>
 public readonly record struct MapLoadedEvent(string MapId, MapDocument Document);
@@ -88,9 +91,11 @@ public sealed class MapSystem : EntitySystem
         Core.World.Query(in MapEntities, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
             if (Core.World.IsAlive(e)) DespawnEntity(e);
+        var ev = new MapUnloadedEvent(CurrentMapId);
         Current = null;
         CurrentMapId = string.Empty;
         CurrentPath = string.Empty;
+        EventBus.Send(ref ev);
     }
 
     /// <summary>Spawns every object of <paramref name="doc"/>; returns the spawned entities.</summary>
