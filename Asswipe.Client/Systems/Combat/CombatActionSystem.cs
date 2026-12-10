@@ -133,9 +133,55 @@ public sealed partial class CombatActionSystem : EntitySystem
     }
 
     private static bool Disabled(Entity e) =>
-        (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
+        (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().Staggering)
+        || (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
         || (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead))
         || e.Has<DeadComponent>();
+
+    /// <summary>The head must be at least this high (m) above the feet's root to strike: lower, the body is sitting, kneeling or lying.</summary>
+    public float StrikeMinHeadHeight = 0.95f;
+    /// <summary>Most the trunk (hips to chest) may lean off the character's up (degrees) to strike.</summary>
+    public float StrikeMaxTrunkTilt = 50f;
+
+    private readonly Dictionary<string, Entity> _uprightBones = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a character is up on its feet and fighting: not getting up off the floor, not staggering, not low (prone,
+    /// crawling), and its posed head high and trunk upright. A body sitting up, rolling over or pushing itself off the floor
+    /// can't throw a blow, whatever its action state says.
+    /// </summary>
+    public bool CanStrike(Entity e)
+    {
+        if (e.Has<CombatMovementComponent>())
+        {
+            ref readonly var m = ref e.Get<CombatMovementComponent>();
+            if (m.GettingUp || m.Mode == MovementMode.Disabled || m.Woozy > 0.25f) return false;
+        }
+        if (e.Has<HitReactionComponent>())
+        {
+            ref readonly var hr = ref e.Get<HitReactionComponent>();
+            if (hr.KnockedDown || hr.Stumbling || hr.Staggering || hr.RightingTime > 0f || hr.Dying) return false;
+        }
+        if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>() is { } r && (r.Mode is RagdollMode.Active or RagdollMode.Limp || (r.Mode == RagdollMode.Animated && r.PhysicsWeight > 0.3f)))
+            return false;
+        if (!e.Has<TransformComponent>()) return true;
+        _uprightBones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(e, _uprightBones);
+        var t = e.Get<TransformComponent>();
+        Vector3 up = Up(t);
+        if (_uprightBones.TryGetValue("head", out var head) && SkeletonHierarchy.IsAlive(head))
+        {
+            float h = Vector3.Dot((SkeletonHierarchy.ComputeWorldMatrix(head).GetTranslation() - t.Position).ToFloat(), up);
+            if (float.IsFinite(h) && h < StrikeMinHeadHeight) return false;
+        }
+        if (_uprightBones.TryGetValue("hips", out var hips) && _uprightBones.TryGetValue("chest", out var chest)
+            && SkeletonHierarchy.IsAlive(hips) && SkeletonHierarchy.IsAlive(chest))
+        {
+            Vector3 trunk = (SkeletonHierarchy.ComputeWorldMatrix(chest).GetTranslation() - SkeletonHierarchy.ComputeWorldMatrix(hips).GetTranslation()).ToFloat();
+            if (trunk.LengthSquared() > 1e-6f && Vector3.Dot(Vector3.Normalize(trunk), up) < MathF.Cos(StrikeMaxTrunkTilt * MathF.PI / 180f)) return false;
+        }
+        return true;
+    }
 
     private void Step(Entity e, float dt)
     {
@@ -159,13 +205,31 @@ public sealed partial class CombatActionSystem : EntitySystem
             return;
         }
 
+        // Off its feet in any other way (sitting up, getting up, crawling, staggering): no blows. A move already out is cut off.
+        if (!CanStrike(e))
+        {
+            a.Intent = default;
+            intent.Attack = intent.Heavy = intent.Throw = intent.AttackHeld = false;
+            if (a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Bound)
+            {
+                _binds.Remove(e);
+                a.BindAttacker = false; a.BindWith = Entity.Null;
+                EndChain(ref a);
+                ClearContact(e);
+                _lastTip.Remove(e);
+            }
+        }
+
         a.FireCooldown = MathF.Max(0f, a.FireCooldown - dt);
         // Agility: the moves, the guard and the binds run at the character's speed.
         float speed = AttributesComponent.AgilityOf(e);
         a.Speed = speed;
+        // A blow slowed by a guard runs on at what is left of its speed.
+        float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound
-            ? dt * speed : dt;
+            ? dt * speed * rate : dt;
         var weapon = CurrentWeapon(e);
+        StepAim(e, ref a, weapon, dt);
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels). A bound defender keeps its guard.
         bool canGuard = a.State is CombatActionState.Idle or CombatActionState.Recovery or CombatActionState.Drawing;
@@ -197,7 +261,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             e.Get<CombatMovementComponent>().Committed = a.State is CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
 
         if (a.State == CombatActionState.Bound) { StepBound(e, ref a, weapon); return; }
-        if (weapon != null && weapon.HasMoves && StepMoves(e, ref a, weapon, intent)) return;
+        if (weapon != null && weapon.IsPoseGraph) { if (StepGraph(e, ref a, weapon, intent)) return; }
+        else if (weapon != null && weapon.HasMoves && StepMoves(e, ref a, weapon, intent)) return;
 
         switch (a.State)
         {
@@ -222,6 +287,7 @@ public sealed partial class CombatActionSystem : EntitySystem
                 return;
 
             case CombatActionState.Windup:
+                StepShuffle(e, ref a);
                 if (a.StateTime >= a.StateLength)
                 {
                     var atk = CurrentAttack(weapon, a);
@@ -236,7 +302,8 @@ public sealed partial class CombatActionSystem : EntitySystem
                 var atk = CurrentAttack(weapon, a);
                 if (weapon != null && atk != null)
                 {
-                    Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed);
+                    // Over the window at the rate the strike runs (a blocked blow doesn't carry the body on at full speed).
+                    Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed * rate);
                     // Grips, shoves and trips (ClinchSystem) are not blows: nothing is swept for a hit.
                     if (atk.Kind == MoveKind.Strike) Sweep(e, ref a, weapon, atk);
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
@@ -412,6 +479,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     public static AttackDefinition? CurrentAttack(CombatWeaponPrototype? w, in CombatActionComponent a)
     {
         if (w == null) return null;
+        w.ResolveGraph();
         if (w.HasMoves) return w.Moves[Math.Clamp(a.ComboIndex, 0, w.Moves.Count - 1)];
         if (a.HeavyAttack) return w.Heavy;
         return w.Combo.Count == 0 ? null : w.Combo[Math.Clamp(a.ComboIndex, 0, w.Combo.Count - 1)];
@@ -423,6 +491,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.HeavyAttack = heavy;
         a.ChainQueued = a.ThrowQueued = false;
         var atk = CurrentAttack(w, a);
+        a.StrikeRate = 1f;
         Enter(ref a, CombatActionState.Windup, atk != null ? AttackChain.Timing(atk).Windup : 0.1f);
     }
 
@@ -527,7 +596,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t);
 
-        if ((atk.Upper != null || atk.Lower != null || atk.HasChain)
+        if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.Legs.IsValid)
             && _attackAnim.TryStrikeLimb(e, atk, a, out var root, out var tip))
         {
             Vector3 limb = (tip - root).ToFloat();

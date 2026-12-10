@@ -23,20 +23,26 @@ namespace Asswipe.Client.Systems.Combat;
 /// the move's recovery opens, the press picks from that move's <see cref="AttackDefinition.Next"/> links (a jab links on to
 /// the cross, the hook or the kick, and so on). Every timing runs at the character's agility.</para>
 ///
-/// <para><b>Synchronous guard.</b> Holding block brings the guard up over the weapon's
-/// <see cref="CombatWeaponPrototype.GuardRaiseTime"/> at the defender's agility; it only counts once it is up, so a slow
-/// defender can be too late and the blow lands. When an unarmed blow meets a guard that is up, the two clash: the attacker's
-/// strength (times the move's power) against the defender's (times the guard's). Overwhelmingly stronger and the blow drives
-/// through: it hits the guarding arm and carries on into the body (both through the damage and hit-reaction physics), and
-/// the defender staggers. Much weaker and it bounces off (the attacker's arm recoils). Otherwise the limbs bind on the
-/// guard's rail for the move's bind time: the striking hand is held on the rail, at the point it met (or sliding along it
-/// when the rail slides), then the attacker recovers.</para>
+/// <para><b>Block clash.</b> Holding block (or the procedural block, see CombatActionSystem.Defense) puts the forearm or
+/// shin out into the blow's line over the weapon's <see cref="CombatWeaponPrototype.GuardRaiseTime"/> at the defender's
+/// agility; it only counts once there, so a slow defender can be too late and the blow lands. When an unarmed blow meets
+/// it, the two limbs clash, the attacker's strength (times the move's power) against the defender's (times the guard's,
+/// half again for a shin), ratio r. The blow keeps v·(r − 1)/(r + 1) of its speed: equal strengths stop it on the guard
+/// (held there for the move's bind time), a stronger attacker drives on through, slowed (the rest of its damage goes into
+/// the body behind, by the square of the speed left), and a stronger defender knocks it back, always slower than it came
+/// (the striking limb rebounds and the attacker staggers).</para>
 /// </summary>
 public sealed partial class CombatActionSystem
 {
     /// <summary>Last clash (tests, debug): the outcome, the strength ratio, and the bind rail's world point.</summary>
     public (ClashOutcome Outcome, float Ratio, Vector3D<double> Point) LastClash { get => _lastClash; private set { _lastClash = value; ClashCount++; } }
     private (ClashOutcome, float, Vector3D<double>) _lastClash;
+    /// <summary>Last block (tests, debug): the blow's speed into the guard and what was left of it (m/s; negative: it bounced back).</summary>
+    public (float In, float Out) LastBlockSpeeds { get; private set; }
+    /// <summary>Speed share (|k|) within which a blocked blow is simply stopped on the guard.</summary>
+    public float BlockStopBand = 0.12f;
+    /// <summary>How much more a shin holds than a forearm.</summary>
+    public float ShinHoldScale = 1.5f;
     /// <summary>Clashes so far (tests, debug).</summary>
     public int ClashCount { get; private set; }
 
@@ -166,6 +172,8 @@ public sealed partial class CombatActionSystem
         a.HeavyAttack = false;
         a.ChainQueued = a.ThrowQueued = false;
         a.ChainCount = chained ? a.ChainCount + 1 : 1;
+        a.StrikeRate = 1f;
+        a.AimWeight = 0f; a.AimOffset = Vector3.Zero; a.AimBone = null;
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
         float d = NearestOpponent(e, out var target);
@@ -174,6 +182,14 @@ public sealed partial class CombatActionSystem
         // the floor, a little closer: the kick comes down onto it).
         float contact = target != Entity.Null && IsDown(target) ? DownContactDistance : RangedContactDistance;
         a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - contact - atk.Lunge, 0f, 0.8f) : 0f;
+        // A kick closes the gap with a shuffle: a hop forward on the standing leg while the kicking leg comes up (over the
+        // windup), not a dash during the strike. Most of the lunge moves into it; what is left goes with the strike.
+        a.Shuffle = a.ShuffleDone = 0f;
+        if (atk.Limb is AttackLimb.FootL or AttackLimb.FootR && atk.Kind == MoveKind.Strike)
+        {
+            a.Shuffle = MathF.Min(KickMaxShuffle, a.LungeExtra + atk.Lunge * KickShuffleShare);
+            a.LungeExtra = -atk.Lunge * KickShuffleShare;
+        }
         LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
         SquareUp(e, target);
         Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
@@ -192,7 +208,7 @@ public sealed partial class CombatActionSystem
     {
         if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) return;
         var atk = w.Moves[index];
-        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, w.Reach + 0.25f) + atk.Lunge + a.LungeExtra + 0.3f;
+        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, w.Reach + 0.25f) + atk.Lunge + a.LungeExtra + a.Shuffle + 0.3f;
         if (distance > reach) return;
         var timing = AttackChain.Timing(atk);
         float eta = (timing.Windup + timing.Active * 0.75f) / MathF.Max(0.1f, a.Speed);
@@ -202,6 +218,36 @@ public sealed partial class CombatActionSystem
         d.SignalEta = eta;
         d.SignalAge = 0f;
         LastSignal = (e, target, atk.Name, eta);
+    }
+
+    /// <summary>Longest kick shuffle (m), and the share of the kick's own lunge that goes into it.</summary>
+    public float KickMaxShuffle = 0.6f;
+    public float KickShuffleShare = 0.6f;
+    /// <summary>How high (m) the hips rise in the kick's shuffle-hop.</summary>
+    public float KickHopHeight = 0.045f;
+
+    /// <summary>
+    /// The kick's shuffle, one frame of the windup: the body steps in along the facing by the share of
+    /// <see cref="CombatActionComponent.Shuffle"/> the windup has eased through (slow out, quick through the middle, slow
+    /// in), so it hops in as the leg chambers instead of dashing in during the strike.
+    /// </summary>
+    private void StepShuffle(Entity e, ref CombatActionComponent a)
+    {
+        if (a.Shuffle <= 0f || a.State != CombatActionState.Windup) return;
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        float want = a.Shuffle * t * t * (3f - 2f * t);
+        float step = want - a.ShuffleDone;
+        if (step <= 0f) return;
+        a.ShuffleDone = want;
+        Lunge(e, step);
+    }
+
+    /// <summary>Hip lift (m) of a kick's shuffle-hop now: a single arc over the windup.</summary>
+    public float HopLift(in CombatActionComponent a)
+    {
+        if (a.Shuffle <= 0.02f || a.State != CombatActionState.Windup) return 0f;
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        return KickHopHeight * MathF.Min(1f, a.Shuffle / 0.3f) * MathF.Sin(MathF.PI * t);
     }
 
     /// <summary>Centre-to-centre distance (m) at which a kick lands with the leg out (its lunge makes up the rest).</summary>
@@ -339,6 +385,9 @@ public sealed partial class CombatActionSystem
     /// An unarmed blow meeting a guard that is up. Returns false when the guard does not cover it (the hit lands as
     /// usual); true when the clash settled it.
     /// </summary>
+    /// <summary>How far up (0..1) a blocking forearm or shin must be to take a blow that meets it on its way.</summary>
+    public float BlockMeetRaise = 0.1f;
+
     private bool TryClash(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, in CharacterRayHit hit,
         DamageInput input, Vector3D<double> tip)
     {
@@ -357,8 +406,12 @@ public sealed partial class CombatActionSystem
         if (outcome == DefenseOutcome.None && defender.Blocking && (onArm || behindArms) && frontal) outcome = DefenseOutcome.Blocked;
         // A kick checked by the raised shin (the auto-defence's check) is on the guard too.
         ref readonly var ta = ref target.Get<CombatActionComponent>();
-        bool checkedLeg = ta.Defense == AutoDefense.Check && ta.Blocking && ta.GuardRaise >= 0.999f && IsLeg(hit.Bone);
-        if (outcome == DefenseOutcome.None && checkedLeg) outcome = DefenseOutcome.Blocked;
+        // The procedural block meets the blow out in front, often before the limb has finished coming up: a forearm (or
+        // shin) already on its way into the blow's line takes it as a block once it is part way there.
+        bool meeting = ta.Blocking && ta.GuardRaise >= BlockMeetRaise;
+        bool checkedLeg = ta.Defense == AutoDefense.Check && meeting && IsLeg(hit.Bone);
+        bool intercepted = ta.Defense == AutoDefense.Intercept && meeting && onArm && frontal;
+        if (outcome == DefenseOutcome.None && (checkedLeg || intercepted)) outcome = DefenseOutcome.Blocked;
         if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
 
         Vector3 dir = input.Direction;
@@ -376,59 +429,70 @@ public sealed partial class CombatActionSystem
         }
 
         // Strength against strength, each limb as strong as its condition and the pain leave it (a hurt arm guards and
-        // strikes weaker on its side).
+        // strikes weaker on its side). A shin holds half again what a forearm does.
         float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, LimbOf(atk.Limb));
         Limb holdLimb = checkedLeg ? (IsLeftBone(hit.Bone) ? Limb.LegL : Limb.LegR) : (armName.EndsWith(".L", StringComparison.Ordinal) ? Limb.ArmL : Limb.ArmR);
-        float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb);
+        float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb)
+                     * (checkedLeg ? ShinHoldScale : 1f);
         float ratio = attack / MathF.Max(1e-3f, hold);
 
-        // A shin checking a kick holds more than forearms do (it takes half again the strength to drive through it).
-        if (checkedLeg && ratio < guard.OverwhelmRatio * 1.5f) ratio = MathF.Min(ratio, guard.BounceRatio * 0.99f);
-        if (ratio >= guard.OverwhelmRatio)
+        // The block slows the blow by the two strengths: what is left of its speed is v·(r − 1)/(r + 1) for a strength ratio
+        // r. Equal strengths stop it dead; a stronger attacker drives on through, slowed; a stronger defender knocks it back,
+        // and always slower than it came in (|r − 1|/(r + 1) < 1).
+        float vIn = MathF.Max(0.5f, input.VelocityMps);
+        float k = (ratio - 1f) / (ratio + 1f);
+        float vOut = vIn * k;
+        LastBlockSpeeds = (vIn, vOut);
+        float strikeMass = StrikeMass(e, atk, out _);
+
+        if (k > BlockStopBand)
         {
-            // Through the guard: the arm takes the blow, the rest carries on into the body behind it.
+            // Through the guard, slowed: the blocking limb takes part of it, what is left carries on into the body behind.
             LastClash = (ClashOutcome.FollowThrough, ratio, hit.Point);
             var through = input;
             through.IgnoreGuard = true;
-            if (arm != Entity.Null)
+            through.VelocityMps = MathF.Max(0.5f, vOut);
+            if (arm != Entity.Null && !checkedLeg)
             {
                 var armPoint = SkeletonHierarchy.ComputeWorldMatrix(arm).GetTranslation();
                 var from = armPoint - (dir * 0.45f).ToDouble();
                 if (_damage.Raycast(from, dir, 0.7f, out var armHit, e, 0.06f) && armHit.Target == target)
                 {
                     var armBlow = through;
-                    armBlow.BaseDamage *= 0.6f;
+                    armBlow.BaseDamage *= 0.5f * (1f - k);
                     _damage.ApplyHit(armHit, armBlow, e);
                 }
             }
-            // What is left carries on past the arms into the body behind them (the vitals: head, neck, chest, belly).
-            float carry = Math.Clamp(1f - guard.OverwhelmRatio / (ratio * 1.6f), 0.25f, 1f);
+            // Energy goes with the square of the speed that is left.
             var onBody = through;
-            onBody.BaseDamage *= carry;
-            onBody.MassKg *= carry;
-            Stagger(target, 1f, 0f);
-            // Through the guard: the arm is driven back with it.
-            if (PhysicalStrikes) PushGuard(target, armName, dir, input.Momentum, hit.Point);
+            onBody.BaseDamage *= k * k;
+            onBody.MassKg *= k;
+            // The strike itself runs on slower from here.
+            a.StrikeRate = MathF.Max(0.2f, k);
+            if (PhysicalStrikes) PushGuard(target, checkedLeg ? string.Empty : armName, dir, strikeMass * (vIn - vOut), hit.Point);
+            if (k > 0.5f) Stagger(target, k, 0f);
             var start = hit.Point - (dir * 0.25f).ToDouble();
             if (_damage.Raycast(start, dir, 1.0f, out var bodyHit, e, 0.1f, IsBody) && bodyHit.Target == target)
                 _damage.ApplyHit(bodyHit, onBody, e);
-            else if (!IsArm(hit.Bone))
+            else if (!IsArm(hit.Bone) && !(checkedLeg && IsLeg(hit.Bone)))
                 _damage.ApplyHit(hit, onBody, e);
             return true;
         }
 
-        if (ratio < guard.BounceRatio)
+        if (k < -BlockStopBand)
         {
-            // Bounces off: the striking arm recoils, the guard barely moves.
+            // Knocked back: the striking limb rebounds at |vOut| (less than it came in with) and the attacker loses its turn
+            // for longer the harder it bounced.
             LastClash = (ClashOutcome.Bounce, ratio, hit.Point);
-            // The striking arm recoils in the animation (the crossfade out of the cut-off strike, see Stagger), not by
-            // throwing it into a partial ragdoll, which left bare arms flopping about after the clash.
-            if (arm != Entity.Null)
-                _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.2f, 0f, HitFlags.Blocked));
-            Stagger(e, 0.6f, 0f);
-            // The guard knocks the blow back: the striking limb goes physical for a moment, thrown back along the blow.
-            if (PhysicalStrikes) DeflectStrike(e, atk, dir, input.Momentum, hit.Point);
-            _balance.Push(target, dir * (input.Momentum * 0.25f / MathF.Max(20f, MassOf(target))));
+            float back = -vOut;
+            if (arm != Entity.Null && !checkedLeg)
+                _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, strikeMass * vIn * 0.15f, 0f, HitFlags.Blocked));
+            Stagger(e, 0.35f + 0.65f * (-k), 0f);
+            // The rebound: the striking chain goes physical for a moment, thrown back along the blow at the rebound speed.
+            if (PhysicalStrikes) DeflectStrike(e, atk, dir, strikeMass * back / MathF.Max(1e-3f, DeflectShare), hit.Point);
+            // The guard took the stop and the throw-back: the defender's balance gets the momentum difference, which is less
+            // than the blow's (it was the stronger).
+            _balance.Push(target, dir * (strikeMass * (vIn - back) * 0.2f / MathF.Max(20f, MassOf(target))));
             return true;
         }
 

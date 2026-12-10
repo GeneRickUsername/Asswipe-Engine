@@ -28,55 +28,37 @@
   - { name: Cross, windup: 0.12, active: 0.14, recovery: 0.24, damageScale: 1.0, lunge: 0.15, upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
   - { name: Hook, windup: 0.16, active: 0.15, recovery: 0.3, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
   heavy: { name: Kick, windup: 0.24, active: 0.16, recovery: 0.4, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
-  # The move map (replaces combo/heavy above while set). From the guard stance: attack = Jab; heavy = Cross (the fist
-  # winds back for a heavy hit); attack with left or right held = Hook; heavy with forward held = Kick, which is also
-  # picked by either button whenever the opponent is out of punching range (1.15-2.3 m). Pressing again during a move
-  # picks from its "next" links by the same rules. Timings run at the fighter's agility; "power" is how hard the move
-  # drives into a guard (times strength), "bindTime" how long it stays bound when it binds on the guard's rail.
-  # Timing (seconds at agility 1001): "windup" is the tell before the blow, the time a defender has to block, slip or
-  # lean (raise it to make blocks easier); "active" is the strike itself (the hit window); "recovery" is the way back to
-  # the stance (the first 30% holds the follow-through, and a queued press links at 45%).
-  # The move graph (tier): from the guard a starter; right after it the short list of its variations; after a variation
-  # the longer list of chain attacks (and chain attacks link on to more of them); any time no press comes, back to the
-  # guard. Each move's "next" is the list it offers (CombatActionSystem picks from the tier after its own first).
-  # "bodyShare" is how much of the body's mass is behind the blow (the limb's own mass comes from the ragdoll profile):
-  # the contact impulse is worked out from it, the struck body's mass and the closing speed.
-  # clinch: true moves are the clinch's own list (offered only while clinched, ClinchSystem): knees, elbows, the
-  # shoulder, grips (kind: Grip, socket: on the opponent), the shove-off (kind: Shove) and trips (kind: Trip; a pull
-  # needs a grip, the foot sweep doesn't). balancePush is the push on the opponent's centre of mass (m/s).
-  moves:
-  # Starters.
-  - { name: Jab, start: true, tier: Starter, input: Light, windup: 0.16, active: 0.12, recovery: 0.2, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, limb: HandL, power: 0.7, bindTime: 0.3, bodyShare: 0.02, next: [JabDouble, JabBody], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: Cross, start: true, tier: Starter, input: Heavy, windup: 0.28, active: 0.14, recovery: 0.26, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bindTime: 0.4, bodyShare: 0.05, next: [CrossBody, CrossJab], upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
-  - { name: Hook, start: true, tier: Starter, input: Light, direction: Side, windup: 0.24, active: 0.15, recovery: 0.3, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, power: 1.1, bindTime: 0.4, bodyShare: 0.045, next: [HookBody], upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
-  - { name: Kick, start: true, tier: Starter, input: Heavy, direction: Forward, minRange: 1.15, maxRange: 2.3, windup: 0.32, active: 0.16, recovery: 0.4, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, power: 1.6, bindTime: 0.35, next: [KickLow], upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
-  # Variations: the same tool again, a little different (quicker, lower), right after it.
-  - { name: JabDouble, tier: Variation, input: Light, windup: 0.08, active: 0.1, recovery: 0.18, speedScale: 0.9, damageScale: 0.7, lunge: 0.12, limb: HandL, power: 0.65, bindTime: 0.25, bodyShare: 0.02, next: [ChainCross, ChainHook, ChainKick, ChainJab], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: JabBody, tier: Variation, input: Heavy, windup: 0.12, active: 0.12, recovery: 0.22, speedScale: 0.9, damageScale: 0.85, height: Low, lunge: 0.15, limb: HandL, power: 0.75, bindTime: 0.3, bodyShare: 0.03, next: [ChainCross, ChainHook, ChainKick], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: CrossBody, tier: Variation, input: Light, windup: 0.2, active: 0.14, recovery: 0.26, speedScale: 1.0, damageScale: 1.15, height: Low, lunge: 0.2, power: 1.2, bindTime: 0.4, bodyShare: 0.05, next: [ChainHook, ChainJab, ChainKick], upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
-  - { name: CrossJab, tier: Variation, input: Heavy, windup: 0.12, active: 0.12, recovery: 0.22, speedScale: 0.95, damageScale: 0.85, lunge: 0.1, limb: HandL, power: 0.75, bindTime: 0.3, bodyShare: 0.025, next: [ChainCross, ChainHook, ChainKick], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: HookBody, tier: Variation, input: Light, windup: 0.22, active: 0.15, recovery: 0.3, speedScale: 1.1, damageScale: 1.25, height: Mid, lunge: 0.2, power: 1.1, bindTime: 0.4, bodyShare: 0.045, next: [ChainCross, ChainJab, ChainKick], upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
-  - { name: KickLow, tier: Variation, input: Heavy, windup: 0.26, active: 0.16, recovery: 0.4, speedScale: 1.0, damageScale: 1.4, height: Low, lunge: 0.25, limb: FootR, power: 1.4, bindTime: 0.35, next: [ChainJab, ChainCross], upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
-  # Chain attacks: the longer list after a variation; they link on to each other.
-  - { name: ChainJab, tier: Chain, input: Light, windup: 0.12, active: 0.12, recovery: 0.2, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, limb: HandL, power: 0.7, bindTime: 0.3, bodyShare: 0.02, next: [ChainCross, ChainHook, ChainKick, ChainJab], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: ChainCross, tier: Chain, input: Heavy, windup: 0.22, active: 0.14, recovery: 0.26, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bindTime: 0.4, bodyShare: 0.05, next: [ChainHook, ChainJab, ChainKick], upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
-  - { name: ChainHook, tier: Chain, input: Light, direction: Side, windup: 0.2, active: 0.15, recovery: 0.3, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, power: 1.1, bindTime: 0.4, bodyShare: 0.045, next: [ChainCross, ChainJab, ChainKick], upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
-  - { name: ChainKick, tier: Chain, input: Heavy, direction: Forward, minRange: 1.15, maxRange: 2.3, windup: 0.3, active: 0.16, recovery: 0.4, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, power: 1.6, bindTime: 0.35, next: [ChainJab, ChainCross], upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
-  # The clinch's own list.
-  - { name: Knee, clinch: true, input: Light, windup: 0.18, active: 0.14, recovery: 0.3, speedScale: 0.8, damageScale: 1.5, lunge: 0.05, limb: KneeR, power: 1.4, bindTime: 0.3, next: [Knee, Elbow, ShoulderBump, CollarTie, Underhook, WristControl, ShoveOff, Pull, Sweep], upper: { windup: Atk_Guard, strike: Atk_Guard }, lower: { windup: Atk_KickGuard, strike: Atk_KickChamber } }
-  - { name: Elbow, clinch: true, input: Light, direction: Side, windup: 0.16, active: 0.12, recovery: 0.26, speedScale: 0.9, damageScale: 1.4, height: High, lunge: 0.05, limb: ElbowR, power: 1.2, bindTime: 0.3, next: [Knee, Elbow, ShoulderBump, CollarTie, Underhook, WristControl, ShoveOff, Pull, Sweep], upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
-  - { name: ShoulderBump, clinch: true, input: Light, direction: Back, windup: 0.14, active: 0.12, recovery: 0.26, speedScale: 0.7, damageScale: 0.6, lunge: 0.12, limb: ElbowL, power: 1.3, bindTime: 0.2, bodyShare: 0.12, next: [Knee, Elbow, CollarTie, Underhook, WristControl, ShoveOff, Pull, Sweep], upper: { windup: Atk_BashWindup, strike: Atk_Bash } }
-  - { name: CollarTie, clinch: true, kind: Grip, socket: Collar, input: Heavy, windup: 0.14, active: 0.2, recovery: 0.2, lunge: 0.0, limb: HandL, next: [Knee, Elbow, Underhook, WristControl, ShoveOff, Pull, Sweep], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: Underhook, clinch: true, kind: Grip, socket: UnderarmL, input: Heavy, direction: Side, windup: 0.16, active: 0.2, recovery: 0.2, lunge: 0.0, limb: HandR, next: [Knee, Elbow, CollarTie, ShoveOff, Pull, Sweep], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: WristControl, clinch: true, kind: Grip, socket: WristR, input: Heavy, direction: Back, windup: 0.1, active: 0.2, recovery: 0.2, lunge: 0.0, limb: HandL, next: [Knee, Elbow, Underhook, ShoveOff, Pull, Sweep], upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: ShoveOff, clinch: true, kind: Shove, input: Heavy, direction: Forward, windup: 0.16, active: 0.12, recovery: 0.3, lunge: 0.1, limb: HandR, balancePush: 1.5, next: [], upper: { windup: Atk_BashWindup, strike: Atk_Bash } }
-  - { name: Pull, clinch: true, kind: Trip, input: Heavy, direction: Back, windup: 0.2, active: 0.15, recovery: 0.35, lunge: -0.05, limb: HandL, balancePush: 1.6, next: [Knee, Elbow, ShoveOff, Sweep], upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
-  - { name: Sweep, clinch: true, kind: Trip, input: Light, direction: Forward, windup: 0.18, active: 0.14, recovery: 0.4, lunge: 0.05, limb: FootR, balancePush: 1.2, next: [Knee, Elbow, ShoveOff], upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
-  # Synchronous guard: it takes guardRaiseTime (at agility 1001) to come up and only blocks once up. A blow that meets
-  # it clashes: attacker strength x power against defender strength x guardPower. At overwhelmRatio or more it drives
-  # through onto the arm and into the body; under bounceRatio it bounces off; between, it binds on the nearest rail
-  # (socket = bone + offset, vector = the rail's length and direction in that bone's frame). Bare forearms don't slide.
-  guardRaiseTime: 0.16
+  # The pose graph (replaces combo/heavy above). Fighting is moving from pose to pose, never picking a packed sequence:
+  # each node is one pose ("pose" on the upper body, "legs" on the legs) and "next" is the pool of poses it can go to.
+  # - stage: Guard (the stance it fights from), Windup (loads, then carries on into the first Strike in its pool by
+  #   itself), Strike (a blow: the move into it is the hit window), Recovery (a pose a blow can settle into).
+  # - From the guard a press picks from the guard's pool by its button ("input": Light = attack, Heavy = heavy), the
+  #   direction held ("direction") and the range to the opponent ("minRange"/"maxRange": in range, either button).
+  # - A strike that is out holds for "hold" seconds; a press then moves it on to a pose from its own, smaller pool.
+  #   Nothing pressed, it goes back to "returnTo" (default Guard).
+  # - "time" is how long (seconds at agility 1001) it takes to move INTO a pose; "times: { Pose: s }" on a node overrides
+  #   that for its own links. Every link is data: a skill system can add or remove names from a pool.
+  # A press in the guard's pool goes to a strike or a windup; the guard and recovery poses are reached by letting go.
+  # Strike fields: "limb", "aim" (vital spot the IK bends the blow onto), "power" (into a guard, times strength),
+  # "bindTime" (held on the guard when strengths are equal), "bodyShare" (body mass behind the blow), "lunge".
+  # Clinch moves are left out while grappling is off.
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, next: [Jab, CrossWindup, HookWindup, KickChamber] }
+  # Jab: straight out from the guard. (A second, different jab pose, e.g. Atk_JabAlt, would go in its pool.)
+  - { name: Jab, stage: Strike, pose: Atk_Jab, time: 0.2, hold: 0.05, input: Light, aim: Jaw, limb: HandL, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, power: 0.7, bindTime: 0.3, bodyShare: 0.02, times: { Guard: 0.16 }, next: [CrossWindup, HookWindup] }
+  - { name: CrossWindup, stage: Windup, pose: Atk_CrossWindup, time: 0.2, input: Heavy, next: [Cross] }
+  - { name: Cross, stage: Strike, pose: Atk_Cross, time: 0.14, hold: 0.06, aim: Jaw, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bindTime: 0.4, bodyShare: 0.05, next: [Jab, HookWindup, KickChamber] }
+  - { name: HookWindup, stage: Windup, pose: Atk_HookWindup, time: 0.18, input: Light, direction: Side, next: [Hook] }
+  - { name: Hook, stage: Strike, pose: Atk_Hook, time: 0.15, hold: 0.07, aim: Temple, height: High, speedScale: 1.15, damageScale: 1.3, lunge: 0.2, power: 1.1, bindTime: 0.4, bodyShare: 0.045, times: { Guard: 0.26 }, next: [Jab, CrossWindup] }
+  - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, legs: Atk_KickChamber, time: 0.28, input: Heavy, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, next: [KickExtend] }
+  - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, legs: Atk_KickExtend, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, power: 1.6, bindTime: 0.35, times: { Guard: 0.32 }, next: [Jab] }
+  # Procedural block: it takes guardRaiseTime (at agility 1001) for the forearm (high blows) or shin (low blows) to go
+  # out into the blow's line, and only blocks once there. The limbs meet and the blow is slowed by attacker strength x
+  # power against defender strength x guardPower (ratio r): what is left of its speed is v(r - 1)/(r + 1). Equal
+  # strengths stop it on the guard (held on the nearest rail: socket = bone + offset, vector = the rail's length and
+  # direction in that bone's frame); a stronger attacker drives on through, slowed; a stronger defender knocks it back,
+  # slower than it came. overwhelmRatio and bounceRatio are no longer used. Bare forearms don't slide.
+  guardRaiseTime: 0.08
   guardPower: 1.0
   overwhelmRatio: 1.6
   bounceRatio: 0.75

@@ -62,6 +62,15 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public bool Stumbling;
     [YamlIgnore] public float StumbleFallMuscle;
     [YamlIgnore] public float StumbleHipHeight;
+    /// <summary>
+    /// Staggering on its feet (BalanceSystem): a blow hard enough to floor the body first sends it stumbling, stepping after
+    /// its centre of mass, for up to <see cref="StaggerLeft"/> more seconds. It rights itself or falls; it can't fight
+    /// meanwhile. <see cref="StaggerPush"/> is the push (m/s, world) still to be given to the balance.
+    /// </summary>
+    [YamlIgnore] public bool Staggering;
+    [YamlIgnore] public float StaggerLeft;
+    [YamlIgnore] public System.Numerics.Vector3 StaggerPush;
+    [YamlIgnore] public float StaggerFallMuscle;
     [YamlIgnore] public float StillTime;
     [YamlIgnore] public float DownTime;
     /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>

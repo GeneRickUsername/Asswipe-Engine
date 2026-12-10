@@ -39,8 +39,9 @@
     knockdownThreshold: 55
     launchThreshold: 120
   # Knockouts from head hits (KnockoutSystem): daze builds by the impulse of each head hit (neck half); past woozyAt the
-  # character is rocked (sways, stumbles after the sway, guard down) for woozyMaxTime..woozyMinTime seconds, then the
-  # legs give way over collapseTime and it lies out cold for outTime. Past instantAt it drops at once.
+  # character is rocked (sways, stumbles after the sway, guard down) for woozyMaxTime..woozyMinTime seconds while the
+  # daze wears off. Then, if the daze is still at fallAt or more, the legs give way over collapseTime and it lies out
+  # cold for outTime; otherwise it rights itself and fights on. Past instantAt it drops at once.
   # Close quarters (ClinchSystem): squared up inside engageDistance the two lock up, offset to the side and bladed;
   # sockets (default: collar, shoulders, underarms, wrists, hips) are where the other's hands can grip.
   - type: Clinch
@@ -56,6 +57,7 @@
     dazePerImpulse: 0.0143
     woozyAt: 1.0
     instantAt: 2.2
+    fallAt: 1.45
     woozyMinTime: 1.2
     woozyMaxTime: 3.2
     swayDegrees: 14
