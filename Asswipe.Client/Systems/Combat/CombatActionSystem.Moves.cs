@@ -293,6 +293,8 @@ public sealed partial class CombatActionSystem
             if (d < nearest) { nearest = d; arm = b; armName = name; }
         }
 
+        // A shin checking a kick holds more than forearms do (it takes half again the strength to drive through it).
+        if (checkedLeg && ratio < guard.OverwhelmRatio * 1.5f) ratio = MathF.Min(ratio, guard.BounceRatio * 0.99f);
         if (ratio >= guard.OverwhelmRatio)
         {
             // Through the guard: the arm takes the blow, the rest carries on into the body behind it.
@@ -324,7 +326,7 @@ public sealed partial class CombatActionSystem
             return true;
         }
 
-        if (ratio < guard.BounceRatio || (checkedLeg && ratio < guard.OverwhelmRatio))
+        if (ratio < guard.BounceRatio)
         {
             // Bounces off: the striking arm recoils, the guard barely moves.
             LastClash = (ClashOutcome.Bounce, ratio, hit.Point);

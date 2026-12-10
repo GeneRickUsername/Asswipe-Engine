@@ -97,8 +97,11 @@ public sealed partial class CombatActionSystem
 
     /// <summary>The blow coming at <paramref name="e"/> soonest: the attacker, its move and where the limb comes from.</summary>
     private bool IncomingBlow(Entity e, out Entity attacker, out AttackDefinition? move, out CombatWeaponPrototype? weapon)
+        => IncomingBlow(e, out attacker, out move, out weapon, out _);
+
+    private bool IncomingBlow(Entity e, out Entity attacker, out AttackDefinition? move, out CombatWeaponPrototype? weapon, out float timeLeft)
     {
-        attacker = Entity.Null; move = null; weapon = null;
+        attacker = Entity.Null; move = null; weapon = null; timeLeft = 0f;
         var me = e.Get<TransformComponent>();
         Vector3 up = Up(me);
         float bestTime = float.MaxValue;
@@ -119,9 +122,11 @@ public sealed partial class CombatActionSystem
             if (d < 1e-3f || d > reach) continue;
             // It must be coming at us: we are in front of the attacker.
             if (Vector3.Dot(to / d, Facing(ot)) < MathF.Cos(70f * MathF.PI / 180f)) continue;
-            float left = oa.State == CombatActionState.Windup ? oa.StateLength - oa.StateTime + 0.05f : 0f;
+            // Seconds until the blow is out (the windup left, at the attacker's speed).
+            float left = oa.State == CombatActionState.Windup ? (oa.StateLength - oa.StateTime) / MathF.Max(0.1f, oa.Speed) : 0f;
             if (left < bestTime) { bestTime = left; attacker = o; move = atk; weapon = w; }
         }
+        timeLeft = bestTime;
         return attacker != Entity.Null;
     }
 
@@ -135,7 +140,8 @@ public sealed partial class CombatActionSystem
     {
         Entity attacker = Entity.Null;
         AttackDefinition? atk = null;
-        bool threat = a.AutoDefend && IncomingBlow(e, out attacker, out atk, out _);
+        float timeLeft = 0f;
+        bool threat = a.AutoDefend && IncomingBlow(e, out attacker, out atk, out _, out timeLeft);
         if (!threat || !free || manualBlock)
         {
             a.DefendTimer = -1f;
@@ -191,6 +197,8 @@ public sealed partial class CombatActionSystem
         a.DefendDirection = toward;
         // Slip away from the side the blow comes from; intercept and check with the limb on that side.
         a.DefendSide = a.Defense == AutoDefense.Slip ? -side : side;
+        // An evasion waits for the blow to commit: slipping early only lets the attacker re-aim during its windup.
+        if (a.Defense is AutoDefense.Slip or AutoDefense.LeanBack && timeLeft > EvadeLead / MathF.Max(0.1f, speed)) return;
         float w0 = a.DefendWeight;
         // The evasions are a reflex of the whole body and come in quicker than a limb set into the blow's path.
         float freq = DefendFrequency * speed * (a.Defense is AutoDefense.Slip or AutoDefense.LeanBack ? EvadeQuickness : 1f);
@@ -200,7 +208,8 @@ public sealed partial class CombatActionSystem
         float gained = MathF.Max(0f, MathF.Min(a.DefendWeight, 1f) - MathF.Min(w0, 1f));
         if (gained > 0f && a.Defense is AutoDefense.Slip or AutoDefense.LeanBack)
         {
-            Vector3 step = a.Defense == AutoDefense.Slip ? myLeft * a.DefendSide * SlipStep : toward * LeanBackStep;
+            // Away from a kick it takes a real step back: the legs are in its path, not just the head.
+            Vector3 step = a.Defense == AutoDefense.Slip ? myLeft * a.DefendSide * SlipStep : toward * (IsKick(atk) ? KickStepBack : LeanBackStep);
             ref var t = ref e.Get<TransformComponent>();
             t.Position += (step * gained).ToDouble();
         }
@@ -211,6 +220,9 @@ public sealed partial class CombatActionSystem
     /// <summary>How much quicker the slip and the lean come in than the intercept and the check.</summary>
     public float EvadeQuickness = 1.5f;
     public float LeanBackStep = 0.22f;
+    public float KickStepBack = 0.5f;
+    /// <summary>How long (s, at agility 1001) before a blow comes out the slip and the lean start.</summary>
+    public float EvadeLead = 0.1f;
 
     private void ReleaseDefense(ref CombatActionComponent a, float dt, float speed)
     {
