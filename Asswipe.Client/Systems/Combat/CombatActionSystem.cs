@@ -75,6 +75,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         float dt = Math.Clamp(deltaTime, 0f, 0.05f);
+        _dt = dt;
         _entities.Clear();
         Core.World.Query(in _query, (Entity e) => _entities.Add(e));
         foreach (var e in _entities)
@@ -466,6 +467,42 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     /// <summary>Where the last limb sweep's tip was (per attacker), so the next frame sweeps the arc between.</summary>
     private readonly Dictionary<Entity, Vector3D<double>> _lastTip = new();
+    /// <summary>The striking fist's (or foot's) velocity this frame, from the arc its tip swept (per attacker, m/s).</summary>
+    private readonly Dictionary<Entity, Vector3> _tipVelocity = new();
+    private float _dt;
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Unarmed blows: damage by closing speed
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Bare-handed blows hit by how fast the fist (or foot) closes on the limb it strikes: its own velocity (from the arc
+    /// the sweep tip travelled) minus the struck collider's (DamageSystem.BoneVelocity), along the blow. Damage goes with
+    /// the square of that speed (energy) against the attack's nominal speed (the weapon's swing speed x the attack's speed
+    /// scale), between <see cref="UnarmedMinDamageScale"/> and <see cref="UnarmedMaxDamageScale"/>; the impulse goes with
+    /// the speed. Off: the nominal speed, as before.
+    /// </summary>
+    public bool UnarmedVelocityDamage = true;
+    public float UnarmedMinDamageScale = 0.1f;
+    public float UnarmedMaxDamageScale = 2.5f;
+
+    /// <summary>The last bare-handed blow (tests, debug): closing speed (m/s), nominal speed, and the damage scale it gave.</summary>
+    public (float Closing, float Nominal, float Scale) LastUnarmedImpact { get; private set; }
+
+    /// <summary>
+    /// Closing speed (m/s) of the attacker's striking limb on <paramref name="hit"/>. On the active window's first frame
+    /// the tip has no arc yet, so the fist counts as moving at <paramref name="nominal"/> along the facing.
+    /// </summary>
+    private float ClosingSpeed(Entity attacker, in CharacterRayHit hit, Vector3 facing, float nominal)
+    {
+        if (!_tipVelocity.TryGetValue(attacker, out var fist)) fist = facing * nominal;
+        Vector3 rel = fist - _damage.BoneVelocity(hit.Target, hit.Bone);
+        // Along the blow: into the surface it hit (a glancing brush counts for little).
+        Vector3 into = hit.Normal.LengthSquared() > 1e-6f ? -Vector3.Normalize(hit.Normal) : facing;
+        float along = Vector3.Dot(rel, into);
+        // Colliders are rough shapes, so keep part of the full speed when the normal disagrees with the blow.
+        return MathF.Max(along, rel.Length() * 0.35f);
+    }
 
     /// <summary>
     /// The active window's hit test. An attack with animation overrides sweeps its striking limb: from the shoulder (or
@@ -488,12 +525,15 @@ public sealed partial class CombatActionSystem : EntitySystem
             // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
             // shoulder: a bent arm up close does not count as having landed.
             if (w.Kind == WeaponKind.Unarmed) root = root + (tip - root) * 0.5;
+            if (_lastTip.TryGetValue(e, out var prev) && _dt > 1e-4f) _tipVelocity[e] = ((tipOut - prev) / _dt).ToFloat();
+            else _tipVelocity.Remove(e);
             bool hit = Cast(e, ref a, w, atk, root, tipOut, facing);
             if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing);
             _lastTip[e] = tipOut;
             return;
         }
 
+        _tipVelocity.Remove(e);
         var origin = t.Position + (Up(t) * HeightOf(atk.Height) - facing * 0.1f).ToDouble();
         Cast(e, ref a, w, atk, origin, origin + (facing * (w.Reach + 0.1f)).ToDouble(), facing);
     }
@@ -530,7 +570,20 @@ public sealed partial class CombatActionSystem : EntitySystem
         float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e));
         var input = DamageInput.Melee(w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale, w.Sharpness);
         input.Height = atk.Height;
+        input.Wound = atk.Wound ?? w.Wound;
+        if (_tipVelocity.TryGetValue(e, out var motion)) input.Motion = motion;
         input = input.WithDirection(facing);
+        if (w.Kind == WeaponKind.Unarmed && w.DamageType is DamageType.Unarmed or DamageType.Blunt && UnarmedVelocityDamage)
+        {
+            // Claws and other natural weapons are weapons; fists and feet hit by how fast they meet the limb.
+            float nominal = MathF.Max(0.5f, w.SwingSpeed * atk.SpeedScale);
+            float closing = ClosingSpeed(e, hit, facing, nominal);
+            float ratio = closing / nominal;
+            float scale = Math.Clamp(ratio * ratio, UnarmedMinDamageScale, UnarmedMaxDamageScale);
+            input.BaseDamage *= scale;
+            input.VelocityMps = MathF.Max(0.5f, closing);
+            LastUnarmedImpact = (closing, nominal, scale);
+        }
         if (w.Kind == WeaponKind.Unarmed && w.HasMoves && TryClash(e, ref a, w, atk, hit, input, to)) return true;
         _damage.ApplyHit(hit, input, e);
         return true;

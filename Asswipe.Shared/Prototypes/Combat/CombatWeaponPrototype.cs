@@ -1,4 +1,4 @@
-using Asswipe.Shared.Animation;
+﻿using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Prototypes.Animation;
@@ -39,6 +39,8 @@ public sealed class CombatWeaponPrototype : IPrototype
     public float SwingSpeed = 12f;
     public float BaseDamage = 30f;
     public float Sharpness = 0f;
+    /// <summary>The wound this weapon leaves when it gets through (a spear: Piercing); unset: by <see cref="DamageType"/>.</summary>
+    public WoundKind? Wound;
     /// <summary>Reach from the chest (m).</summary>
     public float Reach = 1.3f;
     /// <summary>Needs both hands (bows, rifles, big hammers): the offhand shield is slung and does not guard.</summary>
@@ -169,6 +171,8 @@ public sealed class AttackDefinition
     /// <summary>Multiplies the weapon's swing speed (momentum and energy).</summary>
     public float SpeedScale = 1f;
     public float DamageScale = 1f;
+    /// <summary>The wound this attack leaves (a sword's thrust: Piercing); unset: the weapon's.</summary>
+    public WoundKind? Wound;
     public AttackHeight Height = AttackHeight.Mid;
     /// <summary>Lunge distance during the active window (m).</summary>
     public float Lunge = 0.2f;

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
@@ -39,6 +39,11 @@ public sealed class BodySystem : EntitySystem
     /// <summary>How deep a penetrating hit reaches into the body (m), by outcome.</summary>
     public float PenetrationDepth { get; set; } = 0.45f;
     public float PartialPenetrationDepth { get; set; } = 0.12f;
+    /// <summary>
+    /// How deep (m) a bashing blow's force carries into the body: organs within the blunt radius of the line from the hit
+    /// point this far in take it, so a punch to the gut bruises what is under the muscle, not only what touches the skin.
+    /// </summary>
+    public float BashDepth { get; set; } = 0.12f;
     /// <summary>Share of a head or neck blow (or impact) that reaches the brain as concussion damage.</summary>
     public float HeadBlowShare { get; set; } = 0.25f;
 
@@ -209,7 +214,8 @@ public sealed class BodySystem : EntitySystem
         bool penetrating = ev.Type is DamageType.Ballistic or DamageType.Arrow or DamageType.Blade or DamageType.Throwable &&
                            ev.Result.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Partial or PenetrationOutcome.Unarmored;
         float depth = ev.Result.Outcome == PenetrationOutcome.Partial ? PartialPenetrationDepth : PenetrationDepth;
-        RouteDamage(rig, point, dir, ev.Result.BodyDamage, penetrating ? depth : 0f, ev.Zone);
+        RouteDamage(rig, point, dir, ev.Result.BodyDamage, penetrating ? depth : 0f, ev.Zone,
+            !penetrating && ev.Result.Wound == WoundKind.Bashing ? BashDepth : 0f);
     }
 
     [Event]
@@ -220,7 +226,7 @@ public sealed class BodySystem : EntitySystem
     /// along <paramref name="direction"/>; 0: blunt, organs near the point. Head and neck blows also concuss the brain.
     /// Returns the total organ damage dealt.
     /// </summary>
-    public float RouteDamage(Entity rig, Vector3D<double> point, Vector3 direction, float damage, float depth, HitZone zone)
+    public float RouteDamage(Entity rig, Vector3D<double> point, Vector3 direction, float damage, float depth, HitZone zone, float bluntDepth = 0f)
     {
         if (!rig.Has<BodyComponent>() || damage <= 0f) return 0f;
         var body = rig.Get<BodyComponent>();
@@ -245,7 +251,13 @@ public sealed class BodySystem : EntitySystem
             }
             else
             {
+                // A bashing blow's force carries in along the blow: the nearest the organ comes to that line.
                 float dist = DistanceToEllipsoid(local, c.HalfExtents);
+                if (bluntDepth > 0f)
+                {
+                    Vector3 step = Vector3.Transform(dir * bluntDepth, inv) / c.HalfExtents;
+                    for (int k = 1; k <= 4; k++) dist = MathF.Min(dist, DistanceToEllipsoid(local + step * (k / 4f), c.HalfExtents));
+                }
                 share = dist < body.BluntRadius ? body.BluntShare * (1f - dist / body.BluntRadius) : 0f;
             }
             if (c.Kind == OrganKind.Brain && zone is HitZone.Head or HitZone.Neck) share = MathF.Max(share, HeadBlowShare);

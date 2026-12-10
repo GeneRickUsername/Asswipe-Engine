@@ -78,6 +78,34 @@ vec4 bodyDamage() {
     return texture(u_BodyDamage, vec3(v_UV, float(v_DamageLayer)));
 }
 
+// Damage texture R is how deep the flesh is hurt, 0..1 over this many metres (BodyDamageSystem.DamageDepthMeters).
+const float DAMAGE_DEPTH_M = 0.02;
+
+// The normal pushed in where the damage texture is deep: the surface's height is -R * DAMAGE_DEPTH_M, and its slope
+// comes from neighbouring texels, carried into world space by the screen-space derivatives of the position and UV
+// (no tangents needed; Mikkelsen's surface gradient).
+vec3 dentNormal(vec3 N) {
+    if (v_DamageLayer == 0u) return N; // flat: the same for the whole triangle, so derivatives below stay defined
+    vec3 dp1 = dFdx(v_WorldPos), dp2 = dFdy(v_WorldPos);
+    vec2 duv1 = dFdx(v_UV), duv2 = dFdy(v_UV);
+    float layer = float(v_DamageLayer);
+    vec2 texel = 1.0 / vec2(textureSize(u_BodyDamage, 0).xy);
+    float hu = (texture(u_BodyDamage, vec3(v_UV + vec2(texel.x, 0.0), layer)).r - texture(u_BodyDamage, vec3(v_UV - vec2(texel.x, 0.0), layer)).r) / (2.0 * texel.x);
+    float hv = (texture(u_BodyDamage, vec3(v_UV + vec2(0.0, texel.y), layer)).r - texture(u_BodyDamage, vec3(v_UV - vec2(0.0, texel.y), layer)).r) / (2.0 * texel.y);
+    if (abs(hu) + abs(hv) < 1e-4) return N;
+
+    vec3 r1 = cross(dp2, N), r2 = cross(N, dp1);
+    float det = dot(dp1, r1);
+    if (abs(det) < 1e-12) return N;
+    vec3 gradU = (r1 * duv1.x + r2 * duv2.x) / det; // world gradient of u
+    vec3 gradV = (r1 * duv1.y + r2 * duv2.y) / det;
+    // Height falls with damage (pushed in). Steep steps (UV seams, a fresh hole's rim) are capped so the lighting holds.
+    vec3 surfGrad = -DAMAGE_DEPTH_M * (hu * gradU + hv * gradV);
+    float g = length(surfGrad);
+    if (g > 2.0) surfGrad *= 2.0 / g;
+    return normalize(N - surfGrad);
+}
+
 // Water and blood from the body damage texture, over any surface: wet darkens porous surfaces and makes them glossy,
 // blood paints a dark wet red that browns as it thins out.
 void applyWetAndBlood(inout vec3 base, inout float roughness, inout float metallic, inout float specular, vec4 bd) {
@@ -115,17 +143,22 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     float baseSpecular = m.colorA.a; // the surface's specular from the lighting LUT (SurfaceLighting.yml)
     r.specular = baseSpecular;
 
-    float damageMask = effectMask(texture(u_EffectMasks, vec3(v_UV, 1.0)).r, damage);
+    float worn = effectMask(texture(u_EffectMasks, vec3(v_UV, 1.0)).r, damage);
     // Hits painted into this body's damage texture (R) cut / scratch / dent exactly where they landed.
-    damageMask = max(damageMask, smoothstep(0.05, 0.5, bd.r));
+    float damageMask = max(worn, smoothstep(0.05, 0.5, bd.r));
 
     if (type == SURFACE_FLESH) {
         base *= mix(1.0, grain, 0.6);
         r.roughness = 0.55 + roughVar * 0.2;
-        // Cuts: deep red, wet (glossy) wound tissue.
-        base = mix(base, vec3(0.32, 0.015, 0.02), damageMask);
-        r.roughness = mix(r.roughness, 0.2, damageMask);
-        r.specular = mix(r.specular, 0.8, damageMask);
+        // R is depth: a shallow hurt is a bruise (purple, the skin still whole and matte), a deep one splits open into
+        // wet red tissue. Bruises add up, so a spot hit again and again goes from purple to red.
+        float bruise = smoothstep(0.015, 0.16, bd.r);
+        float open = max(worn, smoothstep(0.3, 0.6, bd.r));
+        vec3 bruised = mix(base * vec3(0.52, 0.32, 0.56), vec3(0.22, 0.07, 0.25), smoothstep(0.08, 0.3, bd.r));
+        base = mix(base, bruised, bruise * 0.85);
+        base = mix(base, vec3(0.32, 0.015, 0.02), open);
+        r.roughness = mix(r.roughness, 0.2, open);
+        r.specular = mix(r.specular, 0.8, open);
     } else if (type == SURFACE_METAL) {
         base *= mix(1.0, grain, 0.8);
         r.metallic = 1.0;
@@ -185,7 +218,7 @@ void main() {
     ivec2 screenCoord = ivec2(gl_FragCoord.xy) % 8;
     float bayerValue = texelFetch(u_BayerMatrixMap, screenCoord, 0).r;
 
-    vec3 N = normalize(v_Normal);
+    vec3 N = dentNormal(normalize(v_Normal));
     vec3 tint = v_Color.a > 0.001 ? clamp(v_Color.rgb, 0.0, 1.0) : vec3(1.0);
 
     uint slotCount = v_MaterialSlots.y;

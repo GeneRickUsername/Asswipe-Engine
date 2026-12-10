@@ -20,6 +20,45 @@ public enum DamageType : byte
     Throwable
 }
 
+/// <summary>
+/// What a hit does to flesh, which decides how it bleeds and what it leaves on the skin. Picked from the
+/// <see cref="DamageType"/> and how far it got through the armor (<see cref="WoundRules.Of"/>), or set per weapon and attack.
+/// </summary>
+public enum WoundKind : byte
+{
+    /// <summary>Fists, clubs, falls, and anything stopped by armor: a bruise. Bleeds very little on the outside, but
+    /// reaches deep (organs further from the hit point take damage) and bleeds inside.</summary>
+    Bashing = 0,
+    /// <summary>Bullets, arrows, points: a small hole. Bleeds a little.</summary>
+    Piercing,
+    /// <summary>Edges drawn across the body: an open cut along the swing. Bleeds a lot, from the whole length of the cut.</summary>
+    Slashing
+}
+
+/// <summary>How each <see cref="WoundKind"/> bleeds and reaches into the body.</summary>
+public static class WoundRules
+{
+    /// <summary>
+    /// The wound a hit leaves: <paramref name="preferred"/> (a weapon's or attack's own) when the hit got through,
+    /// otherwise by damage type. A hit the armor stopped (or a ricochet) only bruises.
+    /// </summary>
+    public static WoundKind Of(DamageType type, float sharpness, PenetrationOutcome outcome, WoundKind? preferred = null)
+    {
+        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Ricochet) return WoundKind.Bashing;
+        if (preferred.HasValue) return preferred.Value;
+        return type switch
+        {
+            DamageType.Ballistic or DamageType.Arrow => WoundKind.Piercing,
+            DamageType.Blade => WoundKind.Slashing,
+            DamageType.Throwable => sharpness >= 0.5f ? WoundKind.Piercing : WoundKind.Bashing,
+            _ => WoundKind.Bashing
+        };
+    }
+
+    /// <summary>True for wounds that open the skin (they bleed on the outside and paint open flesh).</summary>
+    public static bool IsOpen(WoundKind kind) => kind != WoundKind.Bashing;
+}
+
 /// <summary>What the defender's guard, footwork or posture did with a hit before armor.</summary>
 public enum DefenseOutcome : byte
 {
@@ -73,6 +112,10 @@ public struct DamageInput
     public bool IsMelee;
     /// <summary>The guard was already settled (a clash that drove through it): skip the defense rules.</summary>
     public bool IgnoreGuard;
+    /// <summary>The wound this hit leaves when it gets through (a spear thrust pierces); null: by <see cref="Type"/>.</summary>
+    public WoundKind? Wound;
+    /// <summary>How the striking edge or fist was moving when it landed (world, m/s); zero when unknown. A cut runs along it.</summary>
+    public Vector3 Motion;
 
     public static DamageInput Projectile(DamageType type, in AmmunitionComponent ammo, float velocityMps, float baseDamage) => new()
     {
@@ -127,11 +170,13 @@ public struct DamageResult
     public Vector3 Deflected;
     /// <summary>0..1 shock sent back into the attacker (blade bounce, fist on steel). Defense uses it for deflects.</summary>
     public float Recoil;
+    /// <summary>What the hit did to the flesh (bruise, hole or cut): drives bleeding and the marks on the skin.</summary>
+    public WoundKind Wound;
     /// <summary>Integrity removed from each plate in the stack, outermost first (callers apply it).</summary>
     public float[] PlateWear;
 
     public readonly bool Glancing => Outcome is PenetrationOutcome.Ricochet or PenetrationOutcome.Stopped;
 
     public override readonly string ToString() =>
-        $"{Outcome} plates {PlatesHit} layers {LayersPierced} obliq {ObliquityDegrees:0} deg, damage {BodyDamage:0.0}, impulse {Impulse:0.00} N*s, residual {ResidualVelocityMps:0} m/s, recoil {Recoil:0.00}";
+        $"{Outcome} {Wound} plates {PlatesHit} layers {LayersPierced} obliq {ObliquityDegrees:0} deg, damage {BodyDamage:0.0}, impulse {Impulse:0.00} N*s, residual {ResidualVelocityMps:0} m/s, recoil {Recoil:0.00}";
 }

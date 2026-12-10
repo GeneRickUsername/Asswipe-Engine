@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
@@ -108,6 +108,9 @@ public sealed partial class BodyDamageSystem
         public (byte[] rgba, int w, int h) NormalMap;
         public float NormalMapStrength;
         public float FlowAge = float.MaxValue;
+        /// <summary>Has painted into a damage texture: once that texture is gone (cleared, or its layer given to another
+        /// body) the blood on it is gone too, and the running blood stops with it.</summary>
+        public bool Painted;
         public float TexelArea; // m² per texel (skin area / covered texels)
         public float Scale = 1f;           // metres per mesh unit
         public Vector3 GravityLocal = -Vector3.UnitY;
@@ -259,7 +262,7 @@ public sealed partial class BodyDamageSystem
         foreach (var entity in _bloodScratch)
         {
             var body = _blood[entity];
-            if (!entity.IsAlive() || !_textures.Has(entity) && body.Sources.Count == 0 && body.Parcels.Count == 0)
+            if (!entity.IsAlive() || !_textures.Has(entity) && (body.Painted || body.Sources.Count == 0 && body.Parcels.Count == 0))
             {
                 _blood.Remove(entity);
                 continue;
@@ -271,6 +274,7 @@ public sealed partial class BodyDamageSystem
             if (!UpdateFlow(entity, body)) continue;
 
             Span<byte> pixels = _textures.Acquire(entity);
+            body.Painted = true;
             EmitParcels(body, pixels);
             MoveParcels(entity, body, pixels, dt);
 

@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Combat;
 using Silk.NET.Maths;
 
@@ -10,6 +10,8 @@ namespace Asswipe.Shared.Events.Combat;
 /// </summary>
 /// <param name="Bone">Bone whose collider was hit (any bone name; the nearest collider is used).</param>
 /// <param name="Impulse">Momentum delivered to the body in N·s (after armor/guard absorption).</param>
+/// <param name="Wound">What the hit did to the flesh (bruise, hole, cut): the marks on the skin and how it bleeds.</param>
+/// <param name="CutAxis">Which way a cut runs along the skin (world, unit; the edge's travel); zero when unknown.</param>
 public record struct CharacterHitEvent(
     Entity Target,
     string Bone,
@@ -17,4 +19,6 @@ public record struct CharacterHitEvent(
     Vector3 Direction,
     float Impulse,
     float Damage,
-    HitFlags Flags);
+    HitFlags Flags,
+    WoundKind Wound = WoundKind.Bashing,
+    Vector3 CutAxis = default);
