@@ -65,7 +65,9 @@ public sealed class FallSystem : EntitySystem
     public float HeadGuardRange { get; set; } = 0.55f;
     public float FaceGuardRange { get; set; } = 0.5f;
     /// <summary>Share of the nerves' ragdoll pain where the writhing starts (it is full at the ragdoll pain).</summary>
-    public float WritheFromPain { get; set; } = 0.45f;
+    public float WritheFromPain { get; set; } = 0.2f;
+    /// <summary>Muscle the clutching arms get while down (at full clutch), so the hands stay on the wound.</summary>
+    public float ClutchMuscle { get; set; } = 0.6f;
     /// <summary>Pose that covers the face (fists in front of it).</summary>
     public string FaceGuardPose { get; set; } = "Atk_Guard";
     /// <summary>Muscle the down reactions get (at full weight) so the poses show on a weak, knocked-down body.</summary>
@@ -92,6 +94,8 @@ public sealed class FallSystem : EntitySystem
         public bool Grounded;
         public float SlowTime;
         public float Writhe, HeadGuard, FaceGuard;
+        /// <summary>How much the hands are on a wound (NerveSystem's clutch): the writhing leaves the arms to it.</summary>
+        public float Clutch;
         /// <summary>1 right after a hit or while tumbling, fading: the guards only come up while something is happening.</summary>
         public float Alarm;
         public float HeadSurface = float.PositiveInfinity, FaceSurface = float.PositiveInfinity;
@@ -332,8 +336,12 @@ public sealed class FallSystem : EntitySystem
         state.HeadGuard += (headTarget * awake - state.HeadGuard) * ease;
         state.Writhe += (writheTarget * awake - state.Writhe) * ease;
 
+        // Holding a wound (NerveSystem's clutch is part of the pose the motors track): the arms need the muscle for it.
+        state.Clutch = rig.Has<NerveComponent>() ? rig.Get<NerveComponent>().ClutchWeight * awake : 0f;
+
         // Enough muscle for the poses to show on a weak, knocked-down body.
         float react = MathF.Max(state.Writhe, MathF.Max(state.HeadGuard, state.FaceGuard));
+        react = MathF.Max(react, state.Clutch * ClutchMuscle / MathF.Max(0.05f, DownReactionMuscle));
         if (react > 0.01f && rig.Has<RagdollComponent>())
         {
             ref var ragdoll = ref rig.Get<RagdollComponent>();
@@ -369,22 +377,30 @@ public sealed class FallSystem : EntitySystem
 
         // Righting itself (HitReactionSystem): the get-up pose is the target, not the reactions'.
         if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().Righting > 0.001f) return;
+        // Fighting to stay on its feet (HitReactionSystem's stumble): its own pose, not a fall's.
+        if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().Stumbling) return;
 
         if (state.Grounded)
         {
             // On the floor: only what the reactions ask for, over whatever the body was doing (its tension relaxes the rest).
-            if (state.Writhe > 0.001f && ev.Poses.TryGet(FlailPose, out var writhePose)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, writhePose, state.Writhe * 0.6f);
-            if (state.HeadGuard > 0.001f && ev.Poses.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard);
-            if (state.FaceGuard > 0.001f && ev.Poses.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard);
+            // The clutch (NerveSystem) owns the arms while it holds: the writhe pose and the arm swings give way to it.
+            float free = 1f - Math.Clamp(state.Clutch, 0f, 1f);
+            if (state.Writhe > 0.001f && free > 0.01f && ev.Poses.TryGet(FlailPose, out var writhePose)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, writhePose, state.Writhe * 0.6f * free);
+            if (state.HeadGuard > 0.001f && ev.Poses.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard * free);
+            if (state.FaceGuard > 0.001f && ev.Poses.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard * free);
             if (state.Writhe <= 0.01f) return;
-            // Writhing: slow, uneven twisting of the limbs and spine.
+            // Writhing: uneven twisting and curling of the legs and trunk, the knees drawn up, rolling side to side; the
+            // arms flail too unless they are holding the wound.
             SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
             float w = state.Writhe, tt = state.Time;
-            Swing(rig, ev, "upper_arm.L", MathF.Sin(tt * 2.3f) * 35f * w);
-            Swing(rig, ev, "upper_arm.R", MathF.Sin(tt * 1.9f + 2f) * 35f * w);
-            Swing(rig, ev, "thigh.L", (MathF.Sin(tt * 1.6f + 1f) * 30f + 25f) * w);
-            Swing(rig, ev, "thigh.R", (MathF.Sin(tt * 1.4f + 3f) * 30f + 25f) * w);
-            Swing(rig, ev, "spine", MathF.Sin(tt * 1.2f) * 12f * w);
+            Swing(rig, ev, "upper_arm.L", MathF.Sin(tt * 2.9f) * 45f * w * free);
+            Swing(rig, ev, "upper_arm.R", MathF.Sin(tt * 2.4f + 2f) * 45f * w * free);
+            Swing(rig, ev, "thigh.L", (MathF.Sin(tt * 2.1f + 1f) * 35f + 40f) * w);
+            Swing(rig, ev, "thigh.R", (MathF.Sin(tt * 1.8f + 3f) * 35f + 40f) * w);
+            Swing(rig, ev, "shin.L", -(MathF.Sin(tt * 2.6f) * 25f + 45f) * w);
+            Swing(rig, ev, "shin.R", -(MathF.Sin(tt * 2.2f + 1.5f) * 25f + 45f) * w);
+            Swing(rig, ev, "spine", (MathF.Sin(tt * 1.5f) * 15f + 10f) * w);
+            Twist(rig, ev, "chest", MathF.Sin(tt * 1.1f + 0.5f) * 25f * w);
             return;
         }
 
@@ -401,6 +417,13 @@ public sealed class FallSystem : EntitySystem
         Swing(rig, ev, "upper_arm.R", MathF.Sin(t + MathF.PI) * 55f * flail);
         Swing(rig, ev, "thigh.L", MathF.Sin(t * 0.8f) * 25f * flail);
         Swing(rig, ev, "thigh.R", MathF.Sin(t * 0.8f + MathF.PI) * 25f * flail);
+    }
+
+    /// <summary>Turns a bone about the character's up axis (+Y): a roll of the trunk from side to side.</summary>
+    private void Twist(Entity rig, in PoseEvaluationEvent ev, string bone, float degrees)
+    {
+        if (!_bones.TryGetValue(bone, out var b)) return;
+        RigPoseMath.RotateBoneInCharSpace(rig, b, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitY, degrees * MathF.PI / 180f));
     }
 
     /// <summary>Turns a bone about the character's left axis (+X on this rig) by <paramref name="degrees"/>.</summary>
