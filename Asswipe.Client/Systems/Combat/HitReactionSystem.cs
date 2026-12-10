@@ -224,6 +224,8 @@ public sealed class HitReactionSystem : EntitySystem
         ragdoll.Balance = 0f; // falls, braces with its limbs, then gets up
         ragdoll.PoseMatch = 0f;
         reaction.KnockedDown = true;
+        // A flinch spring still running would keep jerking the pose the ragdoll's motors now track.
+        _flinches.Remove(target);
         reaction.Stumbling = false; reaction.StumbleTime = 0f;
         reaction.Staggering = false; reaction.StaggerLeft = 0f; reaction.StaggerPush = Vector3.Zero;
         reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
@@ -236,6 +238,9 @@ public sealed class HitReactionSystem : EntitySystem
     // =========================================================================================================
     // The stumble: an active ragdoll fighting to stay on its feet before it gives up and falls
     // =========================================================================================================
+
+    /// <summary>Muscle a downed body relaxes to while it lies there and nothing else asks for more.</summary>
+    public float DownRestingMuscle { get; set; } = 0.22f;
 
     // =========================================================================================================
     // The stagger: on its feet, stepping after the push (BalanceSystem), until it rights itself or falls
@@ -524,8 +529,13 @@ public sealed class HitReactionSystem : EntitySystem
             return;
         }
 
-        // Muscle comes back while lying there (dazed -> bracing), which also damps the tumble.
-        ragdoll.Muscle = MathF.Min(reaction.RestoreMuscle, ragdoll.Muscle + dt * 0.25f);
+        // Muscle comes back while lying there (dazed -> bracing), which also damps the tumble, but only up to a resting
+        // tone: the pose the motors track while down is still the standing one underneath (the down reactions, the clutch and
+        // the self-righting raise it themselves for their own poses), and full muscle toward it held the body stiff as a
+        // plank on the floor, arms up in the guard.
+        float tone = MathF.Min(reaction.RestoreMuscle, DownRestingMuscle);
+        if (ragdoll.Muscle < tone) ragdoll.Muscle = MathF.Min(tone, ragdoll.Muscle + dt * 0.25f);
+        else ragdoll.Muscle = MathF.Max(tone, ragdoll.Muscle - dt * 0.5f);
 
         float rootSpeed = _ragdolls.RootBodySpeed(entity);
         reaction.StillTime = rootSpeed < 0.3f ? reaction.StillTime + dt : 0f;
@@ -883,6 +893,8 @@ public sealed class HitReactionSystem : EntitySystem
             if (r.KnockedDown && r.Stumbling) PoseStumble(ev, r.StumbleTime);
         }
         if (ev.Stage != PoseEvaluationStage.Overlay || !_flinches.TryGetValue(ev.RootEntity, out var flinch)) return;
+        // Fully ragdolled the flinch has no business in the motors' target (the hit already moved the bodies).
+        if (ev.RootEntity.Has<RagdollComponent>() && ev.RootEntity.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return;
 
         foreach (var (bone, state) in flinch.Bones)
         {

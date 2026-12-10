@@ -80,6 +80,8 @@ public sealed class RagdollSystem : EntitySystem
     public sealed class RagdollInstance
     {
         public Entity Rig;
+        /// <summary>Per slot: the slots its body does not collide with (see SelfCollisionMasks).</summary>
+        public ulong[] IgnoreMasks = Array.Empty<ulong>();
         public RagdollProfilePrototype Profile = null!;
         public int Group;
         public readonly Dictionary<string, Entity> Bones = new(StringComparer.Ordinal);
@@ -206,6 +208,7 @@ public sealed class RagdollSystem : EntitySystem
         });
 
         TotalDynamicBodies = dynamicBodies;
+        UpdateProxies(deltaTime);
         FlushPendingImpulses();
         FlushSurfaceImpacts();
 
@@ -623,7 +626,7 @@ public sealed class RagdollSystem : EntitySystem
         ragdoll.ModeTime = 0f;
     }
 
-    private RagdollInstance? CreateInstance(Entity rig, in RagdollComponent ragdoll)
+    private RagdollInstance? CreateInstance(Entity rig, in RagdollComponent ragdoll, bool register = true)
     {
         if (!ragdoll.Profile.IsValid) return null;
         var profile = Proto.TryIndex<RagdollProfilePrototype>(ragdoll.Profile.Id!);
@@ -665,8 +668,123 @@ public sealed class RagdollSystem : EntitySystem
         }
 
         instance.RootSlot = instance.Slots.FindIndex(s => s.Parent < 0);
-        _instances[rig] = instance;
+        instance.IgnoreMasks = SelfCollisionMasks(instance);
+        if (register) _instances[rig] = instance;
         return instance;
+    }
+
+    /// <summary>
+    /// A ragdoll's own bodies collide (an arm cannot pass through the chest, a leg through the other leg), except the pairs
+    /// that sit against each other by construction and that the joints already keep apart: parent and child, bodies hung
+    /// off the same parent (the thighs on the hips, the arms and neck on the chest), and a body with its grandparent when the
+    /// one between is a trunk body (a box, or two or more children) or a short link (the neck): the upper arm against the spine, the
+    /// head against the chest.
+    /// </summary>
+    public bool SelfCollision { get; set; } = true;
+    /// <summary>A link shorter than this (m) counts as part of the joint around it (see <see cref="SelfCollisionMasks"/>).</summary>
+    public const float ShortLink = 0.1f;
+
+    // =========================================================================================================
+    // Proxies: a standing character near a ragdoll gets kinematic copies of its colliders, so the ragdoll lands on it,
+    // leans on it or is pushed by it instead of passing through (the standing body has no physics bodies of its own).
+    // =========================================================================================================
+
+    /// <summary>Animated characters this close (m) to a full ragdoll get kinematic collider proxies.</summary>
+    public float ProxyRange { get; set; } = 2.5f;
+    public bool Proxies { get; set; } = true;
+
+    private readonly Dictionary<Entity, RagdollInstance> _proxies = new();
+    private readonly List<Vector3> _ragdollRoots = new();
+    private readonly List<Entity> _proxyScratch = new();
+
+    /// <summary>Rigs that have collider proxies right now (tests, debug).</summary>
+    public int ProxyCount => _proxies.Count;
+    public bool HasProxy(Entity rig) => _proxies.ContainsKey(rig);
+
+    private void UpdateProxies(float dt)
+    {
+        _ragdollRoots.Clear();
+        if (Proxies)
+            foreach (var (rig, instance) in _instances)
+                if (instance.RootSlot >= 0 && instance.Slots[instance.RootSlot].Exists && !instance.Slots[instance.RootSlot].Body.Kinematic)
+                    _ragdollRoots.Add(_bepu.GetPose(instance.Slots[instance.RootSlot].Body.Handle).Position);
+
+        // Who needs one: alive, animated (no ragdoll instance of its own), near some full ragdoll.
+        _proxyScratch.Clear();
+        if (_ragdollRoots.Count > 0)
+        {
+            float range2 = ProxyRange * ProxyRange;
+            Core.World.Query(in _query, (Entity rig, ref RagdollComponent ragdoll, ref TransformComponent transform) =>
+            {
+                if (_instances.ContainsKey(rig) || ragdoll.Mode != RagdollMode.Animated || rig.Has<DeadComponent>()) return;
+                Vector3 at = transform.Position.ToFloat();
+                foreach (var r in _ragdollRoots)
+                    if (Vector3.DistanceSquared(r, at) < range2) { _proxyScratch.Add(rig); return; }
+            });
+        }
+
+        // Drop the ones no longer needed.
+        foreach (var rig in _proxies.Keys.ToList())
+        {
+            if (_proxyScratch.Contains(rig) && SkeletonHierarchy.IsAlive(rig)) continue;
+            DestroyBodies(_proxies[rig]);
+            _proxies.Remove(rig);
+        }
+
+        foreach (var rig in _proxyScratch)
+        {
+            if (!_proxies.TryGetValue(rig, out var proxy))
+            {
+                var ragdoll = rig.Get<RagdollComponent>();
+                proxy = CreateInstance(rig, ragdoll, register: false);
+                if (proxy == null) continue;
+                _proxies[rig] = proxy;
+            }
+            ReadAnimatedPoses(proxy);
+            for (int i = 0; i < proxy.Slots.Count; i++)
+            {
+                var slot = proxy.Slots[i];
+                var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
+                if (!slot.Exists)
+                {
+                    slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: true, proxy.Group, collisionMember: -1);
+                    slot.Exists = true;
+                }
+                else _bepu.DriveKinematic(slot.Body.Handle, pose, _bepu.PeekStepTime(dt));
+            }
+            proxy.BuiltMode = RagdollMode.Active;
+        }
+    }
+
+    private static ulong[] SelfCollisionMasks(RagdollInstance instance)
+    {
+        int n = instance.Slots.Count;
+        var masks = new ulong[n];
+        var children = new int[n];
+        foreach (var s in instance.Slots) if (s.Parent >= 0) children[s.Parent]++;
+        void Ignore(int a, int b)
+        {
+            if (a < 0 || b < 0 || a == b || a >= 64 || b >= 64) return;
+            masks[a] |= 1UL << b; masks[b] |= 1UL << a;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            int p = instance.Slots[i].Parent;
+            if (p < 0) continue;
+            Ignore(i, p);
+            for (int j = 0; j < n; j++) if (j != i && instance.Slots[j].Parent == p) Ignore(i, j);
+            int g = instance.Slots[p].Parent;
+            if (g < 0) continue;
+            var mid = instance.Slots[p].Def;
+            bool shortLink = mid.Shape is ColliderShapeKind.Capsule or ColliderShapeKind.Cylinder && BoneColliderMath.ScaledLength(mid) < ShortLink;
+            if (children[p] >= 2 || shortLink || mid.Shape == ColliderShapeKind.Box)
+            {
+                Ignore(i, g);
+                // ...and whatever else hangs off the grandparent (the upper arm against the neck's neighbours, etc.).
+                for (int j = 0; j < n; j++) if (j != p && instance.Slots[j].Parent == g) Ignore(i, j);
+            }
+        }
+        return masks;
     }
 
     private void DestroyInstance(RagdollInstance instance)
@@ -948,7 +1066,8 @@ public sealed class RagdollSystem : EntitySystem
             if (wanted && !slot.Exists)
             {
                 var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
-                slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group);
+                slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group,
+                    collisionMember: SelfCollision && i < 64 ? i : -1, collisionIgnore: SelfCollision ? instance.IgnoreMasks[i] : 0UL);
                 slot.Exists = true;
                 slot.HasPrev = false;
                 changed = true;
