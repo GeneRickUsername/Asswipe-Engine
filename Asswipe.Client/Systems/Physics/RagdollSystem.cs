@@ -207,6 +207,7 @@ public sealed class RagdollSystem : EntitySystem
 
         TotalDynamicBodies = dynamicBodies;
         FlushPendingImpulses();
+        FlushSurfaceImpacts();
 
         // Raised outside the query: damage handlers add components (structural changes).
         for (int i = 0; i < _pendingImpacts.Count; i++)
@@ -1103,16 +1104,18 @@ public sealed class RagdollSystem : EntitySystem
             var pose = _bepu.GetPose(slot.Body.Handle);
             Vector3 expected = prev + _bepu.GravityAt(pose.Position) * instance.LastStepTime;
             Vector3 dir = prev / prevSpeed;
-            float lost = -Vector3.Dot(now - expected, dir);
-            if (lost < threshold || !_bepu.HasContact(slot.Body.Handle)) continue;
+            // What the surface did to the body this step, gravity removed. Only its part along the surface normal is the
+            // blow: friction from a slide along the floor takes speed out too, but sideways, and does not hurt.
+            Vector3 push = now - expected;
+            float pushSpeed = push.Length();
+            if (pushSpeed < threshold || !_bepu.HasContact(slot.Body.Handle)) continue;
+            FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out Vector3 point);
+            float lost = Vector3.Dot(push, normal);
+            if (lost < threshold) continue;
 
-            // Heavy parts (torso, hips, head) carry the blow; a hand or foot slapping the floor at speed hurts far less.
-            float averageMass = instance.Profile.TotalMass / MathF.Max(1, instance.Slots.Count);
-            float massWeight = Math.Clamp(slot.Mass / MathF.Max(0.1f, averageMass), 0.3f, 1.5f);
-            float mult = (slot.Def.Zone is HitZone.Head or HitZone.Neck ? HeadImpactMultiplier : 1f) * massWeight;
-            float damage = (lost - threshold) * MathF.Max(0f, ragdoll.ImpactDamage) * mult;
+            float damage = ImpactDamageFor(instance, slot, ragdoll, lost, threshold);
             slot.ImpactCooldown = ImpactCooldown;
-            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, pose.Position.ToDouble(), dir, lost, damage);
+            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point.ToDouble(), dir, lost, damage, normal);
             if (hardest is not { } h || damage > h.Damage)
             {
                 if (hardest is { } prevHardest) others += prevHardest.Damage;
@@ -1123,5 +1126,95 @@ public sealed class RagdollSystem : EntitySystem
 
         if (hardest is { } top)
             _pendingImpacts.Add(top with { Damage = top.Damage + others * SpreadImpactShare });
+    }
+
+    /// <summary>How far (m) from a body's centre the surface it hit is looked for.</summary>
+    public float ImpactSurfaceSearch { get; set; } = 0.6f;
+
+    /// <summary>
+    /// The surface a body at <paramref name="center"/> just hit: a ray against the push it got (into the surface) and one
+    /// along the way it was going; the nearer static hit gives the normal and the contact point. Against something that is
+    /// not static geometry (another body, a prop) the push itself is the normal (its friction part is then counted too).
+    /// </summary>
+    private void FindSurface(Vector3 center, Vector3 travel, Vector3 pushDir, out Vector3 normal, out Vector3 point)
+    {
+        normal = pushDir;
+        point = center;
+        float best = float.MaxValue;
+        if (_bepu.RaycastWorld(center, -pushDir, ImpactSurfaceSearch, out var a, includeKinematic: true) && a.Distance < best)
+        {
+            best = a.Distance; normal = a.Normal; point = center - pushDir * a.Distance;
+        }
+        if (_bepu.RaycastWorld(center, travel, ImpactSurfaceSearch, out var b, includeKinematic: true) && b.Distance < best)
+        {
+            normal = b.Normal; point = center + travel * b.Distance;
+        }
+    }
+
+    /// <summary>Impact damage for a body that hit at <paramref name="normalSpeed"/> (m/s along the surface normal).</summary>
+    private float ImpactDamageFor(RagdollInstance instance, BodySlot slot, in RagdollComponent ragdoll, float normalSpeed, float threshold)
+    {
+        // Heavy parts (torso, hips, head) carry the blow; a hand or foot slapping the floor at speed hurts far less.
+        float averageMass = instance.Profile.TotalMass / MathF.Max(1, instance.Slots.Count);
+        float massWeight = Math.Clamp(slot.Mass / MathF.Max(0.1f, averageMass), 0.3f, 1.5f);
+        float mult = (slot.Def.Zone is HitZone.Head or HitZone.Neck ? HeadImpactMultiplier : 1f) * massWeight;
+        return MathF.Max(0f, normalSpeed - threshold) * MathF.Max(0f, ragdoll.ImpactDamage) * mult;
+    }
+
+    /// <summary>
+    /// The animated body hit a surface as a ragdoll would (an air roll into the ground or a wall, a slam at speed): the
+    /// part of the body nearest the surface takes an impact from the speed it carried along <paramref name="normal"/>
+    /// (the surface's normal, out of it), with the same threshold and damage as a ragdoll body's impact. Raised with this
+    /// system's impacts (damage, the mark on the skin). Returns the impact speed along the normal (0: too soft to count).
+    /// </summary>
+    public float SurfaceImpact(Entity rig, Vector3 velocity, Vector3 normal)
+    {
+        if (!TryGetRagdoll(rig, out var ragdoll) || normal.LengthSquared() < 1e-6f) return 0f;
+        normal = Vector3.Normalize(normal);
+        float speed = -Vector3.Dot(velocity, normal);
+        if (speed < MathF.Max(0.5f, ragdoll.ImpactThreshold)) return 0f;
+        // The ragdoll that takes it is usually requested this same frame and built at this system's next update.
+        if (!RaiseSurfaceImpact(rig, velocity, normal)) _pendingSurfaceImpacts.Add((rig, velocity, normal, 3));
+        return speed;
+    }
+
+    private readonly List<(Entity Rig, Vector3 Velocity, Vector3 Normal, int FramesLeft)> _pendingSurfaceImpacts = new();
+
+    private void FlushSurfaceImpacts()
+    {
+        for (int i = _pendingSurfaceImpacts.Count - 1; i >= 0; i--)
+        {
+            var p = _pendingSurfaceImpacts[i];
+            if (RaiseSurfaceImpact(p.Rig, p.Velocity, p.Normal) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
+                _pendingSurfaceImpacts.RemoveAt(i);
+            else _pendingSurfaceImpacts[i] = p with { FramesLeft = p.FramesLeft - 1 };
+        }
+    }
+
+    private bool RaiseSurfaceImpact(Entity rig, Vector3 velocity, Vector3 normal)
+    {
+        if (!_instances.TryGetValue(rig, out var instance) || !TryGetRagdoll(rig, out var ragdoll)) return false;
+        float speed = -Vector3.Dot(velocity, normal);
+        float threshold = MathF.Max(0.5f, ragdoll.ImpactThreshold);
+
+        BodySlot? lowest = null;
+        double lowestAlong = double.MaxValue;
+        foreach (var slot in instance.Slots)
+        {
+            if (!SkeletonHierarchy.IsAlive(slot.Bone)) continue;
+            var center = BoneColliderMath.GetWorldPose(slot.Bone.Get<TransformComponent>().WorldMatrix, slot.Def).Center;
+            double along = center.X * normal.X + center.Y * normal.Y + center.Z * normal.Z;
+            if (along < lowestAlong) { lowestAlong = along; lowest = slot; }
+        }
+        if (lowest == null) return false;
+
+        var pose = BoneColliderMath.GetWorldPose(lowest.Bone.Get<TransformComponent>().WorldMatrix, lowest.Def).Center.ToFloat();
+        Vector3 point = pose;
+        if (_bepu.RaycastWorld(pose, -normal, ImpactSurfaceSearch, out var hit, includeKinematic: true)) point = pose - normal * hit.Distance;
+        float damage = ImpactDamageFor(instance, lowest, ragdoll, speed, threshold);
+        Vector3 dir = velocity.LengthSquared() > 1e-6f ? Vector3.Normalize(velocity) : -normal;
+        lowest.ImpactCooldown = ImpactCooldown;
+        _pendingImpacts.Add(new RagdollImpactEvent(rig, lowest.Def.Bone, lowest.Def.Zone, point.ToDouble(), dir, speed, damage, normal));
+        return true;
     }
 }

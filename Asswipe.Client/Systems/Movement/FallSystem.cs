@@ -102,6 +102,9 @@ public sealed class FallSystem : EntitySystem
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent, RagdollComponent, TransformComponent>();
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
 
+    /// <summary>Speed along the surface normal of the last crash taken as an impact (tests; 0 = too soft to hurt).</summary>
+    public float LastCrashImpactSpeed;
+
     /// <summary>Fall state of a character (tests, debug).</summary>
     public FallState? StateOf(Entity rig) => _states.TryGetValue(rig, out var s) ? s : null;
 
@@ -137,7 +140,12 @@ public sealed class FallSystem : EntitySystem
             // Slammed into something (a high-speed hit, or anything mid air roll): the ragdoll takes it, then it gets
             // up by itself or rolls out (the quick get-up).
             rig.Get<CombatMovementComponent>().Crashed = false;
-            if (!dead && ragdoll.Mode == RagdollMode.Animated) { StartFlail(rig, move.CrashVelocity); return; }
+            if (!dead && ragdoll.Mode == RagdollMode.Animated && StartFlail(rig, move.CrashVelocity))
+            {
+                // The hit itself, as a ragdoll body hitting that surface: damage and a mark from the speed along its normal.
+                LastCrashImpactSpeed = _ragdolls.SurfaceImpact(rig, move.CrashImpactVelocity, move.CrashNormal);
+                return;
+            }
         }
         float down = -move.Velocity.Y;
         state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;

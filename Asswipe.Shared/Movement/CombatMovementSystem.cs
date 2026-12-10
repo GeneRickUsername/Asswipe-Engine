@@ -387,6 +387,7 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 dir = hVel.LengthSquared() > 0.25f ? Vector3.Normalize(hVel) : (free ? forward : frame.Along * move.Facing);
             StartRoll(ref move, dir, hVel.Length(), forward, right, fromCrouch: false);
             move.Maneuver = Maneuver.AirFlip;
+            move.FlipFromRoll = false;
             move.EvadeTime = MathF.Max(move.EvadeTime, move.FlipTime * 0.5f);
         }
 
@@ -680,7 +681,12 @@ public sealed class CombatMovementSystem : EntitySystem
             {
                 move.Crashed = true;
                 move.CrashVelocity = hVel - (before - hVel) * 0.3f + up * vUp;
-                if (flipping) EndManeuver(ref move);
+                // The wall's normal is the way it pushed back (the speed it took out of the body).
+                Vector3 taken = before - hVel;
+                move.CrashNormal = taken.LengthSquared() > 1e-8f ? -Vector3.Normalize(taken) : Vector3.Zero;
+                move.CrashImpactVelocity = before + up * vUp;
+                // A flip is left as it is: the ragdoll takes the body from the turned pose (ending it here snapped the body
+                // upright for the frame the ragdoll was built from). Knocked down, the turn is cleared next frame.
             }
         }
         Vector3 pull = free && !move.VelocityFacing && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? LanePull(pos, hVel) : Vector3.Zero;
@@ -692,8 +698,10 @@ public sealed class CombatMovementSystem : EntitySystem
         float fallSpeed = MathF.Max(0f, -vUp);
         float probeStart = move.StepHeight + 0.5f;
         var probeOrigin = pos + (up * probeStart).ToDouble();
+        Vector3 groundNormal = up;
         if (Core.WorldQuery.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
         {
+            if (ground.Normal.LengthSquared() > 1e-6f) groundNormal = ground.Normal;
             float height = probeStart - ground.Distance; // + = feet below the surface
             float snap = wasGrounded && vUp <= 0.1f ? move.StepHeight : 0.02f;
             if (height >= -snap && vUp <= 0.1f && height <= move.StepHeight + 0.05f)
@@ -729,6 +737,18 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.Grounded) { _spentWall.Remove(entity); move.HoldFacing = false; }
         if (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb) move.HoldFacing = false;
 
+        if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip && move.AirRollLandingCrashes && !move.FlipFromRoll
+            && move.RollAngle < 358f && move.CrashSpeed > 0f)
+        {
+            // An air roll into the ground: the body hits it as a ragdoll would (FallSystem takes the impact and ragdolls it),
+            // sliding on with most of its flight.
+            move.Crashed = true;
+            move.CrashNormal = groundNormal;
+            move.CrashImpactVelocity = hVel - up * fallSpeed;
+            move.CrashVelocity = hVel * 0.7f;
+            // The turn carries on below as a ground roll from its angle: the ragdoll is built from that turned pose (and if
+            // it cannot ragdoll, the roll is the landing).
+        }
         if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip)
         {
             // Touched down mid-flip: finish the turn as a ground roll from the angle it has reached (even the last few
@@ -1020,6 +1040,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         float angle = Math.Clamp(move.RollAngle, 0f, 360f);
         move.Maneuver = Maneuver.AirFlip;
+        move.FlipFromRoll = true;
         move.RollContinues = false;
         move.RollPhase = InverseFlipCurve(angle / 360f, move.FlipAnticipation);
         move.RollAngle = angle;

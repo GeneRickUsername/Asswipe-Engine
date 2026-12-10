@@ -305,6 +305,16 @@ public struct CombatMovementComponent : IComponent
     /// consumes it and ragdolls the body at <see cref="CrashVelocity"/> until it gets up or rolls out.</summary>
     [YamlIgnore] public bool Crashed;
     [YamlIgnore] public Vector3 CrashVelocity;
+    /// <summary>The surface the crash hit: its normal (out of it) and the velocity the body carried into it, so the fall
+    /// system can take the hit as a ragdoll impact (damage from the speed along the normal, the mark on the skin).</summary>
+    [YamlIgnore] public Vector3 CrashNormal;
+    [YamlIgnore] public Vector3 CrashImpactVelocity;
+    /// <summary>An air roll that touches down mid-turn is a crash too: the body hits the ground as a ragdoll would and
+    /// goes into the ragdoll (off: it lands into a ground roll). A ground roll carried off a step (see
+    /// <see cref="FlipFromRoll"/>) still lands into a roll.</summary>
+    public bool AirRollLandingCrashes = true;
+    /// <summary>The air roll is a ground roll that went over an edge (not one started in the air).</summary>
+    [YamlIgnore] public bool FlipFromRoll;
     /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
     [YamlIgnore] public bool HasFaceTarget;
     /// <summary>The face target is a living body that is down (ragdolled): <see cref="FaceTarget"/> is where it lies.</summary>

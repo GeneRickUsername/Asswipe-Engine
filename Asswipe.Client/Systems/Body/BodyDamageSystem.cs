@@ -47,7 +47,11 @@ public sealed partial class BodyDamageSystem : EntitySystem
 
     public override void RegisterSystem() { }
 
-    public override void Update(float deltaTime) => StepBlood(deltaTime);
+    public override void Update(float deltaTime)
+    {
+        FlushImpactPaints();
+        StepBlood(deltaTime);
+    }
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
@@ -64,17 +68,73 @@ public sealed partial class BodyDamageSystem : EntitySystem
             new Stroke(BodyDamageTextures.ChannelBlood, radius * 1.7f, 0.3f + 0.7f * severity));
     }
 
+    /// <summary>Impact damage that marks the skin in full (bruised and scraped): a fall or slam this hard leaves the darkest mark.</summary>
+    public float ImpactFullDamage = 30f;
+
+    /// <summary>
+    /// A body slammed into a surface (a ragdoll landing, an air roll into the ground or a wall): bruise and scrape the
+    /// skin where it met the surface, scaled by how hard it hit along the surface's normal (the damage), plus a scuff of
+    /// dirt from the surface. Wider than a blow, since a flat surface meets a larger patch of skin. No blood here.
+    /// </summary>
+    [Event]
+    public void OnRagdollImpact(ref RagdollImpactEvent ev)
+    {
+        if (!PaintOnHit || ev.Damage <= 0f) return;
+        if (!PaintImpact(ev)) _pendingImpactPaints.Add((ev, 4));
+    }
+
+    // The skin drawn (and skinned here) can be a frame or two behind a body moving fast, so a slam's point can be off it
+    // for a moment: the mark waits for the skin to catch up.
+    private readonly List<(RagdollImpactEvent Impact, int FramesLeft)> _pendingImpactPaints = new();
+
+    private void FlushImpactPaints()
+    {
+        for (int i = _pendingImpactPaints.Count - 1; i >= 0; i--)
+        {
+            var (impact, left) = _pendingImpactPaints[i];
+            if (PaintImpact(impact) || left <= 1 || !impact.Target.IsAlive()) _pendingImpactPaints.RemoveAt(i);
+            else _pendingImpactPaints[i] = (impact, left - 1);
+        }
+    }
+
+    private bool PaintImpact(in RagdollImpactEvent ev)
+    {
+        float severity = Math.Clamp(ev.Damage / MathF.Max(1f, ImpactFullDamage), 0.1f, 1f);
+        float radius = 0.05f + 0.07f * severity;
+        if (!PaintHit(ev.Target, ev.Point, ImpactMaxSnapDistance,
+                new Stroke(BodyDamageTextures.ChannelDamage, radius, 0.3f + 0.6f * severity),
+                new Stroke(BodyDamageTextures.ChannelDirt, radius * 1.4f, 0.2f + 0.4f * severity)))
+            return false;
+        LastImpactPaint = (ev.Target, ev.Bone, severity);
+        return true;
+    }
+
+    /// <summary>An impact's point is on the surface the body hit, a little off the skin where the body is thick (a bone
+    /// collider's centre is projected onto the surface), so it may snap this far (m).</summary>
+    public float ImpactMaxSnapDistance = 0.3f;
+
+    /// <summary>How far the last <see cref="PaintHit(Entity, Vector3D{double}, Stroke[])"/> point was from the skin (m; tests).</summary>
+    public float LastSnapDistance;
+
+    /// <summary>Last impact painted onto a body (tests).</summary>
+    public (Entity Target, string Bone, float Severity)? LastImpactPaint;
+
     /// <summary>
     /// Paints <paramref name="strokes"/> where <paramref name="worldPoint"/> meets the body: the point first snaps to
     /// the nearest skin vertex (hits land on bone colliders, which sit a little inside or outside the skin). Returns
     /// false when the entity has no paintable mesh or the point is more than <see cref="MaxSnapDistance"/> off the skin.
     /// </summary>
-    public bool PaintHit(Entity entity, Vector3D<double> worldPoint, params Stroke[] strokes)
+    public bool PaintHit(Entity entity, Vector3D<double> worldPoint, params Stroke[] strokes) =>
+        PaintHit(entity, worldPoint, MaxSnapDistance, strokes);
+
+    /// <summary><see cref="PaintHit(Entity, Vector3D{double}, Stroke[])"/> with its own snap distance (m).</summary>
+    public bool PaintHit(Entity entity, Vector3D<double> worldPoint, float maxSnap, params Stroke[] strokes)
     {
         if (!TryPrepare(entity, out var mesh, out var toLocal, out float scale)) return false;
         Vector3 local = Vector3.Transform(Relative(entity, worldPoint), toLocal);
         int nearest = NearestVertex(local, mesh.SkinSourceVertices!.Length, out float distance);
-        if (nearest < 0 || distance * scale > MaxSnapDistance) return false;
+        LastSnapDistance = distance * scale;
+        if (nearest < 0 || distance * scale > maxSnap) return false;
         PaintLocal(entity, mesh, _skinned[nearest], scale, strokes);
         return true;
     }
