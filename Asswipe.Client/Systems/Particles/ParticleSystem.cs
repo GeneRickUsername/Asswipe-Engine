@@ -15,7 +15,7 @@ namespace Asswipe.Client.Systems.Particles;
 /// <summary>
 /// CPU particle simulation for rain and blood. Each frame it runs <see cref="ParticleEmitterComponent"/>s, moves and ages
 /// every particle, and hands the live ones to <see cref="ParticleRenderPass"/>, which draws them all in one instanced
-/// call after lighting.
+/// call at the end of the g-buffer pass (albedo only, lit with the surface behind it).
 /// <list type="bullet">
 /// <item>Rain: streaks spawned in a box above the emitter or the camera. Each drop finds the ground under it once (one
 /// world raycast at spawn) and splashes there.</item>

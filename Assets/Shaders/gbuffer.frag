@@ -22,6 +22,9 @@ layout(std430, set = 2, binding = 0) readonly buffer MaterialSlotBuffer {
 layout(set = 2, binding = 1) uniform sampler2DArray u_SurfaceDetail;
 // Effect masks sampled on UV0. Layer 0 = dirt, layer 1 = damage.
 layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
+// Per-body damage textures (BodyDamageTextures), one layer per body that was hit, sampled on UV0.
+// R = damage (cuts, scratches), G = dirt, B = water, A = blood. Layer 0 is blank and never read.
+layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -38,6 +41,7 @@ layout(location = 3) in vec4 v_Color; // vertex colour (imported meshes: white; 
 layout(location = 4) in vec2 v_UV2;
 layout(location = 5) flat in vec2 v_TriangleData;    // UV1: x = material slot, y = extra per-triangle data
 layout(location = 6) flat in uvec2 v_MaterialSlots;  // x = first slot (absolute), y = slot count
+layout(location = 7) flat in uint v_DamageLayer;     // 0 = no damage texture
 
 // RT Outputs
 layout(location = 0) out vec4 out_RT0; // RGB: Projected Albedo/Cubemap, A: Decal Mask
@@ -66,7 +70,32 @@ float effectMask(float mask, float amount) {
     return smoothstep(t, t + 0.12, mask);
 }
 
-SurfaceResult resolveSurface(MaterialSlot m) {
+// This body's damage texture at this pixel (all zero when it has none).
+vec4 bodyDamage() {
+    if (v_DamageLayer == 0u) return vec4(0.0);
+    return texture(u_BodyDamage, vec3(v_UV, float(v_DamageLayer)));
+}
+
+// Water and blood from the body damage texture, over any surface: wet darkens porous surfaces and makes them glossy,
+// blood paints a dark wet red that browns as it thins out.
+void applyWetAndBlood(inout vec3 base, inout float roughness, inout float metallic, inout float specular, vec4 bd) {
+    float wet = clamp(bd.b, 0.0, 1.0);
+    if (wet > 0.0) {
+        base *= mix(1.0, 0.62, wet * (1.0 - metallic));
+        roughness = mix(roughness, 0.08, wet);
+        specular = mix(specular, 0.9, wet);
+    }
+    float blood = smoothstep(0.03, 0.55, bd.a);
+    if (blood > 0.0) {
+        vec3 bloodColour = mix(vec3(0.30, 0.04, 0.03), vec3(0.20, 0.005, 0.01), smoothstep(0.4, 1.0, bd.a));
+        base = mix(base, bloodColour, blood);
+        roughness = mix(roughness, 0.22, blood);
+        metallic = mix(metallic, 0.0, blood);
+        specular = mix(specular, 0.75, blood);
+    }
+}
+
+SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
     float dirty = m.params.x;
     float damage = m.params.y;
@@ -84,6 +113,8 @@ SurfaceResult resolveSurface(MaterialSlot m) {
     r.specular = 0.5;
 
     float damageMask = effectMask(texture(u_EffectMasks, vec3(v_UV, 1.0)).r, damage);
+    // Hits painted into this body's damage texture (R) cut / scratch / dent exactly where they landed.
+    damageMask = max(damageMask, smoothstep(0.05, 0.5, bd.r));
 
     if (type == SURFACE_FLESH) {
         base *= mix(1.0, grain, 0.6);
@@ -137,12 +168,14 @@ SurfaceResult resolveSurface(MaterialSlot m) {
 
     // Dirt: caked mud wherever the dirt mask passes the amount. Fully covers the surface (no metal shine underneath).
     float mud = texture(u_EffectMasks, vec3(v_UV, 0.0)).r;
-    float dirtMask = effectMask(mud, dirt);
+    float dirtMask = max(effectMask(mud, dirt), smoothstep(0.05, 0.6, bd.g)); // + dirt painted on this body (G)
     vec3 mudColour = vec3(0.24, 0.18, 0.12) * (0.75 + 0.5 * mud);
     base = mix(base, mudColour, dirtMask);
     r.roughness = mix(r.roughness, 0.97, dirtMask);
     r.metallic = mix(r.metallic, 0.0, dirtMask);
     r.specular = mix(r.specular, 0.15, dirtMask);
+
+    applyWetAndBlood(base, r.roughness, r.metallic, r.specular, bd);
 
     r.albedo = clamp(base, 0.0, 1.0);
     r.roughness = clamp(r.roughness, 0.04, 1.0);
@@ -162,7 +195,7 @@ void main() {
         // Surface material path: UV1.x picks the slot, the slot's type picks how it is shaded.
         uint slot = min(uint(max(v_TriangleData.x + 0.5, 0.0)), slotCount - 1u);
         MaterialSlot m = materialSlots[v_MaterialSlots.x + slot];
-        SurfaceResult s = resolveSurface(m);
+        SurfaceResult s = resolveSurface(m, bodyDamage());
         uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
 
         out_RT0 = vec4(s.albedo * tint, 1.0);
@@ -178,7 +211,16 @@ void main() {
         discard;
     }
 
-    out_RT0 = vec4(albedoSample.rgb * tint, 1.0); // RT0
+    // A damage texture on a mesh without surface materials still shows its dirt, water and blood on the albedo.
+    vec3 albedo = albedoSample.rgb * tint;
+    if (v_DamageLayer != 0u) {
+        vec4 bd = bodyDamage();
+        float legacyRoughness = u_Material.roughness, legacyMetallic = 0.0, legacySpecular = 1.0;
+        albedo = mix(albedo, vec3(0.24, 0.18, 0.12), smoothstep(0.05, 0.6, bd.g));
+        applyWetAndBlood(albedo, legacyRoughness, legacyMetallic, legacySpecular, bd);
+    }
+
+    out_RT0 = vec4(albedo, 1.0); // RT0
     out_RT1 = vec4(N * 0.5 + 0.5, 1.0);     // RT1
     out_RT2 = vec4(u_Material.roughness, 1.0, float(u_Material.materialID) / 255.0, 1.0); // RT2
 }

@@ -180,7 +180,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
         return new VulkanMeshAsset(_vk, _device, vBuffer, vMemory, iBuffer, iMemory, (uint)indices.Count, blas, blas.DeviceAddress, skeletonData)
         {
             // Kept for SkinnedBlasCache, which re-skins the mesh on the CPU so shadows follow the pose.
-            SkinSourceVertices = skeletonData != null ? vertices : null
+            SkinSourceVertices = skeletonData != null ? vertices : null,
+            // Kept for BodyDamageSystem, which paints hits into the body's damage texture through these triangles' UV0.
+            SkinSourceIndices = skeletonData != null ? indices.ToArray() : null
         };
     }
 

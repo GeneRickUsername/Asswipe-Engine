@@ -48,14 +48,16 @@ public static class FoxPipelineFactory
             Binding(2, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
 
     /// <summary>
-    /// G-buffer set 2: per-instance material slots plus the two texture arrays the shader resolves surfaces from.
+    /// G-buffer set 2: per-instance material slots, the two texture arrays the shader resolves surfaces from, and the
+    /// per-body damage texture array (BodyDamageTextures).
     /// Must match Assets/Prototypes/DescriptorSets/surfaceMaterial.yml (the pipeline is built from that one).
     /// </summary>
     public static DescriptorSetLayout CreateSurfaceMaterialDescriptorSetLayout(Vk vk, Device device)
         => CreateDescriptorSetLayout(vk, device,
             Binding(0, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
             Binding(1, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
-            Binding(2, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
+            Binding(2, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
+            Binding(3, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
 
     public static DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
         => CreateDescriptorSetLayout(vk, device,
@@ -89,8 +91,29 @@ public static class FoxPipelineFactory
         bool BlendEnable = false,
         bool AdditiveBlend = false,
         uint PushConstantSize = 128,
-        ShaderStageFlags PushStages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit
+        ShaderStageFlags PushStages = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+        ColorComponentFlags[]? ColorWriteMasks = null
     );
+
+    /// <summary>Parses a write mask such as "RGB", "RGBA" or "None" (empty or null: RGBA).</summary>
+    public static ColorComponentFlags ParseColorWriteMask(string? mask)
+    {
+        if (string.IsNullOrWhiteSpace(mask)) return ColorComponentFlags.RBit | ColorComponentFlags.GBit | ColorComponentFlags.BBit | ColorComponentFlags.ABit;
+        if (mask.Trim().Equals("None", StringComparison.OrdinalIgnoreCase)) return 0;
+        ColorComponentFlags flags = 0;
+        foreach (char c in mask.ToUpperInvariant())
+        {
+            flags |= c switch
+            {
+                'R' => ColorComponentFlags.RBit,
+                'G' => ColorComponentFlags.GBit,
+                'B' => ColorComponentFlags.BBit,
+                'A' => ColorComponentFlags.ABit,
+                _ => 0
+            };
+        }
+        return flags;
+    }
 
     public static VulkanPipelineBuilder BuildGraphicsPipeline(
         Vk vk, Device device, byte[] vertSpirv, byte[]? fragSpirv,
@@ -117,6 +140,9 @@ public static class FoxPipelineFactory
             builder.SetMultiColorBlending(colorFormats.Length, config.BlendEnable);
         else
             builder.SetColorBlending(config.BlendEnable);
+
+        if (config.ColorWriteMasks != null)
+            builder.SetColorWriteMasks(config.ColorWriteMasks);
 
         if (config.PushConstantSize > 0)
             builder.AddPushConstantRange(config.PushStages, 0, config.PushConstantSize);

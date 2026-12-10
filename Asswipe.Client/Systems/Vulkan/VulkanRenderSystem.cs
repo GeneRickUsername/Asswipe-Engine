@@ -30,6 +30,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
     [Dependency] private ParticleRenderPass _particles = default!;
+    [Dependency] private BodyDamageTextures _bodyDamage = default!;
 
     private const int MaxInstancesPerBatch = 512;
 
@@ -123,6 +124,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
                 return a.MeshId.CompareTo(b.MeshId);
             });
+
+            // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
+            _bodyDamage.RecordUploads(cmd, frameIndex);
 
             // =========================================================================
             // 2. BEGIN G-BUFFER RENDERING PASS
@@ -234,7 +238,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         WorldMatrix = transform.WorldMatrix.ToFloat(),
                         BoneBufferOffset = boneOffset,
                         MaterialSlotOffset = slotOffset,
-                        MaterialSlotCount = slotCount
+                        MaterialSlotCount = slotCount,
+                        // This body's layer in the damage texture array (0 = never hit: the shader skips it).
+                        DamageLayer = _bodyDamage.LayerOf(e)
                     };
                     batchSize++;
                 }
@@ -429,6 +435,12 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 }
             }
 
+            // =========================================================================
+            // 3.75. PARTICLES (rain / blood): blended into the g-buffer albedo only, depth-tested by the hardware
+            // =========================================================================
+            Vector4 cameraView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
+            _particles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
+
             _vulkan.Vk.CmdEndRendering(cmd);
 
             // =========================================================================
@@ -490,10 +502,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             }
 
             _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
-
-            // Rain / blood over the lit image, depth-tested against the g-buffer in the shader.
-            Vector4 cameraView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
-            _particles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
 
             _vulkan.Vk.CmdEndRendering(cmd);
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);

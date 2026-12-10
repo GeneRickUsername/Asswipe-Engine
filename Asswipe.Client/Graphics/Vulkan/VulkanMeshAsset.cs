@@ -26,6 +26,9 @@ namespace Asswipe.Client.Graphics.Vulkan
 
         /// <summary>CPU copy of a skinned mesh's bind-pose vertices (positions + influences) for ray-tracing geometry.</summary>
         public Asswipe.Client.Graphics.Buffers.Vertex[]? SkinSourceVertices { get; set; }
+
+        /// <summary>CPU copy of a skinned mesh's triangle list (for painting per-body damage textures in UV space).</summary>
+        public uint[]? SkinSourceIndices { get; set; }
         public VulkanMeshAsset(Vk vk, Device device, Buffer vBuffer, DeviceMemory vMem, Buffer iBuffer, DeviceMemory iMem, uint indexCount, VulkanBLAS? blas = null, ulong blasDeviceAddress = 0, AssimpSkeletonData? skeletonData = null)
         {
             _vk = vk;

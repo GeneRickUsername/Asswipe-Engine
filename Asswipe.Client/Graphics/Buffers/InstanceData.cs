@@ -15,5 +15,9 @@ public struct InstanceData
     /// <summary>Number of material slots; 0 draws the mesh the old way (albedo texture times vertex colour).</summary>
     public uint MaterialSlotCount;
 
-    private readonly float _padding2;
+    /// <summary>
+    /// Layer of this instance's per-body damage texture (R damage, G dirt, B water, A blood) in the
+    /// <c>BodyDamageTextures</c> array, sampled on UV0. 0 = none (layer 0 is kept blank).
+    /// </summary>
+    public uint DamageLayer;
 }
