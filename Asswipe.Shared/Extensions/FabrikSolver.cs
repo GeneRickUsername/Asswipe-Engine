@@ -160,29 +160,181 @@ public static class FabrikSolver
             return;
 
         Vector3 parentDir;
-        if (i == 0) { if (!TryNormalize(rootReference, out parentDir)) return; }
+        if (limit.UsesRestFrame)
+        {
+            // Anatomical joints are measured in their rest frame under the (solved) parent; the source joint's parent does
+            // not move in this solve, so it needs no parent segment.
+            parentDir = i > 0 && TryNormalize(positions[i] - positions[i - 1], out var p) ? p : Vector3.Zero;
+        }
+        else if (i == 0) { if (!TryNormalize(rootReference, out parentDir)) return; }
         else if (!TryNormalize(positions[i] - positions[i - 1], out parentDir)) return;
         if (!TryNormalize(positions[i + 1] - positions[i], out Vector3 childDir))
             return;
 
-        Vector3 constrained = limit.Type switch
-        {
-            IKConstraintType.Cone => ConstrainCone(parentDir, childDir, limit.MaxConeRadians),
-            IKConstraintType.Hinge => ConstrainHinge(parentDir, childDir, limit),
-            _ => childDir
-        };
+        Vector3 constrained = ConstrainDirection(parentDir, childDir, limit);
 
         if (IsFinite(constrained))
             positions[i + 1] = positions[i] + constrained * lengths[i];
     }
 
-    /// <summary>A direction limited against a parent direction by <paramref name="limit"/> (cone or hinge); others pass.</summary>
+    /// <summary>
+    /// A direction limited against a parent direction by <paramref name="limit"/>. Anatomical joints use the parent
+    /// direction only to carry their rest frame (<see cref="FabrikJointLimit.FrameFor"/>); zero means the parent has not
+    /// moved since the solve started.
+    /// </summary>
     public static Vector3 ConstrainDirection(Vector3 parentDir, Vector3 childDir, in FabrikJointLimit limit) => limit.Type switch
     {
         IKConstraintType.Cone => ConstrainCone(parentDir, childDir, limit.MaxConeRadians),
         IKConstraintType.Hinge => ConstrainHinge(parentDir, childDir, limit),
+        _ when limit.UsesRestFrame => ConstrainSwing(limit.FrameFor(parentDir), childDir, limit),
         _ => childDir
     };
+
+    /// <summary>
+    /// Limits a bone direction to the swing ranges of an anatomical joint whose rest frame is <paramref name="frame"/>
+    /// (+Y = the rest direction). Ellipse joints (Pivot, Condyloid, Plane, BallAndSocket) keep the direction's heading round
+    /// the rest axis and pull it back to the ellipse through the four quadrant radii; a Saddle clamps its two swing angles
+    /// independently.
+    /// </summary>
+    public static Vector3 ConstrainSwing(Quaternion frame, Vector3 childDir, in FabrikJointLimit limit)
+    {
+        if (!TryNormalize(childDir, out var d)) return childDir;
+        Vector3 fx = Vector3.Transform(Vector3.UnitX, frame);
+        Vector3 fy = Vector3.Transform(Vector3.UnitY, frame);
+        Vector3 fz = Vector3.Transform(Vector3.UnitZ, frame);
+        float x = Vector3.Dot(d, fx), y = Vector3.Dot(d, fy), z = Vector3.Dot(d, fz);
+
+        if (limit.Rectangular)
+        {
+            // Swing about X turns +Y toward +Z; swing about Z turns +Y toward -X.
+            float ax = MathF.Atan2(z, y), bz = MathF.Atan2(-x, y);
+            float cax = Math.Clamp(ax, -limit.SwingXNeg, limit.SwingXPos);
+            float cbz = Math.Clamp(bz, -limit.SwingZNeg, limit.SwingZPos);
+            if (cax == ax && cbz == bz) return d;
+            Vector3 local = Vector3.Normalize(new Vector3(-MathF.Tan(cbz), 1f, MathF.Tan(cax)));
+            return Vector3.Normalize(fx * local.X + fy * local.Y + fz * local.Z);
+        }
+
+        float s = MathF.Sqrt(x * x + z * z);
+        float alpha = MathF.Atan2(s, y);
+        float u, v;
+        if (s < 1e-6f)
+        {
+            if (y > 0f) return d; // on the rest axis
+            // Straight back: leave toward the widest side.
+            float best = MathF.Max(MathF.Max(limit.SwingXPos, limit.SwingXNeg), MathF.Max(limit.SwingZPos, limit.SwingZNeg));
+            if (best == limit.SwingXPos) { u = 0f; v = 1f; }
+            else if (best == limit.SwingXNeg) { u = 0f; v = -1f; }
+            else if (best == limit.SwingZNeg) { u = 1f; v = 0f; }
+            else { u = -1f; v = 0f; }
+        }
+        else { u = x / s; v = z / s; }
+
+        // Heading +X is a turn about -Z, heading +Z a turn about +X.
+        float rx = MathF.Max(u >= 0f ? limit.SwingZNeg : limit.SwingZPos, 1e-4f);
+        float rz = MathF.Max(v >= 0f ? limit.SwingXPos : limit.SwingXNeg, 1e-4f);
+        float radius = 1f / MathF.Sqrt(u * u / (rx * rx) + v * v / (rz * rz));
+        radius = MathF.Min(radius, MathF.PI);
+        if (alpha <= radius + 1e-6f) return d;
+        float sa = MathF.Sin(radius), ca = MathF.Cos(radius);
+        return Vector3.Normalize(fx * (u * sa) + fy * ca + fz * (v * sa));
+    }
+
+    /// <summary>
+    /// Swing-twist split of a bone's local rotation relative to its rest (<paramref name="restLocal"/>): the twist about the
+    /// bone's own +Y is clamped to [<paramref name="min"/>, <paramref name="max"/>] radians, the swing is kept.
+    /// </summary>
+    public static Quaternion ClampTwist(Quaternion local, Quaternion restLocal, float min, float max)
+    {
+        if (restLocal.LengthSquared() < 0.5f || !IsFinite(local)) return local;
+        restLocal = Quaternion.Normalize(restLocal);
+        // local = restLocal * rel (rel applied first, in the bone's rest frame).
+        Quaternion rel = Quaternion.Normalize(Quaternion.Inverse(restLocal) * Quaternion.Normalize(local));
+        float len = MathF.Sqrt(rel.Y * rel.Y + rel.W * rel.W);
+        if (len < 1e-5f) return local; // swung 180 deg: twist is undefined
+        float twist = WrapPi(2f * MathF.Atan2(rel.Y, rel.W));
+        float clamped = ClampAngleToRange(twist, min, max);
+        if (MathF.Abs(clamped - twist) < 1e-6f) return local;
+        Quaternion twistQ = new(0f, rel.Y / len, 0f, rel.W / len);
+        Quaternion swing = rel * Quaternion.Inverse(twistQ);
+        Quaternion fixedRel = swing * Quaternion.CreateFromAxisAngle(Vector3.UnitY, clamped);
+        Quaternion result = Quaternion.Normalize(restLocal * fixedRel);
+        return IsFinite(result) ? result : local;
+    }
+
+    /// <summary>
+    /// Fills the rest frames of the anatomical limits in a chain: limit j's parent is joint j-1 (its start rotation and
+    /// segment), the source joint's is <paramref name="parentOfRoot"/>, which the solve does not move.
+    /// <para>The pose wins over the limits: where the starting (animated) pose already has a joint outside its range (a
+    /// curled roll, a deep crouch), the range is widened to include it, so IK never snaps a posed joint back but also never
+    /// pushes it further out.</para>
+    /// </summary>
+    public static void PrepareRestFrames(Span<FabrikJointLimit> limits, ReadOnlySpan<Vector3> positions, ReadOnlySpan<Quaternion> worldRotations,
+        ReadOnlySpan<Quaternion> restLocals, Quaternion parentOfRoot)
+    {
+        int n = Math.Min(Math.Min(limits.Length, positions.Length), Math.Min(worldRotations.Length, restLocals.Length));
+        for (int j = 0; j < n; j++)
+        {
+            if (!limits[j].UsesRestFrame) continue;
+            Quaternion parent = j == 0 ? parentOfRoot : worldRotations[j - 1];
+            Vector3 parentDir = j == 0 ? Vector3.Zero : positions[j] - positions[j - 1];
+            limits[j].SetFrame(restLocals[j], parent, parentDir);
+            if (j + 1 < positions.Length) IncludeStart(ref limits[j], positions[j + 1] - positions[j], worldRotations[j], parent, restLocals[j]);
+        }
+    }
+
+    private static void IncludeStart(ref FabrikJointLimit limit, Vector3 startDir, Quaternion startWorld, Quaternion parentWorld, Quaternion restLocal)
+    {
+        Quaternion frame = limit.FrameFor(Vector3.Zero); // the parent as it starts
+        if (TryNormalize(startDir, out var d))
+        {
+            float x = Vector3.Dot(d, Vector3.Transform(Vector3.UnitX, frame));
+            float y = Vector3.Dot(d, Vector3.Transform(Vector3.UnitY, frame));
+            float z = Vector3.Dot(d, Vector3.Transform(Vector3.UnitZ, frame));
+            const float margin = 1e-3f;
+            if (limit.Rectangular)
+            {
+                float ax = MathF.Atan2(z, y), bz = MathF.Atan2(-x, y);
+                if (ax > limit.SwingXPos) limit.SwingXPos = MathF.Min(ax + margin, 89f * MathF.PI / 180f);
+                if (-ax > limit.SwingXNeg) limit.SwingXNeg = MathF.Min(-ax + margin, 89f * MathF.PI / 180f);
+                if (bz > limit.SwingZPos) limit.SwingZPos = MathF.Min(bz + margin, 89f * MathF.PI / 180f);
+                if (-bz > limit.SwingZNeg) limit.SwingZNeg = MathF.Min(-bz + margin, 89f * MathF.PI / 180f);
+            }
+            else
+            {
+                // Both radii of the quadrant the start lies in reach at least its swing, so the ellipse contains it.
+                float alpha = MathF.Atan2(MathF.Sqrt(x * x + z * z), y) + margin;
+                if (alpha > ConstrainedAlpha(limit, x, z))
+                {
+                    if (x >= 0f) limit.SwingZNeg = MathF.Max(limit.SwingZNeg, alpha); else limit.SwingZPos = MathF.Max(limit.SwingZPos, alpha);
+                    if (z >= 0f) limit.SwingXPos = MathF.Max(limit.SwingXPos, alpha); else limit.SwingXNeg = MathF.Max(limit.SwingXNeg, alpha);
+                }
+            }
+        }
+
+        // Twist the bone starts with, relative to its rest.
+        if (restLocal.LengthSquared() > 0.5f)
+        {
+            Quaternion local = Quaternion.Normalize(Quaternion.Concatenate(startWorld, Quaternion.Inverse(parentWorld)));
+            Quaternion rel = Quaternion.Normalize(Quaternion.Inverse(Quaternion.Normalize(restLocal)) * local);
+            if (MathF.Sqrt(rel.Y * rel.Y + rel.W * rel.W) > 1e-5f)
+            {
+                float twist = WrapPi(2f * MathF.Atan2(rel.Y, rel.W));
+                if (twist < limit.TwistMin) limit.TwistMin = twist - 1e-3f;
+                if (twist > limit.TwistMax) limit.TwistMax = twist + 1e-3f;
+            }
+        }
+    }
+
+    private static float ConstrainedAlpha(in FabrikJointLimit limit, float x, float z)
+    {
+        float s = MathF.Sqrt(x * x + z * z);
+        if (s < 1e-6f) return limit.MaxSwing;
+        float u = x / s, v = z / s;
+        float rx = MathF.Max(u >= 0f ? limit.SwingZNeg : limit.SwingZPos, 1e-4f);
+        float rz = MathF.Max(v >= 0f ? limit.SwingXPos : limit.SwingXNeg, 1e-4f);
+        return 1f / MathF.Sqrt(u * u / (rx * rx) + v * v / (rz * rz));
+    }
 
     public static Vector3 ConstrainCone(Vector3 parentDir, Vector3 childDir, float maxRadians)
     {

@@ -276,6 +276,19 @@ public static class PoseBaking
                 : default;
         }
 
+        // Anatomical limits are measured from the rest pose under the parent (the chain's source parent does not move).
+        int topBone = chain[0];
+        Quaternion parentOfRoot = rig.Parents[topBone] >= 0 ? rot[rig.Parents[topBone]]
+            : Matrix4x4.Decompose(rig.TopParent[topBone], out _, out var topRot, out _) ? RigSkeleton.SafeNormalize(topRot) : Quaternion.Identity;
+        Span<Quaternion> chainRot = c <= 32 ? stackalloc Quaternion[c] : new Quaternion[c];
+        Span<Quaternion> restLocal = c <= 32 ? stackalloc Quaternion[c] : new Quaternion[c];
+        for (int j = 0; j < c; j++)
+        {
+            chainRot[j] = rot[chain[j]];
+            restLocal[j] = RigSkeleton.SafeNormalize(rig.Rest[chain[j]].Rotation);
+        }
+        FabrikSolver.PrepareRestFrames(limits, positions, chainRot, restLocal, parentOfRoot);
+
         Vector3 scale = rig.RootScale;
         float s = MathF.Abs(scale.X) > 1e-6f ? scale.X : 1f;
         Vector3 target = effector.Target / s;
@@ -302,6 +315,8 @@ public static class PoseBaking
                 newWorld = Quaternion.Concatenate(RigSkeleton.SafeNormalize(baked.Bones[b].Rotation), solvedParent);
 
             Quaternion local = RigSkeleton.SafeNormalize(Quaternion.Concatenate(newWorld, Quaternion.Inverse(solvedParent)));
+            if (j < c - 1 && limits[j].UsesRestFrame)
+                local = FabrikSolver.ClampTwist(local, restLocal[j], limits[j].TwistMin, limits[j].TwistMax);
             var sample = baked.Bones[b];
             sample.Rotation = local;
             baked.Bones[b] = sample;

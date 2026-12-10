@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Animation;
@@ -296,6 +297,15 @@ public static class IkConstraintAuthoring
                 keys.Add(("minAngleDegrees", D(c.MinAngleDegrees)));
                 keys.Add(("maxHingeAngleDegrees", D(c.MaxHingeAngleDegrees)));
                 if (c.AllowTwist) keys.Add(("allowTwist", "true"));
+            }
+            else if (FabrikJointLimit.IsAnatomical(c.Type))
+            {
+                keys.Add(("swingXMinDegrees", D(c.SwingXMinDegrees)));
+                keys.Add(("swingXMaxDegrees", D(c.SwingXMaxDegrees)));
+                keys.Add(("swingZMinDegrees", D(c.SwingZMinDegrees)));
+                keys.Add(("swingZMaxDegrees", D(c.SwingZMaxDegrees)));
+                keys.Add(("twistMinDegrees", D(c.TwistMinDegrees)));
+                keys.Add(("twistMaxDegrees", D(c.TwistMaxDegrees)));
             }
 
             for (int k = 0; k < keys.Count; k++)

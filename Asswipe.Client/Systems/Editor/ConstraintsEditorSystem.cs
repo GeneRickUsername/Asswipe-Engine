@@ -712,6 +712,35 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private float AngleStep => _coarse ? 15f : 5f;
 
+    private delegate void RangeSetter(ref IKBoneConstraint c, float degrees);
+
+    private void AddRangeProp(string bone, string label, Func<IKBoneConstraint, float> get, RangeSetter set, float lo, float hi)
+    {
+        _props.Add(new Prop(label, () => Deg(get(GetConstraint(bone))),
+            d => EditJoint(x => { set(ref x, Math.Clamp(get(x) + d * AngleStep, lo, hi)); return x; }),
+            v => EditJoint(x => { set(ref x, Math.Clamp(v, lo, hi)); return x; })));
+    }
+
+    /// <summary>
+    /// Starting ranges when a joint is switched to an anatomical type (degrees, from rest): a pivot only twists, a saddle and
+    /// a condyloid swing both ways without twisting, a plane joint glides a little every way, a ball and socket swings wide
+    /// and twists.
+    /// </summary>
+    public static void ApplyAnatomicalDefaults(ref IKBoneConstraint x)
+    {
+        (float sx, float sz, float tw) = x.Type switch
+        {
+            IKConstraintType.Pivot => (0f, 0f, 80f),
+            IKConstraintType.Saddle => (30f, 20f, 5f),
+            IKConstraintType.Condyloid => (60f, 25f, 0f),
+            IKConstraintType.Plane => (10f, 10f, 5f),
+            _ => (90f, 90f, 60f) // ball and socket
+        };
+        x.SwingXMinDegrees = -sx; x.SwingXMaxDegrees = sx;
+        x.SwingZMinDegrees = -sz; x.SwingZMaxDegrees = sz;
+        x.TwistMinDegrees = -tw; x.TwistMaxDegrees = tw;
+    }
+
     private static readonly Vector3[] AxisChoices = { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ };
 
     private static Vector3 NextAxis(Vector3 axis, int dir)
@@ -734,11 +763,12 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             var c = GetConstraint(bone);
             _props.Add(new Prop("Limit", () => GetConstraint(bone).Type.ToString(), d => EditJoint(x =>
             {
-                var types = new[] { IKConstraintType.None, IKConstraintType.Hinge, IKConstraintType.Cone };
+                var types = Enum.GetValues<IKConstraintType>();
                 x.Type = types[(Array.IndexOf(types, x.Type) + d + types.Length) % types.Length];
                 if (x.Type == IKConstraintType.Hinge && x.MaxHingeAngleDegrees == 0f && x.MinAngleDegrees == 0f) x.MaxHingeAngleDegrees = 120f;
                 if (x.Type == IKConstraintType.Hinge && x.HingeAxis.LengthSquared() < 1e-8f) x.HingeAxis = Vector3.UnitX;
                 if (x.Type == IKConstraintType.Cone && x.MaxAngleDegrees <= 0f) x.MaxAngleDegrees = 45f;
+                if (FabrikJointLimit.IsAnatomical(x.Type)) ApplyAnatomicalDefaults(ref x);
                 return x;
             })));
             if (c.Type == IKConstraintType.Cone)
@@ -758,6 +788,16 @@ public sealed class ConstraintsEditorSystem : EntitySystem
                     v => EditJoint(x => { x.MaxHingeAngleDegrees = Math.Clamp(v, x.MinAngleDegrees, 180f); return x; })));
                 _props.Add(new Prop("Allow twist", () => GetConstraint(bone).AllowTwist ? "on (plane turns)" : "off (fixed plane)",
                     d => EditJoint(x => { x.AllowTwist = !x.AllowTwist; return x; })));
+            }
+            else if (FabrikJointLimit.IsAnatomical(c.Type))
+            {
+                // Ranges from the rest pose, in the bone's own axes (+Y along the bone).
+                AddRangeProp(bone, "Swing X min", x => x.SwingXMinDegrees, (ref IKBoneConstraint x, float v) => x.SwingXMinDegrees = v, -180f, 0f);
+                AddRangeProp(bone, "Swing X max", x => x.SwingXMaxDegrees, (ref IKBoneConstraint x, float v) => x.SwingXMaxDegrees = v, 0f, 180f);
+                AddRangeProp(bone, "Swing Z min", x => x.SwingZMinDegrees, (ref IKBoneConstraint x, float v) => x.SwingZMinDegrees = v, -180f, 0f);
+                AddRangeProp(bone, "Swing Z max", x => x.SwingZMaxDegrees, (ref IKBoneConstraint x, float v) => x.SwingZMaxDegrees = v, 0f, 180f);
+                AddRangeProp(bone, "Twist min", x => x.TwistMinDegrees, (ref IKBoneConstraint x, float v) => x.TwistMinDegrees = v, -180f, 0f);
+                AddRangeProp(bone, "Twist max", x => x.TwistMaxDegrees, (ref IKBoneConstraint x, float v) => x.TwistMaxDegrees = v, 0f, 180f);
             }
         }
 
@@ -895,6 +935,10 @@ public sealed class ConstraintsEditorSystem : EntitySystem
                 lo = -(c.MaxAngleDegrees + BendOvershootDegrees);
                 hi = c.MaxAngleDegrees + BendOvershootDegrees;
                 break;
+            case var t when FabrikJointLimit.IsAnatomical(t):
+                lo = c.SwingXMinDegrees - BendOvershootDegrees;
+                hi = c.SwingXMaxDegrees + BendOvershootDegrees;
+                break;
             default:
                 lo = -150f;
                 hi = 150f;
@@ -1004,6 +1048,19 @@ public sealed class ConstraintsEditorSystem : EntitySystem
                 degrees = MathF.Acos(Math.Clamp(Vector3.Dot(parentDir, childDir), -1f, 1f)) * toDeg;
                 atLimit = degrees > limit.MaxConeRadians * toDeg - tol;
                 return true;
+            case var t when FabrikJointLimit.IsAnatomical(t):
+            {
+                // Swing from the rest direction; at the limit when a degree further out along the same heading gets clamped.
+                Quaternion frame = limit.FrameFor(j == 0 ? Vector3.Zero : parentDir);
+                Vector3 rest = Vector3.Transform(Vector3.UnitY, frame);
+                degrees = MathF.Acos(Math.Clamp(Vector3.Dot(rest, childDir), -1f, 1f)) * toDeg;
+                Vector3 side = Vector3.Cross(rest, childDir);
+                if (!FabrikSolver.TryNormalize(side, out side)) side = FabrikSolver.AnyPerpendicular(rest);
+                Vector3 further = Vector3.Transform(childDir, Quaternion.CreateFromAxisAngle(side, 1f / toDeg));
+                Vector3 kept = FabrikSolver.ConstrainSwing(frame, further, limit);
+                atLimit = Vector3.Dot(kept, further) < MathF.Cos(tol / toDeg);
+                return true;
+            }
             default:
                 degrees = MathF.Acos(Math.Clamp(Vector3.Dot(parentDir, childDir), -1f, 1f)) * toDeg;
                 return true;
@@ -1052,7 +1109,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             for (int i = 0; i < r.Count; i++)
             {
                 var type = r.Limits[i].Type;
-                var color = i == _joint ? SelectedColor : type == IKConstraintType.Hinge ? JointHingeColor : type == IKConstraintType.Cone ? JointConeColor : JointNoneColor;
+                var color = i == _joint ? SelectedColor : type == IKConstraintType.Hinge ? JointHingeColor : type == IKConstraintType.Cone || FabrikJointLimit.IsAnatomical(type) ? JointConeColor : JointNoneColor;
                 pen.Point(r.World(i), color, i == _joint ? 11f : 7f);
             }
 
@@ -1137,6 +1194,26 @@ public sealed class ConstraintsEditorSystem : EntitySystem
                 pen.Line(joint, joint + (childDir * radius * 1.15f).ToDouble(), child, width);
                 break;
             }
+            case var t when FabrikJointLimit.IsAnatomical(t):
+            {
+                // Rest direction, the bone's X (swing-X axis), and the reachable rim traced by clamping a direction
+                // pointing almost straight back at every heading round the rest axis.
+                Quaternion frame = limit.FrameFor(j == 0 ? Vector3.Zero : parentDir);
+                Vector3 fx = Vector3.Transform(Vector3.UnitX, frame), fy = Vector3.Transform(Vector3.UnitY, frame), fz = Vector3.Transform(Vector3.UnitZ, frame);
+                pen.Line(joint, joint + (fy * radius).ToDouble(), ReferenceColor, 1.2f);
+                pen.Line(joint - (fx * radius * 0.5f).ToDouble(), joint + (fx * radius * 0.5f).ToDouble(), JointHingeColor with { W = 0.5f }, 1.2f);
+                Span<Vector3D<double>> rim = stackalloc Vector3D<double>[49];
+                for (int k = 0; k < rim.Length; k++)
+                {
+                    float phi = k / (float)(rim.Length - 1) * MathF.Tau;
+                    Vector3 probe = Vector3.Normalize(-fy + (fx * MathF.Cos(phi) + fz * MathF.Sin(phi)) * 0.02f);
+                    rim[k] = joint + (FabrikSolver.ConstrainSwing(frame, probe, limit) * radius).ToDouble();
+                    if (k % 12 == 0) pen.Line(joint, rim[k], RangeColor with { W = 0.5f }, 1f);
+                }
+                pen.Polyline(rim, RangeColor, width);
+                pen.Line(joint, joint + (childDir * radius * 1.15f).ToDouble(), child, width);
+                break;
+            }
         }
     }
 
@@ -1179,7 +1256,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         if (bone.Length > 0 && _boneLookup.TryGetValue(bone, out var boneEntity) && boneEntity.Has<IKJointConstraintComponent>())
             lines.Add("This bone has its own IKJointConstraint component, which wins over the list edited here.");
 
-        if (role == "source") lines.Add("source: limited against the direction it starts in (the animated pose).");
+        if (role == "source") lines.Add(FabrikJointLimit.IsAnatomical(c.Type) ? "source: limited against its rest direction under the bone above."
+            : "source: limited against the direction it starts in (the animated pose).");
         if (role == "end") lines.Add(_useRotation ? "end: its own axis (from the target's rotation) is limited against the last link."
             : "end: turn 'Target rotation' on to aim the end bone; without it the end keeps its pose.");
         if (TryMeasure(r, _joint, out float deg, out bool atLimit))
@@ -1189,6 +1267,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
                 IKConstraintType.Hinge when !c.AllowTwist => $"hinge angle {deg:0.0} deg in [{c.MinAngleDegrees:0}, {c.MaxHingeAngleDegrees:0}]",
                 IKConstraintType.Hinge => $"bend {deg:0.0} deg in [{MathF.Max(0f, c.MinAngleDegrees):0}, {c.MaxHingeAngleDegrees:0}] (twisting)",
                 IKConstraintType.Cone => $"deflection {deg:0.0} deg of max {c.MaxAngleDegrees:0}",
+                var t when FabrikJointLimit.IsAnatomical(t) =>
+                    $"{t}: swing {deg:0.0} deg from rest (X [{c.SwingXMinDegrees:0}, {c.SwingXMaxDegrees:0}], Z [{c.SwingZMinDegrees:0}, {c.SwingZMaxDegrees:0}], twist [{c.TwistMinDegrees:0}, {c.TwistMaxDegrees:0}])",
                 _ => $"no limit; bend {deg:0.0} deg"
             } + (atLimit ? "  AT LIMIT" : ""));
         }

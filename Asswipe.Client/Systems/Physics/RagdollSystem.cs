@@ -882,6 +882,15 @@ public sealed class RagdollSystem : EntitySystem
         {
             joint.SwingLimitDegrees = Math.Clamp(MathF.Min(def.SwingLimitDegrees, ik.MaxAngleDegrees + slack), 1f, 179f);
         }
+        else if (Asswipe.Shared.Extensions.FabrikJointLimit.IsAnatomical(ik.Type) && def.Kind == RagdollJointKind.Ball)
+        {
+            // Anatomical joints are already measured from rest: the widest swing becomes the cone, the twist range carries over.
+            float swing = MathF.Max(MathF.Max(ik.SwingXMaxDegrees, -ik.SwingXMinDegrees), MathF.Max(ik.SwingZMaxDegrees, -ik.SwingZMinDegrees));
+            joint.SwingLimitDegrees = Math.Clamp(MathF.Min(def.SwingLimitDegrees, swing + slack), 1f, 179f);
+            joint.TwistMinDegrees = MathF.Max(def.TwistMinDegrees, ik.TwistMinDegrees - slack);
+            joint.TwistMaxDegrees = MathF.Min(def.TwistMaxDegrees, ik.TwistMaxDegrees + slack);
+            if (joint.TwistMinDegrees > joint.TwistMaxDegrees) (joint.TwistMinDegrees, joint.TwistMaxDegrees) = (def.TwistMinDegrees, def.TwistMaxDegrees);
+        }
         return joint;
     }
 

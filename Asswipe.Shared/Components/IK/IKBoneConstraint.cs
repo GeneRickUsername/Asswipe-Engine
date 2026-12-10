@@ -12,6 +12,12 @@ public struct IKBoneConstraint
     public float MinAngleDegrees;
     public float MaxHingeAngleDegrees;
     public bool AllowTwist;
+    public float SwingXMinDegrees;
+    public float SwingXMaxDegrees;
+    public float SwingZMinDegrees;
+    public float SwingZMaxDegrees;
+    public float TwistMinDegrees;
+    public float TwistMaxDegrees;
 
     public readonly IKJointConstraintComponent ToComponent() => new()
     {
@@ -20,6 +26,12 @@ public struct IKBoneConstraint
         HingeAxis = HingeAxis,
         MinAngleDegrees = MinAngleDegrees,
         MaxHingeAngleDegrees = MaxHingeAngleDegrees,
-        AllowTwist = AllowTwist
+        AllowTwist = AllowTwist,
+        SwingXMinDegrees = SwingXMinDegrees,
+        SwingXMaxDegrees = SwingXMaxDegrees,
+        SwingZMinDegrees = SwingZMinDegrees,
+        SwingZMaxDegrees = SwingZMaxDegrees,
+        TwistMinDegrees = TwistMinDegrees,
+        TwistMaxDegrees = TwistMaxDegrees
     };
 }
