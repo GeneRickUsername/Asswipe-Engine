@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
@@ -53,6 +53,13 @@ public sealed partial class BodyDamageSystem : EntitySystem
         StepBlood(deltaTime);
     }
 
+    /// <summary>
+    /// Damage texture R is how deep the flesh is hurt: 0..1 over <see cref="DamageDepthMeters"/> (the g-buffer pushes the
+    /// normals in by it, and shades a shallow hurt as a purple bruise and a deep one as open red flesh). Bruises add up:
+    /// enough blows to one spot split it open.
+    /// </summary>
+    public const float DamageDepthMeters = 0.02f;
+
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
     {
@@ -62,10 +69,58 @@ public sealed partial class BodyDamageSystem : EntitySystem
         float severity = Math.Clamp(ev.Damage / 35f, 0.15f, 1f);
         if ((ev.Flags & HitFlags.Glancing) != 0) severity *= 0.35f;
 
-        float radius = 0.03f + 0.05f * severity;
-        PaintHit(ev.Target, ev.Point,
-            new Stroke(BodyDamageTextures.ChannelDamage, radius, 0.45f + 0.55f * severity),
-            new Stroke(BodyDamageTextures.ChannelBlood, radius * 1.7f, 0.3f + 0.7f * severity));
+        switch (ev.Wound)
+        {
+            case WoundKind.Slashing:
+            {
+                // An open cut along the edge's travel, bruised at its lips, bloodied around it.
+                float length = CirculationSystem.CutLength(ev.Damage) * ((ev.Flags & HitFlags.Glancing) != 0 ? 0.5f : 1f);
+                Vector3 axis = ev.CutAxis.LengthSquared() > 1e-6f ? Vector3.Normalize(ev.CutAxis) : Vector3.UnitX;
+                var half = (axis * (length * 0.5f)).ToDouble();
+                PaintHit(ev.Target, ev.Point - half, ev.Point + half,
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.022f + 0.01f * severity, 0.12f),
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.006f + 0.008f * severity, 0.6f + 0.4f * severity),
+                    new Stroke(BodyDamageTextures.ChannelBlood, 0.025f + 0.02f * severity, 0.35f + 0.55f * severity));
+                break;
+            }
+            case WoundKind.Piercing:
+            {
+                // A small deep hole with a bruised ring.
+                PaintHit(ev.Target, ev.Point,
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.015f * severity, 0.15f),
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.01f + 0.01f * severity, 0.75f + 0.25f * severity),
+                    new Stroke(BodyDamageTextures.ChannelBlood, 0.03f + 0.02f * severity, 0.3f + 0.4f * severity));
+                break;
+            }
+            default:
+            {
+                // A bruise: wide and shallow, no blood. Repeated blows deepen it into open flesh.
+                PaintHit(ev.Target, ev.Point,
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.04f + 0.05f * severity, 0.1f + 0.2f * severity));
+                break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Paints <paramref name="strokes"/> along a cut from <paramref name="worldA"/> to <paramref name="worldB"/>, both
+    /// snapped to the skin (see <see cref="PaintHit(Entity, Vector3D{double}, Stroke[])"/>).
+    /// </summary>
+    public bool PaintHit(Entity entity, Vector3D<double> worldA, Vector3D<double> worldB, params Stroke[] strokes)
+    {
+        if (!TryPrepare(entity, out var mesh, out var toLocal, out float scale)) return false;
+        int count = mesh.SkinSourceVertices!.Length;
+        Vector3 a = Vector3.Transform(Relative(entity, worldA), toLocal), b = Vector3.Transform(Relative(entity, worldB), toLocal);
+        Vector3 mid = (a + b) * 0.5f;
+        int nm = NearestVertex(mid, count, out float distance);
+        if (nm < 0 || distance * scale > MaxSnapDistance) return false;
+        // The cut keeps its length and direction, moved onto the skin; each end then settles onto the nearest skin.
+        Vector3 shift = _skinned[nm] - mid;
+        int na = NearestVertex(a + shift, count, out float da), nb = NearestVertex(b + shift, count, out float db);
+        Vector3 sa = na >= 0 && da * scale < 0.03f ? _skinned[na] : a + shift;
+        Vector3 sb = nb >= 0 && db * scale < 0.03f ? _skinned[nb] : b + shift;
+        PaintLocal(entity, mesh, sa, sb, scale, strokes);
+        return true;
     }
 
     /// <summary>Impact damage that marks the skin in full (bruised and scraped): a fall or slam this hard leaves the darkest mark.</summary>
@@ -102,7 +157,8 @@ public sealed partial class BodyDamageSystem : EntitySystem
         float severity = Math.Clamp(ev.Damage / MathF.Max(1f, ImpactFullDamage), 0.1f, 1f);
         float radius = 0.05f + 0.07f * severity;
         if (!PaintHit(ev.Target, ev.Point, ImpactMaxSnapDistance,
-                new Stroke(BodyDamageTextures.ChannelDamage, radius, 0.3f + 0.6f * severity),
+                // R is depth now: a slam bruises (shallow), like a blunt blow; slams that keep landing on one spot add up.
+                new Stroke(BodyDamageTextures.ChannelDamage, radius, 0.1f + 0.25f * severity),
                 new Stroke(BodyDamageTextures.ChannelDirt, radius * 1.4f, 0.2f + 0.4f * severity)))
             return false;
         LastImpactPaint = (ev.Target, ev.Bone, severity);
@@ -135,7 +191,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
         int nearest = NearestVertex(local, mesh.SkinSourceVertices!.Length, out float distance);
         LastSnapDistance = distance * scale;
         if (nearest < 0 || distance * scale > maxSnap) return false;
-        PaintLocal(entity, mesh, _skinned[nearest], scale, strokes);
+        PaintLocal(entity, mesh, _skinned[nearest], _skinned[nearest], scale, strokes);
         return true;
     }
 
@@ -143,7 +199,8 @@ public sealed partial class BodyDamageSystem : EntitySystem
     public bool Paint(Entity entity, Vector3D<double> worldPoint, params Stroke[] strokes)
     {
         if (!TryPrepare(entity, out var mesh, out var toLocal, out float scale)) return false;
-        PaintLocal(entity, mesh, Vector3.Transform(Relative(entity, worldPoint), toLocal), scale, strokes);
+        var local = Vector3.Transform(Relative(entity, worldPoint), toLocal);
+        PaintLocal(entity, mesh, local, local, scale, strokes);
         return true;
     }
 
@@ -154,6 +211,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
         Span<byte> pixels = _textures.Acquire(entity);
         byte value = (byte)Math.Clamp(amount * 255f + 0.5f, 0f, 255f);
         for (int i = channel; i < pixels.Length; i += 4) pixels[i] = value;
+        if (channel == BodyDamageTextures.ChannelBlood) _bloodPass.ResetLayer(_textures.IndexOf(entity)); // washed: the running blood too
         _textures.MarkDirty(entity, 0, 0, BodyDamageTextures.Size, BodyDamageTextures.Size);
         return true;
     }
@@ -227,7 +285,8 @@ public sealed partial class BodyDamageSystem : EntitySystem
         return best;
     }
 
-    private void PaintLocal(Entity entity, VulkanMeshAsset mesh, Vector3 center, float scale, Stroke[] strokes)
+    /// <summary>Paints around the segment <paramref name="center"/>..<paramref name="centerB"/> (equal: a point), mesh space.</summary>
+    private void PaintLocal(Entity entity, VulkanMeshAsset mesh, Vector3 center, Vector3 centerB, float scale, Stroke[] strokes)
     {
         Vertex[] vertices = mesh.SkinSourceVertices!;
         uint[] indices = mesh.SkinSourceIndices!;
@@ -250,11 +309,11 @@ public sealed partial class BodyDamageSystem : EntitySystem
 
                 // Every point of the triangle is within its longest edge of a corner.
                 float longest = MathF.Sqrt(MathF.Max(Vector3.DistanceSquared(pa, pb), MathF.Max(Vector3.DistanceSquared(pb, pc), Vector3.DistanceSquared(pc, pa))));
-                float nearestCorner = MathF.Sqrt(MathF.Min(Vector3.DistanceSquared(pa, center), MathF.Min(Vector3.DistanceSquared(pb, center), Vector3.DistanceSquared(pc, center))));
+                float nearestCorner = MathF.Sqrt(MathF.Min(SegmentDistanceSq(pa, center, centerB), MathF.Min(SegmentDistanceSq(pb, center, centerB), SegmentDistanceSq(pc, center, centerB))));
                 if (nearestCorner > radius + longest) continue;
 
                 RasterizeTriangle(vertices[ia].UV0 * size, vertices[ib].UV0 * size, vertices[ic].UV0 * size, pa, pb, pc,
-                    center, radius, ref sx0, ref sy0, ref sx1, ref sy1);
+                    center, centerB, radius, ref sx0, ref sy0, ref sx1, ref sy1);
             }
             if (sx0 >= sx1 || sy0 >= sy1) continue;
 
@@ -281,7 +340,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
     /// 0.75 texel outside its edges so filtering doesn't pull unpainted texels in along UV seams.
     /// </summary>
     private void RasterizeTriangle(Vector2 a, Vector2 b, Vector2 c, Vector3 pa, Vector3 pb, Vector3 pc,
-        Vector3 center, float radius, ref int sx0, ref int sy0, ref int sx1, ref int sy1)
+        Vector3 center, Vector3 centerB, float radius, ref int sx0, ref int sy0, ref int sx1, ref int sy1)
     {
         const int size = BodyDamageTextures.Size;
         const float dilate = 0.75f;
@@ -315,7 +374,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
                 if (sum <= 0f) continue;
                 Vector3 surface = (pa * wa + pb * wb + pc * wc) / sum;
 
-                float dSq = Vector3.DistanceSquared(surface, center);
+                float dSq = SegmentDistanceSq(surface, center, centerB);
                 if (dSq >= radiusSq) continue;
                 float f = 1f - MathF.Sqrt(dSq) / radius;
                 f = f * f * (3f - 2f * f);
@@ -328,6 +387,14 @@ public sealed partial class BodyDamageSystem : EntitySystem
                 if (y + 1 > sy1) sy1 = y + 1;
             }
         }
+    }
+
+    private static float SegmentDistanceSq(Vector3 p, Vector3 a, Vector3 b)
+    {
+        Vector3 ab = b - a;
+        float len = ab.LengthSquared();
+        float t = len > 1e-12f ? Math.Clamp(Vector3.Dot(p - a, ab) / len, 0f, 1f) : 0f;
+        return Vector3.DistanceSquared(p, a + ab * t);
     }
 
     private static float Cross(Vector2 u, Vector2 v) => u.X * v.Y - u.Y * v.X;

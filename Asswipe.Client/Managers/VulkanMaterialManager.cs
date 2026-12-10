@@ -57,7 +57,8 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     /// Builds the surface material texture arrays and the set-2 descriptor that points at them and at the per-instance
     /// material slot SSBO. A layer whose PNG is missing (or the wrong size) is generated procedurally instead.
     /// </summary>
-    public unsafe void InitializeSurfaceMaterials(DescriptorSetLayout surfaceLayout, VulkanBuffer materialSlotSsbo, VulkanTextureAsset bodyDamage)
+    public unsafe void InitializeSurfaceMaterials(DescriptorSetLayout surfaceLayout, VulkanBuffer materialSlotSsbo, VulkanTextureAsset bodyDamage,
+        ImageView bloodFilm, Sampler bloodFilmSampler)
     {
         SurfaceDetailArrayId = BuildLayeredArray(SurfaceMaterialNames, i => SurfaceTextureGenerator.Detail((SurfaceMaterial)i));
         EffectMaskArrayId = BuildLayeredArray(EffectMaskNames, i => i == 0 ? SurfaceTextureGenerator.DirtMask() : SurfaceTextureGenerator.DamageMask());
@@ -77,17 +78,19 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
         SurfaceMaterialDescriptorSet = set;
 
         DescriptorBufferInfo slotInfo = new() { Buffer = materialSlotSsbo.Handle, Offset = 0, Range = Vk.WholeSize };
-        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[3];
+        DescriptorImageInfo* images = stackalloc DescriptorImageInfo[4];
         images[0] = new DescriptorImageInfo { ImageView = detail.ImageView, Sampler = detail.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         images[1] = new DescriptorImageInfo { ImageView = effects.ImageView, Sampler = effects.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         images[2] = new DescriptorImageInfo { ImageView = bodyDamage.ImageView, Sampler = bodyDamage.Sampler, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+        images[3] = new DescriptorImageInfo { ImageView = bloodFilm, Sampler = bloodFilmSampler, ImageLayout = ImageLayout.General };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[5];
         writes[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &slotInfo };
         writes[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &images[0] };
         writes[2] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &images[1] };
         writes[3] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 3, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &images[2] };
-        _vk.UpdateDescriptorSets(_device, 4, writes, 0, null);
+        writes[4] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 4, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &images[3] };
+        _vk.UpdateDescriptorSets(_device, 5, writes, 0, null);
     }
 
     /// <summary>

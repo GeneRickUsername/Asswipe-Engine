@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -87,7 +87,75 @@ public sealed class DamageSystem : EntitySystem
     {
         // Drop bone maps of despawned rigs.
         if (_boneMaps.Count > 0 && ++_frame % 120 == 0)
+        {
             foreach (var dead in _boneMaps.Keys.Where(e => !SkeletonHierarchy.IsAlive(e)).ToList()) _boneMaps.Remove(dead);
+            foreach (var dead in _boneTracks.Keys.Where(e => !SkeletonHierarchy.IsAlive(e)).ToList()) _boneTracks.Remove(dead);
+        }
+        TrackBones(deltaTime);
+    }
+
+    // =========================================================================================================
+    // Bone velocities
+    // =========================================================================================================
+
+    /// <summary>Each rig's collider centres last frame and their velocity (m/s), in profile body order.</summary>
+    private sealed class BoneTrack
+    {
+        public Vector3D<double>[] Position = Array.Empty<Vector3D<double>>();
+        public Vector3[] Velocity = Array.Empty<Vector3>();
+        public bool Primed;
+    }
+
+    private readonly Dictionary<Entity, BoneTrack> _boneTracks = new();
+    private readonly List<Entity> _trackRigs = new();
+
+    /// <summary>
+    /// Samples every character's collider centres once a frame, so a hit can tell how fast the struck limb was moving
+    /// (<see cref="BoneVelocity"/>): a fist meeting a head that ducks into it lands harder than one catching it moving away.
+    /// </summary>
+    private void TrackBones(float dt)
+    {
+        if (!(dt > 1e-5f)) return;
+        _trackRigs.Clear();
+        Core.World.Query(in _targets, (Entity e) => _trackRigs.Add(e));
+        foreach (var rig in _trackRigs)
+        {
+            var profile = ProfileOf(rig);
+            if (profile == null || profile.Bodies.Count == 0) continue;
+            if (!_boneTracks.TryGetValue(rig, out var track)) _boneTracks[rig] = track = new BoneTrack();
+            int n = profile.Bodies.Count;
+            if (track.Position.Length != n)
+            {
+                track.Position = new Vector3D<double>[n];
+                track.Velocity = new Vector3[n];
+                track.Primed = false;
+            }
+            var bones = BoneMap(rig);
+            for (int i = 0; i < n; i++)
+            {
+                var def = profile.Bodies[i];
+                if (!bones.TryGetValue(def.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
+                var p = BoneColliderMath.GetWorldPose(bone.Get<TransformComponent>().WorldMatrix, def).Center;
+                if (track.Primed)
+                {
+                    var v = ((p - track.Position[i]) / dt).ToFloat();
+                    // A teleport (respawn, a snap) is not a velocity.
+                    track.Velocity[i] = v.LengthSquared() < 50f * 50f ? v : Vector3.Zero;
+                }
+                track.Position[i] = p;
+            }
+            track.Primed = true;
+        }
+    }
+
+    /// <summary>World velocity (m/s) of the collider on <paramref name="bone"/> over the last frame; zero when unknown.</summary>
+    public Vector3 BoneVelocity(Entity rig, string bone)
+    {
+        var profile = ProfileOf(rig);
+        if (profile == null || !_boneTracks.TryGetValue(rig, out var track)) return Vector3.Zero;
+        for (int i = 0; i < profile.Bodies.Count && i < track.Velocity.Length; i++)
+            if (profile.Bodies[i].Bone == bone) return track.Velocity[i];
+        return Vector3.Zero;
     }
 
     // =========================================================================================================
@@ -318,7 +386,8 @@ public sealed class DamageSystem : EntitySystem
 
         // 4. Reaction and events.
         Vector3 pushDir = result.Outcome == PenetrationOutcome.Ricochet ? -hit.Normal : input.Direction;
-        var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags);
+        var reactionEvent = new CharacterHitEvent(target, hit.Bone, hit.Point, pushDir, result.Impulse, result.BodyDamage, flags, result.Wound,
+            CutAxisOf(input, hit.Normal));
         if (!wasDead || result.Impulse > 0f) EventBus.Send(ref reactionEvent);
 
         var dealt = new DamageDealtEvent(target, attacker, hit.Bone, zone, input.Type, result);
@@ -334,6 +403,15 @@ public sealed class DamageSystem : EntitySystem
         }
 
         return Record(new AppliedHit(hit, result, lethal, defense));
+    }
+
+    /// <summary>Which way a cut runs along the skin: the edge's travel, flattened onto the surface (else across the blow, level).</summary>
+    private static Vector3 CutAxisOf(in DamageInput input, Vector3 normal)
+    {
+        Vector3 n = normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : -input.Direction;
+        Vector3 along = input.Motion - Vector3.Dot(input.Motion, n) * n;
+        if (along.LengthSquared() < 0.25f) along = Vector3.Cross(n, Vector3.UnitY); // a level cut across the blow
+        return along.LengthSquared() > 1e-6f ? Vector3.Normalize(along) : Vector3.Zero;
     }
 
     private AppliedHit Record(AppliedHit applied)
@@ -465,7 +543,7 @@ public sealed class DamageSystem : EntitySystem
         if (BodySystem.IsDead(target)) return 0f;
         bool wasDying = _body.IsDeadOrDying(target);
 
-        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>() };
+        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>(), Wound = WoundKind.Crushing };
         var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result);
         EventBus.Send(ref dealt);
         if (!wasDying && _body.IsDeadOrDying(target)) SendLethal(target, impact.Bone, impact.Point, impact.Direction, impact.Damage);

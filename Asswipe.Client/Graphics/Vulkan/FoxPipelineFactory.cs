@@ -1,4 +1,4 @@
-using Asswipe.Client.Graphics.Buffers;
+﻿using Asswipe.Client.Graphics.Buffers;
 using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
@@ -57,7 +57,8 @@ public static class FoxPipelineFactory
             Binding(0, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
             Binding(1, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
             Binding(2, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
-            Binding(3, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
+            Binding(3, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
+            Binding(4, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit));
 
     public static DescriptorSetLayout CreateShadowMapDescriptorSetLayout(Vk vk, Device device)
         => CreateDescriptorSetLayout(vk, device,
