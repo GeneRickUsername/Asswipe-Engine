@@ -38,8 +38,13 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
     public const int BaseDirections = 4;
     public const float BaseInterval = 1f;
 
-    /// <summary>Cascades retraced per frame (round-robin). Merge and irradiance run every frame regardless.</summary>
-    public int CascadesPerFrame { get; set; } = 1;
+    /// <summary>
+    /// Most far-cascade probes (cascades 1 and up) retraced per frame. Far cascades are cached in world space: a probe
+    /// is only retraced when a light that reaches it changes, or when the camera's move brings its cell into range.
+    /// Those probes wait in a queue (camera moves first) and are worked off at this rate. Cascade 0, the near field,
+    /// is retraced every frame.
+    /// </summary>
+    public int FarProbeBudget { get; set; } = 50;
     /// <summary>Off: nothing is recorded and the lighting pass uses its flat fallback ambient.</summary>
     public bool Enabled { get; set; } = true;
     /// <summary>Radiance of the sky, added by the top cascade where its rays miss.</summary>
@@ -66,11 +71,31 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
     }
 
     public Cascade[] Cascades { get; } = new Cascade[CascadeCount];
-    /// <summary>Grid min corner of each cascade when it was last traced (merge must use these, not this frame's).</summary>
-    private readonly Vector3[] _tracedOrigin = new Vector3[CascadeCount];
-    private readonly bool[] _everTraced = new bool[CascadeCount];
-    private int _nextCascade = CascadeCount - 1; // top first, so lower cascades have something to merge with
+    /// <summary>Grid min cell of each cascade (world cells of its spacing).</summary>
+    private readonly (int X, int Y, int Z)[] _base = new (int, int, int)[CascadeCount];
+    private bool _filled;
+    private readonly bool[] _needFull = new bool[CascadeCount];
+
+    // Update queue for the far cascades: (cascade, storage index). Camera moves go to the front list, light changes
+    // to the back; a probe is in the queue once at most.
+    private readonly LinkedList<(int cascade, int probe)> _queue = new();
+    private readonly bool[][] _queued = new bool[CascadeCount][];
+    private readonly HashSet<LightKey> _lights = new(), _lightsNow = new();
+    private VulkanBuffer _list = null!;
+    private const int ListCapacity = 1024; // uints per frame region
+    private uint _framesInFlight = 1;
+
+    private readonly record struct LightKey(Vector4 Position, Vector4 Direction, Vector4 Color, Vector4 Spot);
+
     public long FramesRecorded { get; private set; }
+    /// <summary>Far probes waiting for a retrace (tests, debug).</summary>
+    public int QueuedProbes => _queue.Count;
+    /// <summary>Far probes retraced in the last frame / since start (tests, debug).</summary>
+    public int LastFarUpdates { get; private set; }
+    public long TotalFarUpdates { get; private set; }
+    /// <summary>Far probes put in the queue by light changes / camera moves since start (tests, debug).</summary>
+    public long LightInvalidations { get; private set; }
+    public long MoveInvalidations { get; private set; }
     public uint TotalRays { get; private set; }
 
     private DescriptorSetLayout _setLayout;
@@ -83,13 +108,13 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct Push
     {
-        public Vector4 OriginSpacing;
+        public Vector4 CascadeParams;  // spacing, interval start, end, top
         public int DimX, DimY, DimZ, Directions;
-        public Vector4 Interval;
-        public Vector4 Sky;
-        public Vector4 ParentOriginSpacing;
+        public int BaseX, BaseY, BaseZ, FirstRay;
+        public Vector4 Sky;            // rgb, a = hit albedo
         public int ParentX, ParentY, ParentZ, ParentDirections;
-        public int FirstRay, ParentFirstRay, CascadeIndex, Pad;
+        public int ParentBaseX, ParentBaseY, ParentBaseZ, ParentFirstRay;
+        public Vector4 Extra;          // parent spacing, list count, cascade index, list offset
     }
 
     public void Initialize(uint framesInFlight)
@@ -105,6 +130,10 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
             first += Cascades[i].Rays;
         }
         TotalRays = first;
+        for (int i = 0; i < CascadeCount; i++) _queued[i] = new bool[Cascades[i].Probes];
+        _framesInFlight = Math.Max(1u, framesInFlight);
+        _list = _buffers.CreateBuffer(_framesInFlight * ListCapacity * sizeof(uint), BufferUsageFlags.StorageBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         ulong rayBytes = TotalRays * 16ul;
         Traced = _buffers.CreateBuffer(rayBytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit);
@@ -138,7 +167,8 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
             FoxPipelineFactory.Binding(3, DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit),
             FoxPipelineFactory.Binding(4, DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit),
             FoxPipelineFactory.Binding(5, DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit),
-            FoxPipelineFactory.Binding(6, DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit));
+            FoxPipelineFactory.Binding(6, DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit),
+            FoxPipelineFactory.Binding(7, DescriptorType.StorageBuffer, ShaderStageFlags.ComputeBit));
 
         PushConstantRange range = new() { StageFlags = ShaderStageFlags.ComputeBit, Offset = 0, Size = (uint)sizeof(Push) };
         DescriptorSetLayout layout = _setLayout;
@@ -200,7 +230,7 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
         uint n = Math.Max(1u, framesInFlight);
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[3];
         sizes[0] = new DescriptorPoolSize { Type = DescriptorType.AccelerationStructureKhr, DescriptorCount = n };
-        sizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = n * 5 };
+        sizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = n * 6 };
         sizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = n };
         DescriptorPoolCreateInfo poolInfo = new()
         {
@@ -229,15 +259,16 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
         // Bindings 1 .. 6 never change; the TLAS (binding 0) is written every frame it is traced.
         for (int i = 0; i < n; i++)
         {
-            DescriptorBufferInfo* infos = stackalloc DescriptorBufferInfo[6];
+            DescriptorBufferInfo* infos = stackalloc DescriptorBufferInfo[7];
             infos[0] = new DescriptorBufferInfo { Buffer = _buffers.LightBuffer, Offset = 0, Range = _buffers.LightBufferSize };
             infos[1] = new DescriptorBufferInfo { Buffer = _buffers.CountsBuffer, Offset = 0, Range = _buffers.CountsBufferSize > 0 ? _buffers.CountsBufferSize : (ulong)sizeof(LightCounts) };
             infos[2] = new DescriptorBufferInfo { Buffer = Traced.Handle, Offset = 0, Range = Vk.WholeSize };
             infos[3] = new DescriptorBufferInfo { Buffer = Merged.Handle, Offset = 0, Range = Vk.WholeSize };
             infos[4] = new DescriptorBufferInfo { Buffer = Irradiance.Handle, Offset = 0, Range = Vk.WholeSize };
             infos[5] = new DescriptorBufferInfo { Buffer = Meta.Handle, Offset = 0, Range = Vk.WholeSize };
-            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[6];
-            for (int b = 0; b < 6; b++)
+            infos[6] = new DescriptorBufferInfo { Buffer = _list.Handle, Offset = 0, Range = Vk.WholeSize };
+            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[7];
+            for (int b = 0; b < 7; b++)
             {
                 writes[b] = new WriteDescriptorSet
                 {
@@ -249,7 +280,7 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
                     PBufferInfo = &infos[b]
                 };
             }
-            vk.UpdateDescriptorSets(_vulkan.Device, 6, writes, 0, null);
+            vk.UpdateDescriptorSets(_vulkan.Device, 7, writes, 0, null);
         }
     }
 
@@ -274,12 +305,98 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
         _vulkan.Vk.UpdateDescriptorSets(_vulkan.Device, 1, &write, 0, null);
     }
 
-    /// <summary>Grid min corner for a cascade centred on the camera, snapped to its spacing so probes do not swim.</summary>
-    public Vector3 OriginFor(int cascade, Vector3 camera)
+    /// <summary>Grid min cell for a cascade centred on the camera, in whole cells so probes do not swim.</summary>
+    public (int X, int Y, int Z) BaseFor(int cascade, Vector3 camera)
     {
         ref readonly Cascade c = ref Cascades[cascade];
-        Vector3 snapped = new(MathF.Floor(camera.X / c.Spacing), MathF.Floor(camera.Y / c.Spacing), MathF.Floor(camera.Z / c.Spacing));
-        return snapped * c.Spacing - new Vector3(c.X, c.Y, c.Z) * (c.Spacing * 0.5f);
+        return ((int)MathF.Floor(camera.X / c.Spacing) - c.X / 2, (int)MathF.Floor(camera.Y / c.Spacing) - c.Y / 2, (int)MathF.Floor(camera.Z / c.Spacing) - c.Z / 2);
+    }
+
+    /// <summary>World centre of a far cascade's probe at a storage index (toroidal), for the current base.</summary>
+    private Vector3 ProbeCentre(int cascade, int probe)
+    {
+        ref readonly Cascade c = ref Cascades[cascade];
+        var b = _base[cascade];
+        int sx = probe % c.X, sy = (probe / c.X) % c.Y, sz = probe / (c.X * c.Y);
+        int gx = b.X + PositiveMod(sx - b.X, c.X), gy = b.Y + PositiveMod(sy - b.Y, c.Y), gz = b.Z + PositiveMod(sz - b.Z, c.Z);
+        return (new Vector3(gx, gy, gz) + new Vector3(0.5f)) * c.Spacing;
+    }
+
+    private static int PositiveMod(int a, int m) => ((a % m) + m) % m;
+
+    private void Enqueue(int cascade, int probe, bool front)
+    {
+        if (_queued[cascade][probe]) return;
+        _queued[cascade][probe] = true;
+        if (front) _queue.AddFirst((cascade, probe)); else _queue.AddLast((cascade, probe));
+    }
+
+    /// <summary>Moves the far cascades with the camera: cells that come into range are queued (they hold another place's light).</summary>
+    private void Scroll(Vector3 camera)
+    {
+        for (int i = 1; i < CascadeCount; i++)
+        {
+            var old = _base[i];
+            var now = BaseFor(i, camera);
+            if (now == old) continue;
+            _base[i] = now;
+            ref readonly Cascade c = ref Cascades[i];
+            if (Math.Abs(now.X - old.X) >= c.X || Math.Abs(now.Y - old.Y) >= c.Y || Math.Abs(now.Z - old.Z) >= c.Z)
+            {
+                // A jump past the whole grid (teleport, new map): nothing cached is usable, retrace it whole now.
+                _needFull[i] = true;
+                continue;
+            }
+            for (int p = 0; p < c.Probes; p++)
+            {
+                Vector3 centre = ProbeCentre(i, p) / c.Spacing - new Vector3(0.5f);
+                int gx = (int)MathF.Round(centre.X), gy = (int)MathF.Round(centre.Y), gz = (int)MathF.Round(centre.Z);
+                bool wasInRange = gx >= old.X && gx < old.X + c.X && gy >= old.Y && gy < old.Y + c.Y && gz >= old.Z && gz < old.Z + c.Z;
+                if (!wasInRange) { Enqueue(i, p, front: true); MoveInvalidations++; }
+            }
+        }
+    }
+
+    /// <summary>Queues the far probes a changed, added or removed light can reach (all of them for a directional light).</summary>
+    private void DetectLightChanges()
+    {
+        _lightsNow.Clear();
+        ref readonly var ctx = ref Asswipe.Client.Context.RenderFrameContext.LightBufferContext;
+        int count = ctx.HostLightsPtr == null ? 0 : (int)Math.Min(ctx.ActiveLightCount, (uint)ctx.MaxLights);
+        for (int i = 0; i < count; i++)
+        {
+            ref readonly GpuLightData l = ref *(ctx.HostLightsPtr + i);
+            _lightsNow.Add(new LightKey(l.PositionWS, l.DirectionWS, l.Color, l.SpotParams));
+        }
+        if (_lightsNow.SetEquals(_lights)) return;
+        foreach (var key in _lightsNow) if (!_lights.Contains(key)) Invalidate(key);
+        foreach (var key in _lights) if (!_lightsNow.Contains(key)) Invalidate(key);
+        _lights.Clear();
+        _lights.UnionWith(_lightsNow);
+    }
+
+    private void Invalidate(LightKey light)
+    {
+        bool everywhere = (int)light.Position.W == 0; // directional
+        Vector3 at = new(light.Position.X, light.Position.Y, light.Position.Z);
+        float range = light.Direction.W;
+        for (int i = 1; i < CascadeCount; i++)
+        {
+            ref readonly Cascade c = ref Cascades[i];
+            float reach = range + c.End; // a probe sees a lit surface up to its interval's end
+            for (int p = 0; p < c.Probes; p++)
+            {
+                if (_queued[i][p]) continue;
+                if (everywhere || Vector3.DistanceSquared(ProbeCentre(i, p), at) <= reach * reach) { Enqueue(i, p, front: false); LightInvalidations++; }
+            }
+        }
+    }
+
+    /// <summary>Marks every far probe for a retrace (call after changing <see cref="SkyRadiance"/> or <see cref="HitAlbedo"/>).</summary>
+    public void InvalidateAll()
+    {
+        for (int i = 1; i < CascadeCount; i++)
+            for (int p = 0; p < Cascades[i].Probes; p++) Enqueue(i, p, front: false);
     }
 
     /// <summary>
@@ -288,40 +405,79 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
     /// </summary>
     public bool Record(CommandBuffer cmd, uint frameIndex, Vector3 camera)
     {
-        if (!_initialized || !Enabled || _ray.Tlas == null || _ray.Tlas.Handle.Handle == 0) return false;
+        if (!_initialized || !Enabled || _ray.Tlas == null || _ray.Tlas.Handle.Handle == 0 || !_ray.HasSceneThisFrame) return false;
         var vk = _vulkan.Vk;
+        uint region = frameIndex % _framesInFlight;
         DescriptorSet set = _sets[frameIndex % (uint)_sets.Length];
         WriteTlas(set);
 
         // Last frame's lighting pass read the irradiance probes; this frame rewrites them.
         Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit,
             PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit);
-
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _pipelineLayout, 0, 1, &set, 0, null);
-
-        // 1. Trace: never-traced cascades first, then round-robin.
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _trace);
-        // The first frame traces every cascade, so lower cascades never merge with an empty parent.
-        bool first = Array.IndexOf(_everTraced, false) >= 0;
-        int toTrace = first ? CascadeCount : Math.Clamp(CascadesPerFrame, 1, CascadeCount);
-        for (int k = 0; k < toTrace; k++)
+
+        _base[0] = BaseFor(0, camera);
+        if (!_filled)
         {
-            int i;
-            if (first) i = CascadeCount - 1 - k;
-            else { i = _nextCascade; _nextCascade = (_nextCascade + CascadeCount - 1) % CascadeCount; }
-            _tracedOrigin[i] = OriginFor(i, camera);
-            _everTraced[i] = true;
-            Push p = MakePush(i);
-            vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &p);
-            vk.CmdDispatch(cmd, (Cascades[i].Rays + 63) / 64, 1, 1);
+            // First frame: every far cascade is traced whole, so there is something to merge with.
+            for (int i = 1; i < CascadeCount; i++) _base[i] = BaseFor(i, camera);
+            for (int i = CascadeCount - 1; i >= 1; i--) Dispatch(cmd, i, 0, 0);
+            DetectLightChanges();
+            _queue.Clear();
+            foreach (var q in _queued) Array.Clear(q);
+            _filled = true;
         }
+        else
+        {
+            Scroll(camera);
+            DetectLightChanges();
+            for (int i = CascadeCount - 1; i >= 1; i--)
+            {
+                if (!_needFull[i]) continue;
+                _needFull[i] = false;
+                Dispatch(cmd, i, 0, 0);
+                // Whatever this cascade had queued is fresh now.
+                for (var n = _queue.First; n != null;) { var next = n.Next; if (n.Value.cascade == i) _queue.Remove(n); n = next; }
+                Array.Clear(_queued[i]);
+            }
+            // Work off the queue: at most FarProbeBudget probes, grouped into one dispatch per cascade.
+            Span<uint> list = _list.GetMappedSpan<uint>().Slice((int)(region * ListCapacity), ListCapacity);
+            Span<int> counts = stackalloc int[CascadeCount];
+            Span<int> offsets = stackalloc int[CascadeCount];
+            int budget = Math.Clamp(FarProbeBudget, 0, ListCapacity / (CascadeCount - 1));
+            int per = budget; // each cascade gets its own slice of the list
+            for (int i = 1; i < CascadeCount; i++) offsets[i] = (i - 1) * per;
+            int taken = 0;
+            var node = _queue.First;
+            while (node != null && taken < budget)
+            {
+                var next = node.Next;
+                var (c, probe) = node.Value;
+                if (counts[c] < per)
+                {
+                    list[offsets[c] + counts[c]++] = (uint)probe;
+                    _queued[c][probe] = false;
+                    _queue.Remove(node);
+                    taken++;
+                }
+                node = next;
+            }
+            for (int i = CascadeCount - 1; i >= 1; i--)
+                if (counts[i] > 0) Dispatch(cmd, i, counts[i], (int)(region * ListCapacity) + offsets[i]);
+            LastFarUpdates = taken;
+            TotalFarUpdates += taken;
+        }
+
+        // Cascade 0, the near field: every probe, every frame.
+        Dispatch(cmd, 0, 0, 0);
         Barrier(cmd, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit);
 
         // 2. Merge top-down: each cascade reads its parent's merged rays.
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _merge);
         for (int i = CascadeCount - 1; i >= 0; i--)
         {
-            Push p = MakePush(i);
+            Push p = MakePush(i, 0, 0);
             vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &p);
             vk.CmdDispatch(cmd, (Cascades[i].Rays + 63) / 64, 1, 1);
             Barrier(cmd, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderWriteBit, PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit);
@@ -329,7 +485,7 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
 
         // 3. Cascade 0 -> L1 SH irradiance probes.
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, _irradiance);
-        Push p0 = MakePush(0);
+        Push p0 = MakePush(0, 0, 0);
         vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &p0);
         vk.CmdDispatch(cmd, (uint)(Cascades[0].Probes + 63) / 64, 1, 1);
 
@@ -338,21 +494,32 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
         return true;
     }
 
-    private Push MakePush(int i)
+    /// <summary>Traces cascade <paramref name="i"/>: every probe (<paramref name="listCount"/> 0) or the listed ones.</summary>
+    private void Dispatch(CommandBuffer cmd, int i, int listCount, int listOffset)
+    {
+        Push p = MakePush(i, listCount, listOffset);
+        _vulkan.Vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &p);
+        uint rays = listCount > 0 ? (uint)(listCount * Cascades[i].Directions * Cascades[i].Directions) : Cascades[i].Rays;
+        _vulkan.Vk.CmdDispatch(cmd, (rays + 63) / 64, 1, 1);
+    }
+
+    private Push MakePush(int i, int listCount, int listOffset)
     {
         ref readonly Cascade c = ref Cascades[i];
         bool top = i == CascadeCount - 1;
         int parent = top ? i : i + 1;
         ref readonly Cascade pc = ref Cascades[parent];
+        var b = _base[i];
+        var pb = _base[parent];
         return new Push
         {
-            OriginSpacing = new Vector4(_tracedOrigin[i], c.Spacing),
+            CascadeParams = new Vector4(c.Spacing, c.Start, c.End, top ? 1f : 0f),
             DimX = c.X, DimY = c.Y, DimZ = c.Z, Directions = c.Directions,
-            Interval = new Vector4(c.Start, c.End, top ? 1f : 0f, HitAlbedo),
-            Sky = new Vector4(SkyRadiance, 0f),
-            ParentOriginSpacing = new Vector4(_tracedOrigin[parent], pc.Spacing),
+            BaseX = b.X, BaseY = b.Y, BaseZ = b.Z, FirstRay = (int)c.FirstRay,
+            Sky = new Vector4(SkyRadiance, HitAlbedo),
             ParentX = pc.X, ParentY = pc.Y, ParentZ = pc.Z, ParentDirections = pc.Directions,
-            FirstRay = (int)c.FirstRay, ParentFirstRay = (int)pc.FirstRay, CascadeIndex = i
+            ParentBaseX = pb.X, ParentBaseY = pb.Y, ParentBaseZ = pb.Z, ParentFirstRay = (int)pc.FirstRay,
+            Extra = new Vector4(pc.Spacing, listCount, i, listOffset)
         };
     }
 
@@ -376,6 +543,7 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
         Merged?.Dispose();
         Irradiance?.Dispose();
         Meta?.Dispose();
+        _list?.Dispose();
         _initialized = false;
     }
 }

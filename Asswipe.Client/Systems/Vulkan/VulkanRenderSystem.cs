@@ -35,6 +35,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private SceneRayTracingManager _ray = default!;
 
     /// <summary>Exposure in EV: the lit scene is scaled by 2^EV before the tonemapper (applied in the lighting pass).</summary>
     public float ExposureEV { get; set; } = 0f;
@@ -149,7 +150,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             bool cascadesOn = _cascades.Record(cmd, frameIndex, new Vector3(camView.X, camView.Y, camView.Z));
             ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
-            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f, 0f);
+            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f,
+                _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
             // =========================================================================

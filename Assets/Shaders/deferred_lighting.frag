@@ -77,7 +77,7 @@ layout(push_constant) uniform PushConstants {
     mat4 invViewProj;
     vec4 cameraPos;
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
-    vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on
+    vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on, w = 1 when the TLAS may be traced
     vec4 ambientFallback; // rgb ambient outside the cascade volume, w = exposure (linear scale, applied here: pre-exposed HDR)
 } pc;
 
@@ -161,6 +161,8 @@ bool SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
 // HARDWARE RAY TRACED SHADOWS
 // =============================================================================
 float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistance, float distToCam) {
+    // No scene in the TLAS this frame (it may still reference freed BLASes): unshadowed.
+    if (pc.clusterParams.w < 0.5) return 1.0;
     // Surface normal facing relative to camera view
     float NdotV = max(dot(N, V), 0.0);
     
