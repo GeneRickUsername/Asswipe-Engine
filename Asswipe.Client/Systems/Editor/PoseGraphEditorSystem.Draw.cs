@@ -25,6 +25,7 @@ public sealed partial class PoseGraphEditorSystem
     {
         bool clinch = _graph.Nodes[e.From].InClinch || _graph.Nodes[e.To].InClinch;
         if (e.Kind == PoseGraphEdgeKind.Return) return ReturnColor;
+        if (e.Kind == PoseGraphEdgeKind.Carry) return CarryColor;
         if (clinch) return ClinchColor;
         return e.Kind == PoseGraphEdgeKind.Link ? LinkColor : StartColor;
     }
@@ -104,7 +105,8 @@ public sealed partial class PoseGraphEditorSystem
                 else
                 {
                     if (!EdgeSpan(e, out Vector2 a, out Vector2 b)) continue;
-                    pen.Arrow(World(a, FloorLift), World(b, FloorLift), color, thick, 0.32f);
+                    if (e.Kind == PoseGraphEdgeKind.Return && _graph.PoseMode) DashedArrow(a, b, color, thick);
+                    else pen.Arrow(World(a, FloorLift), World(b, FloorLift), color, thick, 0.32f);
                 }
                 DrawnEdges.Add(e.Index);
             }
@@ -118,6 +120,24 @@ public sealed partial class PoseGraphEditorSystem
                 pen.Point(World(Vector2.Lerp(a, b, p), FloorLift), PathColor, 11f);
         }
         _view.EndDots();
+    }
+
+    /// <summary>The implicit "nothing pressed" edge of the pose graph: dashes along the floor, with the arrow head at the end.</summary>
+    private void DashedArrow(Vector2 a, Vector2 b, Vector4 color, float thick)
+    {
+        var pen = _view.Pen;
+        float len = Vector2.Distance(a, b);
+        const float dash = 0.22f, gap = 0.16f;
+        int n = Math.Max(1, (int)(len / (dash + gap)));
+        for (int i = 0; i < n; i++)
+        {
+            float t0 = i * (dash + gap) / len, t1 = MathF.Min(1f, (i * (dash + gap) + dash) / len);
+            if (i == n - 1) t1 = 1f;
+            var p0 = World(Vector2.Lerp(a, b, t0), FloorLift);
+            var p1 = World(Vector2.Lerp(a, b, t1), FloorLift);
+            if (i == n - 1) pen.Arrow(p0, p1, color, thick, 0.32f);
+            else pen.Line(p0, p1, color, thick);
+        }
     }
 
     /// <summary>How far (0..1) the playing time is through the segments that make up an edge.</summary>
@@ -177,7 +197,9 @@ public sealed partial class PoseGraphEditorSystem
             else
             {
                 var node = _graph.Nodes[i];
-                text = node.Move != null
+                text = _graph.PoseMode && node.Move != null
+                    ? (node.Move.Stage == Asswipe.Shared.Prototypes.Combat.PoseStage.Guard ? $"{node.Name.ToUpperInvariant()}\nguard" : $"{node.Name}\n{node.Move.Stage} {node.Move.Time:0.00}s")
+                    : node.Move != null
                     ? $"{node.Name}\n{Timing(node)}"
                     : node.Kind == PoseGraphNodeKind.Clinch ? "CLINCH\nlocked up" : "STANCE\nguard";
                 if (i == _from) bg = LabelFrom;

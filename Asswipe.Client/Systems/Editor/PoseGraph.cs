@@ -24,6 +24,8 @@ public enum PoseGraphEdgeKind : byte
     Return,
     /// <summary>Stance into the clinch (the engage time).</summary>
     Engage,
+    /// <summary>Pose graph: a windup carrying on by itself into the strike it loads.</summary>
+    Carry,
 }
 
 public sealed class PoseGraphNode
@@ -71,6 +73,8 @@ public sealed class PoseGraph
     public readonly List<PoseGraphEdge> Edges = new();
     public CombatWeaponPrototype? Weapon;
     public int Stance = -1, Clinch = -1;
+    /// <summary>Built from the weapon's pose graph (one node per pose) rather than its move map or combo.</summary>
+    public bool PoseMode;
 
     public const float ColumnSpacing = 5f;
     public const float RowSpacing = 3.2f;
@@ -92,6 +96,11 @@ public sealed class PoseGraph
     public static PoseGraph Build(CombatWeaponPrototype weapon, float engageTime = 0.3f)
     {
         var g = new PoseGraph { Weapon = weapon };
+        if (weapon.IsPoseGraph)
+        {
+            g.BuildPoses(weapon);
+            return g;
+        }
         g.Stance = g.AddNode("Stance", PoseGraphNodeKind.Stance, null, 0);
         if (weapon.HasMoves) g.BuildMoveMap(weapon, engageTime);
         else g.BuildCombo(weapon);
@@ -182,6 +191,87 @@ public sealed class PoseGraph
                 if (index.TryGetValue(next, out int to)) AddEdge(me, to, PoseGraphEdgeKind.Link);
             AddEdge(me, node.ReturnTo, PoseGraphEdgeKind.Return);
         }
+    }
+
+    /// <summary>
+    /// The weapon's pose graph (<see cref="CombatWeaponPrototype.PoseGraph"/>): one node per pose. Edges are each pose's pool
+    /// (<see cref="AttackDefinition.Next"/>) timed by <see cref="CombatWeaponPrototype.EdgeTime"/>: out of the guard they are
+    /// starts, out of a windup the carry into its strike, otherwise links. A strike or recovery pose also has the implicit
+    /// way back to its <see cref="AttackDefinition.ReturnTo"/> when nothing is pressed (drawn dashed). Columns are how many
+    /// steps a pose is from the guard.
+    /// </summary>
+    private void BuildPoses(CombatWeaponPrototype w)
+    {
+        PoseMode = true;
+        w.ResolveGraph();
+        var guard = w.GuardNode;
+        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var p in w.PoseGraph)
+        {
+            if (index.ContainsKey(p.Name)) continue;
+            bool isGuard = ReferenceEquals(p, guard);
+            index[p.Name] = AddNode(p.Name, isGuard ? PoseGraphNodeKind.Stance : PoseGraphNodeKind.Move, p, 0);
+            if (isGuard) Stance = index[p.Name];
+        }
+        if (Stance < 0) return;
+
+        foreach (var p in w.PoseGraph)
+        {
+            int me = index[p.Name];
+            var node = Nodes[me];
+            var back = w.PoseNode(p.ReturnTo) ?? guard;
+            node.ReturnTo = back != null && index.TryGetValue(back.Name, out int r) ? r : Stance;
+            foreach (var name in p.Next)
+            {
+                if (!index.TryGetValue(name, out int to)) continue;
+                var target = Nodes[to].Move!;
+                var kind = me == Stance ? PoseGraphEdgeKind.Start
+                    : p.Stage == PoseStage.Windup ? PoseGraphEdgeKind.Carry
+                    : PoseGraphEdgeKind.Link;
+                AddPoseEdge(me, to, kind, CombatWeaponPrototype.EdgeTime(p, target), p.Times != null && p.Times.ContainsKey(name));
+            }
+            if (p.Stage is PoseStage.Strike or PoseStage.Recovery && node.ReturnTo != me && back != null)
+                AddPoseEdge(me, node.ReturnTo, PoseGraphEdgeKind.Return, CombatWeaponPrototype.EdgeTime(p, back), p.Times != null && p.Times.ContainsKey(back.Name));
+        }
+
+        // Columns: steps from the guard (breadth first); anything the guard can't reach goes last.
+        var depth = Enumerable.Repeat(-1, Nodes.Count).ToArray();
+        var queue = new Queue<int>();
+        depth[Stance] = 0;
+        queue.Enqueue(Stance);
+        while (queue.Count > 0)
+        {
+            int u = queue.Dequeue();
+            foreach (var e in Edges)
+            {
+                if (e.From != u || e.Kind == PoseGraphEdgeKind.Return || depth[e.To] >= 0) continue;
+                depth[e.To] = depth[u] + 1;
+                queue.Enqueue(e.To);
+            }
+        }
+        int deepest = depth.Max();
+        for (int i = 0; i < Nodes.Count; i++) Nodes[i].Column = depth[i] >= 0 ? depth[i] : deepest + 1;
+        foreach (var column in Nodes.GroupBy(n => n.Column))
+        {
+            var list = column.ToList();
+            for (int i = 0; i < list.Count; i++)
+            {
+                list[i].Row = i;
+                list[i].Position = new Vector2(list[i].Column * ColumnSpacing, (i - (list.Count - 1) * 0.5f) * RowSpacing);
+            }
+        }
+    }
+
+    private void AddPoseEdge(int from, int to, PoseGraphEdgeKind kind, float time, bool own)
+    {
+        if (Edge(from, to) != null) return;
+        var target = Nodes[to].Move!;
+        string into = kind == PoseGraphEdgeKind.Return ? $"back to {target.Name} when nothing is pressed" : $"into {target.Name} ({target.Stage})";
+        Edges.Add(new PoseGraphEdge
+        {
+            Index = Edges.Count, From = from, To = to, Kind = kind, Time = time,
+            Breakdown = $"{into}: {time:0.00} s{(own ? " (this pose's own time for it)" : "")}",
+        });
     }
 
     private void BuildCombo(CombatWeaponPrototype w)
@@ -288,7 +378,7 @@ public sealed class PoseGraph
     public enum Phase : byte { Hold, Windup, Active, Recovery }
 
     /// <summary>One stretch of a played sequence: a move in one of its phases (or a hold in the stance or the clinch).</summary>
-    public readonly record struct Segment(int Node, Phase Phase, float Start, float Length, int Edge, bool Linked, float Full);
+    public readonly record struct Segment(int Node, Phase Phase, float Start, float Length, int Edge, bool Linked, float Full, int From = -1);
 
     /// <summary>
     /// The phases a path plays as a sequence: from the start node (a move is played from the stance), along every edge,
@@ -297,6 +387,7 @@ public sealed class PoseGraph
     /// </summary>
     public List<Segment> BuildTimeline(int startNode, IReadOnlyList<int> path, float lead = 0.35f)
     {
+        if (PoseMode) return BuildPoseTimeline(startNode, path, lead);
         var segs = new List<Segment>();
         float t = 0f;
         void Add(int node, Phase phase, float length, int edge, bool linked = false, float full = -1f)
@@ -355,6 +446,65 @@ public sealed class PoseGraph
             current = last.ReturnTo;
         }
         Add(current, Phase.Hold, lead, -1);
+        return segs;
+    }
+
+    /// <summary>
+    /// Pose graph timeline: from the guard (through the quickest way to the start pose, when the guard's pool doesn't hold it)
+    /// along the path, one move per edge, each taking the edge's time. A strike holds for its <see cref="AttackDefinition.Hold"/>
+    /// before it moves on, a windup carries on into its strike, and the sequence ends by letting go: back to the strike's
+    /// return pose (the guard) and a moment's rest. Segments: Windup or Active = moving into <see cref="Segment.Node"/> from
+    /// <see cref="Segment.From"/>; Hold = holding a pose; Recovery = easing from a strike back to its return pose.
+    /// </summary>
+    private List<Segment> BuildPoseTimeline(int startNode, IReadOnlyList<int> path, float lead)
+    {
+        var segs = new List<Segment>();
+        float t = 0f;
+        void Add(int node, Phase phase, float length, int edge, int from = -1)
+        {
+            if (length <= 1e-5f) return;
+            segs.Add(new Segment(node, phase, t, length, edge, false, length, from));
+            t += length;
+        }
+
+        var edges = new List<int>();
+        if (startNode != Stance && TryFindPath(Stance, startNode, out var leadIn)) edges.AddRange(leadIn.Select(i => -1 - i)); // lead-in: negative
+        edges.AddRange(path);
+
+        Add(Stance, Phase.Hold, lead, -1);
+        int at = Stance;
+        void MoveAlong(PoseGraphEdge e, int shownEdge)
+        {
+            var to = Nodes[e.To];
+            if (e.Kind == PoseGraphEdgeKind.Return)
+            {
+                Add(e.From, Phase.Recovery, e.Time, shownEdge, e.To);
+            }
+            else
+            {
+                Add(e.To, to.Move!.Stage == PoseStage.Windup ? Phase.Windup : Phase.Active, e.Time, shownEdge, e.From);
+                if (to.Move.Stage is PoseStage.Strike or PoseStage.Recovery) Add(e.To, Phase.Hold, to.Move.Hold, shownEdge);
+            }
+            at = e.To;
+        }
+        foreach (int code in edges)
+        {
+            bool leadEdge = code < 0;
+            var e = Edges[leadEdge ? -1 - code : code];
+            MoveAlong(e, leadEdge ? -1 : e.Index);
+        }
+
+        // Let go: a windup still carries into its strike, then back to the return pose.
+        for (int guardLoop = 0; guardLoop < 4 && at != Stance; guardLoop++)
+        {
+            var node = Nodes[at];
+            var next = node.Move!.Stage == PoseStage.Windup
+                ? OutEdges(at).FirstOrDefault(e => e.Kind == PoseGraphEdgeKind.Carry)
+                : OutEdges(at).FirstOrDefault(e => e.Kind == PoseGraphEdgeKind.Return);
+            if (next == null) break;
+            MoveAlong(next, -1);
+        }
+        Add(at, Phase.Hold, lead, -1);
         return segs;
     }
 

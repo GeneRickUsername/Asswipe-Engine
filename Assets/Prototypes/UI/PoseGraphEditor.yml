@@ -1,7 +1,8 @@
 # Combat Pose Graph (Editor Selector > Combat Pose Graph). PoseGraphEditorSystem drives every named widget below.
-# The weapon's move graph (Assets/Prototypes/Combat/Weapons.yml: its "moves" map, or its combo and heavy) laid out on a
-# plane: one character per node, standing in the node's pose (the guard stance, each move's strike pose, the clinch),
-# with arrowed edges labelled with the seconds it takes to go from one pose to the next. Read-only: edit the timings in
+# The weapon's combat graph (Assets/Prototypes/Combat/Weapons.yml) laid out on a plane, one character per node standing in
+# the node's pose. A weapon with a "poseGraph" (Fists) shows one node per pose: the guard, windups, strikes and recovery
+# poses, with each pose's pool as arrowed edges labelled with the seconds into the target pose, and the implicit
+# "nothing pressed" way back dashed. Older "moves" maps and combo/heavy weapons show one node per move. Read-only: edit the timings in
 # Weapons.yml and press Reload.
 # Mouse: LMB on a character or its name selects it as the start of a sequence, Shift+LMB (or RMB on a name) picks the end.
 # RMB drag orbit, MMB drag pan, wheel zoom.
@@ -322,4 +323,5 @@
       pivot: [0.5, 1]
       position: [0, -10]
     - type: WidgetText
-      text: "under each name: windup / strike / recovery (s)   LMB: pick start   Shift+LMB: pick end   RMB drag: orbit   MMB: pan   wheel: zoom   green = from stance, blue = link, grey = back to stance, orange = clinch"
+      text: ""
+      horizontalAlignment: Center

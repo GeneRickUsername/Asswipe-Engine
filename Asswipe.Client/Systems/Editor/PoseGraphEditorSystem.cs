@@ -21,6 +21,12 @@ namespace Asswipe.Client.Systems.Editor;
 /// <summary>
 /// Drives the "PoseGraphEditor" screen (Editor Selector > Combat Pose Graph): a visualizer of a weapon's combat move graph.
 ///
+/// <para><b>Pose graphs.</b> A weapon with a <see cref="CombatWeaponPrototype.PoseGraph"/> (Fists) is drawn one node per
+/// pose: the guard, its pool of windups and strikes, their smaller pools, with green edges out of the guard, blue pool links,
+/// purple where a windup carries on into its strike, and the dashed "nothing pressed" way back to each strike's return
+/// pose. Edge times are <see cref="CombatWeaponPrototype.EdgeTime"/>. Playback blends pose to pose as AttackAnimationSystem
+/// does for pose graphs. The rest of this summary is about weapons that still use a move map or a combo.</para>
+///
 /// <para><b>The plane.</b> Every node of the <see cref="PoseGraph"/> (the guard stance, each move, the clinch) is a real
 /// character standing on a floor plane in the node's pose: the stance and the clinch in the guard, each move in its strike
 /// pose (windup and strike overrides at full weight, the way AttackAnimationSystem layers them). Columns are the move tiers
@@ -62,6 +68,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     private static readonly Vector4 LinkColor = new(0.35f, 0.7f, 1f, 0.9f);
     private static readonly Vector4 ReturnColor = new(0.7f, 0.7f, 0.75f, 0.35f);
     private static readonly Vector4 ClinchColor = new(1f, 0.6f, 0.2f, 0.9f);
+    private static readonly Vector4 CarryColor = new(0.8f, 0.5f, 1f, 0.9f);
     private static readonly Vector4 PathColor = new(1f, 0.85f, 0.25f, 1f);
     private static readonly Vector4 FromColor = new(1f, 0.78f, 0.25f, 1f);
     private static readonly Vector4 ToColor = new(0.3f, 0.95f, 1f, 1f);
@@ -79,7 +86,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
 
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null, _labels = Entity.Null;
-    private Entity _status, _weaponLabel, _info, _fromLabel, _toLabel, _speedLabel, _pathLabel, _loopButton, _labelsButton, _returnsButton;
+    private Entity _status, _weaponLabel, _info, _fromLabel, _toLabel, _speedLabel, _pathLabel, _loopButton, _labelsButton, _returnsButton, _help;
     private readonly Queue<(string Action, Entity Widget)> _pending = new();
 
     private readonly List<string> _weapons = new();
@@ -171,6 +178,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _loopButton = Proto.FindWidget(root, "LoopButton");
         _labelsButton = Proto.FindWidget(root, "LabelsButton");
         _returnsButton = Proto.FindWidget(root, "ReturnsButton");
+        _help = Proto.FindWidget(root, "HelpLabel");
         _nodeLabels.Clear();
         _edgeLabels.Clear();
 
@@ -188,7 +196,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     {
         DespawnActors();
         _view.Close();
-        _root = _overlay = _labels = _status = _weaponLabel = _info = _fromLabel = _toLabel = _speedLabel = _pathLabel = _loopButton = _labelsButton = _returnsButton = Entity.Null;
+        _root = _overlay = _labels = _status = _weaponLabel = _info = _fromLabel = _toLabel = _speedLabel = _pathLabel = _loopButton = _labelsButton = _returnsButton = _help = Entity.Null;
         _nodeLabels.Clear();
         _edgeLabels.Clear();
         _playing = false;
@@ -235,6 +243,11 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         RebuildPath(play: true);
 
         int moves = _graph.Nodes.Count(n => n.Kind == PoseGraphNodeKind.Move);
+        if (_graph.PoseMode)
+        {
+            SetStatus($"{id}: pose graph, {_graph.Nodes.Count} poses, {_graph.Edges.Count(e => e.Kind != PoseGraphEdgeKind.Return)} pool links.");
+            return true;
+        }
         string clinch = _graph.Clinch >= 0 ? $", clinch with {_graph.Nodes.Count(n => n.InClinch && n.Kind == PoseGraphNodeKind.Move)} moves" + (_clinch.Enabled ? "" : " (clinch is off in game)") : "";
         SetStatus($"{id}: {moves} moves, {_graph.Edges.Count} transitions{clinch}.");
         return true;
@@ -529,6 +542,10 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         SetText(_labelsButton, _labelMode switch { LabelMode.All => "Labels: all", LabelMode.None => "Labels: off", _ => "Labels: sel" });
         SetText(_returnsButton, _showReturns ? "Returns: on" : "Returns: off");
         SetText(_info, InfoText());
+        SetText(_help, (_graph.PoseMode
+                ? "under each name: stage, seconds into it   green = from the guard, blue = pool link, purple = windup carries into its strike, dashed = back when nothing is pressed"
+                : "under each name: windup / strike / recovery (s)   green = from stance, blue = link, grey = back to stance, orange = clinch")
+            + "\nLMB: pick start   Shift+LMB: pick end   RMB drag: orbit   MMB: pan   wheel: zoom");
         SetText(_pathLabel, PathText());
     }
 
@@ -537,6 +554,18 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         if (_from < 0 || _from >= _graph.Nodes.Count) return "Click a character to select it.";
         var node = _graph.Nodes[_from];
         var sb = new StringBuilder();
+        if (_graph.PoseMode && node.Move != null)
+        {
+            var p = node.Move;
+            sb.Append($"{p.Name}  ({p.Stage})\n");
+            sb.Append($"pose {p.Pose.Id}{(p.Legs.IsValid ? $"  legs {p.Legs.Id}" : "")}\n");
+            if (p.Stage != PoseStage.Guard) sb.Append($"time into it {p.Time:0.00} s{(p.Stage is PoseStage.Strike or PoseStage.Recovery ? $"  hold {p.Hold:0.00} s" : "")}\n");
+            if (p.Stage == PoseStage.Strike) sb.Append($"limb {p.Limb}  aim {(string.IsNullOrEmpty(p.Aim) ? "-" : p.Aim)}  power {p.Power:0.##}\n");
+            if (p.Stage is PoseStage.Strike or PoseStage.Recovery) sb.Append($"nothing pressed: back to {p.ReturnTo}\n");
+            var pool = _graph.OutEdges(node.Index).Where(e => e.Kind != PoseGraphEdgeKind.Return).Select(e => $"{_graph.Nodes[e.To].Name} {e.Time:0.00}").ToList();
+            sb.Append(pool.Count > 0 ? "pool: " + string.Join(", ", pool) : "pool: (empty)");
+            return sb.ToString().TrimEnd();
+        }
         if (node.Move == null)
         {
             sb.Append(node.Kind == PoseGraphNodeKind.Clinch ? "The clinch (locked up)\n" : "Guard stance\n");
@@ -571,7 +600,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         int playingEdge = CurrentSegment >= 0 && CurrentSegment < _timeline.Count ? _timeline[CurrentSegment].Edge : -2;
         if (_path.Count == 0)
         {
-            sb.Append(_graph.Nodes[_from].Move != null ? $"{_graph.Nodes[_from].Name} on its own\n" : $"{_graph.Nodes[_from].Name} (hold)\n");
+            sb.Append(_graph.Nodes[_from].Kind == PoseGraphNodeKind.Move ? $"{_graph.Nodes[_from].Name} on its own\n" : $"{_graph.Nodes[_from].Name} (hold)\n");
         }
         foreach (int ei in _path.Take(7))
         {

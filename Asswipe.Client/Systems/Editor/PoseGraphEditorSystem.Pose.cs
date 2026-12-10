@@ -29,7 +29,7 @@ public sealed partial class PoseGraphEditorSystem
 
         if (rig == _stage)
         {
-            PoseStage(ref ev);
+            PlayOnStage(ref ev);
             return;
         }
         if (!_actorNode.TryGetValue(rig, out int node) || node < 0 || node >= _graph.Nodes.Count) return;
@@ -37,12 +37,18 @@ public sealed partial class PoseGraphEditorSystem
         ApplyGuard(ev);
         var move = _graph.Nodes[node].Move;
         if (move == null) return;
+        if (_graph.PoseMode)
+        {
+            // One pose per node: the node's own pose (and legs), held.
+            BlendNode(ev, move, 1f);
+            return;
+        }
         // The node's own picture: the strike, held.
         var held = new CombatActionComponent { State = CombatActionState.Active, StateTime = 1f, StateLength = 1f, ChainCount = 1 };
         ApplyMove(ev, move, held);
     }
 
-    private void PoseStage(ref PoseEvaluationEvent ev)
+    private void PlayOnStage(ref PoseEvaluationEvent ev)
     {
         Entity rig = ev.RootEntity;
         ApplyGuard(ev);
@@ -50,6 +56,11 @@ public sealed partial class PoseGraphEditorSystem
         int seg = PoseGraph.SegmentAt(_timeline, _playTime, out float local);
         if (seg < 0) return;
         var s = _timeline[seg];
+        if (_graph.PoseMode)
+        {
+            PosePoseStage(ev, s, local);
+            return;
+        }
 
         // A new move taking over (a link, or the loop wrapping round): hold what the body showed and fade it out, as
         // AttackAnimationSystem does between moves.
@@ -75,6 +86,51 @@ public sealed partial class PoseGraphEditorSystem
             w -= MathF.Max(0f, ev.DeltaTime) * rate / MathF.Max(1e-3f, _attackAnim.TransitionTime);
             if (w <= 0f) _carry.Remove(rig); else _carry[rig] = (c.Pose, w);
         }
+    }
+
+    /// <summary>
+    /// Pose graph playback, the way AttackAnimationSystem blends it in game: moving into a pose, the pose it comes from at
+    /// full weight and the new one over it (a strike eased over the first 75% of the move, so the fist accelerates); a held
+    /// pose at full weight; letting go, the strike easing out over the guard (or into a recovery pose).
+    /// </summary>
+    private void PosePoseStage(in PoseEvaluationEvent ev, in PoseGraph.Segment s, float local)
+    {
+        float t = s.Length > 1e-4f ? Math.Clamp(local / s.Length, 0f, 1f) : 1f;
+        var node = _graph.Nodes[s.Node].Move;
+        var from = s.From >= 0 ? _graph.Nodes[s.From].Move : null;
+        if (node == null) return;
+        switch (s.Phase)
+        {
+            case PoseGraph.Phase.Windup:
+                if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev, from, 1f);
+                BlendNode(ev, node, Smooth(t));
+                break;
+            case PoseGraph.Phase.Active:
+                if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev, from, 1f);
+                BlendNode(ev, node, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
+                break;
+            case PoseGraph.Phase.Hold:
+                if (node.Stage != PoseStage.Guard) BlendNode(ev, node, 1f);
+                break;
+            case PoseGraph.Phase.Recovery:
+                if (from != null && from.Stage != PoseStage.Guard)
+                {
+                    BlendNode(ev, node, 1f);
+                    BlendNode(ev, from, Smooth(t));
+                }
+                else BlendNode(ev, node, 1f - Smooth(t));
+                break;
+        }
+    }
+
+    private static float Smooth(float t) => t * t * (3f - 2f * t);
+
+    /// <summary>A pose-graph node's pose on the upper body and its legs pose on the legs (as AttackAnimationSystem.BlendNode).</summary>
+    private static void BlendNode(in PoseEvaluationEvent ev, AttackDefinition node, float weight)
+    {
+        if (weight <= 0f) return;
+        if (node.Pose.IsValid && ev.Poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(ev.WorkingBones, top, weight, RigPoseMath.IsUpperBody);
+        if (node.Legs.IsValid && ev.Poses.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(ev.WorkingBones, legs, weight, RigPoseMath.IsLowerBody);
     }
 
     private static void ApplyGuard(in PoseEvaluationEvent ev)
