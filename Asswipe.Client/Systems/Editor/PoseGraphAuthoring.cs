@@ -8,8 +8,9 @@ namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
 /// Writes the Pose Graph editor's connection edits back into the weapon's <c>poseGraph:</c> in its prototype file
-/// (Assets/Prototypes/Combat/Weapons.yml for Fists). Only each node's <c>next:</c> pool and <c>times:</c> map are rewritten,
-/// in place on the node's own line, so comments, ordering and every other field stay as written. Nodes must be one-line
+/// (Assets/Prototypes/Combat/Weapons.yml for Fists). Each existing node's <c>next:</c> pool, <c>times:</c> map and
+/// <c>returnTo:</c> are rewritten in place on the node's own line, so comments, ordering and every other field stay as
+/// written; poses added in the editor are written as new lines after the last one, and removed poses' lines are dropped. Nodes must be one-line
 /// flow maps (<c>- { name: Jab, ..., next: [..] }</c>), the way the file authors them. The source tree is patched, and the
 /// copy next to the executable too, so a restart without a rebuild keeps the edit.
 /// </summary>
@@ -81,6 +82,7 @@ public static class PoseGraphAuthoring
         if (graph < 0) { error = $"'{weapon.ID}' has no poseGraph: block in its file."; return null; }
 
         var found = new HashSet<string>(StringComparer.Ordinal);
+        int lastItem = graph, itemIndent = graphIndent;
         for (int i = graph + 1; i < end; i++)
         {
             string line = lines[i];
@@ -91,18 +93,61 @@ public static class PoseGraphAuthoring
             var nm = Regex.Match(line, @"^\s*-\s*\{\s*name:\s*""?([A-Za-z0-9_.\-]+)""?\s*,");
             if (!nm.Success) continue;
             var node = weapon.PoseNode(nm.Groups[1].Value);
-            if (node == null) continue;
-            lines[i] = PatchNodeLine(line, node);
-            found.Add(node.Name);
+            if (node == null)
+            {
+                // A pose taken out in the editor: drop its line.
+                lines.RemoveAt(i);
+                end--;
+                i--;
+                nodesWritten++;
+                continue;
+            }
+            if (!found.Add(node.Name)) continue;
+            string patchedLine = PatchNodeLine(line, node);
+            patchedLine = Regex.Replace(patchedLine, @"returnTo:\s*""?[A-Za-z0-9_.\-]+""?", "returnTo: " + node.ReturnTo);
+            lines[i] = patchedLine;
+            lastItem = i;
+            itemIndent = indent;
             nodesWritten++;
         }
-        var missing = weapon.PoseGraph.Where(n => !found.Contains(n.Name)).Select(n => n.Name).ToList();
-        if (missing.Count > 0)
+        // Poses added in the editor: new lines after the last one, in the graph's order.
+        int insertAt = lastItem + 1;
+        foreach (var n in weapon.PoseGraph)
         {
-            error = $"These poses aren't one-line '- {{ name: ... }}' items in the file, so they can't be patched: {string.Join(", ", missing)}.";
-            return null;
+            if (found.Contains(n.Name)) continue;
+            lines.Insert(insertAt++, new string(' ', itemIndent) + NodeLine(n));
+            nodesWritten++;
         }
         return string.Join(newline, lines);
+    }
+
+    /// <summary>A whole new node as a one-line flow map, with the fields a pose-graph node uses (defaults left out).</summary>
+    public static string NodeLine(AttackDefinition n)
+    {
+        string F(float v) => PrototypeFileWriter.F(v);
+        var parts = new List<string> { $"name: {n.Name}", $"stage: {n.Stage}", $"pose: {n.Pose.Id}" };
+        if (n.Legs.IsValid) parts.Add($"legs: {n.Legs.Id}");
+        parts.Add($"time: {F(n.Time)}");
+        if (n.Stage != PoseStage.Windup) parts.Add($"hold: {F(n.Hold)}");
+        if (n.ReturnTo != "Guard") parts.Add($"returnTo: {n.ReturnTo}");
+        parts.Add($"input: {n.Input}");
+        if (n.Direction != MoveDirection.Any) parts.Add($"direction: {n.Direction}");
+        if (n.HasRange) { parts.Add($"minRange: {F(n.MinRange)}"); parts.Add($"maxRange: {F(n.MaxRange)}"); }
+        parts.Add($"limb: {n.Limb}");
+        if (n.Stage == PoseStage.Strike)
+        {
+            if (!string.IsNullOrEmpty(n.Aim)) parts.Add($"aim: {n.Aim}");
+            if (n.Height != AttackHeight.Mid) parts.Add($"height: {n.Height}");
+            parts.Add($"speedScale: {F(n.SpeedScale)}");
+            parts.Add($"damageScale: {F(n.DamageScale)}");
+            parts.Add($"lunge: {F(n.Lunge)}");
+            parts.Add($"power: {F(n.Power)}");
+            parts.Add($"bindTime: {F(n.BindTime)}");
+            if (n.BodyShare >= 0f) parts.Add($"bodyShare: {F(n.BodyShare)}");
+        }
+        if (n.Times is { Count: > 0 }) parts.Add("times: { " + string.Join(", ", n.Times.Select(kv => $"{kv.Key}: {F(kv.Value)}")) + " }");
+        parts.Add("next: [" + string.Join(", ", n.Next) + "]");
+        return "- { " + string.Join(", ", parts) + " }";
     }
 
     /// <summary>One node line with its <c>next:</c> and <c>times:</c> replaced (times added before next, or dropped when empty).</summary>

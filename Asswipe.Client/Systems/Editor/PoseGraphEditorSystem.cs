@@ -326,9 +326,9 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         Vector2 size = max - min;
         _view.Yaw = 0f;
         _view.Pitch = 1.05f;
-        _view.Distance = Math.Clamp(MathF.Max(size.X * 0.95f, size.Y * 1.3f) + 4f, 6f, _view.MaxDistance);
-        // The panel covers the left quarter of the screen: aim a little left of the centre so the graph clears it.
-        _view.FocusOffset = new Vector3(c.X - _view.Distance * 0.09f, 0.4f, c.Y + 1.6f);
+        _view.Distance = Math.Clamp(MathF.Max(size.X * 1.25f, size.Y * 1.3f) + 5f, 6f, _view.MaxDistance);
+        // Panels on both sides: aim close to the centre.
+        _view.FocusOffset = new Vector3(c.X - _view.Distance * 0.02f, 0.4f, c.Y + 1.6f);
     }
 
     private void FrameStage()
@@ -554,6 +554,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         SetText(_returnsButton, _showReturns ? "Returns: on" : "Returns: off");
         SetText(_info, InfoText());
         SetText(_edgeLabel, EdgeText());
+        RefreshNodesUi();
         SetText(_saveButton, _dirty ? "Save to YAML *" : "Save to YAML");
         SetText(_help, (_graph.PoseMode
                 ? "under each name: stage, seconds into it   green = from the guard, blue = pool link, purple = windup carries into its strike, dashed = back when nothing is pressed"

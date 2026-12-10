@@ -26,7 +26,7 @@ public sealed partial class PoseGraphEditorSystem
 
     private bool _dirty;
     private string _snapshotWeapon = string.Empty;
-    private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times)> _snapshot = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo)> _snapshot = new(StringComparer.Ordinal);
     private Entity _edgeLabel, _timeInput, _saveButton;
 
     /// <summary>Connection edits not yet saved (tests, the panel).</summary>
@@ -35,20 +35,27 @@ public sealed partial class PoseGraphEditorSystem
 
     private void AttachEditing(Entity root)
     {
+        AttachNodes(root);
         _edgeLabel = Proto.FindWidget(root, "EdgeLabel");
         _timeInput = Proto.FindWidget(root, "TimeInput");
         _saveButton = Proto.FindWidget(root, "SaveButton");
     }
 
-    private void DetachEditing() => _edgeLabel = _timeInput = _saveButton = Entity.Null;
+    private void DetachEditing()
+    {
+        DetachNodes();
+        _edgeLabel = _timeInput = _saveButton = Entity.Null;
+    }
 
     /// <summary>Remembers the weapon's pools and times as loaded (or saved), for Revert.</summary>
     private void TakeSnapshot(CombatWeaponPrototype w)
     {
         _snapshot.Clear();
+        _snapshotNodes.Clear();
+        _snapshotNodes.AddRange(w.PoseGraph);
         _snapshotWeapon = w.ID;
         foreach (var n in w.PoseGraph)
-            _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null);
+            _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null, n.ReturnTo);
         _dirty = false;
     }
 
@@ -201,7 +208,7 @@ public sealed partial class PoseGraphEditorSystem
         {
             LastSavePath = PoseGraphAuthoring.Save(w, out int nodes);
             TakeSnapshot(w);
-            SetStatus($"Saved {nodes} poses' connections to {System.IO.Path.GetFileName(LastSavePath)}.");
+            SetStatus($"Saved {nodes} poses to {System.IO.Path.GetFileName(LastSavePath)}.");
             return true;
         }
         catch (Exception ex)
@@ -216,11 +223,15 @@ public sealed partial class PoseGraphEditorSystem
     {
         var w = _graph.Weapon;
         if (w == null || w.ID != _snapshotWeapon) return;
+        // Poses added since go, removed ones come back (the same list object: Moves points at it).
+        w.PoseGraph.Clear();
+        w.PoseGraph.AddRange(_snapshotNodes);
         foreach (var n in w.PoseGraph)
         {
             if (!_snapshot.TryGetValue(n.Name, out var s)) continue;
             n.Next = new List<string>(s.Next);
             n.Times = s.Times != null ? new Dictionary<string, float>(s.Times) : null;
+            n.ReturnTo = s.ReturnTo;
         }
         _dirty = false;
         w.InvalidateGraph();
@@ -230,6 +241,7 @@ public sealed partial class PoseGraphEditorSystem
 
     private bool HandleEdit(string action, string text)
     {
+        if (HandleNodes(action, text)) return true;
         switch (action)
         {
             case "pg:connect": Connect(); return true;

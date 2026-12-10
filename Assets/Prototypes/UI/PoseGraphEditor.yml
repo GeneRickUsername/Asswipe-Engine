@@ -13,6 +13,8 @@
 #   pg:play / pg:stop / pg:loop / pg:speed-prev / pg:speed-next   play the quickest path from start to end on the stage character
 #   pg:connect / pg:disconnect   add the end pose to the start pose's pool / take it out
 #   pg:time-dec / pg:time-inc / pg:time-dec5 / pg:time-inc5 / pg:time-set (text) / pg:time-default   the connection's time
+#   pg:add-pose-prev/next, pg:add-legs-prev/next, pg:add-stage, pg:add-name (text), pg:add, pg:remove-pose   add a saved pose
+#     as a new node (linked from the start pose) / remove the end pose and its connections
 #   pg:save / pg:revert   write the pools and times into the weapon's poseGraph YAML / put back what was loaded
 #   pg:labels (edge labels: selection / all / none) / pg:returns (show the dim return edges) / pg:frame (frame the graph)
 
@@ -434,6 +436,107 @@
         - type: WidgetText
           text: "< > 0.01 s  << >> 0.05"
           padding: [0, 5, 0, 0]
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Add a pose (after the start pose)"
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "pose"
+          padding: [0, 5, 0, 0]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:add-pose-prev
+      - widget: AnimEditorValue
+        name: AddPoseLabel
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:add-pose-next
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "legs"
+          padding: [0, 5, 0, 0]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:add-legs-prev
+      - widget: AnimEditorValue
+        name: AddLegsLabel
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:add-legs-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: AddStageLabel
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          text: "Strike"
+        - type: WidgetClickAction
+          action: pg:add-stage
+      - widget: TextField
+        name: AddNameInput
+        components:
+        - type: WidgetRect
+          size: [184, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [6, 4, 6, 4]
+        - type: WidgetTextInput
+          placeholder: "name (blank: from pose)"
+          action: pg:add-name
+          maxLength: 32
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "+ Add pose"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: pg:add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "- Remove end pose"
+        - type: WidgetClickAction
+          action: pg:remove-pose
     - widget: HRow
       children:
       - widget: SmallButton
