@@ -71,7 +71,7 @@ public sealed partial class BepuPhysicsSystem
     // ---------------------------------------------------------------------------------------------------------
 
     public ColliderBody AddColliderBody(BoneColliderDefinition def, in RigidPose pose, float mass, bool kinematic, int collisionGroup, float speculativeMargin = 0.02f,
-        int collisionMember = -1, ulong collisionIgnore = 0UL)
+        int collisionMember = -1, ulong collisionIgnore = 0UL, bool proxy = false)
     {
         mass = MathF.Max(mass, 0.05f);
         TypedIndex shapeIndex;
@@ -118,7 +118,7 @@ public sealed partial class BepuPhysicsSystem
             : BodyDescription.CreateDynamic(pose, inertia, collidable, activity);
 
         BodyHandle handle = _physics.Simulation.Bodies.Add(description);
-        _physics.CollisionGroups.Set(handle, collisionGroup, collisionMember, collisionIgnore);
+        _physics.CollisionGroups.Set(handle, collisionGroup, collisionMember, collisionIgnore, proxy);
         return new ColliderBody { Handle = handle, Shape = shapeIndex, Inertia = inertia, Mass = mass, Kinematic = kinematic };
     }
 
@@ -161,7 +161,7 @@ public sealed partial class BepuPhysicsSystem
     }
 
     /// <summary>
-    /// Kinematic bodies: sets the velocity that moves the body onto <paramref name="target"/> over the next step, so contacts
+    /// Kinematic bodies (and dynamic ones driven along the animation, like character proxies): sets the velocity that moves the body onto <paramref name="target"/> over the next step, so contacts
     /// see real motion instead of a teleport. Snaps when the gap is too big to be motion (spawns, origin shifts).
     /// </summary>
     public void DriveKinematic(BodyHandle handle, in RigidPose target, float dt)
