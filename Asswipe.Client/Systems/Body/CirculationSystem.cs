@@ -17,7 +17,7 @@ namespace Asswipe.Client.Systems.Body;
 /// <item>Coagulation: each bleed clots on its own, and how fast depends on how much it bleeds. A trickle clots within
 /// <see cref="CirculationComponent.ClotTime"/>; a heavy bleed overwhelms clotting (<see cref="CirculationComponent.ClotCapacity"/>)
 /// and slows down only as it eases; and clotting weakens as the blood (and its clotting factors) runs out.</item>
-/// <item>Pressing a wound (<see cref="PressWound"/>, every frame it lasts): a hand on the worst wound holds back part of its
+/// <item>Pressing a wound (<see cref="PressWound"/>, every frame it lasts; WoundCareSystem does it for every character out of combat): a hand on the worst wound holds back part of its
 /// flow and speeds its clot. An artery only slows: while the heart beats it never clots below
 /// <see cref="CirculationComponent.ArterialFloorRate"/>, pressed or not.</item>
 /// <item>The heart pumps with its function (<see cref="BodySystem.Function"/>). A stopped heart bleeds less (no pressure)
