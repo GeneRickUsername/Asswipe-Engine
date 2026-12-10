@@ -31,6 +31,13 @@ public struct RagdollComponent : IComponent
     /// <summary>Extra strength of the upright-keeping servo on the root body in Active mode (Overgrowth-style balance), 0..1.</summary>
     public float Balance;
 
+    /// <summary>
+    /// Active mode: how much the legs balance the body themselves (0..1): ankle and hip strategies against a push, and
+    /// SIMBICON recovery steps once those can't hold it. Works only while <see cref="Balance"/> is on (a knockdown turns
+    /// that off, and the body falls instead).
+    /// </summary>
+    public float Stepping;
+
     /// <summary>Global multiplier on joint motor torque (heavy armored foes > 1, squishy bugs &lt; 1).</summary>
     public float StrengthScale;
 
@@ -84,6 +91,7 @@ public struct RagdollComponent : IComponent
         Profile = default;
         Muscle = 0.6f;
         Balance = 0.5f;
+        Stepping = 1f;
         StrengthScale = 1f;
         PoseMatch = 0.7f;
         ImpactThreshold = 8f;

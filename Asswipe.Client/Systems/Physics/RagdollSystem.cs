@@ -38,7 +38,7 @@ namespace Asswipe.Systems.Physics;
 /// that AnimationEvaluationSystem committed in Main, drives anchors and motors from them, and RagdollPoseWritebackSystem
 /// (PostPhysics / 10, after FABRIK) writes the simulated bodies back into the bones.
 /// </summary>
-public sealed class RagdollSystem : EntitySystem
+public sealed partial class RagdollSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
@@ -75,6 +75,8 @@ public sealed class RagdollSystem : EntitySystem
         public float SlackTime;
         /// <summary>Relaxed orientation of the body in its parent body's frame (the tension's target).</summary>
         public Quaternion NeutralRelative = Quaternion.Identity;
+        /// <summary>Motor target the animation tracking set this frame (the balance controller blends from it).</summary>
+        public Quaternion LastMotorTarget = Quaternion.Identity;
     }
 
     public sealed class RagdollInstance
@@ -94,6 +96,8 @@ public sealed class RagdollSystem : EntitySystem
         public int RootSlot = -1;
         /// <summary>Physics time stepped since the last update (for gravity compensation in impact detection).</summary>
         public float LastStepTime;
+        /// <summary>Standing balance controller (SIMBICON stepping, capture point strategies); null until first used.</summary>
+        public SimbiconState? Simbicon;
 
         public int DynamicBodyCount
         {
@@ -132,6 +136,7 @@ public sealed class RagdollSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        if (Environment.GetEnvironmentVariable("RAGDBG") == "1") Console.WriteLine($"RAGDBG update {deltaTime:0.000} inst {_instances.Count}");
         PurgeDead();
         int dynamicBodies = 0;
 
@@ -1171,6 +1176,7 @@ public sealed class RagdollSystem : EntitySystem
                 torque *= t * t;
                 slot.SlackTime = MathF.Max(0f, slot.SlackTime - dt);
             }
+            slot.LastMotorTarget = target;
             _bepu.SetJointMotor(slot.Joint, target, torque);
             // Tissue: a faint pull toward the relaxed pose (muscles at rest), on even when limp or dead, and the soft
             // limits that slow the joint as it nears the end of its range instead of letting it slam into the stop.
@@ -1179,14 +1185,19 @@ public sealed class RagdollSystem : EntitySystem
             ApplySoftLimits(slot, parent, dt);
         }
 
+        // Standing balance from the legs themselves (SIMBICON + capture point): overrides the hip and knee motors while
+        // it works, and takes over from the external upright servo and the root's horizontal pull by its weight.
+        float walk = StepSimbicon(instance, ragdoll, dt, muscle * scale, dead);
+
         if (instance.Balance is { } balance && instance.RootSlot >= 0)
         {
             var root = instance.Slots[instance.RootSlot];
             float torque = instance.Profile.TotalMass * 25f * Math.Clamp(ragdoll.Balance, 0f, 1f) * muscle * scale;
+            torque *= 1f - walk * Math.Clamp(SimbiconUprightCut, 0f, 1f);
             _bepu.SetBalanceServo(balance, root.Animated.Rotation, torque);
         }
 
-        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale);
+        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale, walk * Math.Clamp(SimbiconAssistCut, 0f, 1f));
     }
 
     /// <summary>
@@ -1194,7 +1205,9 @@ public sealed class RagdollSystem : EntitySystem
     /// ragdoll stands and moves with its animation while hits, contacts and gravity still push it around. The cap (a share
     /// of body weight) is what lets a strong enough blow, or losing consciousness, knock it over.
     /// </summary>
-    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength)
+    /// <param name="horizontalCut">Share of the pull across the ground taken away (0..1): while the legs balance the body
+    /// themselves it only helps carry its weight, so a push moves it and the feet have to catch it.</param>
+    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength, float horizontalCut = 0f)
     {
         float match = Math.Clamp(ragdoll.PoseMatch, 0f, 1f) * strength;
         if (match <= 0f || dt <= 0f || instance.RootSlot < 0) return;
@@ -1220,6 +1233,12 @@ public sealed class RagdollSystem : EntitySystem
             var velocity = _bepu.GetVelocity(slot.Body.Handle);
             Vector3 error = slot.Animated.Center.ToFloat() - pose.Position;
             Vector3 accel = error * k - velocity.Linear * c - gravity;
+            if (horizontalCut > 0f && g > 1e-3f)
+            {
+                Vector3 upAxis = -gravity / g;
+                Vector3 across = accel - upAxis * Vector3.Dot(accel, upAxis);
+                accel -= across * horizontalCut;
+            }
 
             float maxAccel = (isRoot ? 2.5f : 1.5f) * g * match + 0.01f;
             float len = accel.Length();

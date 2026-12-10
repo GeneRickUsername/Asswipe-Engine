@@ -392,6 +392,18 @@ public sealed partial class BepuPhysicsSystem
         if (p is { } pr) { pr.ApplyAngularImpulse(-impulse); pr.Awake = true; }
     }
 
+    /// <summary>
+    /// An internal torque between two bodies (a muscle across a joint): <paramref name="angularImpulse"/> (N·m·s, world) on
+    /// <paramref name="a"/> and the opposite on <paramref name="b"/>, so the pair's angular momentum is unchanged. A kinematic
+    /// or missing body takes nothing.
+    /// </summary>
+    public void ApplyInternalAngularImpulse(BodyHandle a, BodyHandle b, Vector3 angularImpulse)
+    {
+        var bodies = _physics.Simulation.Bodies;
+        if (bodies.BodyExists(a) && !bodies[a].Kinematic) { var r = bodies[a]; r.ApplyAngularImpulse(angularImpulse); r.Awake = true; }
+        if (bodies.BodyExists(b) && !bodies[b].Kinematic) { var r = bodies[b]; r.ApplyAngularImpulse(-angularImpulse); r.Awake = true; }
+    }
+
     /// <summary>Adds to a body's velocity (linear and angular, world).</summary>
     public void AddVelocity(BodyHandle handle, Vector3 linear, Vector3 angular)
     {
