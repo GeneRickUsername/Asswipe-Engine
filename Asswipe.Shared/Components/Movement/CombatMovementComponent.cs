@@ -195,7 +195,11 @@ public struct CombatMovementComponent : IComponent
     /// spring toward crouched, the knees give, and it springs back up.</summary>
     public float LandingCompression;
     public float WallRunMinSpeed;
-    public float WallRunMaxTime;
+    /// <summary>
+    /// Deceleration along the wall while wall running (m/s^2). Wall runs have no time limit: they last as long as their
+    /// momentum does, slowed by this and by gravity (which comes back as the run slows), and end when it runs out.
+    /// </summary>
+    public float WallRunFriction;
     /// <summary>Gravity multiplier while wall running (Overgrowth-style long runs need well below 1).</summary>
     public float WallRunGravityScale;
     public float WallJumpOutSpeed;
@@ -461,7 +465,7 @@ public struct CombatMovementComponent : IComponent
         VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;
         TiltPerAcceleration = 1.6f; MaxTilt = 18f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 3.5f; LandingPulseTime = 0f;
-        WallRunMinSpeed = 3.5f; WallRunMaxTime = 1.1f; WallRunGravityScale = 0.15f;
+        WallRunMinSpeed = 3.5f; WallRunFriction = 1.3f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
         ClimbSpeed = 0.9f; ClimbDistance = 0.4f; WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;

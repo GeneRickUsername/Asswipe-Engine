@@ -128,7 +128,6 @@ public sealed class AiSystem : EntitySystem
             }
             SetBlock(e, false);
             LastView[e] = (ai.Look, false);
-            TendWounds(e);
             return;
         }
 
@@ -157,7 +156,6 @@ public sealed class AiSystem : EntitySystem
             ai.State = AiState.Search;
             ai.SearchTime += dt;
             SetBlock(e, false);
-            TendWounds(e);
             return;
         }
         ai.SearchTime = 0f;
@@ -215,18 +213,6 @@ public sealed class AiSystem : EntitySystem
         else if (roll < 0.8f) { a.Intent.Attack = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
         else { a.Intent.Heavy = true; a.Intent.Direction = MoveDirection.Neutral; }
         ai.AttackTimer = ai.AttackIntervalMin + (ai.AttackIntervalMax - ai.AttackIntervalMin) * _random.NextSingle();
-    }
-
-    /// <summary>Bleeding external blood faster than this (litres/s) with no enemy in sight, a brain presses on its wound.</summary>
-    public float TendBleedRate = 0.004f;
-
-    /// <summary>With nobody to fight, a bleeding brain holds its worst wound (CirculationSystem.PressWound).</summary>
-    private void TendWounds(Entity e)
-    {
-        if (!e.Has<CirculationComponent>()) return;
-        var worst = Asswipe.Client.Systems.Body.CirculationSystem.WorstBleed(e.Get<CirculationComponent>());
-        if (worst == null || (worst.Rate < TendBleedRate && !worst.Arterial)) return;
-        Asswipe.Client.Systems.Body.CirculationSystem.PressWound(e);
     }
 
     private static void SetBlock(Entity e, bool on)
