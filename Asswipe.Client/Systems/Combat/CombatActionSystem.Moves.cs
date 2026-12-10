@@ -385,6 +385,9 @@ public sealed partial class CombatActionSystem
     /// An unarmed blow meeting a guard that is up. Returns false when the guard does not cover it (the hit lands as
     /// usual); true when the clash settled it.
     /// </summary>
+    /// <summary>How far up (0..1) a blocking forearm or shin must be to take a blow that meets it on its way.</summary>
+    public float BlockMeetRaise = 0.1f;
+
     private bool TryClash(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, in CharacterRayHit hit,
         DamageInput input, Vector3D<double> tip)
     {
@@ -403,8 +406,12 @@ public sealed partial class CombatActionSystem
         if (outcome == DefenseOutcome.None && defender.Blocking && (onArm || behindArms) && frontal) outcome = DefenseOutcome.Blocked;
         // A kick checked by the raised shin (the auto-defence's check) is on the guard too.
         ref readonly var ta = ref target.Get<CombatActionComponent>();
-        bool checkedLeg = ta.Defense == AutoDefense.Check && ta.Blocking && ta.GuardRaise >= 0.999f && IsLeg(hit.Bone);
-        if (outcome == DefenseOutcome.None && checkedLeg) outcome = DefenseOutcome.Blocked;
+        // The procedural block meets the blow out in front, often before the limb has finished coming up: a forearm (or
+        // shin) already on its way into the blow's line takes it as a block once it is part way there.
+        bool meeting = ta.Blocking && ta.GuardRaise >= BlockMeetRaise;
+        bool checkedLeg = ta.Defense == AutoDefense.Check && meeting && IsLeg(hit.Bone);
+        bool intercepted = ta.Defense == AutoDefense.Intercept && meeting && onArm && frontal;
+        if (outcome == DefenseOutcome.None && (checkedLeg || intercepted)) outcome = DefenseOutcome.Blocked;
         if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
 
         Vector3 dir = input.Direction;

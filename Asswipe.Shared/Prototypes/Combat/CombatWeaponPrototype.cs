@@ -106,7 +106,104 @@ public sealed class CombatWeaponPrototype : IPrototype
     /// direction in that bone's frame.</summary>
     public List<GuardRail> GuardRails = new();
 
-    public bool HasMoves => Moves is { Count: > 0 };
+    // ------------------------------------------------------------------------------------------------ pose graph
+    /// <summary>
+    /// The combat pose graph. When set it replaces <see cref="Moves"/>: fighting is moving from pose to pose, never picking
+    /// packed sequences. Each node is one pose (<see cref="AttackDefinition.Pose"/>, and <see cref="AttackDefinition.Legs"/>
+    /// for the legs) with a <see cref="AttackDefinition.Stage"/> (Guard, Windup, Strike or Recovery) and a pool of poses it
+    /// can go to next (<see cref="AttackDefinition.Next"/>). From the guard a press picks from the guard's pool; a windup
+    /// carries on into the first strike in its pool; a strike that has landed holds for its
+    /// <see cref="AttackDefinition.Hold"/>, then goes wherever the next press picks from its own (smaller) pool, or back to
+    /// <see cref="AttackDefinition.ReturnTo"/> (the guard) when nothing is pressed. Every transition takes the target
+    /// pose's <see cref="AttackDefinition.Time"/> (or the source's <see cref="AttackDefinition.Times"/> entry for it) at the
+    /// fighter's agility. The pools are plain data, so a skill system can add or take away connections.
+    /// </summary>
+    public List<AttackDefinition> PoseGraph = new();
+
+    public bool IsPoseGraph => PoseGraph is { Count: > 0 };
+
+    private bool _graphResolved;
+
+    /// <summary>
+    /// Points <see cref="Moves"/> at the pose graph (so a move index is a node index) and works out each strike's windup,
+    /// active and recovery times from the graph: its windup is the windup pose that leads into it (0 straight from a
+    /// pool), its active window the move into it, its recovery the hold plus the way back to its return pose.
+    /// </summary>
+    public void ResolveGraph()
+    {
+        if (_graphResolved || !IsPoseGraph) return;
+        _graphResolved = true;
+        Moves = PoseGraph;
+        foreach (var n in PoseGraph)
+        {
+            n.Start = false;
+            if (n.Stage is PoseStage.Strike or PoseStage.Recovery)
+            {
+                n.Active = MathF.Max(0.02f, n.Time);
+                n.Windup = 0f;
+                var back = PoseNode(n.ReturnTo) ?? GuardNode;
+                n.Recovery = MathF.Max(0.02f, n.Hold + (back != null ? EdgeTime(n, back) : 0.25f));
+            }
+            else if (n.Stage == PoseStage.Windup)
+            {
+                n.Windup = MathF.Max(0.02f, n.Time);
+            }
+        }
+        foreach (var n in PoseGraph)
+        {
+            if (n.Stage != PoseStage.Windup) continue;
+            var strike = AutoStrike(n);
+            if (strike != null) strike.Windup = MathF.Max(strike.Windup, n.Windup);
+        }
+        foreach (var g in PoseGraph)
+            if (g.Stage == PoseStage.Guard)
+                foreach (var name in g.Next) if (PoseNode(name) is { } m) m.Start = true;
+    }
+
+    /// <summary>The graph's guard pose (the first Guard node).</summary>
+    public AttackDefinition? GuardNode
+    {
+        get { foreach (var n in PoseGraph) if (n.Stage == PoseStage.Guard) return n; return null; }
+    }
+
+    /// <summary>A pose node by name.</summary>
+    public AttackDefinition? PoseNode(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        foreach (var n in PoseGraph) if (n.Name == name) return n;
+        return null;
+    }
+
+    public int PoseIndex(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return -1;
+        for (int i = 0; i < PoseGraph.Count; i++) if (PoseGraph[i].Name == name) return i;
+        return -1;
+    }
+
+    /// <summary>Seconds (at agility 1001) to go from <paramref name="from"/> to <paramref name="to"/>: the source's
+    /// <see cref="AttackDefinition.Times"/> entry for it, else the target's <see cref="AttackDefinition.Time"/>.</summary>
+    public static float EdgeTime(AttackDefinition from, AttackDefinition to) =>
+        from.Times != null && from.Times.TryGetValue(to.Name, out float t) ? t : to.Time;
+
+    /// <summary>The pool a pose can go to: each target node and the transition time to it.</summary>
+    public IEnumerable<(AttackDefinition To, float Time)> PosePool(string name)
+    {
+        var from = PoseNode(name);
+        if (from == null) yield break;
+        foreach (var n in from.Next)
+            if (PoseNode(n) is { } to) yield return (to, EdgeTime(from, to));
+    }
+
+    /// <summary>The strike a windup carries on into by itself: the first Strike in its pool.</summary>
+    public AttackDefinition? AutoStrike(AttackDefinition windup)
+    {
+        foreach (var name in windup.Next)
+            if (PoseNode(name) is { Stage: PoseStage.Strike } s) return s;
+        return null;
+    }
+
+    public bool HasMoves => Moves is { Count: > 0 } || IsPoseGraph;
 
     public AttackDefinition? Move(string name)
     {
@@ -238,6 +335,21 @@ public sealed class AttackDefinition
     /// 0.04, a kick 0.03). The limb's own mass is added from the ragdoll profile.</summary>
     public float BodyShare = -1f;
 
+    // ------------------------------------------------------------------------------------------------ pose graph node
+    /// <summary>Pose graph: the pose this node is (upper body), and the legs' pose (unset: the legs keep the locomotion).</summary>
+    public ProtoId<PosePrototype> Pose = default;
+    public ProtoId<PosePrototype> Legs = default;
+    /// <summary>Pose graph: what the pose is (Guard, Windup, Strike or Recovery).</summary>
+    public PoseStage Stage = PoseStage.Strike;
+    /// <summary>Pose graph: seconds (at agility 1001) to move into this pose from wherever the fighter is.</summary>
+    public float Time = 0.15f;
+    /// <summary>Pose graph: per-target transition times out of this pose (overrides the target's <see cref="Time"/>).</summary>
+    public Dictionary<string, float>? Times;
+    /// <summary>Pose graph: seconds a strike (or recovery pose) is held once reached before it moves on.</summary>
+    public float Hold = 0.06f;
+    /// <summary>Pose graph: where a strike goes when nothing more is pressed (default the guard).</summary>
+    public string ReturnTo = "Guard";
+
     /// <summary>What the move does: a strike, or one of the clinch's grips, shoves and trips (ClinchSystem).</summary>
     public MoveKind Kind = MoveKind.Strike;
     /// <summary>Only from the clinch (close quarters): knees, elbows, grips, shoves, trips. Other moves are not offered
@@ -247,6 +359,19 @@ public sealed class AttackDefinition
     public string Socket = string.Empty;
     /// <summary>A trip or pull's push on the opponent's balance (m/s of the centre of mass), and a shove's on both.</summary>
     public float BalancePush = 0f;
+}
+
+/// <summary>What a pose graph node is.</summary>
+public enum PoseStage : byte
+{
+    /// <summary>A blow: the move into it is the hit window.</summary>
+    Strike = 0,
+    /// <summary>The stance it fights from and comes back to.</summary>
+    Guard,
+    /// <summary>A loading pose: it carries on into the first strike in its pool by itself.</summary>
+    Windup,
+    /// <summary>A pose the body recovers into after a blow (held, then back to the guard unless something is pressed).</summary>
+    Recovery,
 }
 
 public enum MoveTier : byte

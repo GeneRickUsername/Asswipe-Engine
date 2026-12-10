@@ -128,6 +128,10 @@ public struct CombatActionComponent : IComponent
     /// how much of it is done.</summary>
     [YamlIgnore] public float Shuffle;
     [YamlIgnore] public float ShuffleDone;
+    /// <summary>Pose graph: the pose node the fighter is coming from and the one it is moving to (or is at), as indices
+    /// into the weapon's graph (-1: the guard).</summary>
+    [YamlIgnore] public int PoseFrom;
+    [YamlIgnore] public int PoseTo;
 
     public CombatActionComponent()
     {
@@ -142,7 +146,7 @@ public struct CombatActionComponent : IComponent
         BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
-        StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f;
+        StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;

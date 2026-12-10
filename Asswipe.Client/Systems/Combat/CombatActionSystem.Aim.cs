@@ -92,6 +92,9 @@ public sealed partial class CombatActionSystem
     /// Tracks the aim for a character's current move: through the windup the vital spot is followed and the offset eased
     /// in; once the blow is out it is held; between moves it lets go.
     /// </summary>
+    /// <summary>Share of a direct strike's travel (no windup before it) over which it still finds its aim.</summary>
+    public float DirectAimShare = 0.5f;
+
     private void StepAim(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? w, float dt)
     {
         var atk = w != null && w.HasMoves ? CurrentAttack(w, a) : null;
@@ -104,7 +107,11 @@ public sealed partial class CombatActionSystem
             if (a.AimWeight <= 0f) { a.AimOffset = Vector3.Zero; a.AimBone = null; }
             return;
         }
-        if (a.State != CombatActionState.Windup) return; // committed: the line no longer follows the target
+        // The line follows the target through the windup. A strike thrown straight from a pose (no windup in the pose
+        // graph) aims over the first part of its own travel instead.
+        bool direct = a.State == CombatActionState.Active && w!.IsPoseGraph && Node(w, a.PoseFrom) is not { Stage: PoseStage.Windup }
+            && a.StateTime < a.StateLength * DirectAimShare;
+        if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
         string spot = AimSpot(atk);
         if (!TryVitalPoint(target, spot, atk, out var vital) || !_attackAnim.TryStrikeLimb(e, atk, 1f, out var root, out var tip))
@@ -130,7 +137,7 @@ public sealed partial class CombatActionSystem
         // Kept in the attacker's own frame, so it travels with the lunge.
         a.AimOffset = Vector3.Transform(shift, Quaternion.Inverse(t.Rotation));
         a.AimBone = spot;
-        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
         a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
         LastAim = (e, spot, vital, tip + ahead.ToDouble());
     }

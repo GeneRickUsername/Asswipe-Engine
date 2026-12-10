@@ -261,7 +261,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             e.Get<CombatMovementComponent>().Committed = a.State is CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
 
         if (a.State == CombatActionState.Bound) { StepBound(e, ref a, weapon); return; }
-        if (weapon != null && weapon.HasMoves && StepMoves(e, ref a, weapon, intent)) return;
+        if (weapon != null && weapon.IsPoseGraph) { if (StepGraph(e, ref a, weapon, intent)) return; }
+        else if (weapon != null && weapon.HasMoves && StepMoves(e, ref a, weapon, intent)) return;
 
         switch (a.State)
         {
@@ -478,6 +479,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     public static AttackDefinition? CurrentAttack(CombatWeaponPrototype? w, in CombatActionComponent a)
     {
         if (w == null) return null;
+        w.ResolveGraph();
         if (w.HasMoves) return w.Moves[Math.Clamp(a.ComboIndex, 0, w.Moves.Count - 1)];
         if (a.HeavyAttack) return w.Heavy;
         return w.Combo.Count == 0 ? null : w.Combo[Math.Clamp(a.ComboIndex, 0, w.Combo.Count - 1)];
@@ -594,7 +596,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t);
 
-        if ((atk.Upper != null || atk.Lower != null || atk.HasChain)
+        if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.Legs.IsValid)
             && _attackAnim.TryStrikeLimb(e, atk, a, out var root, out var tip))
         {
             Vector3 limb = (tip - root).ToFloat();
