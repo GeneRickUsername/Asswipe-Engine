@@ -4,6 +4,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Context;
+using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -31,6 +32,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private ShadowRenderPass _shadow = default!;
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
+    [Dependency] private SurfaceLightingLut _lut = default!;
 
     private const int MaxInstancesPerBatch = 512;
 
@@ -125,6 +127,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 return a.MeshId.CompareTo(b.MeshId);
             });
 
+            _lut.EnsureLoaded(); // material-ID lighting LUT, once the prototypes are in
+
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
 
@@ -153,7 +157,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 ImageLayout = ImageLayout.DepthStencilAttachmentOptimal,
                 LoadOp = AttachmentLoadOp.Clear,
                 StoreOp = AttachmentStoreOp.Store,
-                ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(1.0f, 0) }
+                ClearValue = new ClearValue { DepthStencil = new ClearDepthStencilValue(0.0f, 0) } // reversed Z: 0 = far
             };
 
             RenderingInfo gbufferPassInfo = new()
@@ -222,7 +226,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                                 slotOffset = (uint)(materialSlotRegionBase + materialSlotsUsed);
                                 slotCount = (uint)slots.Length;
                                 for (int s = 0; s < slots.Length; s++)
-                                    mappedMaterialSlots[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s]);
+                                    mappedMaterialSlots[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s], _lut.Defaults(slots[s].Type));
                                 materialSlotsUsed += slots.Length;
                             }
                             else if (!_materialSlotOverflowWarned)

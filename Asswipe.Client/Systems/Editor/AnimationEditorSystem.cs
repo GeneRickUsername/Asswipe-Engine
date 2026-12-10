@@ -1227,8 +1227,9 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         float x = 2f * Input.MousePosition.X / size.X - 1f;
         float y = 2f * Input.MousePosition.Y / size.Y - 1f;
 
-        Vector4 near = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);
-        Vector4 far = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
+        // Reversed Z (CameraSystem): depth 1 is the near plane, 0 the far plane.
+        Vector4 near = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
+        Vector4 far = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);
         if (MathF.Abs(near.W) < 1e-9f || MathF.Abs(far.W) < 1e-9f) return false;
 
         Vector3 n = new Vector3(near.X, near.Y, near.Z) / near.W;

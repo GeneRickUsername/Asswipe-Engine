@@ -53,8 +53,8 @@ void main() {
     if (height < seaLevel) {
         vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), height / seaLevel);
         outAlbedo = vec4(waterColor, 1.0);
-        outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 1.0);
-        outMaterial = vec4(0.0, 0.05, 0.0, 1.0);
+        outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
+        outMaterial = vec4(0.05, 0.5, 0.0, 0.0);                      // roughness, specular, material ID 0 (default), no SSS
         return;
     }
 
@@ -79,6 +79,6 @@ void main() {
     }
 
     outAlbedo = vec4(bestColor, 1.0);
-    outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 1.0);
-    outMaterial = vec4(0.0, 0.1, 0.0, 1.0);
+    outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 0.0);
+    outMaterial = vec4(0.9, 0.5, 0.0, 0.0);
 }
