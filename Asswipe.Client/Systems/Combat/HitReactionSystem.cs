@@ -176,6 +176,9 @@ public sealed class HitReactionSystem : EntitySystem
                 break;
 
             case HitReactionTier.Knockdown:
+                // Euphoria-style: a conscious body on its feet first staggers, stepping after its centre of mass to stay up
+                // (BalanceSystem), and only falls if it can't.
+                if (TryStartStagger(target, hit, decision, impulse)) { tier = HitReactionTier.Flinch; StartFlinch(target, hit, reaction); break; }
                 // From a partial reaction straight into the full ragdoll: the bodies already simulated keep their state (the
                 // old exit with no recovery snapped the hit limb back to the animation for one frame first).
                 KnockDown(target, decision.Muscle);
@@ -222,6 +225,7 @@ public sealed class HitReactionSystem : EntitySystem
         ragdoll.PoseMatch = 0f;
         reaction.KnockedDown = true;
         reaction.Stumbling = false; reaction.StumbleTime = 0f;
+        reaction.Staggering = false; reaction.StaggerLeft = 0f; reaction.StaggerPush = Vector3.Zero;
         reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
         reaction.StillTime = 0f;
         reaction.DownTime = 0f;
@@ -233,8 +237,59 @@ public sealed class HitReactionSystem : EntitySystem
     // The stumble: an active ragdoll fighting to stay on its feet before it gives up and falls
     // =========================================================================================================
 
-    /// <summary>Knocked off its feet by a hit, a conscious body first fights to stay up (false: it just falls, as before).</summary>
-    public bool Stumble { get; set; } = true;
+    // =========================================================================================================
+    // The stagger: on its feet, stepping after the push (BalanceSystem), until it rights itself or falls
+    // =========================================================================================================
+
+    /// <summary>
+    /// A blow hard enough to floor a conscious body first staggers it on its feet (animated, the balance's recovery steps
+    /// chasing the centre of mass, arms out) for up to <see cref="StaggerSeconds"/>. It rights itself or falls; only then
+    /// does the ragdoll take over. Off: it ragdolls at once (or does the ragdoll stumble, <see cref="Stumble"/>).
+    /// </summary>
+    public bool Stagger { get; set; } = true;
+    public float StaggerSeconds { get; set; } = 2.4f;
+    /// <summary>Velocity (m/s) the stagger gives the centre of mass per N·s of the blow's impulse over the body's mass
+    /// (on top of the balance's own share of the hit), and the least and most it gives.</summary>
+    public float StaggerPushShare { get; set; } = 1.5f;
+    public float StaggerMinPush { get; set; } = 1.5f;
+    public float StaggerMaxPush { get; set; } = 3f;
+    /// <summary>Staggers started (tests, debug).</summary>
+    public int Staggers { get; private set; }
+
+    private bool TryStartStagger(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision, Vector3 impulse)
+    {
+        if (!Stagger || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) != 0) return false;
+        if (!target.Has<CombatMovementComponent>() || !target.Has<RagdollComponent>()) return false;
+        ref var rc = ref target.Get<HitReactionComponent>();
+        // Hit hard again while already staggering: down it goes.
+        if (rc.Staggering || rc.KnockedDown) return false;
+        if (decision.EffectiveImpulse >= rc.LaunchThreshold) return false;
+        var move = target.Get<CombatMovementComponent>();
+        if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) return false;
+        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
+        if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) return false;
+        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) return false;
+        float strength = LimbConditionComponent.GainOf(target);
+        if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().Legs;
+        strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
+        if (strength < 0.3f) return false;
+        float mass = MathF.Max(20f, move.Mass);
+        Vector3 push = impulse * (StaggerPushShare / mass);
+        push.Y = 0f;
+        float pushLen = push.Length();
+        if (pushLen > 1e-4f) push *= Math.Clamp(pushLen, StaggerMinPush, StaggerMaxPush) / pushLen;
+        rc.Staggering = true;
+        rc.StaggerLeft = StaggerSeconds;
+        rc.StaggerPush += push;
+        rc.StaggerFallMuscle = decision.Muscle;
+        rc.Poise *= 0.5f;
+        Staggers++;
+        return true;
+    }
+
+    /// <summary>The old ragdoll stumble: an active ragdoll held upright by pose matching before it falls. Off by default
+    /// (it read as the body standing stiffly back up and then dropping); the animated stagger above replaces it.</summary>
+    public bool Stumble { get; set; } = false;
     /// <summary>Longest the body fights to stay up (s); it catches itself or goes down by then.</summary>
     public float StumbleSeconds { get; set; } = 1.0f;
     /// <summary>Muscle, upright servo (Balance) and standing assist (PoseMatch) at the start, scaled by legs × motor gain.</summary>
@@ -495,6 +550,15 @@ public sealed class HitReactionSystem : EntitySystem
             }
         }
 
+        // Too weak to stand (the legs or the pain): getting up would only drop it again at once, so it stays down until it
+        // can (it still writhes and clutches).
+        if (reaction.RightingTime <= 0f && !AbleToStand(entity))
+        {
+            reaction.StillTime = MathF.Min(reaction.StillTime, reaction.GetUpDelay * 0.5f);
+            reaction.DownTime = MathF.Min(reaction.DownTime, 4f);
+            return;
+        }
+
         if (reaction.StillTime >= reaction.GetUpDelay || reaction.DownTime > 8f || reaction.RightingTime > 0f)
         {
             // First the body rights itself with its own muscles (rolls over, gets its arms and knees under it, pushes up),
@@ -506,6 +570,16 @@ public sealed class HitReactionSystem : EntitySystem
             }
             GetUp(entity, ref reaction, reaction.RightingTime > 0f ? RightedRecoverySeconds : 0.7f);
         }
+    }
+
+    /// <summary>Legs × motor gain a body needs to try getting up (above BalanceSystem's collapse line, with a margin).</summary>
+    public float GetUpMinStrength { get; set; } = 0.28f;
+
+    private bool AbleToStand(Entity entity)
+    {
+        if (!entity.Has<LimbConditionComponent>()) return true;
+        var cond = entity.Get<LimbConditionComponent>();
+        return cond.Legs * cond.MotorGain >= GetUpMinStrength;
     }
 
     /// <summary>Self-righting before a get-up: on, how long it takes, the muscle it rights with, the roll's spin (rad/s),

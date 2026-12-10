@@ -46,6 +46,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>Share of the recovery over which the follow-through overshoot rises and falls.</summary>
     public float OvershootSpan = 0.4f;
 
+    /// <summary>Last kick shuffle-hop lift applied (m; tests, debug).</summary>
+    public float LastHopLift;
+
     /// <summary>Last evaluated weights (tests, debug): windup, strike, and which halves were overridden.</summary>
     public (float Windup, float Strike, bool Upper, bool Lower) Last;
 
@@ -126,6 +129,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 Weights(action, out float windup, out float strike, out float follow);
                 Apply(ev, attack.Upper, windup, strike, follow, RigPoseMath.IsUpperBody);
                 Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLowerBody);
+                // A kick's shuffle-hop: the whole body rises a little as it hops in on the standing leg.
+                float lift = _combat.HopLift(action);
+                if (lift > 0f && rig.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>())
+                {
+                    Entity rootBone = rig.Get<Asswipe.Shared.Components.Bones.SkeletonComponent>().RootBone;
+                    RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, lift, 0f));
+                    LastHopLift = lift;
+                }
                 Last = (windup, strike * (1f + follow * (attack.Upper?.Overshoot ?? attack.Lower?.Overshoot ?? 0f)), attack.Upper != null, attack.Lower != null);
                 break;
 
@@ -240,7 +251,10 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (!attack.HasChain)
         {
             Weights(action, out _, out float strike, out _);
-            return TryStrikeLimb(rig, attack, strike, out root, out tip);
+            if (!TryStrikeLimb(rig, attack, strike, out root, out tip)) return false;
+            // Strike targeting: the limb bends onto the vital spot as the blow goes out.
+            tip += CombatActionSystem.AimShift(rig, action, strike).ToDouble();
+            return true;
         }
         root = tip = default;
         var rest = _evaluation.GetRestPose(rig);
@@ -351,6 +365,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Strike targeting: the striking fist or foot is solved toward the vital spot it is after, in step with the strike.
+            if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
+            {
+                ref readonly var act0 = ref rig.Get<CombatActionComponent>();
+                Weights(act0, out _, out float strikeW, out _);
+                spec.TargetPosition += CombatActionSystem.AimShift(rig, act0, strikeW).ToDouble();
+            }
             // Kicking down at a body on the floor: the foot comes down onto it.
             if (name == striker && _bones.TryGetValue(RootBone(attack.Limb), out var hipBone))
             {

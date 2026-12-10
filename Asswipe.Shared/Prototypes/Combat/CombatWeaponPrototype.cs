@@ -174,6 +174,12 @@ public sealed class AttackDefinition
     /// <summary>The wound this attack leaves (a sword's thrust: Piercing); unset: the weapon's.</summary>
     public WoundKind? Wound;
     public AttackHeight Height = AttackHeight.Mid;
+    /// <summary>
+    /// The vital spot the strike's limb is aimed at with IK (CombatActionSystem's strike targeting): Jaw, Temple, Nose,
+    /// SolarPlexus, Liver, Ribs, Kidney, Groin, Thigh or Knee. Unset: by <see cref="Height"/> (High the jaw, Mid the solar
+    /// plexus, Low the liver for a hand and the thigh for a foot). "None" keeps the pose's own line.
+    /// </summary>
+    public string? Aim;
     /// <summary>Lunge distance during the active window (m).</summary>
     public float Lunge = 0.2f;
 

@@ -51,7 +51,9 @@ public sealed class ClinchSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -68;
 
-    public bool Enabled { get; set; } = true;
+    /// <summary>Off for now: the clinch had the two bodies walking into each other and trading blows on the same frame.
+    /// Turn it back on from the console or a test.</summary>
+    public bool Enabled { get; set; } = false;
 
     public sealed class Grip
     {

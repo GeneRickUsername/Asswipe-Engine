@@ -111,6 +111,23 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public bool QueuedStart;
     /// <summary>Extra lunge (m) for this move: a ranged move (the kick) steps in to close the gap to the opponent.</summary>
     [YamlIgnore] public float LungeExtra;
+    /// <summary>
+    /// How fast the strike runs on after meeting a block (1 = as thrown): a blow slowed by the guard carries on at what is
+    /// left of its speed. Reset when a move starts.
+    /// </summary>
+    [YamlIgnore] public float StrikeRate;
+    /// <summary>
+    /// Strike targeting: where the striking fist or foot is moved to (world offset from where the strike pose puts it at
+    /// full extension) so it lands on the vital spot it is after (<see cref="AimBone"/> on <see cref="StrikeTarget"/>), and
+    /// how much of it is in (0..1; it eases in over the windup and is held once the blow is out).
+    /// </summary>
+    [YamlIgnore] public System.Numerics.Vector3 AimOffset;
+    [YamlIgnore] public float AimWeight;
+    [YamlIgnore] public string? AimBone;
+    /// <summary>The step-in of a kick (m): the shuffle forward made on the standing leg while the kicking leg comes up, and
+    /// how much of it is done.</summary>
+    [YamlIgnore] public float Shuffle;
+    [YamlIgnore] public float ShuffleDone;
 
     public CombatActionComponent()
     {
@@ -125,6 +142,7 @@ public struct CombatActionComponent : IComponent
         BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
+        StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;
@@ -135,12 +153,12 @@ public struct CombatActionComponent : IComponent
 public enum AutoDefense : byte
 {
     None = 0,
-    /// <summary>The nearer arm moves into the punch's path (a block: the guard counts).</summary>
+    /// <summary>A high blow: the forearm on its side goes out into its line (a block: the guard counts).</summary>
     Intercept,
-    /// <summary>The knee comes up across a kick's path (a check: the guard counts).</summary>
+    /// <summary>A low blow: the shin on its side comes up and out into its line (a check: the guard counts).</summary>
     Check,
-    /// <summary>The head and chest slip sideways off the punch's line.</summary>
+    /// <summary>Retired: the slip (dodging was removed). Kept so old values still parse.</summary>
     Slip,
-    /// <summary>The upper body leans back away from a kick or a hook.</summary>
+    /// <summary>Retired: the lean back (dodging was removed). Kept so old values still parse.</summary>
     LeanBack,
 }

@@ -77,6 +77,28 @@ public sealed class BalanceSystem : EntitySystem
     public float BuckleInterval { get; set; } = 2.5f;
     /// <summary>Lean (degrees) off a hurt leg per unit of difference between the legs.</summary>
     public float LimpLean { get; set; } = 10f;
+    /// <summary>Seconds after a get-up during which a push only makes the body step (no fall, no collapse).</summary>
+    public float GetUpGrace { get; set; } = 0.9f;
+
+    /// <summary>
+    /// The stagger (HitReactionComponent.Staggering, from a blow that would have floored the body): the legs hold less
+    /// (<see cref="StaggerStiffness"/>), so the push carries the body into a run of recovery steps, up to
+    /// <see cref="StaggerMaxSteps"/>, each chasing the capture point as far as a leg can reach. The arms flail out, the
+    /// torso leans with the fall, the knees bend. Calm for <see cref="StaggerCalmTime"/> and it has righted itself; still
+    /// going when the stagger's time is up, out of steps, or too far off, and it falls with its momentum.
+    /// </summary>
+    public float StaggerStiffness { get; set; } = 0.2f;
+    public int StaggerMaxSteps { get; set; } = 7;
+    public float StaggerCalmTime { get; set; } = 0.35f;
+    /// <summary>Shortest stagger (s): even a body that finds its feet at once wobbles this long before it fights on.</summary>
+    public float StaggerMinSeconds { get; set; } = 0.8f;
+    public float StaggerMaxOffset { get; set; } = 0.7f;
+    public float StaggerStepTime { get; set; } = 0.2f;
+    /// <summary>Longest step (m) while staggering.</summary>
+    public float StaggerStepLength { get; set; } = 0.3f;
+    /// <summary>Staggers righted and staggers that ended in a fall (tests, debug).</summary>
+    public int StaggersRighted { get; private set; }
+    public int StaggersFallen { get; private set; }
 
     public sealed class State
     {
@@ -94,6 +116,13 @@ public sealed class BalanceSystem : EntitySystem
         public bool Fell;
         /// <summary>Seconds the feet cannot step (a sweep).</summary>
         public float Hobbled;
+        /// <summary>Seconds of grace after getting up (it steps, but doesn't fall straight back down).</summary>
+        public float Grace;
+        public bool WasGettingUp;
+        /// <summary>Staggering: seconds calm, and a phase for the flailing arms.</summary>
+        public float StaggerCalm, StaggerTime;
+        public float FlailPhase;
+        public bool Staggering;
     }
 
     private readonly Dictionary<Entity, State> _states = new();
@@ -182,6 +211,24 @@ public sealed class BalanceSystem : EntitySystem
         move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain);
 
         bool standing = Enabled && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
+        // Just up off the floor: a short grace, so a body doesn't fall straight back down on its first frame up.
+        if (move.GettingUp) s.WasGettingUp = true;
+        else if (s.WasGettingUp) { s.WasGettingUp = false; s.Grace = GetUpGrace; s.Steps = 0; }
+        s.Grace = MathF.Max(0f, s.Grace - dt);
+        bool hasReaction = rig.Has<HitReactionComponent>();
+        bool staggering = standing && hasReaction && rig.Get<HitReactionComponent>().Staggering;
+        if (!standing && hasReaction && rig.Get<HitReactionComponent>().Staggering)
+        {
+            ref var hr0 = ref rig.Get<HitReactionComponent>();
+            hr0.Staggering = false; hr0.StaggerPush = Vector3.Zero;
+        }
+        if (staggering != s.Staggering)
+        {
+            s.Staggering = staggering;
+            s.StaggerCalm = 0f;
+            s.StaggerTime = 0f;
+            if (staggering) s.Steps = 0;
+        }
         if (!standing)
         {
             s.Offset = s.Velocity = Vector3.Zero;
@@ -220,7 +267,7 @@ public sealed class BalanceSystem : EntitySystem
         move.BodyCrouch = (1f - gain) * 0.45f + (1f - legs) * 0.15f + buckle * 0.4f;
 
         // Too weak to stand: it goes down under its own weight.
-        if (legs * gain < CollapseStrength)
+        if (legs * gain < CollapseStrength && s.Grace <= 0f)
         {
             s.Fell = true;
             _falls.Add((rig, s.Velocity));
@@ -231,10 +278,26 @@ public sealed class BalanceSystem : EntitySystem
 
         s.Hobbled = MathF.Max(0f, s.Hobbled - dt);
 
+        if (staggering)
+        {
+            ref var hr = ref rig.Get<HitReactionComponent>();
+            if (hr.StaggerPush.LengthSquared() > 0f)
+            {
+                s.Velocity += hr.StaggerPush - up * Vector3.Dot(hr.StaggerPush, up);
+                hr.StaggerPush = Vector3.Zero;
+                s.CalmTime = 0f;
+            }
+            hr.StaggerLeft -= dt;
+            // Little say over the feet while it staggers, and no jumping or rolling out of it.
+            move.Intent.Move *= 0.2f;
+            move.Intent.Jump = false;
+            move.Intent.Roll = false;
+        }
+
         // ----------------------------------------------------------- the pendulum
         float g = 9.81f;
         float h = MathF.Max(0.4f, height);
-        float stiffness = Stiffness * (0.25f + 0.75f * legs) * (0.3f + 0.7f * gain) * (1f - 0.6f * buckle);
+        float stiffness = Stiffness * (0.25f + 0.75f * legs) * (0.3f + 0.7f * gain) * (1f - 0.6f * buckle) * (staggering ? StaggerStiffness : 1f);
         Vector3 accel = s.Offset * (g / h - stiffness) - s.Velocity * Damping;
         s.Velocity += accel * dt;
         s.Velocity -= up * Vector3.Dot(s.Velocity, up);
@@ -255,9 +318,10 @@ public sealed class BalanceSystem : EntitySystem
         {
             // Stepping: the feet are going under the body, which takes the offset and the momentum out with it.
             s.StepLeft -= dt;
-            float absorb = MathF.Min(1f, dt / MathF.Max(0.05f, StepTime) * 1.6f);
+            float absorb = MathF.Min(1f, dt / MathF.Max(0.05f, staggering ? StaggerStepTime : StepTime) * (staggering ? 0.9f : 1.6f));
             s.Offset *= 1f - absorb;
-            s.Velocity *= 1f - absorb * 0.85f;
+            // Staggering, each step takes out less of the momentum: it takes a run of them.
+            s.Velocity *= 1f - absorb * (staggering ? 0.5f : 0.85f);
             move.RecoverWeight = 1f;
             if (s.StepLeft <= 0f) move.RecoverWeight = 0f;
         }
@@ -265,8 +329,14 @@ public sealed class BalanceSystem : EntitySystem
         {
             Vector3 toCapture = capture - comG;
             float distance = toCapture.Length();
-            if (distance > reach * 1.6f || s.Steps >= MaxSteps || s.Offset.Length() > MaxOffset || s.Hobbled > 0f)
+            bool lost = staggering
+                ? s.Steps >= StaggerMaxSteps || s.Offset.Length() > StaggerMaxOffset || s.Hobbled > 0f
+                : distance > reach * 1.6f || s.Steps >= MaxSteps || s.Offset.Length() > MaxOffset || s.Hobbled > 0f;
+            // Just up off the floor: it steps instead of falling straight back down.
+            if (lost && s.Grace > 0f && s.Hobbled <= 0f) { lost = false; s.Steps = Math.Min(s.Steps, MaxSteps - 1); }
+            if (lost)
             {
+                if (staggering) { EndStagger(rig, s, fell: true); }
                 // Past saving: it falls the way it was going.
                 s.Fell = true;
                 _falls.Add((rig, s.Velocity * 1.2f + move.Velocity));
@@ -276,38 +346,82 @@ public sealed class BalanceSystem : EntitySystem
                 return;
             }
             // A recovery step: the feet go under the capture point, a little past it.
-            float stepLength = MathF.Min(reach, distance + 0.05f);
+            // Staggering, the steps are short and hurried: it takes a run of them to catch the body.
+            float stepLength = MathF.Min(staggering ? MathF.Min(reach, StaggerStepLength) : reach, distance + 0.05f);
             Vector3 dir = distance > 1e-4f ? toCapture / distance : Vector3.Zero;
-            move.RecoverVelocity = dir * (stepLength / MathF.Max(0.08f, StepTime));
+            float stepTime = staggering ? StaggerStepTime : StepTime;
+            move.RecoverVelocity = dir * (stepLength / MathF.Max(0.08f, stepTime));
             move.RecoverWeight = 1f;
-            s.StepLeft = StepTime;
+            s.StepLeft = stepTime;
             s.Steps++;
             StepCount++;
         }
         else move.RecoverWeight = 0f;
 
         s.CalmTime = s.Offset.LengthSquared() < 1e-4f && s.Velocity.LengthSquared() < 0.01f ? s.CalmTime + dt : 0f;
-        if (s.CalmTime > 0.4f) s.Steps = 0;
+        if (s.CalmTime > 0.4f && !staggering) s.Steps = 0;
+
+        if (staggering)
+        {
+            // Righted: settled over its feet for a moment. Out of time still moving: it goes down.
+            bool calm = s.StepLeft <= 0f && s.Offset.Length() < 0.06f && s.Velocity.Length() < 0.25f;
+            s.StaggerCalm = calm ? s.StaggerCalm + dt : 0f;
+            ref var hr = ref rig.Get<HitReactionComponent>();
+            s.StaggerTime += dt;
+            if (s.StaggerCalm >= StaggerCalmTime && s.StaggerTime >= StaggerMinSeconds) EndStagger(rig, s, fell: false);
+            else if (hr.StaggerLeft <= 0f)
+            {
+                if (calm || s.Offset.Length() < 0.12f) EndStagger(rig, s, fell: false);
+                else
+                {
+                    EndStagger(rig, s, fell: true);
+                    _falls.Add((rig, s.Velocity * 1.2f + move.Velocity));
+                    s.Offset = s.Velocity = Vector3.Zero;
+                    s.Steps = 0;
+                    move.RecoverWeight = 0f;
+                    return;
+                }
+            }
+            s.FlailPhase += dt;
+        }
 
         // ----------------------------------------------------------- lean and counter-balance
         Vector3 forward = Vector3.Transform(Vector3.UnitZ, rig.Get<TransformComponent>().Rotation);
         forward -= up * Vector3.Dot(forward, up);
         forward = forward.LengthSquared() > 1e-6f ? Vector3.Normalize(forward) : Vector3.UnitZ;
         Vector3 left = Vector3.Normalize(Vector3.Cross(up, forward));
-        Vector3 lean = s.Offset * LeanPerMetre;
+        Vector3 lean = (s.Offset + (staggering ? s.Velocity * 0.12f : Vector3.Zero)) * LeanPerMetre;
         Vector2 leanBody = new(Vector3.Dot(lean, forward), Vector3.Dot(lean, left));
-        if (leanBody.Length() > MaxLean) leanBody *= MaxLean / leanBody.Length();
+        float maxLean = staggering ? MaxLean * 1.5f : MaxLean;
+        if (leanBody.Length() > maxLean) leanBody *= maxLean / leanBody.Length();
+        if (staggering) move.BodyCrouch = MathF.Max(move.BodyCrouch, 0.25f);
         // A limp: the body leans off the hurt leg (toward the sound one).
         leanBody.Y += (fL - fR) * LimpLean * (move.Velocity.LengthSquared() > 0.25f ? 1f : 0.5f);
         move.BalanceLean = leanBody;
 
         float edge = Math.Clamp((s.Offset.Length() + s.Velocity.Length() / omega) / MathF.Max(0.05f, reach), 0f, 1f);
+        if (staggering) edge = MathF.Max(edge, 0.65f);
         s.Alarm += (edge - s.Alarm) * MathF.Min(1f, dt * (edge > s.Alarm ? 14f : 4f));
         Vector3 push = s.Offset + s.Velocity / omega;
         if (push.LengthSquared() > 1e-6f) s.CounterDir = Vector3.Normalize(push);
     }
 
     private LimbConditionComponent _dummy = new();
+
+    private void EndStagger(Entity rig, State s, bool fell)
+    {
+        s.Staggering = false;
+        s.StaggerCalm = 0f;
+        s.Steps = 0;
+        if (rig.Has<HitReactionComponent>())
+        {
+            ref var hr = ref rig.Get<HitReactionComponent>();
+            hr.Staggering = false;
+            hr.StaggerLeft = 0f;
+            hr.StaggerPush = Vector3.Zero;
+        }
+        if (fell) StaggersFallen++; else StaggersRighted++;
+    }
 
     /// <summary>
     /// Counter-balance in the Overlay stage: near the edge of balance the arms swing out and the chest leans back against
@@ -324,10 +438,18 @@ public sealed class BalanceSystem : EntitySystem
         const float deg = MathF.PI / 180f;
         float w = s.Alarm * s.Alarm * (3f - 2f * s.Alarm);
         // Arms out to the sides (about the body's forward axis, each its own way), a little forward too.
+        // Staggering, they flail: each arm wheels about its own beat, out of step with the other.
+        float flail = s.Staggering ? 1f : 0f;
+        float p = s.FlailPhase;
+        float outL = ArmOutDegrees * w + flail * 18f * MathF.Sin(p * 9.1f);
+        float outR = ArmOutDegrees * w + flail * 18f * MathF.Sin(p * 8.3f + 1.7f);
+        float wheelL = flail * 32f * MathF.Sin(p * 6.7f + 0.4f), wheelR = flail * 32f * MathF.Sin(p * 7.3f + 2.2f);
         if (bones.TryGetValue("upper_arm.L", out var ul))
-            RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -ArmOutDegrees * w * deg));
+            RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, -wheelL * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -outL * deg));
         if (bones.TryGetValue("upper_arm.R", out var ur))
-            RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, ArmOutDegrees * w * deg));
+            RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, -wheelR * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, outR * deg));
         // The chest leans back against the push.
         Vector3 local = Vector3.Transform(-s.CounterDir, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation));
         Vector3 axis = Vector3.Cross(Vector3.UnitY, new Vector3(local.X, 0f, local.Z));
