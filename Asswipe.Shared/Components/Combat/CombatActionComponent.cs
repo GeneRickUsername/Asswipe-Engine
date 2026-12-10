@@ -72,6 +72,18 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveDirection QueuedDirection;
     /// <summary>Bound: the other side of the bind, whether this side is the attacker, and the strike weight held.</summary>
     [YamlIgnore] public Entity BindWith;
+    /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
+    [YamlIgnore] public Entity StrikeTarget;
+    /// <summary>Set by ClinchSystem: in the clinch with someone (only clinch moves are offered then, and only then).</summary>
+    [YamlIgnore] public Entity ClinchWith;
+    /// <summary>Set by ClinchSystem: the hands holding a grip (1 left, 2 right).</summary>
+    [YamlIgnore] public byte GripHands;
+    /// <summary>The attack signal last received (CombatActionSystem): who is striking, with which move, and the seconds
+    /// left until it lands when it was sent; and how old the signal is now.</summary>
+    [YamlIgnore] public Entity SignalFrom;
+    [YamlIgnore] public int SignalMove;
+    [YamlIgnore] public float SignalEta;
+    [YamlIgnore] public float SignalAge;
     [YamlIgnore] public bool BindAttacker;
     [YamlIgnore] public float BindStrike;
     /// <summary>Speed multiplier of the actions (agility), refreshed each frame.</summary>

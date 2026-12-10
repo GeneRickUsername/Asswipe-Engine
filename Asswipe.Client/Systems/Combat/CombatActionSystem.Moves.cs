@@ -67,11 +67,15 @@ public sealed partial class CombatActionSystem
         float dist = -1f;
         int best = -1;
         float bestScore = float.MinValue;
+        // Someone lying on the floor in front: any press is a kick at them (fists don't reach the floor).
+        float downDist = NearestOpponent(e, out Entity nearest);
+        bool down = nearest != Entity.Null && IsDown(nearest) && downDist <= DownKickRange;
         foreach (int i in candidates)
         {
             if (i < 0 || i >= w.Moves.Count) continue;
             var m = w.Moves[i];
             float score;
+            if (down && m.Limb is AttackLimb.FootL or AttackLimb.FootR) { score = 20f; goto scored; }
             if (m.HasRange)
             {
                 if (dist < 0f) dist = NearestOpponent(e, out _);
@@ -89,20 +93,69 @@ public sealed partial class CombatActionSystem
         return best;
     }
 
-    private IEnumerable<int> Starters(CombatWeaponPrototype w)
+    /// <summary>A move's tier in the graph (<see cref="MoveTier.Auto"/>: a starter if it starts, else a chain attack).</summary>
+    public static MoveTier TierOf(AttackDefinition m) => m.Tier != MoveTier.Auto ? m.Tier : m.Start ? MoveTier.Starter : MoveTier.Chain;
+
+    /// <summary>The tier the links after a move of <paramref name="from"/>'s tier are: after a starter its variations,
+    /// after a variation the chain attacks, after a chain attack more of them.</summary>
+    public static MoveTier NextTier(MoveTier from) => from == MoveTier.Starter ? MoveTier.Variation : MoveTier.Chain;
+
+    /// <summary>The moves this fighter can start from the guard: the starters, or in the clinch its own moves.</summary>
+    private IEnumerable<int> Starters(CombatWeaponPrototype w) => Starters(w, Entity.Null);
+
+    private IEnumerable<int> Starters(CombatWeaponPrototype w, Entity e)
     {
-        for (int i = 0; i < w.Moves.Count; i++) if (w.Moves[i].Start) yield return i;
+        bool clinched = e != Entity.Null && e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().ClinchWith != Entity.Null;
+        for (int i = 0; i < w.Moves.Count; i++)
+        {
+            var m = w.Moves[i];
+            // Clinched, every clinch move is a start (it is a short list of its own); outside, none is.
+            if ((clinched ? m.Clinch : m.Start && !m.Clinch) && Available(e, m)) yield return i;
+        }
     }
 
-    private IEnumerable<int> Links(CombatWeaponPrototype w, int from)
+    /// <summary>
+    /// The links after <paramref name="from"/>: its <see cref="AttackDefinition.Next"/> list, the tier after it first (a
+    /// starter's variations, a variation's chain attacks); when none of that tier is listed, any listed link. In the clinch
+    /// only clinch moves, outside it none.
+    /// </summary>
+    private IEnumerable<int> Links(CombatWeaponPrototype w, int from) => Links(w, from, Entity.Null);
+
+    private IEnumerable<int> Links(CombatWeaponPrototype w, int from, Entity e)
     {
         if (from < 0 || from >= w.Moves.Count) yield break;
+        bool clinched = e != Entity.Null && e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().ClinchWith != Entity.Null;
+        var want = NextTier(TierOf(w.Moves[from]));
+        _linkScratch.Clear();
+        bool anyOfTier = false;
         foreach (var name in w.Moves[from].Next)
         {
             int i = w.MoveIndex(name);
-            if (i >= 0) yield return i;
+            if (i < 0 || w.Moves[i].Clinch != clinched || !Available(e, w.Moves[i])) continue;
+            _linkScratch.Add(i);
+            anyOfTier |= TierOf(w.Moves[i]) == want;
         }
+        foreach (int i in _linkScratch)
+            if (!anyOfTier || TierOf(w.Moves[i]) == want) yield return i;
     }
+
+    private readonly List<int> _linkScratch = new();
+
+    /// <summary>
+    /// Whether a clinch move can be done now: a grip needs its hand free, a pull (a hand trip) needs a grip to pull with.
+    /// </summary>
+    private static bool Available(Entity e, AttackDefinition m)
+    {
+        if (e == Entity.Null || !m.Clinch || !e.Has<CombatActionComponent>()) return true;
+        byte hands = e.Get<CombatActionComponent>().GripHands;
+        bool left = m.Limb is AttackLimb.HandL or AttackLimb.ElbowL;
+        if (m.Kind == MoveKind.Grip) return (hands & (left ? 1 : 2)) == 0;
+        if (m.Kind == MoveKind.Trip && m.Limb is AttackLimb.HandL or AttackLimb.HandR) return hands != 0;
+        return true;
+    }
+
+    /// <summary>The moves offered after <paramref name="from"/> right now (tests, debug).</summary>
+    public List<string> OfferedLinks(Entity e, CombatWeaponPrototype w, int from) => Links(w, from, e).Select(i => w.Moves[i].Name).ToList();
 
     private void StartMove(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
     {
@@ -116,15 +169,47 @@ public sealed partial class CombatActionSystem
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
         float d = NearestOpponent(e, out var target);
-        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches.
-        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - RangedContactDistance - atk.Lunge, 0f, 0.8f) : 0f;
+        a.StrikeTarget = target;
+        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches (at a body lying on
+        // the floor, a little closer: the kick comes down onto it).
+        float contact = target != Entity.Null && IsDown(target) ? DownContactDistance : RangedContactDistance;
+        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - contact - atk.Lunge, 0f, 0.8f) : 0f;
         LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
         SquareUp(e, target);
         Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
+        if (atk.Kind == MoveKind.Strike) SendAttackSignal(e, a, w, index, target, d);
+    }
+
+    /// <summary>Last attack signal sent (tests, debug): attacker, target, the move and its time to impact (s).</summary>
+    public (Entity From, Entity To, string Move, float Eta) LastSignal { get; private set; }
+
+    /// <summary>
+    /// The attack signal: the move goes out at an opponent it can reach (by the estimated distance), and the opponent is
+    /// told who, with what, and how long until it lands (the windup and most of the strike, where it meets the body, at the attacker's agility). The
+    /// defender's auto-defence then decides whether its arm or leg can get there in time (see StepDefense).
+    /// </summary>
+    private void SendAttackSignal(Entity e, in CombatActionComponent a, CombatWeaponPrototype w, int index, Entity target, float distance)
+    {
+        if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) return;
+        var atk = w.Moves[index];
+        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, w.Reach + 0.25f) + atk.Lunge + a.LungeExtra + 0.3f;
+        if (distance > reach) return;
+        var timing = AttackChain.Timing(atk);
+        float eta = (timing.Windup + timing.Active * 0.75f) / MathF.Max(0.1f, a.Speed);
+        ref var d = ref target.Get<CombatActionComponent>();
+        d.SignalFrom = e;
+        d.SignalMove = index;
+        d.SignalEta = eta;
+        d.SignalAge = 0f;
+        LastSignal = (e, target, atk.Name, eta);
     }
 
     /// <summary>Centre-to-centre distance (m) at which a kick lands with the leg out (its lunge makes up the rest).</summary>
     public float RangedContactDistance = 1.1f;
+    /// <summary>The same for a kick down at a body lying on the floor (to its pelvis).</summary>
+    public float DownContactDistance = 0.65f;
+    /// <summary>A body lying this close (m) in front turns any press into a kick at it.</summary>
+    public float DownKickRange = 2.4f;
 
     private static void EndMoves(ref CombatActionComponent a)
     {
@@ -169,7 +254,7 @@ public sealed partial class CombatActionSystem
                 if (pressed) { a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction; }
                 if (a.ChainQueued && !a.QueuedStart && a.StateTime >= LinkPoint * a.StateLength)
                 {
-                    int next = PickMove(e, w, Links(w, a.ComboIndex), a.QueuedInput, a.QueuedDirection);
+                    int next = PickMove(e, w, Links(w, a.ComboIndex, e).ToList(), a.QueuedInput, a.QueuedDirection);
                     if (next >= 0) { StartMove(e, ref a, w, next, chained: true); return true; }
                     a.QueuedStart = true;
                 }
@@ -180,7 +265,7 @@ public sealed partial class CombatActionSystem
                     EndMoves(ref a);
                     if (queued)
                     {
-                        int start = PickMove(e, w, Starters(w), qi, qd);
+                        int start = PickMove(e, w, Starters(w, e).ToList(), qi, qd);
                         if (start >= 0) StartMove(e, ref a, w, start, chained: false);
                     }
                 }
@@ -190,7 +275,7 @@ public sealed partial class CombatActionSystem
             case CombatActionState.Idle:
             {
                 if (!pressed || (a.Blocking && intent.Block)) return false;
-                int start = PickMove(e, w, Starters(w), input, intent.Direction);
+                int start = PickMove(e, w, Starters(w, e).ToList(), input, intent.Direction);
                 if (start < 0) return false;
                 StartMove(e, ref a, w, start, chained: false);
                 return true;
@@ -276,9 +361,6 @@ public sealed partial class CombatActionSystem
         if (outcome == DefenseOutcome.None && checkedLeg) outcome = DefenseOutcome.Blocked;
         if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
 
-        float attack = AttributesComponent.StrengthOf(e) * atk.Power;
-        float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower);
-        float ratio = attack / hold;
         Vector3 dir = input.Direction;
 
         SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
@@ -292,6 +374,13 @@ public sealed partial class CombatActionSystem
             double d = (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - hit.Point).Length;
             if (d < nearest) { nearest = d; arm = b; armName = name; }
         }
+
+        // Strength against strength, each limb as strong as its condition and the pain leave it (a hurt arm guards and
+        // strikes weaker on its side).
+        float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, LimbOf(atk.Limb));
+        Limb holdLimb = checkedLeg ? (IsLeftBone(hit.Bone) ? Limb.LegL : Limb.LegR) : (armName.EndsWith(".L", StringComparison.Ordinal) ? Limb.ArmL : Limb.ArmR);
+        float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb);
+        float ratio = attack / MathF.Max(1e-3f, hold);
 
         // A shin checking a kick holds more than forearms do (it takes half again the strength to drive through it).
         if (checkedLeg && ratio < guard.OverwhelmRatio * 1.5f) ratio = MathF.Min(ratio, guard.BounceRatio * 0.99f);
@@ -318,6 +407,8 @@ public sealed partial class CombatActionSystem
             onBody.BaseDamage *= carry;
             onBody.MassKg *= carry;
             Stagger(target, 1f, 0f);
+            // Through the guard: the arm is driven back with it.
+            if (PhysicalStrikes) PushGuard(target, armName, dir, input.Momentum, hit.Point);
             var start = hit.Point - (dir * 0.25f).ToDouble();
             if (_damage.Raycast(start, dir, 1.0f, out var bodyHit, e, 0.1f, IsBody) && bodyHit.Target == target)
                 _damage.ApplyHit(bodyHit, onBody, e);
@@ -335,6 +426,9 @@ public sealed partial class CombatActionSystem
             if (arm != Entity.Null)
                 _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.2f, 0f, HitFlags.Blocked));
             Stagger(e, 0.6f, 0f);
+            // The guard knocks the blow back: the striking limb goes physical for a moment, thrown back along the blow.
+            if (PhysicalStrikes) DeflectStrike(e, atk, dir, input.Momentum, hit.Point);
+            _balance.Push(target, dir * (input.Momentum * 0.25f / MathF.Max(20f, MassOf(target))));
             return true;
         }
 
@@ -377,10 +471,14 @@ public sealed partial class CombatActionSystem
         Enter(ref d2, CombatActionState.Bound, bindTime * MathF.Max(0.1f, d2.Speed) / MathF.Max(0.1f, a.Speed));
         if (arm != Entity.Null)
             _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.25f, 0f, HitFlags.Blocked));
+        // The guard takes the blow's weight: the defender is pushed back on its feet.
+        _balance.Push(target, dir * (input.Momentum * 0.45f / MathF.Max(20f, MassOf(target))));
         TryBindPoint(e, out var p);
         _lastClash = (ClashOutcome.Bind, ratio, p);
         return true;
     }
+
+    private static bool IsLeftBone(string bone) => bone.EndsWith(".L", StringComparison.Ordinal);
 
     private static bool IsArm(string bone) => bone.Contains("arm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal)
         || bone.StartsWith("finger", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal);

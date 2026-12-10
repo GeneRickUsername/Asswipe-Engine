@@ -8,6 +8,7 @@ using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 using Vector3 = System.Numerics.Vector3;
@@ -209,15 +210,20 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         AttackLimb.HandL => "hand.L",
         AttackLimb.FootR => "foot.R",
         AttackLimb.FootL => "foot.L",
+        // A knee strikes with the knee (the shin's head), an elbow with the elbow (the forearm's head).
+        AttackLimb.KneeR => "shin.R",
+        AttackLimb.KneeL => "shin.L",
+        AttackLimb.ElbowR => "forearm.R",
+        AttackLimb.ElbowL => "forearm.L",
         _ => "hand.R",
     };
 
     /// <summary>The bone the limb swings from (shoulder joint or hip joint).</summary>
     public static string RootBone(AttackLimb limb) => limb switch
     {
-        AttackLimb.HandL => "upper_arm.L",
-        AttackLimb.FootR => "thigh.R",
-        AttackLimb.FootL => "thigh.L",
+        AttackLimb.HandL or AttackLimb.ElbowL => "upper_arm.L",
+        AttackLimb.FootR or AttackLimb.KneeR => "thigh.R",
+        AttackLimb.FootL or AttackLimb.KneeL => "thigh.L",
         _ => "upper_arm.R",
     };
 
@@ -249,6 +255,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         BlendChain(_strikeWorking, _poses, attack, from, to, w, default);
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
+        LowerOntoDown(rig, attack, root, ref tip);
         return IsFinite(root) && IsFinite(tip);
     }
 
@@ -271,8 +278,46 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         }
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
+        LowerOntoDown(rig, attack, root, ref tip);
         return IsFinite(root) && IsFinite(tip);
     }
+
+    /// <summary>Height (m) above the downed body's pelvis the kick aims at.</summary>
+    public float DownAimLift = 0.08f;
+
+    /// <summary>
+    /// A kick at a body lying on the floor (the move's <see cref="CombatActionComponent.StrikeTarget"/> is down): the foot's
+    /// posed path is brought down onto it. Its height above the floor is scaled so that hip height lands at the body, and
+    /// the leg keeps the extension the pose gives it, pointing down toward the lowered spot. Returns false (tip unchanged)
+    /// for any other strike.
+    /// </summary>
+    public bool LowerOntoDown(Entity rig, AttackDefinition attack, Vector3D<double> root, ref Vector3D<double> tip)
+    {
+        if (attack.Limb is not (AttackLimb.FootL or AttackLimb.FootR) || !rig.Has<CombatActionComponent>() || !rig.Has<Asswipe.Shared.Components.TransformComponent>()) return false;
+        var target = rig.Get<CombatActionComponent>().StrikeTarget;
+        if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !CombatActionSystem.IsDown(target)) return false;
+        var body = target.Get<Asswipe.Shared.Components.Physics.RagdollComponent>();
+        if (!body.HasRootBody) return false;
+        var t = rig.Get<Asswipe.Shared.Components.TransformComponent>();
+        Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, t.Rotation));
+        Vector3 rootRel = (root - t.Position).ToFloat(), tipRel = (tip - t.Position).ToFloat();
+        float hipH = Vector3.Dot(rootRel, up), tipH = Vector3.Dot(tipRel, up);
+        if (hipH < 0.2f) return false;
+        float aimH = Math.Clamp(Vector3.Dot((body.RootBodyPosition - t.Position).ToFloat(), up) + DownAimLift, 0.05f, hipH * 0.8f);
+        float newH = tipH * (aimH / hipH);
+        if (newH >= tipH) return false;
+        Vector3 lowered = tipRel - up * (tipH - newH);
+        Vector3 leg = lowered - rootRel;
+        float len = (tipRel - rootRel).Length();
+        if (leg.LengthSquared() < 1e-6f || len < 1e-3f) return false;
+        Vector3 newTip = rootRel + Vector3.Normalize(leg) * len;
+        tip = t.Position + newTip.ToDouble();
+        LastDownKickTip = tip;
+        return true;
+    }
+
+    /// <summary>Last lowered kick tip (tests, debug).</summary>
+    public Vector3D<double> LastDownKickTip;
 
     private static bool IsFinite(in Vector3D<double> v) => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
 
@@ -306,6 +351,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Kicking down at a body on the floor: the foot comes down onto it.
+            if (name == striker && _bones.TryGetValue(RootBone(attack.Limb), out var hipBone))
+            {
+                var hip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, hipBone, ev.WorkingBones));
+                var lowered = spec.TargetPosition;
+                if (LowerOntoDown(rig, attack, hip, ref lowered)) spec.TargetPosition = lowered;
+            }
             // Bound on a guard: the striking hand (or foot) stays on the bind rail.
             if (name == striker && _combat.TryBindPoint(rig, out var bindPoint)) spec.TargetPosition = bindPoint;
             // Landed: the fist (or foot) stops on the body it hit, driving a little into it (the follow-through), instead of

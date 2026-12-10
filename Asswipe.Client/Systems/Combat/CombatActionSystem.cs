@@ -237,7 +237,8 @@ public sealed partial class CombatActionSystem : EntitySystem
                 if (weapon != null && atk != null)
                 {
                     Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed);
-                    Sweep(e, ref a, weapon, atk);
+                    // Grips, shoves and trips (ClinchSystem) are not blows: nothing is swept for a hit.
+                    if (atk.Kind == MoveKind.Strike) Sweep(e, ref a, weapon, atk);
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
                 }
                 if (a.State == CombatActionState.Active && a.StateTime >= a.StateLength) Enter(ref a, CombatActionState.Recovery, atk != null ? AttackChain.Timing(atk).Recovery : 0.2f);
@@ -349,6 +350,17 @@ public sealed partial class CombatActionSystem : EntitySystem
         return kick;
     }
 
+    /// <summary>Where a character's body is: its pelvis while it lies in its ragdoll, else its root.</summary>
+    public static Vector3D<double> BodyPosition(Entity o, in TransformComponent ot)
+    {
+        if (o.Has<RagdollComponent>() && o.Get<RagdollComponent>() is { HasRootBody: true } r && r.Mode is RagdollMode.Active or RagdollMode.Limp)
+            return r.RootBodyPosition;
+        return ot.Position;
+    }
+
+    /// <summary>A living opponent lying in its ragdoll (knocked down, out cold): only a kick reaches it.</summary>
+    public static bool IsDown(Entity o) => SkeletonHierarchy.IsAlive(o) && Asswipe.Client.Systems.Combat.TargetAwarenessSystem.IsDown(o);
+
     /// <summary>Horizontal distance to the nearest living character in front (float.MaxValue when none).</summary>
     public float NearestOpponent(Entity e, out Entity target)
     {
@@ -362,7 +374,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         {
             if (o == e || o.Has<DeadComponent>()) return;
             if (o.Has<HitReactionComponent>() && o.Get<HitReactionComponent>().Dead) return;
-            Vector3 to = (ot.Position - t.Position).ToFloat();
+            Vector3 to = (BodyPosition(o, ot) - t.Position).ToFloat();
             to -= up * Vector3.Dot(to, up);
             float d = to.Length();
             if (d < 1e-3f || d >= best || d > 4f) return;
@@ -552,7 +564,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (LastSweeps.Count > 64) LastSweeps.RemoveAt(0);
         LastSweeps.Add((from, to));
         float radius = w.Kind != WeaponKind.Unarmed ? SweepRadius
-            : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? UnarmedSweepRadius * 1.75f : UnarmedSweepRadius;
+            : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? UnarmedSweepRadius * 1.75f
+            : atk.Limb is AttackLimb.KneeL or AttackLimb.KneeR or AttackLimb.ElbowL or AttackLimb.ElbowR ? UnarmedSweepRadius * 1.4f : UnarmedSweepRadius;
         if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, radius)) return false;
         // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
         // up in the stance (they are in the way at any fighting distance) to the head or body behind them.
@@ -583,6 +596,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             input.BaseDamage *= scale;
             input.VelocityMps = MathF.Max(0.5f, closing);
             LastUnarmedImpact = (closing, nominal, scale);
+            // The impulse from the limb's real effective mass and the struck body's, not a fixed fist mass.
+            if (PhysicalStrikes) ApplyContactImpulse(e, atk, hit, ref input, w);
         }
         if (w.Kind == WeaponKind.Unarmed && w.HasMoves && TryClash(e, ref a, w, atk, hit, input, to)) return true;
         _damage.ApplyHit(hit, input, e);

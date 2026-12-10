@@ -164,12 +164,14 @@ public sealed class CombatMovementSystem : EntitySystem
             bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>();
             _bumpers.Add((e, pos, UpAt(pos), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
         }
-        float reach = 2f * BumperRadius;
         for (int i = 0; i < _bumpers.Count; i++)
         for (int j = i + 1; j < _bumpers.Count; j++)
         {
             var a = _bumpers[i]; var b = _bumpers[j];
             if (!a.Ours && !b.Ours) continue;
+            // A clinch draws the two closer than the stance would (each side's bumper tightened).
+            float reach = BumperRadius * (Math.Clamp(a.E.Get<CombatMovementComponent>().BumperScale, 0.3f, 1f)
+                                        + Math.Clamp(b.E.Get<CombatMovementComponent>().BumperScale, 0.3f, 1f));
             Vector3 d = (b.Pos - a.Pos).ToFloat();
             Vector3 up = a.Up;
             float vertical = Vector3.Dot(d, up);
@@ -225,6 +227,7 @@ public sealed class CombatMovementSystem : EntitySystem
             move.GetUpMove = move.Intent.Move;
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Mode = MovementMode.Disabled;
+            move.SquaredUp = false; // no combat stance on a body that is down, staggered or dying
             move.Velocity = Vector3.Zero;
             move.Intent = default;
             move.Maneuver = Maneuver.None;
@@ -296,7 +299,7 @@ public sealed class CombatMovementSystem : EntitySystem
         float groundSpeed0 = hVel.Length();
         bool runRoll = rollPressed && move.Grounded && groundSpeed0 >= move.RollRunSpeed;
         if (intent.Roll && move.Maneuver is not (Maneuver.Roll or Maneuver.AirFlip) && !runRoll) intent.Duck = true;
-        float speed = RampedSpeed(ref move, intent, dt);
+        float speed = RampedSpeed(ref move, intent, dt) * Math.Clamp(move.SpeedFactor, 0.05f, 1f);
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
         // Agility: footwork speed (the square root, so a fast fighter is quicker on its feet without sprinting like a car).
         speed *= MathF.Sqrt(Asswipe.Shared.Components.Body.AttributesComponent.AgilityOf(entity));
@@ -308,6 +311,7 @@ public sealed class CombatMovementSystem : EntitySystem
         // ------------------------------------------------------------------ ledge hang / climb
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb)
         {
+            move.SquaredUp = false;
             StepLedge(entity, ref move, ref transform, pos, up, wish, intent, dt);
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Intent.Jump = false;
@@ -316,6 +320,7 @@ public sealed class CombatMovementSystem : EntitySystem
         // ------------------------------------------------------------------ climbing
         if (move.Mode == MovementMode.Climb)
         {
+            move.SquaredUp = false;
             StepClimb(entity, ref move, ref transform, pos, up, intent, dt);
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Intent.Jump = false;
@@ -328,6 +333,7 @@ public sealed class CombatMovementSystem : EntitySystem
             && !_ledgeCooldowns.ContainsKey(entity) && TryGripEdge(pos, up, forward, wish, in move, out float gripTop, out Vector3 gripNormal, out float gripDist)
             && (gripTop >= move.HangHeight - 0.35f || PushesUp(intent, wish, -gripNormal))) // a low edge (a mantle) only when going up
         {
+            move.SquaredUp = false;
             GrabLedge(ref move, ref pos, up, gripTop, gripNormal, gripDist, PushesUp(intent, wish, -gripNormal));
             transform.Position = pos;
             transform.Rotation = Orientation(up, move.Yaw);
@@ -383,6 +389,7 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 dir = hVel.LengthSquared() > 0.25f ? Vector3.Normalize(hVel) : (free ? forward : frame.Along * move.Facing);
             StartRoll(ref move, dir, hVel.Length(), forward, right, fromCrouch: false);
             move.Maneuver = Maneuver.AirFlip;
+            move.FlipFromRoll = false;
             move.EvadeTime = MathF.Max(move.EvadeTime, move.FlipTime * 0.5f);
         }
 
@@ -659,6 +666,15 @@ public sealed class CombatMovementSystem : EntitySystem
             }
         }
 
+        // Off balance (BalanceSystem): a recovery step carries the feet under the centre of mass, whatever the keys say.
+        if (move.RecoverWeight > 0f && move.Grounded && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane)
+        {
+            Vector3 step = move.RecoverVelocity - up * Vector3.Dot(move.RecoverVelocity, up);
+            hVel = Vector3.Lerp(hVel, step, Math.Clamp(move.RecoverWeight, 0f, 1f) * MathF.Min(1f, 14f * dt));
+        }
+        // Clinched (ClinchSystem): eased toward the offset the clinch holds, to the side of the opponent.
+        if (move.ClinchShift.LengthSquared() > 1e-6f && move.Grounded && move.Maneuver == Maneuver.None)
+            pos += ((move.ClinchShift - up * Vector3.Dot(move.ClinchShift, up)) * MathF.Min(1f, 6f * dt)).ToDouble();
         // ------------------------------------------------------------------ integrate
         if (!move.Grounded || move.Mode is MovementMode.Airborne or MovementMode.WallRun)
             vUp -= move.Gravity * gravityScale * dt;
@@ -676,7 +692,12 @@ public sealed class CombatMovementSystem : EntitySystem
             {
                 move.Crashed = true;
                 move.CrashVelocity = hVel - (before - hVel) * 0.3f + up * vUp;
-                if (flipping) EndManeuver(ref move);
+                // The wall's normal is the way it pushed back (the speed it took out of the body).
+                Vector3 taken = before - hVel;
+                move.CrashNormal = taken.LengthSquared() > 1e-8f ? -Vector3.Normalize(taken) : Vector3.Zero;
+                move.CrashImpactVelocity = before + up * vUp;
+                // A flip is left as it is: the ragdoll takes the body from the turned pose (ending it here snapped the body
+                // upright for the frame the ragdoll was built from). Knocked down, the turn is cleared next frame.
             }
         }
         Vector3 pull = free && !move.VelocityFacing && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? LanePull(pos, hVel) : Vector3.Zero;
@@ -688,8 +709,10 @@ public sealed class CombatMovementSystem : EntitySystem
         float fallSpeed = MathF.Max(0f, -vUp);
         float probeStart = move.StepHeight + 0.5f;
         var probeOrigin = pos + (up * probeStart).ToDouble();
+        Vector3 groundNormal = up;
         if (Core.WorldQuery.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
         {
+            if (ground.Normal.LengthSquared() > 1e-6f) groundNormal = ground.Normal;
             float height = probeStart - ground.Distance; // + = feet below the surface
             float snap = wasGrounded && vUp <= 0.1f ? move.StepHeight : 0.02f;
             if (height >= -snap && vUp <= 0.1f && height <= move.StepHeight + 0.05f)
@@ -725,6 +748,18 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.Grounded) { _spentWall.Remove(entity); move.HoldFacing = false; }
         if (move.Mode is MovementMode.WallRun or MovementMode.LedgeHang or MovementMode.LedgeClimb or MovementMode.Climb) move.HoldFacing = false;
 
+        if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip && move.AirRollLandingCrashes && !move.FlipFromRoll
+            && move.RollAngle < 358f && move.CrashSpeed > 0f)
+        {
+            // An air roll into the ground: the body hits it as a ragdoll would (FallSystem takes the impact and ragdolls it),
+            // sliding on with most of its flight.
+            move.Crashed = true;
+            move.CrashNormal = groundNormal;
+            move.CrashImpactVelocity = hVel - up * fallSpeed;
+            move.CrashVelocity = hVel * 0.7f;
+            // The turn carries on below as a ground roll from its angle: the ragdoll is built from that turned pose (and if
+            // it cannot ragdoll, the roll is the landing).
+        }
         if (move.Grounded && !wasGrounded && move.Maneuver == Maneuver.AirFlip)
         {
             // Touched down mid-flip: finish the turn as a ground roll from the angle it has reached (even the last few
@@ -776,16 +811,23 @@ public sealed class CombatMovementSystem : EntitySystem
             if (clamped != along) { pos += (frame.Along * (clamped - along)).ToDouble(); hVel -= frame.Along * Vector3.Dot(hVel, frame.Along); }
         }
 
+        // Woozy (KnockoutSystem): the feet go where the sway takes them, trying to stay under the body, more than where the keys say.
+        if (move.Woozy > 0f && move.Grounded && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane)
+        {
+            Vector3 stumble = move.StumbleVelocity - up * Vector3.Dot(move.StumbleVelocity, up);
+            hVel = Vector3.Lerp(hVel, stumble, Math.Clamp(move.Woozy, 0f, 1f) * MathF.Min(1f, 12f * dt));
+        }
         move.Velocity = hVel + up * vUp;
         if (free && move.Mode != MovementMode.WallRun) move.Mode = move.Grounded ? MovementMode.Free : MovementMode.Airborne;
 
         // ------------------------------------------------------------------ write back
         transform.Position = pos;
         // Target override: close to another character the body squares up to them (after whatever turned it above), as
-        // long as it is on its feet and free to turn. The keys still move it, so it circles and backs off facing them.
-        // Not while running past or fleeing (above FaceTargetMaxSpeed), wall running, in the air or rolling.
+        // long as it is actively fighting: on its feet, free to turn, and doing nothing else. The keys still move it, so it
+        // circles and backs off facing them. Not while running past or fleeing (above FaceTargetMaxSpeed), wall running, in
+        // the air, rolling, getting up off the floor or reeling from a knockout (and never while down: see IsDisabled).
         move.SquaredUp = move.HasFaceTarget && free && move.Grounded && move.Maneuver == Maneuver.None
-            && move.Mode is MovementMode.Free or MovementMode.Lane && move.GetUpKind == GetUpKind.None
+            && move.Mode is MovementMode.Free or MovementMode.Lane && !move.GettingUp && move.Woozy < 0.25f
             && hVel.Length() <= move.FaceTargetMaxSpeed;
         if (move.SquaredUp)
         {
@@ -793,7 +835,8 @@ public sealed class CombatMovementSystem : EntitySystem
             toTarget -= up * Vector3.Dot(toTarget, up);
             if (toTarget.LengthSquared() > 1e-4f && !move.Committed)
             {
-                float delta = LaneMath.WrapAngle(YawOf(up, toTarget) - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
+                // Clinched (ClinchSystem), the body turns bladed to the opponent rather than square to it.
+                float delta = LaneMath.WrapAngle(YawOf(up, toTarget) + move.ClinchYaw - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
                 move.Yaw += Math.Clamp(delta, -10f * dt, 10f * dt);
                 move.TurningInPlace = false;
             }
@@ -1009,6 +1052,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         float angle = Math.Clamp(move.RollAngle, 0f, 360f);
         move.Maneuver = Maneuver.AirFlip;
+        move.FlipFromRoll = true;
         move.RollContinues = false;
         move.RollPhase = InverseFlipCurve(angle / 360f, move.FlipAnticipation);
         move.RollAngle = angle;
@@ -1035,7 +1079,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         Maneuver.Roll => 1f,
         Maneuver.AirFlip => 0.6f,
-        _ => duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f,
+        _ => MathF.Min(1f, (duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f) + MathF.Max(0f, move.WoozyCrouch) + MathF.Max(0f, move.BodyCrouch)),
     };
 
     /// <summary>
@@ -1769,6 +1813,7 @@ public sealed class CombatMovementSystem : EntitySystem
             want = new Vector2(Vector3.Dot(accel, forward), Vector3.Dot(accel, left)) * move.TiltPerAcceleration;
             float len = want.Length();
             if (len > move.MaxTilt && len > 1e-5f) want *= move.MaxTilt / len;
+            want += move.LeanOffset + move.BalanceLean;
         }
         float x = move.Tilt.X, vx = move.TiltVelocity.X, y = move.Tilt.Y, vy = move.TiltVelocity.Y;
         Asswipe.Shared.Animation.SpringDamper.Step(ref x, ref vx, want.X, move.TiltFrequency, move.TiltDamping, dt);

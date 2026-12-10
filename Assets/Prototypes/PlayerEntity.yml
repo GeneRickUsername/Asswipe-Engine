@@ -38,6 +38,30 @@
     partialThreshold: 10
     knockdownThreshold: 55
     launchThreshold: 120
+  # Knockouts from head hits (KnockoutSystem): daze builds by the impulse of each head hit (neck half); past woozyAt the
+  # character is rocked (sways, stumbles after the sway, guard down) for woozyMaxTime..woozyMinTime seconds, then the
+  # legs give way over collapseTime and it lies out cold for outTime. Past instantAt it drops at once.
+  # Close quarters (ClinchSystem): squared up inside engageDistance the two lock up, offset to the side and bladed;
+  # sockets (default: collar, shoulders, underarms, wrists, hips) are where the other's hands can grip.
+  - type: Clinch
+    engageDistance: 0.78
+    lateralOffset: 0.11
+    bladeDegrees: 6
+    gripForce: 450
+  # Arm and leg damage (LimbConditionSystem): hurt limbs strike, guard and step weaker; pain takes muscle everywhere.
+  - type: LimbCondition
+    maxDamage: 60
+    healRate: 0.15
+  - type: Knockout
+    dazePerImpulse: 0.0143
+    woozyAt: 1.0
+    instantAt: 2.2
+    woozyMinTime: 1.2
+    woozyMaxTime: 3.2
+    swayDegrees: 14
+    stumbleSpeed: 1.5
+    collapseTime: 0.9
+    outTime: 3
   # Organs (BodySystem): one entity per organ, parented to its bone, with an ellipsoid hitbox in the bone's frame
   # (offset and halfExtents in metres; +X is the character's left, +Z its front on the spine bones).
   - type: Body

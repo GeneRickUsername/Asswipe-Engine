@@ -33,6 +33,13 @@ public sealed class RagdollProfilePrototype : IPrototype
     /// <summary>Contact friction for ragdoll bodies.</summary>
     public float Friction = 0.8f;
 
+    /// <summary>
+    /// Pose key of the relaxed (neutral body posture) pose the joints' tissue tension pulls toward while ragdolled. Author it
+    /// in the Animation Editor; while it doesn't exist the hinges (knees, elbows) relax part-bent and the ball joints toward
+    /// their rest.
+    /// </summary>
+    public string NeutralPose = "Ragdoll_Neutral";
+
     public List<BoneColliderDefinition> Bodies = new();
 
     public BoneColliderDefinition? Find(string bone)

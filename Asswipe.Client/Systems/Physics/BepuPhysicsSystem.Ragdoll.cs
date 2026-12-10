@@ -4,6 +4,7 @@ using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuPhysics.Constraints;
+using BepuUtilities;
 
 namespace Asswipe.Systems.Physics;
 
@@ -16,6 +17,18 @@ public sealed class RagdollJointHandles
     public ConstraintHandle? Hinge;
     public ConstraintHandle? Weld;
     public ConstraintHandle? Servo;
+    /// <summary>Passive tissue tension: a weak second servo toward the relaxed (neutral) pose, always on.</summary>
+    public ConstraintHandle? Tension;
+    /// <summary>Soft limits: a viscous brake on the joint's relative spin, on in the soft zone before a stop.</summary>
+    public ConstraintHandle? Brake;
+
+    /// <summary>The joint's limits as built, for the soft limits (radians; measured from <see cref="RestRelative"/>).</summary>
+    public RagdollJointKind Kind;
+    /// <summary>Child body orientation in the parent body's frame at rest (the zero of every limit).</summary>
+    public Quaternion RestRelative = Quaternion.Identity;
+    /// <summary>Hinge axis in the child body's frame (Hinge joints).</summary>
+    public Vector3 HingeAxisLocal = Vector3.UnitX;
+    public float SwingMax, TwistMin, TwistMax, HingeMin, HingeMax;
 
     public IEnumerable<ConstraintHandle> All()
     {
@@ -25,6 +38,8 @@ public sealed class RagdollJointHandles
         if (Hinge is { } d) yield return d;
         if (Weld is { } e) yield return e;
         if (Servo is { } f) yield return f;
+        if (Tension is { } g) yield return g;
+        if (Brake is { } h) yield return h;
     }
 }
 
@@ -215,7 +230,7 @@ public sealed partial class BepuPhysicsSystem
             ? Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(rel), a.Orientation))
             : b.Orientation;
         Quaternion invBRest = Quaternion.Inverse(bRest);
-        var handles = new RagdollJointHandles();
+        var handles = new RagdollJointHandles { Kind = joint.Kind, RestRelative = Quaternion.Normalize(Quaternion.Concatenate(bRest, invA)) };
         var rigid = new SpringSettings(30f, 1f);
 
         if (joint.Kind == RagdollJointKind.Fixed)
@@ -255,6 +270,9 @@ public sealed partial class BepuPhysicsSystem
                 SpringSettings = rigid
             });
             axisWorld = axisRest;
+            handles.HingeAxisLocal = Vector3.Normalize(axisLocalB);
+            handles.HingeMin = joint.HingeMinDegrees * MathF.PI / 180f;
+            handles.HingeMax = joint.HingeMaxDegrees * MathF.PI / 180f;
             var (basisA, basisB) = TwistBases(axisWorld);
             handles.Twist = sim.Solver.Add(parent, child, new TwistLimit
             {
@@ -269,6 +287,9 @@ public sealed partial class BepuPhysicsSystem
         {
             // Swing measured around the child body's long axis (its local +Y), relative to where it rests in the parent.
             Vector3 axisWorld = Vector3.Transform(Vector3.UnitY, bRest);
+            handles.SwingMax = Math.Clamp(joint.SwingLimitDegrees, 1f, 179f) * MathF.PI / 180f;
+            handles.TwistMin = joint.TwistMinDegrees * MathF.PI / 180f;
+            handles.TwistMax = joint.TwistMaxDegrees * MathF.PI / 180f;
             handles.Swing = sim.Solver.Add(parent, child, new SwingLimit
             {
                 AxisLocalA = Vector3.Transform(axisWorld, invA),
@@ -294,8 +315,89 @@ public sealed partial class BepuPhysicsSystem
             SpringSettings = new SpringSettings(12f, 1f),
             ServoSettings = new ServoSettings(float.MaxValue, 0f, 0f)
         });
+        // Tension: starts off too; RagdollSystem sets the neutral target and its (small) strength.
+        handles.Tension = sim.Solver.Add(parent, child, new AngularServo
+        {
+            TargetRelativeRotationLocalA = handles.RestRelative,
+            SpringSettings = new SpringSettings(3f, 1f),
+            ServoSettings = new ServoSettings(float.MaxValue, 0f, 0f)
+        });
+        handles.Brake = sim.Solver.Add(parent, child, new AngularAxisMotor
+        {
+            LocalAxisA = Vector3.UnitX,
+            TargetVelocity = 0f,
+            Settings = new MotorSettings(0f, 1f)
+        });
 
         return handles;
+    }
+
+    /// <summary>
+    /// The soft limit's brake: viscous damping of the joint's relative spin about <paramref name="axisLocalA"/> (unit, in
+    /// the parent body's frame: the way toward the stop) at <paramref name="damping"/> (1/s: the share of that spin lost
+    /// per second), solved with the joint so it holds within the step. Spin about other axes is left alone. 0 turns it off.
+    /// </summary>
+    public void SetJointBrake(RagdollJointHandles joint, Vector3 axisLocalA, float damping)
+    {
+        if (joint.Brake is not { } brake) return;
+        bool on = damping > 1e-3f && axisLocalA.LengthSquared() > 0.5f;
+        _physics.Simulation.Solver.ApplyDescription(brake, new AngularAxisMotor
+        {
+            LocalAxisA = on ? Vector3.Normalize(axisLocalA) : Vector3.UnitX,
+            TargetVelocity = 0f,
+            Settings = on ? new MotorSettings(float.MaxValue, damping) : new MotorSettings(0f, 1f)
+        });
+    }
+
+    /// <summary>
+    /// Tissue tension: a weak, well damped pull of the child toward <paramref name="neutralRelative"/> (child orientation in
+    /// the parent body's frame) with at most <paramref name="maxTorque"/> N·m, separate from the muscle servo.
+    /// </summary>
+    public void SetJointTension(RagdollJointHandles joint, Quaternion neutralRelative, float maxTorque, float frequency)
+    {
+        if (joint.Tension is not { } servo) return;
+        _physics.Simulation.Solver.ApplyDescription(servo, new AngularServo
+        {
+            TargetRelativeRotationLocalA = Quaternion.Normalize(neutralRelative),
+            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
+            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
+        });
+    }
+
+    /// <summary>
+    /// Changes how fast <paramref name="child"/> turns relative to <paramref name="parent"/> about the world
+    /// <paramref name="axis"/> (unit) by <paramref name="deltaRate"/> rad/s, with an equal and opposite angular impulse on the
+    /// parent (unless it is kinematic, or null). Used by the soft joint limits.
+    /// </summary>
+    public void ChangeRelativeSpin(BodyHandle? parent, BodyHandle child, Vector3 axis, float deltaRate)
+    {
+        var bodies = _physics.Simulation.Bodies;
+        var c = bodies[child];
+        c.ComputeInverseInertia(out var invC);
+        Symmetric3x3.TransformWithoutOverlap(axis, invC, out var ic);
+        float k = Vector3.Dot(axis, ic);
+        BodyReference? p = null;
+        if (parent is { } ph && bodies.BodyExists(ph) && !bodies[ph].Kinematic)
+        {
+            p = bodies[ph];
+            p.Value.ComputeInverseInertia(out var invP);
+            Symmetric3x3.TransformWithoutOverlap(axis, invP, out var ip);
+            k += Vector3.Dot(axis, ip);
+        }
+        if (k <= 1e-9f) return;
+        Vector3 impulse = axis * (deltaRate / k);
+        c.ApplyAngularImpulse(impulse);
+        c.Awake = true;
+        if (p is { } pr) { pr.ApplyAngularImpulse(-impulse); pr.Awake = true; }
+    }
+
+    /// <summary>Adds to a body's velocity (linear and angular, world).</summary>
+    public void AddVelocity(BodyHandle handle, Vector3 linear, Vector3 angular)
+    {
+        var reference = _physics.Simulation.Bodies[handle];
+        var v = reference.Velocity;
+        reference.Velocity = new BodyVelocity(v.Linear + linear, v.Angular + angular);
+        reference.Awake = true;
     }
 
     /// <summary>
@@ -321,6 +423,34 @@ public sealed partial class BepuPhysicsSystem
     }
 
     /// <summary>One-body servo that keeps a body's orientation near <paramref name="target"/> (active ragdoll balance).</summary>
+    /// <summary>
+    /// A soft tether pulling a point of <paramref name="body"/> (<paramref name="localOffset"/>, body frame) toward a world
+    /// target: a grip (a hand on an opponent's collar or wrist). <paramref name="maxForce"/> is the most it pulls with (N),
+    /// <paramref name="frequency"/> its stiffness (Hz).
+    /// </summary>
+    public ConstraintHandle AddTether(BodyHandle body, Vector3 localOffset, Vector3 target, float maxForce, float frequency = 5f) =>
+        _physics.Simulation.Solver.Add(body, new OneBodyLinearServo
+        {
+            LocalOffset = localOffset,
+            Target = target,
+            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
+            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxForce))
+        });
+
+    public void SetTether(ConstraintHandle handle, Vector3 localOffset, Vector3 target, float maxForce, float frequency = 5f)
+    {
+        if (!_physics.Simulation.Solver.ConstraintExists(handle)) return;
+        _physics.Simulation.Solver.ApplyDescription(handle, new OneBodyLinearServo
+        {
+            LocalOffset = localOffset,
+            Target = target,
+            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
+            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxForce))
+        });
+    }
+
+    public bool ConstraintExists(ConstraintHandle handle) => _physics?.Simulation != null && _physics.Simulation.Solver.ConstraintExists(handle);
+
     public ConstraintHandle AddBalanceServo(BodyHandle body, Quaternion target, float maxTorque) =>
         _physics.Simulation.Solver.Add(body, new OneBodyAngularServo
         {

@@ -71,6 +71,10 @@ public sealed class RagdollSystem : EntitySystem
         public Vector3 PrevVelocity;
         public bool HasPrev;
         public float ImpactCooldown;
+        /// <summary>Seconds left of the slack after a limb impact (its muscle eases back in).</summary>
+        public float SlackTime;
+        /// <summary>Relaxed orientation of the body in its parent body's frame (the tension's target).</summary>
+        public Quaternion NeutralRelative = Quaternion.Identity;
     }
 
     public sealed class RagdollInstance
@@ -203,6 +207,7 @@ public sealed class RagdollSystem : EntitySystem
 
         TotalDynamicBodies = dynamicBodies;
         FlushPendingImpulses();
+        FlushSurfaceImpacts();
 
         // Raised outside the query: damage handlers add components (structural changes).
         for (int i = 0; i < _pendingImpacts.Count; i++)
@@ -252,8 +257,102 @@ public sealed class RagdollSystem : EntitySystem
         return any;
     }
 
+    private readonly List<(Entity Rig, Vector3 Impulse, int FramesLeft)> _pendingLimbImpacts = new();
+
+    /// <summary>Upper-limb spin (rad/s) per m/s of whole-body speed the impact gives (arms thrown with it, legs swept against it).</summary>
+    public float LimbImpactSpin { get; set; } = 5f;
+    /// <summary>Cap on the spin a single impact adds to a limb (rad/s).</summary>
+    public float LimbImpactMaxSpin { get; set; } = 20f;
+    /// <summary>Seconds a thrown limb's muscles let it go (they ease back in over this), so an active ragdoll's motors don't cancel the throw.</summary>
+    public float LimbImpactSlack { get; set; } = 0.35f;
+    /// <summary>Random spread of each limb's spin (0.35 = 65%..135%, and a tilt of the axis).</summary>
+    public float LimbImpactRandomness { get; set; } = 0.35f;
+
+    /// <summary>
+    /// The limb side of a body blow (an explosion, a launch, a knockdown punch): besides the push on the body, the shoulders
+    /// and hips get a turn, so the arms fly back with the blow while the legs, whose feet were holding the ground, swing the
+    /// other way, each a little differently. <paramref name="impulse"/> is the blow (N·s, world). Waits a few frames for
+    /// bodies that are about to be created.
+    /// </summary>
+    public void QueueLimbImpact(Entity rig, Vector3 impulse)
+    {
+        if (impulse.LengthSquared() < 1e-6f) return;
+        if (!ApplyLimbImpact(rig, impulse)) _pendingLimbImpacts.Add((rig, impulse, 3));
+    }
+
+    /// <summary>Last limb spins given (bone, rad/s) for tests.</summary>
+    public readonly List<(string Bone, Vector3 Spin)> LastLimbSpins = new();
+
+    private bool ApplyLimbImpact(Entity rig, Vector3 impulse)
+    {
+        if (!_instances.TryGetValue(rig, out var instance)) return false;
+        float magnitude = impulse.Length();
+        Vector3 dir = impulse / magnitude;
+        float bodySpeed = magnitude / MathF.Max(1f, instance.Profile.TotalMass);
+        bool any = false;
+        LastLimbSpins.Clear();
+        for (int i = 0; i < instance.Slots.Count; i++)
+        {
+            var upper = instance.Slots[i];
+            bool arm = upper.Def.Zone == HitZone.UpperArm, leg = upper.Def.Zone == HitZone.UpperLeg;
+            if ((!arm && !leg) || !upper.Exists || upper.Body.Kinematic) continue;
+            any = true;
+            var pose = _bepu.GetPose(upper.Body.Handle);
+            Vector3 pivot = SkeletonHierarchy.IsAlive(upper.Bone) ? upper.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat() : pose.Position;
+            Vector3 along = pose.Position - pivot; // shoulder/hip toward the limb
+            if (along.LengthSquared() < 1e-6f) along = Vector3.Transform(Vector3.UnitY, pose.Orientation);
+            along = Vector3.Normalize(along);
+            // The far end should move with the blow (arms) or against it (legs: the body goes, the feet stay).
+            Vector3 want = arm ? dir : -dir;
+            Vector3 axis = Vector3.Cross(along, want);
+            if (axis.LengthSquared() < 1e-4f) continue; // limb already along the blow: nothing to swing
+            float r = LimbImpactRandomness;
+            float scale = 1f + (Random.Shared.NextSingle() * 2f - 1f) * r;
+            axis = Vector3.Normalize(axis + new Vector3(Random.Shared.NextSingle() - 0.5f, Random.Shared.NextSingle() - 0.5f, Random.Shared.NextSingle() - 0.5f) * r);
+            float spin = bodySpeed * LimbImpactSpin * scale;
+            if (arm && upper.Parent >= 0 && instance.Slots[upper.Parent].Exists)
+            {
+                // The blow landed on the trunk, which now outruns the arm hanging off it (the arm would trail, as if
+                // thrown forward): the turn first lets the hand keep up with the shoulder, then adds the throw.
+                Vector3 trunk = _bepu.GetVelocity(instance.Slots[upper.Parent].Body.Handle).Linear;
+                Vector3 own = _bepu.GetVelocity(upper.Body.Handle).Linear;
+                float catchUp = MathF.Max(0f, Vector3.Dot(trunk - own, dir));
+                float armLength = MathF.Max(0.2f, 3.6f * (pose.Position - pivot).Length()); // shoulder to hand, roughly
+                spin = (catchUp + bodySpeed * LimbImpactSpin * scale * armLength) / armLength;
+            }
+            spin = MathF.Min(LimbImpactMaxSpin, spin);
+            Vector3 omega = axis * spin;
+            if (leg)
+            {
+                // The legs: a turn against the pelvis (equal and opposite, so the blow's momentum stays the body's: the
+                // feet were holding the ground, the body goes and they swing through).
+                BodyHandle? parentBody = upper.Parent >= 0 && instance.Slots[upper.Parent].Exists && !instance.Slots[upper.Parent].Body.Kinematic
+                    ? instance.Slots[upper.Parent].Body.Handle : null;
+                _bepu.ChangeRelativeSpin(parentBody, upper.Body.Handle, axis, spin);
+            }
+            else
+            {
+                // The arms are thrown with the blow: the upper arm turns about the shoulder and the forearm goes round with it.
+                _bepu.AddVelocity(upper.Body.Handle, Vector3.Cross(omega, pose.Position - pivot), omega);
+                for (int k = 0; k < instance.Slots.Count; k++)
+                {
+                    var lower = instance.Slots[k];
+                    if (lower.Parent != i || !lower.Exists || lower.Body.Kinematic) continue;
+                    var lp = _bepu.GetPose(lower.Body.Handle).Position;
+                    _bepu.AddVelocity(lower.Body.Handle, Vector3.Cross(omega, lp - pivot), omega);
+                }
+            }
+            LastLimbSpins.Add((upper.Def.Bone, omega));
+            upper.SlackTime = LimbImpactSlack;
+            foreach (var lower in instance.Slots)
+                if (lower.Parent == i) lower.SlackTime = LimbImpactSlack;
+        }
+        return any;
+    }
+
     private void FlushPendingImpulses()
     {
+
         for (int i = _pendingVelocities.Count - 1; i >= 0; i--)
         {
             var p = _pendingVelocities[i];
@@ -270,6 +369,16 @@ public sealed class RagdollSystem : EntitySystem
                 _pendingImpulses.RemoveAt(i);
             else
                 _pendingImpulses[i] = p with { FramesLeft = p.FramesLeft - 1 };
+        }
+
+        // Last: the velocities above set whole bodies' motion, the limb spin goes on top.
+        for (int i = _pendingLimbImpacts.Count - 1; i >= 0; i--)
+        {
+            var p = _pendingLimbImpacts[i];
+            if (ApplyLimbImpact(p.Rig, p.Impulse) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
+                _pendingLimbImpacts.RemoveAt(i);
+            else
+                _pendingLimbImpacts[i] = p with { FramesLeft = p.FramesLeft - 1 };
         }
     }
 
@@ -325,6 +434,35 @@ public sealed class RagdollSystem : EntitySystem
     /// <paramref name="chainDepth"/> parents for <paramref name="duration"/> seconds. A rig already fully ragdolled is left as
     /// it is. Returns the number of dynamic bodies the chain uses.
     /// </summary>
+    /// <summary>The simulated (dynamic) body of a bone, if it has one right now, and its world position.</summary>
+    public bool TryGetDynamicBody(Entity rig, string bone, out BodyHandle handle, out Vector3 position)
+    {
+        handle = default; position = default;
+        if (!_instances.TryGetValue(rig, out var instance) || !instance.SlotByBone.TryGetValue(bone, out int i)) return false;
+        var slot = instance.Slots[i];
+        if (!slot.Exists || slot.Body.Kinematic) return false;
+        handle = slot.Body.Handle;
+        position = _bepu.GetPose(handle).Position;
+        return true;
+    }
+
+    /// <summary>A simulated body's linear velocity (m/s, world). False when the bone has no dynamic body.</summary>
+    public bool TryGetBodyVelocity(Entity rig, string bone, out Vector3 linear)
+    {
+        linear = default;
+        if (!TryGetDynamicBody(rig, bone, out var handle, out _)) return false;
+        linear = _bepu.GetVelocity(handle).Linear;
+        return true;
+    }
+
+    /// <summary>Adds to a simulated body's velocity (m/s, rad/s, world). False when the bone has no dynamic body.</summary>
+    public bool AddBodyVelocity(Entity rig, string bone, Vector3 linear, Vector3 angular)
+    {
+        if (!TryGetDynamicBody(rig, bone, out var handle, out _)) return false;
+        _bepu.AddVelocity(handle, linear, angular);
+        return true;
+    }
+
     public int EnterPartial(Entity rig, string bone, int chainDepth, float duration)
     {
         if (!TryGetRagdoll(rig, out _)) return 0;
@@ -646,6 +784,143 @@ public sealed class RagdollSystem : EntitySystem
     // Per frame
     // =========================================================================================================
 
+    // =========================================================================================================
+    // Soft limits and tissue tension ("Improving ragdolls": soft limits plus a pull toward the neutral body posture)
+    // =========================================================================================================
+
+    /// <summary>Tension torque per kg of body (N·m/kg): enough to drift limbs toward the relaxed pose, too little to lift them against gravity.</summary>
+    public float TensionPerKg { get; set; } = 1.2f;
+    /// <summary>Tension spring frequency (Hz), critically damped: it also gives the joints some weight.</summary>
+    public float TensionFrequency { get; set; } = 3f;
+    /// <summary>Tension on a dead body, as a share of a living one's.</summary>
+    public float DeadTensionScale { get; set; } = 1f;
+    /// <summary>Relaxed bend of a hinge (knee, elbow) as a share of its range from straight, when the profile has no neutral pose key.</summary>
+    public float NeutralHingeShare { get; set; } = 0.3f;
+
+    /// <summary>Soft joint limits on (the hard stops stay behind them).</summary>
+    public bool SoftLimits { get; set; } = true;
+    /// <summary>The soft zone: this share of a joint's range before each stop (clamped to <see cref="SoftLimitMinDegrees"/>..<see cref="SoftLimitMaxDegrees"/>).</summary>
+    public float SoftLimitShare { get; set; } = 0.3f;
+    public float SoftLimitMinDegrees { get; set; } = 8f;
+    public float SoftLimitMaxDegrees { get; set; } = 30f;
+    /// <summary>How hard the joint is slowed in the soft zone while moving toward the stop (viscous brake, 1/s at the stop: ramps in through the zone).</summary>
+    public float SoftLimitDamping { get; set; } = 30f;
+    /// <summary>The gentle spring back out of the soft zone (rad/s² at the stop).</summary>
+    public float SoftLimitStiffness { get; set; } = 25f;
+
+    /// <summary>Last measured joint angle per slot (tests): hinge angle, or swing, from rest (radians).</summary>
+    public readonly Dictionary<(Entity, string), float> JointAngles = new();
+    /// <summary>Last measured hinge rate per slot (tests, rad/s).</summary>
+    public readonly Dictionary<(Entity, string), float> JointRates = new();
+
+    /// <summary>The relaxed orientation of <paramref name="slot"/>'s body in its parent body's frame.</summary>
+    private Quaternion NeutralFor(RagdollInstance instance, BodySlot slot, BodySlot parent, RagdollJointHandles joint)
+    {
+        var baked = _evaluation.GetBakedPoses(instance.Rig);
+        var skeleton = baked?.Skeleton;
+        if (baked != null && skeleton != null && !string.IsNullOrEmpty(instance.Profile.NeutralPose) &&
+            skeleton.TryFind(slot.Def.Bone, out int ci) && skeleton.TryFind(parent.Def.Bone, out int pi) &&
+            baked.TryGet(instance.Profile.NeutralPose, out var pose) && pose.Bones.Length == skeleton.Count)
+        {
+            if (_restRotations.Length < skeleton.Count) _restRotations = new Quaternion[skeleton.Count];
+            var rots = _restRotations.AsSpan(0, skeleton.Count);
+            skeleton.ForwardRotations(pose.Bones, rots);
+            Quaternion childBody = Quaternion.Concatenate(ShapeRotation(slot.Def), rots[ci]);
+            Quaternion parentBody = Quaternion.Concatenate(ShapeRotation(parent.Def), rots[pi]);
+            return Quaternion.Normalize(Quaternion.Concatenate(childBody, Quaternion.Inverse(parentBody)));
+        }
+        if (joint.Kind == RagdollJointKind.Hinge)
+        {
+            // Part bent from straight: the share of the range past the straightest the stop allows (0 when rest is inside).
+            float lo = joint.HingeMin, hi = joint.HingeMax;
+            float bend = lo + (hi - lo) * Math.Clamp(NeutralHingeShare, 0f, 1f);
+            var d = Quaternion.CreateFromAxisAngle(joint.HingeAxisLocal, bend);
+            return Quaternion.Normalize(Quaternion.Concatenate(d, joint.RestRelative));
+        }
+        return joint.RestRelative;
+    }
+
+    private void ApplySoftLimits(BodySlot slot, BodySlot parent, float dt)
+    {
+        var j = slot.Joint!;
+        if (j.Kind is not (RagdollJointKind.Ball or RagdollJointKind.Hinge) || dt <= 0f) return;
+        var a = _bepu.GetPose(parent.Body.Handle);
+        var b = _bepu.GetPose(slot.Body.Handle);
+        Vector3 wr = _bepu.GetVelocity(slot.Body.Handle).Angular - _bepu.GetVelocity(parent.Body.Handle).Angular;
+        Quaternion rel = Quaternion.Normalize(Quaternion.Concatenate(b.Orientation, Quaternion.Inverse(a.Orientation)));
+        Quaternion d = Quaternion.Normalize(Quaternion.Concatenate(rel, Quaternion.Inverse(j.RestRelative))); // rest^-1 * rel, child frame
+        if (d.W < 0f) d = -d;
+        BodyHandle? ph = parent.Body.Kinematic ? null : parent.Body.Handle;
+        _zone = 0f;
+        _zoneAxis = Vector3.Zero;
+        MeasureAndPush(slot, j, a, b, rel, d, wr, ph, dt);
+        Vector3 axisLocal = _zoneAxis.LengthSquared() > 0.5f ? Vector3.Transform(_zoneAxis, Quaternion.Inverse(a.Orientation)) : Vector3.Zero;
+        _bepu.SetJointBrake(j, axisLocal, SoftLimits ? _zone * SoftLimitDamping : 0f);
+    }
+
+    /// <summary>How deep into a soft zone (0..1) the joint being measured is, moving toward the stop.</summary>
+    private float _zone;
+    /// <summary>World axis of the deepest soft zone (the way toward that stop).</summary>
+    private Vector3 _zoneAxis;
+
+    private void MeasureAndPush(BodySlot slot, RagdollJointHandles j, RigidPose a, RigidPose b, Quaternion rel, Quaternion d, Vector3 wr, BodyHandle? ph, float dt)
+    {
+        if (j.Kind == RagdollJointKind.Hinge)
+        {
+            float angle = 2f * MathF.Atan2(Vector3.Dot(new Vector3(d.X, d.Y, d.Z), j.HingeAxisLocal), d.W);
+            JointAngles[(slot.Bone, slot.Def.Bone)] = angle;
+            Vector3 axis = Vector3.Normalize(Vector3.Transform(j.HingeAxisLocal, b.Orientation));
+            JointRates[(slot.Bone, slot.Def.Bone)] = Vector3.Dot(wr, axis);
+            SoftRange(ph, slot, axis, angle, j.HingeMin, j.HingeMax, Vector3.Dot(wr, axis), dt);
+            return;
+        }
+
+        // Swing: the long axis' angle from where it rests in the parent.
+        Vector3 cur = Vector3.Transform(Vector3.UnitY, rel), rest = Vector3.Transform(Vector3.UnitY, j.RestRelative);
+        float swing = MathF.Acos(Math.Clamp(Vector3.Dot(cur, rest), -1f, 1f));
+        JointAngles[(slot.Bone, slot.Def.Bone)] = swing;
+        Vector3 n = Vector3.Cross(rest, cur);
+        if (n.LengthSquared() > 1e-8f)
+        {
+            Vector3 axis = Vector3.Normalize(Vector3.Transform(Vector3.Normalize(n), a.Orientation));
+            SoftRange(ph, slot, axis, swing, float.NegativeInfinity, j.SwingMax, Vector3.Dot(wr, axis), dt);
+        }
+        // Twist about the long axis.
+        if (j.TwistMax > j.TwistMin)
+        {
+            float twist = 2f * MathF.Atan2(d.Y, d.W);
+            Vector3 axis = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, b.Orientation));
+            SoftRange(ph, slot, axis, twist, j.TwistMin, j.TwistMax, Vector3.Dot(wr, axis), dt);
+        }
+    }
+
+    /// <summary>
+    /// Inside the soft zone before a stop the joint slows (damping that ramps in toward the stop, only while moving toward it)
+    /// and is eased back out by a gentle spring: muscles, ligaments and tendons reaching their stretch.
+    /// </summary>
+    private void SoftRange(BodyHandle? parent, BodySlot slot, Vector3 axis, float angle, float lo, float hi, float rate, float dt)
+    {
+        float range = float.IsFinite(lo) ? hi - lo : 2f * hi;
+        if (!SoftLimits || range <= 1e-3f) return;
+        float margin = Math.Clamp(range * SoftLimitShare, SoftLimitMinDegrees * MathF.PI / 180f, SoftLimitMaxDegrees * MathF.PI / 180f);
+        margin = MathF.Min(margin, range * 0.45f);
+        // The brake (in the solver) slows it through the zone; this eases it back out.
+        float delta = 0f;
+        if (angle > hi - margin)
+        {
+            float p = MathF.Min(1.5f, (angle - (hi - margin)) / margin);
+            if (rate > 0f && p > _zone) { _zone = MathF.Min(1f, p); _zoneAxis = axis; }
+            delta -= p * p * SoftLimitStiffness * dt;
+        }
+        else if (float.IsFinite(lo) && angle < lo + margin)
+        {
+            float p = MathF.Min(1.5f, (lo + margin - angle) / margin);
+            if (rate < 0f && p > _zone) { _zone = MathF.Min(1f, p); _zoneAxis = axis; }
+            delta += p * p * SoftLimitStiffness * dt;
+        }
+        if (delta != 0f) _bepu.ChangeRelativeSpin(parent, slot.Body.Handle, axis, delta);
+    }
+
     private static void ReadAnimatedPoses(RagdollInstance instance)
     {
         foreach (var slot in instance.Slots)
@@ -709,6 +984,7 @@ public sealed class RagdollSystem : EntitySystem
                 var pivot = slot.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
                 var joint = RestJoint(instance, slot, parent, out var restRelative);
                 slot.Joint = _bepu.AddRagdollJoint(parent.Body.Handle, slot.Body.Handle, pivot, slot.AnimatedBoneRotation, joint, restRelative);
+                slot.NeutralRelative = NeutralFor(instance, slot, parent, slot.Joint);
             }
             else if (!needJoint && slot.Joint != null)
             {
@@ -751,6 +1027,7 @@ public sealed class RagdollSystem : EntitySystem
             _ => ragdoll.EffectiveMuscle(dead)
         };
         float scale = MathF.Max(0f, ragdoll.StrengthScale);
+        bool hasCondition = SkeletonHierarchy.IsAlive(instance.Rig) && instance.Rig.Has<LimbConditionComponent>();
 
         foreach (var slot in instance.Slots)
         {
@@ -766,7 +1043,21 @@ public sealed class RagdollSystem : EntitySystem
             var parent = instance.Slots[slot.Parent];
             Quaternion target = Quaternion.Concatenate(slot.Animated.Rotation, Quaternion.Inverse(parent.Animated.Rotation));
             float torque = TorquePerKg * slot.Mass * muscle * scale * MathF.Max(0f, slot.Def.Joint.Strength);
+            // The body's state: a hurt limb's muscles are weaker, and pain takes muscle from all of them.
+            if (hasCondition) torque *= LimbConditionComponent.MuscleOf(instance.Rig, slot.Def.Bone);
+            if (slot.SlackTime > 0f)
+            {
+                // Thrown by a blow: the muscle lets the limb go and takes it back over LimbImpactSlack.
+                float t = 1f - slot.SlackTime / MathF.Max(0.01f, LimbImpactSlack);
+                torque *= t * t;
+                slot.SlackTime = MathF.Max(0f, slot.SlackTime - dt);
+            }
             _bepu.SetJointMotor(slot.Joint, target, torque);
+            // Tissue: a faint pull toward the relaxed pose (muscles at rest), on even when limp or dead, and the soft
+            // limits that slow the joint as it nears the end of its range instead of letting it slam into the stop.
+            float tension = TensionPerKg * slot.Mass * (dead ? DeadTensionScale : 1f);
+            _bepu.SetJointTension(slot.Joint, slot.NeutralRelative, tension, TensionFrequency);
+            ApplySoftLimits(slot, parent, dt);
         }
 
         if (instance.Balance is { } balance && instance.RootSlot >= 0)
@@ -845,16 +1136,18 @@ public sealed class RagdollSystem : EntitySystem
             var pose = _bepu.GetPose(slot.Body.Handle);
             Vector3 expected = prev + _bepu.GravityAt(pose.Position) * instance.LastStepTime;
             Vector3 dir = prev / prevSpeed;
-            float lost = -Vector3.Dot(now - expected, dir);
-            if (lost < threshold || !_bepu.HasContact(slot.Body.Handle)) continue;
+            // What the surface did to the body this step, gravity removed. Only its part along the surface normal is the
+            // blow: friction from a slide along the floor takes speed out too, but sideways, and does not hurt.
+            Vector3 push = now - expected;
+            float pushSpeed = push.Length();
+            if (pushSpeed < threshold || !_bepu.HasContact(slot.Body.Handle)) continue;
+            FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out Vector3 point);
+            float lost = Vector3.Dot(push, normal);
+            if (lost < threshold) continue;
 
-            // Heavy parts (torso, hips, head) carry the blow; a hand or foot slapping the floor at speed hurts far less.
-            float averageMass = instance.Profile.TotalMass / MathF.Max(1, instance.Slots.Count);
-            float massWeight = Math.Clamp(slot.Mass / MathF.Max(0.1f, averageMass), 0.3f, 1.5f);
-            float mult = (slot.Def.Zone is HitZone.Head or HitZone.Neck ? HeadImpactMultiplier : 1f) * massWeight;
-            float damage = (lost - threshold) * MathF.Max(0f, ragdoll.ImpactDamage) * mult;
+            float damage = ImpactDamageFor(instance, slot, ragdoll, lost, threshold);
             slot.ImpactCooldown = ImpactCooldown;
-            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, pose.Position.ToDouble(), dir, lost, damage);
+            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point.ToDouble(), dir, lost, damage, normal);
             if (hardest is not { } h || damage > h.Damage)
             {
                 if (hardest is { } prevHardest) others += prevHardest.Damage;
@@ -865,5 +1158,95 @@ public sealed class RagdollSystem : EntitySystem
 
         if (hardest is { } top)
             _pendingImpacts.Add(top with { Damage = top.Damage + others * SpreadImpactShare });
+    }
+
+    /// <summary>How far (m) from a body's centre the surface it hit is looked for.</summary>
+    public float ImpactSurfaceSearch { get; set; } = 0.6f;
+
+    /// <summary>
+    /// The surface a body at <paramref name="center"/> just hit: a ray against the push it got (into the surface) and one
+    /// along the way it was going; the nearer static hit gives the normal and the contact point. Against something that is
+    /// not static geometry (another body, a prop) the push itself is the normal (its friction part is then counted too).
+    /// </summary>
+    private void FindSurface(Vector3 center, Vector3 travel, Vector3 pushDir, out Vector3 normal, out Vector3 point)
+    {
+        normal = pushDir;
+        point = center;
+        float best = float.MaxValue;
+        if (_bepu.RaycastWorld(center, -pushDir, ImpactSurfaceSearch, out var a, includeKinematic: true) && a.Distance < best)
+        {
+            best = a.Distance; normal = a.Normal; point = center - pushDir * a.Distance;
+        }
+        if (_bepu.RaycastWorld(center, travel, ImpactSurfaceSearch, out var b, includeKinematic: true) && b.Distance < best)
+        {
+            normal = b.Normal; point = center + travel * b.Distance;
+        }
+    }
+
+    /// <summary>Impact damage for a body that hit at <paramref name="normalSpeed"/> (m/s along the surface normal).</summary>
+    private float ImpactDamageFor(RagdollInstance instance, BodySlot slot, in RagdollComponent ragdoll, float normalSpeed, float threshold)
+    {
+        // Heavy parts (torso, hips, head) carry the blow; a hand or foot slapping the floor at speed hurts far less.
+        float averageMass = instance.Profile.TotalMass / MathF.Max(1, instance.Slots.Count);
+        float massWeight = Math.Clamp(slot.Mass / MathF.Max(0.1f, averageMass), 0.3f, 1.5f);
+        float mult = (slot.Def.Zone is HitZone.Head or HitZone.Neck ? HeadImpactMultiplier : 1f) * massWeight;
+        return MathF.Max(0f, normalSpeed - threshold) * MathF.Max(0f, ragdoll.ImpactDamage) * mult;
+    }
+
+    /// <summary>
+    /// The animated body hit a surface as a ragdoll would (an air roll into the ground or a wall, a slam at speed): the
+    /// part of the body nearest the surface takes an impact from the speed it carried along <paramref name="normal"/>
+    /// (the surface's normal, out of it), with the same threshold and damage as a ragdoll body's impact. Raised with this
+    /// system's impacts (damage, the mark on the skin). Returns the impact speed along the normal (0: too soft to count).
+    /// </summary>
+    public float SurfaceImpact(Entity rig, Vector3 velocity, Vector3 normal)
+    {
+        if (!TryGetRagdoll(rig, out var ragdoll) || normal.LengthSquared() < 1e-6f) return 0f;
+        normal = Vector3.Normalize(normal);
+        float speed = -Vector3.Dot(velocity, normal);
+        if (speed < MathF.Max(0.5f, ragdoll.ImpactThreshold)) return 0f;
+        // The ragdoll that takes it is usually requested this same frame and built at this system's next update.
+        if (!RaiseSurfaceImpact(rig, velocity, normal)) _pendingSurfaceImpacts.Add((rig, velocity, normal, 3));
+        return speed;
+    }
+
+    private readonly List<(Entity Rig, Vector3 Velocity, Vector3 Normal, int FramesLeft)> _pendingSurfaceImpacts = new();
+
+    private void FlushSurfaceImpacts()
+    {
+        for (int i = _pendingSurfaceImpacts.Count - 1; i >= 0; i--)
+        {
+            var p = _pendingSurfaceImpacts[i];
+            if (RaiseSurfaceImpact(p.Rig, p.Velocity, p.Normal) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
+                _pendingSurfaceImpacts.RemoveAt(i);
+            else _pendingSurfaceImpacts[i] = p with { FramesLeft = p.FramesLeft - 1 };
+        }
+    }
+
+    private bool RaiseSurfaceImpact(Entity rig, Vector3 velocity, Vector3 normal)
+    {
+        if (!_instances.TryGetValue(rig, out var instance) || !TryGetRagdoll(rig, out var ragdoll)) return false;
+        float speed = -Vector3.Dot(velocity, normal);
+        float threshold = MathF.Max(0.5f, ragdoll.ImpactThreshold);
+
+        BodySlot? lowest = null;
+        double lowestAlong = double.MaxValue;
+        foreach (var slot in instance.Slots)
+        {
+            if (!SkeletonHierarchy.IsAlive(slot.Bone)) continue;
+            var center = BoneColliderMath.GetWorldPose(slot.Bone.Get<TransformComponent>().WorldMatrix, slot.Def).Center;
+            double along = center.X * normal.X + center.Y * normal.Y + center.Z * normal.Z;
+            if (along < lowestAlong) { lowestAlong = along; lowest = slot; }
+        }
+        if (lowest == null) return false;
+
+        var pose = BoneColliderMath.GetWorldPose(lowest.Bone.Get<TransformComponent>().WorldMatrix, lowest.Def).Center.ToFloat();
+        Vector3 point = pose;
+        if (_bepu.RaycastWorld(pose, -normal, ImpactSurfaceSearch, out var hit, includeKinematic: true)) point = pose - normal * hit.Distance;
+        float damage = ImpactDamageFor(instance, lowest, ragdoll, speed, threshold);
+        Vector3 dir = velocity.LengthSquared() > 1e-6f ? Vector3.Normalize(velocity) : -normal;
+        lowest.ImpactCooldown = ImpactCooldown;
+        _pendingImpacts.Add(new RagdollImpactEvent(rig, lowest.Def.Bone, lowest.Def.Zone, point.ToDouble(), dir, speed, damage, normal));
+        return true;
     }
 }

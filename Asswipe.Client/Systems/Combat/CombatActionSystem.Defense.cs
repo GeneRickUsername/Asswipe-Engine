@@ -130,14 +130,22 @@ public sealed partial class CombatActionSystem
         return attacker != Entity.Null;
     }
 
-    private static bool IsKick(AttackDefinition atk) => atk.Limb is AttackLimb.FootL or AttackLimb.FootR;
+    private static bool IsKick(AttackDefinition atk) => atk.Limb is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
 
     /// <summary>
     /// Runs the auto-defence for one character (before its guard is worked out). <paramref name="free"/>: not attacking
     /// and able to act.
     /// </summary>
+    /// <summary>How much longer a knee check takes to come up than a forearm, and an evasion than the guard.</summary>
+    public float CheckRaiseScale = 1.3f;
+    public float EvadeTimeShare = 0.55f;
+    /// <summary>Last block decision (tests, debug): could it block, could it evade, seconds left, seconds the block needs.</summary>
+    public (bool CanBlock, bool CanEvade, float Remaining, float BlockTime) LastBlockDecision { get; private set; }
+
     private void StepDefense(Entity e, ref CombatActionComponent a, float dt, float speed, bool free, bool manualBlock)
     {
+        a.SignalAge += dt;
+        if (a.SignalFrom != Entity.Null && a.SignalAge > a.SignalEta + 0.6f) a.SignalFrom = Entity.Null;
         Entity attacker = Entity.Null;
         AttackDefinition? atk = null;
         float timeLeft = 0f;
@@ -158,11 +166,31 @@ public sealed partial class CombatActionSystem
             a.DefendFrom = attacker;
             bool kick = IsKick(atk!);
             float roll = _defendRandom.NextSingle();
+            // Can it get there in time? The attack signal says how long until the blow lands; raising the arm (or the knee,
+            // against a kick) into its path takes the guard's raise time at this fighter's agility, slower for a hurt limb.
+            // An evasion is a quicker reflex of the whole body. Too late for either and the blow lands.
+            float remaining = a.SignalFrom == attacker ? a.SignalEta - a.SignalAge : timeLeft + 0.05f / MathF.Max(0.1f, speed);
+            var guardWeapon = DefenderGuard(e);
+            float raise = (guardWeapon?.GuardRaiseTime ?? 0.16f) / MathF.Max(0.1f, speed);
+            Limb blockLimb = kick ? (a.DefendSide >= 0f ? Limb.LegL : Limb.LegR) : (a.DefendSide >= 0f ? Limb.ArmL : Limb.ArmR);
+            float limb = MathF.Max(0.25f, LimbConditionComponent.StrengthOf(e, blockLimb));
+            float blockTime = raise * (kick ? CheckRaiseScale : 1f) / limb;
+            float evadeTime = raise * EvadeTimeShare / MathF.Max(0.3f, LimbConditionComponent.StrengthOf(e, Limb.LegL) * 0.5f + LimbConditionComponent.StrengthOf(e, Limb.LegR) * 0.5f);
+            bool canBlock = remaining >= blockTime, canEvade = remaining >= evadeTime;
+            AutoDefense block = kick ? AutoDefense.Check : AutoDefense.Intercept;
             // A hook (from the side) is leaned away from; a straight punch is slipped.
-            a.Defense = kick ? (roll < CheckChance ? AutoDefense.Check : AutoDefense.LeanBack)
-                : roll < InterceptChance ? AutoDefense.Intercept
-                : atk!.Direction == MoveDirection.Side ? AutoDefense.LeanBack : AutoDefense.Slip;
+            AutoDefense evade = kick ? AutoDefense.LeanBack : atk!.Direction == MoveDirection.Side ? AutoDefense.LeanBack : AutoDefense.Slip;
+            float prefer = kick ? CheckChance : InterceptChance;
+            a.Defense = canBlock && (roll < prefer || !canEvade) ? block : canEvade ? evade : AutoDefense.None;
+            LastBlockDecision = (canBlock, canEvade, remaining, blockTime);
             LastDefense = (a.Defense, attacker);
+            if (a.Defense == AutoDefense.None)
+            {
+                // Too late: it stands and takes it (the timer keeps it from trying again for this blow).
+                a.DefendFrom = attacker;
+                a.DefendTimer = 10f;
+                return;
+            }
         }
 
         // The blow's line: from the striking limb's root (shoulder or hip) toward us, at the move's height.
@@ -174,7 +202,7 @@ public sealed partial class CombatActionSystem
         Vector3 toward = flat.LengthSquared() > 1e-6f ? -Vector3.Normalize(flat) : -Facing(me);
         // Which side of us it comes from: the striking limb's side of the attacker, seen from here.
         Vector3 attackerLeft = Vector3.Cross(up, Facing(at));
-        float limbSide = atk!.Limb is AttackLimb.HandL or AttackLimb.FootL ? 1f : -1f;
+        float limbSide = atk!.Limb is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL ? 1f : -1f;
         Vector3 limbRoot = (at.Position - me.Position).ToFloat() + attackerLeft * (0.18f * limbSide);
         Vector3 myLeft = Vector3.Cross(up, Facing(me));
         float side = MathF.Sign(Vector3.Dot(limbRoot, myLeft));

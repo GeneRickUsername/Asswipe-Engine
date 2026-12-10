@@ -286,6 +286,33 @@ public struct CombatMovementComponent : IComponent
     /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
     /// takes the combat stance.</summary>
     [YamlIgnore] public bool SquaredUp;
+    /// <summary>Set each frame by KnockoutSystem: how woozy the character is (0..1). It drops the combat stance, takes the
+    /// feet off the keys toward <see cref="StumbleVelocity"/> by that much, and bends the knees by <see cref="WoozyCrouch"/>.</summary>
+    [YamlIgnore] public float Woozy;
+    /// <summary>World ground velocity (m/s) the stumbling feet take while woozy (catching the sway).</summary>
+    [YamlIgnore] public Vector3 StumbleVelocity;
+    /// <summary>Extra crouch spring target while woozy (the knees going).</summary>
+    [YamlIgnore] public float WoozyCrouch;
+    /// <summary>Extra body lean (degrees, body frame: X forward, Y left) on top of the acceleration tilt (the woozy sway).</summary>
+    [YamlIgnore] public Vector2 LeanOffset;
+    /// <summary>Set each frame by the body (LimbConditionSystem): the share of the walk and run speed the legs and pain
+    /// allow (1 = all of it).</summary>
+    [YamlIgnore] public float SpeedFactor = 1f;
+    /// <summary>Set each frame by BalanceSystem: a recovery step's velocity (across the ground) and how much it overrides
+    /// the keys (0..1), so the feet step under a centre of mass that was pushed off them.</summary>
+    [YamlIgnore] public Vector3 RecoverVelocity;
+    [YamlIgnore] public float RecoverWeight;
+    /// <summary>Set each frame by BalanceSystem: the body's lean (degrees, body frame like <see cref="LeanOffset"/>) from
+    /// being pushed off balance and leaning back against it.</summary>
+    [YamlIgnore] public Vector2 BalanceLean;
+    /// <summary>Extra crouch (0..1) from the body: the knees sagging under pain, a hurt leg buckling.</summary>
+    [YamlIgnore] public float BodyCrouch;
+    /// <summary>Set by ClinchSystem: an offset (m, across the ground) the clinch holds the body at, sideways from the
+    /// opponent, and the bladed turn of the facing (radians) while clinched.</summary>
+    [YamlIgnore] public Vector3 ClinchShift;
+    [YamlIgnore] public float ClinchYaw;
+    /// <summary>Bumper radius multiplier while clinched (tighter: the two stand closer than the stance would).</summary>
+    [YamlIgnore] public float BumperScale = 1f;
     /// <summary>Set by the combat layer while a strike is out (active, recovering, bound): the facing is committed to it
     /// and squaring up doesn't turn the body after an opponent who moves off the line.</summary>
     [YamlIgnore] public bool Committed;
@@ -296,8 +323,21 @@ public struct CombatMovementComponent : IComponent
     /// consumes it and ragdolls the body at <see cref="CrashVelocity"/> until it gets up or rolls out.</summary>
     [YamlIgnore] public bool Crashed;
     [YamlIgnore] public Vector3 CrashVelocity;
+    /// <summary>The surface the crash hit: its normal (out of it) and the velocity the body carried into it, so the fall
+    /// system can take the hit as a ragdoll impact (damage from the speed along the normal, the mark on the skin).</summary>
+    [YamlIgnore] public Vector3 CrashNormal;
+    [YamlIgnore] public Vector3 CrashImpactVelocity;
+    /// <summary>An air roll that touches down mid-turn is a crash too: the body hits the ground as a ragdoll would and
+    /// goes into the ragdoll (off: it lands into a ground roll). A ground roll carried off a step (see
+    /// <see cref="FlipFromRoll"/>) still lands into a roll.</summary>
+    public bool AirRollLandingCrashes = true;
+    /// <summary>The air roll is a ground roll that went over an edge (not one started in the air).</summary>
+    [YamlIgnore] public bool FlipFromRoll;
     /// <summary>Set each frame by TargetAwarenessSystem: the character to face (their feet) and the head to look at.</summary>
     [YamlIgnore] public bool HasFaceTarget;
+    /// <summary>The face target is a living body that is down (ragdolled): <see cref="FaceTarget"/> is where it lies.</summary>
+    [YamlIgnore] public bool FaceTargetDown;
+    [YamlIgnore] public Entity FaceTargetEntity;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> FaceTarget;
     [YamlIgnore] public bool HasLookTarget;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> LookTarget;
@@ -309,6 +349,8 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public GetUpKind GetUpKind;
     [YamlIgnore] public float GetUpTime;
     /// <summary>Get-up progress off the floor: 0 lying in the get-up key, 1 up in the crouch.</summary>
+    /// <summary>On the way up off the floor (lying in the get-up key, turning up, or held in the crouch before the stand).</summary>
+    public readonly bool GettingUp => GetUpKind != GetUpKind.None || GetUpSpring;
     public readonly float GetUpRiseProgress => GetUpKind == GetUpKind.None ? 1f : Math.Clamp((GetUpTime - GetUpHold) / MathF.Max(0.05f, GetUpRise), 0f, 1f);
     /// <summary>Ledge: top above the feet (m) when the hang or climb began.</summary>
     [YamlIgnore] public float LedgeHeight;

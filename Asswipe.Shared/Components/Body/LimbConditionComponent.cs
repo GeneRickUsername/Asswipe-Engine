@@ -1,0 +1,97 @@
+using Arch.Core.Extensions;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Components.Body;
+
+/// <summary>A limb of the body, by side.</summary>
+public enum Limb : byte { ArmL, ArmR, LegL, LegR }
+
+/// <summary>
+/// How hurt each arm and leg is (<c>- type: LimbCondition</c>). LimbConditionSystem adds up the body damage that lands on a
+/// limb (upper arm, forearm, hand; thigh, shin, foot) and lets it heal slowly. A limb's <see cref="Function"/> (1 whole ..
+/// 0 useless) is what the rest of the body reads: a hurt leg limps, buckles and catches the body's balance less well; a hurt
+/// arm strikes and guards weaker and its muscles in an active ragdoll are weaker; pain takes muscle from all of them
+/// (<see cref="MotorGain"/>) until the character sags and goes down under its own weight.
+/// </summary>
+public struct LimbConditionComponent : IComponent
+{
+    /// <summary>Damage that leaves a limb useless (function 0). Function falls off as the square root of the share, so
+    /// the first hits on a limb tell.</summary>
+    public float MaxDamage = 60f;
+    /// <summary>Damage healed per second on each limb.</summary>
+    public float HealRate = 0.15f;
+    /// <summary>The least a limb works however hurt it is (a broken leg still props a little).</summary>
+    public float MinFunction = 0.1f;
+
+    [YamlIgnore] public float ArmL, ArmR, LegL, LegR;
+    /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
+    [YamlIgnore] public float MotorGain = 1f;
+    /// <summary>Buckle pulse of each leg (0..1, decays): the knee giving way under weight.</summary>
+    [YamlIgnore] public float BuckleL, BuckleR;
+    [YamlIgnore] public float BuckleTimer;
+
+    public LimbConditionComponent() { }
+
+    public readonly float Damage(Limb limb) => limb switch { Limb.ArmL => ArmL, Limb.ArmR => ArmR, Limb.LegL => LegL, _ => LegR };
+
+    /// <summary>How well a limb works, 1 whole .. <see cref="MinFunction"/>.</summary>
+    public readonly float Function(Limb limb)
+    {
+        float share = Math.Clamp(Damage(limb) / MathF.Max(1f, MaxDamage), 0f, 1f);
+        return MathF.Max(MinFunction, 1f - MathF.Sqrt(share) * (1f - MinFunction));
+    }
+
+    /// <summary>The weaker leg's function (the body stands on both).</summary>
+    public readonly float Legs => MathF.Min(Function(Limb.LegL), Function(Limb.LegR));
+
+    /// <summary>The limb a bone belongs to (by the zone and its .L / .R suffix), or null for the head and trunk.</summary>
+    public static Limb? LimbOf(string bone, Asswipe.Shared.Prototypes.Physics.HitZone zone)
+    {
+        bool left = bone.EndsWith(".L", StringComparison.Ordinal);
+        bool right = bone.EndsWith(".R", StringComparison.Ordinal);
+        if (!left && !right) return null;
+        return zone switch
+        {
+            Asswipe.Shared.Prototypes.Physics.HitZone.UpperArm or Asswipe.Shared.Prototypes.Physics.HitZone.LowerArm
+                or Asswipe.Shared.Prototypes.Physics.HitZone.Hand => left ? Limb.ArmL : Limb.ArmR,
+            Asswipe.Shared.Prototypes.Physics.HitZone.UpperLeg or Asswipe.Shared.Prototypes.Physics.HitZone.LowerLeg
+                or Asswipe.Shared.Prototypes.Physics.HitZone.Foot => left ? Limb.LegL : Limb.LegR,
+            _ => null
+        };
+    }
+
+    /// <summary>The limb a bone name belongs to, without a zone (upper_arm/forearm/hand, thigh/shin/foot).</summary>
+    public static Limb? LimbOf(string bone)
+    {
+        bool left = bone.EndsWith(".L", StringComparison.Ordinal);
+        bool right = bone.EndsWith(".R", StringComparison.Ordinal);
+        if (!left && !right) return null;
+        if (bone.Contains("arm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal)
+            || bone.StartsWith("f_", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal))
+            return left ? Limb.ArmL : Limb.ArmR;
+        if (bone.StartsWith("thigh", StringComparison.Ordinal) || bone.StartsWith("shin", StringComparison.Ordinal)
+            || bone.StartsWith("foot", StringComparison.Ordinal) || bone.StartsWith("toe", StringComparison.Ordinal))
+            return left ? Limb.LegL : Limb.LegR;
+        return null;
+    }
+
+    /// <summary>A limb's function times the pain's motor gain for any entity (1 when it has no limb condition).</summary>
+    public static float StrengthOf(Entity e, Limb limb)
+    {
+        if (!e.IsAlive() || !e.Has<LimbConditionComponent>()) return 1f;
+        ref readonly var c = ref e.Get<LimbConditionComponent>();
+        return c.Function(limb) * c.MotorGain;
+    }
+
+    /// <summary>Muscle for a bone's body (its limb's function times the pain gain; trunk and head: the pain gain).</summary>
+    public static float MuscleOf(Entity e, string bone)
+    {
+        if (!e.IsAlive() || !e.Has<LimbConditionComponent>()) return 1f;
+        ref readonly var c = ref e.Get<LimbConditionComponent>();
+        return (LimbOf(bone) is { } limb ? c.Function(limb) : 1f) * c.MotorGain;
+    }
+
+    /// <summary>Pain gain for any entity (1 when it has no limb condition).</summary>
+    public static float GainOf(Entity e) =>
+        e.IsAlive() && e.Has<LimbConditionComponent>() ? e.Get<LimbConditionComponent>().MotorGain : 1f;
+}
