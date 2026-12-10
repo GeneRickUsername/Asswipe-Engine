@@ -10,6 +10,8 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
 {
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
+    [Dependency] private LightClusterGrid _clusters = default!;
+    [Dependency] private RadianceCascadesPass _cascades = default!;
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
@@ -55,10 +57,10 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 2 StorageBuffers, 1 UniformBuffer
+        // 4 CombinedImageSamplers, 5 StorageBuffers (probes, lights, clusters, cascade irradiance + placement), 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
-        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 };
+        poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 5 };
         poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 }; // light counts + surface lighting LUT
 
         DescriptorPoolCreateInfo poolInfo = new()
@@ -121,7 +123,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[8];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[11];
 
         // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
@@ -182,7 +184,25 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &lutInfo
         };
 
-        _vk.UpdateDescriptorSets(_device, 8, writes, 0, null);
+        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: radiance cascades
+        DescriptorBufferInfo* extra = stackalloc DescriptorBufferInfo[3];
+        extra[0] = new DescriptorBufferInfo { Buffer = _clusters.Buffer.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[1] = new DescriptorBufferInfo { Buffer = _cascades.Irradiance.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[2] = new DescriptorBufferInfo { Buffer = _cascades.Meta.Handle, Offset = 0, Range = Vk.WholeSize };
+        for (int b = 0; b < 3; b++)
+        {
+            writes[8 + b] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = DescriptorSet,
+                DstBinding = (uint)(8 + b),
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.StorageBuffer,
+                PBufferInfo = &extra[b]
+            };
+        }
+
+        _vk.UpdateDescriptorSets(_device, 11, writes, 0, null);
     }
 
     public unsafe void Dispose()

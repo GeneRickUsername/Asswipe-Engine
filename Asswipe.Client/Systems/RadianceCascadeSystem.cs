@@ -104,9 +104,8 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         // =========================================================================
         // 2. SPHERICAL HARMONICS ENCODING & GPU STREAMING
         // =========================================================================
-        RenderFrameContext.DeferredLightingPushConstants.CascadeGridParams0 = new Vector4(2.0f, 8.0f, 0.0f, 0.0f);
-        RenderFrameContext.DeferredLightingPushConstants.CascadeGridParams1 = new Vector4(8.0f, 8.0f, 0.0f, 0.0f);
-        RenderFrameContext.DeferredLightingPushConstants.CascadeGridParams2 = new Vector4(32.0f, 8.0f, 0.0f, 0.0f);
+        // The deferred lighting pass no longer reads these CPU SH probe grids: ambient comes from the GPU radiance cascades
+        // (Graphics/Passes/RadianceCascadesPass.cs). The probes are still encoded here for anything else that reads them.
 
         unsafe
         {

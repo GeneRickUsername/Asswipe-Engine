@@ -33,6 +33,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
+    [Dependency] private LightClusterGrid _clusters = default!;
+    [Dependency] private RadianceCascadesPass _cascades = default!;
+
+    /// <summary>Ambient used outside the radiance cascade volume, and everywhere while the cascades are off.</summary>
+    public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
 
     private const int MaxInstancesPerBatch = 512;
 
@@ -131,6 +136,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
+
+            // Clustered light culling (CPU binning for this camera) and radiance cascade ambient (compute, ray queries).
+            // Both feed the lighting pass; the cascades must record outside a rendering pass, so they go here.
+            uint clusterRegion = _clusters.Build(frameIndex);
+            Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
+            bool cascadesOn = _cascades.Record(cmd, frameIndex, new Vector3(camView.X, camView.Y, camView.Z));
+            ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
+            lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
+            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f, 0f);
+            lightingPush.AmbientFallback = new Vector4(FallbackAmbient, 0f);
 
             // =========================================================================
             // 2. BEGIN G-BUFFER RENDERING PASS

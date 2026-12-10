@@ -50,6 +50,20 @@ layout(set = 0, binding = 6) uniform LightCounts {
     uint activeLightCount;
 } u_Counts;
 
+// Clustered light culling (LightClusterGrid.cs; keep the constants in step). One region per frame in flight, at
+// pc.cameraForward.w. Header: [0] directional count, [1..14) camera basis + projection the lights were binned with,
+// [16..32) directional light indices, then (offset, count) per cluster, then the index list.
+const uint CLUSTER_TILES_X = 16u, CLUSTER_TILES_Y = 9u, CLUSTER_SLICES = 24u;
+const uint CLUSTER_DIR_BASE = 16u, CLUSTER_MAX_DIR = 16u;
+const uint CLUSTER_BASE = CLUSTER_DIR_BASE + CLUSTER_MAX_DIR;
+const uint CLUSTER_INDEX_BASE = CLUSTER_BASE + CLUSTER_TILES_X * CLUSTER_TILES_Y * CLUSTER_SLICES * 2u;
+layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clusters[]; };
+
+// Radiance cascades (RadianceCascadesPass.cs): cascade 0 projected onto L1 SH, 4 vec4 per probe
+// (L00 rgb + validity, L1x, L1y, L1z), on a grid placed by u_RcMeta.
+layout(std430, set = 0, binding = 9) readonly buffer RcIrradiance { vec4 u_RcSh[]; };
+layout(std430, set = 0, binding = 10) readonly buffer RcMeta { vec4 originSpacing; ivec4 dims; } u_RcMeta;
+
 // =============================================================================
 // SET 1: RAY TRACING ACCELERATION STRUCTURE
 // =============================================================================
@@ -62,12 +76,21 @@ layout(set = 1, binding = 0) uniform accelerationStructureEXT u_TopLevelAS;
 layout(push_constant) uniform PushConstants {
     mat4 invViewProj;
     vec4 cameraPos;
-    vec4 cascadeGridParams[3]; // x: Spacing, y: GridDimension, zw: Padding
+    vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
+    vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on
+    vec4 ambientFallback; // rgb ambient outside the cascade volume
 } pc;
 
 layout(location = 0) out vec4 out_Color;
 
 // Reconstruct World Position from native hardware depth buffer
+// Distance falloff, windowed to reach 0 at the light's range, so culling a light past its range leaves no hard edge.
+float RangeFalloff(float dist, float range) {
+    float x = dist / max(range, 1e-4);
+    float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+    return window * window / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+}
+
 vec3 ReconstructWorldPos(vec2 uv, float depth) {
     vec4 clipPos = vec4(uv * 2.0 - 1.0, depth, 1.0);
     vec4 worldPos = pc.invViewProj * clipPos;
@@ -75,63 +98,63 @@ vec3 ReconstructWorldPos(vec2 uv, float depth) {
 }
 
 // =============================================================================
-// INDIRECT SH LIGHTING (Ramamoorthi & Hanrahan L2)
+// CLUSTER LOOKUP
 // =============================================================================
-vec3 EvaluateSHIrradiance(vec3 N, uint probeIndex) {
-    const float C1 = 0.429043;
-    const float C2 = 0.511664;
-    const float C3 = 0.743125;
-    const float C4 = 0.886227;
-    const float C5 = 0.247708;
+float ClusterFloat(uint base, uint i) { return uintBitsToFloat(u_Clusters[base + i]); }
 
-    GpuLightProbeData p = u_ProbeBuffer.probes[probeIndex];
-
-    vec3 irradiance = C4 * p.L0_0.rgb 
-                    - C2 * (N.y * p.L1_m1.rgb + N.z * p.L1_0.rgb + N.x * p.L1_p1.rgb);
-
-    irradiance += C1 * (N.x * N.y * p.L2_m2.rgb + N.y * N.z * p.L2_m1.rgb + N.x * N.z * p.L2_p1.rgb)
-                + C3 * (N.z * N.z - 0.333333) * p.L2_0.rgb
-                + C5 * (N.x * N.x - N.y * N.y) * p.L2_p2.rgb;
-
-    return max(irradiance, vec3(0.0));
+// The cluster of a world position, projected with the same camera basis the CPU binned with.
+uint FindCluster(uint base, vec3 worldPos) {
+    vec3 rel = worldPos - pc.cameraPos.xyz;
+    vec3 right = vec3(ClusterFloat(base, 1u), ClusterFloat(base, 2u), ClusterFloat(base, 3u));
+    vec3 up    = vec3(ClusterFloat(base, 4u), ClusterFloat(base, 5u), ClusterFloat(base, 6u));
+    vec3 fwd   = vec3(ClusterFloat(base, 7u), ClusterFloat(base, 8u), ClusterFloat(base, 9u));
+    float tanX = ClusterFloat(base, 10u), tanY = ClusterFloat(base, 11u);
+    float logScale = ClusterFloat(base, 12u), near = ClusterFloat(base, 13u);
+    float z = max(dot(rel, fwd), near);
+    vec2 ndc = vec2(dot(rel, right) / (z * tanX), dot(rel, up) / (z * tanY));
+    uint tx = uint(clamp(floor((clamp(ndc.x, -1.0, 1.0) * 0.5 + 0.5) * float(CLUSTER_TILES_X)), 0.0, float(CLUSTER_TILES_X - 1u)));
+    uint ty = uint(clamp(floor((clamp(-ndc.y, -1.0, 1.0) * 0.5 + 0.5) * float(CLUSTER_TILES_Y)), 0.0, float(CLUSTER_TILES_Y - 1u)));
+    uint tz = uint(clamp(floor(log(z / near) * logScale), 0.0, float(CLUSTER_SLICES - 1u)));
+    return (tz * CLUSTER_TILES_Y + ty) * CLUSTER_TILES_X + tx;
 }
 
-vec3 SampleCascadeTrilinear(vec3 worldPos, vec3 N, uint cascadeIdx) {
-    float spacing   = pc.cascadeGridParams[cascadeIdx].x;
-    uint gridDim    = uint(pc.cascadeGridParams[cascadeIdx].y);
-    uint gridVolume = gridDim * gridDim * gridDim;
-    uint baseOffset = cascadeIdx * gridVolume;
+// =============================================================================
+// RADIANCE CASCADE AMBIENT (L1 SH probes, validity-weighted trilinear)
+// =============================================================================
+vec3 ShIrradiance(uint probe, vec3 n) {
+    // E(n) = pi * L00 * Y00 + (2 pi / 3) * L1 . Y1(n)
+    vec3 l0 = u_RcSh[probe * 4u].rgb;
+    vec3 l1 = u_RcSh[probe * 4u + 1u].rgb * n.x + u_RcSh[probe * 4u + 2u].rgb * n.y + u_RcSh[probe * 4u + 3u].rgb * n.z;
+    return max(3.141593 * 0.282095 * l0 + 2.094395 * 0.488603 * l1, vec3(0.0));
+}
 
-    vec3 localPos = (worldPos - pc.cameraPos.xyz) / spacing + vec3(float(gridDim) * 0.5);
-    vec3 gridBase = floor(localPos);
-    vec3 alpha    = fract(localPos);
-
-    uvec3 baseMin = uvec3(clamp(gridBase, vec3(0.0), vec3(float(gridDim - 1))));
-    uvec3 baseMax = uvec3(clamp(gridBase + vec3(1.0), vec3(0.0), vec3(float(gridDim - 1))));
-
-    vec3 accumulatedColor = vec3(0.0);
-
-    for (int z = 0; z <= 1; z++) {
-        for (int y = 0; y <= 1; y++) {
-            for (int x = 0; x <= 1; x++) {
-                uvec3 probeCoord = uvec3(
-                    x == 0 ? baseMin.x : baseMax.x,
-                    y == 0 ? baseMin.y : baseMax.y,
-                    z == 0 ? baseMin.z : baseMax.z
-                );
-
-                uint flatProbeIdx = baseOffset + (probeCoord.z * gridDim * gridDim + probeCoord.y * gridDim + probeCoord.x);
-
-                float w = (x == 0 ? (1.0 - alpha.x) : alpha.x) *
-                          (y == 0 ? (1.0 - alpha.y) : alpha.y) *
-                          (z == 0 ? (1.0 - alpha.z) : alpha.z);
-
-                accumulatedColor += EvaluateSHIrradiance(N, flatProbeIdx) * w;
-            }
-        }
+// Irradiance at a surface; returns false outside the probe volume.
+bool SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
+    irradiance = vec3(0.0);
+    ivec3 dims = u_RcMeta.dims.xyz;
+    if (dims.x <= 0 || pc.clusterParams.z < 0.5) return false;
+    float spacing = u_RcMeta.originSpacing.w;
+    // Nudge along the normal so the surface does not sit between probes inside and outside its own wall.
+    vec3 f = (worldPos + n * spacing * 0.5 - u_RcMeta.originSpacing.xyz) / spacing - 0.5;
+    if (any(lessThan(f, vec3(0.0))) || any(greaterThan(f, vec3(dims - 1)))) return false;
+    ivec3 b = ivec3(floor(f));
+    vec3 w = f - vec3(b);
+    float total = 0.0;
+    for (int i = 0; i < 8; i++) {
+        ivec3 o = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+        ivec3 q = min(b + o, dims - 1);
+        uint probe = uint((q.z * dims.y + q.y) * dims.x + q.x);
+        vec3 ww = mix(1.0 - w, w, vec3(o));
+        // Probes inside geometry (low validity) and behind the surface count for less.
+        vec3 toProbe = (u_RcMeta.originSpacing.xyz + (vec3(q) + 0.5) * spacing) - worldPos;
+        float facing = clamp(dot(normalize(toProbe + n * 1e-3), n) * 0.5 + 0.6, 0.05, 1.0);
+        float validity = u_RcSh[probe * 4u].w;
+        float weight = ww.x * ww.y * ww.z * facing * max(validity * validity, 0.02);
+        irradiance += ShIrradiance(probe, n) * weight;
+        total += weight;
     }
-
-    return accumulatedColor;
+    irradiance /= max(total, 1e-5);
+    return true;
 }
 
 // =============================================================================
@@ -213,9 +236,19 @@ void main() {
     float wrap = translucency * lut.scatter.a;
 
     // 1. EVALUATE DIRECT LIGHTING
+    // Directional lights touch every pixel; point and spot lights come from the pixel's cluster only.
     vec3 directAccumulation = vec3(0.0);
-    for (uint i = 0; i < u_Counts.activeLightCount; ++i) {
-        DirectLight light = u_LightBuffer.lights[i];
+    uint clusterBase = uint(pc.cameraForward.w);
+    uint dirCount = min(u_Clusters[clusterBase], CLUSTER_MAX_DIR);
+    uint cluster = FindCluster(clusterBase, worldPos);
+    uint clusterOffset = u_Clusters[clusterBase + CLUSTER_BASE + cluster * 2u];
+    uint clusterCount = u_Clusters[clusterBase + CLUSTER_BASE + cluster * 2u + 1u];
+    for (uint li = 0u; li < dirCount + clusterCount; ++li) {
+        uint lightIndex = li < dirCount
+            ? u_Clusters[clusterBase + CLUSTER_DIR_BASE + li]
+            : u_Clusters[clusterBase + CLUSTER_INDEX_BASE + clusterOffset + (li - dirCount)];
+        if (lightIndex >= u_Counts.activeLightCount) continue;
+        DirectLight light = u_LightBuffer.lights[lightIndex];
         uint lightType = uint(light.position.w);
 
         vec3 L;
@@ -232,7 +265,7 @@ void main() {
 
             L = lightVec / dist;
             maxDistance = dist;
-            attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+            attenuation = RangeFalloff(dist, light.direction.w);
         } 
         else if (lightType == 2) { // Spot Light
             vec3 lightVec = light.position.xyz - worldPos;
@@ -241,7 +274,7 @@ void main() {
 
             L = lightVec / dist;
             maxDistance = dist;
-            attenuation = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+            attenuation = RangeFalloff(dist, light.direction.w);
 
             float theta = dot(-L, normalize(light.direction.xyz));
             float epsilon = light.params.x - light.params.y;
@@ -274,25 +307,16 @@ void main() {
         }
     }
 
-    // 2. EVALUATE INDIRECT LIGHTING (SH CASCADES)
-    uint cascadeIdx = 0;
-    if (distToCam > 32.0) {
-        cascadeIdx = 2;
-    } else if (distToCam > 8.0) {
-        cascadeIdx = 1;
-    }
-
-    vec3 indirectLighting = vec3(0.0);
-    if (u_Counts.activeProbeCount > 0) {
-        indirectLighting = albedo * SampleCascadeTrilinear(worldPos, N, cascadeIdx);
-    } else {
-        indirectLighting = albedo * 0.05; // Fallback ambient floor
-    }
+    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades, flat fallback outside their volume
+    vec3 irradiance;
+    vec3 ambient = SampleCascades(worldPos, N, irradiance) ? irradiance / 3.141593 : pc.ambientFallback.rgb;
+    vec3 indirectLighting = albedo * ambient * diffuseWeight;
 
     // 3. COMPOSITE DIRECT + INDIRECT
-    //out_Color = vec4(directAccumulation + indirectLighting, 1.0);
     // debugColor = N * 0.5 + 0.5;
     // debugColor = albedo;
-    debugColor = directAccumulation;
+    // debugColor = directAccumulation;
+    // debugColor = indirectLighting;
+    debugColor = directAccumulation + indirectLighting;
     out_Color = vec4(debugColor, 1.0);
 }

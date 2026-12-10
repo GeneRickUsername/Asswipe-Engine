@@ -34,3 +34,17 @@
       descriptorType: UniformBuffer
       count: 1
       stageFlags: FragmentBit
+    # Light clusters (LightClusterGrid): per-cluster light lists for the active camera
+    - binding: 8
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
+    # Radiance cascades (RadianceCascadesPass): L1 SH irradiance probes, then their grid placement
+    - binding: 9
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 10
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
