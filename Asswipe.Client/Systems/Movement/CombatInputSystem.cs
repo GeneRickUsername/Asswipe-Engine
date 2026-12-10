@@ -77,7 +77,8 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Run = InputActions.IsDown(GameAction.Run);
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         intent.Roll = InputActions.IsDown(GameAction.Roll);
-        intent.Grip = InputActions.IsDown(GameAction.Block);
+        // The right mouse button grabs walls as it always did: it is the heavy attack now, and block moved to F / L.
+        intent.Grip = InputActions.IsDown(GameAction.Block) || InputActions.IsDown(GameAction.HeavyAttack);
         if (InputActions.IsPressed(GameAction.Jump)) intent.Jump = true;
         move.Intent = intent;
     }
@@ -133,8 +134,8 @@ public sealed class CombatInputSystem : EntitySystem
 
     private static readonly GameAction[] SlotActions = { GameAction.Slot1, GameAction.Slot2, GameAction.Slot3, GameAction.Slot4, GameAction.Slot5 };
 
-    /// <summary>J / left mouse attack (hold to draw a bow), K heavy, T throw (during a swing's recovery: cut-to-throw),
-    /// L block (right mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
+    /// <summary>J / left mouse attack (hold to draw a bow), K / right mouse heavy, T throw (during a swing's recovery: cut-to-throw),
+    /// F / L block (middle mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
     /// 1-5 pick a slot, 0 unarmed, X next weapon. Default keys; all are actions.</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {
@@ -144,6 +145,12 @@ public sealed class CombatInputSystem : EntitySystem
         if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = true;
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
         if (InputActions.IsPressed(GameAction.HeavyAttack)) intent.Heavy = true;
+        // The direction held picks among the move map's moves (forward and back win over the sides).
+        intent.Direction = InputActions.IsDown(GameAction.MoveForward) ? MoveDirection.Forward
+            : InputActions.IsDown(GameAction.MoveBack) ? MoveDirection.Back
+            : InputActions.IsDown(GameAction.MoveLeft) ? MoveDirection.Left
+            : InputActions.IsDown(GameAction.MoveRight) ? MoveDirection.Right
+            : MoveDirection.Neutral;
         if (InputActions.IsPressed(GameAction.Throw)) intent.Throw = true;
         intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
         intent.Duck = InputActions.IsDown(GameAction.Crouch);

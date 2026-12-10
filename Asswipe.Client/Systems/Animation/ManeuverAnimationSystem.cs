@@ -156,6 +156,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         }
         float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
         PoseGuard(rig, in move, ev, record);
+        PoseDefense(rig, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
             && !_wallPitch.ContainsKey(rig) && !_jumpLean.ContainsKey(rig))
@@ -484,6 +485,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             ClaimClimbLimbs(rig, in move, chains);
         else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
         else if (_wall.ContainsKey(rig)) ClaimWallLimbs(rig, in move, chains);
+        else ClaimDefenseLimbs(rig, chains, ev);
         if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
             PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);
     }

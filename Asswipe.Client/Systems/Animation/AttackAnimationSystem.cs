@@ -72,7 +72,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         BlendCarry(rig, ev);
     }
 
-    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
 
     /// <summary>A new attack starting (from rest, mid recovery, or chained), or one cut off before its recovery: hold the
     /// pose the body was in (last frame's final pose) and fade it out over <see cref="TransitionTime"/>.</summary>
@@ -105,7 +105,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         Entity rig = ev.RootEntity;
         if (!rig.Has<CombatActionComponent>()) return;
         ref readonly var action = ref rig.Get<CombatActionComponent>();
-        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)) return;
+        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound)) return;
+        if (action.State == CombatActionState.Bound && !action.BindAttacker) return; // the defender just holds its guard
 
         var weapon = _combat.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
@@ -152,14 +153,38 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 windup = 1f;
                 strike = Smooth(Math.Clamp(t / 0.75f, 0f, 1f));
                 break;
+            case CombatActionState.Bound:
+                // Held where the blow met the guard (the hand's IK target is pinned to the bind rail).
+                windup = 1f;
+                strike = a.BindAttacker ? a.BindStrike : 0f;
+                break;
             case CombatActionState.Recovery:
-                // Out to locomotion. The windup fades with the strike: it sits under it, so it only shows on bones the strike
-                // pose leaves alone, and the overshoot extrapolates along windup -> strike, which is the follow-through.
-                float fade = 1f - Smooth(t);
+                // Follow-through, then out to locomotion: the strike holds (and overshoots along windup -> strike) over the
+                // first FollowHold of the recovery before it eases back. The windup fades with the strike: it sits under it,
+                // so it only shows on bones the strike pose leaves alone.
+                float fade = RecoveryFade(t);
                 windup = strike = fade;
-                follow = MathF.Sin(MathF.PI * Math.Clamp(t / 0.4f, 0f, 1f));
+                follow = MathF.Sin(MathF.PI * Math.Clamp(t / (FollowHold + 0.2f), 0f, 1f));
                 break;
         }
+    }
+
+    /// <summary>
+    /// How much a melee move owns the upper body (0..1), for layers that would otherwise sit over it (the guard): it rises
+    /// with the windup (at once for a linked move, which carries on from the last one), is whole through the strike and a
+    /// bind, and falls away over the recovery as the move eases back to the stance.
+    /// </summary>
+    public static float UpperCover(in CombatActionComponent a)
+    {
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        return a.State switch
+        {
+            CombatActionState.Windup => a.ChainCount > 1 ? 1f : Smooth(t),
+            CombatActionState.Active => 1f,
+            CombatActionState.Bound => a.BindAttacker ? 1f : 0f,
+            CombatActionState.Recovery => RecoveryFade(t),
+            _ => 0f,
+        };
     }
 
     private void Apply(in PoseEvaluationEvent ev, AttackPoseOverride? half, float windup, float strike, float follow, Func<string, bool> mask)
@@ -172,6 +197,11 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     }
 
     private static float Smooth(float t) => t * t * (3f - 2f * t);
+
+    /// <summary>Share of the recovery the strike holds for (the follow-through) before it eases back to the stance.</summary>
+    public const float FollowHold = 0.3f;
+
+    private static float RecoveryFade(float t) => 1f - Smooth(Math.Clamp((t - FollowHold) / (1f - FollowHold), 0f, 1f));
 
     /// <summary>Effector bone of a limb.</summary>
     public static string EffectorBone(AttackLimb limb) => limb switch
@@ -246,6 +276,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private static bool IsFinite(in Vector3D<double> v) => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
 
+    /// <summary>How far (m) the last landed strike's limb target was pulled back to the contact (tests, debug).</summary>
+    public float LastContactClamp;
+
     /// <summary>Moves the FABRIK targets of the limbs the override poses onto the posed effectors.</summary>
     private void PlaceTargets(Entity rig, AttackDefinition attack, in PoseEvaluationEvent ev)
     {
@@ -273,6 +306,25 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Bound on a guard: the striking hand (or foot) stays on the bind rail.
+            if (name == striker && _combat.TryBindPoint(rig, out var bindPoint)) spec.TargetPosition = bindPoint;
+            // Landed: the fist (or foot) stops on the body it hit, driving a little into it (the follow-through), instead of
+            // reaching through it when the bodies are close. The arm bends to suit.
+            else if (name == striker && _combat.TryContact(rig, out var contact, out var along))
+            {
+                var stop = contact + new Vector3D<double>(along.X, along.Y, along.Z) * _combat.FollowThroughDepth;
+                double past = Vector3D.Dot(spec.TargetPosition - stop, new Vector3D<double>(along.X, along.Y, along.Z));
+                // The hold lets go with the move's own fade over the recovery, so the limb doesn't jump back to the stance
+                // when the move ends (up close the stance itself overlaps the opponent).
+                if (rig.Has<CombatActionComponent>())
+                {
+                    ref readonly var act = ref rig.Get<CombatActionComponent>();
+                    if (act.State == CombatActionState.Recovery)
+                        past *= RecoveryFade(act.StateLength > 1e-4f ? Math.Clamp(act.StateTime / act.StateLength, 0f, 1f) : 1f);
+                }
+                if (past > 0) spec.TargetPosition -= new Vector3D<double>(along.X, along.Y, along.Z) * past;
+                LastContactClamp = (float)Math.Max(0, past);
+            }
             chains[i] = spec;
         }
     }

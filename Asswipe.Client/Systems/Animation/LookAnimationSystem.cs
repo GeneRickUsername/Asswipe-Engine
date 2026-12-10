@@ -54,6 +54,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
     {
         if (ev.Stage != PoseEvaluationStage.Overlay) return;
         Entity rig = ev.RootEntity;
+        if (rig.Has<Asswipe.Shared.Components.AI.AiComponent>() && rig.Has<CombatMovementComponent>()) { PoseAiLook(rig, ev); return; }
         if (!rig.Has<AimComponent>() || !rig.Has<CombatMovementComponent>()) return;
         var aim = rig.Get<AimComponent>();
         var move = rig.Get<CombatMovementComponent>();
@@ -106,6 +107,56 @@ public sealed partial class LookAnimationSystem : EntitySystem
             var rot = Quaternion.Concatenate(
                 Quaternion.CreateFromAxisAngle(Vector3.UnitX, -s.Pitch * pitchShare * s.Weight),
                 Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Yaw * yawShare * s.Weight));
+            RigPoseMath.RotateBoneInCharSpace(rig, bone, ev.WorkingBones, rot);
+        }
+    }
+
+    /// <summary>Largest yaw an AI's look takes up with the head (degrees); the torso takes half of it.</summary>
+    public float AiMaxYaw = 110f;
+
+    // An AI's look: the head ends up looking along it, the torso (spine + chest) turns halfway between the pelvis and the head.
+    private static readonly (string Bone, float Share)[] AiChain = { ("spine", 0.2f), ("chest", 0.3f), ("neck", 0.25f), ("head", 0.25f) };
+
+    /// <summary>
+    /// A brain's look (<see cref="Asswipe.Shared.Components.AI.AiComponent.Look"/>): the head turns to it and the torso
+    /// half as far, so the body stays where it stands while the fighter looks round, and when it turns to someone, the
+    /// head leads and the chest follows.
+    /// </summary>
+    private void PoseAiLook(Entity rig, in PoseEvaluationEvent ev)
+    {
+        var ai = rig.Get<Asswipe.Shared.Components.AI.AiComponent>();
+        var move = rig.Get<CombatMovementComponent>();
+        if (move.IsRolling || ai.Look.LengthSquared() < 1e-6f) { _state.Remove(rig); return; }
+        const float deg = MathF.PI / 180f;
+        Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
+        Vector3 flat = ai.Look - up * Vector3.Dot(ai.Look, up);
+        if (flat.LengthSquared() < 1e-6f) return;
+        float yaw = Math.Clamp(LaneMath.WrapAngle(CombatMovementSystem.YawOf(up, Vector3.Normalize(flat)) - move.Yaw), -AiMaxYaw * deg, AiMaxYaw * deg);
+        float pitch = 0f;
+        if (ai.Target != Entity.Null && SkeletonHierarchy.IsAlive(ai.Target) && ai.Target.Has<Asswipe.Shared.Components.TransformComponent>())
+        {
+            // Look at its head height, not its feet.
+            var me = rig.Get<Asswipe.Shared.Components.TransformComponent>().Position;
+            var them = ai.Target.Get<Asswipe.Shared.Components.TransformComponent>().Position;
+            Vector3 d = new((float)(them.X - me.X), (float)(them.Y - me.Y), (float)(them.Z - me.Z));
+            float h = Vector3.Dot(d, up), r = (d - up * h).Length();
+            if (r > 0.3f) pitch = Math.Clamp(MathF.Atan2(h, r), -MaxPitch * deg, MaxPitch * deg);
+        }
+        float weight = move.Maneuver == Maneuver.None ? 1f : 0f;
+        float k = 1f - MathF.Exp(-Response * 0.6f * MathF.Max(0f, ev.DeltaTime));
+        (float Yaw, float Pitch, float Weight) s = _state.TryGetValue(rig, out var prev) ? prev : (yaw, pitch, weight);
+        s = (s.Yaw + (yaw - s.Yaw) * k, s.Pitch + (pitch - s.Pitch) * k, s.Weight + (weight - s.Weight) * k);
+        _state[rig] = s;
+        if (s.Weight < 0.01f || (MathF.Abs(s.Yaw) < 1e-3f && MathF.Abs(s.Pitch) < 1e-3f)) return;
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        foreach (var (name, share) in AiChain)
+        {
+            if (!_bones.TryGetValue(name, out var bone)) continue;
+            bool head = name is "neck" or "head";
+            var rot = Quaternion.Concatenate(
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, -s.Pitch * (head ? 0.4f : 0.1f) * s.Weight),
+                Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Yaw * share * s.Weight));
             RigPoseMath.RotateBoneInCharSpace(rig, bone, ev.WorkingBones, rot);
         }
     }

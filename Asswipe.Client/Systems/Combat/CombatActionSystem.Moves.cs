@@ -1,0 +1,405 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Combat;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>
+/// The move map and the synchronous guard.
+///
+/// <para><b>Move map.</b> A weapon with <see cref="CombatWeaponPrototype.Moves"/> fights from a map of moves instead of a fixed
+/// combo. From the guard stance, attack (light) or heavy picks one of the starting moves by the button, the direction held
+/// (forward, back, left, right) and the range to the opponent. Pressing again during a move queues the next press, and when
+/// the move's recovery opens, the press picks from that move's <see cref="AttackDefinition.Next"/> links (a jab links on to
+/// the cross, the hook or the kick, and so on). Every timing runs at the character's agility.</para>
+///
+/// <para><b>Synchronous guard.</b> Holding block brings the guard up over the weapon's
+/// <see cref="CombatWeaponPrototype.GuardRaiseTime"/> at the defender's agility; it only counts once it is up, so a slow
+/// defender can be too late and the blow lands. When an unarmed blow meets a guard that is up, the two clash: the attacker's
+/// strength (times the move's power) against the defender's (times the guard's). Overwhelmingly stronger and the blow drives
+/// through: it hits the guarding arm and carries on into the body (both through the damage and hit-reaction physics), and
+/// the defender staggers. Much weaker and it bounces off (the attacker's arm recoils). Otherwise the limbs bind on the
+/// guard's rail for the move's bind time: the striking hand is held on the rail, at the point it met (or sliding along it
+/// when the rail slides), then the attacker recovers.</para>
+/// </summary>
+public sealed partial class CombatActionSystem
+{
+    /// <summary>Last clash (tests, debug): the outcome, the strength ratio, and the bind rail's world point.</summary>
+    public (ClashOutcome Outcome, float Ratio, Vector3D<double> Point) LastClash { get => _lastClash; private set { _lastClash = value; ClashCount++; } }
+    private (ClashOutcome, float, Vector3D<double>) _lastClash;
+    /// <summary>Clashes so far (tests, debug).</summary>
+    public int ClashCount { get; private set; }
+
+    /// <summary>Last move picked (tests, debug): its name and whether it was chained from another.</summary>
+    public (string Name, bool Chained) LastMove { get; private set; } = (string.Empty, false);
+
+    private sealed class Bind
+    {
+        public Entity Defender;
+        public Entity Bone;
+        public GuardRail Rail = new();
+        public float T0;
+    }
+
+    private readonly Dictionary<Entity, Bind> _binds = new();
+
+    // =========================================================================================================
+    // Picking moves
+    // =========================================================================================================
+
+    /// <summary>
+    /// The best move among <paramref name="candidates"/> for a press: a move whose range window holds the opponent wins
+    /// whatever the button; otherwise the button must match and the direction must match (exact or side beats any).
+    /// Returns -1 when none fits.
+    /// </summary>
+    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir)
+    {
+        float dist = -1f;
+        int best = -1;
+        float bestScore = float.MinValue;
+        foreach (int i in candidates)
+        {
+            if (i < 0 || i >= w.Moves.Count) continue;
+            var m = w.Moves[i];
+            float score;
+            if (m.HasRange)
+            {
+                if (dist < 0f) dist = NearestOpponent(e, out _);
+                if (dist >= m.MinRange && dist <= m.MaxRange) { score = 10f; goto scored; }
+            }
+            if (m.Input != input) continue;
+            if (m.Direction == MoveDirection.Any) score = 1f;
+            else if (m.Direction == dir || (m.Direction == MoveDirection.Side && dir is MoveDirection.Left or MoveDirection.Right)) score = 3f;
+            else continue;
+            // A range move out of its window is only a fallback.
+            if (m.HasRange) score -= 0.5f;
+            scored:
+            if (score > bestScore) { bestScore = score; best = i; }
+        }
+        return best;
+    }
+
+    private IEnumerable<int> Starters(CombatWeaponPrototype w)
+    {
+        for (int i = 0; i < w.Moves.Count; i++) if (w.Moves[i].Start) yield return i;
+    }
+
+    private IEnumerable<int> Links(CombatWeaponPrototype w, int from)
+    {
+        if (from < 0 || from >= w.Moves.Count) yield break;
+        foreach (var name in w.Moves[from].Next)
+        {
+            int i = w.MoveIndex(name);
+            if (i >= 0) yield return i;
+        }
+    }
+
+    private void StartMove(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
+    {
+        ClearContact(e);
+        a.QueuedStart = false;
+        a.Blocking = false;
+        a.ComboIndex = index;
+        a.HeavyAttack = false;
+        a.ChainQueued = a.ThrowQueued = false;
+        a.ChainCount = chained ? a.ChainCount + 1 : 1;
+        var atk = w.Moves[index];
+        LastMove = (atk.Name, chained);
+        float d = NearestOpponent(e, out var target);
+        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches.
+        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - RangedContactDistance - atk.Lunge, 0f, 0.8f) : 0f;
+        LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
+        SquareUp(e, target);
+        Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
+    }
+
+    /// <summary>Centre-to-centre distance (m) at which a kick lands with the leg out (its lunge makes up the rest).</summary>
+    public float RangedContactDistance = 1.1f;
+
+    private static void EndMoves(ref CombatActionComponent a)
+    {
+        a.QueuedStart = false;
+        a.State = CombatActionState.Idle;
+        a.ComboIndex = 0;
+        a.HeavyAttack = false;
+        a.ChainQueued = a.ThrowQueued = false;
+    }
+
+    /// <summary>Turns to face <paramref name="target"/> (the strike goes along the facing).</summary>
+    private static void SquareUp(Entity e, Entity target)
+    {
+        if (target == Entity.Null || !e.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>()) return;
+        var me = e.Get<TransformComponent>().Position;
+        var them = target.Get<TransformComponent>().Position;
+        ref var move = ref e.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+        Vector3 up = Up(e.Get<TransformComponent>());
+        Vector3 to = (them - me).ToFloat();
+        to -= up * Vector3.Dot(to, up);
+        if (to.LengthSquared() < 1e-4f) return;
+        move.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
+        ref var t = ref e.Get<TransformComponent>();
+        t.Rotation = Asswipe.Shared.Movement.CombatMovementSystem.Orientation(up, move.Yaw);
+    }
+
+    /// <summary>The move-map part of <see cref="Step"/>. True when it handled the state this frame.</summary>
+    private bool StepMoves(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, in CombatActionIntent intent)
+    {
+        bool pressed = intent.Attack || intent.Heavy;
+        var input = intent.Heavy ? MoveInput.Heavy : MoveInput.Light;
+        switch (a.State)
+        {
+            case CombatActionState.Windup or CombatActionState.Active:
+                if (pressed) { a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction; }
+                return false; // the shared windup / active code runs the move
+
+            case CombatActionState.Recovery:
+            {
+                // One press is queued (the last one wins) and goes when this move has played out to its link point: a
+                // linked move then, or, when the move has no link for it, a fresh start once the recovery is over.
+                if (pressed) { a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction; }
+                if (a.ChainQueued && !a.QueuedStart && a.StateTime >= LinkPoint * a.StateLength)
+                {
+                    int next = PickMove(e, w, Links(w, a.ComboIndex), a.QueuedInput, a.QueuedDirection);
+                    if (next >= 0) { StartMove(e, ref a, w, next, chained: true); return true; }
+                    a.QueuedStart = true;
+                }
+                if (a.StateTime >= a.StateLength)
+                {
+                    bool queued = a.ChainQueued;
+                    var qi = a.QueuedInput; var qd = a.QueuedDirection;
+                    EndMoves(ref a);
+                    if (queued)
+                    {
+                        int start = PickMove(e, w, Starters(w), qi, qd);
+                        if (start >= 0) StartMove(e, ref a, w, start, chained: false);
+                    }
+                }
+                return true;
+            }
+
+            case CombatActionState.Idle:
+            {
+                if (!pressed || (a.Blocking && intent.Block)) return false;
+                int start = PickMove(e, w, Starters(w), input, intent.Direction);
+                if (start < 0) return false;
+                StartMove(e, ref a, w, start, chained: false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // =========================================================================================================
+    // Bind state
+    // =========================================================================================================
+
+    private void StepBound(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? weapon)
+    {
+        if (a.StateTime < a.StateLength) return;
+        if (a.BindAttacker)
+        {
+            _binds.Remove(e);
+            var atk = CurrentAttack(weapon, a);
+            a.BindAttacker = false;
+            a.BindWith = Entity.Null;
+            Enter(ref a, CombatActionState.Recovery, atk != null ? AttackChain.Timing(atk).Recovery : 0.2f);
+            a.ChainQueued = false;
+        }
+        else
+        {
+            a.BindWith = Entity.Null;
+            a.State = CombatActionState.Idle;
+        }
+    }
+
+    /// <summary>Where a bound attacker's striking limb is held (world), or false when it is not bound.</summary>
+    public bool TryBindPoint(Entity attacker, out Vector3D<double> point)
+    {
+        point = default;
+        if (!_binds.TryGetValue(attacker, out var b) || !SkeletonHierarchy.IsAlive(b.Bone) || !attacker.Has<CombatActionComponent>()) return false;
+        ref var a = ref attacker.Get<CombatActionComponent>();
+        if (a.State != CombatActionState.Bound || !a.BindAttacker) return false;
+        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        float t = b.Rail.Slide ? b.T0 + (1f - b.T0) * progress * progress * (3f - 2f * progress) : b.T0;
+        RailWorld(b.Bone, b.Rail, out var start, out var along);
+        point = start + (along * t).ToDouble();
+        return true;
+    }
+
+    private static void RailWorld(Entity bone, GuardRail rail, out Vector3D<double> start, out Vector3 along)
+    {
+        var world = SkeletonHierarchy.ComputeWorldMatrix(bone);
+        var rot = BoneColliderMath.ExtractRotation(world);
+        start = world.GetTranslation() + Vector3.Transform(rail.Offset, rot).ToDouble();
+        along = Vector3.Transform(rail.Vector, rot);
+    }
+
+    // =========================================================================================================
+    // Clash
+    // =========================================================================================================
+
+    private readonly Dictionary<string, Entity> _clashBones = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// An unarmed blow meeting a guard that is up. Returns false when the guard does not cover it (the hit lands as
+    /// usual); true when the clash settled it.
+    /// </summary>
+    private bool TryClash(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, in CharacterRayHit hit,
+        DamageInput input, Vector3D<double> tip)
+    {
+        Entity target = hit.Target;
+        if (!target.Has<CombatActionComponent>()) return false;
+        var defender = _damage.DefenderOf(target, out var guard, hit.Point.ToFloat());
+        if (guard == null) return false;
+        var outcome = DefenseRules.Resolve(defender, input, hit.Collider.Zone, out _);
+        // Bare-handed, the arms are the guard: a blow that meets a guarding arm from the front is on the guard even when it
+        // lands outside the guard zone's box (the fists cover the face, above the mid zone).
+        bool onArm = IsArm(hit.Bone);
+        bool frontal = Vector3.Dot(-input.Direction, defender.Facing) > MathF.Cos(guard.GuardArcDegrees * 0.5f * MathF.PI / 180f);
+        // The raised forearms also cover what is right behind them (head, neck, upper chest): a fist (thin, unlike the old
+        // wide sweep) can reach those past the arms' colliders, but not past a real guard.
+        bool behindArms = hit.Bone is "head" or "neck" or "chest";
+        if (outcome == DefenseOutcome.None && defender.Blocking && (onArm || behindArms) && frontal) outcome = DefenseOutcome.Blocked;
+        // A kick checked by the raised shin (the auto-defence's check) is on the guard too.
+        ref readonly var ta = ref target.Get<CombatActionComponent>();
+        bool checkedLeg = ta.Defense == AutoDefense.Check && ta.Blocking && ta.GuardRaise >= 0.999f && IsLeg(hit.Bone);
+        if (outcome == DefenseOutcome.None && checkedLeg) outcome = DefenseOutcome.Blocked;
+        if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
+
+        float attack = AttributesComponent.StrengthOf(e) * atk.Power;
+        float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower);
+        float ratio = attack / hold;
+        Vector3 dir = input.Direction;
+
+        SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+        // The guarding arm nearest the blow.
+        Entity arm = Entity.Null;
+        string armName = string.Empty;
+        double nearest = double.MaxValue;
+        foreach (var name in new[] { "forearm.L", "forearm.R" })
+        {
+            if (!_clashBones.TryGetValue(name, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
+            double d = (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - hit.Point).Length;
+            if (d < nearest) { nearest = d; arm = b; armName = name; }
+        }
+
+        // A shin checking a kick holds more than forearms do (it takes half again the strength to drive through it).
+        if (checkedLeg && ratio < guard.OverwhelmRatio * 1.5f) ratio = MathF.Min(ratio, guard.BounceRatio * 0.99f);
+        if (ratio >= guard.OverwhelmRatio)
+        {
+            // Through the guard: the arm takes the blow, the rest carries on into the body behind it.
+            LastClash = (ClashOutcome.FollowThrough, ratio, hit.Point);
+            var through = input;
+            through.IgnoreGuard = true;
+            if (arm != Entity.Null)
+            {
+                var armPoint = SkeletonHierarchy.ComputeWorldMatrix(arm).GetTranslation();
+                var from = armPoint - (dir * 0.45f).ToDouble();
+                if (_damage.Raycast(from, dir, 0.7f, out var armHit, e, 0.06f) && armHit.Target == target)
+                {
+                    var armBlow = through;
+                    armBlow.BaseDamage *= 0.6f;
+                    _damage.ApplyHit(armHit, armBlow, e);
+                }
+            }
+            // What is left carries on past the arms into the body behind them (the vitals: head, neck, chest, belly).
+            float carry = Math.Clamp(1f - guard.OverwhelmRatio / (ratio * 1.6f), 0.25f, 1f);
+            var onBody = through;
+            onBody.BaseDamage *= carry;
+            onBody.MassKg *= carry;
+            Stagger(target, 1f, 0f);
+            var start = hit.Point - (dir * 0.25f).ToDouble();
+            if (_damage.Raycast(start, dir, 1.0f, out var bodyHit, e, 0.1f, IsBody) && bodyHit.Target == target)
+                _damage.ApplyHit(bodyHit, onBody, e);
+            else if (!IsArm(hit.Bone))
+                _damage.ApplyHit(hit, onBody, e);
+            return true;
+        }
+
+        if (ratio < guard.BounceRatio)
+        {
+            // Bounces off: the striking arm recoils, the guard barely moves.
+            LastClash = (ClashOutcome.Bounce, ratio, hit.Point);
+            // The striking arm recoils in the animation (the crossfade out of the cut-off strike, see Stagger), not by
+            // throwing it into a partial ragdoll, which left bare arms flopping about after the clash.
+            if (arm != Entity.Null)
+                _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.2f, 0f, HitFlags.Blocked));
+            Stagger(e, 0.6f, 0f);
+            return true;
+        }
+
+        // Bind: the blow is held on the guard's rail.
+        GuardRail? railDef = null;
+        Entity railBone = Entity.Null;
+        float bestT = 0f;
+        double bestGap = double.MaxValue;
+        foreach (var rail in guard.GuardRails)
+        {
+            if (!_clashBones.TryGetValue(rail.Bone, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
+            RailWorld(b, rail, out var start, out var along);
+            float len2 = along.LengthSquared();
+            float t = len2 > 1e-8f ? Math.Clamp(Vector3.Dot((tip - start).ToFloat(), along) / len2, 0f, 1f) : 0f;
+            double gap = (start + (along * t).ToDouble() - tip).Length;
+            if (gap < bestGap) { bestGap = gap; railDef = rail; railBone = b; bestT = t; }
+        }
+        if (railDef == null)
+        {
+            // No rails: hold at the arm.
+            railDef = new GuardRail { Bone = armName, Vector = Vector3.Zero };
+            railBone = arm;
+            bestT = 0f;
+        }
+        if (railBone == Entity.Null) { Stagger(e, 0.4f, 0f); LastClash = (ClashOutcome.Bounce, ratio, hit.Point); return true; }
+
+        LastClash = (ClashOutcome.Bind, ratio, hit.Point);
+        Weights(a, out float strike);
+        _binds[e] = new Bind { Defender = target, Bone = railBone, Rail = railDef, T0 = bestT };
+        float bindTime = atk.BindTime;
+        a.BindAttacker = true;
+        a.BindWith = target;
+        a.BindStrike = strike;
+        a.ChainQueued = false;
+        Enter(ref a, CombatActionState.Bound, bindTime);
+        ref var d2 = ref target.Get<CombatActionComponent>();
+        d2.BindAttacker = false;
+        d2.BindWith = e;
+        // The defender's timer runs at its own agility; scale so both let go together.
+        Enter(ref d2, CombatActionState.Bound, bindTime * MathF.Max(0.1f, d2.Speed) / MathF.Max(0.1f, a.Speed));
+        if (arm != Entity.Null)
+            _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.25f, 0f, HitFlags.Blocked));
+        TryBindPoint(e, out var p);
+        _lastClash = (ClashOutcome.Bind, ratio, p);
+        return true;
+    }
+
+    private static bool IsArm(string bone) => bone.Contains("arm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal)
+        || bone.StartsWith("finger", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal);
+    private static bool IsLeg(string bone) => bone.StartsWith("shin", StringComparison.Ordinal) || bone.StartsWith("thigh", StringComparison.Ordinal)
+        || bone.StartsWith("foot", StringComparison.Ordinal);
+    private static bool IsBody(string bone) => !IsArm(bone) && !bone.StartsWith("shoulder", StringComparison.Ordinal);
+
+    private static void Weights(in CombatActionComponent a, out float strike)
+    {
+        Asswipe.Client.Systems.Animation.AttackAnimationSystem.Weights(a, out _, out strike, out _);
+    }
+
+    private static string EffectorBone(AttackLimb limb) => Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(limb);
+}
+
+public enum ClashOutcome : byte
+{
+    None = 0,
+    FollowThrough,
+    Bounce,
+    Bind,
+}

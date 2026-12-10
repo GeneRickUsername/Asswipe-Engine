@@ -34,6 +34,27 @@ public sealed partial class FABRIKSolverSystem
         return Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(SocketRotation(in spec)), target));
     }
 
+    /// <summary>
+    /// The source bone's limit on a two-bone chain: the upper link may turn only so far from where it started (the cone or
+    /// hinge on the source bone). When it was turned back, the lower link re-aims at <paramref name="wrist"/> under the
+    /// middle joint's limit, and the bend normal follows.
+    /// </summary>
+    private void LimitSource(Vector3 wrist, ref Vector3 bendNormal)
+    {
+        _rootReference = Vector3.Zero;
+        if (_limits[0].Type == IKConstraintType.None) return;
+        _rootReference = _initialPositions[1] - _initialPositions[0];
+        if (!FabrikSolver.TryNormalize(_rootReference, out var reference) || !FabrikSolver.TryNormalize(_tbPositions[1] - _tbPositions[0], out var upper)) return;
+        Vector3 limited = FabrikSolver.ConstrainDirection(reference, upper, _limits[0]);
+        if (!FabrikSolver.IsFinite(limited) || Vector3.Dot(limited, upper) > 1f - 1e-6f) return;
+        _tbPositions[1] = _tbPositions[0] + limited * _tbLengths[0];
+        if (FabrikSolver.TryNormalize(wrist - _tbPositions[1], out var lower))
+            _tbPositions[2] = _tbPositions[1] + lower * _tbLengths[1];
+        FabrikSolver.ApplyLimit(_tbPositions, _tbLengths, _limits.AsSpan(0, 3), 1);
+        Vector3 normal = Vector3.Cross(_tbPositions[1] - _tbPositions[0], _tbPositions[2] - _tbPositions[1]);
+        if (FabrikSolver.TryNormalize(normal, out normal)) bendNormal = Vector3.Dot(normal, bendNormal) < 0f ? -normal : normal;
+    }
+
     private static Quaternion SocketRotation(in FabrikChainSpec spec) =>
         spec.EffectorSocketRotation.LengthSquared() > 1e-8f && FabrikSolver.IsFinite(spec.EffectorSocketRotation)
             ? Quaternion.Normalize(spec.EffectorSocketRotation)
@@ -105,8 +126,16 @@ public sealed partial class FABRIKSolverSystem
             result = FabrikSolver.SolveTwoBone(_tbPositions, _tbLengths, wrist, settings, avoid, spec.Tolerance, out bendNormal, ref turn);
             spec.AvoidTurn = turn;
             if (result == FabrikSolver.Result.Skipped) return;
+            LimitSource(wrist, ref bendNormal);
 
-            if (!effectorWorld.HasValue || cone <= 0f || effectorDirLocal == Vector3.Zero) break;
+            if (!effectorWorld.HasValue) break;
+            // The end bone's own limit against the last link, then the chain's wrist cone.
+            _positions[1] = _tbPositions[1];
+            _positions[2] = _tbPositions[2];
+            var endLimited = LimitEnd(rigEntity, chain, 3, effectorWorld);
+            bool endMoved = endLimited.HasValue && Quaternion.Dot(endLimited.Value, effectorWorld.Value) < 1f - 1e-7f;
+            effectorWorld = endLimited;
+            if (cone <= 0f || effectorDirLocal == Vector3.Zero) { if (endMoved && spec.TargetIsSocket) continue; break; }
             if (!FabrikSolver.TryNormalize(_tbPositions[2] - _tbPositions[1], out var forearm)) break;
             Vector3 handDir = Vector3.Transform(effectorDirLocal, effectorWorld.Value);
             Vector3 limited = FabrikSolver.ConstrainCone(forearm, handDir, cone);
@@ -116,6 +145,7 @@ public sealed partial class FABRIKSolverSystem
 
         _positions[1] = _tbPositions[1];
         _positions[2] = _tbPositions[2];
+        if (!effectorWorld.HasValue) _endDirection = Vector3.Zero;
 
         WriteTwoBoneRotations(chain, parentOfRootRotation, hingeLocal, bendNormal, effectorWorld);
 

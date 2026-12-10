@@ -80,6 +80,77 @@ public sealed class CombatWeaponPrototype : IPrototype
     public List<ArmorLayerDefinition> ShieldLayers = new();
 
     public bool IsRanged => Kind is WeaponKind.Firearm or WeaponKind.Bow;
+
+    // ------------------------------------------------------------------------------------------------ move map
+    /// <summary>
+    /// The move map. When set it replaces <see cref="Combo"/>/<see cref="Heavy"/>: pressing attack picks one of the
+    /// <see cref="AttackDefinition.Start"/> moves by the input (light or heavy), the direction held and the range to the
+    /// opponent; pressing again during a move picks from that move's <see cref="AttackDefinition.Next"/> links.
+    /// </summary>
+    public List<AttackDefinition> Moves = new();
+
+    // ------------------------------------------------------------------------------------------------ synchronous guard
+    /// <summary>Seconds for the guard to come up from the stance at agility 1001 (0 = instant). The guard only counts
+    /// once it is up, so a slow defender can be too late.</summary>
+    public float GuardRaiseTime = 0f;
+    /// <summary>Strength the guard meets a blow with (times the defender's strength factor).</summary>
+    public float GuardPower = 1f;
+    /// <summary>Attacker-to-defender strength ratio at or above which the blow drives through the guard: it lands on the
+    /// guarding arm and carries on into the body.</summary>
+    public float OverwhelmRatio = 1.6f;
+    /// <summary>Ratio below which the blow bounces off the guard (the attacker recoils). Between the two the limbs bind.</summary>
+    public float BounceRatio = 0.75f;
+    /// <summary>Rails the guard binds along: a socket (bone and offset) and a vector giving the rail's length and
+    /// direction in that bone's frame.</summary>
+    public List<GuardRail> GuardRails = new();
+
+    public bool HasMoves => Moves is { Count: > 0 };
+
+    public AttackDefinition? Move(string name)
+    {
+        foreach (var m in Moves) if (m.Name == name) return m;
+        return null;
+    }
+
+    public int MoveIndex(string name)
+    {
+        for (int i = 0; i < Moves.Count; i++) if (Moves[i].Name == name) return i;
+        return -1;
+    }
+}
+
+/// <summary>
+/// A bind rail (<c>{ bone, offset, vector, slide }</c>): a segment from the socket (bone + offset, in the bone's frame)
+/// along <see cref="Vector"/>. A blow that binds is held against it: at the point it met (no slide), or sliding along it to
+/// the end over the bind (slide).
+/// </summary>
+public sealed class GuardRail
+{
+    public string Name = string.Empty;
+    public string Bone = string.Empty;
+    public System.Numerics.Vector3 Offset;
+    public System.Numerics.Vector3 Vector = new(0f, 0.25f, 0f);
+    public bool Slide;
+}
+
+/// <summary>Which button picks a move.</summary>
+public enum MoveInput : byte
+{
+    Light = 0,
+    Heavy,
+}
+
+/// <summary>The direction held when a move is picked (relative to the character: forward is the way it faces).</summary>
+public enum MoveDirection : byte
+{
+    Any = 0,
+    Neutral,
+    Forward,
+    Back,
+    Left,
+    Right,
+    /// <summary>Left or right.</summary>
+    Side,
 }
 
 public enum AttackHeight : byte
@@ -127,6 +198,26 @@ public sealed class AttackDefinition
     public float TimeScale = 1f;
 
     public bool HasChain => Steps is { Count: > 0 };
+
+    // ------------------------------------------------------------------------------------------------ move map
+    /// <summary>A starting move: picked from the guard stance (no move running).</summary>
+    public bool Start;
+    /// <summary>The button that picks it.</summary>
+    public MoveInput Input = MoveInput.Light;
+    /// <summary>The direction to hold (Any = whatever is held).</summary>
+    public MoveDirection Direction = MoveDirection.Any;
+    /// <summary>Moves this one connects to: pressing during it picks among these.</summary>
+    public List<string> Next = new();
+    /// <summary>Range window to the opponent (m, centre to centre). With one, the move is preferred whenever the opponent is
+    /// in the window, whichever button is pressed (the kick for an opponent out of punching range).</summary>
+    public float MinRange = 0f;
+    public float MaxRange = 0f;
+    /// <summary>How hard the move drives into a guard (times the attacker's strength factor).</summary>
+    public float Power = 1f;
+    /// <summary>Seconds the limbs stay bound when the blow binds on a guard rail.</summary>
+    public float BindTime = 0.4f;
+
+    public bool HasRange => MaxRange > 0f;
 }
 
 /// <summary>Which body half a pose step drives.</summary>

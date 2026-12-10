@@ -122,7 +122,8 @@ public sealed class DamageSystem : EntitySystem
     }
 
     /// <summary>Ray (or sphere sweep) against every character's bone colliders. Nearest hit wins.</summary>
-    public bool Raycast(Vector3D<double> origin, Vector3 direction, float maxDistance, out CharacterRayHit hit, Entity ignore = default, float sweepRadius = 0f)
+    public bool Raycast(Vector3D<double> origin, Vector3 direction, float maxDistance, out CharacterRayHit hit, Entity ignore = default, float sweepRadius = 0f,
+        Func<string, bool>? boneFilter = null)
     {
         hit = default;
         Vector3 dir = Vector3.Normalize(direction);
@@ -146,6 +147,7 @@ public sealed class DamageSystem : EntitySystem
 
             foreach (var def in profile.Bodies)
             {
+                if (boneFilter != null && !boneFilter(def.Bone)) continue;
                 if (!bones.TryGetValue(def.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
                 var pose = BoneColliderMath.GetWorldPose(bone.Get<TransformComponent>().WorldMatrix, def);
                 if (!BoneColliderMath.Raycast(def, pose, origin, dir, best, out var h, sweepRadius) || h.Distance >= best) continue;
@@ -232,7 +234,8 @@ public sealed class DamageSystem : EntitySystem
 
         // 1. Defense: evasion, ducking, guard (see DefenseRules).
         var defender = DefenderOf(target, out var guard, hit.Point.ToFloat());
-        var defense = DefenseRules.Resolve(defender, input, zone, out var detail);
+        DefenseDetail detail = default;
+        var defense = input.IgnoreGuard ? DefenseOutcome.None : DefenseRules.Resolve(defender, input, zone, out detail);
         LastDefense = detail;
         if (defense != DefenseOutcome.None)
         {
@@ -370,7 +373,8 @@ public sealed class DamageSystem : EntitySystem
         {
             ref var action = ref target.Get<CombatActionComponent>();
             state.Ducking |= action.Ducking;
-            state.Blocking = action.Blocking && !action.Staggered;
+            // The guard counts once it is up (it rises at the defender's agility), so a slow guard can be too late.
+            state.Blocking = action.Blocking && !action.Staggered && action.GuardRaise >= 0.999f;
             state.BlockTime = action.BlockTime;
         }
         if (target.Has<LoadoutComponent>())

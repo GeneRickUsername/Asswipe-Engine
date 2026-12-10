@@ -69,10 +69,26 @@ public sealed partial class ProceduralLocomotionSystem
             }
         }
 
+        // A brain looks where it is looking (AiComponent.Look: its scan, or the enemy it turns to), with the head turned
+        // well round from the pelvis; the torso takes half of it (LookAnimationSystem), the body stays put.
+        float maxYaw = settings.MaxYaw;
+        if (rig.Has<Asswipe.Shared.Components.AI.AiComponent>())
+        {
+            var ai = rig.Get<Asswipe.Shared.Components.AI.AiComponent>();
+            if (ai.Look.LengthSquared() > 0.5f && FabrikSolver.IsFinite(ai.Look))
+            {
+                Vector3 look = Vector3.Normalize(ai.Look);
+                // Keep the pitch toward a look target (an enemy's head), turn to the brain's look direction.
+                float rise = mvLookRise(rig, headPos);
+                wanted = Vector3.Normalize(look - up * Vector3.Dot(look, up) + up * rise);
+                maxYaw = MathF.Max(maxYaw, AiHeadMaxYaw);
+            }
+        }
+
         // Limit the turn relative to the body (rig frame: +X left, +Y up, +Z forward).
         Vector3 local = Vector3.Transform(wanted, Quaternion.Inverse(rootRot));
         const float k = MathF.PI / 180f;
-        float yaw = Math.Clamp(MathF.Atan2(local.X, local.Z), -settings.MaxYaw * k, settings.MaxYaw * k);
+        float yaw = Math.Clamp(MathF.Atan2(local.X, local.Z), -maxYaw * k, maxYaw * k);
         float pitch = Math.Clamp(MathF.Asin(Math.Clamp(local.Y, -1f, 1f)), -settings.MaxPitchDown * k, settings.MaxPitchUp * k);
         Vector3 limited = Vector3.Transform(new Vector3(MathF.Sin(yaw) * MathF.Cos(pitch), MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch)), rootRot);
 
@@ -99,6 +115,23 @@ public sealed partial class ProceduralLocomotionSystem
         spec.HasTargetRotation = true;
         spec.TargetIsSocket = false;
         source.Chains[chain] = spec;
+    }
+
+    /// <summary>How far round (degrees) a brain's head may turn from its body.</summary>
+    public float AiHeadMaxYaw = 110f;
+
+    /// <summary>The rise (tan of the pitch) toward the brain's target's head, or 0.</summary>
+    private static float mvLookRise(Entity rig, Vector3D<double> headPos)
+    {
+        var ai = rig.Get<Asswipe.Shared.Components.AI.AiComponent>();
+        if (ai.Target == Entity.Null || !SkeletonHierarchy.IsAlive(ai.Target) || !ai.Target.Has<TransformComponent>()) return 0f;
+        if (!rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>()) return 0f;
+        var mv = rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+        if (!mv.HasLookTarget) return 0f;
+        Vector3 d = (mv.LookTarget - headPos).ToFloat();
+        Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Get<TransformComponent>().Rotation);
+        float h = Vector3.Dot(d, up), r = (d - up * h).Length();
+        return r > 0.2f ? Math.Clamp(h / r, -1.5f, 1.5f) : 0f;
     }
 
     /// <summary>World position and rotation of <paramref name="bone"/> from the evaluated pose (bones the pose has) and

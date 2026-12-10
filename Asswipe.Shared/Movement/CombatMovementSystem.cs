@@ -298,6 +298,8 @@ public sealed class CombatMovementSystem : EntitySystem
         if (intent.Roll && move.Maneuver is not (Maneuver.Roll or Maneuver.AirFlip) && !runRoll) intent.Duck = true;
         float speed = RampedSpeed(ref move, intent, dt);
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
+        // Agility: footwork speed (the square root, so a fast fighter is quicker on its feet without sprinting like a car).
+        speed *= MathF.Sqrt(Asswipe.Shared.Components.Body.AttributesComponent.AgilityOf(entity));
 
         // The direction the keys push this frame (unit, ground plane; zero with nothing held). Overgrowth movement reads them
         // relative to the camera; everything else relative to the body (tank) or the track.
@@ -789,7 +791,7 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             Vector3 toTarget = (move.FaceTarget - pos).ToFloat();
             toTarget -= up * Vector3.Dot(toTarget, up);
-            if (toTarget.LengthSquared() > 1e-4f)
+            if (toTarget.LengthSquared() > 1e-4f && !move.Committed)
             {
                 float delta = LaneMath.WrapAngle(YawOf(up, toTarget) - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
                 move.Yaw += Math.Clamp(delta, -10f * dt, 10f * dt);
@@ -1057,9 +1059,29 @@ public sealed class CombatMovementSystem : EntitySystem
         }
 
         float target = CrouchTarget(move, intent.Duck);
-        if (move.CrouchHold > 0f) { move.CrouchHold = MathF.Max(0f, move.CrouchHold - dt); target = 1f; }
+        if (move.CrouchHold > 0f)
+        {
+            move.CrouchHold = MathF.Max(0f, move.CrouchHold - dt);
+            target = 1f;
+            // A get-up's hold letting go: release the spring with a push up, so the body springs off the crouch to its feet.
+            if (move.CrouchHold <= 0f && move.GetUpSpring)
+            {
+                move.CrouchVelocity = -move.GetUpSpringKick;
+                move.GetUpStanding = 0.9f;
+                target = CrouchTarget(move, intent.Duck);
+            }
+        }
+        if (move.CrouchHold <= 0f) move.GetUpSpring = false;
         move.CrouchRest = target;
-        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, move.CrouchFrequency, move.CrouchDamping, dt);
+        // Standing up out of a get-up: a softer spring, so the rise has a body's pace and a small bounce at the top.
+        float frequency = move.CrouchFrequency;
+        if (move.GetUpStanding > 0f)
+        {
+            move.GetUpStanding = MathF.Max(0f, move.GetUpStanding - dt);
+            if (intent.Duck || move.Maneuver != Maneuver.None) move.GetUpStanding = 0f;
+            else frequency = MathF.Min(frequency, move.GetUpStandFrequency);
+        }
+        Asswipe.Shared.Animation.SpringDamper.Step(ref move.Crouch, ref move.CrouchVelocity, target, frequency, move.CrouchDamping, dt);
         move.Crouch = Math.Clamp(move.Crouch, -0.25f, 1.3f);
     }
 
@@ -1078,9 +1100,12 @@ public sealed class CombatMovementSystem : EntitySystem
         move.GetUpTime = 0f;
         // Face down or up: lying in that key while the ragdoll blends out, turning up off the floor into the crouch, then
         // the crouch spring stands the body. Without a kind: straight from the ragdoll's snapshot into the crouch.
+        // The spring lets go at GetUpSpringAt of the rise (about 80%), so the stand overlaps the end of the turn up into the
+        // crouch and the body springs off it instead of stopping in the crouch first.
         move.CrouchHold = quick ? 0f
-            : move.GetUpKind != GetUpKind.None ? move.GetUpHold + move.GetUpRise + 0.05f
+            : move.GetUpKind != GetUpKind.None ? move.GetUpHold + move.GetUpRise * Math.Clamp(move.GetUpSpringAt, 0f, 1f)
             : MathF.Max(0f, settle) + 0.35f;
+        move.GetUpSpring = !quick;
     }
 
     private void Initialize(Entity entity, ref CombatMovementComponent move, in TransformComponent transform, Vector3 up)
@@ -1121,6 +1146,7 @@ public sealed class CombatMovementSystem : EntitySystem
             CombatActionState.Windup or CombatActionState.Active => 0.35f,
             CombatActionState.Recovery or CombatActionState.Throwing => 0.6f,
             CombatActionState.Reloading or CombatActionState.Drawing => 0.7f,
+            CombatActionState.Bound => 0.1f,
             _ => 1f,
         };
     }
