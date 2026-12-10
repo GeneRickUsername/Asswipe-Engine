@@ -33,6 +33,11 @@ public struct KnockoutComponent : IComponent
     public float WoozyAt;
     /// <summary>Daze that drops it at once (lights out, no stumbling).</summary>
     public float InstantAt;
+    /// <summary>
+    /// Daze still left when the woozy stretch ends that takes the legs (it falls). Below it the body has fought its way
+    /// back: it rights itself and fights on. The daze wears off (at <see cref="DazeDecay"/>) while it staggers.
+    /// </summary>
+    public float FallAt;
     /// <summary>Seconds of stumbling before the fall: <see cref="WoozyMaxTime"/> just past <see cref="WoozyAt"/>, down to
     /// <see cref="WoozyMinTime"/> near <see cref="InstantAt"/>.</summary>
     public float WoozyMinTime;
@@ -79,6 +84,7 @@ public struct KnockoutComponent : IComponent
         DazeDecay = 0.15f;
         WoozyAt = 1f;
         InstantAt = 2.2f;
+        FallAt = 1.45f;
         WoozyMinTime = 1.2f;
         WoozyMaxTime = 3.2f;
         SwayDegrees = 14f;

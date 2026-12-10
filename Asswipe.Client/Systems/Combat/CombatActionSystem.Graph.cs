@@ -1,0 +1,164 @@
+using Arch.Core.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Combat;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>
+/// The pose graph (<see cref="CombatWeaponPrototype.PoseGraph"/>): fighting is moving from pose to pose.
+/// <list type="bullet">
+/// <item>At the <b>guard</b>, a press picks a pose from the guard's pool by its button, the direction held and the range
+/// (<see cref="PickMove"/>): a strike goes straight out (the move into it is the hit window), a windup loads first.</item>
+/// <item>A <b>windup</b> carries on by itself into the first strike in its pool.</item>
+/// <item>A <b>strike</b> that is out holds for its <see cref="AttackDefinition.Hold"/>; a press (queued at any point of the
+/// blow) then moves it on to a pose from the strike's own, smaller pool, which can be another strike, a windup or a
+/// recovery pose. Nothing pressed, it goes back to its <see cref="AttackDefinition.ReturnTo"/> (the guard).</item>
+/// </list>
+/// Every move between two poses takes the target's time (or the source's per-target time) at the fighter's agility. The
+/// action state follows the pose being moved to: Windup into a windup, Active into a strike, Recovery on the way back.
+/// <see cref="CombatActionComponent.PoseFrom"/> and <see cref="CombatActionComponent.PoseTo"/> say which two poses the
+/// body is between (AttackAnimationSystem blends them), and <see cref="CombatActionComponent.ComboIndex"/> is the strike
+/// in play (the one a windup leads to), which the hit, the aim, the block and the attack signal all read.
+/// </summary>
+public sealed partial class CombatActionSystem
+{
+    /// <summary>Last pose transition (tests, debug): from, to, and its time (s at agility 1001).</summary>
+    public (string From, string To, float Time) LastPoseStep { get; private set; } = (string.Empty, string.Empty, 0f);
+
+    private static int GuardIndex(CombatWeaponPrototype w)
+    {
+        var g = w.GuardNode;
+        return g == null ? -1 : w.PoseIndex(g.Name);
+    }
+
+    private static AttackDefinition? Node(CombatWeaponPrototype w, int i) => i >= 0 && i < w.PoseGraph.Count ? w.PoseGraph[i] : null;
+
+    /// <summary>The pool a fighter can press into from a pose: its strikes and windups (the guard and recovery poses are
+    /// reached by letting go, not by a press).</summary>
+    private static IEnumerable<int> PressPool(CombatWeaponPrototype w, int from)
+    {
+        var node = Node(w, from) ?? w.GuardNode;
+        if (node == null) yield break;
+        foreach (var name in node.Next)
+        {
+            int i = w.PoseIndex(name);
+            if (i >= 0 && w.PoseGraph[i].Stage is PoseStage.Strike or PoseStage.Windup) yield return i;
+        }
+    }
+
+    /// <summary>The poses a fighter can press into from where it is now (tests, debug, the visualizer).</summary>
+    public List<string> OfferedPoses(Entity e, CombatWeaponPrototype w)
+    {
+        w.ResolveGraph();
+        int at = e.Has<CombatActionComponent>() ? e.Get<CombatActionComponent>().PoseTo : -1;
+        if (at < 0) at = GuardIndex(w);
+        return PressPool(w, at).Select(i => w.PoseGraph[i].Name).ToList();
+    }
+
+    /// <summary>The pose-graph part of <see cref="Step"/>. True when it handled the state this frame.</summary>
+    private bool StepGraph(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, in CombatActionIntent intent)
+    {
+        w.ResolveGraph();
+        int guard = GuardIndex(w);
+        bool pressed = intent.Attack || intent.Heavy;
+        var input = intent.Heavy ? MoveInput.Heavy : MoveInput.Light;
+        if (pressed && a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
+        {
+            a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction;
+        }
+
+        switch (a.State)
+        {
+            case CombatActionState.Idle:
+            {
+                a.PoseFrom = a.PoseTo = guard;
+                if (!pressed || (a.Blocking && intent.Block)) return false;
+                int next = PickMove(e, w, PressPool(w, guard).ToList(), input, intent.Direction);
+                if (next < 0) return false;
+                GoTo(e, ref a, w, next, chained: false);
+                return true;
+            }
+
+            case CombatActionState.Windup:
+            {
+                StepShuffle(e, ref a);
+                if (a.StateTime < a.StateLength) return true;
+                // Loaded: on into the strike it leads to.
+                var from = Node(w, a.PoseTo);
+                var strike = Node(w, a.ComboIndex);
+                if (from == null || strike == null) { EndMoves(ref a); return true; }
+                a.PoseFrom = a.PoseTo;
+                a.PoseTo = a.ComboIndex;
+                float t = CombatWeaponPrototype.EdgeTime(from, strike);
+                LastPoseStep = (from.Name, strike.Name, t);
+                Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
+                (a.HitThisSwing ??= new List<Entity>()).Clear();
+                _lastTip.Remove(e);
+                return true;
+            }
+
+            case CombatActionState.Active:
+                return false; // the shared code runs the blow (lunge, sweep), then the recovery
+
+            case CombatActionState.Recovery:
+            {
+                var at = Node(w, a.PoseTo);
+                float hold = at?.Hold ?? 0f;
+                // Held out for the strike's hold, then a queued press moves on to a pose from this pose's own pool.
+                if (a.ChainQueued && a.StateTime >= hold)
+                {
+                    int next = PickMove(e, w, PressPool(w, a.PoseTo).ToList(), a.QueuedInput, a.QueuedDirection);
+                    if (next >= 0) { GoTo(e, ref a, w, next, chained: true); return true; }
+                }
+                if (a.StateTime >= a.StateLength)
+                {
+                    // Back where it returns to (the guard): a press that found nothing in the strike's pool starts afresh.
+                    bool queued = a.ChainQueued;
+                    var qi = a.QueuedInput; var qd = a.QueuedDirection;
+                    int back = at != null ? w.PoseIndex(at.ReturnTo) : -1;
+                    EndMoves(ref a);
+                    a.PoseFrom = a.PoseTo = back >= 0 ? back : guard;
+                    if (queued)
+                    {
+                        int next = PickMove(e, w, PressPool(w, a.PoseTo).ToList(), qi, qd);
+                        if (next >= 0) GoTo(e, ref a, w, next, chained: false);
+                    }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Starts the move from the pose the fighter is at to pose <paramref name="index"/>.</summary>
+    private void GoTo(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
+    {
+        var node = w.PoseGraph[index];
+        int fromIndex = a.PoseTo >= 0 ? a.PoseTo : GuardIndex(w);
+        var from = Node(w, fromIndex) ?? node;
+        float t = CombatWeaponPrototype.EdgeTime(from, node);
+        if (node.Stage == PoseStage.Windup)
+        {
+            var strike = w.AutoStrike(node);
+            int strikeIndex = strike != null ? w.PoseIndex(strike.Name) : -1;
+            if (strikeIndex < 0) return;
+            StartMove(e, ref a, w, strikeIndex, chained);
+            Enter(ref a, CombatActionState.Windup, MathF.Max(0.02f, t));
+        }
+        else
+        {
+            StartMove(e, ref a, w, index, chained);
+            // Straight out of the pose it is at: no windup, so a kick's step-in goes with the blow.
+            a.LungeExtra += a.Shuffle; a.Shuffle = a.ShuffleDone = 0f;
+            Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
+            (a.HitThisSwing ??= new List<Entity>()).Clear();
+            _lastTip.Remove(e);
+        }
+        a.PoseFrom = fromIndex;
+        a.PoseTo = index;
+        LastPoseStep = (from.Name, node.Name, t);
+        LastMove = (node.Name, chained);
+    }
+}

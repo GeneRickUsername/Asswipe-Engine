@@ -16,16 +16,13 @@ namespace Asswipe.Client.Systems.Combat;
 /// <summary>
 /// Automatic defence and strike contact.
 ///
-/// <para><b>Auto-defence</b> (<see cref="CombatActionComponent.AutoDefend"/>). A character that is not attacking and sees a
-/// blow coming (an opponent in front, within that move's reach, winding up or striking at it) reacts after
-/// <see cref="CombatActionComponent.DefendReaction"/> (at its agility) with one of four answers, picked by the blow:
-/// against a punch the nearer arm moves into its path (<see cref="AutoDefense.Intercept"/>) or the head and chest slip
-/// off the line (<see cref="AutoDefense.Slip"/>); against a kick the knee comes up across it (<see cref="AutoDefense.Check"/>)
-/// or the upper body leans back out of reach (<see cref="AutoDefense.LeanBack"/>). The intercept and the check are blocks:
-/// the guard comes up with them and counts once it is up, as with the block button, and the limb really is in the way
-/// (the strike's sweep meets it). The slip and the lean move the body's colliders off the line, so the blow can miss.
-/// DefenseAnimationSystem poses all four. The block button still guards by hand, and a press of attack cancels the
-/// defence into a counter.</para>
+/// <para><b>Procedural block</b> (<see cref="CombatActionComponent.AutoDefend"/>, and always while block is held). A character
+/// that is not attacking and sees a blow coming (an opponent in front, within that move's reach, winding up or striking at
+/// it) reacts after <see cref="CombatActionComponent.DefendReaction"/> (at its agility): it works out where the blow will
+/// land and sticks the limb on that side out into its line, the forearm against a high blow
+/// (<see cref="AutoDefense.Intercept"/>) and the shin against a low one (<see cref="AutoDefense.Check"/>). The guard comes
+/// up with it and counts once it is up; the limbs meet forearm on forearm, shin on shin, shin on forearm. There is no
+/// dodging: what happens next is strength against strength (see TryClash). A press of attack cancels it into a counter.</para>
 ///
 /// <para><b>Contact.</b> When a fist or foot lands, where it met the target is kept (in the target's frame, so it moves with
 /// it) until the move ends. AttackAnimationSystem stops the limb there plus <see cref="FollowThroughDepth"/>, so at close
@@ -38,11 +35,6 @@ public sealed partial class CombatActionSystem
     /// <summary>Auto-defence spring (Hz at agility 1001) and damping.</summary>
     public float DefendFrequency = 7f;
     public float DefendDamping = 0.9f;
-    /// <summary>Share of punches met with an intercept (the rest slip); of kicks met with a check (the rest lean back).</summary>
-    public float InterceptChance = 0.6f;
-    public float CheckChance = 0.6f;
-
-    private readonly Random _defendRandom = new(4321);
 
     private readonly record struct Contact(Entity Target, Vector3 Local, Vector3 Direction);
     private readonly Dictionary<Entity, Contact> _contacts = new();
@@ -132,16 +124,27 @@ public sealed partial class CombatActionSystem
 
     private static bool IsKick(AttackDefinition atk) => atk.Limb is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
 
-    /// <summary>
-    /// Runs the auto-defence for one character (before its guard is worked out). <paramref name="free"/>: not attacking
-    /// and able to act.
-    /// </summary>
-    /// <summary>How much longer a knee check takes to come up than a forearm, and an evasion than the guard.</summary>
+    /// <summary>How much longer a shin takes to come up than a forearm.</summary>
     public float CheckRaiseScale = 1.3f;
-    public float EvadeTimeShare = 0.55f;
-    /// <summary>Last block decision (tests, debug): could it block, could it evade, seconds left, seconds the block needs.</summary>
+    /// <summary>Last block decision (tests, debug): could it block, (unused: no evasions), seconds left, seconds the block needs.</summary>
     public (bool CanBlock, bool CanEvade, float Remaining, float BlockTime) LastBlockDecision { get; private set; }
 
+    /// <summary>
+    /// Height (m, above the feet) under which a blow is met with the leg (the shin out across it) rather than the forearm.
+    /// </summary>
+    public float LegBlockHeight = 0.9f;
+    /// <summary>How far (m) in front of the body the blocking forearm or shin meets the blow.</summary>
+    public float BlockReach = 0.36f;
+    /// <summary>Reaction time share when the block button is held: the guard is already up, so it answers quicker.</summary>
+    public float ManualBlockReaction = 0.5f;
+
+    /// <summary>
+    /// The procedural block. A fighter that sees a blow coming (or that holds the block button) asks where it will land: a
+    /// blow above <see cref="LegBlockHeight"/> is met with the forearm on that side (<see cref="AutoDefense.Intercept"/>),
+    /// a lower one with the shin (<see cref="AutoDefense.Check"/>). The limb goes forward into the blow's line, about
+    /// <see cref="BlockReach"/> in front, so the two limbs meet forearm on forearm (or shin on shin, shin on forearm). It
+    /// only counts if the limb can get there before the blow lands. No evasions: the body stays where it is.
+    /// </summary>
     private void StepDefense(Entity e, ref CombatActionComponent a, float dt, float speed, bool free, bool manualBlock)
     {
         a.SignalAge += dt;
@@ -149,40 +152,46 @@ public sealed partial class CombatActionSystem
         Entity attacker = Entity.Null;
         AttackDefinition? atk = null;
         float timeLeft = 0f;
-        bool threat = a.AutoDefend && IncomingBlow(e, out attacker, out atk, out _, out timeLeft);
-        if (!threat || !free || manualBlock)
+        bool threat = (a.AutoDefend || manualBlock) && IncomingBlow(e, out attacker, out atk, out _, out timeLeft);
+        if (!threat || !free)
         {
             a.DefendTimer = -1f;
-            if (!free || manualBlock || (a.Defense != AutoDefense.None && !threat)) ReleaseDefense(ref a, dt, speed);
+            if (!free || (a.Defense != AutoDefense.None && !threat)) ReleaseDefense(ref a, dt, speed);
             return;
         }
 
+        // Where the blow will land: the striking limb at full strike, aimed at the vital spot it is after.
+        var me = e.Get<TransformComponent>();
+        var at = attacker.Get<TransformComponent>();
+        Vector3 up = Up(me);
+        Vector3 from = (at.Position - me.Position).ToFloat();
+        Vector3 flat = from - up * Vector3.Dot(from, up);
+        Vector3 toward = flat.LengthSquared() > 1e-6f ? -Vector3.Normalize(flat) : -Facing(me);
+        Vector3 ahead = Vector3.Normalize(flat.LengthSquared() > 1e-6f ? flat : Facing(me));
+        Vector3 myLeft = Vector3.Cross(up, Facing(me));
+        bool havePath = PredictStrike(attacker, atk!, out var root, out var tip);
+        float tipHeight = havePath ? Vector3.Dot((tip - me.Position).ToFloat(), up) : (IsKick(atk!) ? 0.6f : HeightOf(atk!.Height));
+        bool low = tipHeight < LegBlockHeight;
+
         if (a.Defense == AutoDefense.None || a.DefendFrom != attacker)
         {
-            if (a.DefendTimer < 0f) a.DefendTimer = a.DefendReaction / MathF.Max(0.1f, speed);
+            if (a.DefendTimer < 0f) a.DefendTimer = a.DefendReaction * (manualBlock ? ManualBlockReaction : 1f) / MathF.Max(0.1f, speed);
             a.DefendTimer -= dt;
             if (a.DefendTimer > 0f) { ReleaseDefense(ref a, dt, speed); return; }
             a.DefendTimer = -1f;
             a.DefendFrom = attacker;
-            bool kick = IsKick(atk!);
-            float roll = _defendRandom.NextSingle();
-            // Can it get there in time? The attack signal says how long until the blow lands; raising the arm (or the knee,
-            // against a kick) into its path takes the guard's raise time at this fighter's agility, slower for a hurt limb.
-            // An evasion is a quicker reflex of the whole body. Too late for either and the blow lands.
+            // Can the limb get there in time? The attack signal says how long until the blow lands; raising the forearm (or
+            // the shin) into its path takes the guard's raise time at this fighter's agility, slower for a hurt limb.
             float remaining = a.SignalFrom == attacker ? a.SignalEta - a.SignalAge : timeLeft + 0.05f / MathF.Max(0.1f, speed);
             var guardWeapon = DefenderGuard(e);
             float raise = (guardWeapon?.GuardRaiseTime ?? 0.16f) / MathF.Max(0.1f, speed);
-            Limb blockLimb = kick ? (a.DefendSide >= 0f ? Limb.LegL : Limb.LegR) : (a.DefendSide >= 0f ? Limb.ArmL : Limb.ArmR);
+            float sideNow = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip);
+            Limb blockLimb = low ? (sideNow >= 0f ? Limb.LegL : Limb.LegR) : (sideNow >= 0f ? Limb.ArmL : Limb.ArmR);
             float limb = MathF.Max(0.25f, LimbConditionComponent.StrengthOf(e, blockLimb));
-            float blockTime = raise * (kick ? CheckRaiseScale : 1f) / limb;
-            float evadeTime = raise * EvadeTimeShare / MathF.Max(0.3f, LimbConditionComponent.StrengthOf(e, Limb.LegL) * 0.5f + LimbConditionComponent.StrengthOf(e, Limb.LegR) * 0.5f);
-            bool canBlock = remaining >= blockTime, canEvade = remaining >= evadeTime;
-            AutoDefense block = kick ? AutoDefense.Check : AutoDefense.Intercept;
-            // A hook (from the side) is leaned away from; a straight punch is slipped.
-            AutoDefense evade = kick ? AutoDefense.LeanBack : atk!.Direction == MoveDirection.Side ? AutoDefense.LeanBack : AutoDefense.Slip;
-            float prefer = kick ? CheckChance : InterceptChance;
-            a.Defense = canBlock && (roll < prefer || !canEvade) ? block : canEvade ? evade : AutoDefense.None;
-            LastBlockDecision = (canBlock, canEvade, remaining, blockTime);
+            float blockTime = raise * (low ? CheckRaiseScale : 1f) / limb * (manualBlock ? 0.6f : 1f);
+            bool canBlock = remaining >= blockTime;
+            a.Defense = !canBlock ? AutoDefense.None : low ? AutoDefense.Check : AutoDefense.Intercept;
+            LastBlockDecision = (canBlock, false, remaining, blockTime);
             LastDefense = (a.Defense, attacker);
             if (a.Defense == AutoDefense.None)
             {
@@ -192,65 +201,53 @@ public sealed partial class CombatActionSystem
                 return;
             }
         }
+        // The height can change as the blow comes (a kick that rises): switch limbs while it is still early.
+        else if (a.DefendWeight < 0.5f) a.Defense = low ? AutoDefense.Check : AutoDefense.Intercept;
 
-        // The blow's line: from the striking limb's root (shoulder or hip) toward us, at the move's height.
-        var me = e.Get<TransformComponent>();
-        var at = attacker.Get<TransformComponent>();
-        Vector3 up = Up(me);
-        Vector3 from = (at.Position - me.Position).ToFloat();
-        Vector3 flat = from - up * Vector3.Dot(from, up);
-        Vector3 toward = flat.LengthSquared() > 1e-6f ? -Vector3.Normalize(flat) : -Facing(me);
-        // Which side of us it comes from: the striking limb's side of the attacker, seen from here.
-        Vector3 attackerLeft = Vector3.Cross(up, Facing(at));
-        float limbSide = atk!.Limb is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL ? 1f : -1f;
-        Vector3 limbRoot = (at.Position - me.Position).ToFloat() + attackerLeft * (0.18f * limbSide);
-        Vector3 myLeft = Vector3.Cross(up, Facing(me));
-        float side = MathF.Sign(Vector3.Dot(limbRoot, myLeft));
-        if (side == 0f) side = 1f;
-        float height = IsKick(atk) ? 0.75f : HeightOf(atk.Height) + 0.25f;
-        Vector3 ahead = Vector3.Normalize(flat.LengthSquared() > 1e-6f ? flat : Facing(me));
-        // About a forearm's length in front of us, on the line between the limb and our head (or chest).
-        a.DefendPoint = (me.Position.ToFloat() + up * height) + ahead * 0.38f + myLeft * (side * 0.08f);
-        // Better: on the line the blow will actually travel (its limb from the shoulder or hip to the strike pose's fist or
-        // foot), where it passes a forearm's length in front of us.
-        if (_attackAnim.TryStrikeLimb(attacker, atk, 1f, out var root, out var tip))
+        float side = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip);
+        // The meeting point: on the blow's line where it passes BlockReach in front of us (its limb from the shoulder or hip
+        // out to the aimed fist or foot); without the line, in front of us at the blow's height on its side.
+        float height = havePath ? tipHeight : (low ? 0.6f : HeightOf(atk!.Height) + 0.2f);
+        a.DefendPoint = me.Position.ToFloat() + up * height + ahead * BlockReach + myLeft * (side * 0.12f);
+        if (havePath)
         {
             Vector3 r0 = root.ToFloat(), r1 = tip.ToFloat();
             Vector3 seg = r1 - r0;
-            Vector3 guardSpot = me.Position.ToFloat() + up * (height - 0.1f) + ahead * 0.3f;
+            Vector3 guardSpot = me.Position.ToFloat() + up * height + ahead * BlockReach;
             float len2 = seg.LengthSquared();
             float u = len2 > 1e-6f ? Math.Clamp(Vector3.Dot(guardSpot - r0, seg) / len2, 0.3f, 1f) : 1f;
             a.DefendPoint = r0 + seg * u;
+            // Never past our own body or further out than a limb reaches.
+            Vector3 rel = a.DefendPoint - me.Position.ToFloat();
+            float fwd = Vector3.Dot(rel, ahead);
+            float clamped = Math.Clamp(fwd, 0.22f, 0.6f);
+            a.DefendPoint += ahead * (clamped - fwd);
+            float h = Vector3.Dot(rel, up);
+            if (low && h < 0.35f) a.DefendPoint += up * (0.35f - h);
         }
         a.DefendDirection = toward;
-        // Slip away from the side the blow comes from; intercept and check with the limb on that side.
-        a.DefendSide = a.Defense == AutoDefense.Slip ? -side : side;
-        // An evasion waits for the blow to commit: slipping early only lets the attacker re-aim during its windup.
-        if (a.Defense is AutoDefense.Slip or AutoDefense.LeanBack && timeLeft > EvadeLead / MathF.Max(0.1f, speed)) return;
-        float w0 = a.DefendWeight;
-        // The evasions are a reflex of the whole body and come in quicker than a limb set into the blow's path.
-        float freq = DefendFrequency * speed * (a.Defense is AutoDefense.Slip or AutoDefense.LeanBack ? EvadeQuickness : 1f);
-        SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, 1f, freq, DefendDamping, dt);
+        a.DefendSide = side;
+        SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, 1f, DefendFrequency * speed, DefendDamping, dt);
         a.DefendWeight = Math.Clamp(a.DefendWeight, 0f, 1.1f);
-        // The evasions take a step with them: sideways off the line with the slip, back out of reach with the lean.
-        float gained = MathF.Max(0f, MathF.Min(a.DefendWeight, 1f) - MathF.Min(w0, 1f));
-        if (gained > 0f && a.Defense is AutoDefense.Slip or AutoDefense.LeanBack)
-        {
-            // Away from a kick it takes a real step back: the legs are in its path, not just the head.
-            Vector3 step = a.Defense == AutoDefense.Slip ? myLeft * a.DefendSide * SlipStep : toward * (IsKick(atk) ? KickStepBack : LeanBackStep);
-            ref var t = ref e.Get<TransformComponent>();
-            t.Position += (step * gained).ToDouble();
-        }
     }
 
-    /// <summary>How far (m) the slip steps aside and the lean back steps back, over the defence coming in.</summary>
-    public float SlipStep = 0.3f;
-    /// <summary>How much quicker the slip and the lean come in than the intercept and the check.</summary>
-    public float EvadeQuickness = 1.5f;
-    public float LeanBackStep = 0.22f;
-    public float KickStepBack = 0.5f;
-    /// <summary>How long (s, at agility 1001) before a blow comes out the slip and the lean start.</summary>
-    public float EvadeLead = 0.1f;
+    /// <summary>Which side of the defender (+1 its left, -1 its right) a blow comes in on: the side the striking limb swings
+    /// from, seen from the defender, or where its aimed tip is when the path is known and clearly off centre.</summary>
+    private static float BlowSide(Entity attacker, AttackDefinition atk, in TransformComponent me, in TransformComponent at, Vector3 up, Vector3 myLeft,
+        bool havePath, Vector3D<double> tip)
+    {
+        Vector3 attackerLeft = Vector3.Cross(up, Facing(at));
+        float limbSide = LeftLimb(atk.Limb) ? 1f : -1f;
+        Vector3 limbRoot = (at.Position - me.Position).ToFloat() + attackerLeft * (0.18f * limbSide);
+        float side = Vector3.Dot(limbRoot, myLeft);
+        // A hook or a round kick comes round from its own side; a straight blow at an off-centre spot comes in on that side.
+        if (havePath && atk.Direction != MoveDirection.Side)
+        {
+            float tipSide = Vector3.Dot((tip - me.Position).ToFloat(), myLeft);
+            if (MathF.Abs(tipSide) > 0.08f) side = tipSide;
+        }
+        return side >= 0f ? 1f : -1f;
+    }
 
     private void ReleaseDefense(ref CombatActionComponent a, float dt, float speed)
     {

@@ -21,6 +21,8 @@ namespace Asswipe.Client.Systems.Combat;
 /// in a slowly widening, wandering lean. The feet stumble after the sway to stay under the body (the movement's
 /// <see cref="CombatMovementComponent.StumbleVelocity"/>), the knees sag, and the keys or the AI keep only a little
 /// control.</item>
+/// <item>At the end of the woozy stretch it either <b>rights itself</b> (the daze has worn off below
+/// <see cref="KnockoutComponent.FallAt"/>: back to fighting) or the legs go.</item>
 /// <item><b>Falling</b>: the legs give way. The character goes into the active ragdoll with its balance and pose matching
 /// still on, and they fade out over <see cref="KnockoutComponent.CollapseTime"/> with the muscle, so it sinks and
 /// topples instead of dropping like a sack.</item>
@@ -40,6 +42,9 @@ public sealed class KnockoutSystem : EntitySystem
     private readonly QueryDescription _query = new QueryDescription().WithAll<KnockoutComponent, CombatMovementComponent, TransformComponent>();
     private readonly List<Entity> _scratch = new();
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+
+    /// <summary>Woozy stretches that ended back on the feet (tests, debug).</summary>
+    public int Recovered { get; private set; }
 
     /// <summary>Last head hits counted (target, daze added) for tests.</summary>
     public readonly List<(Entity Target, float Daze)> RecentDaze = new();
@@ -107,7 +112,15 @@ public sealed class KnockoutSystem : EntitySystem
             case KnockoutState.Woozy:
                 if (down) { Enter(e, ref ko, KnockoutState.Out); return; }
                 ko.Time += dt;
-                if (ko.Daze >= ko.InstantAt || ko.Time >= ko.Duration) { Fall(e); return; }
+                ko.Daze = MathF.Max(0f, ko.Daze - ko.DazeDecay * dt);
+                if (ko.Daze >= ko.InstantAt) { Fall(e); return; }
+                if (ko.Time >= ko.Duration)
+                {
+                    // Euphoria-style: it either rights itself or the legs go, by how rocked it still is.
+                    if (ko.Daze >= ko.FallAt) Fall(e);
+                    else { Recovered++; End(e, ref ko); }
+                    return;
+                }
                 StepWoozy(e, ref ko, dt);
                 break;
 

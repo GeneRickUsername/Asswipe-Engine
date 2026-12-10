@@ -70,7 +70,8 @@ public sealed partial class BepuPhysicsSystem
     // Bodies
     // ---------------------------------------------------------------------------------------------------------
 
-    public ColliderBody AddColliderBody(BoneColliderDefinition def, in RigidPose pose, float mass, bool kinematic, int collisionGroup, float speculativeMargin = 0.02f)
+    public ColliderBody AddColliderBody(BoneColliderDefinition def, in RigidPose pose, float mass, bool kinematic, int collisionGroup, float speculativeMargin = 0.02f,
+        int collisionMember = -1, ulong collisionIgnore = 0UL)
     {
         mass = MathF.Max(mass, 0.05f);
         TypedIndex shapeIndex;
@@ -117,7 +118,7 @@ public sealed partial class BepuPhysicsSystem
             : BodyDescription.CreateDynamic(pose, inertia, collidable, activity);
 
         BodyHandle handle = _physics.Simulation.Bodies.Add(description);
-        _physics.CollisionGroups.Set(handle, collisionGroup);
+        _physics.CollisionGroups.Set(handle, collisionGroup, collisionMember, collisionIgnore);
         return new ColliderBody { Handle = handle, Shape = shapeIndex, Inertia = inertia, Mass = mass, Kinematic = kinematic };
     }
 

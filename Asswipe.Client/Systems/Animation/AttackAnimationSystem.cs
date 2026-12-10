@@ -46,6 +46,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>Share of the recovery over which the follow-through overshoot rises and falls.</summary>
     public float OvershootSpan = 0.4f;
 
+    /// <summary>Last kick shuffle-hop lift applied (m; tests, debug).</summary>
+    public float LastHopLift;
+
     /// <summary>Last evaluated weights (tests, debug): windup, strike, and which halves were overridden.</summary>
     public (float Windup, float Strike, bool Upper, bool Lower) Last;
 
@@ -111,7 +114,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         var weapon = _combat.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
-        if (attack == null || (attack.Upper == null && attack.Lower == null && !attack.HasChain)) return;
+        if (attack == null) return;
+        if (weapon != null && weapon.IsPoseGraph)
+        {
+            if (ev.Stage == PoseEvaluationStage.Overlay) ApplyGraph(rig, ev, weapon, action);
+            else if (ev.Stage == PoseEvaluationStage.IkOverrides) PlaceTargets(rig, attack, ev);
+            return;
+        }
+        if (attack.Upper == null && attack.Lower == null && !attack.HasChain) return;
 
         if (attack.HasChain)
         {
@@ -126,6 +136,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 Weights(action, out float windup, out float strike, out float follow);
                 Apply(ev, attack.Upper, windup, strike, follow, RigPoseMath.IsUpperBody);
                 Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLowerBody);
+                // A kick's shuffle-hop: the whole body rises a little as it hops in on the standing leg.
+                float lift = _combat.HopLift(action);
+                if (lift > 0f && rig.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>())
+                {
+                    Entity rootBone = rig.Get<Asswipe.Shared.Components.Bones.SkeletonComponent>().RootBone;
+                    RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, lift, 0f));
+                    LastHopLift = lift;
+                }
                 Last = (windup, strike * (1f + follow * (attack.Upper?.Overshoot ?? attack.Lower?.Overshoot ?? 0f)), attack.Upper != null, attack.Lower != null);
                 break;
 
@@ -240,7 +258,10 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (!attack.HasChain)
         {
             Weights(action, out _, out float strike, out _);
-            return TryStrikeLimb(rig, attack, strike, out root, out tip);
+            if (!TryStrikeLimb(rig, attack, strike, out root, out tip)) return false;
+            // Strike targeting: the limb bends onto the vital spot as the blow goes out.
+            tip += CombatActionSystem.AimShift(rig, action, strike).ToDouble();
+            return true;
         }
         root = tip = default;
         var rest = _evaluation.GetRestPose(rig);
@@ -270,6 +291,22 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             return false;
 
         PoseMath.CopyInto(_strikeWorking, rest);
+        if (attack.Pose.IsValid || attack.Legs.IsValid)
+        {
+            // Pose graph: from the pose it comes from (the windup, or wherever it was), out to the strike's pose.
+            var w = _combat.CurrentWeapon(rig);
+            AttackDefinition? from = null;
+            if (w != null && w.IsPoseGraph && rig.Has<CombatActionComponent>())
+            {
+                ref readonly var act = ref rig.Get<CombatActionComponent>();
+                int fi = act.State == CombatActionState.Windup ? act.PoseTo : act.PoseFrom;
+                if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
+                from ??= w.GuardNode;
+            }
+            if (from != null) BlendNode(_strikeWorking, _poses, from, 1f);
+            BlendNode(_strikeWorking, _poses, attack, strike);
+        }
+        else
         foreach (var (half, mask) in new[] { (attack.Upper, (Func<string, bool>)RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLowerBody) })
         {
             if (half == null) continue;
@@ -338,7 +375,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             string name = chains[i].EndEffectorBone;
             bool arm = name is "hand.L" or "hand.R", leg = name is "foot.L" or "foot.R";
-            bool upper = attack.Upper != null, lower = attack.Lower != null;
+            bool upper = attack.Upper != null || attack.Pose.IsValid, lower = attack.Lower != null || attack.Legs.IsValid;
             if (attack.HasChain)
                 foreach (var step in attack.Steps)
                 {
@@ -351,6 +388,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Strike targeting: the striking fist or foot is solved toward the vital spot it is after, in step with the strike.
+            if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
+            {
+                ref readonly var act0 = ref rig.Get<CombatActionComponent>();
+                Weights(act0, out _, out float strikeW, out _);
+                spec.TargetPosition += CombatActionSystem.AimShift(rig, act0, strikeW).ToDouble();
+            }
             // Kicking down at a body on the floor: the foot comes down onto it.
             if (name == striker && _bones.TryGetValue(RootBone(attack.Limb), out var hipBone))
             {
@@ -379,6 +423,78 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             }
             chains[i] = spec;
         }
+    }
+
+    // =========================================================================================================
+    // Pose graph
+    // =========================================================================================================
+
+    /// <summary>Last pose graph blend (tests, debug): from, to and the weight of the pose being moved to.</summary>
+    public (string From, string To, float Weight) LastGraph = (string.Empty, string.Empty, 0f);
+
+    /// <summary>Blends a pose graph node over the working pose: its pose on the upper body, its leg pose on the legs.</summary>
+    private static void BlendNode(Dictionary<string, BonePoseSample> working, PoseCache poses, AttackDefinition node, float weight)
+    {
+        if (weight <= 0f) return;
+        if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, RigPoseMath.IsUpperBody);
+        if (node.Legs.IsValid && poses.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLowerBody);
+    }
+
+    /// <summary>
+    /// Pose graph: the body moves from one pose to the next. Into a windup or a strike, the pose it is coming from blends
+    /// into the one it is going to (a strike eases out over the first 75% of its window, so the fist accelerates). Once a
+    /// strike is out it holds for the node's hold and, with nothing pressed, eases back: into a recovery pose, or out to the
+    /// guard stance underneath.
+    /// </summary>
+    private void ApplyGraph(Entity rig, in PoseEvaluationEvent ev, CombatWeaponPrototype w, in CombatActionComponent a)
+    {
+        w.ResolveGraph();
+        var guard = w.GuardNode;
+        AttackDefinition? Node(int i) => i >= 0 && i < w.PoseGraph.Count ? w.PoseGraph[i] : null;
+        var from = Node(a.PoseFrom) ?? guard;
+        var to = Node(a.PoseTo) ?? CombatActionSystem.CurrentAttack(w, a);
+        if (to == null) return;
+        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
+        switch (a.State)
+        {
+            case CombatActionState.Windup:
+                if (from != null) BlendNode(ev.WorkingBones, ev.Poses, from, 1f);
+                BlendNode(ev.WorkingBones, ev.Poses, to, Smooth(t));
+                LastGraph = (from?.Name ?? string.Empty, to.Name, Smooth(t));
+                break;
+            case CombatActionState.Active:
+                if (from != null) BlendNode(ev.WorkingBones, ev.Poses, from, 1f);
+                BlendNode(ev.WorkingBones, ev.Poses, to, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
+                LastGraph = (from?.Name ?? string.Empty, to.Name, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
+                break;
+            case CombatActionState.Bound:
+                if (!a.BindAttacker) return;
+                if (from != null) BlendNode(ev.WorkingBones, ev.Poses, from, 1f);
+                BlendNode(ev.WorkingBones, ev.Poses, to, a.BindStrike);
+                break;
+            case CombatActionState.Recovery:
+            {
+                float len = MathF.Max(1e-3f, a.StateLength);
+                float hold = MathF.Min(to.Hold, len * 0.9f);
+                float back = Smooth(Math.Clamp((a.StateTime - hold) / MathF.Max(1e-3f, len - hold), 0f, 1f));
+                var ret = w.PoseNode(to.ReturnTo) ?? guard;
+                if (ret != null && ret.Stage != PoseStage.Guard)
+                {
+                    // Into a recovery pose.
+                    BlendNode(ev.WorkingBones, ev.Poses, to, 1f);
+                    BlendNode(ev.WorkingBones, ev.Poses, ret, back);
+                }
+                else
+                {
+                    // Back to the guard: the strike eases out over the guard stance underneath it.
+                    if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev.WorkingBones, ev.Poses, from, 1f - back);
+                    BlendNode(ev.WorkingBones, ev.Poses, to, 1f - back);
+                }
+                LastGraph = (to.Name, ret?.Name ?? string.Empty, back);
+                break;
+            }
+        }
+        Last = (a.State == CombatActionState.Windup ? Smooth(t) : 1f, a.State == CombatActionState.Active ? Smooth(Math.Clamp(t / 0.75f, 0f, 1f)) : 0f, to.Pose.IsValid, to.Legs.IsValid);
     }
 
     // =========================================================================================================
