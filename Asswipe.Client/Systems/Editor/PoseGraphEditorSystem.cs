@@ -87,7 +87,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     private EditorViewport _view = null!;
     private Entity _root = Entity.Null, _overlay = Entity.Null, _labels = Entity.Null;
     private Entity _status, _weaponLabel, _info, _fromLabel, _toLabel, _speedLabel, _pathLabel, _loopButton, _labelsButton, _returnsButton, _help;
-    private readonly Queue<(string Action, Entity Widget)> _pending = new();
+    private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     private readonly List<string> _weapons = new();
     private int _weaponIndex;
@@ -147,8 +147,8 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
 
         while (_pending.Count > 0)
         {
-            var (action, widget) = _pending.Dequeue();
-            Handle(action, widget);
+            var (action, widget, text) = _pending.Dequeue();
+            Handle(action, widget, text);
         }
 
         _view.UpdateCamera();
@@ -179,6 +179,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _labelsButton = Proto.FindWidget(root, "LabelsButton");
         _returnsButton = Proto.FindWidget(root, "ReturnsButton");
         _help = Proto.FindWidget(root, "HelpLabel");
+        AttachEditing(root);
         _nodeLabels.Clear();
         _edgeLabels.Clear();
 
@@ -195,6 +196,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     private void Detach()
     {
         DespawnActors();
+        DetachEditing();
         _view.Close();
         _root = _overlay = _labels = _status = _weaponLabel = _info = _fromLabel = _toLabel = _speedLabel = _pathLabel = _loopButton = _labelsButton = _returnsButton = _help = Entity.Null;
         _nodeLabels.Clear();
@@ -230,6 +232,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         bool same = _graph.Weapon?.ID == id;
 
         _graph = PoseGraph.Build(weapon, EngageTime());
+        if (_graph.PoseMode && (!same || !_dirty)) TakeSnapshot(weapon);
         _weaponIndex = Math.Max(0, _weapons.IndexOf(id));
         SpawnActors();
 
@@ -323,9 +326,9 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         Vector2 size = max - min;
         _view.Yaw = 0f;
         _view.Pitch = 1.05f;
-        _view.Distance = Math.Clamp(MathF.Max(size.X * 0.95f, size.Y * 1.3f) + 4f, 6f, _view.MaxDistance);
-        // The panel covers the left quarter of the screen: aim a little left of the centre so the graph clears it.
-        _view.FocusOffset = new Vector3(c.X - _view.Distance * 0.09f, 0.4f, c.Y + 1.6f);
+        _view.Distance = Math.Clamp(MathF.Max(size.X * 1.25f, size.Y * 1.3f) + 5f, 6f, _view.MaxDistance);
+        // Panels on both sides: aim close to the centre.
+        _view.FocusOffset = new Vector3(c.X - _view.Distance * 0.02f, 0.4f, c.Y + 1.6f);
     }
 
     private void FrameStage()
@@ -455,13 +458,21 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     public void OnWidgetClicked(ref WidgetClickedEvent ev)
     {
         if (ev.Action.StartsWith("pg:", StringComparison.Ordinal))
-            _pending.Enqueue((ev.Action, ev.Widget));
+            _pending.Enqueue((ev.Action, ev.Widget, string.Empty));
+    }
+
+    [Event]
+    public void OnTextSubmitted(ref WidgetTextSubmittedEvent ev)
+    {
+        if (ev.Action.StartsWith("pg:", StringComparison.Ordinal))
+            _pending.Enqueue((ev.Action, ev.Widget, ev.Text));
     }
 
     /// <summary>Runs an editor action by name (buttons and tests use the same path).</summary>
-    public void Handle(string action, Entity widget = default)
+    public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (HandleEdit(action, text)) return;
         int n = _graph.Nodes.Count;
         switch (action)
         {
@@ -542,10 +553,13 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         SetText(_labelsButton, _labelMode switch { LabelMode.All => "Labels: all", LabelMode.None => "Labels: off", _ => "Labels: sel" });
         SetText(_returnsButton, _showReturns ? "Returns: on" : "Returns: off");
         SetText(_info, InfoText());
+        SetText(_edgeLabel, EdgeText());
+        RefreshNodesUi();
+        SetText(_saveButton, _dirty ? "Save to YAML *" : "Save to YAML");
         SetText(_help, (_graph.PoseMode
                 ? "under each name: stage, seconds into it   green = from the guard, blue = pool link, purple = windup carries into its strike, dashed = back when nothing is pressed"
                 : "under each name: windup / strike / recovery (s)   green = from stance, blue = link, grey = back to stance, orange = clinch")
-            + "\nLMB: pick start   Shift+LMB: pick end   RMB drag: orbit   MMB: pan   wheel: zoom");
+            + "\nLMB: pick start   Shift+LMB: pick end (then Connect / set its time)   RMB drag: orbit   MMB: pan   wheel: zoom");
         SetText(_pathLabel, PathText());
     }
 

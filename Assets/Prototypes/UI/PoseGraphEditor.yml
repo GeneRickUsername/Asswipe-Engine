@@ -3,7 +3,7 @@
 # the node's pose. A weapon with a "poseGraph" (Fists) shows one node per pose: the guard, windups, strikes and recovery
 # poses, with each pose's pool as arrowed edges labelled with the seconds into the target pose, and the implicit
 # "nothing pressed" way back dashed. Older "moves" maps and combo/heavy weapons show one node per move. Read-only: edit the timings in
-# Weapons.yml and press Reload.
+# Weapons.yml and press Reload. Pose-graph connections (pools and per-connection times) are edited in the right panel.
 # Mouse: LMB on a character or its name selects it as the start of a sequence, Shift+LMB (or RMB on a name) picks the end.
 # RMB drag orbit, MMB drag pan, wheel zoom.
 # Actions:
@@ -11,6 +11,11 @@
 #   pg:node (name labels; text or ListRow index)     select the start node;  pg:node-to  select the end node
 #   pg:from-prev / pg:from-next / pg:to-prev / pg:to-next   step the start and end nodes
 #   pg:play / pg:stop / pg:loop / pg:speed-prev / pg:speed-next   play the quickest path from start to end on the stage character
+#   pg:connect / pg:disconnect   add the end pose to the start pose's pool / take it out
+#   pg:time-dec / pg:time-inc / pg:time-dec5 / pg:time-inc5 / pg:time-set (text) / pg:time-default   the connection's time
+#   pg:add-pose-prev/next, pg:add-legs-prev/next, pg:add-stage, pg:add-name (text), pg:add, pg:remove-pose   add a saved pose
+#     as a new node (linked from the start pose) / remove the end pose and its connections
+#   pg:save / pg:revert   write the pools and times into the weapon's poseGraph YAML / put back what was loaded
 #   pg:labels (edge labels: selection / all / none) / pg:returns (show the dim return edges) / pg:frame (frame the graph)
 
 - type: widget
@@ -314,6 +319,247 @@
         size: [0, 30]
       - type: WidgetClickAction
         action: screen:EditorSelector
+  # Connection editing (PoseGraphEditorSystem.Edit.cs): the picked start > end poses.
+  - name: EditPanel
+    components:
+    - type: WidgetRect
+      anchorMin: [1, 0]
+      anchorMax: [1, 0]
+      pivot: [1, 0]
+      position: [-12, 12]
+      size: [300, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Connection (start > end)"
+    - widget: MonoLabel
+      name: EdgeLabel
+      components:
+      - type: WidgetRect
+        size: [276, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "+ Connect"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: pg:connect
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "- Remove"
+        - type: WidgetClickAction
+          action: pg:disconnect
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [36, 26]
+        - type: WidgetText
+          text: "<<"
+        - type: WidgetClickAction
+          action: pg:time-dec5
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [30, 26]
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:time-dec
+      - widget: TextField
+        name: TimeInput
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [6, 4, 6, 4]
+        - type: WidgetTextInput
+          placeholder: "0.20 (Enter)"
+          action: pg:time-set
+          maxLength: 8
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [30, 26]
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:time-inc
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [36, 26]
+        - type: WidgetText
+          text: ">>"
+        - type: WidgetClickAction
+          action: pg:time-inc5
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "Default time"
+        - type: WidgetClickAction
+          action: pg:time-default
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "< > 0.01 s  << >> 0.05"
+          padding: [0, 5, 0, 0]
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Add a pose (after the start pose)"
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "pose"
+          padding: [0, 5, 0, 0]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:add-pose-prev
+      - widget: AnimEditorValue
+        name: AddPoseLabel
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:add-pose-next
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "legs"
+          padding: [0, 5, 0, 0]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:add-legs-prev
+      - widget: AnimEditorValue
+        name: AddLegsLabel
+        components:
+        - type: WidgetRect
+          size: [152, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:add-legs-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: AddStageLabel
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          text: "Strike"
+        - type: WidgetClickAction
+          action: pg:add-stage
+      - widget: TextField
+        name: AddNameInput
+        components:
+        - type: WidgetRect
+          size: [184, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [6, 4, 6, 4]
+        - type: WidgetTextInput
+          placeholder: "name (blank: from pose)"
+          action: pg:add-name
+          maxLength: 32
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "+ Add pose"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: pg:add
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "- Remove end pose"
+        - type: WidgetClickAction
+          action: pg:remove-pose
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [90, 26]
+        - type: WidgetText
+          text: "Revert"
+        - type: WidgetClickAction
+          action: pg:revert
+      - widget: SmallButton
+        name: SaveButton
+        components:
+        - type: WidgetRect
+          size: [178, 26]
+        - type: WidgetText
+          text: "Save to YAML"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: pg:save
   - widget: DimMonoLabel
     name: HelpLabel
     components:
