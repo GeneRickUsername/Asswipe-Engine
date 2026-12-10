@@ -96,6 +96,8 @@ public sealed class CombatMovementSystem : EntitySystem
     private readonly Dictionary<Entity, bool> _backpedal = new();
     /// <summary>Last frame's Roll key per character (a roll starts on the press).</summary>
     private readonly Dictionary<Entity, bool> _rollWasHeld = new();
+    /// <summary>Down, the quick get-up waits for a fresh press: keys still held from before the fall must be let go first.</summary>
+    private readonly Dictionary<Entity, bool> _getUpArmed = new();
 
     public override void Update(float deltaTime)
     {
@@ -223,7 +225,14 @@ public sealed class CombatMovementSystem : EntitySystem
         if (IsDisabled(entity))
         {
             // Knocked down: the roll key, jump or any movement asks HitReactionSystem for a quick get-up (Overgrowth).
-            move.GetUpRequested = move.Intent.Roll || move.Intent.Jump || move.Intent.Move.LengthSquared() > 0.25f;
+            // A key still held from before the fall (running into the hit) does not count: the body would pop straight
+            // back up and walk on as if it never went down. Let go, then press.
+            bool asking = move.Intent.Roll || move.Intent.Jump || move.Intent.Move.LengthSquared() > 0.25f;
+            bool wasDown = move.Mode == MovementMode.Disabled;
+            bool armed = wasDown && _getUpArmed.GetValueOrDefault(entity);
+            if (!asking) armed = true;
+            _getUpArmed[entity] = armed;
+            move.GetUpRequested = armed && asking;
             move.GetUpMove = move.Intent.Move;
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Mode = MovementMode.Disabled;

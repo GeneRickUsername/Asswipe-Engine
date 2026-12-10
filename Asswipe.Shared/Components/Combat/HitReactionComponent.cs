@@ -56,6 +56,12 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float Righting;
     [YamlIgnore] public GetUpKind RightingKind;
     [YamlIgnore] public bool RightingRoll;
+    /// <summary>Fighting to stay up (HitReactionSystem): seconds into the stumble (0 = not stumbling), the muscle it falls
+    /// with if it loses, and the hips' standing height when it started.</summary>
+    [YamlIgnore] public float StumbleTime;
+    [YamlIgnore] public bool Stumbling;
+    [YamlIgnore] public float StumbleFallMuscle;
+    [YamlIgnore] public float StumbleHipHeight;
     [YamlIgnore] public float StillTime;
     [YamlIgnore] public float DownTime;
     /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>
