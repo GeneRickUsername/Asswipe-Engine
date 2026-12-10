@@ -16,12 +16,9 @@ public struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
 
     public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
     {
-        if (Groups != null && a.Mobility != CollidableMobility.Static && b.Mobility != CollidableMobility.Static)
-        {
-            int group = Groups.Get(a.BodyHandle);
-            if (group != 0 && group == Groups.Get(b.BodyHandle))
-                return false;
-        }
+        if (Groups != null && a.Mobility != CollidableMobility.Static && b.Mobility != CollidableMobility.Static
+            && !Groups.Allows(a.BodyHandle, b.BodyHandle))
+            return false;
         return true;
     }
 
