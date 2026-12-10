@@ -376,7 +376,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             spec.Iterations,
             spec.Tolerance,
             _limits.AsSpan(0, n),
-            _rootReference);
+            _rootReference,
+            spec.DistributeBend);
 
         if (result == FabrikSolver.Result.Skipped)
             return;

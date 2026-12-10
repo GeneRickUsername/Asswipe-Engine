@@ -832,6 +832,8 @@ public sealed class ConstraintsEditorSystem : EntitySystem
                 v => EditChain(s => { s.SoftReach = Math.Clamp(v, 0f, 0.2f); return s; })));
             _props.Add(new Prop("Avoid body", () => _chains[_chain].AvoidBody ? "yes" : "no",
                 _ => EditChain(s => { s.AvoidBody = !s.AvoidBody; return s; })));
+            _props.Add(new Prop("Distribute bend", () => _chains[_chain].DistributeBend ? "yes (every joint shares the turn)" : "no",
+                _ => EditChain(s => { s.DistributeBend = !s.DistributeBend; return s; })));
             _props.Add(new Prop("Limb radius", () => $"{_chains[_chain].LimbRadius * 1000f:0} mm",
                 d => EditChain(s => { s.LimbRadius = Math.Clamp(s.LimbRadius + d * (_coarse ? 0.02f : 0.005f), 0f, 0.2f); return s; }),
                 v => EditChain(s => { s.LimbRadius = Math.Clamp(v, 0f, 0.2f); return s; })));

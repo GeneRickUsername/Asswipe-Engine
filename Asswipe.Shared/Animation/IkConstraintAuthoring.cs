@@ -243,6 +243,7 @@ public static class IkConstraintAuthoring
         Put("solver", s.Solver.ToString(), s.Solver != IKSolverKind.Auto, old => SameText(old, s.Solver.ToString()));
         Num("softReach", s.SoftReach);
         Put("avoidBody", "true", s.AvoidBody, old => SameText(old, "true"));
+        Put("distributeBend", "true", s.DistributeBend, old => SameText(old, "true"));
         Num("limbRadius", s.LimbRadius);
         Num("effectorConeDegrees", s.EffectorConeDegrees);
         item = it;
@@ -262,6 +263,7 @@ public static class IkConstraintAuthoring
         keys.Add(("tolerance", PrototypeFileWriter.F(s.Tolerance > 0f ? s.Tolerance : 1e-3f)));
         if (s.SoftReach != 0f) keys.Add(("softReach", PrototypeFileWriter.F(s.SoftReach)));
         if (s.AvoidBody) keys.Add(("avoidBody", "true"));
+        if (s.DistributeBend) keys.Add(("distributeBend", "true"));
         if (s.LimbRadius != 0f) keys.Add(("limbRadius", PrototypeFileWriter.F(s.LimbRadius)));
         if (s.TargetIsSocket) keys.Add(("targetIsSocket", "true"));
         if (s.EffectorSocketPosition != Vector3.Zero) keys.Add(("effectorSocketPosition", V(s.EffectorSocketPosition)));

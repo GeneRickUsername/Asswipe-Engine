@@ -107,18 +107,21 @@
   # every frame by ProceduralLocomotion below; the targetPosition here is only the value before the first frame.
   - type: FabrikChainSource
     chains:
-    # The rig's chains (also the Animation Editor's effectors, in this order): the torso from the hips, then the arms and
-    # the head from the chest, then the legs from the hips. Every source bone is held (holdSource): it is where the chain
-    # hangs from and stays as posed, so a leg never swings the pelvis and an arm never twists the chest; the torso chain
-    # bends the spine and chest, and everything above follows it. The torso is listed first so the arms and head solve
-    # on the bent chest.
-    - sourceBone: "hips"             # spine -> chest (posing; nothing in game targets it, so it keeps the pose)
-      endEffectorBone: "chest"
+    # The rig's chains (also the Animation Editor's effectors, in this order): the upper body from the hips to the head,
+    # then the arms from the chest, then the legs from the hips. Every source bone is held (holdSource): it is where the
+    # chain hangs from and stays as posed, so a leg never swings the pelvis and an arm never twists the chest. The upper
+    # body chain bends spine, chest and neck together toward the head target (their Plane / Pivot limits share the bend),
+    # so the chest moves with the head instead of staying where it was posed. It is listed first so the arms solve on the
+    # bent chest. It is driven by ProceduralLocomotion's head look (look: below), which keeps the head where the pose has
+    # it, turns it toward the aim and leans the upper body into the look.
+    - sourceBone: "hips"             # spine -> chest -> neck -> head
+      endEffectorBone: "head"
       holdSource: true
-      poseOnly: true
       iterations: 12
       tolerance: 0.0005
-      targetPosition: [0.0, 1.35, 0.0]
+      softReach: 0.02
+      distributeBend: true            # spine, chest and neck share the lean instead of the neck taking it all
+      targetPosition: [0.0, 1.70, 0.05]
     # Arms: locked to the pose (ManeuverAnimationSystem) unless a layer claims the hand this frame.
     - sourceBone: "chest"            # shoulder -> upper arm -> forearm -> hand; the chest stays as posed
       endEffectorBone: "hand.L"
@@ -146,15 +149,6 @@
       effectorSocketPosition: [-0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, -0.1365, -0.6589, 0.1066]
       effectorConeDegrees: 115.0
-    # neck -> head from the chest: driven by ProceduralLocomotion's head look (look: below), which keeps the head where
-    # the pose has it and turns it toward the aim.
-    - sourceBone: "chest"
-      endEffectorBone: "head"
-      holdSource: true
-      iterations: 12
-      tolerance: 0.0005
-      softReach: 0.02
-      targetPosition: [0.0, 1.70, 0.05]
     # Legs from the hips: thigh -> shin -> foot (the hips stay as posed). Targets come from ProceduralLocomotion.
     - sourceBone: "hips"
       endEffectorBone: "foot.L"

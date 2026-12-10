@@ -43,7 +43,8 @@ public static class FabrikSolver
         int iterations,
         float tolerance,
         ReadOnlySpan<FabrikJointLimit> limits = default,
-        Vector3 rootReference = default)
+        Vector3 rootReference = default,
+        bool distributeBend = false)
     {
         int n = positions.Length;
         if (n < 2 || lengths.Length < n - 1 || !IsFinite(target))
@@ -71,6 +72,18 @@ public static class FabrikSolver
                 ApplyLimit(positions, lengths, limits, i, rootReference);
             }
             return Result.Unreachable;
+        }
+
+        if (distributeBend)
+        {
+            // Spines: every joint takes the same turn (FABRIK passes would gather the bend at the effector end), then each
+            // joint is held to its range and any rest is handed on by coordinate descent.
+            UniformBend(positions, lengths, target, iterations, tolerance, limits, rootReference);
+            if (Vector3.Distance(positions[n - 1], target) > tolerance && HasAnatomical(limits, n))
+                RefineCcd(positions, lengths, target, iterations, tolerance, limits, rootReference);
+            for (int i = 0; i < n; i++)
+                if (!IsFinite(positions[i])) return Result.Skipped;
+            return Vector3.Distance(positions[n - 1], target) <= tolerance ? Result.Reached : Result.MaxIterations;
         }
 
         PreBendHinges(positions, limits);
@@ -111,6 +124,126 @@ public static class FabrikSolver
         }
 
         return Vector3.Distance(positions[n - 1], target) <= tolerance ? Result.Reached : Result.MaxIterations;
+    }
+
+    /// <summary>
+    /// Bends a chain evenly toward <paramref name="target"/> by damped least squares (Jacobian pseudo-inverse IK): each step
+    /// turns every joint by the smallest set of rotations that moves the effector toward the target, which shares the turn
+    /// about equally between the joints, then holds each joint to its range (root first, carrying the chain). A spine
+    /// leaning toward a head target bends at every vertebra instead of only at the neck, as FABRIK would.
+    /// </summary>
+    private static void UniformBend(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, int iterations, float tolerance,
+        ReadOnlySpan<FabrikJointLimit> limits, Vector3 rootReference)
+    {
+        int n = positions.Length;
+        float total = 0f;
+        for (int i = 0; i < n - 1; i++) total += lengths[i];
+        float damping = 0.05f * total; // metres: keeps steps sane near full reach
+        const float maxStep = 0.2f;    // radians per joint per step
+
+        for (int it = 0; it < Math.Max(8, iterations * 2); it++)
+        {
+            Vector3 e = target - positions[n - 1];
+            if (e.Length() <= tolerance) break;
+
+            // A = sum_i J_i J_i^T + damping^2 I, with J_i w = w x r_i (r_i = effector - joint i): J_i J_i^T = |r|^2 I - r r^T.
+            float a00 = damping * damping, a11 = a00, a22 = a00, a01 = 0f, a02 = 0f, a12 = 0f;
+            for (int i = 0; i < n - 1; i++)
+            {
+                Vector3 r = positions[n - 1] - positions[i];
+                float rr = r.LengthSquared();
+                a00 += rr - r.X * r.X; a11 += rr - r.Y * r.Y; a22 += rr - r.Z * r.Z;
+                a01 -= r.X * r.Y; a02 -= r.X * r.Z; a12 -= r.Y * r.Z;
+            }
+            var m = new Matrix4x4(a00, a01, a02, 0, a01, a11, a12, 0, a02, a12, a22, 0, 0, 0, 0, 1);
+            if (!Matrix4x4.Invert(m, out var inv)) break;
+            Vector3 y = Vector3.Transform(e, inv);
+
+            // w_i = J_i^T y = r_i x y, applied root first (each turn carries the joints below it).
+            for (int i = 0; i < n - 1; i++)
+            {
+                Vector3 w = Vector3.Cross(positions[n - 1] - positions[i], y);
+                float angle = w.Length();
+                if (!(angle > 1e-9f) || !float.IsFinite(angle)) continue;
+                RotateFrom(positions, i + 1, positions[i], Quaternion.CreateFromAxisAngle(w / angle, MathF.Min(angle, maxStep)));
+            }
+            for (int i = 0; i < n - 1; i++) HoldJoint(positions, limits, i, rootReference);
+        }
+    }
+
+    /// <summary>Holds joint <paramref name="i"/> to its limit, turning the rest of the chain with it.</summary>
+    private static void HoldJoint(Span<Vector3> positions, ReadOnlySpan<FabrikJointLimit> limits, int i, Vector3 rootReference)
+    {
+        if (i >= limits.Length || limits[i].Type == IKConstraintType.None) return;
+        Vector3 pivot = positions[i];
+        if (!TryNormalize(positions[i + 1] - pivot, out var dir)) return;
+        Vector3 parentDir;
+        if (limits[i].UsesRestFrame) parentDir = i > 0 && TryNormalize(pivot - positions[i - 1], out var pd) ? pd : Vector3.Zero;
+        else if (i == 0) { if (!TryNormalize(rootReference, out parentDir)) return; }
+        else if (!TryNormalize(pivot - positions[i - 1], out parentDir)) return;
+        Vector3 limited = ConstrainDirection(parentDir, dir, limits[i]);
+        if (IsFinite(limited) && Vector3.Dot(limited, dir) < 1f - 1e-7f)
+            RotateFrom(positions, i + 1, pivot, FromToRotation(dir, limited));
+    }
+
+    private static bool HasAnatomical(ReadOnlySpan<FabrikJointLimit> limits, int n)
+    {
+        for (int i = 0; i < n - 1 && i < limits.Length; i++)
+            if (limits[i].UsesRestFrame) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// When the even bend leaves the target short because a joint hit its range (a neck at its limit), the joints that
+    /// still have room take the rest. A few cyclic
+    /// coordinate descent sweeps (effector to root, each joint turns the rest of the chain toward the target and is then
+    /// held to its own range) hand the remaining error to the joints that still have room. Only runs when the chain has
+    /// anatomical limits and the even bend did not reach; the result is kept only when it is closer.
+    /// </summary>
+    private static void RefineCcd(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, int iterations, float tolerance,
+        ReadOnlySpan<FabrikJointLimit> limits, Vector3 rootReference)
+    {
+        int n = positions.Length;
+        Span<Vector3> before = n <= 32 ? stackalloc Vector3[n] : new Vector3[n];
+        positions.CopyTo(before);
+        float startMiss = Vector3.Distance(positions[n - 1], target);
+
+        for (int iter = 0; iter < iterations; iter++)
+        {
+            for (int i = n - 2; i >= 0; i--)
+            {
+                Vector3 pivot = positions[i];
+                Quaternion turn = FromToRotation(positions[n - 1] - pivot, target - pivot);
+                RotateFrom(positions, i + 1, pivot, turn);
+
+                HoldJoint(positions, limits, i, rootReference);
+            }
+            if (Vector3.Distance(positions[n - 1], target) <= tolerance) break;
+        }
+
+        // Lengths are exact after rigid turns, but re-run one limited forward pass so every joint is held against its
+        // final parent.
+        for (int i = 0; i < n - 1; i++)
+        {
+            if (!TryNormalize(positions[i + 1] - positions[i], out Vector3 dir)) dir = FallbackDirection(positions, i);
+            Vector3 old = positions[i + 1];
+            positions[i + 1] = positions[i] + dir * lengths[i];
+            ApplyLimit(positions, lengths, limits, i, rootReference);
+            Vector3 moved = positions[i + 1] - old;
+            if (moved.LengthSquared() > 0f)
+                for (int k = i + 2; k < n; k++) positions[k] += moved; // keep the rest of the chain attached
+        }
+
+        bool finite = true;
+        for (int i = 0; i < n; i++) finite &= IsFinite(positions[i]);
+        if (!finite || Vector3.Distance(positions[n - 1], target) >= startMiss) before.CopyTo(positions);
+    }
+
+    private static void RotateFrom(Span<Vector3> positions, int first, Vector3 pivot, Quaternion turn)
+    {
+        if (turn.IsIdentity) return;
+        for (int k = first; k < positions.Length; k++)
+            positions[k] = pivot + Vector3.Transform(positions[k] - pivot, turn);
     }
 
     /// <summary>

@@ -89,12 +89,12 @@
   - bone: "thumb.03.R"
     rotation: [0.066234, -0.120171, -0.356375, 0.924213]
   effectors:
-  - bone: "chest"
+  - bone: "head"
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
-    target: [0, 1.428661, 0.092944]
-    rotation: [-0.005734, 0, 0, 0.999984]
+    target: [0, 1.801492, 0.105674]
+    rotation: [0.197613, -0.000408, 0.002019, 0.980278]
   - bone: "hand.L"
     sourceBone: "chest"
     parentHops: 2
@@ -107,12 +107,6 @@
     holdSource: true
     target: [-0.337645, 1.046977, 0.118851]
     rotation: [0.698322, 0.216197, 0.645416, 0.221458]
-  - bone: "head"
-    sourceBone: "chest"
-    parentHops: 2
-    holdSource: true
-    target: [0, 1.801492, 0.105674]
-    rotation: [0.197613, -0.000408, 0.002019, 0.980278]
   - bone: "foot.L"
     sourceBone: "hips"
     parentHops: 2
