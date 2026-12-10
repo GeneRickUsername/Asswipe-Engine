@@ -78,7 +78,7 @@ layout(push_constant) uniform PushConstants {
     vec4 cameraPos;
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
     vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on
-    vec4 ambientFallback; // rgb ambient outside the cascade volume
+    vec4 ambientFallback; // rgb ambient outside the cascade volume, w = exposure (linear scale, applied here: pre-exposed HDR)
 } pc;
 
 layout(location = 0) out vec4 out_Color;
@@ -318,5 +318,6 @@ void main() {
     // debugColor = directAccumulation;
     // debugColor = indirectLighting;
     debugColor = directAccumulation + indirectLighting;
-    out_Color = vec4(debugColor, 1.0);
+    // Linear HDR, pre-exposed (Fox Engine style: fp16 keeps precision where the image lives); tonemap.frag resolves it.
+    out_Color = vec4(debugColor * pc.ambientFallback.w, 1.0);
 }
