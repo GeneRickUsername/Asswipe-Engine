@@ -179,36 +179,51 @@ public sealed class EditorViewport
         if (!_proto.HasEntityPrototype(id)) { error = $"Unknown entity prototype '{id}'."; return false; }
 
         DespawnPreview();
-        Entity spawned = _proto.SpawnFromPrototype(id);
+        Entity spawned = SpawnStripped(id, Origin, Quaternion.Identity, out var chains);
         if (!SkeletonHierarchy.IsAlive(spawned)) { error = $"Could not spawn '{id}'."; return false; }
 
         Preview = spawned;
         PreviewPrototype = id;
+        AuthoredChains = chains;
+        return true;
+    }
 
-        var transform = Preview.Has<TransformComponent>() ? Preview.Get<TransformComponent>() : new TransformComponent();
-        transform.Position = Origin;
-        transform.Rotation = Quaternion.Identity;
-        if (Preview.Has<TransformComponent>()) Preview.Get<TransformComponent>() = transform;
-        else _owner.AddComponent(Preview, transform);
-        if (!Preview.Has<TransformDirtyComponent>()) _owner.AddComponent(Preview, new TransformDirtyComponent());
+    /// <summary>
+    /// Spawns <paramref name="id"/> at <paramref name="position"/> with gameplay drivers (locomotion, sneak, fight, combat
+    /// movement, player control) stripped and its IK chains cleared (returned in <paramref name="chains"/>), so only its rest
+    /// pose plus whatever the editor layers on shows. Editors that stage several characters (the Pose Graph) use this
+    /// directly; the caller owns and despawns the entity. <see cref="Entity.Null"/> if it could not be spawned.
+    /// </summary>
+    public Entity SpawnStripped(string id, Vector3D<double> position, Quaternion rotation, out List<FabrikChainSpec> chains)
+    {
+        chains = new List<FabrikChainSpec>();
+        if (!_proto.HasEntityPrototype(id)) return Entity.Null;
+        Entity e = _proto.SpawnFromPrototype(id);
+        if (!SkeletonHierarchy.IsAlive(e)) return Entity.Null;
 
-        if (Preview.Has<ProceduralLocomotionComponent>()) _owner.RemoveComponent<ProceduralLocomotionComponent>(Preview);
-        if (Preview.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(Preview);
-        if (Preview.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(Preview);
-        if (Preview.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(Preview);
-        if (Preview.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
-            _owner.RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(Preview);
-        AuthoredChains = new List<FabrikChainSpec>();
-        if (Preview.Has<FabrikChainSourceComponent>())
+        var transform = e.Has<TransformComponent>() ? e.Get<TransformComponent>() : new TransformComponent();
+        transform.Position = position;
+        transform.Rotation = rotation;
+        if (e.Has<TransformComponent>()) e.Get<TransformComponent>() = transform;
+        else _owner.AddComponent(e, transform);
+        if (!e.Has<TransformDirtyComponent>()) _owner.AddComponent(e, new TransformDirtyComponent());
+
+        if (e.Has<ProceduralLocomotionComponent>()) _owner.RemoveComponent<ProceduralLocomotionComponent>(e);
+        if (e.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(e);
+        if (e.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(e);
+        if (e.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(e);
+        if (e.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
+            _owner.RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(e);
+        if (e.Has<FabrikChainSourceComponent>())
         {
-            ref var source = ref Preview.Get<FabrikChainSourceComponent>();
-            if (source.Chains != null) AuthoredChains.AddRange(source.Chains);
+            ref var source = ref e.Get<FabrikChainSourceComponent>();
+            if (source.Chains != null) chains.AddRange(source.Chains);
             source.Chains = new List<FabrikChainSpec>();
         }
         // A base-pose layer makes AnimationEvaluationSystem re-seed the rest pose every frame (ragdoll motor targets,
         // and the preview stands back up after a physics test).
-        if (!Preview.Has<AnimationComponent>()) _owner.AddComponent(Preview, new AnimationComponent());
-        return true;
+        if (!e.Has<AnimationComponent>()) _owner.AddComponent(e, new AnimationComponent());
+        return e;
     }
 
     public void DespawnPreview()
