@@ -137,7 +137,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
         // Phase
         float rate;
-        float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
+        float stride = ReferenceStride(loco.Limbs) * loco.StrideScale * SideStrideFactor(loco);
         float advance;
         if (loco.SyncPhaseToGroundTravel && (stride > 1e-3f || loco.CycleLengthOverride > 1e-3f))
         {
@@ -166,7 +166,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     public static float BounceAmplitude(in ProceduralLocomotionComponent loco)
     {
         float speed = MathF.Max(0f, loco.SmoothedSpeed);
-        float stride = ReferenceStride(loco.Limbs) * loco.StrideScale;
+        float stride = ReferenceStride(loco.Limbs) * loco.StrideScale * SideStrideFactor(loco);
         if (speed < 0.05f || stride < 1e-3f) return 0f;
         float t = stride / speed;
         float a = MathF.Min(MathF.Max(0f, loco.BounceMax), MathF.Max(0f, loco.BounceScale) * 9.81f * t * t / 8f);
@@ -187,6 +187,53 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         Asswipe.Client.Systems.Animation.RigPoseMath.TransformRoot(rig, root, working, Quaternion.Identity, Vector3.Zero, new Vector3(0f, y, 0f));
         loco.Bounce = y;
     }
+
+    /// <summary>Key the legs take for a side step (feet together; the stride targets shuffle the feet apart and back).</summary>
+    public string SideStepPose = "Idle";
+
+    /// <summary>How sideways the movement was for a rig last frame, 0..1 (tests, debug).</summary>
+    public readonly Dictionary<Entity, float> SideStepWeight = new();
+
+    /// <summary>
+    /// Side steps. The gaits are forward strides (and backward, played in reverse), so moving sideways while the body faces
+    /// another way (squared up, guarding, striking) used to swing the thighs and the hips forward and back while the foot
+    /// targets went sideways: a moonwalk. By how sideways the movement is in the body's frame, the legs and hips blend
+    /// toward <see cref="SideStepPose"/>, and the stride targets (which follow <see cref="ProceduralLocomotionComponent.MoveDirection"/>)
+    /// step the feet apart and together along the movement; the knees follow the feet (IK, LegAlignmentSystem). Either way
+    /// sideways is the same shuffle, the stride running toward the movement.
+    /// </summary>
+    private void ApplySideStep(Entity rig, ref ProceduralLocomotionComponent loco, in PoseEvaluationEvent ev)
+    {
+        float weight = 0f;
+        if (loco.StrideAmount > 1e-3f && rig.Has<TransformComponent>() && loco.MoveDirection.LengthSquared() > 1e-6f)
+        {
+            Vector3 local = Vector3.Transform(loco.MoveDirection, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation));
+            float flat = MathF.Sqrt(local.X * local.X + local.Z * local.Z);
+            if (flat > 1e-4f)
+            {
+                // Fully sideways past ~65 degrees off the facing, none inside ~25 degrees.
+                float side = MathF.Abs(local.X) / flat;
+                float t = Math.Clamp((side - 0.42f) / (0.9f - 0.42f), 0f, 1f);
+                weight = t * t * (3f - 2f * t) * Math.Clamp(loco.StrideAmount, 0f, 1f) * Math.Clamp(loco.GaitWeight, 0f, 1f);
+            }
+        }
+        // Eased, so turning from a strafe into a walk doesn't snap the legs.
+        float prev = SideStepWeight.TryGetValue(rig, out var p) ? p : 0f;
+        float k = 1f - MathF.Exp(-10f * MathF.Max(0f, ev.DeltaTime));
+        weight = prev + (weight - prev) * k;
+        loco.SideStep = weight < 1e-3f ? 0f : weight;
+        if (weight < 1e-3f) { SideStepWeight.Remove(rig); return; }
+        SideStepWeight[rig] = weight;
+        if (SideStepWeight.Count > 512) SideStepWeight.Clear();
+        if (!ev.Poses.TryGet(SideStepPose, out var pose)) return;
+        Asswipe.Client.Systems.Animation.RigPoseMath.BlendMasked(ev.WorkingBones, pose, weight, SideStepMask);
+    }
+
+    private static readonly Func<string, bool> SideStepMask = b =>
+        b == "hips" || Asswipe.Client.Systems.Animation.RigPoseMath.IsLowerBody(b);
+
+    private static float SideStrideFactor(in ProceduralLocomotionComponent loco) =>
+        1f - (1f - Math.Clamp(loco.SideStepStride, 0.2f, 1f)) * Math.Clamp(loco.SideStep, 0f, 1f);
 
     private static float SafeScale(float s) => float.IsFinite(s) && s > 0f ? s : 1f;
 
@@ -213,6 +260,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         {
             case PoseEvaluationStage.Locomotion:
                 _sampler.Apply(ev.Poses, in ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
+                ApplySideStep(ev.RootEntity, ref ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev);
                 ApplyBounce(ev.RootEntity, ref ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
                 break;
 
@@ -250,7 +298,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         ref var chainSource = ref rootEntity.Get<FabrikChainSourceComponent>();
         chainSource.Chains ??= new List<FabrikChainSpec>(loco.Limbs.Count);
 
-        float strideScale = loco.StrideScale > 0f ? loco.StrideScale : 1f;
+        float strideScale = (loco.StrideScale > 0f ? loco.StrideScale : 1f) * SideStrideFactor(loco);
         float amount = Math.Clamp(loco.StrideAmount, 0f, 1f);
         _placed.Clear();
 

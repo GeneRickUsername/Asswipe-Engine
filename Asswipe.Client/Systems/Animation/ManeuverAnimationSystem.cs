@@ -446,7 +446,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         bool air = _air.ContainsKey(rig);
         bool maneuver = move.Maneuver != Maneuver.None;
-        bool low = move.Crouch > 0.05f;
+        // Crouched, the feet belong to the crouch keys. Not for the combat stance's slight crouch: squared up, the body moves
+        // every way while facing the opponent, and the forward walk keys would moonwalk it sideways; the stride targets
+        // step the feet along the actual movement instead (ProceduralLocomotion, MoveDirection).
+        bool stance = move.SquaredUp && move.Crouch <= move.CombatStanceCrouch + 0.05f;
+        bool low = move.Crouch > 0.05f && !stance;
         // Out of a ragdoll the limbs are the lying pose's at once (no ground placement pulling the feet to it mid blend).
         bool recovering = rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()
             && rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>().TemporaryRecoveryPose != null;
