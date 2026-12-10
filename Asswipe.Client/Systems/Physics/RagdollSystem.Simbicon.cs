@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Physics;
@@ -49,8 +50,18 @@ public sealed class SimbiconState
     public float Residual, Tilt, HipTorque, AnkleTorque;
     public Vector2 SwingAngles;
     public bool ContactL, ContactR;
+    /// <summary>Feet relative to the centre of mass on the ground (x forward, y left), debug.</summary>
+    public Vector2 FootLRel, FootRRel;
     /// <summary>Seconds since each foot last touched something (contacts flicker frame to frame).</summary>
     public readonly float[] FootAir = new float[2];
+    /// <summary>
+    /// Where the steps have carried the body (world, across the ground): the standing pose's target moves with it, so
+    /// between steps the body is held where its feet now are instead of being dragged back to where it stood.
+    /// </summary>
+    public Vector3 Anchor;
+    /// <summary>0..1: how much of the external helpers (root pull across the ground, upright servo) is off this frame.
+    /// All of it while a leg swings; none while both feet stand.</summary>
+    public float HelperCut;
 }
 
 /// <summary>
@@ -67,8 +78,13 @@ public sealed class SimbiconState
 /// the world frame. In a constraint solver the stance hip's servo targets the torso's world orientation directly, which
 /// is the paper's τ_stance = −τ_torso − τ_swing done implicitly. The swing hip aims at θ = θ0 + c_d·d + c_v·v in the
 /// sagittal and coronal planes (d, v: the centre of mass from the stance ankle, and its velocity).</item>
+/// <item><b>The old helpers</b> (the root's pull onto the animated pose, the upright servo) are off while a leg swings, so
+/// the legs alone catch the body. With both feet down they hold it again, but where the steps carried it
+/// (<see cref="SimbiconState.Anchor"/>), not back where it stood.</item>
 /// </list>
-/// Runs inside DriveBodies after the animation-tracking motors are set, and overrides the ones it needs.
+/// Runs inside DriveBodies after the animation-tracking motors are set, and overrides the ones it needs. It works on an
+/// active ragdoll that has <see cref="RagdollComponent.Balance"/> and <see cref="RagdollComponent.Stepping"/> on and isn't
+/// held down (a knockout's collapse, a fall).
 /// </summary>
 public sealed partial class RagdollSystem
 {
@@ -99,9 +115,9 @@ public sealed partial class RagdollSystem
     /// <summary>Seconds a foot still counts as on the ground after its last contact.</summary>
     public float FootContactGrace { get; set; } = 0.12f;
     /// <summary>MPC horizon (s): how soon the capture point should be back over the feet.</summary>
-    public float CaptureHorizon { get; set; } = 0.35f;
+    public float CaptureHorizon { get; set; } = 0.8f;
     /// <summary>Support around each foot's centre (m): about half a foot's length.</summary>
-    public float FootSupportRadius { get; set; } = 0.09f;
+    public float FootSupportRadius { get; set; } = 0.1f;
     /// <summary>Hip strategy: most torque (N·m, for a 75 kg body) and angular momentum per run (N·m·s).</summary>
     public float HipStrategyTorque { get; set; } = 60f;
     public float HipStrategyBudget { get; set; } = 120f;
@@ -129,7 +145,9 @@ public sealed partial class RagdollSystem
 
         bool slotsLive = AllExist(instance, s);
         bool want = SimbiconEnabled && slotsLive && !dead && ragdoll.Mode == RagdollMode.Active
-                    && ragdoll.Stepping > 0f && Math.Clamp(ragdoll.Balance, 0f, 1f) * strength > 0.05f;
+                    && ragdoll.Stepping > 0f && Math.Clamp(ragdoll.Balance, 0f, 1f) * strength > 0.05f
+                    // Held down on purpose (a knockout's collapse, a fall): it goes down, it doesn't step out of it.
+                    && !(instance.Rig.Has<HitReactionComponent>() && instance.Rig.Get<HitReactionComponent>().HeldDown);
         if (!slotsLive) { s.Weight = 0f; s.Phase = SimbiconPhase.Stand; return 0f; }
 
         var hips = instance.Slots[s.Hips];
@@ -170,6 +188,8 @@ public sealed partial class RagdollSystem
         if (!want)
         {
             s.Phase = SimbiconPhase.Stand; s.Engaged = false; s.Steps = 0; s.HipSpent = 0f;
+            s.HelperCut = 0f;
+            if (ragdoll.Mode != RagdollMode.Active) s.Anchor = Vector3.Zero;
             return s.Weight;
         }
         float k = s.Weight;
@@ -186,6 +206,8 @@ public sealed partial class RagdollSystem
         float omega = MathF.Sqrt(g / h);
         Vector3 comG = Flat(com), v = Across(vel);
         Vector3 xi = comG + v / omega;
+        s.FootLRel = new Vector2(Vector3.Dot(Flat(footL) - comG, fwd), Vector3.Dot(Flat(footL) - comG, left));
+        s.FootRRel = new Vector2(Vector3.Dot(Flat(footR) - comG, fwd), Vector3.Dot(Flat(footR) - comG, left));
         s.Capture = xi;
 
         // The support: the feet on the ground (the stance foot alone while stepping).
@@ -284,6 +306,9 @@ public sealed partial class RagdollSystem
                 s.Steps++;
                 SimbiconSteps++;
                 s.SinceLanding = 0f;
+                // The stance re-forms where the body landed.
+                Vector3 shift = hipsPose.Position - hips.Animated.Center.ToFloat();
+                s.Anchor = shift - up * Vector3.Dot(shift, up);
                 stepping = false;
             }
         }
@@ -336,6 +361,9 @@ public sealed partial class RagdollSystem
                 Knee(instance, s, leg, SimbiconStanceKnee, Torque, k);
             }
         }
+        // While a leg swings the legs hold the body alone; standing, the helpers hold it where it landed.
+        float cutWant = stepping ? 1f : 0f;
+        s.HelperCut += (cutWant * k - s.HelperCut) * MathF.Min(1f, dt / (cutWant > s.HelperCut ? 0.05f : 0.25f));
         return s.Weight;
     }
 

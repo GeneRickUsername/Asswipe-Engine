@@ -136,7 +136,6 @@ public sealed partial class RagdollSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        if (Environment.GetEnvironmentVariable("RAGDBG") == "1") Console.WriteLine($"RAGDBG update {deltaTime:0.000} inst {_instances.Count}");
         PurgeDead();
         int dynamicBodies = 0;
 
@@ -1187,7 +1186,8 @@ public sealed partial class RagdollSystem : EntitySystem
 
         // Standing balance from the legs themselves (SIMBICON + capture point): overrides the hip and knee motors while
         // it works, and takes over from the external upright servo and the root's horizontal pull by its weight.
-        float walk = StepSimbicon(instance, ragdoll, dt, muscle * scale, dead);
+        StepSimbicon(instance, ragdoll, dt, muscle * scale, dead);
+        float walk = instance.Simbicon?.HelperCut ?? 0f;
 
         if (instance.Balance is { } balance && instance.RootSlot >= 0)
         {
@@ -1197,7 +1197,8 @@ public sealed partial class RagdollSystem : EntitySystem
             _bepu.SetBalanceServo(balance, root.Animated.Rotation, torque);
         }
 
-        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale, walk * Math.Clamp(SimbiconAssistCut, 0f, 1f));
+        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale, walk * Math.Clamp(SimbiconAssistCut, 0f, 1f),
+            instance.Simbicon?.Anchor ?? Vector3.Zero);
     }
 
     /// <summary>
@@ -1205,16 +1206,17 @@ public sealed partial class RagdollSystem : EntitySystem
     /// ragdoll stands and moves with its animation while hits, contacts and gravity still push it around. The cap (a share
     /// of body weight) is what lets a strong enough blow, or losing consciousness, knock it over.
     /// </summary>
+    /// <param name="anchor">Offset of the whole target (world): where recovery steps have carried the body.</param>
     /// <param name="horizontalCut">Share of the pull across the ground taken away (0..1): while the legs balance the body
     /// themselves it only helps carry its weight, so a push moves it and the feet have to catch it.</param>
-    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength, float horizontalCut = 0f)
+    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength, float horizontalCut = 0f, Vector3 anchor = default)
     {
         float match = Math.Clamp(ragdoll.PoseMatch, 0f, 1f) * strength;
         if (match <= 0f || dt <= 0f || instance.RootSlot < 0) return;
         var root = instance.Slots[instance.RootSlot];
         if (!root.Exists || root.Body.Kinematic) return;
         var rootPose = _bepu.GetPose(root.Body.Handle);
-        if ((root.Animated.Center.ToFloat() - rootPose.Position).LengthSquared() > 4f) return; // thrown or fallen: motors only
+        if ((root.Animated.Center.ToFloat() + anchor - rootPose.Position).LengthSquared() > 4f) return; // thrown or fallen: motors only
 
         Vector3 gravity = _bepu.GravityAt(rootPose.Position);
         float g = gravity.Length();
@@ -1231,7 +1233,7 @@ public sealed partial class RagdollSystem : EntitySystem
             float c = 2f * 2f * MathF.PI * frequency;
             var pose = _bepu.GetPose(slot.Body.Handle);
             var velocity = _bepu.GetVelocity(slot.Body.Handle);
-            Vector3 error = slot.Animated.Center.ToFloat() - pose.Position;
+            Vector3 error = slot.Animated.Center.ToFloat() + anchor - pose.Position;
             Vector3 accel = error * k - velocity.Linear * c - gravity;
             if (horizontalCut > 0f && g > 1e-3f)
             {
