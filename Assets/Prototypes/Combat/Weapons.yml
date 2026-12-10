@@ -28,6 +28,30 @@
   - { name: Cross, windup: 0.12, active: 0.14, recovery: 0.24, damageScale: 1.0, lunge: 0.15, upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
   - { name: Hook, windup: 0.16, active: 0.15, recovery: 0.3, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
   heavy: { name: Kick, windup: 0.24, active: 0.16, recovery: 0.4, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
+  # The move map (replaces combo/heavy above while set). From the guard stance: attack = Jab; heavy = Cross (the fist
+  # winds back for a heavy hit); attack with left or right held = Hook; heavy with forward held = Kick, which is also
+  # picked by either button whenever the opponent is out of punching range (1.15-2.3 m). Pressing again during a move
+  # picks from its "next" links by the same rules. Timings run at the fighter's agility; "power" is how hard the move
+  # drives into a guard (times strength), "bindTime" how long it stays bound when it binds on the guard's rail.
+  # Timing (seconds at agility 1001): "windup" is the tell before the blow, the time a defender has to block, slip or
+  # lean (raise it to make blocks easier); "active" is the strike itself (the hit window); "recovery" is the way back to
+  # the stance (the first 30% holds the follow-through, and a queued press links at 45%).
+  moves:
+  - { name: Jab, start: true, input: Light, windup: 0.16, active: 0.12, recovery: 0.2, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, limb: HandL, power: 0.7, bindTime: 0.3, next: [Jab, Cross, Hook, Kick], upper: { windup: Atk_Guard, strike: Atk_Jab } }
+  - { name: Cross, start: true, input: Heavy, windup: 0.28, active: 0.14, recovery: 0.26, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bindTime: 0.4, next: [Hook, Jab, Kick], upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
+  - { name: Hook, start: true, input: Light, direction: Side, windup: 0.24, active: 0.15, recovery: 0.3, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, power: 1.1, bindTime: 0.4, next: [Cross, Jab, Kick], upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
+  - { name: Kick, start: true, input: Heavy, direction: Forward, minRange: 1.15, maxRange: 2.3, windup: 0.32, active: 0.16, recovery: 0.4, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, power: 1.6, bindTime: 0.35, next: [Jab, Cross], upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
+  # Synchronous guard: it takes guardRaiseTime (at agility 1001) to come up and only blocks once up. A blow that meets
+  # it clashes: attacker strength x power against defender strength x guardPower. At overwhelmRatio or more it drives
+  # through onto the arm and into the body; under bounceRatio it bounces off; between, it binds on the nearest rail
+  # (socket = bone + offset, vector = the rail's length and direction in that bone's frame). Bare forearms don't slide.
+  guardRaiseTime: 0.16
+  guardPower: 1.0
+  overwhelmRatio: 1.6
+  bounceRatio: 0.75
+  guardRails:
+  - { name: "Forearm.L", bone: "forearm.L", offset: [0, 0, 0], vector: [0, 0.26, 0], slide: false }
+  - { name: "Forearm.R", bone: "forearm.R", offset: [0, 0, 0], vector: [0, 0.26, 0], slide: false }
   throwable: false
 
 - type: combatWeapon

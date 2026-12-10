@@ -50,6 +50,12 @@ public struct NerveComponent : IComponent
     [YamlIgnore] public Vector3 ClutchNormal;
     [YamlIgnore] public float ClutchHold;
     [YamlIgnore] public float ClutchWeight;
+    /// <summary>The wound held before the latest one: the hands slide from it to the new wound over the blend (0..1).</summary>
+    [YamlIgnore] public ClutchHands PrevClutch;
+    [YamlIgnore] public string PrevClutchBone;
+    [YamlIgnore] public Vector3 PrevClutchPoint;
+    [YamlIgnore] public Vector3 PrevClutchNormal;
+    [YamlIgnore] public float ClutchBlend;
 
     public NerveComponent()
     {
@@ -75,5 +81,10 @@ public struct NerveComponent : IComponent
         ClutchNormal = Vector3.UnitZ;
         ClutchHold = 0f;
         ClutchWeight = 0f;
+        PrevClutch = ClutchHands.None;
+        PrevClutchBone = string.Empty;
+        PrevClutchPoint = Vector3.Zero;
+        PrevClutchNormal = Vector3.UnitZ;
+        ClutchBlend = 1f;
     }
 }

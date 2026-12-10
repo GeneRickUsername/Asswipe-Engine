@@ -62,6 +62,16 @@ public sealed partial class NerveSystem
         // A stronger, newer wound takes over; a lighter one while already clutching only extends the hold.
         float hold = Math.Clamp(1.5f + pain / 15f, 1.5f, 6f);
         if (n.ClutchWeight > 0.2f && n.ClutchHold > hold * 0.5f && pain < 10f) { n.ClutchHold = MathF.Max(n.ClutchHold, hold); return; }
+        // Already holding a wound: the hands slide over to the new one instead of jumping there in one frame.
+        if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.02f && !string.IsNullOrEmpty(n.ClutchBone))
+        {
+            n.PrevClutch = n.Clutch;
+            n.PrevClutchBone = n.ClutchBone;
+            n.PrevClutchPoint = n.ClutchPoint;
+            n.PrevClutchNormal = n.ClutchNormal;
+            n.ClutchBlend = 0f;
+        }
+        else { n.PrevClutch = ClutchHands.None; n.ClutchBlend = 1f; }
         n.Clutch = hands;
         n.ClutchBone = bone;
         n.ClutchPoint = local;
@@ -90,7 +100,12 @@ public sealed partial class NerveSystem
         float rate = holding ? 5f : 1.6f;
         n.ClutchWeight += Math.Clamp(target - n.ClutchWeight, -rate * dt, rate * dt);
         if (n.ClutchWeight <= 0f && !holding) n.Clutch = ClutchHands.None;
+        n.ClutchBlend = MathF.Min(1f, n.ClutchBlend + dt / ClutchMoveSeconds);
+        if (n.ClutchBlend >= 1f) n.PrevClutch = ClutchHands.None;
     }
+
+    /// <summary>Seconds the hands take to move from one clutched wound to a newer one.</summary>
+    public const float ClutchMoveSeconds = 0.3f;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -117,6 +132,9 @@ public sealed partial class NerveSystem
         if (_clutchBones.TryGetValue("chest", out var chest) && _clutchBones.TryGetValue("hips", out var hips))
         {
             Vector3 wound = WoundChar(rig, n, woundBone, working, 0f);
+            if (n.PrevClutch != ClutchHands.None && n.ClutchBlend < 1f && _clutchBones.TryGetValue(n.PrevClutchBone, out var pb))
+                wound = Vector3.Lerp(WoundChar(rig, n with { ClutchPoint = n.PrevClutchPoint, ClutchNormal = n.PrevClutchNormal }, pb, working, 0f),
+                    wound, SmoothStep(0f, 1f, n.ClutchBlend));
             Vector3 hip = RigPoseMath.CharPosition(rig, hips, working);
             Vector3 chestPos = RigPoseMath.CharPosition(rig, chest, working);
             Vector3 up = chestPos - hip;
@@ -132,6 +150,26 @@ public sealed partial class NerveSystem
         }
 
         Vector3 target = WoundChar(rig, n, woundBone, working, ClutchStandOff);
+        // Moving from an older wound: ease the target across, and fade the hands that change over.
+        float b = SmoothStep(0f, 1f, n.ClutchBlend);
+        ClutchHands prev = n.PrevClutch;
+        if (prev != ClutchHands.None && b < 1f && _clutchBones.TryGetValue(n.PrevClutchBone, out var prevBone))
+        {
+            var old = n with { ClutchPoint = n.PrevClutchPoint, ClutchNormal = n.PrevClutchNormal };
+            Vector3 from = WoundChar(rig, old, prevBone, working, ClutchStandOff);
+            Vector3 mid = Vector3.Lerp(from, target, b);
+            for (int side = 0; side < 2; side++)
+            {
+                ClutchHands hand = side == 0 ? ClutchHands.Left : ClutchHands.Right;
+                bool now = (n.Clutch & hand) != 0, before = (prev & hand) != 0;
+                if (!now && !before) continue;
+                Vector3 goal = now && before ? mid : now ? target : from;
+                float weight = now && before ? w : now ? w * b : w * (1f - b);
+                ReachArm(rig, side == 0 ? ArmL : ArmR, working, goal, weight, side == 0 ? 1f : -1f);
+            }
+            LastClutch = (n.Clutch, RigPoseMath.ToWorld(rig, mid), n.ClutchWeight);
+            return;
+        }
         if ((n.Clutch & ClutchHands.Left) != 0) ReachArm(rig, ArmL, working, target, w, side: 1f);
         if ((n.Clutch & ClutchHands.Right) != 0) ReachArm(rig, ArmR, working, target, w, side: -1f);
         LastClutch = (n.Clutch, RigPoseMath.ToWorld(rig, target), n.ClutchWeight);

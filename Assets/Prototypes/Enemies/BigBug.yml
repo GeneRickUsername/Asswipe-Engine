@@ -25,6 +25,7 @@
     profile: BigBugCarapace
   - type: CombatMovement
     playerControlled: false
+    velocityFacing: true          # the brain steers by direction (free movement, no lanes); the body faces where it goes
     walkSpeed: 2.5
     runSpeed: 6.5
     jumpSpeed: 6
@@ -35,3 +36,13 @@
     start: -1
   - type: CombatAction
     staggerTime: 1.0
+  # Brain (AiSystem): sweeps its look across the view, remembers any enemy it sees (entity and position), walks or runs to
+  # where it last saw it and fights it with the move map, guarding when it sees a blow coming.
+  - type: Ai
+    team: 1
+    viewDistance: 14
+    viewAngle: 55
+    scanSweep: 70
+    attackRange: 1.05
+    reactionTime: 0.12
+    guardChance: 0.7

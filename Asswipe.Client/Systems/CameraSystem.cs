@@ -51,12 +51,29 @@ public sealed class CameraSystem : EntitySystem
 
         proj.M22 *= -1; // Flip Y for Vulkan
 
+        // Reversed Z: the near plane maps to depth 1 and the far plane to 0 (z' = w - z), which spreads the 32-bit float
+        // depth's precision evenly with distance instead of crowding it next to the camera. The g-buffer clears depth to
+        // 0 and tests with Greater; a depth of 0 in the lighting pass is the sky.
+        proj = ReverseDepth(proj);
+
         RenderFrameContext.ViewProjectionMatrix = (view * proj).ToFloat();
 
         if (!Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out RenderFrameContext.DeferredLightingPushConstants.InvViewProj))
             LogWarning($"Failed to invert matrix {RenderFrameContext.ViewProjectionMatrix}");
 
         RenderFrameContext.DeferredLightingPushConstants.CameraView = new Vector4(position.ToFloat(), 1);
+    }
+
+    /// <summary>
+    /// Turns a 0..1 depth projection into a reversed-Z one (row-vector convention, clip = v * P): z' = w - z.
+    /// </summary>
+    public static Matrix4X4<double> ReverseDepth(Matrix4X4<double> p)
+    {
+        p.M13 = p.M14 - p.M13;
+        p.M23 = p.M24 - p.M23;
+        p.M33 = p.M34 - p.M33;
+        p.M43 = p.M44 - p.M43;
+        return p;
     }
 
     /// <summary>

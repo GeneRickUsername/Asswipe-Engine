@@ -34,13 +34,16 @@ public static class FabrikSolver
     /// <param name="positions">Joint positions, solved in place.</param>
     /// <param name="lengths">Segment lengths (positions.Length - 1).</param>
     /// <param name="limits">Optional per-joint limits (same length as positions); limit[i] constrains segment i -> i+1 against segment i-1 -> i.</param>
+    /// <param name="rootReference">Direction limit[0] (the source bone's) is measured from: where the first segment starts
+    /// out (its animated or rest direction). Zero leaves the source bone free.</param>
     public static Result Solve(
         Span<Vector3> positions,
         ReadOnlySpan<float> lengths,
         Vector3 target,
         int iterations,
         float tolerance,
-        ReadOnlySpan<FabrikJointLimit> limits = default)
+        ReadOnlySpan<FabrikJointLimit> limits = default,
+        Vector3 rootReference = default)
     {
         int n = positions.Length;
         if (n < 2 || lengths.Length < n - 1 || !IsFinite(target))
@@ -65,7 +68,7 @@ public static class FabrikSolver
                 if (!TryNormalize(dir, out dir))
                     dir = FallbackDirection(positions, i);
                 positions[i + 1] = positions[i] + dir * lengths[i];
-                ApplyLimit(positions, lengths, limits, i);
+                ApplyLimit(positions, lengths, limits, i, rootReference);
             }
             return Result.Unreachable;
         }
@@ -97,7 +100,7 @@ public static class FabrikSolver
                 if (!TryNormalize(dir, out dir))
                     dir = FallbackDirection(positions, i);
                 positions[i + 1] = positions[i] + dir * lengths[i];
-                ApplyLimit(positions, lengths, limits, i);
+                ApplyLimit(positions, lengths, limits, i, rootReference);
             }
 
             for (int i = 0; i < n; i++)
@@ -142,18 +145,24 @@ public static class FabrikSolver
         }
     }
 
-    /// <summary>Constrains segment <paramref name="i"/> -> i+1 relative to the parent segment i-1 -> i.</summary>
-    private static void ApplyLimit(Span<Vector3> positions, ReadOnlySpan<float> lengths, ReadOnlySpan<FabrikJointLimit> limits, int i)
+    /// <summary>
+    /// Constrains segment <paramref name="i"/> -> i+1 relative to the parent segment i-1 -> i; for the source bone (i = 0)
+    /// relative to <paramref name="rootReference"/> (skipped when that is zero).
+    /// </summary>
+    public static void ApplyLimit(Span<Vector3> positions, ReadOnlySpan<float> lengths, ReadOnlySpan<FabrikJointLimit> limits, int i,
+        Vector3 rootReference = default)
     {
-        if (i <= 0 || i >= limits.Length || i >= positions.Length - 1)
+        if (i < 0 || i >= limits.Length || i >= positions.Length - 1)
             return;
 
         ref readonly var limit = ref limits[i];
         if (limit.Type == IKConstraintType.None)
             return;
 
-        if (!TryNormalize(positions[i] - positions[i - 1], out Vector3 parentDir) ||
-            !TryNormalize(positions[i + 1] - positions[i], out Vector3 childDir))
+        Vector3 parentDir;
+        if (i == 0) { if (!TryNormalize(rootReference, out parentDir)) return; }
+        else if (!TryNormalize(positions[i] - positions[i - 1], out parentDir)) return;
+        if (!TryNormalize(positions[i + 1] - positions[i], out Vector3 childDir))
             return;
 
         Vector3 constrained = limit.Type switch
@@ -166,6 +175,14 @@ public static class FabrikSolver
         if (IsFinite(constrained))
             positions[i + 1] = positions[i] + constrained * lengths[i];
     }
+
+    /// <summary>A direction limited against a parent direction by <paramref name="limit"/> (cone or hinge); others pass.</summary>
+    public static Vector3 ConstrainDirection(Vector3 parentDir, Vector3 childDir, in FabrikJointLimit limit) => limit.Type switch
+    {
+        IKConstraintType.Cone => ConstrainCone(parentDir, childDir, limit.MaxConeRadians),
+        IKConstraintType.Hinge => ConstrainHinge(parentDir, childDir, limit),
+        _ => childDir
+    };
 
     public static Vector3 ConstrainCone(Vector3 parentDir, Vector3 childDir, float maxRadians)
     {

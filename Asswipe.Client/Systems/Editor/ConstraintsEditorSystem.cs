@@ -113,12 +113,18 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
     private TargetMode _mode = TargetMode.Free;
     private Vector3 _target;        // rig frame, metres
+    private Quaternion _targetRot = Quaternion.Identity; // rig frame: the end bone's rotation the target asks for
+    private bool _useRotation = true;
     private float _sweepT;
     private bool _paused;
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     /// <summary>Move handle on the target (axes are world axes; rotation is not used by the solver here).</summary>
-    public TransformGizmo Gizmo { get; } = new() { ShowRotate = false, Local = false };
+    public TransformGizmo Gizmo { get; } = new() { ShowRotate = true, Local = true };
+
+    /// <summary>The rotation the target asks of the end bone, in the rig frame (when <see cref="UseTargetRotation"/>).</summary>
+    public Quaternion TargetRotationLocal { get => _targetRot; set { _targetRot = Quaternion.Normalize(value); _uiDirty = true; } }
+    public bool UseTargetRotation { get => _useRotation; set { _useRotation = value; RebuildProps(); } }
 
     // --- Tests and tools ---
     public Entity PreviewEntity => _view?.Preview ?? Entity.Null;
@@ -403,9 +409,10 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             case "ik:joint-prev":
             case "ik:joint-next":
             {
+                // Every link of the chain takes a limit: source, middle joints and end.
                 int n = JointCount;
                 if (n == 0) break;
-                _joint = (_joint + dir + n) % n;
+                _joint = (Math.Clamp(_joint, 0, n - 1) + dir + n) % n;
                 RebuildProps();
                 break;
             }
@@ -493,7 +500,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
 
         // Start on the first joint with a limit (the knee/elbow), else the first middle joint.
         int n = JointCount;
-        _joint = Math.Min(1, Math.Max(0, n - 1));
+        _joint = n > 2 ? 1 : 0;
         for (int i = 1; i < n - 1; i++)
             if (FindConstraint(JointName(i)) >= 0) { _joint = i; break; }
 
@@ -515,6 +522,13 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     {
         _target = _chain < _chainInfo.Count && _chainInfo[_chain].Rest.Count > 0 ? _chainInfo[_chain].Rest[^1] : Vector3.Zero;
         _sweepT = 0f;
+        // The target starts with the end bone's current rotation, so turning it on changes nothing until it is turned.
+        _targetRot = Quaternion.Identity;
+        if (_chain < _chains.Count && SkeletonHierarchy.IsAlive(_view.Preview) && _boneLookup.TryGetValue(_chains[_chain].EndEffectorBone, out var end) && SkeletonHierarchy.IsAlive(end))
+        {
+            var frame = PoseAuthoring.GetRigFrame(_view.Preview);
+            _targetRot = Quaternion.Normalize(Quaternion.Concatenate(FABRIKSolverSystem.ComputeWorldRotation(end), Quaternion.Inverse(frame.Rotation)));
+        }
     }
 
     private void Save()
@@ -747,6 +761,9 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             }
         }
 
+        _props.Add(new Prop("Target rotation", () => _useRotation ? "on (location + rotation)" : "off (location only)",
+            _ => { _useRotation = !_useRotation; _uiDirty = true; }));
+
         if (_chain >= 0 && _chain < _chains.Count)
         {
             _props.Add(new Prop("Effector bone", () => Or(_chains[_chain].EndEffectorBone, "(none)"),
@@ -803,9 +820,12 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         if (_mode == TargetMode.Free)
         {
             var pos = frame.ToWorld(_target);
-            var rot = Quaternion.Identity;
+            var rot = Quaternion.Concatenate(_targetRot, frame.Rotation);
             if (Gizmo.Update(ref pos, ref rot, CameraPosition, !Input.IsMouseCapturedByUi))
+            {
                 _target = frame.ToLocal(pos);
+                _targetRot = Quaternion.Normalize(Quaternion.Concatenate(rot, Quaternion.Inverse(frame.Rotation)));
+            }
             return;
         }
 
@@ -923,8 +943,12 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         FabrikChainSpec.CopyTuning(working, ref spec);
         spec.Iterations = working.Iterations;
         spec.Tolerance = working.Tolerance;
-        spec.TargetPosition = PoseAuthoring.GetRigFrame(preview).ToWorld(_target);
-        spec.HasTargetRotation = false;
+        var targetFrame = PoseAuthoring.GetRigFrame(preview);
+        spec.TargetPosition = targetFrame.ToWorld(_target);
+        // Full transform: the end bone takes the target's rotation (so its own limit can be tried out), or position only.
+        spec.HasTargetRotation = _useRotation;
+        spec.TargetIsSocket = false;
+        spec.TargetRotation = Quaternion.Normalize(Quaternion.Concatenate(_targetRot, targetFrame.Rotation));
         spec.Claimed = true; // the preview solves the selected chain, a pose-only one too
         source.Chains[0] = spec;
     }
@@ -934,13 +958,29 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     // =====================================================================================================
 
     /// <summary>Joint <paramref name="j"/>'s angle in the solver's terms for its limit, from the record's solved pose.</summary>
+    /// <summary>
+    /// The two directions a joint's limit compares: for a middle joint the links either side; for the source bone where
+    /// its link started and where it went; for the end bone the last link and the end bone's own solved axis.
+    /// </summary>
+    public static bool LinkDirections(FABRIKSolverSystem.ChainSolveRecord r, int j, out Vector3 parentDir, out Vector3 childDir)
+    {
+        parentDir = childDir = Vector3.Zero;
+        if (j < 0 || j >= r.Count || r.Count < 2) return false;
+        if (j == 0)
+        {
+            Vector3 start = r.RootReference.LengthSquared() > 1e-10f ? r.RootReference : r.Start[1] - r.Start[0];
+            return FabrikSolver.TryNormalize(start, out parentDir) && FabrikSolver.TryNormalize(r.Solved[1] - r.Solved[0], out childDir);
+        }
+        if (j == r.Count - 1)
+            return FabrikSolver.TryNormalize(r.Solved[j] - r.Solved[j - 1], out parentDir) && FabrikSolver.TryNormalize(r.EndDirection, out childDir);
+        return FabrikSolver.TryNormalize(r.Solved[j] - r.Solved[j - 1], out parentDir) && FabrikSolver.TryNormalize(r.Solved[j + 1] - r.Solved[j], out childDir);
+    }
+
     public static bool TryMeasure(FABRIKSolverSystem.ChainSolveRecord r, int j, out float degrees, out bool atLimit)
     {
         degrees = 0f;
         atLimit = false;
-        if (j <= 0 || j >= r.Count - 1) return false;
-        if (!FabrikSolver.TryNormalize(r.Solved[j] - r.Solved[j - 1], out var parentDir) ||
-            !FabrikSolver.TryNormalize(r.Solved[j + 1] - r.Solved[j], out var childDir)) return false;
+        if (!LinkDirections(r, j, out var parentDir, out var childDir)) return false;
 
         var limit = r.Limits[j];
         const float tol = 0.5f;
@@ -1002,14 +1042,16 @@ public sealed class ConstraintsEditorSystem : EntitySystem
             for (int i = 0; i < r.Count - 1; i++)
                 pen.Line(r.World(i), r.World(i + 1), ChainColor, 3f);
 
-            for (int j = 1; j < r.Count - 1; j++) DrawLimit(r, j, j == _joint);
+            for (int j = 0; j < r.Count; j++) DrawLimit(r, j, j == _joint);
+            if (r.EndDirection.LengthSquared() > 1e-8f)
+                pen.Line(r.World(r.Count - 1), r.World(r.Count - 1) + (Vector3.Normalize(r.EndDirection) * 0.12f).ToDouble(), ChainColor, 2.4f);
 
             if (r.Count == 3 && r.BendNormal.LengthSquared() > 1e-8f)
                 pen.Arrow(r.World(1), r.World(1) + (Vector3.Normalize(r.BendNormal) * 0.18f).ToDouble(), BendAxisColor, 2f, 0.04f);
 
             for (int i = 0; i < r.Count; i++)
             {
-                var type = i < r.Count && i > 0 && i < r.Count - 1 ? r.Limits[i].Type : GetConstraint(JointName(i)).Type;
+                var type = r.Limits[i].Type;
                 var color = i == _joint ? SelectedColor : type == IKConstraintType.Hinge ? JointHingeColor : type == IKConstraintType.Cone ? JointConeColor : JointNoneColor;
                 pen.Point(r.World(i), color, i == _joint ? 11f : 7f);
             }
@@ -1027,7 +1069,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         }
         else
         {
-            Gizmo.Draw(pen, targetWorld, Quaternion.Identity, CameraPosition);
+            Gizmo.Draw(pen, targetWorld, Quaternion.Concatenate(_targetRot, frame.Rotation), CameraPosition);
         }
 
         _view.EndDots();
@@ -1039,10 +1081,9 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         var limit = r.Limits[j];
         var pen = _view.Pen;
         var joint = r.World(j);
-        if (!FabrikSolver.TryNormalize(r.Solved[j] - r.Solved[j - 1], out var parentDir) ||
-            !FabrikSolver.TryNormalize(r.Solved[j + 1] - r.Solved[j], out var childDir)) return;
+        if (limit.Type == IKConstraintType.None || !LinkDirections(r, j, out var parentDir, out var childDir)) return;
 
-        float childLen = Vector3.Distance(r.Solved[j], r.Solved[j + 1]);
+        float childLen = j < r.Count - 1 ? Vector3.Distance(r.Solved[j], r.Solved[j + 1]) : 0.15f;
         float radius = Math.Clamp(childLen * 0.55f, 0.06f, 0.22f) * (selected ? 1.15f : 0.9f);
         float width = selected ? 2.6f : 1.6f;
         TryMeasure(r, j, out _, out bool atLimit);
@@ -1119,8 +1160,9 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         int n = JointCount;
         string bone = JointName(_joint);
         var c = GetConstraint(bone);
-        string role = _joint == 0 ? "root" : _joint == n - 1 ? "effector" : "joint";
-        SetText(_jointLabel, bone.Length > 0 ? $"{_joint + 1}/{n} {bone} ({role})" : "(no skeleton yet)");
+        string role = _joint == 0 ? "source" : _joint == n - 1 ? "end" : "joint";
+        string link = _joint == 0 ? "against where it starts" : $"{JointName(_joint - 1)} -> {bone}";
+        SetText(_jointLabel, bone.Length > 0 ? $"{_joint + 1}/{n} {bone} ({role}: {link})" : "(no skeleton yet)");
         SetText(_stepButton, _coarse ? "coarse" : "fine");
         SetText(_modeLabel, _mode switch { TargetMode.Free => "Free (gizmo)", TargetMode.Orbit => "Orbit sweep", TargetMode.Reach => "Reach sweep", _ => "Bend sweep" });
         SetText(_pauseButton, _paused ? "Play" : "Pause");
@@ -1137,11 +1179,10 @@ public sealed class ConstraintsEditorSystem : EntitySystem
         if (bone.Length > 0 && _boneLookup.TryGetValue(bone, out var boneEntity) && boneEntity.Has<IKJointConstraintComponent>())
             lines.Add("This bone has its own IKJointConstraint component, which wins over the list edited here.");
 
-        if (role != "joint")
-        {
-            lines.Add(c.Type == IKConstraintType.None ? $"{role}: limits only act on middle joints." : $"{role}: this limit has no effect (only middle joints are limited).");
-        }
-        else if (TryMeasure(r, _joint, out float deg, out bool atLimit))
+        if (role == "source") lines.Add("source: limited against the direction it starts in (the animated pose).");
+        if (role == "end") lines.Add(_useRotation ? "end: its own axis (from the target's rotation) is limited against the last link."
+            : "end: turn 'Target rotation' on to aim the end bone; without it the end keeps its pose.");
+        if (TryMeasure(r, _joint, out float deg, out bool atLimit))
         {
             lines.Add(c.Type switch
             {

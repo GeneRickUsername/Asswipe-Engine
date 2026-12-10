@@ -161,6 +161,10 @@ public sealed partial class ManeuverAnimationSystem
         _guard[rig] = (w, v);
         if (_guard.Count > 512) _guard.Clear();
         float k = Math.Clamp(w, 0f, 1f);
+        // A strike owns the upper body: the guard gives way while it runs (it used to sit over the strike at full weight
+        // in the combat stance, so the punch never left the guard and only the hit test knew it had been thrown).
+        if (rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>())
+            k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>());
         if (record) LastGuardWeight = k;
         if (k > 0.001f && ev.Poses.TryGet(GuardPose, out var guard))
             RigPoseMath.BlendMasked(ev.WorkingBones, guard, k, RigPoseMath.IsUpperBody);

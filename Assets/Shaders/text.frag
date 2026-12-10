@@ -34,6 +34,6 @@ void main() {
 
     // Write to G-Buffer targets
     out_RT0 = vec4(fragColor.rgb, alpha);
-    out_RT1 = vec4(0.5, 0.5, 1.0, 1.0); // Flat camera-facing normal (0, 0, 1) encoded
-    out_RT2 = vec4(0.0, 1.0, 0.0, 1.0); // Roughness 0, Opacity 1
+    out_RT1 = vec4(0.5, 0.5, 1.0, 0.0); // Flat camera-facing normal (0, 0, 1) encoded; A: no view-dependent roughness
+    out_RT2 = vec4(0.0, 0.5, 0.0, 0.0); // Roughness 0, specular 0.5, material ID 0, no SSS
 }

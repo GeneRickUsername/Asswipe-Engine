@@ -241,6 +241,14 @@ public struct CombatMovementComponent : IComponent
     /// off the floor into the crouch (the crouch spring stands the body after).</summary>
     public float GetUpHold;
     public float GetUpRise;
+    /// <summary>Share of the rise (face-down or face-up key into the crouch) at which the crouch spring lets go and the body
+    /// springs up to standing, overlapping the end of the rise (0.8 = at 80%).</summary>
+    public float GetUpSpringAt;
+    /// <summary>Upward push given to the crouch spring when it lets go after a get-up (crouch units per second).</summary>
+    public float GetUpSpringKick;
+    /// <summary>Stiffness of the crouch spring (Hz) while it stands the body up out of a get-up: softer than the crouch's
+    /// own, so the body rises at a body's pace and settles with a little bounce.</summary>
+    public float GetUpStandFrequency;
 
     [YamlIgnore] public MovementIntent Intent;
     [YamlIgnore] public MovementMode Mode;
@@ -278,6 +286,9 @@ public struct CombatMovementComponent : IComponent
     /// maneuver, not on a wall). The pelvis points at the target, the camera look and velocity facing yield, and the body
     /// takes the combat stance.</summary>
     [YamlIgnore] public bool SquaredUp;
+    /// <summary>Set by the combat layer while a strike is out (active, recovering, bound): the facing is committed to it
+    /// and squaring up doesn't turn the body after an opponent who moves off the line.</summary>
+    [YamlIgnore] public bool Committed;
     /// <summary>Running into a wall faster than this (m/s of speed lost to it) throws the body into the ragdoll. Mid air
     /// roll any hit does. 0 = off.</summary>
     public float CrashSpeed = 8f;
@@ -353,6 +364,10 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float CrouchVelocity;
     /// <summary>Seconds the crouch spring is still held down (a get-up waits out the ragdoll snapshot crouched).</summary>
     [YamlIgnore] public float CrouchHold;
+    /// <summary>The crouch hold is a get-up's: when it runs out the spring gets <see cref="GetUpSpringKick"/>.</summary>
+    [YamlIgnore] public bool GetUpSpring;
+    /// <summary>Seconds left of the softer get-up stand (<see cref="GetUpStandFrequency"/>).</summary>
+    [YamlIgnore] public float GetUpStanding;
     /// <summary>
     /// Acceleration tilt (degrees) in the body's frame: X leans forward (+) / back, Y leans to the body's left (+) / right.
     /// A spring toward <see cref="TiltPerAcceleration"/> x the horizontal acceleration, so it is reactive and settles.
@@ -408,7 +423,7 @@ public struct CombatMovementComponent : IComponent
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;
         WallProbe = 0.75f; StepHeight = 0.35f;
         ClimbSpeed = 0.9f; ClimbDistance = 0.4f; WallClearance = 0.42f; WallRunDistance = 0.46f; WallClimbGravityScale = 0.35f; WallRunRedirect = 1.1f;
-        GetUpHold = 0.75f; GetUpRise = 0.8f;
+        GetUpHold = 0.75f; GetUpRise = 0.8f; GetUpSpringAt = 0.8f; GetUpSpringKick = 0.9f; GetUpStandFrequency = 1.5f;
         LedgeGrab = false; LedgeMinHeight = 1.0f; LedgeMaxHeight = 2.3f; HangHeight = 2.05f; ShimmySpeed = 1.1f; ClimbTime = 0.8f;
         Intent = default; Mode = MovementMode.Lane; Lane = 2; TargetLane = 2; Velocity = Vector3.Zero; RunRamp = 0f; Yaw = 0f; Grounded = true;
         WallNormal = Vector3.Zero; WallIsFront = false; WallRunTime = 0f; WallVertical = 0f; DashCooldownLeft = 0f;

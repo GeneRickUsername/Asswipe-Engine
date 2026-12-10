@@ -29,3 +29,8 @@
       descriptorType: UniformBuffer
       count: 1
       stageFlags: FragmentBit
+    # Material-ID lighting LUT (SurfaceLightingLut, rows from Materials/SurfaceLighting.yml)
+    - binding: 7
+      descriptorType: UniformBuffer
+      count: 1
+      stageFlags: FragmentBit

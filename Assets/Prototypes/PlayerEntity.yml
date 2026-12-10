@@ -270,6 +270,13 @@
       restLocalOffset: [-0.20, 0.17, -0.03]
     # No hand limbs: the arms come from the keyframes and hang off the chest, so they follow the look twist and the
     # acceleration tilt. Their IK chains above only solve when a layer claims a hand (grips, clutching, ledge grabs).
+  # Attribute scores (Attributes): 1001 is a baseline human in each. Strength is a log scale of max deadlift (101 = a gnat,
+  # about 32 lb; 1001 = about 130 lb; 2051 = a superhuman, 675 lb) and scales clashes, knockback and blows. Agility scales
+  # speed: strikes, guard raises and footwork. Constitution scales organ toughness and pain tolerance.
+  - type: Attributes
+    strength: 1001
+    agility: 1001
+    constitution: 1001
 
 # The equipped humanoid: HumanBody plus armor, armor sockets, weapon loadout, aim sockets, holsters, guard zones and combat
 # actions. Enemies (ArmoredFoe, BigBug) and the equipment editors build on this; the player does not.
@@ -277,8 +284,9 @@
   id: PlayerEntity
   parent: HumanBody
   components:
-  - type: Armor
-    profile: PlayerArmor
+  # Unarmed focus: armor is switched off (uncomment to wear it again). ArmorSystem and the sockets are untouched.
+  # - type: Armor
+  #   profile: PlayerArmor
   # Armor sockets of this body (Editor Selector > Inventory Editor, "Save sockets to body"): where armor pieces are
   # worn. Each is a bone, a fit in the bone's frame (+X left, +Y up, +Z forward on this rig) and a scale. Pieces are
   # authored in their socket's frame at the reference size (scale 1), so every helmet made for "Head" seats here;
@@ -292,11 +300,16 @@
   # Weapons carried, swapped with the number keys in slot order (1 Sword, 2 ThrowingKnives, 3 Pistol, 4 Bow, 5 Hammer).
   # Each slot is a combatWeapon (Combat/Weapons.yml: damage, combo, draw time) whose weaponDefinition of the same id
   # (Weapons/<id>.yml: parts, sockets, actions, preferred holster) is what is drawn in the hand and on the belt or back.
+  # Unarmed focus: the weapon slots are switched off; only the fists are carried. To arm it again, swap in the block below.
+  # - type: Loadout
+  #   slots: [Sword, ThrowingKnives, Pistol, Bow, Hammer]
+  #   offhand: RoundShield
+  #   unarmed: Fists
+  #   start: 0
   - type: Loadout
-    slots: [Sword, ThrowingKnives, Pistol, Bow, Hammer]
-    offhand: RoundShield
+    slots: []
     unarmed: Fists
-    start: 0
+    start: -1
   # Sockets that aim the held weapon (bone + rig-oriented offset). Hip fire holds the grip at hipGrip from the shoulder
   # (aim frame: +X right, +Y up, +Z along the aim); aiming down sights puts the weapon's Sight socket on the eye's line
   # to the aim point. The weapon turns so its Muzzle (or Sight) points at the aim point; no aim angles live in poses.

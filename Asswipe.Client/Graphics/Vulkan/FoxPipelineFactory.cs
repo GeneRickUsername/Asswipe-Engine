@@ -77,7 +77,8 @@ public static class FoxPipelineFactory
             Binding(3, DescriptorType.CombinedImageSampler, ShaderStageFlags.FragmentBit),
             Binding(4, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
             Binding(5, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
-            Binding(6, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit));
+            Binding(6, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),
+            Binding(7, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit)); // surface lighting LUT
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER
@@ -158,10 +159,10 @@ public static class FoxPipelineFactory
         => BuildGraphicsPipeline(vk, device, vert, frag, new[] { colorFormat }, depthFormat, new(), layouts, Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions());
 
     public static VulkanPipelineBuilder CreateGBufferPipeline(Vk vk, Device device, byte[] vert, byte[] frag, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[] layouts)
-        => BuildGraphicsPipeline(vk, device, vert, frag, gBufferFormats, depthFormat, new(PushConstantSize: 64), layouts, Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions());
+        => BuildGraphicsPipeline(vk, device, vert, frag, gBufferFormats, depthFormat, new(DepthOp: CompareOp.Greater, PushConstantSize: 64), layouts, Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions()); // reversed Z
 
     public static VulkanPipelineBuilder Create3DTextPipeline(Vk vk, Device device, byte[] vert, byte[] frag, Format depthFormat, Format[] gBufferFormats, DescriptorSetLayout[]? layouts = null)
-        => BuildGraphicsPipeline(vk, device, vert, frag, gBufferFormats, depthFormat, new(CullModeFlags.None, DepthWrite: false, DepthOp: CompareOp.LessOrEqual, BlendEnable: true), layouts, Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions());
+        => BuildGraphicsPipeline(vk, device, vert, frag, gBufferFormats, depthFormat, new(CullModeFlags.None, DepthWrite: false, DepthOp: CompareOp.GreaterOrEqual, BlendEnable: true), layouts, Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions()); // reversed Z
 
     public unsafe static VulkanPipelineBuilder CreateDeferredLightingPipeline(Vk vk, Device device, byte[] vert, byte[] frag, Format colorFormat, DescriptorSetLayout[]? layouts = null)
         => BuildGraphicsPipeline(vk, device, vert, frag, new[] { colorFormat }, Format.Undefined, new(CullModeFlags.None, DepthTest: false, DepthWrite: false, DepthOp: CompareOp.Always, AdditiveBlend: true, PushConstantSize: (uint)sizeof(DeferredLightingPushConstants)), layouts);

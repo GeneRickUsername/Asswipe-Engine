@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Graphics;
 
 namespace Asswipe.Client.Graphics.Buffers;
 
@@ -11,16 +12,16 @@ namespace Asswipe.Client.Graphics.Buffers;
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuMaterialSlot
 {
-    public Vector4 ColorA;   // rgb, a unused
-    public Vector4 ColorB;   // rgb, a unused
-    public Vector4 ColorC;   // rgb, a unused
+    public Vector4 ColorA;   // rgb, a = specular (RT2.G before dirt / wet / damage), from the surface lighting LUT
+    public Vector4 ColorB;   // rgb, a = sub-surface translucency (RT2.A)
+    public Vector4 ColorC;   // rgb, a = view-dependent roughness coefficient (RT1.A)
     public Vector4 Params;   // x = dirty, y = damage, z = dirt, w = surface type (SurfaceMaterial as float)
 
-    public static GpuMaterialSlot From(in MaterialSlot slot) => new()
+    public static GpuMaterialSlot From(in MaterialSlot slot, SurfaceLightingLut.SurfaceDefaults surface) => new()
     {
-        ColorA = new Vector4(slot.ColorA, 1f),
-        ColorB = new Vector4(slot.ColorB, 1f),
-        ColorC = new Vector4(slot.ColorC, 1f),
+        ColorA = new Vector4(slot.ColorA, surface.Specular),
+        ColorB = new Vector4(slot.ColorB, surface.Translucency),
+        ColorC = new Vector4(slot.ColorC, surface.ViewRoughness),
         Params = new Vector4(Math.Clamp(slot.Dirty, 0f, 1f), Math.Clamp(slot.Damage, 0f, 1f), Math.Clamp(slot.Dirt, 0f, 1f), (float)slot.Type)
     };
 }

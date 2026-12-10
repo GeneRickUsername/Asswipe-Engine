@@ -11,7 +11,8 @@ const float FAR  = 100.0;
 
 float LinearizeDepth(float depth) 
 {
-    // Convert Vulkan [0,1] non-linear depth to linear view space
+    // Reversed Z (1 = near, 0 = far): flip back to the usual 0..1 depth, then linearise.
+    depth = 1.0 - depth;
     return (NEAR * FAR) / (FAR - depth * (FAR - NEAR)); 
 }
 
