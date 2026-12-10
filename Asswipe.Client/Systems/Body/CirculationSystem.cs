@@ -144,6 +144,24 @@ public sealed class CirculationSystem : EntitySystem
     }
 
     /// <summary>
+    /// The worst wound <paramref name="rig"/> has a hand for (WoundReach: an arm cannot hold a wound on itself, and an arm
+    /// too hurt to work holds nothing). Null when there is none: those wounds bleed on unheld.
+    /// </summary>
+    public static Bleed? WorstPressable(Entity rig, in CirculationComponent c, string? bone = null)
+    {
+        Bleed? worst = null;
+        float best = 0f;
+        if (c.Bleeds == null) return null;
+        foreach (var b in c.Bleeds)
+        {
+            if (bone != null && b.Bone != bone) continue;
+            float score = b.Rate * (b.Arterial ? 4f : 1f);
+            if (score > best && WoundReach.PressOf(rig, b.Bone) > 0f) { best = score; worst = b; }
+        }
+        return worst;
+    }
+
+    /// <summary>
     /// Ramps the press toward what was asked this frame and keeps the hand on one wound while it presses. Unasked, a
     /// hand clutching a bleeding wound from pain (NerveComponent.Clutch) presses it too, a little less hard.
     /// </summary>
@@ -157,7 +175,7 @@ public sealed class CirculationSystem : EntitySystem
             // A new press goes to the worst wound; an ongoing one stays where the hand is (unless that wound has closed).
             if (held == null || c.Press <= 0f)
             {
-                var worst = WorstBleed(c);
+                var worst = WorstPressable(rig, c);
                 if (worst != null && worst != held) { held = worst; c.Press = 0f; }
             }
         }
@@ -166,7 +184,7 @@ public sealed class CirculationSystem : EntitySystem
             var n = rig.Get<NerveComponent>();
             if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.3f && !string.IsNullOrEmpty(n.ClutchBone))
             {
-                var onBone = held != null && held.Bone == n.ClutchBone ? held : WorstBleed(c, n.ClutchBone);
+                var onBone = held != null && held.Bone == n.ClutchBone ? held : WorstPressable(rig, c, n.ClutchBone);
                 if (onBone != null)
                 {
                     if (onBone != held) { held = onBone; c.Press = 0f; }
@@ -174,6 +192,9 @@ public sealed class CirculationSystem : EntitySystem
                 }
             }
         }
+        // Only as hard as the hands that can hold it: none for a wound on the only working arm (it bleeds on), one hand
+        // of two on the trunk or a leg presses less.
+        if (held != null) want *= WoundReach.PressOf(rig, held.Bone);
         float step = dt / MathF.Max(1e-3f, c.PressRampTime);
         c.Press = held == null ? 0f : c.Press + Math.Clamp(want - c.Press, -step, step);
         c.PressedBleedId = held != null && c.Press > 0f ? held.Id : -1;

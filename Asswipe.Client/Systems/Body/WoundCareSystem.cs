@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
@@ -60,7 +60,7 @@ public sealed class WoundCareSystem : EntitySystem
         foreach (var e in _scratch)
         {
             if (!SkeletonHierarchy.IsAlive(e) || e.Has<DeadComponent>()) continue;
-            var worst = CirculationSystem.WorstBleed(e.Get<CirculationComponent>());
+            var worst = CirculationSystem.WorstPressable(e, e.Get<CirculationComponent>()); // no hand for it: nothing to do
             if (worst == null || (worst.Rate < TendBleedRate && !worst.Arterial)) continue;
             if (e.Has<NerveComponent>() && e.Get<NerveComponent>().Consciousness < MinConsciousness) continue;
             if (InCombat(e)) continue;
