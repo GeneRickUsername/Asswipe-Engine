@@ -17,6 +17,9 @@ namespace Asswipe.Client.Systems.Body;
 /// <item>Coagulation: each bleed clots on its own, and how fast depends on how much it bleeds. A trickle clots within
 /// <see cref="CirculationComponent.ClotTime"/>; a heavy bleed overwhelms clotting (<see cref="CirculationComponent.ClotCapacity"/>)
 /// and slows down only as it eases; and clotting weakens as the blood (and its clotting factors) runs out.</item>
+/// <item>Pressing a wound (<see cref="PressWound"/>, every frame it lasts): a hand on the worst wound holds back part of its
+/// flow and speeds its clot. An artery only slows: while the heart beats it never clots below
+/// <see cref="CirculationComponent.ArterialFloorRate"/>, pressed or not.</item>
 /// <item>The heart pumps with its function (<see cref="BodySystem.Function"/>). A stopped heart bleeds less (no pressure)
 /// but no oxygen reaches the brain.</item>
 /// <item>Oxygen follows the pump, the lungs and the blood left. NerveSystem fades consciousness as it drops.</item>
@@ -63,19 +66,30 @@ public sealed class CirculationSystem : EntitySystem
         c.Pressure = heart * SmoothStep(c.DeathBlood, 1f, c.BloodFraction);
         // Clotting factors run out with the blood: full strength at full blood, half at ClotFactorBlood.
         float factors = Math.Clamp(0.5f + 0.5f * (c.BloodFraction - c.ClotFactorBlood) / MathF.Max(1e-3f, 1f - c.ClotFactorBlood), 0.1f, 1f);
+        UpdatePress(rig, ref c, dt, dead);
+        // An artery stays open while the heart beats: clotting brings it down to ArterialFloorRate and no further.
+        float arterialFloor = Pump(heart) > 0f ? c.ArterialFloorRate : 0f;
         float lost = 0f, external = 0f;
         if (c.Bleeds != null)
         {
             for (int i = c.Bleeds.Count - 1; i >= 0; i--)
             {
                 var b = c.Bleeds[i];
-                // An artery stays open only while it bleeds hard; clotted down, it seeps like any wound.
-                if (b.Arterial && b.Rate < c.ArterialRate * 0.4f) b.Arterial = false;
-                b.Rate *= MathF.Exp(-dt * ClotRate(c, b.Rate) * factors * (b.Arterial ? c.ArterialClotScale : 1f));
-                b.LostLastStep = b.Rate * dt * pressure * (b.Arterial ? spurt : 1f);
+                b.Press = b.Id == c.PressedBleedId ? c.Press : 0f;
+                // Pressing: the clot forms faster under the hand and less gets past it. An artery only slows.
+                float clotBoost = 1f + b.Press * (b.Arterial ? c.PressArterialClotBoost : c.PressClotBoost);
+                float flow = 1f - b.Press * (b.Arterial ? c.PressArterialFlowCut : c.PressFlowCut);
+                float clot = MathF.Exp(-dt * ClotRate(c, b.Rate) * factors * clotBoost * (b.Arterial ? c.ArterialClotScale : 1f));
+                if (b.Arterial)
+                {
+                    float floor = MathF.Min(b.Rate, arterialFloor);
+                    b.Rate = floor + (b.Rate - floor) * clot;
+                }
+                else b.Rate *= clot;
+                b.LostLastStep = b.Rate * flow * dt * pressure * (b.Arterial ? spurt : 1f);
                 lost += b.LostLastStep;
                 if (b.Rate < 2e-5f) { c.Bleeds.RemoveAt(i); continue; }
-                external += b.Rate;
+                external += b.Rate * flow;
             }
         }
         c.InternalBleeding *= MathF.Exp(-dt * ClotRate(c, c.InternalBleeding) * factors);
@@ -86,7 +100,7 @@ public sealed class CirculationSystem : EntitySystem
         c.Blood = MathF.Max(0f, c.Blood - lost);
 
         float bloodFraction = c.BloodFraction;
-        float pump = heart <= 0.05f ? 0f : heart;
+        float pump = Pump(heart);
         c.HeartRate = pump <= 0f ? 0f : (70f + pain * 0.5f + (1f - bloodFraction) * 140f) * MathF.Sqrt(pump);
 
         float perfusion = SmoothStep(c.DeathBlood, c.FaintBlood, bloodFraction);
@@ -98,6 +112,78 @@ public sealed class CirculationSystem : EntitySystem
         if (dead) return;
         if (bloodFraction <= c.DeathBlood) _body.RequestDeath(rig, "blood loss");
         else if (c.Hypoxia >= c.HypoxiaDeath) _body.RequestDeath(rig, pump <= 0f ? "heart stopped" : "no oxygen");
+    }
+
+    private static float Pump(float heart) => heart <= 0.05f ? 0f : heart;
+
+    /// <summary>
+    /// Has <paramref name="rig"/> press its worst wound this frame, as hard as <paramref name="strength"/> (0..1). Call it
+    /// every frame the press should last (player input, AI); it lets go when the calls stop. A pressed wound bleeds less
+    /// and clots faster; an arterial one only slows, it never closes under the hand.
+    /// </summary>
+    public static void PressWound(Entity rig, float strength = 1f)
+    {
+        if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<CirculationComponent>()) return;
+        ref var c = ref rig.Get<CirculationComponent>();
+        c.PressWanted = MathF.Max(c.PressWanted, Math.Clamp(strength, 0f, 1f));
+    }
+
+    /// <summary>The wound a hand would go to: the one losing the most blood (arteries first, they lose the most).</summary>
+    public static Bleed? WorstBleed(in CirculationComponent c, string? bone = null)
+    {
+        Bleed? worst = null;
+        float best = 0f;
+        if (c.Bleeds == null) return null;
+        foreach (var b in c.Bleeds)
+        {
+            if (bone != null && b.Bone != bone) continue;
+            float score = b.Rate * (b.Arterial ? 4f : 1f);
+            if (score > best) { best = score; worst = b; }
+        }
+        return worst;
+    }
+
+    /// <summary>
+    /// Ramps the press toward what was asked this frame and keeps the hand on one wound while it presses. Unasked, a
+    /// hand clutching a bleeding wound from pain (NerveComponent.Clutch) presses it too, a little less hard.
+    /// </summary>
+    private static void UpdatePress(Entity rig, ref CirculationComponent c, float dt, bool dead)
+    {
+        float want = dead ? 0f : c.PressWanted;
+        c.PressWanted = 0f;
+        Bleed? held = Find(c, c.PressedBleedId);
+        if (want > 0f)
+        {
+            // A new press goes to the worst wound; an ongoing one stays where the hand is (unless that wound has closed).
+            if (held == null || c.Press <= 0f)
+            {
+                var worst = WorstBleed(c);
+                if (worst != null && worst != held) { held = worst; c.Press = 0f; }
+            }
+        }
+        else if (!dead && rig.Has<NerveComponent>())
+        {
+            var n = rig.Get<NerveComponent>();
+            if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.3f && !string.IsNullOrEmpty(n.ClutchBone))
+            {
+                var onBone = held != null && held.Bone == n.ClutchBone ? held : WorstBleed(c, n.ClutchBone);
+                if (onBone != null)
+                {
+                    if (onBone != held) { held = onBone; c.Press = 0f; }
+                    want = n.ClutchWeight * c.ClutchPress;
+                }
+            }
+        }
+        float step = dt / MathF.Max(1e-3f, c.PressRampTime);
+        c.Press = held == null ? 0f : c.Press + Math.Clamp(want - c.Press, -step, step);
+        c.PressedBleedId = held != null && c.Press > 0f ? held.Id : -1;
+    }
+
+    private static Bleed? Find(in CirculationComponent c, int id)
+    {
+        if (c.Bleeds == null || id < 0) return null;
+        foreach (var b in c.Bleeds) if (b.Id == id) return b;
+        return null;
     }
 
     /// <summary>Litres lost through open wounds in the last step of the last character stepped (tests).</summary>
@@ -215,6 +301,9 @@ public sealed class CirculationSystem : EntitySystem
         c.Bleeding = 0f;
         c.InternalBleeding = 0f;
         c.Bleeds?.Clear();
+        c.Press = 0f;
+        c.PressWanted = 0f;
+        c.PressedBleedId = -1;
         c.Oxygen = 1f;
         c.Hypoxia = 0f;
         c.Initialized = true;

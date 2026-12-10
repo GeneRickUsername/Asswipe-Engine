@@ -54,6 +54,8 @@ public enum GameAction
     // Body
     /// <summary>Go limp (ragdoll) on the spot; press again to get up.</summary>
     Ragdoll,
+    /// <summary>Hold: press a hand on the worst wound (it bleeds less and clots faster; an artery only slows).</summary>
+    PressWound,
 }
 
 /// <summary>

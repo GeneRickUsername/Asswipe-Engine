@@ -56,3 +56,11 @@
   materialId: 5
   fresnel: 1.0
   specular: 0.5
+
+# Rain and blood drops (ParticleRenderPass, particle.frag): not a surface type, the top row so new types never collide.
+- type: surfaceLighting
+  id: Liquid
+  materialId: 15
+  specularTint: [1.0, 1.0, 1.0]
+  fresnel: 1.0
+  specular: 0.5

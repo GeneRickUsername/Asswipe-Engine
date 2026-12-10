@@ -56,6 +56,10 @@ public sealed class WoundBleedSystem : EntitySystem
     public float JetReferenceRate = 0.08f;
     /// <summary>Share of an arterial wound's blood that stays on the skin (the rest leaves in the jet).</summary>
     public float JetSkinShare = 0.25f;
+    /// <summary>Pressed fully, this much of an arterial bleed runs onto the skin instead (round the hand)...</summary>
+    public float PressedSkinShare = 0.75f;
+    /// <summary>...and the jet that still gets out is this much slower.</summary>
+    public float PressedJetSlow = 0.6f;
     /// <summary>Jet drops emitted so far (tests, debug), and the speed of the last spurt.</summary>
     public int JetDrops { get; private set; }
     public float LastJetSpeed { get; private set; }
@@ -164,6 +168,7 @@ public sealed class WoundBleedSystem : EntitySystem
                 var w = Open(e, b.Bone, b.Point, b.Direction, b.CutAxis, b.CutLength);
                 if (w == null) { _byBleed[key] = null!; continue; } // no bone to show it on: bleeds without a wound
                 w.Bleed = b;
+                b.Local = w.Local; b.LocalOut = w.Out; b.HasLocal = true; // the hand that presses it goes here
                 _byBleed[key] = w;
                 _wounds.Add(w);
             }
@@ -177,7 +182,7 @@ public sealed class WoundBleedSystem : EntitySystem
                 }
     }
 
-    private void Spurt(Wound w, float rate, float pressure)
+    private void Spurt(Wound w, float rate, float pressure, float press)
     {
         var world = SkeletonHierarchy.ComputeWorldMatrix(w.Bone);
         if (!SkeletonHierarchy.IsFinite(world)) return;
@@ -189,9 +194,10 @@ public sealed class WoundBleedSystem : EntitySystem
         outDir = outDir.LengthSquared() > 1e-8f ? Vector3.Normalize(outDir) : Vector3.UnitY;
         // Faster with a stronger beat (this frame's rate against the reference) and the pressure left.
         float speed = JetSpeed * Math.Clamp(MathF.Sqrt(rate / MathF.Max(1e-4f, JetReferenceRate)), 0.3f, 1.6f) * Math.Clamp(MathF.Sqrt(pressure), 0.15f, 1f);
+        speed *= 1f - PressedJetSlow * press; // squirts out between the fingers
         int count = Math.Min(40, (int)w.JetPending);
         w.JetPending -= count;
-        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed);
+        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed, 0.08f + 0.45f * press);
         JetDrops += count;
         LastJetSpeed = speed;
     }
@@ -218,11 +224,13 @@ public sealed class WoundBleedSystem : EntitySystem
                 {
                     // An open artery: the blood leaves in a jet on each beat, at the pressure the heart still has.
                     ref readonly var c = ref w.Target.Get<CirculationComponent>();
-                    float skin = share * JetSkinShare;
+                    // A hand on it: the blood wells out round the fingers onto the skin, and what still sprays is weaker.
+                    float press = w.Bleed.Press;
+                    float skin = share * (JetSkinShare + (PressedSkinShare - JetSkinShare) * press);
                     if (w.Spots.Length > 0)
                         foreach (var spot in w.Spots) _damage.AddBlood(w.Target, spot, skin / w.Spots.Length);
                     w.JetPending += (share - skin) * JetDropsPerLitre;
-                    if (w.JetPending >= 1f) Spurt(w, share / dt, c.Pressure);
+                    if (w.JetPending >= 1f) Spurt(w, share / dt, c.Pressure, press);
                     continue;
                 }
                 w.Pending += MathF.Min(share * DripsPerLitre, MaxDripRate * dt);

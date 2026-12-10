@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Body;
@@ -56,6 +56,8 @@ public struct NerveComponent : IComponent
     [YamlIgnore] public Vector3 PrevClutchPoint;
     [YamlIgnore] public Vector3 PrevClutchNormal;
     [YamlIgnore] public float ClutchBlend;
+    /// <summary>The clutch is a chosen press on a bleeding wound (CirculationSystem.PressWound): it holds without pain.</summary>
+    [YamlIgnore] public bool ClutchPressing;
 
     public NerveComponent()
     {

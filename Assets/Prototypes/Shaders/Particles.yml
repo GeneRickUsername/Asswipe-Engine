@@ -1,7 +1,8 @@
 # Rain and blood particles: camera-facing quads drawn at the end of the g-buffer pass, after the opaque geometry.
-# They alpha blend into the albedo target only (RT0 rgb), so the lighting pass lights them with the normal and material
-# of the surface behind them; over the sky (no depth) the lighting pass shows RT0 as it is. The hardware depth test
-# against the g-buffer depth hides them behind walls and characters; they never write depth themselves.
+# They write the whole g-buffer like a surface: albedo (RT0), the drop's own normal (RT1) and the liquid material
+# (RT2: roughness, specular, the Liquid material ID), each blended by its own alpha, so the lighting pass lights them
+# as wet drops instead of as the surface behind them. Over the sky (no depth) the lighting pass shows RT0 as it is. The
+# hardware depth test against the g-buffer depth hides them behind walls and characters; they never write depth.
 - type: shader
   id: particles
   vertexShaderPath: Assets/Shaders/particle.vert
@@ -19,11 +20,12 @@
     - R8G8B8A8Unorm
     - R8G8B8A8Unorm
     - R8G8B8A8Unorm
-  # RT0 colour only (its alpha is the decal mask); normals (RT1) and material info (RT2) stay the surface's.
+  # RGB of every target: each target's alpha (RT0 opacity, RT1 view roughness, RT2 SSS) stays the surface's, and the
+  # shader's alphas are only the blend factors.
   colorWriteMasks:
     - RGB
-    - None
-    - None
+    - RGB
+    - RGB
   depthFormat: DeviceDefault
   descriptorLayouts:
     - particles

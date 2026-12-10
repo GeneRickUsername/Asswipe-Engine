@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
@@ -78,6 +78,7 @@ public sealed partial class NerveSystem : EntitySystem
         n.Consciousness += (target - n.Consciousness) * (1f - MathF.Exp(-dt / tau));
         if (dead) n.Consciousness = 0f;
 
+        PressClutch(rig, ref n, dead);
         StepClutch(ref n, dt, dead);
 
         bool massive = n.Pain >= n.MassivePain;

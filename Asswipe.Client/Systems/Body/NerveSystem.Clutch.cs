@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -79,6 +79,48 @@ public sealed partial class NerveSystem
         n.ClutchHold = MathF.Max(n.ClutchHold, hold);
     }
 
+    /// <summary>Which bleed each pressing character's hands are on (so a held press does not restart every frame).</summary>
+    private readonly Dictionary<Entity, int> _pressClutch = new();
+
+    /// <summary>
+    /// A chosen press (CirculationSystem.PressWound, asked for this frame before the nerves run) puts the hand on the
+    /// wound it presses, pain or not: the wound being held is the one the clutch shows.
+    /// </summary>
+    private void PressClutch(Entity rig, ref NerveComponent n, bool dead)
+    {
+        n.ClutchPressing = false;
+        if (dead || !rig.Has<CirculationComponent>()) { _pressClutch.Remove(rig); return; }
+        var c = rig.Get<CirculationComponent>();
+        if (c.PressWanted <= 0f) { _pressClutch.Remove(rig); return; }
+        Bleed? bleed = null;
+        if (c.Bleeds != null && c.PressedBleedId >= 0)
+            foreach (var b in c.Bleeds) if (b.Id == c.PressedBleedId) { bleed = b; break; }
+        bleed ??= CirculationSystem.WorstBleed(c);
+        if (bleed == null || string.IsNullOrEmpty(bleed.Bone)) return;
+
+        n.ClutchPressing = true;
+        n.ClutchHold = MathF.Max(n.ClutchHold, 0.25f);
+        if (n.Clutch != ClutchHands.None && n.ClutchBone == bleed.Bone && _pressClutch.TryGetValue(rig, out int on) && on == bleed.Id) return;
+
+        // Where the wound is now: it moved with its bone since the hit.
+        SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
+        if (!_clutchBones.TryGetValue(bleed.Bone, out var bone)) return;
+        Vector3D<double> point = bleed.Point;
+        Vector3 outward = -bleed.Direction;
+        if (bleed.HasLocal)
+        {
+            var world = SkeletonHierarchy.ComputeWorldMatrix(bone);
+            point = Vector3D.Transform(new Vector3D<double>(bleed.Local.X, bleed.Local.Y, bleed.Local.Z), world);
+            outward = Vector3D.TransformNormal(new Vector3D<double>(bleed.LocalOut.X, bleed.LocalOut.Y, bleed.LocalOut.Z), world).ToFloat();
+        }
+        bool arm = bleed.Bone.Contains("arm", StringComparison.OrdinalIgnoreCase) || bleed.Bone.StartsWith("hand", StringComparison.OrdinalIgnoreCase);
+        // Painful enough to take the hands over from an older clutch, light enough to keep it to one hand.
+        StartClutch(rig, bleed.Bone, arm ? HitZone.UpperArm : HitZone.Chest, point, -outward, 0f, 10f);
+        ref var nerve = ref rig.Get<NerveComponent>();
+        nerve.ClutchPressing = true;
+        _pressClutch[rig] = bleed.Id;
+    }
+
     /// <summary>True when the world point is on the character's left (closer to hand.L's side of the body).</summary>
     private bool SideOf(Entity rig, Vector3D<double> point)
     {
@@ -95,7 +137,7 @@ public sealed partial class NerveSystem
         if (dead) { n.ClutchHold = 0f; }
         if (n.Collapsed && n.Clutch != ClutchHands.None) { n.Clutch = ClutchHands.Both; n.ClutchHold = MathF.Max(n.ClutchHold, 0.5f); }
         n.ClutchHold = MathF.Max(0f, n.ClutchHold - dt);
-        bool holding = n.Clutch != ClutchHands.None && n.ClutchHold > 0f && (n.Pain >= n.ClutchPain * 0.5f || n.Collapsed);
+        bool holding = n.Clutch != ClutchHands.None && n.ClutchHold > 0f && (n.Pain >= n.ClutchPain * 0.5f || n.Collapsed || n.ClutchPressing);
         float target = holding ? 1f : 0f;
         float rate = holding ? 5f : 1.6f;
         n.ClutchWeight += Math.Clamp(target - n.ClutchWeight, -rate * dt, rate * dt);
