@@ -13,6 +13,7 @@
   colorFormats:
     - R16G16B16A16Sfloat
   depthFormat: None
+  vertexLayout: None # fullscreen triangle from gl_VertexIndex
   descriptorLayouts:
     - deferredSet0
     - shadowSet1

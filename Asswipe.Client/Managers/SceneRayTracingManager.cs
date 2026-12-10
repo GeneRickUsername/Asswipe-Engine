@@ -15,6 +15,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     [Dependency] private VulkanContext _vulkan = default!;
     public KhrAccelerationStructure KhrAccel { get; }
     public VulkanTLAS Tlas { get; }
+    /// <summary>The TLAS was rebuilt this frame from a non-empty scene (safe to trace).</summary>
+    public bool HasSceneThisFrame { get; private set; }
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
     public uint TerrainId = 0;
@@ -47,7 +49,9 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         _skinnedBlas.BeginFrame();
         AccelerationStructureInstanceKHR[] instances = GetSceneInstances(world, cmd, bufferManager);
         _skinnedBlas.EndFrame(cmd); // barrier: skinned BLAS builds -> TLAS build
-        if (instances.Length == 0) return;
+        // Nothing in the scene (main menu, between maps): still rebuild, as an empty TLAS (one inactive instance), so
+        // it never keeps pointing at BLASes that have since been freed and its descriptor is always written.
+        HasSceneThisFrame = instances.Length > 0;
 
         // 1. Upload instances and trigger TLAS build commands into the command buffer
         Tlas.Build(cmd, instances, bufferManager);

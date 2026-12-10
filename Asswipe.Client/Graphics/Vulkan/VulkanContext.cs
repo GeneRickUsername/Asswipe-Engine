@@ -17,6 +17,9 @@ public unsafe class VulkanContext : EngineClass, IDisposable
     public KhrSurface khrSurface { get; private set; } = null!;
     public SurfaceKHR Surface { get; private set; }
     public PhysicalDevice PhysicalDevice { get; private set; }
+    /// <summary>Pipelines may give each color attachment its own blend state / write mask.</summary>
+    public bool IndependentBlendSupported { get; private set; }
+
     public Device Device { get; private set; }
     public Sampler LinearSampler { get; private set; }
     public Queue GraphicsQueue { get; private set; }
@@ -203,10 +206,14 @@ public unsafe class VulkanContext : EngineClass, IDisposable
         deviceExtensions[2] = (byte*)Marshal.StringToHGlobalAnsi("VK_KHR_acceleration_structure");
         deviceExtensions[3] = (byte*)Marshal.StringToHGlobalAnsi("VK_KHR_deferred_host_operations"); //
 
+        // Independent blend: the particle pipeline writes only the g-buffer albedo (per-attachment write masks).
+        Vk.GetPhysicalDeviceFeatures(PhysicalDevice, out PhysicalDeviceFeatures supported);
         PhysicalDeviceFeatures deviceFeatures = new()
         {
             SamplerAnisotropy = true,
+            IndependentBlend = supported.IndependentBlend,
         };
+        IndependentBlendSupported = supported.IndependentBlend;
 
         PhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures = new()
         {
