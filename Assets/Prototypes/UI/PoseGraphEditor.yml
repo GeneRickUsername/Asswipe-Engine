@@ -1,0 +1,325 @@
+# Combat Pose Graph (Editor Selector > Combat Pose Graph). PoseGraphEditorSystem drives every named widget below.
+# The weapon's move graph (Assets/Prototypes/Combat/Weapons.yml: its "moves" map, or its combo and heavy) laid out on a
+# plane: one character per node, standing in the node's pose (the guard stance, each move's strike pose, the clinch),
+# with arrowed edges labelled with the seconds it takes to go from one pose to the next. Read-only: edit the timings in
+# Weapons.yml and press Reload.
+# Mouse: LMB on a character or its name selects it as the start of a sequence, Shift+LMB (or RMB on a name) picks the end.
+# RMB drag orbit, MMB drag pan, wheel zoom.
+# Actions:
+#   pg:weapon-prev / pg:weapon-next / pg:reload      pick the weapon (those with melee moves) / rebuild from the prototypes
+#   pg:node (name labels; text or ListRow index)     select the start node;  pg:node-to  select the end node
+#   pg:from-prev / pg:from-next / pg:to-prev / pg:to-next   step the start and end nodes
+#   pg:play / pg:stop / pg:loop / pg:speed-prev / pg:speed-next   play the quickest path from start to end on the stage character
+#   pg:labels (edge labels: selection / all / none) / pg:returns (show the dim return edges) / pg:frame (frame the graph)
+
+- type: widget
+  id: PoseGraphNodeLabel
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    pivot: [0.5, 0]
+    size: [112, 32]
+  - type: WidgetPanel
+    color: [0.06, 0.06, 0.07, 0.86]
+    cornerRadius: 4
+    borderThickness: 1
+    borderColor: [0.35, 0.35, 0.38, 1.0]
+  - type: WidgetStateColors
+    normal: [0.06, 0.06, 0.07, 0.86]
+    hovered: [0.14, 0.14, 0.16, 0.92]
+    pressed: [0.04, 0.04, 0.05, 0.92]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: pg:node
+  - type: ListRow
+    list: poseGraphNodes
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 11
+    horizontalAlignment: Center
+    color: [0.92, 0.92, 0.95, 1.0]
+    padding: [3, 2, 3, 2]
+
+- type: widget
+  id: PoseGraphEdgeLabel
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    pivot: [0.5, 0.5]
+    size: [46, 17]
+  - type: WidgetPanel
+    color: [0.03, 0.03, 0.035, 0.82]
+    cornerRadius: 3
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 11
+    horizontalAlignment: Center
+    color: [0.85, 0.85, 0.9, 1.0]
+    padding: [2, 1, 2, 1]
+
+- type: widget
+  id: PoseGraphEditor
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+  - type: UiScreen
+    screenId: PoseGraphEditor
+    back: EditorSelector
+  children:
+  - name: Overlay                  # edges and arrows are drawn on this canvas
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Labels                   # node and edge labels (spawned), under the panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 1]
+  - name: Panel
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 0]
+      position: [12, 12]
+      size: [324, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 4
+      padding: [12, 8, 12, 10]
+    - type: WidgetPanel
+      color: [0.06, 0.06, 0.07, 0.94]
+      cornerRadius: 8
+      borderThickness: 1
+      borderColor: [0.28, 0.28, 0.30, 1.0]
+    - type: WidgetInteractable
+    children:
+    - widget: Label
+      components:
+      - type: WidgetText
+        text: COMBAT POSE GRAPH
+        font: stencil
+        fontSize: 22
+        color: [1.0, 0.78, 0.25, 1.0]
+    - widget: DimMonoLabel
+      name: StatusLabel
+      components:
+      - type: WidgetRect
+        size: [300, 34]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Weapon"
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:weapon-prev
+      - widget: AnimEditorValue
+        name: WeaponLabel
+        components:
+        - type: WidgetRect
+          size: [232, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:weapon-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [72, 26]
+        - type: WidgetText
+          text: "Reload"
+        - type: WidgetClickAction
+          action: pg:reload
+      - widget: SmallButton
+        name: LabelsButton
+        components:
+        - type: WidgetRect
+          size: [112, 26]
+        - type: WidgetText
+          text: "Labels: sel"
+        - type: WidgetClickAction
+          action: pg:labels
+      - widget: SmallButton
+        name: ReturnsButton
+        components:
+        - type: WidgetRect
+          size: [100, 26]
+        - type: WidgetText
+          text: "Returns: on"
+        - type: WidgetClickAction
+          action: pg:returns
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Selected"
+    - widget: DimMonoLabel
+      name: InfoLabel
+      components:
+      - type: WidgetRect
+        size: [300, 112]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Sequence (quickest path)"
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "from"
+          padding: [0, 5, 0, 0]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:from-prev
+      - widget: AnimEditorValue
+        name: FromLabel
+        components:
+        - type: WidgetRect
+          size: [184, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:from-next
+    - widget: HRow
+      children:
+      - widget: DimMonoLabel
+        components:
+        - type: WidgetRect
+          size: [40, 26]
+        - type: WidgetText
+          text: "to"
+          padding: [0, 5, 0, 0]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:to-prev
+      - widget: AnimEditorValue
+        name: ToLabel
+        components:
+        - type: WidgetRect
+          size: [184, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:to-next
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [60, 26]
+        - type: WidgetText
+          text: "Play"
+        - type: WidgetStateColors
+          normal: [0.14, 0.32, 0.18, 1.0]
+          hovered: [0.18, 0.42, 0.23, 1.0]
+          pressed: [0.10, 0.24, 0.13, 1.0]
+        - type: WidgetClickAction
+          action: pg:play
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [52, 26]
+        - type: WidgetText
+          text: "Stop"
+        - type: WidgetClickAction
+          action: pg:stop
+      - widget: SmallButton
+        name: LoopButton
+        components:
+        - type: WidgetRect
+          size: [84, 26]
+        - type: WidgetText
+          text: "Loop: off"
+        - type: WidgetClickAction
+          action: pg:loop
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: "<"
+        - type: WidgetClickAction
+          action: pg:speed-prev
+      - widget: AnimEditorValue
+        name: SpeedLabel
+        components:
+        - type: WidgetRect
+          size: [42, 26]
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: pg:speed-next
+    - widget: DimMonoLabel
+      name: PathLabel
+      components:
+      - type: WidgetRect
+        size: [300, 150]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [110, 26]
+        - type: WidgetText
+          text: "Frame graph"
+        - type: WidgetClickAction
+          action: pg:frame
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [110, 26]
+        - type: WidgetText
+          text: "Frame stage"
+        - type: WidgetClickAction
+          action: pg:frame-stage
+    - widget: BackButton
+      components:
+      - type: WidgetRect
+        size: [0, 30]
+      - type: WidgetClickAction
+        action: screen:EditorSelector
+  - widget: DimMonoLabel
+    name: HelpLabel
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 1]
+      anchorMax: [0.5, 1]
+      pivot: [0.5, 1]
+      position: [0, -10]
+    - type: WidgetText
+      text: "under each name: windup / strike / recovery (s)   LMB: pick start   Shift+LMB: pick end   RMB drag: orbit   MMB: pan   wheel: zoom   green = from stance, blue = link, grey = back to stance, orange = clinch"

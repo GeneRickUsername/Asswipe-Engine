@@ -829,6 +829,13 @@
       - type: WidgetClickAction
         action: screen:ConstraintsEditor
     - widget: MenuButton
+      name: PoseGraphEditorButton
+      components:
+      - type: WidgetText
+        text: Combat Pose Graph
+      - type: WidgetClickAction
+        action: screen:PoseGraphEditor
+    - widget: MenuButton
       name: ArmorEditorButton
       components:
       - type: WidgetText
