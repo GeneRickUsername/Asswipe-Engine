@@ -1,0 +1,125 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// Radiance cascades, step 1: trace every ray of one cascade against the scene TLAS.
+// A cascade is a camera-centred grid of probes; every probe casts N x N rays (octahedral directions) over the cascade's
+// distance interval. Cascade i+1 has half the probes per axis, twice N per side (4x the directions) and an interval 4x
+// as long that starts where cascade i's ends. Each ray stores (radiance, visibility): visibility 1 = it reached the end
+// of its interval (the merge continues it with the cascade above), 0 = it hit a front face, -1 = it hit a back face (the
+// probe is inside geometry; the irradiance pass uses that to stop such probes leaking darkness).
+
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+
+struct DirectLight {
+    vec4 position;      // xyz position, w type (0 directional, 1 point, 2 spot)
+    vec4 direction;     // xyz forward, w range
+    vec4 color;         // rgb colour, a intensity
+    mat4 lightViewProj;
+    vec4 params;        // x cos inner, y cos outer
+};
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint activeLightCount; } u_Counts;
+layout(std430, set = 0, binding = 3) buffer TracedRays { vec4 traced[]; };
+
+layout(push_constant) uniform Push {
+    vec4 originSpacing;       // grid min corner (world), w probe spacing
+    ivec4 dims;               // probes per axis, w = directions per side (N)
+    vec4 interval;            // x start, y end (m), z = 1 for the top cascade, w = albedo assumed at hits
+    vec4 sky;                 // rgb sky radiance (top cascade misses), a unused
+    vec4 parentOriginSpacing; // (merge only)
+    ivec4 parentDims;         // (merge only)
+    ivec4 offsets;            // x = this cascade's first ray, y = parent's first ray, z = cascade index
+} pc;
+
+vec3 octDecode(vec2 e) {
+    vec3 v = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (v.z < 0.0) v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(v);
+}
+
+// Distance falloff, windowed to reach 0 at the light's range, so culling a light past its range leaves no hard edge.
+float RangeFalloff(float dist, float range) {
+    float x = dist / max(range, 1e-4);
+    float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+    return window * window / (1.0 + 0.09 * dist + 0.032 * dist * dist);
+}
+
+bool visible(vec3 from, vec3 dir, float dist) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, u_Tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, from, 0.001, dir, dist);
+    while (rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+// Light leaving a hit point toward the probe. The hit's albedo and normal are not known here (the TLAS carries no
+// material), so the surface is taken as grey and facing the ray: a cheap one-bounce estimate.
+vec3 hitRadiance(vec3 p, vec3 n) {
+    vec3 sum = vec3(0.0);
+    uint count = min(u_Counts.activeLightCount, 64u);
+    for (uint i = 0u; i < count; i++) {
+        DirectLight light = lights[i];
+        uint type = uint(light.position.w);
+        vec3 L;
+        float atten = 1.0;
+        float dist = 10000.0;
+        if (type == 0u) {
+            L = normalize(-light.direction.xyz);
+        } else {
+            vec3 toLight = light.position.xyz - p;
+            dist = length(toLight);
+            if (dist > light.direction.w || dist < 1e-4) continue;
+            L = toLight / dist;
+            atten = RangeFalloff(dist, light.direction.w);
+            if (type == 2u) {
+                float theta = dot(-L, normalize(light.direction.xyz));
+                atten *= clamp((theta - light.params.y) / max(light.params.x - light.params.y, 1e-4), 0.0, 1.0);
+            }
+        }
+        float ndl = max(dot(n, L), 0.0);
+        if (ndl <= 0.0 || atten <= 0.0) continue;
+        // Only the sun (directional lights) gets a shadow ray here; local lights are unshadowed in the bounce.
+        if (type == 0u && !visible(p + n * 0.05, L, dist)) continue;
+        sum += light.color.rgb * light.color.a * atten * ndl;
+    }
+    return sum * pc.interval.w;
+}
+
+void main() {
+    uint N = uint(pc.dims.w);
+    uint raysPerProbe = N * N;
+    uint probeCount = uint(pc.dims.x * pc.dims.y * pc.dims.z);
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= probeCount * raysPerProbe) return;
+
+    uint probe = id / raysPerProbe;
+    uint texel = id % raysPerProbe;
+    uvec2 uv = uvec2(texel % N, texel / N);
+    uvec3 g = uvec3(probe % uint(pc.dims.x), (probe / uint(pc.dims.x)) % uint(pc.dims.y), probe / uint(pc.dims.x * pc.dims.y));
+
+    vec3 origin = pc.originSpacing.xyz + (vec3(g) + 0.5) * pc.originSpacing.w;
+    vec3 dir = octDecode((vec2(uv) + 0.5) / float(N) * 2.0 - 1.0);
+
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, u_Tlas, gl_RayFlagsOpaqueEXT, 0xFF, origin, max(pc.interval.x, 0.01), dir, pc.interval.y);
+    while (rayQueryProceedEXT(q)) {}
+
+    vec4 result;
+    if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+        if (rayQueryGetIntersectionFrontFaceEXT(q, true)) {
+            float t = rayQueryGetIntersectionTEXT(q, true);
+            vec3 p = origin + dir * t;
+            result = vec4(hitRadiance(p - dir * 0.02, -dir), 0.0);
+        } else {
+            result = vec4(0.0, 0.0, 0.0, -1.0); // inside geometry
+        }
+    } else if (pc.interval.z > 0.5) {
+        // Top cascade: the sky is "infinitely" far away, so its integral merges in here (it has the most directions).
+        float up = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+        result = vec4(pc.sky.rgb * mix(0.15, 1.0, up * up), 0.0);
+    } else {
+        result = vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    traced[uint(pc.offsets.x) + id] = result;
+}

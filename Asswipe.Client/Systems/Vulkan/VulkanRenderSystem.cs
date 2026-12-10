@@ -33,6 +33,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
+    [Dependency] private LightClusterGrid _clusters = default!;
+    [Dependency] private RadianceCascadesPass _cascades = default!;
+
+    /// <summary>Exposure in EV: the lit scene is scaled by 2^EV before the tonemapper (applied in the lighting pass).</summary>
+    public float ExposureEV { get; set; } = 0f;
+    /// <summary>Gran Turismo tonemapper: max display brightness, contrast, linear start, linear length, black tightness, pedestal.</summary>
+    public float TonemapMaxBrightness = 1f, TonemapContrast = 1f, TonemapLinearStart = 0.22f, TonemapLinearLength = 0.4f, TonemapBlack = 1.33f, TonemapPedestal = 0f;
+
+    /// <summary>Ambient used outside the radiance cascade volume, and everywhere while the cascades are off.</summary>
+    public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
 
     private const int MaxInstancesPerBatch = 512;
 
@@ -131,6 +141,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
+
+            // Clustered light culling (CPU binning for this camera) and radiance cascade ambient (compute, ray queries).
+            // Both feed the lighting pass; the cascades must record outside a rendering pass, so they go here.
+            uint clusterRegion = _clusters.Build(frameIndex);
+            Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
+            bool cascadesOn = _cascades.Record(cmd, frameIndex, new Vector3(camView.X, camView.Y, camView.Z));
+            ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
+            lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
+            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f, 0f);
+            lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
             // =========================================================================
             // 2. BEGIN G-BUFFER RENDERING PASS
@@ -456,10 +476,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+            // Lighting goes to the HDR target; the tonemapper resolves it to the swapchain below.
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
-                swapchain.SwapchainImageViews[swapchain.ImageIndex],
+                _deferred.HdrTarget.ImageView,
                 ImageLayout.ColorAttachmentOptimal,
                 new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) }
             );
@@ -508,9 +529,38 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
 
             _vulkan.Vk.CmdEndRendering(cmd);
+
+            // =========================================================================
+            // 5. TONEMAP: HDR -> swapchain (Gran Turismo curve)
+            // =========================================================================
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
+            RenderingAttachmentInfo swapAttachment = CreateAttachmentInfo(swapchain.SwapchainImageViews[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal,
+                new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) });
+            RenderingInfo tonemapInfo = new()
+            {
+                SType = StructureType.RenderingInfo,
+                RenderArea = new Rect2D { Extent = swapchain.Extent },
+                LayerCount = 1,
+                ColorAttachmentCount = 1,
+                PColorAttachments = &swapAttachment
+            };
+            _vulkan.Vk.CmdBeginRendering(cmd, &tonemapInfo);
+            var tonemap = _pipeline.GetPipeline("tonemap");
+            _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, tonemap.Pipeline);
+            DescriptorSet tonemapSet = _deferred.TonemapSet;
+            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, tonemap.PipelineLayout, 0, 1, &tonemapSet, 0, null);
+            Vector4* tonemapPush = stackalloc Vector4[2];
+            tonemapPush[0] = new Vector4(TonemapMaxBrightness, TonemapContrast, TonemapLinearStart, TonemapLinearLength);
+            tonemapPush[1] = new Vector4(TonemapBlack, TonemapPedestal, IsSrgb(swapchain.ImageFormat) ? 0f : 1f, 0f);
+            _vulkan.Vk.CmdPushConstants(cmd, tonemap.PipelineLayout, ShaderStageFlags.FragmentBit, 0, 32, tonemapPush);
+            _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
+            _vulkan.Vk.CmdEndRendering(cmd);
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
         }
     }
+
+    private static bool IsSrgb(Format f) => f.ToString().EndsWith("Srgb", StringComparison.Ordinal);
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };

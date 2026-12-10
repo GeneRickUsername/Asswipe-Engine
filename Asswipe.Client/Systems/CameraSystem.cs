@@ -62,6 +62,17 @@ public sealed class CameraSystem : EntitySystem
             LogWarning($"Failed to invert matrix {RenderFrameContext.ViewProjectionMatrix}");
 
         RenderFrameContext.DeferredLightingPushConstants.CameraView = new Vector4(position.ToFloat(), 1);
+
+        Vector3 f = Vector3.Normalize(forward.ToFloat());
+        Vector3 u = Vector3.Normalize(up.ToFloat());
+        RenderFrameContext.CameraPosition = position.ToFloat();
+        RenderFrameContext.CameraForward = f;
+        RenderFrameContext.CameraRight = Vector3.Normalize(Vector3.Cross(f, u));
+        RenderFrameContext.CameraUp = Vector3.Cross(RenderFrameContext.CameraRight, f);
+        RenderFrameContext.CameraNear = (float)cameraComp.NearClip;
+        RenderFrameContext.CameraFar = (float)cameraComp.FarClip;
+        RenderFrameContext.CameraFovY = fov;
+        RenderFrameContext.CameraAspect = aspectRatio;
     }
 
     /// <summary>

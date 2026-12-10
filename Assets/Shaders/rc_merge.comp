@@ -1,0 +1,65 @@
+#version 460
+
+// Radiance cascades, step 2: merge top-down. Each ray of cascade i that reached the end of its interval (visibility 1)
+// continues with the same direction in cascade i+1: the four parent directions that cover it (2x2 octahedral texels),
+// averaged, at the eight parent probes around it, interpolated trilinearly. The top cascade is copied as it is.
+// Traced results stay untouched (cascades are retraced round-robin), merged results go to their own buffer.
+
+layout(local_size_x = 64) in;
+
+layout(std430, set = 0, binding = 3) readonly buffer TracedRays { vec4 traced[]; };
+layout(std430, set = 0, binding = 4) buffer MergedRays { vec4 merged[]; };
+
+layout(push_constant) uniform Push {
+    vec4 originSpacing;
+    ivec4 dims;
+    vec4 interval;            // z = 1 for the top cascade
+    vec4 sky;
+    vec4 parentOriginSpacing;
+    ivec4 parentDims;         // w = parent N
+    ivec4 offsets;            // x = this cascade's first ray, y = parent's first ray
+} pc;
+
+vec3 parentRays(ivec3 p, uvec2 uv) {
+    ivec3 q = clamp(p, ivec3(0), pc.parentDims.xyz - 1);
+    uint pn = uint(pc.parentDims.w);
+    uint probe = uint((q.z * pc.parentDims.y + q.y) * pc.parentDims.x + q.x);
+    uint base = uint(pc.offsets.y) + probe * pn * pn;
+    uvec2 t = uv * 2u;
+    vec3 sum = merged[base + t.y * pn + t.x].rgb + merged[base + t.y * pn + t.x + 1u].rgb
+             + merged[base + (t.y + 1u) * pn + t.x].rgb + merged[base + (t.y + 1u) * pn + t.x + 1u].rgb;
+    return sum * 0.25;
+}
+
+void main() {
+    uint N = uint(pc.dims.w);
+    uint raysPerProbe = N * N;
+    uint probeCount = uint(pc.dims.x * pc.dims.y * pc.dims.z);
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= probeCount * raysPerProbe) return;
+
+    vec4 r = traced[uint(pc.offsets.x) + id];
+    float vis = max(r.a, 0.0);
+    if (pc.interval.z > 0.5 || vis <= 0.0) {
+        merged[uint(pc.offsets.x) + id] = vec4(r.rgb, r.a);
+        return;
+    }
+
+    uint probe = id / raysPerProbe;
+    uint texel = id % raysPerProbe;
+    uvec2 uv = uvec2(texel % N, texel / N);
+    uvec3 g = uvec3(probe % uint(pc.dims.x), (probe / uint(pc.dims.x)) % uint(pc.dims.y), probe / uint(pc.dims.x * pc.dims.y));
+    vec3 pos = pc.originSpacing.xyz + (vec3(g) + 0.5) * pc.originSpacing.w;
+
+    // Trilinear over the parent grid (world positions, so the two grids need not be aligned).
+    vec3 f = (pos - pc.parentOriginSpacing.xyz) / pc.parentOriginSpacing.w - 0.5;
+    ivec3 b = ivec3(floor(f));
+    vec3 w = f - vec3(b);
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+        ivec3 o = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+        vec3 ww = mix(1.0 - w, w, vec3(o));
+        acc += parentRays(b + o, uv) * (ww.x * ww.y * ww.z);
+    }
+    merged[uint(pc.offsets.x) + id] = vec4(r.rgb + vis * acc, r.a);
+}

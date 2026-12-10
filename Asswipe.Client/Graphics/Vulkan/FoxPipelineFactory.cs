@@ -78,7 +78,10 @@ public static class FoxPipelineFactory
             Binding(4, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
             Binding(5, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),
             Binding(6, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),
-            Binding(7, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit)); // surface lighting LUT
+            Binding(7, DescriptorType.UniformBuffer, ShaderStageFlags.FragmentBit),  // surface lighting LUT
+            Binding(8, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // light clusters (LightClusterGrid)
+            Binding(9, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // radiance cascade SH irradiance probes
+            Binding(10, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // radiance cascade probe grid placement
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER

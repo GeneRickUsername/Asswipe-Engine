@@ -11,7 +11,7 @@
   pushConstantSize: 128
   pushStages: VertexBit | FragmentBit
   colorFormats:
-    - Swapchain
+    - R16G16B16A16Sfloat
   depthFormat: None
   descriptorLayouts:
     - deferredSet0

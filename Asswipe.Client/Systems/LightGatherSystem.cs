@@ -22,6 +22,8 @@ public sealed partial class LightGatherSystem : EntitySystem
 
     // Route to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
+    /// <summary>Before VulkanRenderSystem: it bins this frame's lights into clusters and the cascades trace them.</summary>
+    public override int Order => -20;
 
     public override void RegisterSystem()
     {

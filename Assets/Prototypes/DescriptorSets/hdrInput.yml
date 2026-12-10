@@ -1,0 +1,8 @@
+# The lit HDR scene (DeferredRenderPass.HdrTarget), read by the tonemapper.
+- type: descriptorSet
+  id: hdrInput
+  bindings:
+    - binding: 0
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit

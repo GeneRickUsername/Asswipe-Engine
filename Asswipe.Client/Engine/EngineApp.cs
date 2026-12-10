@@ -30,6 +30,8 @@ public abstract class EngineApp : EngineClass, IDisposable
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
+    public LightClusterGrid LightClusters { get; private set; } = null!;
+    public RadianceCascadesPass RadianceCascades { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
 
     // Descriptor Layouts
@@ -173,6 +175,10 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         SurfaceLighting = new SurfaceLightingLut();
         SurfaceLighting.Initialize();
+        LightClusters = new LightClusterGrid();
+        LightClusters.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        RadianceCascades = new RadianceCascadesPass();
+        RadianceCascades.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         DeferredPass = new DeferredRenderPass();
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();

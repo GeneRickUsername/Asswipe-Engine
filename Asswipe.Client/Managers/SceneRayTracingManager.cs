@@ -63,7 +63,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
         Vulkan.Vk.CmdPipelineBarrier(
             cmd,
             PipelineStageFlags.AccelerationStructureBuildBitKhr,
-            PipelineStageFlags.FragmentShaderBit,
+            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, // lighting + radiance cascades
             0,
             1, &barrier,
             0, null,
