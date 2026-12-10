@@ -19,6 +19,10 @@ public struct SimpleNarrowPhaseCallbacks : INarrowPhaseCallbacks
         if (Groups != null && a.Mobility != CollidableMobility.Static && b.Mobility != CollidableMobility.Static
             && !Groups.Allows(a.BodyHandle, b.BodyHandle))
             return false;
+        // Character proxies never touch the static world.
+        if (Groups != null && (a.Mobility == CollidableMobility.Static) != (b.Mobility == CollidableMobility.Static)
+            && Groups.IsProxy(a.Mobility == CollidableMobility.Static ? b.BodyHandle : a.BodyHandle))
+            return false;
         return true;
     }
 

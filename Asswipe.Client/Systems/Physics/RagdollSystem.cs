@@ -685,13 +685,18 @@ public sealed class RagdollSystem : EntitySystem
     public const float ShortLink = 0.1f;
 
     // =========================================================================================================
-    // Proxies: a standing character near a ragdoll gets kinematic copies of its colliders, so the ragdoll lands on it,
-    // leans on it or is pushed by it instead of passing through (the standing body has no physics bodies of its own).
+    // Proxies: a standing character near a ragdoll gets copies of its colliders, so the ragdoll lands on it, leans on it
+    // or is pushed by it instead of passing through (the standing body has no physics bodies of its own). The copies are
+    // dynamic bodies with each part's real mass, set moving along the animation every frame (DynamicProxies): they push
+    // a ragdoll as hard as a body part of that mass would, and give way to it, instead of the infinite mass of a
+    // kinematic body. They never touch the world or each other (BodyCollisionGroups).
     // =========================================================================================================
 
     /// <summary>Animated characters this close (m) to a full ragdoll get kinematic collider proxies.</summary>
     public float ProxyRange { get; set; } = 2.5f;
     public bool Proxies { get; set; } = true;
+    /// <summary>Proxies as finite-mass dynamic bodies driven along the animation (on), or kinematic (infinite mass).</summary>
+    public bool DynamicProxies { get; set; } = true;
 
     private readonly Dictionary<Entity, RagdollInstance> _proxies = new();
     private readonly List<Vector3> _ragdollRoots = new();
@@ -747,7 +752,9 @@ public sealed class RagdollSystem : EntitySystem
                 var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
                 if (!slot.Exists)
                 {
-                    slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: true, proxy.Group, collisionMember: -1);
+                    // Dynamic, with the limb's own mass, and driven along the animation every frame: a kinematic copy has
+                    // infinite mass, so a fist or foot moving through a ragdoll flung it at the limb's full speed.
+                    slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !DynamicProxies, proxy.Group, collisionMember: -1, proxy: true);
                     slot.Exists = true;
                 }
                 else _bepu.DriveKinematic(slot.Body.Handle, pose, _bepu.PeekStepTime(dt));
