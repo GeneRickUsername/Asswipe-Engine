@@ -160,6 +160,14 @@ public sealed class CombatWeaponPrototype : IPrototype
                 foreach (var name in g.Next) if (PoseNode(name) is { } m) m.Start = true;
     }
 
+    /// <summary>Works the derived timings out again after the pools or times were changed at runtime (the Pose Graph
+    /// editor's connection edits, a skill system adding or taking away connections).</summary>
+    public void InvalidateGraph()
+    {
+        _graphResolved = false;
+        ResolveGraph();
+    }
+
     /// <summary>The graph's guard pose (the first Guard node).</summary>
     public AttackDefinition? GuardNode
     {
