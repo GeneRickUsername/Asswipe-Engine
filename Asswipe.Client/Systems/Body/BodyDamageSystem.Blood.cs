@@ -50,10 +50,14 @@ public sealed partial class BodyDamageSystem
     public float ParcelSize = 40f;
     /// <summary>How hard a normal map's relief steers the blood against gravity along the skin (1 = as hard as vertical skin).</summary>
     public float FlowNormalMapStrength = 0.6f;
+    /// <summary>Triangles of the flow field rasterised per frame while a new one is being built (spreads the cost).</summary>
+    public int FlowTrianglesPerFrame = 400;
+    /// <summary>Seconds a running parcel may go without getting anywhere before it is left to pool where it is.</summary>
+    public float StuckSeconds = 0.75f;
     /// <summary>Seconds between rebuilds of a body's flow field while blood runs on it.</summary>
     public float FlowRebuildSeconds = 0.25f;
     /// <summary>Parcels kept per body (the oldest dry up first).</summary>
-    public int MaxParcelsPerBody = 96;
+    public int MaxParcelsPerBody = 48;
 
     /// <summary>Cells per side of the flow field (each covers <see cref="FlowCellTexels"/> x <see cref="FlowCellTexels"/> texels).</summary>
     public const int FlowSize = 128;
@@ -80,6 +84,8 @@ public sealed partial class BodyDamageSystem
         public float PoolRadius;
         public Vector3 LastLocal; // mesh-space point of the last cell it crossed
         public bool HasLast;
+        public float Depth;       // furthest it has got along gravity (mesh units)
+        public float Stuck;       // seconds without progress
     }
 
     private struct Source
@@ -90,7 +96,17 @@ public sealed partial class BodyDamageSystem
 
     private sealed class BloodBody
     {
-        public readonly FlowCell[] Flow = new FlowCell[FlowSize * FlowSize];
+        public FlowCell[] Flow = new FlowCell[FlowSize * FlowSize];
+        // The next flow field, rasterised a slice per frame from a pose snapshot, then swapped in.
+        public FlowCell[] Back = new FlowCell[FlowSize * FlowSize];
+        public bool HasFlow, Rebuilding;
+        public int Cursor;
+        public Vector3[] Positions = Array.Empty<Vector3>(), Normals = Array.Empty<Vector3>();
+        public VulkanMeshAsset? Mesh;
+        public Vector3 PendingGravity = -Vector3.UnitY;
+        public float PendingScale = 1f;
+        public (byte[] rgba, int w, int h) NormalMap;
+        public float NormalMapStrength;
         public float FlowAge = float.MaxValue;
         public float TexelArea; // m² per texel (skin area / covered texels)
         public float Scale = 1f;           // metres per mesh unit
@@ -102,12 +118,18 @@ public sealed partial class BodyDamageSystem
 
     private readonly Dictionary<Entity, BloodBody> _blood = new();
     private readonly Dictionary<uint, (byte[] rgba, int w, int h)> _flowNormalMaps = new();
-    private Vector3[] _skinnedNormals = Array.Empty<Vector3>();
     private readonly List<Entity> _bloodScratch = new();
     private readonly Random _bloodRng = new(1234);
 
     /// <summary>Parcels running or pooling on a body (tests, debug).</summary>
     public int ParcelCount(Entity entity) => _blood.TryGetValue(entity, out var b) ? b.Parcels.Count : 0;
+    public (int running, int pooled, float volume, float maxAge) ParcelStats(Entity entity)
+    {
+        if (!_blood.TryGetValue(entity, out var b)) return default;
+        int r = 0, pl = 0; float v = 0, age = 0;
+        foreach (var p in b.Parcels) { if (p.Pooled) pl++; else r++; v += p.Volume; age = MathF.Max(age, p.Age); }
+        return (r, pl, v, age);
+    }
     /// <summary>Parcels that ran off the skin and dripped (tests, debug).</summary>
     public int DrippedOff { get; private set; }
     /// <summary>Flow at a texel of a body's last flow field: UV direction and slope (tests, debug).</summary>
@@ -215,7 +237,20 @@ public sealed partial class BodyDamageSystem
         return (float)Math.Max(area * scale * scale / texels, 1e-9);
     }
 
+    /// <summary>Milliseconds the last blood step took, and the slowest flow-field rebuild so far (profiling).</summary>
+    public double LastBloodMs { get; private set; }
+    public double MaxRebuildMs { get; private set; }
+    public double MaxBloodMs { get; private set; }
+
     private void StepBlood(float deltaTime)
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        StepBloodInner(deltaTime);
+        LastBloodMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        if (LastBloodMs > MaxBloodMs) MaxBloodMs = LastBloodMs;
+    }
+
+    private void StepBloodInner(float deltaTime)
     {
         if (_blood.Count == 0 || !(deltaTime > 0f)) return;
         float dt = MathF.Min(deltaTime, 0.1f);
@@ -233,7 +268,7 @@ public sealed partial class BodyDamageSystem
             if (!BloodFlow) continue;
 
             body.FlowAge += dt;
-            if (body.FlowAge >= FlowRebuildSeconds && !RebuildFlow(entity, body)) continue;
+            if (!UpdateFlow(entity, body)) continue;
 
             Span<byte> pixels = _textures.Acquire(entity);
             EmitParcels(body, pixels);
@@ -246,6 +281,51 @@ public sealed partial class BodyDamageSystem
         }
     }
 
+    /// <summary>
+    /// Keeps the body's flow field current. The first one is built whole; after that a new one is rasterised from a
+    /// pose snapshot a slice per frame (<see cref="FlowTrianglesPerFrame"/>) into a back buffer and swapped in when
+    /// done, so no single frame pays for the whole mesh. Only while blood is running (pools need no flow).
+    /// </summary>
+    private bool UpdateFlow(Entity entity, BloodBody body)
+    {
+        long r0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool running = body.Sources.Count > 0;
+        foreach (var p in body.Parcels) if (!p.Pooled) { running = true; break; }
+
+        if (!body.HasFlow && !body.Rebuilding)
+        {
+            // First one: sliced like the rest; the wound's blood waits at the wound until it is ready (a few frames).
+            if (!BeginRebuild(entity, body)) return false;
+            body.NormalMapStrength = FlowNormalMapStrength;
+        }
+        if (body.Rebuilding)
+        {
+            int triangles = body.Mesh!.SkinSourceIndices!.Length / 3;
+            int to = Math.Min(triangles, body.Cursor + Math.Max(64, FlowTrianglesPerFrame));
+            RasterizeSlice(body, body.Cursor, to);
+            body.Cursor = to;
+            if (to >= triangles) FinishRebuild(body);
+        }
+        else if (running && body.HasFlow && body.FlowAge >= FlowRebuildSeconds)
+        {
+            if (BeginRebuild(entity, body)) body.NormalMapStrength = FlowNormalMapStrength;
+        }
+
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(r0).TotalMilliseconds;
+        if (ms > MaxRebuildMs) MaxRebuildMs = ms;
+        return body.HasFlow;
+    }
+
+    private static void FinishRebuild(BloodBody body)
+    {
+        (body.Flow, body.Back) = (body.Back, body.Flow);
+        body.GravityLocal = body.PendingGravity;
+        body.Scale = body.PendingScale;
+        body.HasFlow = true;
+        body.Rebuilding = false;
+        body.FlowAge = 0f;
+    }
+
     /// <summary>Wounds: pool a little where the blood comes out, send the rest off as parcels.</summary>
     private void EmitParcels(BloodBody body, Span<byte> pixels)
     {
@@ -254,8 +334,14 @@ public sealed partial class BodyDamageSystem
             var s = body.Sources[i];
             if (s.Pending < ParcelSize * 0.25f) continue;
             // The wound itself fills first (up to fully bloody), the overflow leaves as a parcel.
-            // At the parcel cap, the blood waits at the wound (running parcels are never cut short).
-            if (body.Parcels.Count >= MaxParcelsPerBody) continue;
+            // At the parcel cap, the blood waits at the wound (running parcels are never cut short), but only a few
+            // parcels' worth: the rest has dripped off by then (WoundBleedSystem's drips), so no backlog builds up.
+            if (body.Parcels.Count >= MaxParcelsPerBody)
+            {
+                s.Pending = MathF.Min(s.Pending, ParcelSize * 4f);
+                body.Sources[i] = s;
+                continue;
+            }
             float left = Deposit(body, pixels, s.Texel, s.Pending * 0.3f, 1.5f, 1f);
             float volume = s.Pending * 0.7f + left;
             s.Pending = 0f;
@@ -287,7 +373,7 @@ public sealed partial class BodyDamageSystem
                 p.Pos = CellCentre(index);
             }
             ref FlowCell cell = ref body.Flow[index];
-            if (!p.HasLast) { p.LastLocal = cell.Local; p.HasLast = true; }
+            if (!p.HasLast) { p.LastLocal = cell.Local; p.Depth = Vector3.Dot(cell.Local, body.GravityLocal); p.HasLast = true; }
 
             if (p.Pooled || cell.Slope < PoolSlope)
             {
@@ -336,7 +422,15 @@ public sealed partial class BodyDamageSystem
                 if (p.Volume <= 0.05f) { gone = true; break; }
             }
             if (gone && p.Volume > 0.05f) DripOff(entity, body, p);
-            if (gone || p.Age > 30f) { body.Parcels.RemoveAt(i); continue; }
+            // A rivulet that stops getting anywhere (a crease, a seam it can't cross) pools where it is.
+            if (!gone && !p.Pooled)
+            {
+                // Progress is getting further down, not just moving (it may rock between two cells on a crease).
+                float depth = Vector3.Dot(p.LastLocal, body.GravityLocal);
+                if ((depth - p.Depth) * body.Scale > 0.005f) { p.Depth = depth; p.Stuck = 0f; }
+                else if ((p.Stuck += dt) > StuckSeconds) p.Pooled = true;
+            }
+            if (gone || p.Age > 8f) { body.Parcels.RemoveAt(i); continue; }
             body.Parcels[i] = p;
         }
     }
@@ -457,17 +551,17 @@ public sealed partial class BodyDamageSystem
     // =========================================================================================================
 
     /// <summary>Skins the body and rasterises every triangle into the flow grid: which way gravity runs there, in texels.</summary>
-    private bool RebuildFlow(Entity entity, BloodBody body)
+    private bool BeginRebuild(Entity entity, BloodBody body)
     {
         if (!TryPrepare(entity, out var mesh, out var toLocal, out float scale)) return false;
-        body.FlowAge = 0f;
         Vertex[] vertices = mesh.SkinSourceVertices!;
         uint[] indices = mesh.SkinSourceIndices!;
         int count = vertices.Length;
 
         // Smooth normals of the current pose (by vertex; UV seams split vertices, so seams get their faces' normals).
-        if (_skinnedNormals.Length < count) _skinnedNormals = new Vector3[count];
-        Span<Vector3> normals = _skinnedNormals.AsSpan(0, count);
+        if (body.Positions.Length < count) { body.Positions = new Vector3[count]; body.Normals = new Vector3[count]; }
+        _skinned.AsSpan(0, count).CopyTo(body.Positions);
+        Span<Vector3> normals = body.Normals.AsSpan(0, count);
         normals.Clear();
         for (int t = 0; t + 2 < indices.Length; t += 3)
         {
@@ -488,18 +582,35 @@ public sealed partial class BodyDamageSystem
 
         Vector3 g = Vector3.TransformNormal(Gravity, toLocal);
         g = g.LengthSquared() > 1e-12f ? Vector3.Normalize(g) : -Vector3.UnitY;
-        body.GravityLocal = g;
-        body.Scale = scale;
-        _flowNormalMaps.TryGetValue(entity.Get<RenderMeshComponent>().MeshId, out var normalMap);
+        body.PendingGravity = g;
+        body.PendingScale = scale;
+        body.Mesh = mesh;
+        body.NormalMap = _flowNormalMaps.TryGetValue(entity.Get<RenderMeshComponent>().MeshId, out var normalMap) ? normalMap : default;
+        Array.Clear(body.Back);
+        body.Cursor = 0;
+        body.Rebuilding = true;
+        return true;
+    }
 
-        Array.Clear(body.Flow);
+    /// <summary>Rasterises triangles [from, to) of the snapshot into the back flow field.</summary>
+    private static void RasterizeSlice(BloodBody body, int fromTriangle, int toTriangle)
+    {
+        Vertex[] vertices = body.Mesh!.SkinSourceVertices!;
+        uint[] indices = body.Mesh.SkinSourceIndices!;
+        int count = vertices.Length;
+        Vector3[] skinned = body.Positions, normals = body.Normals;
+        Vector3 g = body.PendingGravity;
+        float scale = body.PendingScale;
+        var normalMap = body.NormalMap;
+        float strength = body.NormalMapStrength;
+
         const float cellScale = 1f / FlowCellTexels;
-        for (int t = 0; t + 2 < indices.Length; t += 3)
+        for (int t = fromTriangle * 3; t + 2 < indices.Length && t < toTriangle * 3; t += 3)
         {
             uint ia = indices[t], ib = indices[t + 1], ic = indices[t + 2];
             if (ia >= count || ib >= count || ic >= count) continue;
             Vector2 ua = vertices[ia].UV0 * BodyDamageTextures.Size, ub = vertices[ib].UV0 * BodyDamageTextures.Size, uc = vertices[ic].UV0 * BodyDamageTextures.Size;
-            Vector3 pa = _skinned[ia], pb = _skinned[ib], pc = _skinned[ic];
+            Vector3 pa = skinned[ia], pb = skinned[ib], pc = skinned[ic];
 
             // Tangent frame: dP = T du + B dv (texels).
             Vector2 d1 = ub - ua, d2 = uc - ua;
@@ -527,7 +638,7 @@ public sealed partial class BodyDamageSystem
                     Vector2 q = new(x + 0.5f, y + 0.5f);
                     float wa = Cross(c - b, q - b) * sign, wb = Cross(a - c, q - c) * sign, wc = Cross(b - a, q - a) * sign;
                     bool inside = wa >= 0 && wb >= 0 && wc >= 0;
-                    ref FlowCell cell = ref body.Flow[y * FlowSize + x];
+                    ref FlowCell cell = ref body.Back[y * FlowSize + x];
                     if (!inside && (cell.Valid || wa < -0.5f * lenBC || wb < -0.5f * lenCA || wc < -0.5f * lenAB)) continue;
                     wa = MathF.Max(wa, 0f); wb = MathF.Max(wb, 0f); wc = MathF.Max(wc, 0f);
                     float sum = wa + wb + wc;
@@ -550,7 +661,7 @@ public sealed partial class BodyDamageSystem
                     // The relief the normal map describes steers the rivulet downhill of its bumps (water runs off a
                     // bump toward the way its normal leans), on top of gravity along the skin.
                     if (relief != Vector2.Zero && dir.LengthSquared() > 1e-18f)
-                        dir = Vector2.Normalize(dir) * slope + relief * FlowNormalMapStrength;
+                        dir = Vector2.Normalize(dir) * slope + relief * strength;
                     float dirLen = dir.Length();
                     Vector2 unit = dirLen > 1e-12f ? dir / dirLen : Vector2.Zero;
                     float metresPerTexel = (T * unit.X + B * unit.Y).Length() * scale;
@@ -570,7 +681,6 @@ public sealed partial class BodyDamageSystem
                 }
             }
         }
-        return true;
     }
 
     /// <summary>Bends <paramref name="n"/> by a tangent-space normal map sample at <paramref name="texel"/> (damage-texture texels).</summary>
