@@ -35,6 +35,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private BloodFlowPass _bloodFlow = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
 
     /// <summary>Exposure in EV: the lit scene is scaled by 2^EV before the tonemapper (applied in the lighting pass).</summary>
@@ -142,6 +143,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
+            // Blood running down the bodies (compute; the palettes above are this frame's).
+            _bloodFlow.Record(cmd, frameIndex);
 
             // Clustered light culling (CPU binning for this camera) and radiance cascade ambient (compute, ray queries).
             // Both feed the lighting pass; the cascades must record outside a rendering pass, so they go here.

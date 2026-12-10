@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
@@ -115,6 +115,30 @@ public sealed class ParticleSystem : EntitySystem
                 Velocity = d * s,
                 Color = DefaultBloodColor * new Vector4(0.8f + _rng.NextSingle() * 0.4f, 1f, 1f, 1f),
                 Size = 0.012f + _rng.NextSingle() * 0.022f,
+                Lifetime = 2.5f,
+                GroundY = ground,
+            });
+        }
+    }
+
+    /// <summary>
+    /// A jet of blood from an open artery: <paramref name="count"/> drops in a tight stream along
+    /// <paramref name="direction"/> at about <paramref name="speed"/> m/s (no back-spatter), so it arcs out and falls.
+    /// </summary>
+    public void EmitBloodJet(Vector3 point, Vector3 direction, int count, float speed, float spread = 0.08f)
+    {
+        Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
+        float ground = GroundBelow(point, point.Y - 3f);
+        for (int i = 0; i < count; i++)
+        {
+            Vector3 d = Vector3.Normalize(dir + RandomInSphere() * spread);
+            Spawn(new Particle
+            {
+                Kind = Kind.Blood,
+                Position = point + RandomInSphere() * 0.006f,
+                Velocity = d * speed * (0.85f + _rng.NextSingle() * 0.3f),
+                Color = DefaultBloodColor * new Vector4(0.9f + _rng.NextSingle() * 0.3f, 1f, 1f, 1f),
+                Size = 0.008f + _rng.NextSingle() * 0.012f,
                 Lifetime = 2.5f,
                 GroundY = ground,
             });

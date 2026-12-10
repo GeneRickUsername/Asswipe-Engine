@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Physics;
@@ -71,6 +71,14 @@ public static class DamageModel
     /// <paramref name="surfaceNormal"/> is the outward collider normal at the hit point (world).
     /// </summary>
     public static DamageResult Resolve(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone,
+        Func<string, ArmorMaterialPrototype?> materials, PenetrationMmSqFn penetration)
+    {
+        var result = ResolveArmor(input, surfaceNormal, stack, zone, materials, penetration);
+        result.Wound = WoundRules.Of(input.Type, input.Sharpness, result.Outcome, input.Wound);
+        return result;
+    }
+
+    private static DamageResult ResolveArmor(in DamageInput input, Vector3 surfaceNormal, IReadOnlyList<ArmorStackEntry> stack, HitZone zone,
         Func<string, ArmorMaterialPrototype?> materials, PenetrationMmSqFn penetration)
     {
         Vector3 dir = input.Direction.LengthSquared() > 1e-10f ? Vector3.Normalize(input.Direction) : -Vector3.UnitZ;
