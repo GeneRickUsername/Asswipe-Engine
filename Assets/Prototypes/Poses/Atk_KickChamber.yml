@@ -1,7 +1,7 @@
 # Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
 - type: pose
   id: "Atk_KickChamber"
-  skeleton: "HumanBody"
+  skeleton: "PlayerEntity"
   blendDuration: 0.15
   handL: "Hand_Fist"
   handR: "Hand_Fist"
@@ -55,31 +55,31 @@
   - bone: "f_ring.03.R"
     rotation: [0.532831, 0.019393, 0.2007, 0.821848]
   - bone: "foot.L"
-    rotation: [-0.494731, -0.105997, -0.085448, 0.858315]
+    rotation: [-0.49472, -0.105996, -0.08545, 0.858321]
   - bone: "foot.R"
-    rotation: [-0.352733, 0.147773, 0.011121, 0.923915]
+    rotation: [-0.130724, 0.077327, -0.015371, 0.988279]
   - bone: "forearm.L"
     rotation: [0.382983, 0.189384, -0.066627, 0.901675]
   - bone: "forearm.R"
     rotation: [0.327892, -0.186666, 0.016627, 0.925941]
   - bone: "hand.L"
-    rotation: [0.155241, 0.663037, 0.000872, 0.732313]
+    rotation: [0.15524, 0.663036, 0.000873, 0.732313]
   - bone: "hand.R"
-    rotation: [0.136152, -0.650965, -0.030581, 0.746171]
+    rotation: [0.136152, -0.650966, -0.03058, 0.746171]
   - bone: "head"
     rotation: [0.119763, -0.001423, 0.011614, 0.992734]
   - bone: "shin.L"
-    rotation: [0.194982, 0.002536, -0.0005, 0.980803]
+    rotation: [0.194963, 0.002535, -0.000504, 0.980807]
   - bone: "shin.R"
-    rotation: [0.957612, -0.000744, 0.002475, 0.28805]
+    rotation: [0.900634, -0.001123, 0.002328, 0.434571]
   - bone: "shoulder.L"
-    rotation: [-0.619739, -0.399132, -0.466374, 0.488993]
+    rotation: [-0.619738, -0.399132, -0.466374, 0.488993]
   - bone: "shoulder.R"
     rotation: [-0.611775, 0.406478, 0.461149, 0.497843]
   - bone: "thigh.L"
-    rotation: [0.994406, 0.042338, -0.011421, 0.096093]
+    rotation: [0.994407, 0.042333, -0.011421, 0.096085]
   - bone: "thigh.R"
-    rotation: [0.781633, -0.022889, 0.037708, 0.622176]
+    rotation: [0.982233, -0.026776, -0.04205, 0.180925]
   - bone: "thumb.01.L"
     rotation: [0.097089, 0.678442, 0.528882, 0.500573]
   - bone: "thumb.01.R"
@@ -131,5 +131,5 @@
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
-    target: [-0.130136, 0.718815, -0.109499]
-    rotation: [0.94428, -0.08625, 0.152403, -0.278694]
+    target: [-0.184066, 0.82644, -0.322692]
+    rotation: [0.659515, -0.107476, 0.052052, -0.742145]
