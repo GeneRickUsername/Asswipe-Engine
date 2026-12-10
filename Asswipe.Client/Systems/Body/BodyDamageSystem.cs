@@ -26,7 +26,7 @@ namespace Asswipe.Client.Systems.Body;
 /// layout that is far away on the body. Only skinned meshes keep the CPU copy this needs (HumanBody and its children).
 /// </para>
 /// </summary>
-public sealed class BodyDamageSystem : EntitySystem
+public sealed partial class BodyDamageSystem : EntitySystem
 {
     [Dependency] private BodyDamageTextures _textures = default!;
     [Dependency] private VulkanMeshManager _mesh = default!;
@@ -47,7 +47,7 @@ public sealed class BodyDamageSystem : EntitySystem
 
     public override void RegisterSystem() { }
 
-    public override void Update(float deltaTime) { }
+    public override void Update(float deltaTime) => StepBlood(deltaTime);
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
