@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Components.Networking;
 using Asswipe.Client.Context;
+using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.UI;
 using Asswipe.Client.Graphics.Vulkan;
@@ -27,6 +28,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public GBufferRenderPass GBufferPass { get; private set; } = null!;
     public ParticleRenderPass ParticlePass { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
+    public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
 
@@ -169,6 +171,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         Core = new Core();
         PipelineManager = new VulkanPipelineManager();
 
+        SurfaceLighting = new SurfaceLightingLut();
+        SurfaceLighting.Initialize();
         DeferredPass = new DeferredRenderPass();
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();
@@ -273,12 +277,13 @@ public abstract class EngineApp : EngineClass, IDisposable
         // Everything below is disposed explicitly, in dependency order.
         IoCManager.DisposeAllExcept(
             this, Window, Core, Vulkan, BufferManager, PipelineManager, SceneRayTracingManager,
-            MeshManager, MaterialManager, TextureManager, ShadowPass, GBufferPass, DeferredPass,
+            MeshManager, MaterialManager, TextureManager, ShadowPass, GBufferPass, DeferredPass, SurfaceLighting,
             UiRenderer, FontManager);
 
         ShadowPass.Dispose();
         GBufferPass.Dispose();
         DeferredPass.Dispose();
+        SurfaceLighting.Dispose();
 
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, DeferredSet0Layout, null);
         Vulkan.Vk.DestroyDescriptorSetLayout(Vulkan.Device, GBufferMaterialSet0Layout, null);

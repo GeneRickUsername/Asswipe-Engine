@@ -5,7 +5,7 @@
   cullMode: None
   depthTest: true
   depthWrite: false
-  depthCompareOp: LessOrEqual
+  depthCompareOp: GreaterOrEqual # reversed Z
   blendEnable: true
   additiveBlend: false
   pushConstantSize: 128

@@ -114,7 +114,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
             "Assets/Shaders/gbuffer.frag",
             gBufferFormats,
             depthFormat,
-            new FoxPipelineFactory.PipelineConfig(PushConstantSize: 64),
+            new FoxPipelineFactory.PipelineConfig(DepthOp: CompareOp.Greater, PushConstantSize: 64), // reversed Z
             new[] { gBufferMaterialLayout, gBufferSkinningLayout },
             Vertex.GetBindingDescription(),
             Vertex.GetAttributeDescriptions()
@@ -131,7 +131,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
                 CullMode: CullModeFlags.None,
                 DepthTest: true,
                 DepthWrite: false,
-                DepthOp: CompareOp.LessOrEqual,
+                DepthOp: CompareOp.GreaterOrEqual, // reversed Z
                 BlendEnable: true
             ),
             new[] { gBufferMaterialLayout },

@@ -1,3 +1,4 @@
+using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Vulkan;
@@ -8,6 +9,7 @@ namespace Asswipe.Client.Graphics.Passes;
 public sealed class DeferredRenderPass : EngineClass, IDisposable
 {
     [Dependency] private VulkanContext _vulkan = default!;
+    [Dependency] private SurfaceLightingLut _lut = default!;
     private Vk _vk => _vulkan.Vk;
     private Device _device => _vulkan.Device;
     private PhysicalDevice _physicalDevice => _vulkan.PhysicalDevice;
@@ -57,7 +59,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
         poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 2 };
-        poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 };
+        poolSizes[2] = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 }; // light counts + surface lighting LUT
 
         DescriptorPoolCreateInfo poolInfo = new()
         {
@@ -119,7 +121,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorBufferInfo lightBufferInfo = new() { Buffer = lightBuffer, Offset = 0, Range = lightBufferSize };
         DescriptorBufferInfo countsBufferInfo = new() { Buffer = countsBuffer, Offset = 0, Range = countsBufferSize > 0 ? countsBufferSize : (ulong)sizeof(LightCounts) };
 
-        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[7];
+        WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[8];
 
         // Bindings 0-3: G-Buffer & Depth
         for (uint i = 0; i < 4; i++)
@@ -168,7 +170,19 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &countsBufferInfo
         };
 
-        _vk.UpdateDescriptorSets(_device, 7, writes, 0, null);
+        // Binding 7: material-ID lighting LUT (SurfaceLightingLut)
+        DescriptorBufferInfo lutInfo = new() { Buffer = _lut.Buffer.Handle, Offset = 0, Range = SurfaceLightingLut.Size };
+        writes[7] = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = DescriptorSet,
+            DstBinding = 7,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.UniformBuffer,
+            PBufferInfo = &lutInfo
+        };
+
+        _vk.UpdateDescriptorSets(_device, 8, writes, 0, null);
     }
 
     public unsafe void Dispose()

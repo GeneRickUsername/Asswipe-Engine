@@ -6,10 +6,11 @@
 // =============================================================================
 // SET 0: G-BUFFER SAMPLERS & SHADING DATA
 // =============================================================================
-layout(set = 0, binding = 0) uniform sampler2D u_RT0;      // Albedo (RGB)
-layout(set = 0, binding = 1) uniform sampler2D u_RT1;      // World Normal (RGB)
-layout(set = 0, binding = 2) uniform sampler2D u_RT2;      // Material Info (Roughness, Metallic, etc.)
-layout(set = 0, binding = 3) uniform sampler2D u_DepthMap; // Native Depth
+// MGSV / Fox Engine g-buffer (see Assets/Prototypes/Materials/SurfaceLighting.yml):
+layout(set = 0, binding = 0) uniform sampler2D u_RT0;      // RGB albedo, A opacity / transmittance
+layout(set = 0, binding = 1) uniform sampler2D u_RT1;      // RGB world normal, A view-dependent roughness coefficient
+layout(set = 0, binding = 2) uniform sampler2D u_RT2;      // R roughness, G specular, B material ID, A SSS translucency
+layout(set = 0, binding = 3) uniform sampler2D u_DepthMap; // 32-bit float, reversed Z (1 = near, 0 = far / sky)
 
 struct GpuLightProbeData {
     vec4 position; // xyz: World Pos, w: 1.0
@@ -33,6 +34,16 @@ struct DirectLight {
 layout(std430, set = 0, binding = 5) readonly buffer LightBuffer {
     DirectLight lights[];
 } u_LightBuffer;
+
+// Material-ID lighting LUT (SurfaceLightingLut): what the g-buffer leaves out, looked up by RT2.B.
+struct SurfaceLighting {
+    vec4 specular; // rgb: specular tint of non-metals (F0 = 0.08 * specular * tint), a: metalness (F0 from the albedo)
+    vec4 scatter;  // rgb: colour of light scattered under the surface, a: wrap round the terminator at translucency 1
+    vec4 params;   // x: fresnel strength, y: diffuse kept on a fully metallic pixel
+};
+layout(std140, set = 0, binding = 7) uniform SurfaceLightingLut {
+    SurfaceLighting surfaces[16];
+} u_Lut;
 
 layout(set = 0, binding = 6) uniform LightCounts {
     uint activeProbeCount;
@@ -164,8 +175,8 @@ void main() {
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_DepthMap, 0));
     float depth = texelFetch(u_DepthMap, pixelCoord, 0).r;
 
-    // Background / Sky Handling
-    if (depth >= 1.0) {
+    // Background / Sky Handling (reversed Z: nothing drawn leaves the cleared 0)
+    if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
         return;
     }
@@ -177,17 +188,29 @@ void main() {
     vec3 V = normalize(pc.cameraPos.xyz - worldPos);
     float distToCam = length(worldPos - pc.cameraPos.xyz);
 
-    // Surface materials (gbuffer.frag) write RT2 = (roughness, metallic, surface type + 1, specular). B = 0 (or anything
-    // outside 1..5) means the pixel came from another shader, and those keep the plain diffuse lighting they had.
+    // Material: per-pixel roughness / specular / SSS from the g-buffer, the rest from the LUT row of the material ID.
     vec4 surface = texelFetch(u_RT2, pixelCoord, 0);
-    uint surfaceId = uint(surface.b * 255.0 + 0.5);
-    bool hasSurface = surfaceId >= 1u && surfaceId <= 5u;
+    float viewRoughness = texelFetch(u_RT1, pixelCoord, 0).a;
+    uint materialId = min(uint(surface.b * 255.0 + 0.5), 15u);
+    SurfaceLighting lut = u_Lut.surfaces[materialId];
+    float specular = surface.g;
+    float translucency = surface.a;
+    float NdotV = max(dot(N, V), 0.0);
+
+    // View-dependent roughness: rougher toward grazing angles, by the pixel's coefficient.
     float roughness = max(surface.r, 0.04);
-    float metallic = hasSurface ? surface.g : 0.0;
-    // No image-based lighting yet, so a fully metallic surface keeps some diffuse instead of going black.
-    float diffuseWeight = mix(1.0, 0.3, metallic);
-    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    roughness = mix(roughness, 1.0, viewRoughness * (1.0 - NdotV) * (1.0 - NdotV));
+
+    // Metalness lives in the LUT; the pixel's specular scales it, so mud or blood (low specular) on metal turns diffuse.
+    float metal = lut.specular.a * clamp(specular, 0.0, 1.0);
+    float diffuseWeight = mix(1.0, lut.params.y, metal);
+    vec3 F0 = mix(0.08 * specular * lut.specular.rgb, albedo * specular, lut.specular.a);
+    float fresnelStrength = lut.params.x;
+    bool hasSpecular = dot(F0, vec3(1.0)) > 1e-4;
     float shininess = clamp(2.0 / (roughness * roughness * roughness * roughness) - 2.0, 1.0, 2048.0);
+
+    // Sub-surface scattering: light wraps past the terminator, tinted by the LUT's scatter colour.
+    float wrap = translucency * lut.scatter.a;
 
     // 1. EVALUATE DIRECT LIGHTING
     vec3 directAccumulation = vec3(0.0);
@@ -226,22 +249,28 @@ void main() {
             attenuation *= spotIntensity;
         }
 
-        // Early backface culling: skip raytracing if the surface faces away from the light
-        float NdotL = max(dot(N, L), 0.0);
+        // Early backface culling: skip raytracing if the surface faces away from the light (and the scattering wrap)
+        float NdotLRaw = dot(N, L);
+        float NdotL = max(NdotLRaw, 0.0);
+        float wrapped = wrap > 0.0 ? max((NdotLRaw + wrap) / (1.0 + wrap), 0.0) : NdotL;
         float shadowFactor = 0.0;
 
-        if (NdotL > 0.0) {
+        if (wrapped > 0.0) {
             shadowFactor = TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam);
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;
-        directAccumulation += albedo * radiance * NdotL * shadowFactor * diffuseWeight;
+        // Diffuse, plus the scattered light past the plain N.L, tinted by the LUT's scatter colour.
+        vec3 diffuse = vec3(NdotL) + max(wrapped - NdotL, 0.0) * lut.scatter.rgb;
+        directAccumulation += albedo * radiance * diffuse * shadowFactor * diffuseWeight;
 
-        if (hasSurface && shadowFactor > 0.0) {
-            // Normalised Blinn-Phong highlight, scaled by the surface's specular intensity.
+        if (hasSpecular && NdotL > 0.0 && shadowFactor > 0.0) {
+            // Normalised Blinn-Phong highlight with Schlick fresnel; F0 already carries the pixel's specular.
             vec3 H = normalize(L + V);
             float spec = pow(max(dot(N, H), 0.0), shininess) * (shininess + 8.0) / 25.1327;
-            directAccumulation += F0 * spec * surface.a * radiance * NdotL * shadowFactor;
+            float f = pow(1.0 - max(dot(V, H), 0.0), 5.0) * fresnelStrength;
+            vec3 F = F0 + (vec3(1.0) - F0) * f;
+            directAccumulation += F * spec * radiance * NdotL * shadowFactor;
         }
     }
 

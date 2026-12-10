@@ -6,7 +6,7 @@
   polygonMode: Fill
   depthTest: true
   depthWrite: true
-  depthCompareOp: Less
+  depthCompareOp: Greater # reversed Z (1 near, 0 far)
   blendEnable: false
   additiveBlend: false
   pushConstantSize: 64

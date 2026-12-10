@@ -44,9 +44,11 @@ layout(location = 6) flat in uvec2 v_MaterialSlots;  // x = first slot (absolute
 layout(location = 7) flat in uint v_DamageLayer;     // 0 = no damage texture
 
 // RT Outputs
-layout(location = 0) out vec4 out_RT0; // RGB: Projected Albedo/Cubemap, A: Decal Mask
-layout(location = 1) out vec4 out_RT1; // RGB: Encoded Normal, A: Cubemap Specular Mask
-layout(location = 2) out vec4 out_RT2; // R: Roughness, G: Opacity (surface materials: metallic), B: Material ID, A: Specular Intensity
+// MGSV / Fox Engine layout (see Assets/Prototypes/Materials/SurfaceLighting.yml). Specular colour, metalness, fresnel and
+// the scattering colour are not stored: the lighting pass looks them up by material ID.
+layout(location = 0) out vec4 out_RT0; // RGB: albedo, A: opacity / transmittance (1 = opaque)
+layout(location = 1) out vec4 out_RT1; // RGB: encoded normal, A: view-dependent roughness coefficient
+layout(location = 2) out vec4 out_RT2; // R: roughness, G: specular, B: material ID, A: SSS translucency
 
 layout(push_constant) uniform MaterialConstants {
     uint materialID;
@@ -109,8 +111,9 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     float roughVar = detail.a - 0.5;       // -0.5 .. 0.5
 
     SurfaceResult r;
-    r.metallic = 0.0;
-    r.specular = 0.5;
+    r.metallic = 0.0;            // only a hint inside this shader (wet metal doesn't darken); metalness comes from the LUT
+    float baseSpecular = m.colorA.a; // the surface's specular from the lighting LUT (SurfaceLighting.yml)
+    r.specular = baseSpecular;
 
     float damageMask = effectMask(texture(u_EffectMasks, vec3(v_UV, 1.0)).r, damage);
     // Hits painted into this body's damage texture (R) cut / scratch / dent exactly where they landed.
@@ -119,7 +122,6 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     if (type == SURFACE_FLESH) {
         base *= mix(1.0, grain, 0.6);
         r.roughness = 0.55 + roughVar * 0.2;
-        r.specular = 0.35;
         // Cuts: deep red, wet (glossy) wound tissue.
         base = mix(base, vec3(0.32, 0.015, 0.02), damageMask);
         r.roughness = mix(r.roughness, 0.2, damageMask);
@@ -128,14 +130,12 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
         base *= mix(1.0, grain, 0.8);
         r.metallic = 1.0;
         r.roughness = 0.3 + roughVar * 0.3;
-        r.specular = 1.0;
         // Scratches: bright bare metal, a little glossier than the finish around them.
         base = mix(base, min(base * 1.6 + 0.25, vec3(1.0)), damageMask);
         r.roughness = mix(r.roughness, 0.18, damageMask);
     } else if (type == SURFACE_LEATHER) {
         base *= mix(1.0, grain, 0.9);
         r.roughness = 0.7 + roughVar * 0.3;
-        r.specular = 0.3;
         // Scuffs: lighter, duller, desaturated.
         vec3 scuff = mix(vec3(luminance(base)), base, 0.5) * 1.45;
         base = mix(base, scuff, damageMask);
@@ -143,14 +143,12 @@ SurfaceResult resolveSurface(MaterialSlot m, vec4 bd) {
     } else if (type == SURFACE_WOOD) {
         base *= mix(1.0, grain, 0.9);
         r.roughness = 0.75 + roughVar * 0.25;
-        r.specular = 0.25;
         // Gouges and splinters: raw, pale wood.
         base = mix(base, vec3(0.78, 0.63, 0.44) * mix(1.0, grain, 0.5), damageMask);
         r.roughness = mix(r.roughness, 0.95, damageMask);
     } else { // SURFACE_PLASTIC
         base *= mix(1.0, grain, 0.2);
         r.roughness = 0.4 + roughVar * 0.1;
-        r.specular = 0.5;
         // Stress whitening and chips.
         base = mix(base, mix(base, vec3(0.92), 0.55), damageMask);
         r.roughness = mix(r.roughness, 0.75, damageMask);
@@ -198,10 +196,13 @@ void main() {
         SurfaceResult s = resolveSurface(m, bodyDamage());
         uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
 
-        out_RT0 = vec4(s.albedo * tint, 1.0);
-        out_RT1 = vec4(N * 0.5 + 0.5, 1.0);
+        out_RT0 = vec4(s.albedo * tint, 1.0);                  // opaque
+        out_RT1 = vec4(N * 0.5 + 0.5, clamp(m.colorC.a, 0.0, 1.0)); // view-dependent roughness of the surface
         // B: surface type + 1 (0 stays "no surface material" so the lighting pass leaves those pixels as before).
-        out_RT2 = vec4(s.roughness, s.metallic, float(type + 1u) / 255.0, s.specular);
+        // SSS translucency of the surface; blood and mud on top stop light from scattering through.
+        vec4 bd = bodyDamage();
+        float translucency = clamp(m.colorB.a, 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.6, max(bd.a, bd.g)));
+        out_RT2 = vec4(s.roughness, clamp(s.specular, 0.0, 1.0), float(type + 1u) / 255.0, translucency);
         return;
     }
 
@@ -221,6 +222,6 @@ void main() {
     }
 
     out_RT0 = vec4(albedo, 1.0); // RT0
-    out_RT1 = vec4(N * 0.5 + 0.5, 1.0);     // RT1
-    out_RT2 = vec4(u_Material.roughness, 1.0, float(u_Material.materialID) / 255.0, 1.0); // RT2
+    out_RT1 = vec4(N * 0.5 + 0.5, 0.0);     // RT1: no view-dependent roughness
+    out_RT2 = vec4(u_Material.roughness, 0.5, float(u_Material.materialID) / 255.0, 0.0); // RT2: specular 0.5, no SSS
 }

@@ -1,0 +1,58 @@
+# Material-ID lighting LUT (Fox Engine / MGSV style). The g-buffer keeps only the material ID per pixel (RT2.B); the
+# lighting pass reads this table by ID for the specular colour, metalness, fresnel and sub-surface scattering.
+#
+# G-buffer layout:
+#   RT0  RGB albedo                A opacity / transmittance (1 = opaque)
+#   RT1  RGB normal                A view-dependent roughness coefficient
+#   RT2  R roughness  G specular   B material ID   A sub-surface scattering translucency
+#   Depth 32-bit float, reversed Z (1 = near, 0 = far / sky)
+#
+# id: Default for pixels without a surface material (terrain, legacy meshes, text), else a SurfaceMaterial name.
+# materialId: the LUT row = the RT2.B value (surface types are type + 1). Up to 16 rows.
+# specularTint, metalness, fresnel, metalDiffuse, scatterColor, scatterWrap: read by the lighting pass.
+# specular, translucency, viewRoughness: what the g-buffer writes for that surface before dirt / wet / damage.
+- type: surfaceLighting
+  id: Default
+  materialId: 0
+  specularTint: [0.0, 0.0, 0.0]   # no highlight, as before
+  fresnel: 0.0
+  specular: 0.5
+
+- type: surfaceLighting
+  id: Flesh
+  materialId: 1
+  specularTint: [1.0, 1.0, 1.0]
+  fresnel: 1.0
+  scatterColor: [1.0, 0.32, 0.22]
+  scatterWrap: 0.6
+  specular: 0.35                  # ~2.8% reflectance
+  translucency: 0.7
+  viewRoughness: 0.35             # oily skin dulls toward the silhouette
+
+- type: surfaceLighting
+  id: Metal
+  materialId: 2
+  metalness: 1.0
+  fresnel: 1.0
+  metalDiffuse: 0.3
+  specular: 1.0
+
+- type: surfaceLighting
+  id: Leather
+  materialId: 3
+  fresnel: 0.6
+  specular: 0.3
+  viewRoughness: 0.5
+
+- type: surfaceLighting
+  id: Wood
+  materialId: 4
+  fresnel: 0.5
+  specular: 0.25
+  viewRoughness: 0.2
+
+- type: surfaceLighting
+  id: Plastic
+  materialId: 5
+  fresnel: 1.0
+  specular: 0.5
