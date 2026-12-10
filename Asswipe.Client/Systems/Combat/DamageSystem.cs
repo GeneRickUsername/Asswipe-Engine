@@ -543,7 +543,7 @@ public sealed class DamageSystem : EntitySystem
         if (BodySystem.IsDead(target)) return 0f;
         bool wasDying = _body.IsDeadOrDying(target);
 
-        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>(), Wound = WoundKind.Bashing };
+        var result = new DamageResult { Outcome = PenetrationOutcome.Unarmored, BodyDamage = impact.Damage, PlateWear = Array.Empty<float>(), Wound = WoundKind.Crushing };
         var dealt = new DamageDealtEvent(target, Entity.Null, impact.Bone, impact.Zone, DamageType.Blunt, result);
         EventBus.Send(ref dealt);
         if (!wasDying && _body.IsDeadOrDying(target)) SendLethal(target, impact.Bone, impact.Point, impact.Direction, impact.Damage);

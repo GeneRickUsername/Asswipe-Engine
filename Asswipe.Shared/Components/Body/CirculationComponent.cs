@@ -19,7 +19,7 @@ public struct CirculationComponent : IComponent
     public float PierceBleedScale;
     /// <summary>A slashing wound (a cut along the swing) bleeds this much of <see cref="BleedPerDamage"/>: a lot.</summary>
     public float SlashBleedScale;
-    /// <summary>A bashing wound (a bruise) bleeds this little on the outside (litres/s per point of damage)...</summary>
+    /// <summary>A crushing wound (a bruise) bleeds this little on the outside (litres/s per point of damage)...</summary>
     public float BluntBleedPerDamage;
     /// <summary>...and this much inside (litres/s per point of damage): it pools in the tissue, it does not drip.</summary>
     public float BruiseInternalBleedPerDamage;

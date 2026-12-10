@@ -150,6 +150,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
         Span<byte> pixels = _textures.Acquire(entity);
         byte value = (byte)Math.Clamp(amount * 255f + 0.5f, 0f, 255f);
         for (int i = channel; i < pixels.Length; i += 4) pixels[i] = value;
+        if (channel == BodyDamageTextures.ChannelBlood) _bloodPass.ResetLayer(_textures.IndexOf(entity)); // washed: the running blood too
         _textures.MarkDirty(entity, 0, 0, BodyDamageTextures.Size, BodyDamageTextures.Size);
         return true;
     }

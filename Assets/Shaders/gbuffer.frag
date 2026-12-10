@@ -25,6 +25,9 @@ layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
 // Per-body damage textures (BodyDamageTextures), one layer per body that was hit, sampled on UV0.
 // R = damage (cuts, scratches), G = dirt, B = water, A = blood. Layer 0 is blank and never read.
 layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
+// Blood running down each body (BloodFlowPass, blood_flow.comp): R32_UINT, BLOOD_FULL = fully bloody. Same layers.
+layout(set = 2, binding = 4) uniform usampler2DArray u_BloodFilm;
+const float BLOOD_FULL = 4096.0;
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -72,10 +75,26 @@ float effectMask(float mask, float amount) {
     return smoothstep(t, t + 0.12, mask);
 }
 
-// This body's damage texture at this pixel (all zero when it has none).
+// The running blood at this pixel, filtered by hand (integer textures are not filtered).
+float bloodFilm() {
+    vec2 p = v_UV * vec2(textureSize(u_BloodFilm, 0).xy) - 0.5;
+    ivec2 i = ivec2(floor(p));
+    vec2 f = p - vec2(i);
+    ivec2 hi = textureSize(u_BloodFilm, 0).xy - 1;
+    int l = int(v_DamageLayer);
+    float a = float(texelFetch(u_BloodFilm, ivec3(clamp(i, ivec2(0), hi), l), 0).r);
+    float b = float(texelFetch(u_BloodFilm, ivec3(clamp(i + ivec2(1, 0), ivec2(0), hi), l), 0).r);
+    float c = float(texelFetch(u_BloodFilm, ivec3(clamp(i + ivec2(0, 1), ivec2(0), hi), l), 0).r);
+    float d = float(texelFetch(u_BloodFilm, ivec3(clamp(i + ivec2(1, 1), ivec2(0), hi), l), 0).r);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) / BLOOD_FULL;
+}
+
+// This body's damage texture at this pixel (all zero when it has none), with the running blood added to A.
 vec4 bodyDamage() {
     if (v_DamageLayer == 0u) return vec4(0.0);
-    return texture(u_BodyDamage, vec3(v_UV, float(v_DamageLayer)));
+    vec4 bd = texture(u_BodyDamage, vec3(v_UV, float(v_DamageLayer)));
+    bd.a = min(1.0, bd.a + bloodFilm());
+    return bd;
 }
 
 // Damage texture R is how deep the flesh is hurt, 0..1 over this many metres (BodyDamageSystem.DamageDepthMeters).

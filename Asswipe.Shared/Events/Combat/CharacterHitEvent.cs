@@ -20,5 +20,5 @@ public record struct CharacterHitEvent(
     float Impulse,
     float Damage,
     HitFlags Flags,
-    WoundKind Wound = WoundKind.Bashing,
+    WoundKind Wound = WoundKind.Crushing,
     Vector3 CutAxis = default);

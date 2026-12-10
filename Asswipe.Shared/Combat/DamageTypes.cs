@@ -28,7 +28,7 @@ public enum WoundKind : byte
 {
     /// <summary>Fists, clubs, falls, and anything stopped by armor: a bruise. Bleeds very little on the outside, but
     /// reaches deep (organs further from the hit point take damage) and bleeds inside.</summary>
-    Bashing = 0,
+    Crushing = 0,
     /// <summary>Bullets, arrows, points: a small hole. Bleeds a little.</summary>
     Piercing,
     /// <summary>Edges drawn across the body: an open cut along the swing. Bleeds a lot, from the whole length of the cut.</summary>
@@ -44,19 +44,19 @@ public static class WoundRules
     /// </summary>
     public static WoundKind Of(DamageType type, float sharpness, PenetrationOutcome outcome, WoundKind? preferred = null)
     {
-        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Ricochet) return WoundKind.Bashing;
+        if (outcome is PenetrationOutcome.Stopped or PenetrationOutcome.Ricochet) return WoundKind.Crushing;
         if (preferred.HasValue) return preferred.Value;
         return type switch
         {
             DamageType.Ballistic or DamageType.Arrow => WoundKind.Piercing,
             DamageType.Blade => WoundKind.Slashing,
-            DamageType.Throwable => sharpness >= 0.5f ? WoundKind.Piercing : WoundKind.Bashing,
-            _ => WoundKind.Bashing
+            DamageType.Throwable => sharpness >= 0.5f ? WoundKind.Piercing : WoundKind.Crushing,
+            _ => WoundKind.Crushing
         };
     }
 
     /// <summary>True for wounds that open the skin (they bleed on the outside and paint open flesh).</summary>
-    public static bool IsOpen(WoundKind kind) => kind != WoundKind.Bashing;
+    public static bool IsOpen(WoundKind kind) => kind != WoundKind.Crushing;
 }
 
 /// <summary>What the defender's guard, footwork or posture did with a hit before armor.</summary>

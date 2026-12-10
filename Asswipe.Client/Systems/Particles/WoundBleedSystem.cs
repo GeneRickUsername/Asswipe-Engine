@@ -21,7 +21,7 @@ namespace Asswipe.Client.Systems.Particles;
 /// gets a wound here, kept in its bone's frame so it moves with the body, and drips exactly what that bleed lost in the
 /// circulation's last step (<see cref="Bleed.LostLastStep"/>). So a wound bleeds faster with a racing heart, slows to a
 /// seep when the heart stops, and stops as it clots. A hole (piercing) bleeds from one point; a cut (slashing) from
-/// along its whole length; a bruise (bashing) barely at all. Bleeding inside (bruises, organs) drips nothing.
+/// along its whole length; a bruise (crushing) barely at all. Bleeding inside (bruises, organs) drips nothing.
 /// Without a circulation a hit's wound bleeds in proportion to its damage and eases off over <see cref="BleedSeconds"/>.
 /// </para>
 /// </summary>
@@ -60,7 +60,7 @@ public sealed class WoundBleedSystem : EntitySystem
         public float Rate;       // drips per second now (no circulation)
         public Bleed? Bleed;     // the circulation's bleed it shows
         public float Pending;
-        public Vector2[] Texels = Array.Empty<Vector2>(); // on the damage texture (blood on the skin)
+        public SkinPoint[] Spots = Array.Empty<SkinPoint>(); // where blood goes on the skin
         public uint Seed;
     }
 
@@ -88,7 +88,7 @@ public sealed class WoundBleedSystem : EntitySystem
         if (!Enabled || ev.Damage <= 0f || (ev.Flags & HitFlags.Blocked) != 0 || !SkeletonHierarchy.IsAlive(ev.Target)) return;
         if (ev.Target.Has<CirculationComponent>()) return; // opened from its bleed instead
         float amount = (ev.Flags & HitFlags.Glancing) != 0 ? ev.Damage * 0.3f : ev.Damage;
-        if (ev.Wound == WoundKind.Bashing) amount *= 0.1f;
+        if (ev.Wound == WoundKind.Crushing) amount *= 0.1f;
         var w = Open(ev.Target, ev.Bone, ev.Point, ev.Direction, ev.Wound == WoundKind.Slashing ? ev.CutAxis : Vector3.Zero,
             ev.Wound == WoundKind.Slashing ? CirculationSystem.CutLength(amount) : 0f);
         if (w == null) return;
@@ -116,12 +116,12 @@ public sealed class WoundBleedSystem : EntitySystem
 
         // Blood goes on the skin at the wound, or at points along a cut.
         int points = cutLength > 0f ? Math.Max(1, CutBloodPoints) : 1;
-        var texels = new List<Vector2>(points);
+        var spots = new List<SkinPoint>(points);
         for (int k = 0; k < points; k++)
         {
             float t = points == 1 ? 0f : -1f + 2f * k / (points - 1);
             var at = point + new Vector3D<double>(half.X * t, half.Y * t, half.Z * t);
-            if (_damage.TryFindTexel(target, at, out var texel)) texels.Add(texel);
+            if (_damage.TryFindSkin(target, at, out var spot)) spots.Add(spot);
         }
         return new Wound
         {
@@ -130,7 +130,7 @@ public sealed class WoundBleedSystem : EntitySystem
             Local = local.ToFloat(),
             CutLocal = cutLocal,
             Out = dirLocal.LengthSquared() > 1e-8f ? Vector3.Normalize(dirLocal) : Vector3.UnitY,
-            Texels = texels.ToArray(),
+            Spots = spots.ToArray(),
             Seed = (uint)(_wounds.Count * 2654435761u + 12345u),
         };
     }
@@ -185,8 +185,8 @@ public sealed class WoundBleedSystem : EntitySystem
                 if (share <= 0f) continue;
                 LitresBled += share;
                 w.Pending += MathF.Min(share * DripsPerLitre, MaxDripRate * dt);
-                if (w.Texels.Length > 0)
-                    foreach (var texel in w.Texels) _damage.AddBlood(w.Target, texel, share / w.Texels.Length);
+                if (w.Spots.Length > 0)
+                    foreach (var spot in w.Spots) _damage.AddBlood(w.Target, spot, share / w.Spots.Length);
             }
             else
             {

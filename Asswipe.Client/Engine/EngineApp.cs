@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Components.Networking;
@@ -32,6 +32,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public LightClusterGrid LightClusters { get; private set; } = null!;
     public RadianceCascadesPass RadianceCascades { get; private set; } = null!;
+    public BloodFlowPass BloodFlow { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
 
     // Descriptor Layouts
@@ -187,7 +188,12 @@ public abstract class EngineApp : EngineClass, IDisposable
         GBufferPass.Initialize(GBufferSkinningSet1Layout, Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         BodyDamage = new BodyDamageTextures();
         BodyDamage.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
-        MaterialManager.InitializeSurfaceMaterials(GBufferSurfaceMaterialSet2Layout, GBufferPass.MaterialSlotSsbo, BodyDamage.Texture);
+        BloodFlow = new BloodFlowPass();
+        BloodFlow.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        BloodFlow.BindBones(GBufferPass.GlobalBoneSsbo);
+        BodyDamage.LayerReset += BloodFlow.ResetLayer; // a layer changing hands wipes its running blood too
+        MaterialManager.InitializeSurfaceMaterials(GBufferSurfaceMaterialSet2Layout, GBufferPass.MaterialSlotSsbo, BodyDamage.Texture,
+            BloodFlow.FilmView, BloodFlow.FilmSampler);
         ParticlePass = new ParticleRenderPass();
         ParticlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 

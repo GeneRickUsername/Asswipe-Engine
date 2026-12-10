@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Silk.NET.Vulkan;
@@ -95,6 +95,12 @@ public sealed class BodyDamageTextures : EngineClass, IDisposable
     public uint LayerOf(Entity entity)
         => _byEntity.Count != 0 && _byEntity.TryGetValue(entity, out var layer) && layer.Resident ? (uint)layer.Index : 0u;
 
+    /// <summary>The body's layer index whether or not it has been uploaded yet, or 0 when it has none.</summary>
+    public int IndexOf(Entity entity) => _byEntity.TryGetValue(entity, out var layer) ? layer.Index : 0;
+
+    /// <summary>A layer was wiped: given to another body, or given back. Anything kept per layer (the running blood) resets.</summary>
+    public event Action<int>? LayerReset;
+
     /// <summary>True when <paramref name="entity"/> holds a layer.</summary>
     public bool Has(Entity entity) => _byEntity.ContainsKey(entity);
 
@@ -113,6 +119,7 @@ public sealed class BodyDamageTextures : EngineClass, IDisposable
             layer.Resident = false;
             layer.MarkAll();
             _byEntity[entity] = layer;
+            LayerReset?.Invoke(layer.Index);
         }
         layer.LastPainted = ++_paintCounter;
         return layer.Pixels;
@@ -137,6 +144,7 @@ public sealed class BodyDamageTextures : EngineClass, IDisposable
     public void Release(Entity entity)
     {
         if (!_byEntity.Remove(entity, out var layer)) return;
+        LayerReset?.Invoke(layer.Index);
         layer.Owner = Entity.Null;
         layer.Resident = false;
         layer.ClearDirty();

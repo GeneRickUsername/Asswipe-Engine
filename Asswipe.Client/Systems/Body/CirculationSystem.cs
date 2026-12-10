@@ -12,7 +12,7 @@ namespace Asswipe.Client.Systems.Body;
 /// Blood and oxygen for characters with a <see cref="CirculationComponent"/>:
 /// <list type="bullet">
 /// <item>Wounds bleed by kind (<see cref="WoundKind"/>): a cut (slashing) a lot, a hole (piercing) a little, a bruise
-/// (bashing) barely on the outside but into the tissue (<see cref="CirculationComponent.InternalBleeding"/>). Organs a
+/// (crushing) barely on the outside but into the tissue (<see cref="CirculationComponent.InternalBleeding"/>). Organs a
 /// wound reaches bleed through it; organs bruised by blunt force bleed inside.</item>
 /// <item>Coagulation: each bleed clots on its own, and how fast depends on how much it bleeds. A trickle clots within
 /// <see cref="CirculationComponent.ClotTime"/>; a heavy bleed overwhelms clotting (<see cref="CirculationComponent.ClotCapacity"/>)
@@ -164,12 +164,12 @@ public sealed class CirculationSystem : EntitySystem
     private (Entity Target, Bleed Bleed, int Frame)? _lastBleed;
     private int _frame;
 
-    /// <summary>Bashing hits (and falls) bleed into the tissue: a bruise.</summary>
+    /// <summary>Crushing hits (and falls) bleed into the tissue: a bruise.</summary>
     [Event]
     public void OnDamageDealt(ref DamageDealtEvent ev)
     {
         if (!SkeletonHierarchy.IsAlive(ev.Target) || !ev.Target.Has<CirculationComponent>() || ev.Result.BodyDamage <= 0f) return;
-        if (ev.Result.Wound != WoundKind.Bashing) return;
+        if (ev.Result.Wound != WoundKind.Crushing) return;
         ref var c = ref ev.Target.Get<CirculationComponent>();
         Init(ref c);
         float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage;

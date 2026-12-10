@@ -40,10 +40,10 @@ public sealed class BodySystem : EntitySystem
     public float PenetrationDepth { get; set; } = 0.45f;
     public float PartialPenetrationDepth { get; set; } = 0.12f;
     /// <summary>
-    /// How deep (m) a bashing blow's force carries into the body: organs within the blunt radius of the line from the hit
+    /// How deep (m) a crushing blow's force carries into the body: organs within the blunt radius of the line from the hit
     /// point this far in take it, so a punch to the gut bruises what is under the muscle, not only what touches the skin.
     /// </summary>
-    public float BashDepth { get; set; } = 0.12f;
+    public float CrushDepth { get; set; } = 0.12f;
     /// <summary>Share of a head or neck blow (or impact) that reaches the brain as concussion damage.</summary>
     public float HeadBlowShare { get; set; } = 0.25f;
 
@@ -215,7 +215,7 @@ public sealed class BodySystem : EntitySystem
                            ev.Result.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Partial or PenetrationOutcome.Unarmored;
         float depth = ev.Result.Outcome == PenetrationOutcome.Partial ? PartialPenetrationDepth : PenetrationDepth;
         RouteDamage(rig, point, dir, ev.Result.BodyDamage, penetrating ? depth : 0f, ev.Zone,
-            !penetrating && ev.Result.Wound == WoundKind.Bashing ? BashDepth : 0f);
+            !penetrating && ev.Result.Wound == WoundKind.Crushing ? CrushDepth : 0f);
     }
 
     [Event]
@@ -251,7 +251,7 @@ public sealed class BodySystem : EntitySystem
             }
             else
             {
-                // A bashing blow's force carries in along the blow: the nearest the organ comes to that line.
+                // A crushing blow's force carries in along the blow: the nearest the organ comes to that line.
                 float dist = DistanceToEllipsoid(local, c.HalfExtents);
                 if (bluntDepth > 0f)
                 {
