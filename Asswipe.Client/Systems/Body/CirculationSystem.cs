@@ -56,6 +56,11 @@ public sealed class CirculationSystem : EntitySystem
 
         // Every bleed clots on its own, by how much it bleeds; without pressure (heart stopped) it slows to a seep.
         float pressure = 0.25f + 0.75f * heart;
+        // The beat: arterial bleeds push their blood out in spurts on it (the same litres on average).
+        if (c.HeartRate > 1f) c.PulsePhase = (c.PulsePhase + dt * c.HeartRate / 60f) % 1f;
+        float beat = MathF.Max(0f, MathF.Sin(c.PulsePhase * MathF.Tau));
+        float spurt = c.HeartRate > 1f ? beat * beat * 4f : 1f; // mean 1 over a beat
+        c.Pressure = heart * SmoothStep(c.DeathBlood, 1f, c.BloodFraction);
         // Clotting factors run out with the blood: full strength at full blood, half at ClotFactorBlood.
         float factors = Math.Clamp(0.5f + 0.5f * (c.BloodFraction - c.ClotFactorBlood) / MathF.Max(1e-3f, 1f - c.ClotFactorBlood), 0.1f, 1f);
         float lost = 0f, external = 0f;
@@ -64,8 +69,10 @@ public sealed class CirculationSystem : EntitySystem
             for (int i = c.Bleeds.Count - 1; i >= 0; i--)
             {
                 var b = c.Bleeds[i];
-                b.Rate *= MathF.Exp(-dt * ClotRate(c, b.Rate) * factors);
-                b.LostLastStep = b.Rate * dt * pressure;
+                // An artery stays open only while it bleeds hard; clotted down, it seeps like any wound.
+                if (b.Arterial && b.Rate < c.ArterialRate * 0.4f) b.Arterial = false;
+                b.Rate *= MathF.Exp(-dt * ClotRate(c, b.Rate) * factors * (b.Arterial ? c.ArterialClotScale : 1f));
+                b.LostLastStep = b.Rate * dt * pressure * (b.Arterial ? spurt : 1f);
                 lost += b.LostLastStep;
                 if (b.Rate < 2e-5f) { c.Bleeds.RemoveAt(i); continue; }
                 external += b.Rate;
@@ -140,6 +147,7 @@ public sealed class CirculationSystem : EntitySystem
             Direction = ev.Direction,
             CutAxis = ev.Wound == WoundKind.Slashing ? ev.CutAxis : Vector3.Zero,
             CutLength = ev.Wound == WoundKind.Slashing ? CutLength(damage) : 0f,
+            Arterial = WoundRules.IsOpen(ev.Wound) && (damage >= c.ArterialDamage || rate >= c.ArterialRate),
         };
         AddBleed(ref c, bleed);
         _lastBleed = (ev.Target, bleed, _frame);
@@ -189,7 +197,10 @@ public sealed class CirculationSystem : EntitySystem
         Init(ref c);
         float add = ev.Damage * ev.Organ.Get<OrganComponent>().BleedScale;
         if (_lastBleed is { } last && last.Target == ev.Owner && last.Frame == _frame && WoundRules.IsOpen(last.Bleed.Kind) && c.Bleeds != null && c.Bleeds.Contains(last.Bleed))
+        {
             last.Bleed.Rate += add;
+            if (last.Bleed.Rate >= c.ArterialRate) last.Bleed.Arterial = true; // it reached a vessel-rich organ
+        }
         else
             c.InternalBleeding += add;
         c.Bleeding += add;

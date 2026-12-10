@@ -32,6 +32,14 @@ public struct CirculationComponent : IComponent
     public float ClotCapacity;
     /// <summary>Blood fraction at which clotting has slowed to half (the clotting factors are bleeding out too).</summary>
     public float ClotFactorBlood;
+    /// <summary>
+    /// An open wound of at least this much damage (or bleeding at least <see cref="ArterialRate"/> litres/s) has opened an
+    /// artery: it spurts with every heartbeat and clots much slower.
+    /// </summary>
+    public float ArterialDamage;
+    public float ArterialRate;
+    /// <summary>An arterial bleed's clotting rate is the usual one times this.</summary>
+    public float ArterialClotScale;
     /// <summary>Blood fraction below which oxygen starts to fall, and at which the character dies.</summary>
     public float FaintBlood;
     public float DeathBlood;
@@ -46,6 +54,10 @@ public struct CirculationComponent : IComponent
     /// <summary>Open bleeds, each clotting at its own rate (most <see cref="MaxBleeds"/>; the smallest merge into the next).</summary>
     [YamlIgnore] public List<Bleed>? Bleeds;
     [YamlIgnore] public int NextBleedId;
+    /// <summary>Where the heart is in its beat (cycles, 0..1): arterial bleeds spurt on the beat.</summary>
+    [YamlIgnore] public float PulsePhase;
+    /// <summary>Blood pressure now relative to a resting full body (0 = none): the heart's pump and the blood left.</summary>
+    [YamlIgnore] public float Pressure;
     [YamlIgnore] public float Oxygen;
     [YamlIgnore] public float HeartRate;
     [YamlIgnore] public float Hypoxia;
@@ -66,6 +78,9 @@ public struct CirculationComponent : IComponent
         ClotTime = 13f;
         ClotCapacity = 0.06f;
         ClotFactorBlood = 0.6f;
+        ArterialDamage = 30f;
+        ArterialRate = 0.1f;
+        ArterialClotScale = 0.3f;
         FaintBlood = 0.72f;
         DeathBlood = 0.45f;
         HypoxiaDeath = 20f;
@@ -100,4 +115,6 @@ public sealed class Bleed
     /// <summary>Which way the cut runs along the skin (slashing; world, unit), zero when unknown.</summary>
     public Vector3 CutAxis;
     public float CutLength;
+    /// <summary>An artery is open: it spurts with the heartbeat (WoundBleedSystem shows it as a jet).</summary>
+    public bool Arterial;
 }

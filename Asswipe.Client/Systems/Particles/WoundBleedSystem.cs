@@ -49,6 +49,16 @@ public sealed class WoundBleedSystem : EntitySystem
     public float DripsPerLitre = 120f;
     /// <summary>Points along a cut that blood is put on the skin at.</summary>
     public int CutBloodPoints = 3;
+    /// <summary>Jet drops per litre an open artery pushes out (each is a small particle in a tight stream).</summary>
+    public float JetDropsPerLitre = 2000f;
+    /// <summary>Speed (m/s) of an arterial jet at full pressure, bleeding <see cref="JetReferenceRate"/> litres/s.</summary>
+    public float JetSpeed = 3.2f;
+    public float JetReferenceRate = 0.08f;
+    /// <summary>Share of an arterial wound's blood that stays on the skin (the rest leaves in the jet).</summary>
+    public float JetSkinShare = 0.25f;
+    /// <summary>Jet drops emitted so far (tests, debug), and the speed of the last spurt.</summary>
+    public int JetDrops { get; private set; }
+    public float LastJetSpeed { get; private set; }
 
     private sealed class Wound
     {
@@ -60,6 +70,7 @@ public sealed class WoundBleedSystem : EntitySystem
         public float Rate;       // drips per second now (no circulation)
         public Bleed? Bleed;     // the circulation's bleed it shows
         public float Pending;
+        public float JetPending;
         public SkinPoint[] Spots = Array.Empty<SkinPoint>(); // where blood goes on the skin
         public uint Seed;
     }
@@ -166,6 +177,25 @@ public sealed class WoundBleedSystem : EntitySystem
                 }
     }
 
+    private void Spurt(Wound w, float rate, float pressure)
+    {
+        var world = SkeletonHierarchy.ComputeWorldMatrix(w.Bone);
+        if (!SkeletonHierarchy.IsFinite(world)) return;
+        w.Seed = w.Seed * 1664525u + 1013904223u;
+        float t = w.CutLocal == Vector3.Zero ? 0f : (w.Seed >> 8) / 16777216f * 2f - 1f;
+        Vector3 local = w.Local + w.CutLocal * t;
+        Vector3 point = Vector3D.Transform(new Vector3D<double>(local.X, local.Y, local.Z), world).ToFloat();
+        Vector3 outDir = Vector3D.TransformNormal(new Vector3D<double>(w.Out.X, w.Out.Y, w.Out.Z), world).ToFloat();
+        outDir = outDir.LengthSquared() > 1e-8f ? Vector3.Normalize(outDir) : Vector3.UnitY;
+        // Faster with a stronger beat (this frame's rate against the reference) and the pressure left.
+        float speed = JetSpeed * Math.Clamp(MathF.Sqrt(rate / MathF.Max(1e-4f, JetReferenceRate)), 0.3f, 1.6f) * Math.Clamp(MathF.Sqrt(pressure), 0.15f, 1f);
+        int count = Math.Min(40, (int)w.JetPending);
+        w.JetPending -= count;
+        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed);
+        JetDrops += count;
+        LastJetSpeed = speed;
+    }
+
     public override void Update(float deltaTime)
     {
         if (!(deltaTime > 0f)) return;
@@ -184,6 +214,17 @@ public sealed class WoundBleedSystem : EntitySystem
                 w.Bleed.LostLastStep = 0f; // counted once, even if the circulation skips a frame
                 if (share <= 0f) continue;
                 LitresBled += share;
+                if (w.Bleed.Arterial)
+                {
+                    // An open artery: the blood leaves in a jet on each beat, at the pressure the heart still has.
+                    ref readonly var c = ref w.Target.Get<CirculationComponent>();
+                    float skin = share * JetSkinShare;
+                    if (w.Spots.Length > 0)
+                        foreach (var spot in w.Spots) _damage.AddBlood(w.Target, spot, skin / w.Spots.Length);
+                    w.JetPending += (share - skin) * JetDropsPerLitre;
+                    if (w.JetPending >= 1f) Spurt(w, share / dt, c.Pressure);
+                    continue;
+                }
                 w.Pending += MathF.Min(share * DripsPerLitre, MaxDripRate * dt);
                 if (w.Spots.Length > 0)
                     foreach (var spot in w.Spots) _damage.AddBlood(w.Target, spot, share / w.Spots.Length);
