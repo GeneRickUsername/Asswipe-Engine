@@ -4,6 +4,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
@@ -218,6 +219,7 @@ public sealed class HitReactionSystem : EntitySystem
         ragdoll.Balance = 0f; // falls, braces with its limbs, then gets up
         ragdoll.PoseMatch = 0f;
         reaction.KnockedDown = true;
+        reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
         reaction.StillTime = 0f;
         reaction.DownTime = 0f;
         reaction.Poise = 0f;
@@ -349,8 +351,91 @@ public sealed class HitReactionSystem : EntitySystem
             }
         }
 
-        if (reaction.StillTime >= reaction.GetUpDelay || reaction.DownTime > 8f)
-            GetUp(entity, ref reaction);
+        if (reaction.StillTime >= reaction.GetUpDelay || reaction.DownTime > 8f || reaction.RightingTime > 0f)
+        {
+            // First the body rights itself with its own muscles (rolls over, gets its arms and knees under it, pushes up),
+            // so the get-up starts from where it really is instead of blending up off the floor.
+            if (SelfRighting && reaction.RightingTime < RightingSeconds && entity.Has<CombatMovementComponent>())
+            {
+                StepRighting(entity, ref reaction, ref ragdoll, dt);
+                return;
+            }
+            GetUp(entity, ref reaction, reaction.RightingTime > 0f ? RightedRecoverySeconds : 0.7f);
+        }
+    }
+
+    /// <summary>Self-righting before a get-up: on, how long it takes, the muscle it rights with, the roll's spin (rad/s),
+    /// the push-off (m/s² at full muscle), the share of face-up bodies that roll onto their front first, and the blend
+    /// into the get-up after it (shorter: the body is already in the get-up's pose).</summary>
+    public bool SelfRighting { get; set; } = true;
+    public float RightingSeconds { get; set; } = 1.0f;
+    public float RightingMuscle { get; set; } = 0.8f;
+    public float RightingRollSpeed { get; set; } = 5f;
+    public float PushOffAcceleration { get; set; } = 7f;
+
+    /// <summary>How high (m) the push-off lifts the chest off where it lay: onto the elbows face up, hands and knees face down.</summary>
+    public float RightingLift { get; set; } = 0.25f;
+
+    private readonly Dictionary<Entity, float> _rightingBase = new();
+    public float RollOverChance { get; set; } = 0.5f;
+    public float RightedRecoverySeconds { get; set; } = 0.45f;
+    /// <summary>Self-rightings so far (tests): rolled over first, and in all.</summary>
+    public int Rightings { get; private set; }
+    public int RollOvers { get; private set; }
+
+    private static readonly string[] TrunkBones = { "hips", "spine", "chest" };
+
+    private void StepRighting(Entity entity, ref HitReactionComponent reaction, ref RagdollComponent ragdoll, float dt)
+    {
+        Vector3 up = entity.Has<TransformComponent>() ? Vector3.Normalize(Vector3.Transform(Vector3.UnitY, entity.Get<TransformComponent>().Rotation)) : Vector3.UnitY;
+        if (reaction.RightingTime <= 0f)
+        {
+            Rightings++;
+            reaction.RightingKind = TryLyingFacing(entity, up, out var kind, out _) ? kind : GetUpKind.FaceDown;
+            // Face up, it may roll over onto its front to come up from hands and knees.
+            reaction.RightingRoll = reaction.RightingKind == GetUpKind.FaceUp && Random.Shared.NextSingle() < RollOverChance;
+            if (reaction.RightingRoll) { reaction.RightingKind = GetUpKind.FaceDown; RollOvers++; }
+        }
+        reaction.RightingTime += dt;
+        float t = reaction.RightingTime;
+        float w = Math.Clamp(t / 0.35f, 0f, 1f);
+        reaction.Righting = w * w * (3f - 2f * w);
+        // The muscles take hold (as much as the body's state allows).
+        float gain = LimbConditionComponent.GainOf(entity);
+        ragdoll.Muscle = MathF.Max(ragdoll.Muscle, RightingMuscle * gain * reaction.Righting);
+
+        // The roll: the trunk turns over about its own length.
+        if (reaction.RightingRoll && t < 0.45f && _ragdolls.TryGetDynamicBody(entity, "hips", out _, out var hips)
+            && _ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chest))
+        {
+            Vector3 axis = chest - hips;
+            if (axis.LengthSquared() > 1e-4f)
+            {
+                axis = Vector3.Normalize(axis);
+                Vector3 spin = axis * (RightingRollSpeed * gain * dt / 0.45f);
+                foreach (var b in TrunkBones) _ragdolls.AddBodyVelocity(entity, b, Vector3.Zero, spin);
+            }
+        }
+        // The push-off: arms (and knees) under it, the trunk comes up off the floor. A lift toward a height over where the
+        // chest lay, carrying its own weight (gravity) plus PushOffAcceleration of drive, as strong as the body's muscle.
+        if (_ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chestAt))
+        {
+            float height = Vector3.Dot(chestAt, up);
+            if (t <= 0.35f || !_rightingBase.ContainsKey(entity)) _rightingBase[entity] = height;
+            if (t > 0.35f)
+            {
+                bool faceUp = reaction.RightingKind == GetUpKind.FaceUp;
+                float lift = RightingLift * (faceUp ? 0.7f : 1f);
+                float rise = height - _rightingBase[entity];
+                _ragdolls.TryGetBodyVelocity(entity, "chest", out var vel);
+                float wantSpeed = Math.Clamp((lift - rise) * 6f, -0.5f, 1.2f);
+                float accel = 9.81f + Math.Clamp((wantSpeed - Vector3.Dot(vel, up)) * 12f, -PushOffAcceleration, PushOffAcceleration);
+                float dv = MathF.Max(0f, accel) * gain * reaction.Righting * dt;
+                _ragdolls.AddBodyVelocity(entity, "chest", up * dv, Vector3.Zero);
+                _ragdolls.AddBodyVelocity(entity, "spine", up * (dv * 0.7f), Vector3.Zero);
+                if (!faceUp) _ragdolls.AddBodyVelocity(entity, "hips", up * (dv * 0.6f), Vector3.Zero);
+            }
+        }
     }
 
     /// <summary>Root body speed (m/s) under which a quick get-up is allowed.</summary>
@@ -365,6 +450,10 @@ public sealed class HitReactionSystem : EntitySystem
         bool quick = recoverySeconds <= QuickRecoverySeconds + 1e-3f;
         GetUpKind kind = GetUpKind.None;
         reaction.KnockedDown = false;
+        reaction.RightingTime = 0f;
+        reaction.Righting = 0f;
+        reaction.RightingRoll = false;
+        _rightingBase.Remove(entity);
         reaction.SelfRagdoll = false;
         reaction.StillTime = 0f;
         reaction.Poise = 0f;
@@ -565,6 +654,13 @@ public sealed class HitReactionSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
+        // Self-righting: the muscles' target is the get-up's own starting pose (hands and knees, or sitting up).
+        if (ev.Stage == PoseEvaluationStage.Overlay && ev.RootEntity.Has<HitReactionComponent>())
+        {
+            var r = ev.RootEntity.Get<HitReactionComponent>();
+            if (r.KnockedDown && r.Righting > 0.001f)
+                ev.BlendPose(r.RightingKind == GetUpKind.FaceUp ? "GetUp_FaceUp" : "GetUp_FaceDown", r.Righting);
+        }
         if (ev.Stage != PoseEvaluationStage.Overlay || !_flinches.TryGetValue(ev.RootEntity, out var flinch)) return;
 
         foreach (var (bone, state) in flinch.Bones)

@@ -367,6 +367,9 @@ public sealed class FallSystem : EntitySystem
         if (!_states.TryGetValue(ev.RootEntity, out var state) || !state.Flailing) return;
         Entity rig = ev.RootEntity;
 
+        // Righting itself (HitReactionSystem): the get-up pose is the target, not the reactions'.
+        if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().Righting > 0.001f) return;
+
         if (state.Grounded)
         {
             // On the floor: only what the reactions ask for, over whatever the body was doing (its tension relaxes the rest).

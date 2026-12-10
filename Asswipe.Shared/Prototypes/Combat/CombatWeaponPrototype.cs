@@ -222,6 +222,45 @@ public sealed class AttackDefinition
     public float BindTime = 0.4f;
 
     public bool HasRange => MaxRange > 0f;
+
+    /// <summary>Where in the move graph the move sits: a starter from the guard, a variation of the move before it (the
+    /// short list right after a move), or a chain attack (the longer list after a variation). The links a move offers are
+    /// its <see cref="Next"/> list; the tiers only say what kind of list that is (see CombatActionSystem.Moves).</summary>
+    public MoveTier Tier = MoveTier.Auto;
+
+    /// <summary>Share of the whole body's mass behind the blow at contact (0..1; less than 0: by the limb, a punch about
+    /// 0.04, a kick 0.03). The limb's own mass is added from the ragdoll profile.</summary>
+    public float BodyShare = -1f;
+
+    /// <summary>What the move does: a strike, or one of the clinch's grips, shoves and trips (ClinchSystem).</summary>
+    public MoveKind Kind = MoveKind.Strike;
+    /// <summary>Only from the clinch (close quarters): knees, elbows, grips, shoves, trips. Other moves are not offered
+    /// while clinched, and these are not offered outside it.</summary>
+    public bool Clinch;
+    /// <summary>A grip's socket on the opponent (ClinchProfile sockets: Collar, ShoulderL, WristR, HipL, ...).</summary>
+    public string Socket = string.Empty;
+    /// <summary>A trip or pull's push on the opponent's balance (m/s of the centre of mass), and a shove's on both.</summary>
+    public float BalancePush = 0f;
+}
+
+public enum MoveTier : byte
+{
+    /// <summary>A starter when it is a <see cref="AttackDefinition.Start"/> move, else a chain attack.</summary>
+    Auto = 0,
+    Starter,
+    Variation,
+    Chain
+}
+
+public enum MoveKind : byte
+{
+    Strike = 0,
+    /// <summary>Takes hold of the opponent at <see cref="AttackDefinition.Socket"/>.</summary>
+    Grip,
+    /// <summary>Breaks every grip and pushes both apart, back to striking range.</summary>
+    Shove,
+    /// <summary>Pulls or trips across the opponent's stance (needs a grip; a sweep at the legs does not).</summary>
+    Trip
 }
 
 /// <summary>Which body half a pose step drives.</summary>
@@ -323,6 +362,11 @@ public enum AttackLimb : byte
     HandL,
     FootR,
     FootL,
+    /// <summary>Clinch strikes: the knee (the thigh's end) and the elbow (the upper arm's end).</summary>
+    KneeR,
+    KneeL,
+    ElbowR,
+    ElbowL,
 }
 
 /// <summary>

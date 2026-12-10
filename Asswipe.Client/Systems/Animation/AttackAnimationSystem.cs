@@ -210,15 +210,20 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         AttackLimb.HandL => "hand.L",
         AttackLimb.FootR => "foot.R",
         AttackLimb.FootL => "foot.L",
+        // A knee strikes with the knee (the shin's head), an elbow with the elbow (the forearm's head).
+        AttackLimb.KneeR => "shin.R",
+        AttackLimb.KneeL => "shin.L",
+        AttackLimb.ElbowR => "forearm.R",
+        AttackLimb.ElbowL => "forearm.L",
         _ => "hand.R",
     };
 
     /// <summary>The bone the limb swings from (shoulder joint or hip joint).</summary>
     public static string RootBone(AttackLimb limb) => limb switch
     {
-        AttackLimb.HandL => "upper_arm.L",
-        AttackLimb.FootR => "thigh.R",
-        AttackLimb.FootL => "thigh.L",
+        AttackLimb.HandL or AttackLimb.ElbowL => "upper_arm.L",
+        AttackLimb.FootR or AttackLimb.KneeR => "thigh.R",
+        AttackLimb.FootL or AttackLimb.KneeL => "thigh.L",
         _ => "upper_arm.R",
     };
 

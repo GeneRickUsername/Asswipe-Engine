@@ -423,6 +423,34 @@ public sealed partial class BepuPhysicsSystem
     }
 
     /// <summary>One-body servo that keeps a body's orientation near <paramref name="target"/> (active ragdoll balance).</summary>
+    /// <summary>
+    /// A soft tether pulling a point of <paramref name="body"/> (<paramref name="localOffset"/>, body frame) toward a world
+    /// target: a grip (a hand on an opponent's collar or wrist). <paramref name="maxForce"/> is the most it pulls with (N),
+    /// <paramref name="frequency"/> its stiffness (Hz).
+    /// </summary>
+    public ConstraintHandle AddTether(BodyHandle body, Vector3 localOffset, Vector3 target, float maxForce, float frequency = 5f) =>
+        _physics.Simulation.Solver.Add(body, new OneBodyLinearServo
+        {
+            LocalOffset = localOffset,
+            Target = target,
+            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
+            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxForce))
+        });
+
+    public void SetTether(ConstraintHandle handle, Vector3 localOffset, Vector3 target, float maxForce, float frequency = 5f)
+    {
+        if (!_physics.Simulation.Solver.ConstraintExists(handle)) return;
+        _physics.Simulation.Solver.ApplyDescription(handle, new OneBodyLinearServo
+        {
+            LocalOffset = localOffset,
+            Target = target,
+            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
+            ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxForce))
+        });
+    }
+
+    public bool ConstraintExists(ConstraintHandle handle) => _physics?.Simulation != null && _physics.Simulation.Solver.ConstraintExists(handle);
+
     public ConstraintHandle AddBalanceServo(BodyHandle body, Quaternion target, float maxTorque) =>
         _physics.Simulation.Solver.Add(body, new OneBodyAngularServo
         {

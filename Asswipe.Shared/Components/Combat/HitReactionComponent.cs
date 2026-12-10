@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Movement;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Combat;
@@ -49,6 +50,12 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float Poise;
     [YamlIgnore] public bool Dead;
     [YamlIgnore] public bool KnockedDown;
+    /// <summary>Self-righting before the get-up (HitReactionSystem): seconds into it, its pose weight (0..1), the get-up
+    /// it is working toward, and whether it is rolling over onto its front first.</summary>
+    [YamlIgnore] public float RightingTime;
+    [YamlIgnore] public float Righting;
+    [YamlIgnore] public GetUpKind RightingKind;
+    [YamlIgnore] public bool RightingRoll;
     [YamlIgnore] public float StillTime;
     [YamlIgnore] public float DownTime;
     /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>

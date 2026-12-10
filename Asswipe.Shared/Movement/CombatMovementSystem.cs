@@ -164,12 +164,14 @@ public sealed class CombatMovementSystem : EntitySystem
             bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>();
             _bumpers.Add((e, pos, UpAt(pos), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
         }
-        float reach = 2f * BumperRadius;
         for (int i = 0; i < _bumpers.Count; i++)
         for (int j = i + 1; j < _bumpers.Count; j++)
         {
             var a = _bumpers[i]; var b = _bumpers[j];
             if (!a.Ours && !b.Ours) continue;
+            // A clinch draws the two closer than the stance would (each side's bumper tightened).
+            float reach = BumperRadius * (Math.Clamp(a.E.Get<CombatMovementComponent>().BumperScale, 0.3f, 1f)
+                                        + Math.Clamp(b.E.Get<CombatMovementComponent>().BumperScale, 0.3f, 1f));
             Vector3 d = (b.Pos - a.Pos).ToFloat();
             Vector3 up = a.Up;
             float vertical = Vector3.Dot(d, up);
@@ -297,7 +299,7 @@ public sealed class CombatMovementSystem : EntitySystem
         float groundSpeed0 = hVel.Length();
         bool runRoll = rollPressed && move.Grounded && groundSpeed0 >= move.RollRunSpeed;
         if (intent.Roll && move.Maneuver is not (Maneuver.Roll or Maneuver.AirFlip) && !runRoll) intent.Duck = true;
-        float speed = RampedSpeed(ref move, intent, dt);
+        float speed = RampedSpeed(ref move, intent, dt) * Math.Clamp(move.SpeedFactor, 0.05f, 1f);
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
         // Agility: footwork speed (the square root, so a fast fighter is quicker on its feet without sprinting like a car).
         speed *= MathF.Sqrt(Asswipe.Shared.Components.Body.AttributesComponent.AgilityOf(entity));
@@ -664,6 +666,15 @@ public sealed class CombatMovementSystem : EntitySystem
             }
         }
 
+        // Off balance (BalanceSystem): a recovery step carries the feet under the centre of mass, whatever the keys say.
+        if (move.RecoverWeight > 0f && move.Grounded && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane)
+        {
+            Vector3 step = move.RecoverVelocity - up * Vector3.Dot(move.RecoverVelocity, up);
+            hVel = Vector3.Lerp(hVel, step, Math.Clamp(move.RecoverWeight, 0f, 1f) * MathF.Min(1f, 14f * dt));
+        }
+        // Clinched (ClinchSystem): eased toward the offset the clinch holds, to the side of the opponent.
+        if (move.ClinchShift.LengthSquared() > 1e-6f && move.Grounded && move.Maneuver == Maneuver.None)
+            pos += ((move.ClinchShift - up * Vector3.Dot(move.ClinchShift, up)) * MathF.Min(1f, 6f * dt)).ToDouble();
         // ------------------------------------------------------------------ integrate
         if (!move.Grounded || move.Mode is MovementMode.Airborne or MovementMode.WallRun)
             vUp -= move.Gravity * gravityScale * dt;
@@ -824,7 +835,8 @@ public sealed class CombatMovementSystem : EntitySystem
             toTarget -= up * Vector3.Dot(toTarget, up);
             if (toTarget.LengthSquared() > 1e-4f && !move.Committed)
             {
-                float delta = LaneMath.WrapAngle(YawOf(up, toTarget) - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
+                // Clinched (ClinchSystem), the body turns bladed to the opponent rather than square to it.
+                float delta = LaneMath.WrapAngle(YawOf(up, toTarget) + move.ClinchYaw - move.Yaw) * MathF.Min(1f, move.FaceTargetTurn * dt);
                 move.Yaw += Math.Clamp(delta, -10f * dt, 10f * dt);
                 move.TurningInPlace = false;
             }
@@ -1067,7 +1079,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         Maneuver.Roll => 1f,
         Maneuver.AirFlip => 0.6f,
-        _ => MathF.Min(1f, (duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f) + MathF.Max(0f, move.WoozyCrouch)),
+        _ => MathF.Min(1f, (duckHeld ? 1f : move.SquaredUp ? move.CombatStanceCrouch : 0f) + MathF.Max(0f, move.WoozyCrouch) + MathF.Max(0f, move.BodyCrouch)),
     };
 
     /// <summary>
@@ -1801,7 +1813,7 @@ public sealed class CombatMovementSystem : EntitySystem
             want = new Vector2(Vector3.Dot(accel, forward), Vector3.Dot(accel, left)) * move.TiltPerAcceleration;
             float len = want.Length();
             if (len > move.MaxTilt && len > 1e-5f) want *= move.MaxTilt / len;
-            want += move.LeanOffset;
+            want += move.LeanOffset + move.BalanceLean;
         }
         float x = move.Tilt.X, vx = move.TiltVelocity.X, y = move.Tilt.Y, vy = move.TiltVelocity.Y;
         Asswipe.Shared.Animation.SpringDamper.Step(ref x, ref vx, want.X, move.TiltFrequency, move.TiltDamping, dt);

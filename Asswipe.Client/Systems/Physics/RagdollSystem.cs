@@ -434,6 +434,35 @@ public sealed class RagdollSystem : EntitySystem
     /// <paramref name="chainDepth"/> parents for <paramref name="duration"/> seconds. A rig already fully ragdolled is left as
     /// it is. Returns the number of dynamic bodies the chain uses.
     /// </summary>
+    /// <summary>The simulated (dynamic) body of a bone, if it has one right now, and its world position.</summary>
+    public bool TryGetDynamicBody(Entity rig, string bone, out BodyHandle handle, out Vector3 position)
+    {
+        handle = default; position = default;
+        if (!_instances.TryGetValue(rig, out var instance) || !instance.SlotByBone.TryGetValue(bone, out int i)) return false;
+        var slot = instance.Slots[i];
+        if (!slot.Exists || slot.Body.Kinematic) return false;
+        handle = slot.Body.Handle;
+        position = _bepu.GetPose(handle).Position;
+        return true;
+    }
+
+    /// <summary>A simulated body's linear velocity (m/s, world). False when the bone has no dynamic body.</summary>
+    public bool TryGetBodyVelocity(Entity rig, string bone, out Vector3 linear)
+    {
+        linear = default;
+        if (!TryGetDynamicBody(rig, bone, out var handle, out _)) return false;
+        linear = _bepu.GetVelocity(handle).Linear;
+        return true;
+    }
+
+    /// <summary>Adds to a simulated body's velocity (m/s, rad/s, world). False when the bone has no dynamic body.</summary>
+    public bool AddBodyVelocity(Entity rig, string bone, Vector3 linear, Vector3 angular)
+    {
+        if (!TryGetDynamicBody(rig, bone, out var handle, out _)) return false;
+        _bepu.AddVelocity(handle, linear, angular);
+        return true;
+    }
+
     public int EnterPartial(Entity rig, string bone, int chainDepth, float duration)
     {
         if (!TryGetRagdoll(rig, out _)) return 0;
@@ -998,6 +1027,7 @@ public sealed class RagdollSystem : EntitySystem
             _ => ragdoll.EffectiveMuscle(dead)
         };
         float scale = MathF.Max(0f, ragdoll.StrengthScale);
+        bool hasCondition = SkeletonHierarchy.IsAlive(instance.Rig) && instance.Rig.Has<LimbConditionComponent>();
 
         foreach (var slot in instance.Slots)
         {
@@ -1013,6 +1043,8 @@ public sealed class RagdollSystem : EntitySystem
             var parent = instance.Slots[slot.Parent];
             Quaternion target = Quaternion.Concatenate(slot.Animated.Rotation, Quaternion.Inverse(parent.Animated.Rotation));
             float torque = TorquePerKg * slot.Mass * muscle * scale * MathF.Max(0f, slot.Def.Joint.Strength);
+            // The body's state: a hurt limb's muscles are weaker, and pain takes muscle from all of them.
+            if (hasCondition) torque *= LimbConditionComponent.MuscleOf(instance.Rig, slot.Def.Bone);
             if (slot.SlackTime > 0f)
             {
                 // Thrown by a blow: the muscle lets the limb go and takes it back over LimbImpactSlack.
