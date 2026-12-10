@@ -65,9 +65,18 @@ public sealed partial class BodyDamageSystem : EntitySystem
     {
         if (!PaintOnHit || ev.Damage <= 0f || (ev.Flags & HitFlags.Blocked) != 0) return;
 
-        // 0.15 for a scratch .. 1 for a heavy blow (about 35 damage); glancing blows leave a third of that.
-        float severity = Math.Clamp(ev.Damage / 35f, 0.15f, 1f);
+        // How hard the blow was, from the damage it did (which already carries the attacker's strength, the blow's speed
+        // and the effective mass behind it): 1 for a heavy blow (PaintFullDamage), in proportion below it and on past it
+        // up to MaxPaintSeverity, so a strong fighter's punch bruises deeper and wider than a weak one's. Glancing blows
+        // leave a third of that.
+        float severity = ev.Damage / MathF.Max(1f, PaintFullDamage);
         if ((ev.Flags & HitFlags.Glancing) != 0) severity *= 0.35f;
+        severity = MathF.Min(severity, MaxPaintSeverity);
+        if (severity < MinPaintSeverity) return;
+        // Depth follows the force; the width grows slower (a harder blow from the same fist is not a bigger fist).
+        float spread = MathF.Sqrt(severity);
+        float open = MathF.Min(severity, 1f);
+        LastHitSeverity = severity;
 
         switch (ev.Wound)
         {
@@ -78,29 +87,41 @@ public sealed partial class BodyDamageSystem : EntitySystem
                 Vector3 axis = ev.CutAxis.LengthSquared() > 1e-6f ? Vector3.Normalize(ev.CutAxis) : Vector3.UnitX;
                 var half = (axis * (length * 0.5f)).ToDouble();
                 PaintHit(ev.Target, ev.Point - half, ev.Point + half,
-                    new Stroke(BodyDamageTextures.ChannelDamage, 0.022f + 0.01f * severity, 0.12f),
-                    new Stroke(BodyDamageTextures.ChannelDamage, 0.006f + 0.008f * severity, 0.6f + 0.4f * severity),
-                    new Stroke(BodyDamageTextures.ChannelBlood, 0.025f + 0.02f * severity, 0.35f + 0.55f * severity));
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.022f + 0.01f * spread, 0.12f * spread),
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.006f + 0.008f * spread, 0.25f + 0.75f * severity),
+                    new Stroke(BodyDamageTextures.ChannelBlood, 0.025f + 0.02f * spread, 0.35f + 0.55f * open));
                 break;
             }
             case WoundKind.Piercing:
             {
                 // A small deep hole with a bruised ring.
                 PaintHit(ev.Target, ev.Point,
-                    new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.015f * severity, 0.15f),
-                    new Stroke(BodyDamageTextures.ChannelDamage, 0.01f + 0.01f * severity, 0.75f + 0.25f * severity),
-                    new Stroke(BodyDamageTextures.ChannelBlood, 0.03f + 0.02f * severity, 0.3f + 0.4f * severity));
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.015f * spread, 0.15f * spread),
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.01f + 0.01f * spread, 0.35f + 0.65f * severity),
+                    new Stroke(BodyDamageTextures.ChannelBlood, 0.03f + 0.02f * spread, 0.3f + 0.4f * open));
                 break;
             }
             default:
             {
-                // A bruise: wide and shallow, no blood. Repeated blows deepen it into open flesh.
+                // A bruise: as deep as the blow was hard, no blood. Repeated blows deepen it into open flesh, and a blow
+                // past a heavy one (a very strong fighter) can split the skin on its own.
                 PaintHit(ev.Target, ev.Point,
-                    new Stroke(BodyDamageTextures.ChannelDamage, 0.04f + 0.05f * severity, 0.1f + 0.2f * severity));
+                    new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.05f * spread, BruiseDepthPerSeverity * severity));
                 break;
             }
         }
     }
+
+    /// <summary>Damage of a heavy blow: it paints at full severity (1). Lighter blows paint in proportion.</summary>
+    public float PaintFullDamage = 35f;
+    /// <summary>Strongest a single blow paints, in heavy blows (a superhuman's punch).</summary>
+    public float MaxPaintSeverity = 2f;
+    /// <summary>Blows lighter than this (in heavy blows) leave no mark.</summary>
+    public float MinPaintSeverity = 0.02f;
+    /// <summary>Damage-map depth (R) a bruise reaches per heavy blow: a baseline fist (about 10 damage) bruises to about 0.11; past about 0.3 a bruise opens.</summary>
+    public float BruiseDepthPerSeverity = 0.4f;
+    /// <summary>Severity of the last blow painted (tests, debug).</summary>
+    public float LastHitSeverity;
 
     /// <summary>
     /// Paints <paramref name="strokes"/> along a cut from <paramref name="worldA"/> to <paramref name="worldB"/>, both
