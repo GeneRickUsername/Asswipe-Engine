@@ -178,10 +178,14 @@ public sealed partial class NerveSystem
         Entity rig = ev.RootEntity;
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
-        if (n.Clutch == ClutchHands.None || n.ClutchWeight <= 0.001f) return;
+        if (n.Clutch == ClutchHands.None || n.ClutchWeight <= 0.001f)
+        {
+            if (ev.Stage == PoseEvaluationStage.IkOverrides) ClearPoles(rig);
+            return;
+        }
 
         SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
-        if (!_clutchBones.TryGetValue(n.ClutchBone, out var woundBone)) return;
+        if (!_clutchBones.TryGetValue(n.ClutchBone, out var woundBone)) { if (ev.Stage == PoseEvaluationStage.IkOverrides) ClearPoles(rig); return; }
 
         if (ev.Stage == PoseEvaluationStage.Overlay) PoseClutch(rig, n, woundBone, ev);
         else PlaceClutchTargets(rig, n, ev);
@@ -192,6 +196,8 @@ public sealed partial class NerveSystem
         var working = ev.WorkingBones;
         float w = SmoothStep(0f, 1f, n.ClutchWeight);
         var region = WoundReach.RegionOf(n.ClutchBone);
+        _posedArms[rig] = default;
+        _tuckingLeft = region == WoundRegion.Arm ? n.ClutchBone.EndsWith(".L", StringComparison.Ordinal) : null;
 
         // Hunch towards the wound first (the arms then reach from the hunched chest).
         if (_clutchBones.TryGetValue("chest", out var chest) && _clutchBones.TryGetValue("hips", out var hips))
@@ -229,6 +235,7 @@ public sealed partial class NerveSystem
             // Character space: +X the character's left, +Y up, +Z forward.
             Vector3 tuck = c + new Vector3((hurtLeft ? 1f : -1f) * TuckSide, -TuckDrop, TuckForward);
             ReachArm(rig, hurtLeft ? ArmL : ArmR, working, tuck, w, 0f);
+            MarkPosed(rig, hurtLeft);
             LastTuck = (hurtLeft ? "hand.L" : "hand.R", RigPoseMath.ToWorld(rig, tuck), w);
         }
 
@@ -249,16 +256,22 @@ public sealed partial class NerveSystem
                 Vector3 goal = now && before ? mid : now ? target : from;
                 float weight = now && before ? w : now ? w * b : w * (1f - b);
                 ReachArm(rig, side == 0 ? ArmL : ArmR, working, goal, weight, side == 0 ? 1f : -1f);
+                MarkPosed(rig, side == 0);
             }
             LastClutch = (n.Clutch, RigPoseMath.ToWorld(rig, mid), n.ClutchWeight);
             return;
         }
-        if ((n.Clutch & ClutchHands.Left) != 0) ReachArm(rig, ArmL, working, target, w, side: 1f);
-        if ((n.Clutch & ClutchHands.Right) != 0) ReachArm(rig, ArmR, working, target, w, side: -1f);
+        if ((n.Clutch & ClutchHands.Left) != 0) { ReachArm(rig, ArmL, working, target, w, side: 1f); MarkPosed(rig, true); }
+        if ((n.Clutch & ClutchHands.Right) != 0) { ReachArm(rig, ArmR, working, target, w, side: -1f); MarkPosed(rig, false); }
         LastClutch = (n.Clutch, RigPoseMath.ToWorld(rig, target), n.ClutchWeight);
         if (_clutchBones.TryGetValue("hand.L", out var hl) && _clutchBones.TryGetValue("hand.R", out var hr))
             LastPosedHands = (RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, hl, working)), RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, hr, working)));
+        if (_clutchBones.TryGetValue("forearm.L", out var fl) && _clutchBones.TryGetValue("forearm.R", out var fr))
+            LastElbowDepths = (TorsoDepth(rig, working, RigPoseMath.CharPosition(rig, fl, working)), TorsoDepth(rig, working, RigPoseMath.CharPosition(rig, fr, working)));
     }
+
+    /// <summary>Debug: the posed elbows' depth outside the torso (radii) in the last clutch pose.</summary>
+    public (float L, float R) LastElbowDepths { get; private set; }
 
     /// <summary>The wound in character space, pushed <paramref name="standOff"/> out along its normal.</summary>
     private static Vector3 WoundChar(Entity rig, in NerveComponent n, Entity woundBone, Dictionary<string, BonePoseSample> working, float standOff)
@@ -293,8 +306,13 @@ public sealed partial class NerveSystem
         float d = Math.Clamp(toGoal.Length(), MathF.Abs(a - b) + 1e-3f, a + b - 1e-3f);
         Vector3 u = toGoal.LengthSquared() > 1e-8f ? Vector3.Normalize(toGoal) : Vector3.Normalize(h - s);
 
-        // Elbow plane: keep the current bend direction; straight arms bend down and out.
-        Vector3 bendDir = (e - s) - u * Vector3.Dot(e - s, u);
+        // Elbow plane: the elbow bends toward its pole, out to the side, down and a little back, so an arm reaching
+        // across or into the body (a wound on the other arm, the belly, a leg) keeps its elbow outside the torso
+        // instead of folding into it. Fallback: the current bend, or down and out for a straight arm.
+        bool leftArm = names[0].EndsWith(".L", StringComparison.Ordinal);
+        Vector3 pole = ElbowPole(s, leftArm, _tuckingLeft == leftArm);
+        Vector3 bendDir = (pole - s) - u * Vector3.Dot(pole - s, u);
+        if (bendDir.LengthSquared() < 1e-6f) bendDir = (e - s) - u * Vector3.Dot(e - s, u);
         if (bendDir.LengthSquared() < 1e-6f) bendDir = new Vector3(0f, -1f, 0f) - u * Vector3.Dot(new Vector3(0f, -1f, 0f), u);
         if (bendDir.LengthSquared() < 1e-6f) return;
         Vector3 v = Vector3.Normalize(bendDir);
@@ -302,11 +320,129 @@ public sealed partial class NerveSystem
         float cosA = Math.Clamp((a * a + d * d - b * b) / (2f * a * d), -1f, 1f);
         float sinA = MathF.Sqrt(MathF.Max(0f, 1f - cosA * cosA));
         Vector3 elbow = s + a * (u * cosA + v * sinA);
+        // Still inside the torso (an arm reaching across a bent-over body)? Swing the elbow round the shoulder-to-hand
+        // line, the nearest way out, until it clears it; if no swing clears it, the one furthest out.
+        float depth = TorsoDepth(rig, working, elbow);
+        if (depth < ElbowClearance)
+        {
+            Vector3 best = elbow;
+            float bestDepth = depth;
+            for (int step = 1; step <= 9 && bestDepth < ElbowClearance; step++)
+            {
+                foreach (float sign in stackalloc float[] { 1f, -1f })
+                {
+                    var swing = Quaternion.CreateFromAxisAngle(u, sign * step * 20f * MathF.PI / 180f);
+                    Vector3 tryElbow = s + Vector3.Transform(elbow - s, swing);
+                    float tryDepth = TorsoDepth(rig, working, tryElbow);
+                    if (tryDepth > bestDepth) { best = tryElbow; bestDepth = tryDepth; }
+                    if (tryDepth >= ElbowClearance) break;
+                }
+            }
+            // A near-straight arm (a reach at full stretch) barely moves when swung: push the elbow out of the torso
+            // instead, keeping the upper arm's length; the forearm then aims at the target from there.
+            for (int i = 0; i < 4 && bestDepth < ElbowClearance; i++)
+            {
+                if (!TorsoAxisPoint(rig, working, best, out Vector3 axisPoint) || bestDepth < 1e-3f) break;
+                Vector3 pushed = axisPoint + (best - axisPoint) * (ElbowClearance * 1.02f / bestDepth);
+                best = s + Vector3.Normalize(pushed - s) * a;
+                bestDepth = TorsoDepth(rig, working, best);
+            }
+            elbow = best;
+        }
 
         RigPoseMath.RotateBoneInCharSpace(rig, upper, working, FromTo(e - s, elbow - s));
         e = RigPoseMath.CharPosition(rig, fore, working);
         h = RigPoseMath.CharPosition(rig, hand, working);
         RigPoseMath.RotateBoneInCharSpace(rig, fore, working, FromTo(h - e, s + u * d - e));
+    }
+
+    /// <summary>
+    /// Where a holding arm's elbow points from its shoulder (character space, m: out to its own side, up, forward): out a
+    /// little, down and well forward, so an arm reaching across the body or down to a leg keeps its elbow in front of
+    /// the chest instead of folding it into the torso.
+    /// </summary>
+    public Vector3 ElbowPoleOffset { get; set; } = new(0.3f, -0.25f, 0.6f);
+    /// <summary>The same for a hurt arm tucked in: out to its side and down, the forearm across the belly.</summary>
+    public Vector3 TuckElbowPoleOffset { get; set; } = new(0.4f, -0.35f, 0.05f);
+
+    /// <summary>The elbow pole of an arm whose shoulder is at <paramref name="shoulder"/> (character space: +X left).</summary>
+    private Vector3 ElbowPole(Vector3 shoulder, bool leftArm, bool tucked = false)
+    {
+        Vector3 o = tucked ? TuckElbowPoleOffset : ElbowPoleOffset;
+        return shoulder + new Vector3(leftArm ? o.X : -o.X, o.Y, o.Z);
+    }
+
+    /// <summary>How far outside the torso an elbow must stay, in torso radii (1 = on its surface).</summary>
+    public float ElbowClearance { get; set; } = 1.15f;
+    /// <summary>The torso round the spine (hips to neck): half-width and half-depth (m).</summary>
+    public Vector2 TorsoHalfSize { get; set; } = new(0.17f, 0.12f);
+
+    /// <summary>
+    /// How far <paramref name="p"/> (character space) is from the spine in torso radii: the torso as an ellipse round
+    /// the line from the hips to the neck, in its own frame (it bends with the body). Under 1 is inside it.
+    /// </summary>
+    /// <summary>The point on the spine line (hips to neck) nearest <paramref name="p"/> (character space).</summary>
+    private bool TorsoAxisPoint(Entity rig, Dictionary<string, BonePoseSample> working, Vector3 p, out Vector3 point)
+    {
+        point = default;
+        if (!_clutchBones.TryGetValue("hips", out var hips) || !_clutchBones.TryGetValue("chest", out var chestB)) return false;
+        Vector3 a = RigPoseMath.CharPosition(rig, hips, working);
+        Vector3 b = _clutchBones.TryGetValue("neck", out var neck) ? RigPoseMath.CharPosition(rig, neck, working) : RigPoseMath.CharPosition(rig, chestB, working);
+        Vector3 ab = b - a;
+        float len2 = ab.LengthSquared();
+        if (len2 < 1e-6f) return false;
+        point = a + ab * Math.Clamp(Vector3.Dot(p - a, ab) / len2, 0f, 1f);
+        return true;
+    }
+
+    private float TorsoDepth(Entity rig, Dictionary<string, BonePoseSample> working, Vector3 p)
+    {
+        if (!_clutchBones.TryGetValue("hips", out var hips) || !_clutchBones.TryGetValue("chest", out var chestB)) return float.MaxValue;
+        Vector3 a = RigPoseMath.CharPosition(rig, hips, working);
+        Vector3 b = _clutchBones.TryGetValue("neck", out var neck) ? RigPoseMath.CharPosition(rig, neck, working) : RigPoseMath.CharPosition(rig, chestB, working);
+        Vector3 ab = b - a;
+        float len2 = ab.LengthSquared();
+        if (len2 < 1e-6f) return float.MaxValue;
+        float t = Math.Clamp(Vector3.Dot(p - a, ab) / len2, 0f, 1f);
+        Vector3 off = p - (a + ab * t);
+        Vector3 up = ab / MathF.Sqrt(len2);
+        Vector3 side = Vector3.UnitX - up * Vector3.Dot(Vector3.UnitX, up); // character +X (left), square to the spine
+        if (side.LengthSquared() < 1e-6f) return float.MaxValue;
+        side = Vector3.Normalize(side);
+        Vector3 front = Vector3.Cross(side, up);
+        if (Vector3.Dot(front, Vector3.UnitZ) < 0f) front = -front;
+        float x = Vector3.Dot(off, side) / TorsoHalfSize.X, z = Vector3.Dot(off, front) / TorsoHalfSize.Y;
+        return MathF.Sqrt(x * x + z * z);
+    }
+
+    /// <summary>The arm being tucked in this pose (its elbow uses the tuck pole), or null.</summary>
+    private bool? _tuckingLeft;
+
+    /// <summary>Arms the last clutch pose moved, per rig: their IK chains follow the posed hands, with the same elbow poles.</summary>
+    private readonly Dictionary<Entity, (bool Left, bool Right)> _posedArms = new();
+    /// <summary>Rigs whose hand chains carry a pole from the clutch (taken off again when it ends).</summary>
+    private readonly HashSet<Entity> _poled = new();
+
+    private void MarkPosed(Entity rig, bool left)
+    {
+        _posedArms.TryGetValue(rig, out var a);
+        _posedArms[rig] = left ? (true, a.Right) : (a.Left, true);
+    }
+
+    /// <summary>Takes the clutch's poles off the rig's hand chains.</summary>
+    private void ClearPoles(Entity rig)
+    {
+        _posedArms.Remove(rig);
+        if (!_poled.Remove(rig) || !rig.Has<FabrikChainSourceComponent>()) return;
+        var chains = rig.Get<FabrikChainSourceComponent>().Chains;
+        if (chains == null) return;
+        for (int i = 0; i < chains.Count; i++)
+        {
+            if (chains[i].EndEffectorBone is not ("hand.L" or "hand.R")) continue;
+            var spec = chains[i];
+            spec.HasPole = false;
+            chains[i] = spec;
+        }
     }
 
     private static Quaternion FromTo(Vector3 from, Vector3 to)
@@ -329,19 +465,44 @@ public sealed partial class NerveSystem
         if (!rig.Has<FabrikChainSourceComponent>()) return;
         var chains = rig.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
+        _posedArms.TryGetValue(rig, out var posed);
+        bool any = false;
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
-            bool left = name == "hand.L" && (n.Clutch & ClutchHands.Left) != 0;
-            bool right = name == "hand.R" && (n.Clutch & ClutchHands.Right) != 0;
-            if (!left && !right) continue;
+            bool isLeft = name == "hand.L", isRight = name == "hand.R";
+            if (!isLeft && !isRight) continue;
+            // The holding hands, and a hurt arm tucked in: the chain goes where the pose put the hand.
+            bool moved = isLeft ? (n.Clutch & ClutchHands.Left) != 0 || posed.Left : (n.Clutch & ClutchHands.Right) != 0 || posed.Right;
+            var spec = chains[i];
+            if (!moved)
+            {
+                if (spec.HasPole && _poled.Contains(rig)) { spec.HasPole = false; chains[i] = spec; }
+                continue;
+            }
             if (!_clutchBones.TryGetValue(name, out var hand) || !SkeletonHierarchy.IsAlive(hand)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, hand, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
-            var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
             spec.HasTargetRotation = false;
+            // The pole is where the pose put the elbow (bent toward its pole, swung clear of the torso), so the solver
+            // keeps the same bend and does not fold the elbow back into the body.
+            if (_clutchBones.TryGetValue(isLeft ? "forearm.L" : "forearm.R", out var fore))
+            {
+                Vector3 elbow = RigPoseMath.CharPosition(rig, fore, ev.WorkingBones);
+                if (float.IsFinite(elbow.X) && float.IsFinite(elbow.Y) && float.IsFinite(elbow.Z))
+                {
+                    spec.PolePosition = RigPoseMath.ToWorld(rig, elbow);
+                    spec.HasPole = true;
+                    any = true;
+                }
+            }
             chains[i] = spec;
         }
+        if (any) _poled.Add(rig);
+        LastPoles = any;
     }
+
+    /// <summary>The last clutch handed elbow poles to the hand chains (tests, debug).</summary>
+    public bool LastPoles { get; private set; }
 }
