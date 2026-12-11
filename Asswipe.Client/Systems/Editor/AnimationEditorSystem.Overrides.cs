@@ -56,9 +56,14 @@ public sealed partial class AnimationEditorSystem
     private int _overridePage;
     private bool _overridesDirty = true;
     private bool _gizmoOnPole;
+    /// <summary>
+    /// Turning an override carries the effector chains below that bone with it (their targets, rotations and poles), the
+    /// way the bones would follow it without IK. Off: the targets stay where they are and the chains reach back to them.
+    /// </summary>
+    private bool _chainsFollow = true;
     private string _loadedPoseId = string.Empty;
     private Entity _overrideList = Entity.Null, _overrideInfo = Entity.Null, _overridePageLabel = Entity.Null,
-        _poleButton = Entity.Null, _poleGizmoButton = Entity.Null;
+        _poleButton = Entity.Null, _poleGizmoButton = Entity.Null, _followButton = Entity.Null;
 
     /// <summary>The preview skeleton is built and evaluated (tests).</summary>
     public bool RigReady => _rigReady;
@@ -79,12 +84,13 @@ public sealed partial class AnimationEditorSystem
         _overridePageLabel = Proto.FindWidget(root, "OverridePageLabel");
         _poleButton = Proto.FindWidget(root, "PoleButton");
         _poleGizmoButton = Proto.FindWidget(root, "PoleGizmoButton");
+        _followButton = Proto.FindWidget(root, "ChainsFollowButton");
         _overrideRows.Clear();
     }
 
     private void DetachOverrides()
     {
-        _overrideList = _overrideInfo = _overridePageLabel = _poleButton = _poleGizmoButton = Entity.Null;
+        _overrideList = _overrideInfo = _overridePageLabel = _poleButton = _poleGizmoButton = _followButton = Entity.Null;
         _overrideRows.Clear();
     }
 
@@ -129,7 +135,7 @@ public sealed partial class AnimationEditorSystem
                 if (!HasOverrideSelection()) { SetStatus("No override selected."); break; }
                 if (TryLiveLocalRotation(_overrides[_selectedOverride].Bone, out var live))
                 {
-                    _overrides[_selectedOverride].Rotation = live;
+                    SetOverrideRotation(_overrides[_selectedOverride], live);
                     _overridesDirty = true;
                     SetStatus($"'{_overrides[_selectedOverride].Bone}' takes the rotation it shows now.");
                 }
@@ -139,7 +145,7 @@ public sealed partial class AnimationEditorSystem
                 if (!HasOverrideSelection()) { SetStatus("No override selected."); break; }
                 {
                     var o = _overrides[_selectedOverride];
-                    o.Rotation = RestLocal(o.Bone)?.Rotation ?? Quaternion.Identity;
+                    SetOverrideRotation(o, RestLocal(o.Bone)?.Rotation ?? Quaternion.Identity);
                     o.Position = null;
                     o.Scale = null;
                     _overridesDirty = true;
@@ -157,6 +163,13 @@ public sealed partial class AnimationEditorSystem
 
             case "anim:pole-toggle":
                 TogglePole();
+                break;
+
+            case "anim:override-follow":
+                _chainsFollow = !_chainsFollow;
+                SetStatus(_chainsFollow
+                    ? "Turning an override carries the effector chains below it (hips turn the whole body)."
+                    : "Turning an override leaves the effector targets where they are (the chains reach back to them).");
                 break;
 
             case "anim:pole-gizmo":
@@ -231,8 +244,7 @@ public sealed partial class AnimationEditorSystem
     {
         if (!_overrides.Any(o => o.Bone == bone) && !AddOverride(bone)) return false;
         var o = _overrides.First(x => x.Bone == bone);
-        o.Rotation = FromEulerDegrees(degrees);
-        _overridesDirty = true;
+        SetOverrideRotation(o, FromEulerDegrees(degrees));
         _uiDirty = true;
         return true;
     }
@@ -403,10 +415,52 @@ public sealed partial class AnimationEditorSystem
         var o = _overrides[_selectedOverride];
         if (!_boneLookup.TryGetValue(o.Bone, out var entity)) return;
         Quaternion parentWorld = SkeletonHierarchy.TryGetParent(entity, out var parent) ? WorldRotationOf(parent) : Quaternion.Identity;
-        o.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(rot), Quaternion.Inverse(parentWorld)));
-        _overridesDirty = true;
+        SetOverrideRotation(o, Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(rot), Quaternion.Inverse(parentWorld))));
         _uiDirty = true;
     }
+
+    /// <summary>
+    /// Sets an override's local rotation. With <see cref="_chainsFollow"/>, every effector whose bone hangs below the
+    /// overridden bone turns with it about that bone (target, rotation and pole): the effectors are stored in the rig
+    /// frame, so without this the IK pulled every limb back to where it was and only the bone itself turned (the hips
+    /// tilted while the spine, arms and legs stayed put).
+    /// </summary>
+    private void SetOverrideRotation(BoneOverride o, Quaternion newLocal)
+    {
+        newLocal = Quaternion.Normalize(newLocal);
+        Quaternion oldLocal = o.Rotation ?? (TryLiveLocalRotation(o.Bone, out var live) ? live : RestLocal(o.Bone)?.Rotation ?? Quaternion.Identity);
+        o.Rotation = newLocal;
+        _overridesDirty = true;
+        if (_chainsFollow) CarryChains(o.Bone, oldLocal, newLocal);
+    }
+
+    private void CarryChains(string bone, Quaternion oldLocal, Quaternion newLocal)
+    {
+        if (!_rigReady || !_boneLookup.TryGetValue(bone, out var entity) || !SkeletonHierarchy.IsAlive(entity)) return;
+        Quaternion parentWorld = SkeletonHierarchy.TryGetParent(entity, out var parent) ? WorldRotationOf(parent) : Quaternion.Identity;
+        Quaternion oldWorld = Quaternion.Concatenate(Quaternion.Normalize(oldLocal), parentWorld);
+        Quaternion newWorld = Quaternion.Concatenate(newLocal, parentWorld);
+        Quaternion delta = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(oldWorld), newWorld));
+        if (MathF.Abs(delta.W) > 0.9999999f) return;
+
+        var frame = PoseAuthoring.GetRigFrame(_preview);
+        // The same turn in the rig frame the effectors are stored in, about the bone's head.
+        Quaternion turn = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(frame.Rotation, delta), Quaternion.Inverse(frame.Rotation)));
+        Vector3 pivot = frame.ToLocal(BoneWorldPosition(bone));
+        int moved = 0;
+        foreach (var e in _effectors)
+        {
+            if (e.Bone != bone && !Ancestors(e.Bone).Contains(bone)) continue;
+            e.Local = pivot + Vector3.Transform(e.Local - pivot, turn);
+            if (e.UseRotation) e.Rotation = Quaternion.Normalize(Quaternion.Concatenate(e.Rotation, turn));
+            if (e.Pole is { } pole) e.Pole = pivot + Vector3.Transform(pole - pivot, turn);
+            moved++;
+        }
+        if (moved > 0) _uiDirty = true;
+    }
+
+    /// <summary>Whether turning an override carries the chains below it (tests).</summary>
+    public bool ChainsFollowOverrides { get => _chainsFollow; set => _chainsFollow = value; }
 
     /// <summary>The gizmo's arrows move the selected effector's pole vector.</summary>
     private void UpdatePoleGizmo()
@@ -503,6 +557,7 @@ public sealed partial class AnimationEditorSystem
         bool hasEffector = HasSelection();
         SetText(_poleButton, !hasEffector ? "Pole (pick an effector)" : _effectors[_selected].Pole.HasValue ? "Pole on" : "Pole off");
         SetText(_poleGizmoButton, _gizmoOnPole ? "Gizmo on pole" : "Gizmo on target");
+        SetText(_followButton, _chainsFollow ? "Chains follow overrides: on" : "Chains follow overrides: off");
 
         int first = _overridePage * OverrideRowsPerPage;
         int shown = Math.Clamp(_overrides.Count - first, 0, OverrideRowsPerPage);
@@ -553,8 +608,7 @@ public sealed partial class AnimationEditorSystem
     {
         var euler = EulerDegrees(o.Rotation ?? RestLocal(o.Bone)?.Rotation ?? Quaternion.Identity);
         euler += axis * (degrees - Vector3.Dot(euler, axis));
-        o.Rotation = FromEulerDegrees(euler);
-        _overridesDirty = true;
+        SetOverrideRotation(o, FromEulerDegrees(euler));
     }
 
     /// <summary>Pole vector rows for an effector: on/off and its rig-frame position.</summary>

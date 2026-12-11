@@ -14,7 +14,8 @@
 # Bone overrides (right-hand panel): the bones the pose sets by hand. Only these and the effector chains are saved.
 #   anim:override-add (the bone picked above, or the bone clicked in the viewport) / anim:override-all (every bone)
 #   anim:override-select (rows) / anim:override-remove / anim:override-clear / anim:override-reset (back to rest)
-#   anim:override-capture (the bone as it shows now, IK included)
+#   anim:override-capture (the bone as it shows now, IK included) / anim:override-follow (turning an override carries the
+#   effector chains below it, on by default)
 # LMB on a joint in the viewport (away from the markers and the gizmo) picks that bone. The gizmo turns the selected
 # override's bone; with an effector selected, anim:pole-toggle adds a pole vector and anim:pole-gizmo moves it.
 
@@ -719,6 +720,15 @@
           padding: [10, 4, 10, 4]
         - type: WidgetClickAction
           action: anim:override-remove
+    - widget: SmallButton
+      name: ChainsFollowButton        # turning an override carries the effector chains below it (hips: the whole body)
+      components:
+      - type: WidgetRect
+        size: [316, 26]
+      - type: WidgetText
+        text: "Chains follow overrides: on"
+      - type: WidgetClickAction
+        action: anim:override-follow
     - widget: DangerButton
       components:
       - type: WidgetRect
