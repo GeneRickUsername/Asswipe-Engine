@@ -79,7 +79,7 @@ public sealed partial class NerveSystem : EntitySystem
         if (dead) n.Consciousness = 0f;
 
         PressClutch(rig, ref n, dead);
-        StepClutch(ref n, dt, dead);
+        StepClutch(rig, ref n, dt, dead);
 
         bool massive = n.Pain >= n.MassivePain;
         bool wantDown = !dead && (n.Pain >= n.RagdollPain || n.Consciousness < FaintConsciousness || n.ForcedDown > 0f);
