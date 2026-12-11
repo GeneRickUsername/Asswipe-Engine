@@ -3,6 +3,7 @@
 #   name        readout name
 #   color       RGBA for spills and UI
 #   density     kg per litre
+#   filmThickness  how thick it lies on the ground (m): a puddle covers volume / thickness
 #   absorbable  the stomach passes it into the bloodstream
 #   corrosive   pain per litre per second when it leaks out of a ruptured organ
 #   reactions   with: other fluid id, ratio: litres of it per litre of this one, rate: share of the limiting amount
@@ -12,6 +13,7 @@
   name: Water
   color: [0.6, 0.75, 0.95, 0.4]
   density: 1.0
+  filmThickness: 0.0015
   absorbable: true
 
 - type: fluid

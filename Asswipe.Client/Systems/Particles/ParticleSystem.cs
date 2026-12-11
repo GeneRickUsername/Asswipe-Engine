@@ -21,13 +21,14 @@ namespace Asswipe.Client.Systems.Particles;
 /// <list type="bullet">
 /// <item>Rain: streaks spawned in a box above the emitter or the camera. Each drop finds the ground under it once (one
 /// world raycast at spawn) and splashes there.</item>
-/// <item>Blood: droplets sprayed from a point with gravity and drag. They settle where they land as small stains that
-/// fade out. Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
+/// <item>Blood: droplets sprayed from a point with gravity and drag. Each carries some litres of blood: where it lands
+/// it pours them into a puddle (<see cref="PuddleSystem"/>) and leaves a small stain that fades out. Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
 /// </list>
 /// </summary>
 public sealed class ParticleSystem : EntitySystem
 {
     [Dependency] private ParticleRenderPass _renderPass = default!;
+    [Dependency] private PuddleSystem _puddles = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 900; // after cameras and transforms settle
@@ -47,6 +48,14 @@ public sealed class ParticleSystem : EntitySystem
     public static readonly Vector4 DefaultRainColor = new(0.7f, 0.74f, 0.82f, 0.45f);
     public static readonly Vector4 DefaultBloodColor = new(0.42f, 0.02f, 0.02f, 0.95f);
 
+    /// <summary>Fluid a blood drop pools as: blood out of an artery is oxygenated, everything else that drips is venous.</summary>
+    public const string ArterialBlood = "OxygenatedBlood";
+    public const string VenousBlood = "DeoxygenatedBlood";
+    /// <summary>Litres one spray droplet carries when the caller does not say (a hit's spatter).</summary>
+    public float SprayDropLitres = 0.0005f;
+    /// <summary>Landed drops pool into puddles (off: they only leave stains that fade).</summary>
+    public bool Pooling = true;
+
     private enum Kind : byte { Rain, Splash, Blood, Stain }
 
     private struct Particle
@@ -58,7 +67,10 @@ public sealed class ParticleSystem : EntitySystem
         public float Age;
         public float Lifetime;
         public float GroundY;   // dies (rain) or settles (blood) when it falls below this
+        public bool OnGround;   // GroundY is real ground (a raycast hit), not a fallback under the void
         public Kind Kind;
+        public float Litres;    // fluid it carries: it pools there when it lands (PuddleSystem)
+        public string? Fluid;
     }
 
     private readonly Particle[] _particles = new Particle[MaxParticles];
@@ -102,12 +114,15 @@ public sealed class ParticleSystem : EntitySystem
     /// <summary>
     /// Sprays blood from <paramref name="point"/>. <paramref name="direction"/> is the way the blood leaves (usually
     /// along the blow); <paramref name="amount"/> scales the droplet count (about 6 + 1.5 per point of damage).
+    /// <paramref name="litres"/> is the blood they carry between them, pooled where they land (negative:
+    /// <see cref="SprayDropLitres"/> each); <paramref name="fluid"/> is what it pools as.
     /// </summary>
-    public void EmitBlood(Vector3 point, Vector3 direction, float amount, float speed = 3.2f)
+    public void EmitBlood(Vector3 point, Vector3 direction, float amount, float speed = 3.2f, float litres = -1f, string fluid = VenousBlood)
     {
         int count = (int)Math.Clamp(6f + amount * 1.5f, 4f, 160f);
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
-        float ground = GroundBelow(point, point.Y - 3f);
+        float ground = GroundBelow(point, point.Y - 3f, out bool onGround);
+        float each = litres < 0f ? SprayDropLitres : litres / count;
 
         for (int i = 0; i < count; i++)
         {
@@ -124,6 +139,9 @@ public sealed class ParticleSystem : EntitySystem
                 Size = 0.012f + _rng.NextSingle() * 0.022f,
                 Lifetime = 2.5f,
                 GroundY = ground,
+                OnGround = onGround,
+                Litres = each,
+                Fluid = fluid,
             });
         }
     }
@@ -131,11 +149,12 @@ public sealed class ParticleSystem : EntitySystem
     /// <summary>
     /// A jet of blood from an open artery: <paramref name="count"/> drops in a tight stream along
     /// <paramref name="direction"/> at about <paramref name="speed"/> m/s (no back-spatter), so it arcs out and falls.
+    /// Each drop carries <paramref name="litresPerDrop"/> of oxygenated blood to pool where it lands.
     /// </summary>
-    public void EmitBloodJet(Vector3 point, Vector3 direction, int count, float speed, float spread = 0.08f)
+    public void EmitBloodJet(Vector3 point, Vector3 direction, int count, float speed, float spread = 0.08f, float litresPerDrop = 0.0005f)
     {
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
-        float ground = GroundBelow(point, point.Y - 3f);
+        float ground = GroundBelow(point, point.Y - 3f, out bool onGround);
         for (int i = 0; i < count; i++)
         {
             Vector3 d = Vector3.Normalize(dir + RandomInSphere() * spread);
@@ -148,6 +167,9 @@ public sealed class ParticleSystem : EntitySystem
                 Size = 0.008f + _rng.NextSingle() * 0.012f,
                 Lifetime = 2.5f,
                 GroundY = ground,
+                OnGround = onGround,
+                Litres = litresPerDrop,
+                Fluid = ArterialBlood,
             });
         }
     }
@@ -220,13 +242,16 @@ public sealed class ParticleSystem : EntitySystem
         float speed = emitter.Speed > 0f ? emitter.Speed : 2.5f;
         float size = emitter.Size > 0f ? emitter.Size : 0.02f;
         Vector4 color = emitter.Color == Vector4.Zero ? DefaultBloodColor : emitter.Color;
-        float ground = GroundBelow(origin, origin.Y - 3f);
+        float ground = GroundBelow(origin, origin.Y - 3f, out bool onGround);
 
         for (int i = 0; i < n; i++)
         {
             Spawn(new Particle
             {
                 Kind = Kind.Blood,
+                OnGround = onGround,
+                Litres = SprayDropLitres,
+                Fluid = VenousBlood,
                 Position = origin,
                 Velocity = Vector3.Normalize(dir + RandomInSphere() * 0.25f) * speed * (0.7f + _rng.NextSingle() * 0.6f),
                 Color = color,
@@ -281,7 +306,10 @@ public sealed class ParticleSystem : EntitySystem
                     p.Position += p.Velocity * dt;
                     if (p.Position.Y <= p.GroundY)
                     {
-                        // Settle as a stain just above the floor.
+                        // Pool what it carries, and settle as a stain just above the floor.
+                        if (Pooling && p.OnGround && p.Litres > 0f && p.Fluid != null)
+                            _puddles.Deposit(new Vector3(p.Position.X, p.GroundY, p.Position.Z), p.Fluid, p.Litres);
+                        p.Litres = 0f;
                         p.Kind = Kind.Stain;
                         p.Position.Y = p.GroundY + 0.004f;
                         p.Velocity = Vector3.Zero;
@@ -369,11 +397,17 @@ public sealed class ParticleSystem : EntitySystem
     }
 
     /// <summary>Height of the static world under <paramref name="p"/>, or <paramref name="fallback"/> when nothing is hit.</summary>
-    private float GroundBelow(Vector3 p, float fallback)
+    private float GroundBelow(Vector3 p, float fallback) => GroundBelow(p, fallback, out _);
+
+    private float GroundBelow(Vector3 p, float fallback, out bool hitGround)
     {
         var query = Core.WorldQuery;
         if (query != null && query.RaycastWorld(p, -Vector3.UnitY, 200f, out var hit))
+        {
+            hitGround = true;
             return p.Y - hit.Distance;
+        }
+        hitGround = false;
         return fallback;
     }
 

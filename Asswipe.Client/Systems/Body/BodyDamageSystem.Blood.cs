@@ -66,6 +66,8 @@ public sealed partial class BodyDamageSystem
     private readonly Dictionary<Entity, BloodBody> _blood = new();
     private readonly List<Entity> _bloodScratch = new();
 
+    /// <summary>Litres of blood a parcel that runs off the skin carries down to the ground (it pools there).</summary>
+    public float DripOffLitres = 0.002f;
     /// <summary>Parcels that ran off the skin and dripped (tests, debug).</summary>
     public int DrippedOff { get; private set; }
     /// <summary>Parcels sent off so far (tests, debug).</summary>
@@ -241,7 +243,7 @@ public sealed partial class BodyDamageSystem
                 ref readonly var transform = ref entity.Get<TransformComponent>();
                 Matrix4x4 rotScale = transform.WorldMatrix.ToFloat() with { M41 = 0, M42 = 0, M43 = 0 };
                 Vector3 world = Vector3.Transform(meshPoint, rotScale) + transform.WorldMatrix.GetTranslation().ToFloat();
-                _particles.EmitBlood(world, -Vector3.UnitY, 0f, 0.2f);
+                _particles.EmitBlood(world, -Vector3.UnitY, 0f, 0.2f, DripOffLitres);
                 DrippedOff++;
                 break;
             }
