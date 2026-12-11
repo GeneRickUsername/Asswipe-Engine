@@ -107,18 +107,21 @@
   # every frame by ProceduralLocomotion below; the targetPosition here is only the value before the first frame.
   - type: FabrikChainSource
     chains:
-    # The rig's chains (also the Animation Editor's effectors, in this order): the torso from the hips, then the arms and
-    # the head from the chest, then the legs from the hips. Every source bone is held (holdSource): it is where the chain
-    # hangs from and stays as posed, so a leg never swings the pelvis and an arm never twists the chest; the torso chain
-    # bends the spine and chest, and everything above follows it. The torso is listed first so the arms and head solve
-    # on the bent chest.
-    - sourceBone: "hips"             # spine -> chest (posing; nothing in game targets it, so it keeps the pose)
-      endEffectorBone: "chest"
+    # The rig's chains (also the Animation Editor's effectors, in this order): the upper body from the hips to the head,
+    # then the arms from the chest, then the legs from the hips. Every source bone is held (holdSource): it is where the
+    # chain hangs from and stays as posed, so a leg never swings the pelvis and an arm never twists the chest. The upper
+    # body chain bends spine, chest and neck together toward the head target (their Plane / Pivot limits share the bend),
+    # so the chest moves with the head instead of staying where it was posed. It is listed first so the arms solve on the
+    # bent chest. It is driven by ProceduralLocomotion's head look (look: below), which keeps the head where the pose has
+    # it, turns it toward the aim and leans the upper body into the look.
+    - sourceBone: "hips"             # spine -> chest -> neck -> head
+      endEffectorBone: "head"
       holdSource: true
-      poseOnly: true
       iterations: 12
       tolerance: 0.0005
-      targetPosition: [0.0, 1.35, 0.0]
+      softReach: 0.02
+      distributeBend: true            # spine, chest and neck share the lean instead of the neck taking it all
+      targetPosition: [0.0, 1.70, 0.05]
     # Arms: locked to the pose (ManeuverAnimationSystem) unless a layer claims the hand this frame.
     - sourceBone: "chest"            # shoulder -> upper arm -> forearm -> hand; the chest stays as posed
       endEffectorBone: "hand.L"
@@ -146,15 +149,6 @@
       effectorSocketPosition: [-0.0016, 0.0734, 0.0091]
       effectorSocketRotation: [-0.7320, -0.1365, -0.6589, 0.1066]
       effectorConeDegrees: 115.0
-    # neck -> head from the chest: driven by ProceduralLocomotion's head look (look: below), which keeps the head where
-    # the pose has it and turns it toward the aim.
-    - sourceBone: "chest"
-      endEffectorBone: "head"
-      holdSource: true
-      iterations: 12
-      tolerance: 0.0005
-      softReach: 0.02
-      targetPosition: [0.0, 1.70, 0.05]
     # Legs from the hips: thigh -> shin -> foot (the hips stay as posed). Targets come from ProceduralLocomotion.
     - sourceBone: "hips"
       endEffectorBone: "foot.L"
@@ -184,12 +178,130 @@
       endBone: "head"
       endOffset: [0.0, 0.14, 0.0]
       radius: 0.10
-    # Knees and elbows are hinges about the bone's local X axis (checked against the rig: a positive angle is flexion,
-    # i.e. the lower leg swings back and the forearm swings forward). There are no pole vectors: a fixed hinge (the knees)
-    # bends about its own axis, a twisting hinge (the elbows) keeps the plane the animated pose gives the arm.
-    # The angle is measured between the upper and lower segment; the rest
-    # pose is ~8 deg at the knees and ~27 deg at the elbows.
+    # Joint limits, one per anatomical joint (see IKConstraintType):
+    # - Hinges (knees, elbows, ankles, finger IP joints) turn about the bone's local X axis (checked against the rig: a
+    #   positive angle is flexion), measured between the upper and lower segment. Rest is ~8 deg at the knees, ~27 deg at
+    #   the elbows. A fixed hinge (knees) bends about its own axis; a twisting hinge (elbows) keeps the plane the animated
+    #   pose gives the arm. There are no pole vectors.
+    # - The anatomical kinds (Pivot, Saddle, Condyloid, Plane, BallAndSocket) are measured from the rest pose in the bone's
+    #   own axes: swingX turns the bone's +Y toward its +Z, swingZ turns it toward its -X, twist turns about +Y. On this rig
+    #   that makes swingX the flexion axis everywhere (spine, neck and head: + = bend forward; thighs: - = flex forward;
+    #   upper arms: + = raise forward; wrists and knuckles: + = toward the palm; clavicles: + = shrug up). swingZ is the
+    #   sideways axis (spine, neck, head: + = lean right) and is mirrored between .L and .R bones: upper_arm.L + = abduct,
+    #   upper_arm.R - = abduct; thigh.L - = abduct, thigh.R + = abduct; hand.L + = radial, hand.R - = radial;
+    #   shoulder.L - = protract, shoulder.R + = protract.
+    # - Where the animated pose already has a joint past its range (rolls, deep crouches) the range stretches to the pose:
+    #   IK never snaps a posed joint back, it only stops pushing it further out. Twist is held on bones inside a chain; an
+    #   end bone's twist belongs to its target rotation.
     constraints:
+    - boneName: "spine"           # lumbar facets: glide a little every way
+      type: Plane
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 30.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -25.0
+      twistMaxDegrees: 25.0
+    - boneName: "chest"           # thoracic facets
+      type: Plane
+      swingXMinDegrees: -15.0
+      swingXMaxDegrees: 25.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -35.0
+      twistMaxDegrees: 35.0
+    - boneName: "neck"            # atlanto-axial pivot (turning); the swing is the rest of the cervical spine
+      type: Pivot
+      swingXMinDegrees: -35.0
+      swingXMaxDegrees: 35.0
+      swingZMinDegrees: -30.0
+      swingZMaxDegrees: 30.0
+      twistMinDegrees: -80.0
+      twistMaxDegrees: 80.0
+    - boneName: "head"            # atlanto-occipital: nod and tilt, no turn of its own
+      type: Condyloid
+      swingXMinDegrees: -50.0
+      swingXMaxDegrees: 55.0
+      swingZMinDegrees: -40.0
+      swingZMaxDegrees: 40.0
+      twistMinDegrees: 0.0
+      twistMaxDegrees: 0.0
+    - boneName: "shoulder.L"      # sternoclavicular: shrug/drop, protract/retract
+      type: Saddle
+      swingXMinDegrees: -10.0
+      swingXMaxDegrees: 40.0
+      swingZMinDegrees: -30.0
+      swingZMaxDegrees: 25.0
+      twistMinDegrees: -10.0
+      twistMaxDegrees: 10.0
+    - boneName: "shoulder.R"
+      type: Saddle
+      swingXMinDegrees: -10.0
+      swingXMaxDegrees: 40.0
+      swingZMinDegrees: -25.0
+      swingZMaxDegrees: 30.0
+      twistMinDegrees: -10.0
+      twistMaxDegrees: 10.0
+    - boneName: "upper_arm.L"     # glenohumeral: flex/extend, abduct/adduct, rotate
+      type: BallAndSocket
+      swingXMinDegrees: -50.0
+      swingXMaxDegrees: 170.0
+      swingZMinDegrees: -30.0
+      swingZMaxDegrees: 170.0
+      twistMinDegrees: -90.0
+      twistMaxDegrees: 90.0
+    - boneName: "upper_arm.R"
+      type: BallAndSocket
+      swingXMinDegrees: -50.0
+      swingXMaxDegrees: 170.0
+      swingZMinDegrees: -170.0
+      swingZMaxDegrees: 30.0
+      twistMinDegrees: -90.0
+      twistMaxDegrees: 90.0
+    - boneName: "forearm.L"       # humeroulnar hinge; the free shoulder sets the elbow's plane
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 145.0
+      allowTwist: true
+    - boneName: "forearm.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 145.0
+      allowTwist: true
+    - boneName: "hand.L"          # radiocarpal: flex/extend, radial/ulnar deviation
+      type: Condyloid
+      swingXMinDegrees: -70.0
+      swingXMaxDegrees: 75.0
+      swingZMinDegrees: -35.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -10.0
+      twistMaxDegrees: 10.0
+    - boneName: "hand.R"
+      type: Condyloid
+      swingXMinDegrees: -70.0
+      swingXMaxDegrees: 75.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 35.0
+      twistMinDegrees: -10.0
+      twistMaxDegrees: 10.0
+    - boneName: "thigh.L"         # acetabulum: flex/extend, abduct/adduct, rotate
+      type: BallAndSocket
+      swingXMinDegrees: -130.0
+      swingXMaxDegrees: 30.0
+      swingZMinDegrees: -60.0
+      swingZMaxDegrees: 35.0
+      twistMinDegrees: -40.0
+      twistMaxDegrees: 40.0
+    - boneName: "thigh.R"
+      type: BallAndSocket
+      swingXMinDegrees: -130.0
+      swingXMaxDegrees: 30.0
+      swingZMinDegrees: -35.0
+      swingZMaxDegrees: 60.0
+      twistMinDegrees: -40.0
+      twistMaxDegrees: 40.0
     - boneName: "shin.L"
       type: Hinge
       hingeAxis: [1.0, 0.0, 0.0]
@@ -200,19 +312,7 @@
       hingeAxis: [1.0, 0.0, 0.0]
       minAngleDegrees: 0.0
       maxHingeAngleDegrees: 150.0
-    - boneName: "forearm.L"
-      type: Hinge
-      hingeAxis: [1.0, 0.0, 0.0]
-      minAngleDegrees: 0.0
-      maxHingeAngleDegrees: 145.0
-      allowTwist: true             # the free shoulder sets the elbow's plane; only bend side and amount are limited
-    - boneName: "forearm.R"
-      type: Hinge
-      hingeAxis: [1.0, 0.0, 0.0]
-      minAngleDegrees: 0.0
-      maxHingeAngleDegrees: 145.0
-      allowTwist: true
-    - boneName: "foot.L"
+    - boneName: "foot.L"          # talocrural (ankle) hinge
       type: Hinge
       hingeAxis: [1.0, 0.0, 0.0]
       minAngleDegrees: -120.0
@@ -222,6 +322,202 @@
       hingeAxis: [1.0, 0.0, 0.0]
       minAngleDegrees: -110.0
       maxHingeAngleDegrees: 15.0
+    - boneName: "toe.L"           # metatarsophalangeal
+      type: Condyloid
+      swingXMinDegrees: -35.0
+      swingXMaxDegrees: 60.0
+      swingZMinDegrees: -10.0
+      swingZMaxDegrees: 10.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "toe.R"
+      type: Condyloid
+      swingXMinDegrees: -35.0
+      swingXMaxDegrees: 60.0
+      swingZMinDegrees: -10.0
+      swingZMaxDegrees: 10.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "thumb.01.L"      # carpometacarpal (thumb CMC): the classic saddle
+      type: Saddle
+      swingXMinDegrees: -35.0
+      swingXMaxDegrees: 35.0
+      swingZMinDegrees: -25.0
+      swingZMaxDegrees: 25.0
+      twistMinDegrees: -10.0
+      twistMaxDegrees: 10.0
+    - boneName: "thumb.02.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: -10.0
+      maxHingeAngleDegrees: 60.0
+    - boneName: "thumb.03.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: -10.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_index.01.L"    # metacarpophalangeal knuckle
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_index.02.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_index.03.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_middle.01.L"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_middle.02.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_middle.03.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_ring.01.L"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_ring.02.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_ring.03.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_pinky.01.L"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_pinky.02.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_pinky.03.L"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "thumb.01.R"
+      type: Saddle
+      swingXMinDegrees: -35.0
+      swingXMaxDegrees: 35.0
+      swingZMinDegrees: -25.0
+      swingZMaxDegrees: 25.0
+      twistMinDegrees: -10.0
+      twistMaxDegrees: 10.0
+    - boneName: "thumb.02.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: -10.0
+      maxHingeAngleDegrees: 60.0
+    - boneName: "thumb.03.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: -10.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_index.01.R"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_index.02.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_index.03.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_middle.01.R"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_middle.02.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_middle.03.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_ring.01.R"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_ring.02.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_ring.03.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
+    - boneName: "f_pinky.01.R"
+      type: Condyloid
+      swingXMinDegrees: -20.0
+      swingXMaxDegrees: 90.0
+      swingZMinDegrees: -20.0
+      swingZMaxDegrees: 20.0
+      twistMinDegrees: -5.0
+      twistMaxDegrees: 5.0
+    - boneName: "f_pinky.02.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 100.0
+    - boneName: "f_pinky.03.R"
+      type: Hinge
+      hingeAxis: [1.0, 0.0, 0.0]
+      minAngleDegrees: 0.0
+      maxHingeAngleDegrees: 80.0
   # Per-bone softness (the talk's "softness parameter for each bone", 12:47): the tip of each listed bone is a little
   # under-damped spring behind the final pose, so the arms wobble when he runs, turns, lands or changes animation, and
   # settle back onto the keys at rest. 0 = rigid, 1 = loosest (softFrequency). Parents first carry their children.

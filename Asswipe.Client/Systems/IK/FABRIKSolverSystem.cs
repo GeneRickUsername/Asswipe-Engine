@@ -52,6 +52,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     private float[] _lengths = new float[16];
     private Quaternion[] _worldRotations = new Quaternion[16];
     private FabrikJointLimit[] _limits = new FabrikJointLimit[16];
+    private Quaternion[] _restLocals = new Quaternion[16];
+    private readonly Dictionary<Entity, Quaternion> _restLocalCache = new();
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
@@ -337,7 +339,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             _limits[i] = TryGetConstraint(rigEntity, chain[i], out var constraint)
                 ? FabrikJointLimit.From(constraint, _worldRotations[i])
                 : default;
+            _restLocals[i] = _limits[i].UsesRestFrame ? RestLocalRotation(chain[i]) : Quaternion.Identity;
         }
+        FabrikSolver.PrepareRestFrames(_limits.AsSpan(0, n), _positions.AsSpan(0, n), _worldRotations.AsSpan(0, n), _restLocals.AsSpan(0, n), parentOfRootRotation);
 
         float totalLength = FabrikSolver.MeasureLengths(_positions.AsSpan(0, n), _lengths);
         if (totalLength <= FabrikSolver.Epsilon)
@@ -372,7 +376,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             spec.Iterations,
             spec.Tolerance,
             _limits.AsSpan(0, n),
-            _rootReference);
+            _rootReference,
+            spec.DistributeBend);
 
         if (result == FabrikSolver.Result.Skipped)
             return;
@@ -443,7 +448,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         _endDirection = dir;
         if (_limits[n - 1].Type == IKConstraintType.None || !TryGetConstraint(rigEntity, chain[n - 1], out var c)) return effectorWorld;
         if (!FabrikSolver.TryNormalize(_positions[n - 1] - _positions[n - 2], out var last) || !FabrikSolver.TryNormalize(dir, out dir)) return effectorWorld;
-        var limit = FabrikJointLimit.From(c, effectorWorld.Value);
+        // Hinge and cone axes ride on the target rotation; an anatomical joint's rest frame hangs from the solved last link.
+        var limit = _limits[n - 1].UsesRestFrame ? _limits[n - 1] : FabrikJointLimit.From(c, effectorWorld.Value);
         _limits[n - 1] = limit;
         Vector3 limited = FabrikSolver.ConstrainDirection(last, dir, limit);
         if (!FabrikSolver.IsFinite(limited)) return effectorWorld;
@@ -506,6 +512,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
             // local = world relative to the already-solved parent: world = local then parentWorld.
             Quaternion local = SafeNormalize(Quaternion.Concatenate(newWorld, Quaternion.Inverse(solvedParentWorld)));
+            // Anatomical joints inside the chain keep their twist range (the end bone's twist is its target's).
+            if (i < n - 1 && _limits[i].UsesRestFrame)
+                local = FabrikSolver.ClampTwist(local, _restLocals[i], _limits[i].TwistMin, _limits[i].TwistMax);
             if (FabrikSolver.IsFinite(local))
                 transform.Rotation = local;
 
@@ -545,5 +554,31 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         _lengths = new float[size];
         _worldRotations = new Quaternion[size];
         _limits = new FabrikJointLimit[size];
+        _restLocals = new Quaternion[size];
+    }
+
+    /// <summary>
+    /// A bone's rest rotation relative to its parent bone, from the two bind matrices (mesh space): what anatomical joint
+    /// limits are measured from. Identity when either bone has no bind pose.
+    /// </summary>
+    internal Quaternion RestLocalRotation(Entity bone)
+    {
+        if (_restLocalCache.TryGetValue(bone, out var cached)) return cached;
+        Quaternion result = Quaternion.Identity;
+        if (BindRotation(bone, out var child) && SkeletonHierarchy.TryGetParent(bone, out Entity parent) && BindRotation(parent, out var parentBind))
+            result = SafeNormalize(Quaternion.Concatenate(child, Quaternion.Inverse(parentBind)));
+        if (_restLocalCache.Count > 4096) _restLocalCache.Clear();
+        _restLocalCache[bone] = result;
+        return result;
+    }
+
+    private static bool BindRotation(Entity bone, out Quaternion rotation)
+    {
+        rotation = Quaternion.Identity;
+        if (!SkeletonHierarchy.IsAlive(bone) || !bone.Has<BoneComponent>()) return false;
+        var inverseBind = bone.Get<BoneComponent>().InverseBindMatrix;
+        if (!Matrix4x4.Invert(inverseBind, out var bind) || !Matrix4x4.Decompose(bind, out _, out var r, out _)) return false;
+        rotation = SafeNormalize(r);
+        return FabrikSolver.IsFinite(rotation);
     }
 }

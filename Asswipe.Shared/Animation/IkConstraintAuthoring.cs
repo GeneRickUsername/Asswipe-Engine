@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Animation;
@@ -242,6 +243,7 @@ public static class IkConstraintAuthoring
         Put("solver", s.Solver.ToString(), s.Solver != IKSolverKind.Auto, old => SameText(old, s.Solver.ToString()));
         Num("softReach", s.SoftReach);
         Put("avoidBody", "true", s.AvoidBody, old => SameText(old, "true"));
+        Put("distributeBend", "true", s.DistributeBend, old => SameText(old, "true"));
         Num("limbRadius", s.LimbRadius);
         Num("effectorConeDegrees", s.EffectorConeDegrees);
         item = it;
@@ -261,6 +263,7 @@ public static class IkConstraintAuthoring
         keys.Add(("tolerance", PrototypeFileWriter.F(s.Tolerance > 0f ? s.Tolerance : 1e-3f)));
         if (s.SoftReach != 0f) keys.Add(("softReach", PrototypeFileWriter.F(s.SoftReach)));
         if (s.AvoidBody) keys.Add(("avoidBody", "true"));
+        if (s.DistributeBend) keys.Add(("distributeBend", "true"));
         if (s.LimbRadius != 0f) keys.Add(("limbRadius", PrototypeFileWriter.F(s.LimbRadius)));
         if (s.TargetIsSocket) keys.Add(("targetIsSocket", "true"));
         if (s.EffectorSocketPosition != Vector3.Zero) keys.Add(("effectorSocketPosition", V(s.EffectorSocketPosition)));
@@ -296,6 +299,15 @@ public static class IkConstraintAuthoring
                 keys.Add(("minAngleDegrees", D(c.MinAngleDegrees)));
                 keys.Add(("maxHingeAngleDegrees", D(c.MaxHingeAngleDegrees)));
                 if (c.AllowTwist) keys.Add(("allowTwist", "true"));
+            }
+            else if (FabrikJointLimit.IsAnatomical(c.Type))
+            {
+                keys.Add(("swingXMinDegrees", D(c.SwingXMinDegrees)));
+                keys.Add(("swingXMaxDegrees", D(c.SwingXMaxDegrees)));
+                keys.Add(("swingZMinDegrees", D(c.SwingZMinDegrees)));
+                keys.Add(("swingZMaxDegrees", D(c.SwingZMaxDegrees)));
+                keys.Add(("twistMinDegrees", D(c.TwistMinDegrees)));
+                keys.Add(("twistMaxDegrees", D(c.TwistMaxDegrees)));
             }
 
             for (int k = 0; k < keys.Count; k++)

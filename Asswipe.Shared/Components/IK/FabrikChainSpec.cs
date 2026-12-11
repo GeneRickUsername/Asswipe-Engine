@@ -44,6 +44,12 @@ public struct FabrikChainSpec
     /// <summary>Limb thickness (m) added to the avoided capsules' radii.</summary>
     public float LimbRadius;
 
+    /// <summary>
+    /// FABRIK: share a turn toward the target along the whole chain before solving (spines), instead of letting FABRIK put
+    /// the bend next to the effector. Each joint takes an even part, held to its own limit.
+    /// </summary>
+    public bool DistributeBend;
+
     // ---- Full socket transform targets -------------------------------------------------------------------------
 
     /// <summary>
@@ -91,6 +97,7 @@ public struct FabrikChainSpec
         to.SoftReach = from.SoftReach;
         to.AvoidBody = from.AvoidBody;
         to.LimbRadius = from.LimbRadius;
+        to.DistributeBend = from.DistributeBend;
         to.EffectorSocketPosition = from.EffectorSocketPosition;
         to.EffectorSocketRotation = from.EffectorSocketRotation;
         to.EffectorConeDegrees = from.EffectorConeDegrees;

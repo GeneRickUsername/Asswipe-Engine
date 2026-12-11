@@ -97,6 +97,11 @@ public sealed partial class FABRIKSolverSystem
             case IKConstraintType.Cone:
                 settings.MaxBend = limit.MaxConeRadians;
                 break;
+            case var t when FabrikJointLimit.IsAnatomical(t):
+                // An anatomical middle joint bends in the pose's plane as far as its widest swing (the source joint's
+                // swing ranges are applied by LimitSource).
+                settings.MaxBend = MathF.Max(1e-3f, limit.MaxSwing);
+                break;
         }
 
         _capsules.Clear();
