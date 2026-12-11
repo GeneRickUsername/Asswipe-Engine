@@ -78,6 +78,15 @@ public struct HitReactionComponent : IComponent
     /// <summary>A knockdown-level blow to the head that rang it instead of dropping the body (HitReactionSystem sets it,
     /// KnockoutSystem takes it with the hit's damage and makes it a woozy stretch that ends out cold).</summary>
     [YamlIgnore] public bool HeadRung;
+    /// <summary>The stumble's push direction (world, across the ground), set by the blow.</summary>
+    [YamlIgnore] public System.Numerics.Vector3 StumbleDirection;
+    /// <summary>Going over after a lost stumble, or tripped over something behind it; seconds since.</summary>
+    [YamlIgnore] public bool Falling;
+    [YamlIgnore] public bool Tripped;
+    [YamlIgnore] public float TripTime;
+    /// <summary>How much the arms reach out to catch the fall (0..1), and which way it is going (world).</summary>
+    [YamlIgnore] public float Catch;
+    [YamlIgnore] public System.Numerics.Vector3 CatchDirection;
     [YamlIgnore] public float StillTime;
     [YamlIgnore] public float DownTime;
     /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>

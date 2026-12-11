@@ -125,6 +125,10 @@ public sealed partial class RagdollSystem
     public float HipStrategyBudget { get; set; } = 120f;
     /// <summary>What the ankles and hips can't cover (m) before it steps.</summary>
     public float StepThreshold { get; set; } = 0.025f;
+    /// <summary>While a blow has it stumbling (HitReactionComponent.Stumbling): share of the hip strategy it keeps and of
+    /// the step threshold, so it steps back instead of leaning the push out.</summary>
+    public float StumbleHipStrategy { get; set; } = 0.25f;
+    public float StumbleStepThreshold { get; set; } = 0.4f;
     /// <summary>Share of the external helpers taken away while the controller has the body: the root's pull across the
     /// ground (pose matching), and the upright servo.</summary>
     public float SimbiconAssistCut { get; set; } = 1f;
@@ -228,7 +232,10 @@ public sealed partial class RagdollSystem
         Vector3 p = ClampToCapsule(c, segA, segB, radius);
         Vector3 delta = c - p;
         float massScale = instance.Profile.TotalMass / 75f;
+        // Stumbling from a blow, the body steps rather than leaning it out: a weaker hip strategy and an earlier step.
+        bool stumbling = SkeletonHierarchy.IsAlive(instance.Rig) && instance.Rig.Has<HitReactionComponent>() && instance.Rig.Get<HitReactionComponent>().Stumbling;
         float hipCap = s.HipSpent < HipStrategyBudget * massScale ? HipStrategyTorque * massScale * strength / (mass * g) : 0f;
+        if (stumbling) hipCap *= StumbleHipStrategy;
         float dLen = delta.Length();
         Vector3 hipShift = dLen > hipCap && dLen > 1e-6f ? delta * (hipCap / dLen) : delta;
         s.Residual = (delta - hipShift).Length();
@@ -274,7 +281,7 @@ public sealed partial class RagdollSystem
 
         // ------------------------------------------------------------ SIMBICON FSM
         s.SinceLanding += dt;
-        if (s.Phase == SimbiconPhase.Stand && s.Residual > StepThreshold && (cL || cR) && s.Steps < SimbiconMaxSteps)
+        if (s.Phase == SimbiconPhase.Stand && s.Residual > StepThreshold * (stumbling ? StumbleStepThreshold : 1f) && (cL || cR) && s.Steps < SimbiconMaxSteps)
         {
             // Which leg: after a step the other one (SIMBICON alternates); a push to the side, the foot on that side; else the
             // rear foot (the one further from the capture point along the push).

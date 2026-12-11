@@ -159,6 +159,22 @@ public sealed class HitReactionSystem : EntitySystem
             return mode == RagdollMode.Limp ? HitReactionTier.Limp : HitReactionTier.Knockdown;
         }
 
+        // A hard blow (not yet a knockdown) to the body sends it back a couple of steps: the ragdoll stumble, its legs
+        // stepping after the push (SIMBICON), instead of the animated lean.
+        if (tier is HitReactionTier.Flinch or HitReactionTier.Partial && HardHitStumble && !IsHead(hit.Bone) && !reaction.KnockedDown
+            && decision.EffectiveImpulse >= reaction.KnockdownThreshold * HardHitShare
+            && CanStumble(target, hit, decision, out float hardStrength, out float hardHips))
+        {
+            float muscle = MathF.Max(reaction.KnockdownMuscle, 0.15f);
+            KnockDown(target, muscle);
+            StartStumble(target, decision with { Muscle = muscle }, hardStrength, hardHips);
+            PushStumble(target, hit, decision);
+            _ragdolls.QueueImpulse(target, hit.Bone, impulse * HardHitLimbShare, hit.Point);
+            HardHitStumbles++;
+            Record(target, decision, HitReactionTier.Knockdown);
+            return HitReactionTier.Knockdown;
+        }
+
         // A knockdown-level blow to the head doesn't drop the body at once: the head rings (KnockoutSystem's woozy stretch:
         // the body stumbles about for a few seconds losing its legs, then goes out cold). Only a launch-level one drops it.
         if (tier == HitReactionTier.Knockdown && RingHeads && IsHead(hit.Bone) && !reaction.KnockedDown
@@ -194,7 +210,8 @@ public sealed class HitReactionSystem : EntitySystem
                 {
                     KnockDown(target, decision.Muscle);
                     StartStumble(target, decision, stumbleStrength, stumbleHips);
-                    _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
+                    PushStumble(target, hit, decision);
+                    _ragdolls.QueueImpulse(target, hit.Bone, impulse * HardHitLimbShare, hit.Point);
                     if (StumbleLimbImpactShare > 0f) _ragdolls.QueueLimbImpact(target, impulse * StumbleLimbImpactShare);
                     break;
                 }
@@ -249,6 +266,7 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.Staggering = false; reaction.StaggerLeft = 0f; reaction.StaggerPush = Vector3.Zero;
         reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
         reaction.Struggling = false; reaction.StruggleRest = 0f;
+        reaction.Falling = false; reaction.Tripped = false; reaction.Catch = 0f; reaction.TripTime = 0f;
         reaction.StillTime = 0f;
         reaction.DownTime = 0f;
         reaction.Poise = 0f;
@@ -258,6 +276,34 @@ public sealed class HitReactionSystem : EntitySystem
     // =========================================================================================================
     // The stumble: an active ragdoll fighting to stay on its feet before it gives up and falls
     // =========================================================================================================
+
+    /// <summary>
+    /// Hard blows step the body back: one at <see cref="HardHitShare"/> of the knockdown threshold or more (below it, the
+    /// animated balance leans and takes the odd recovery step) goes to the ragdoll stumble like a knockdown-level one. Both
+    /// give the whole body a push the way the blow went, <see cref="StumblePushPerImpulse"/> m/s per N·s of effective
+    /// impulse, between <see cref="StumbleMinPush"/> and <see cref="StumbleMaxPush"/>: enough for a couple of steps (the
+    /// balance tests took 1-2 steps at 1.3 m/s and about 5 at 2 m/s). The struck bone gets <see cref="HardHitLimbShare"/>
+    /// of the blow on top (a full share spun the trunk off its legs).
+    /// </summary>
+    public bool HardHitStumble { get; set; } = true;
+    public float HardHitShare { get; set; } = 0.6f;
+    public float StumblePushPerImpulse { get; set; } = 0.035f;
+    public float StumbleMinPush { get; set; } = 1.4f;
+    public float StumbleMaxPush { get; set; } = 2.4f;
+    public float HardHitLimbShare { get; set; } = 0.35f;
+    /// <summary>Hard (below knockdown) blows that sent the body stumbling (tests, debug).</summary>
+    public int HardHitStumbles { get; private set; }
+
+    private void PushStumble(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision)
+    {
+        Vector3 dir = hit.Direction; dir.Y = 0f;
+        if (dir.LengthSquared() < 1e-6f) return;
+        dir = Vector3.Normalize(dir);
+        float speed = Math.Clamp(decision.EffectiveImpulse * StumblePushPerImpulse, StumbleMinPush, StumbleMaxPush);
+        Vector3 carried = target.Has<CombatMovementComponent>() ? target.Get<CombatMovementComponent>().Velocity : Vector3.Zero;
+        _ragdolls.QueueVelocity(target, carried + dir * speed);
+        if (target.Has<HitReactionComponent>()) target.Get<HitReactionComponent>().StumbleDirection = dir;
+    }
 
     /// <summary>Knockdown-level head blows ring the head (a woozy stumble, then out cold) instead of dropping the body.</summary>
     public bool RingHeads { get; set; } = true;
@@ -466,6 +512,15 @@ public sealed class HitReactionSystem : EntitySystem
             _ragdolls.AddBodyVelocity(entity, "thigh.R", Vector3.UnitY * (dv * 0.5f), Vector3.Zero);
         }
 
+        // Tripping: a foot going back into something low (a crate, a step, a body) catches on it while the rest of the
+        // body keeps going, and it goes over. A wall (something as high as the hips) it just backs into.
+        if (TripOver(entity, ref reaction, hips))
+        {
+            LastStumbleLoss = "tripped";
+            LoseStumble(ref reaction, ref ragdoll);
+            return false;
+        }
+
         bool tooFar = tilt > StumbleGiveUpTilt || height < reaction.StumbleHipHeight * StumbleGiveUpHeight;
         bool outOfTime = t >= StumbleSeconds;
         bool weak = LimbConditionComponent.GainOf(entity) * RagdollComponent.ConsciousFactor(ragdoll.Consciousness) < 0.25f;
@@ -505,9 +560,54 @@ public sealed class HitReactionSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Tripping: how far ahead of a foot (m, along the way the body moves) something catches it, at what height over
+    /// the foot the ray runs, how fast the hips must be moving (m/s), and the shove the upper body gets over it (m/s).</summary>
+    public float TripReach { get; set; } = 0.3f;
+    public float TripHeight { get; set; } = 0.12f;
+    public float TripMinSpeed { get; set; } = 0.3f;
+    public float TripTopple { get; set; } = 1.6f;
+    /// <summary>Trips so far (tests, debug).</summary>
+    public int Trips { get; private set; }
+
+    private bool TripOver(Entity entity, ref HitReactionComponent reaction, Vector3 hips)
+    {
+        if (!_ragdolls.TryGetBodyVelocity(entity, "hips", out var v)) return false;
+        Vector3 dir = new(v.X, 0f, v.Z);
+        float speed = dir.Length();
+        if (speed < TripMinSpeed) return false;
+        dir /= speed;
+        foreach (var foot in FeetBones)
+        {
+            if (!_ragdolls.TryGetDynamicBody(entity, foot, out _, out var at)) continue;
+            Vector3 from = at + Vector3.UnitY * TripHeight;
+            if (!Core.WorldQuery.RaycastWorld(from, dir, TripReach, out var low)) continue;
+            if (MathF.Abs(low.Normal.Y) > 0.6f) continue; // a slope or a step's top, not something in the way
+            // Something as high as the hips is a wall: it backs into it, it doesn't go over it.
+            Vector3 high = new(at.X, hips.Y + 0.1f, at.Z);
+            if (Core.WorldQuery.RaycastWorld(high, dir, TripReach + 0.4f, out _)) continue;
+            Trips++;
+            reaction.Tripped = true;
+            reaction.TripTime = 0f;
+            reaction.StumbleDirection = dir;
+            // The foot stops against it; the rest of the body carries on and goes over.
+            _ragdolls.TryGetBodyVelocity(entity, foot, out var fv);
+            _ragdolls.AddBodyVelocity(entity, foot, new Vector3(-fv.X, 0f, -fv.Z), Vector3.Zero);
+            Vector3 shove = dir * TripTopple;
+            _ragdolls.AddBodyVelocity(entity, "chest", shove, Vector3.Zero);
+            _ragdolls.AddBodyVelocity(entity, "head", shove, Vector3.Zero);
+            _ragdolls.AddBodyVelocity(entity, "spine", shove * 0.6f, Vector3.Zero);
+            return true;
+        }
+        return false;
+    }
+
+    private static readonly string[] FeetBones = { "foot.L", "foot.R" };
+
     private void LoseStumble(ref HitReactionComponent reaction, ref RagdollComponent ragdoll)
     {
         StumblesLost++;
+        reaction.Falling = true;
+        reaction.TripTime = 0f;
         reaction.Stumbling = false;
         reaction.StillTime = 0f;
         ragdoll.Muscle = reaction.StumbleFallMuscle;
@@ -607,6 +707,7 @@ public sealed class HitReactionSystem : EntitySystem
 
         reaction.DownTime += dt;
         ref var ragdoll = ref entity.Get<RagdollComponent>();
+        StepCatch(entity, ref reaction, ref ragdoll, dt);
         if (reaction.Stumbling)
         {
             // Still fighting to stay up: no getting-up logic until it has either caught itself or gone down.
@@ -1038,6 +1139,7 @@ public sealed class HitReactionSystem : EntitySystem
             if (r.KnockedDown && r.Righting > 0.001f)
                 ev.BlendPose(r.RightingKind == GetUpKind.FaceUp ? "GetUp_FaceUp" : "GetUp_FaceDown", r.Righting);
             if (r.KnockedDown && r.Stumbling) PoseStumble(ev, r.StumbleTime);
+            if (r.KnockedDown && r.Catch > 0.01f) PoseCatch(ev, r);
         }
         if (ev.Stage != PoseEvaluationStage.Overlay || !_flinches.TryGetValue(ev.RootEntity, out var flinch)) return;
         // Fully ragdolled the flinch has no business in the motors' target (the hit already moved the bodies).
@@ -1076,6 +1178,76 @@ public sealed class HitReactionSystem : EntitySystem
                 RigPoseMath.RotateBoneInCharSpace(rig, th, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, 18f * w * deg));
             if (_stumbleBones.TryGetValue(shin, out var sh))
                 RigPoseMath.RotateBoneInCharSpace(rig, sh, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -30f * w * deg));
+        }
+    }
+
+    /// <summary>
+    /// Catching the fall: the arms go out the way the body is going over, straight out in front (<see cref="CatchPose"/>)
+    /// falling forward, reaching back and down falling backward, the near arm out falling sideways. It starts as the
+    /// stumble's lean passes <see cref="CatchFromTilt"/> and holds while the body falls, for <see cref="CatchSeconds"/>
+    /// after a lost stumble or a trip. The ragdoll's motors track it, so the hands really meet the floor first.
+    /// </summary>
+    public string CatchPose { get; set; } = "Fall_Brace";
+    public float CatchFromTilt { get; set; } = 14f;
+    public float CatchSeconds { get; set; } = 1.2f;
+    public float CatchBackDegrees { get; set; } = 75f;
+    public float CatchSideDegrees { get; set; } = 70f;
+    public float CatchMuscle { get; set; } = 0.55f;
+
+    /// <summary>The falling direction and how much the arms catch (0..1), each frame of a stumble or the fall after it.</summary>
+    private void StepCatch(Entity entity, ref HitReactionComponent reaction, ref RagdollComponent ragdoll, float dt)
+    {
+        float want = 0f;
+        Vector3 dir = reaction.StumbleDirection;
+        if (_ragdolls.TryGetDynamicBody(entity, "hips", out _, out var hips) && _ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chest))
+        {
+            Vector3 lean = chest - hips; lean.Y = 0f;
+            Vector3 axis = chest - hips;
+            float tilt = axis.LengthSquared() > 1e-6f ? MathF.Acos(Math.Clamp(Vector3.Normalize(axis).Y, -1f, 1f)) * 180f / MathF.PI : 0f;
+            if (lean.LengthSquared() > 1e-4f) dir = Vector3.Normalize(lean);
+            if (reaction.Stumbling)
+                want = Math.Clamp((tilt - CatchFromTilt) / MathF.Max(1f, StumbleGiveUpTilt - CatchFromTilt), 0f, 1f);
+        }
+        if (reaction.Falling || reaction.Tripped)
+        {
+            reaction.TripTime += dt;
+            bool moving = _ragdolls.RootBodySpeed(entity) > 0.4f;
+            if (reaction.TripTime < CatchSeconds && (moving || reaction.TripTime < 0.4f)) want = 1f;
+            else { reaction.Falling = false; reaction.Tripped = false; }
+        }
+        float awake = RagdollComponent.ConsciousFactor(ragdoll.Consciousness) * LimbConditionComponent.GainOf(entity);
+        want *= Math.Clamp(awake * 1.5f, 0f, 1f);
+        reaction.CatchDirection = dir;
+        reaction.Catch += (want - reaction.Catch) * MathF.Min(1f, dt * (want > reaction.Catch ? 14f : 4f));
+        if (reaction.Catch > 0.05f) ragdoll.Muscle = MathF.Max(ragdoll.Muscle, CatchMuscle * reaction.Catch * awake);
+    }
+
+    private void PoseCatch(in PoseEvaluationEvent ev, in HitReactionComponent r)
+    {
+        Entity rig = ev.RootEntity;
+        if (!rig.Has<TransformComponent>()) return;
+        Vector3 local = Vector3.Transform(r.CatchDirection, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation)); // +Z forward, +X left
+        float w = Math.Clamp(r.Catch, 0f, 1f);
+        float fwd = local.Z, left = local.X;
+        float len = MathF.Sqrt(fwd * fwd + left * left);
+        if (len < 1e-3f) { fwd = -1f; left = 0f; len = 1f; } // no lean yet: a blow sends it back
+        fwd /= len; left /= len;
+        SkeletonHierarchy.BuildBoneNameMap(rig, _stumbleBones);
+        const float deg = MathF.PI / 180f;
+        if (fwd > 0f) ev.BlendPose(CatchPose, w * fwd);
+        if (fwd < 0f)
+        {
+            // Backward: both arms reach back and down behind the hips, elbows nearly straight.
+            float back = CatchBackDegrees * w * -fwd;
+            if (_stumbleBones.TryGetValue("upper_arm.L", out var ul)) RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -back * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -15f * w * deg));
+            if (_stumbleBones.TryGetValue("upper_arm.R", out var ur)) RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -back * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 15f * w * deg));
+        }
+        if (MathF.Abs(left) > 0.2f)
+        {
+            // Sideways: the arm on that side goes out to meet the floor.
+            float side = CatchSideDegrees * w * MathF.Abs(left);
+            if (left > 0f && _stumbleBones.TryGetValue("upper_arm.L", out var ul)) RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -side * deg));
+            if (left < 0f && _stumbleBones.TryGetValue("upper_arm.R", out var ur)) RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * deg));
         }
     }
 
