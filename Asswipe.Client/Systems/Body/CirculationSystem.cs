@@ -31,6 +31,7 @@ namespace Asswipe.Client.Systems.Body;
 public sealed class CirculationSystem : EntitySystem
 {
     [Dependency] private BodySystem _body = default!;
+    [Dependency] private Asswipe.Shared.Systems.Body.FluidSystem _fluids = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -52;
@@ -313,9 +314,10 @@ public sealed class CirculationSystem : EntitySystem
         c.Bleeding += add;
     }
 
-    /// <summary>Refills the blood and stops the bleeding (respawn, editor reset).</summary>
+    /// <summary>Refills the blood and stops the bleeding (respawn, editor reset); the body's fluids go back to how they started.</summary>
     public void Restore(Entity rig)
     {
+        _fluids.Restore(rig);
         if (!rig.Has<CirculationComponent>()) return;
         ref var c = ref rig.Get<CirculationComponent>();
         c.Blood = c.MaxBlood;
