@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -87,7 +87,7 @@ public sealed partial class CombatActionSystem
                 if (dist < 0f) dist = NearestOpponent(e, out _);
                 if (dist >= m.MinRange && dist <= m.MaxRange) { score = 10f; goto scored; }
             }
-            if (m.Input != input) continue;
+            if (w.InputOf(m) != input) continue;
             if (m.Direction == MoveDirection.Any) score = 1f;
             else if (m.Direction == dir || (m.Direction == MoveDirection.Side && dir is MoveDirection.Left or MoveDirection.Right)) score = 3f;
             else continue;
@@ -170,6 +170,8 @@ public sealed partial class CombatActionSystem
         a.Blocking = false;
         a.ComboIndex = index;
         a.HeavyAttack = false;
+        a.Countering = false;
+        a.AimOverride = null;
         a.ChainQueued = a.ThrowQueued = false;
         a.ChainCount = chained ? a.ChainCount + 1 : 1;
         a.StrikeRate = 1f;
@@ -430,7 +432,8 @@ public sealed partial class CombatActionSystem
 
         // Strength against strength, each limb as strong as its condition and the pain leave it (a hurt arm guards and
         // strikes weaker on its side). A shin holds half again what a forearm does.
-        float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, LimbOf(atk.Limb));
+        float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, LimbOf(atk.Limb))
+                       * (a.HeavyAttack ? HeavyPowerScale : 1f);
         Limb holdLimb = checkedLeg ? (IsLeftBone(hit.Bone) ? Limb.LegL : Limb.LegR) : (armName.EndsWith(".L", StringComparison.Ordinal) ? Limb.ArmL : Limb.ArmR);
         float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb)
                      * (checkedLeg ? ShinHoldScale : 1f);
@@ -488,6 +491,7 @@ public sealed partial class CombatActionSystem
             if (arm != Entity.Null && !checkedLeg)
                 _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, strikeMass * vIn * 0.15f, 0f, HitFlags.Blocked));
             Stagger(e, 0.35f + 0.65f * (-k), 0f);
+            BlockedBy(e, target, checkedLeg ? hit.Bone : armName, 0f);
             // The rebound: the striking chain goes physical for a moment, thrown back along the blow at the rebound speed.
             if (PhysicalStrikes) DeflectStrike(e, atk, dir, strikeMass * back / MathF.Max(1e-3f, DeflectShare), hit.Point);
             // The guard took the stop and the throw-back: the defender's balance gets the momentum difference, which is less
@@ -537,6 +541,7 @@ public sealed partial class CombatActionSystem
             _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.25f, 0f, HitFlags.Blocked));
         // The guard takes the blow's weight: the defender is pushed back on its feet.
         _balance.Push(target, dir * (input.Momentum * 0.45f / MathF.Max(20f, MassOf(target))));
+        BlockedBy(e, target, railDef.Bone.Length > 0 ? railDef.Bone : armName, bindTime / MathF.Max(0.1f, a.Speed));
         TryBindPoint(e, out var p);
         _lastClash = (ClashOutcome.Bind, ratio, p);
         return true;

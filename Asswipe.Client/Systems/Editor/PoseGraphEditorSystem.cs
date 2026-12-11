@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Text;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -208,7 +208,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     {
         _weapons.Clear();
         foreach (var w in Proto.EnumeratePrototypes<CombatWeaponPrototype>())
-            if (!w.IsRanged && (w.HasMoves || w.Combo.Count > 0 || w.Heavy != null)) _weapons.Add(w.ID);
+            if (!w.IsRanged && w.HasMoves) _weapons.Add(w.ID);
         _weapons.Sort(StringComparer.OrdinalIgnoreCase);
         // Fists (the player's unarmed move map) first.
         if (_weapons.Remove(DefaultWeapon)) _weapons.Insert(0, DefaultWeapon);

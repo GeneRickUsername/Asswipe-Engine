@@ -207,10 +207,19 @@ public sealed class AiSystem : EntitySystem
         // Strike on a rhythm when in reach (the move map picks the kick by range on its own).
         ai.AttackTimer -= dt;
         if (ai.State != AiState.Fight && !(dist < 2.2f && visible)) return;
-        if (ai.AttackTimer > 0f || a.State is CombatActionState.Staggered or CombatActionState.Bound) return;
+        // Held in a bind (or just blocked a blow): sometimes answer with a counter, at the arm (attack) or the head (heavy).
+        if (a.CounterWindow > 0f && a.CounterFrom != Entity.Null && !a.BindAttacker && a.State is CombatActionState.Bound or CombatActionState.Idle
+            && _random.NextSingle() < dt * 4f)
+        {
+            if (_random.Next(2) == 0) a.Intent.Attack = true; else a.Intent.Heavy = true;
+            a.Intent.Direction = MoveDirection.Neutral;
+            return;
+        }
+        if (ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered or CombatActionState.Bound) return;
+        // Attack throws a strike straight out; heavy loads a windup from the guard first (a heavy blow), sideways the hook.
         float roll = _random.NextSingle();
         if (roll < 0.55f) { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }
-        else if (roll < 0.8f) { a.Intent.Attack = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
+        else if (roll < 0.8f) { a.Intent.Heavy = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
         else { a.Intent.Heavy = true; a.Intent.Direction = MoveDirection.Neutral; }
         ai.AttackTimer = ai.AttackIntervalMin + (ai.AttackIntervalMax - ai.AttackIntervalMin) * _random.NextSingle();
     }

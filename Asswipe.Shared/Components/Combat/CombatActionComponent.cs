@@ -1,4 +1,4 @@
-using YamlDotNet.Serialization;
+﻿using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Combat;
 
@@ -132,6 +132,20 @@ public struct CombatActionComponent : IComponent
     /// into the weapon's graph (-1: the guard).</summary>
     [YamlIgnore] public int PoseFrom;
     [YamlIgnore] public int PoseTo;
+    /// <summary>Seconds left in which this fighter can't start or queue a blow: its last blow was blocked, so it can't
+    /// cancel the defender's block with another strike (CombatActionSystem's block lockout).</summary>
+    [YamlIgnore] public float BlockedLockout;
+    /// <summary>The counter window: seconds left in which a press, during the bind or the block that just stopped
+    /// <see cref="CounterFrom"/>'s blow, throws a counter with the free hand (<see cref="CounterHand"/>), and the
+    /// attacker's bone that blow was thrown with (the limb a light counter goes for).</summary>
+    [YamlIgnore] public float CounterWindow;
+    [YamlIgnore] public Entity CounterFrom;
+    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackLimb CounterHand;
+    [YamlIgnore] public string? CounterLimbBone;
+    /// <summary>The vital spot (or bone) the current blow aims at instead of its own <c>aim</c> (a counter at a limb).</summary>
+    [YamlIgnore] public string? AimOverride;
+    /// <summary>The current blow is a counter (thrown from a bind or block).</summary>
+    [YamlIgnore] public bool Countering;
 
     public CombatActionComponent()
     {
@@ -147,6 +161,7 @@ public struct CombatActionComponent : IComponent
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
+        BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;

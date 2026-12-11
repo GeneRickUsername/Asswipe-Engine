@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -10,7 +10,9 @@ namespace Asswipe.Client.Systems.Combat;
 /// The pose graph (<see cref="CombatWeaponPrototype.PoseGraph"/>): fighting is moving from pose to pose.
 /// <list type="bullet">
 /// <item>At the <b>guard</b>, a press picks a pose from the guard's pool by its button, the direction held and the range
-/// (<see cref="PickMove"/>): a strike goes straight out (the move into it is the hit window), a windup loads first.</item>
+/// (<see cref="PickMove"/>): attack picks a strike, which goes straight out (the move into it is the hit window); heavy
+/// picks a windup, which loads first. A windup loaded from the guard is a <b>heavy attack</b>
+/// (<see cref="HeavyMassScale"/>, <see cref="HeavyPowerScale"/>).</item>
 /// <item>A <b>windup</b> carries on by itself into the first strike in its pool.</item>
 /// <item>A <b>strike</b> that is out holds for its <see cref="AttackDefinition.Hold"/>; a press (queued at any point of the
 /// blow) then moves it on to a pose from the strike's own, smaller pool, which can be another strike, a windup or a
@@ -26,6 +28,11 @@ public sealed partial class CombatActionSystem
 {
     /// <summary>Last pose transition (tests, debug): from, to, and its time (s at agility 1001).</summary>
     public (string From, string To, float Time) LastPoseStep { get; private set; } = (string.Empty, string.Empty, 0f);
+    /// <summary>The last windup thrown from the guard as a heavy attack (tests, debug).</summary>
+    public string LastHeavy { get; private set; } = string.Empty;
+    /// <summary>A heavy attack (a windup from the guard) swings this much more mass, and drives this much harder into a guard.</summary>
+    public float HeavyMassScale = 1.6f;
+    public float HeavyPowerScale = 1.35f;
 
     private static int GuardIndex(CombatWeaponPrototype w)
     {
@@ -145,6 +152,10 @@ public sealed partial class CombatActionSystem
             int strikeIndex = strike != null ? w.PoseIndex(strike.Name) : -1;
             if (strikeIndex < 0) return;
             StartMove(e, ref a, w, strikeIndex, chained);
+            // Loaded from the guard, the blow is a heavy one (more mass and drive behind it); loaded on from a strike in a
+            // chain it is not.
+            a.HeavyAttack = CombatWeaponPrototype.IsHeavyStart(Node(w, fromIndex), node);
+            if (a.HeavyAttack) LastHeavy = node.Name;
             Enter(ref a, CombatActionState.Windup, MathF.Max(0.02f, t));
         }
         else

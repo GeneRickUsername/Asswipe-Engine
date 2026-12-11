@@ -3,12 +3,12 @@
 #   guardStrength   = biggest momentum the guard holds before it breaks
 #   parryWindow     = seconds after raising the guard in which a melee or thrown hit is deflected (attacker staggers)
 #   shieldLayers    = what a blocked bullet, arrow or blade has to get through first (outermost first)
-# Combo attacks: windup / active / recovery seconds. Pressing attack in the chain window plays the next one; pressing
-# throw during recovery chains a cut into a throw (cut-to-throw) with a short windup and a faster release.
-# Attack animation: upper / lower are pose overrides for the arms and spine / the legs (Assets/Prototypes/Poses), each a
-# windup pose eased in over the windup and a strike pose snapped to over the active window. Leave one out to keep the
-# locomotion's half (a jab on the move keeps the walking legs). limb (HandR, HandL, FootR, FootL, KneeR, KneeL, ElbowR, ElbowL; default HandR) is what
-# lands the blow: the hit sweep follows that limb (plus the weapon's length past the hand) instead of a cast ahead.
+# Every melee weapon fights from its poseGraph (see Fists for the full description). Attack (light) throws a strike
+# straight out of the pool it is at; heavy loads a windup first, and a windup loaded from the guard is a heavy attack
+# (more mass behind it, more drive into a guard). Pressing throw during a strike's recovery chains it into a throw
+# (cut-to-throw). limb (HandR, HandL, FootR, FootL, KneeR, KneeL, ElbowR, ElbowL; default HandR) is what lands the blow:
+# the hit sweep follows that limb (plus the weapon's length past the hand). aim: None keeps a weapon's swing on its
+# pose's own line. Guns and bows have no melee graph: their buttons fire.
 
 - type: combatWeapon
   id: Fists
@@ -23,17 +23,13 @@
   guardAbsorb: 0.35
   guardStrength: 14
   parryWindow: 0.12
-  combo:
-  - { name: Jab, windup: 0.1, active: 0.12, recovery: 0.2, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, limb: HandL, upper: { windup: Atk_Guard, strike: Atk_Jab } }
-  - { name: Cross, windup: 0.12, active: 0.14, recovery: 0.24, damageScale: 1.0, lunge: 0.15, upper: { windup: Atk_CrossWindup, strike: Atk_Cross } }
-  - { name: Hook, windup: 0.16, active: 0.15, recovery: 0.3, speedScale: 1.15, damageScale: 1.3, height: High, lunge: 0.2, upper: { windup: Atk_HookWindup, strike: Atk_Hook } }
-  heavy: { name: Kick, windup: 0.24, active: 0.16, recovery: 0.4, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, limb: FootR, upper: { windup: Atk_KickGuard, strike: Atk_KickGuard }, lower: { windup: Atk_KickChamber, strike: Atk_KickExtend } }
-  # The pose graph (replaces combo/heavy above). Fighting is moving from pose to pose, never picking a packed sequence:
+  # The pose graph. Fighting is moving from pose to pose, never picking a packed sequence:
   # each node is one pose ("pose" on the upper body, "legs" on the legs) and "next" is the pool of poses it can go to.
   # - stage: Guard (the stance it fights from), Windup (loads, then carries on into the first Strike in its pool by
   #   itself), Strike (a blow: the move into it is the hit window), Recovery (a pose a blow can settle into).
-  # - From the guard a press picks from the guard's pool by its button ("input": Light = attack, Heavy = heavy), the
-  #   direction held ("direction") and the range to the opponent ("minRange"/"maxRange": in range, either button).
+  # - From the guard a press picks from the guard's pool by its button (attack picks a Strike, heavy picks a Windup; a
+  #   windup loaded from the guard is a heavy attack), the direction held ("direction") and the range to the opponent
+  #   ("minRange"/"maxRange": in range, either button).
   # - A strike that is out holds for "hold" seconds; a press then moves it on to a pose from its own, smaller pool.
   #   Nothing pressed, it goes back to "returnTo" (default Guard).
   # - "time" is how long (seconds at agility 1001) it takes to move INTO a pose; "times: { Pose: s }" on a node overrides
@@ -45,12 +41,12 @@
   poseGraph:
   - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, next: [Jab, CrossWindup, HookWindup, KickChamber] }
   # Jab: straight out from the guard. (A second, different jab pose, e.g. Atk_JabAlt, would go in its pool.)
-  - { name: Jab, stage: Strike, pose: Atk_Jab, time: 0.2, hold: 0.05, input: Light, aim: Jaw, limb: HandL, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, power: 0.7, bindTime: 0.3, bodyShare: 0.02, times: { Guard: 0.16 }, next: [CrossWindup, HookWindup, Cross, Hook] }
-  - { name: CrossWindup, stage: Windup, pose: Atk_CrossWindup, time: 0.2, input: Heavy, next: [Cross] }
+  - { name: Jab, stage: Strike, pose: Atk_Jab, time: 0.2, hold: 0.05, aim: Jaw, limb: HandL, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, power: 0.7, bindTime: 0.3, bodyShare: 0.02, times: { Guard: 0.16 }, next: [CrossWindup, HookWindup, Cross, Hook] }
+  - { name: CrossWindup, stage: Windup, pose: Atk_CrossWindup, time: 0.2, next: [Cross] }
   - { name: Cross, stage: Strike, pose: Atk_Cross, time: 0.14, hold: 0.06, aim: Jaw, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bindTime: 0.4, bodyShare: 0.05, next: [Jab, HookWindup, KickChamber] }
-  - { name: HookWindup, stage: Windup, pose: Atk_HookWindup, time: 0.18, input: Light, direction: Side, next: [Hook] }
+  - { name: HookWindup, stage: Windup, pose: Atk_HookWindup, time: 0.18, direction: Side, next: [Hook] }
   - { name: Hook, stage: Strike, pose: Atk_Hook, time: 0.15, hold: 0.07, aim: Temple, height: High, speedScale: 1.15, damageScale: 1.3, lunge: 0.2, power: 1.1, bindTime: 0.4, bodyShare: 0.045, times: { Guard: 0.26 }, next: [Jab, CrossWindup] }
-  - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, legs: Atk_KickChamber, time: 0.28, input: Heavy, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, next: [KickExtend] }
+  - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, legs: Atk_KickChamber, time: 0.28, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, next: [KickExtend] }
   - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, legs: Atk_KickExtend, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, power: 1.6, bindTime: 0.35, times: { Guard: 0.32 }, next: [] }
   # Procedural block: it takes guardRaiseTime (at agility 1001) for the forearm (high blows) or shin (low blows) to go
   # out into the blow's line, and only blocks once there. The limbs meet and the blow is slowed by attacker strength x
@@ -80,10 +76,13 @@
   guardAbsorb: 0.2
   guardStrength: 12
   parryWindow: 0
-  combo:
-  - { name: Swipe, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.3, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
-  - { name: Swipe2, windup: 0.2, active: 0.12, recovery: 0.5, damageScale: 1.2, lunge: 0.3, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
-  heavy: { name: Pounce, windup: 0.45, active: 0.15, recovery: 0.7, speedScale: 1.3, damageScale: 1.8, lunge: 1.2, upper: { windup: Atk_OverheadWindup, strike: Atk_Overhead }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.25, next: [Swipe, PounceWindup, Swipe2Windup] }
+  - { name: Swipe, stage: Strike, pose: Atk_Slash, time: 0.12, hold: 0.08, aim: None, lunge: 0.3, times: { Guard: 0.32 }, next: [Swipe2, Swipe2Windup] }
+  - { name: Swipe2Windup, stage: Windup, pose: Atk_BackslashWindup, time: 0.2, direction: Side, next: [Swipe2] }
+  - { name: Swipe2, stage: Strike, pose: Atk_Backslash, time: 0.12, hold: 0.08, aim: None, damageScale: 1.2, lunge: 0.3, times: { Guard: 0.42 }, next: [Swipe] }
+  - { name: PounceWindup, stage: Windup, pose: Atk_OverheadWindup, legs: Atk_LungeReady, time: 0.45, next: [Pounce] }
+  - { name: Pounce, stage: Strike, pose: Atk_Overhead, legs: Atk_Lunge, time: 0.15, hold: 0.1, aim: None, speedScale: 1.3, damageScale: 1.8, lunge: 1.2, times: { Guard: 0.6 }, next: [] }
 
 - type: combatWeapon
   id: Sword
@@ -101,22 +100,17 @@
   parryWindow: 0.18
   throwable: true
   throwSpeed: 13
-  combo:
-  - { name: Slash, windup: 0.1, active: 0.1, recovery: 0.22, lunge: 0.2, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
-  - { name: Backslash, windup: 0.1, active: 0.1, recovery: 0.24, damageScale: 1.05, lunge: 0.2, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
-  - { name: Thrust, windup: 0.16, active: 0.1, recovery: 0.32, speedScale: 1.1, damageScale: 1.3, wound: Piercing, lunge: 0.45, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
-  # Pose chain: each step blends in from the one before over its own duration. Strike steps are the hit window.
-  heavy:
-    name: Overhead
-    speedScale: 1.15
-    damageScale: 1.7
-    height: High
-    lunge: 0.3
-    return: 0.3
-    steps:
-    - { pose: Atk_OverheadWindup, legs: Atk_LungeReady, duration: 0.28, hold: 0.06, ease: Out }
-    - { pose: Atk_Overhead, legs: Atk_Lunge, duration: 0.1, ease: In, strike: true }
-    - { pose: Atk_Guard, legs: Atk_Lunge, duration: 0.25, ease: Out }
+  # Attack slashes straight out; heavy loads the overhead from the guard (forward: the thrust). Slash, backslash and
+  # thrust chain into each other.
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, next: [Slash, OverheadWindup, ThrustWindup] }
+  - { name: Slash, stage: Strike, pose: Atk_Slash, time: 0.1, hold: 0.05, aim: None, lunge: 0.2, times: { Guard: 0.17 }, next: [Backslash, BackslashWindup, ThrustWindup] }
+  - { name: BackslashWindup, stage: Windup, pose: Atk_BackslashWindup, time: 0.1, next: [Backslash] }
+  - { name: Backslash, stage: Strike, pose: Atk_Backslash, time: 0.1, hold: 0.05, aim: None, damageScale: 1.05, lunge: 0.2, times: { Guard: 0.19 }, next: [Thrust, ThrustWindup, Slash] }
+  - { name: ThrustWindup, stage: Windup, pose: Atk_ThrustWindup, legs: Atk_LungeReady, time: 0.16, direction: Forward, next: [Thrust] }
+  - { name: Thrust, stage: Strike, pose: Atk_Thrust, legs: Atk_Lunge, time: 0.1, hold: 0.06, aim: None, speedScale: 1.1, damageScale: 1.3, wound: Piercing, lunge: 0.45, times: { Guard: 0.26 }, next: [Slash] }
+  - { name: OverheadWindup, stage: Windup, pose: Atk_OverheadWindup, legs: Atk_LungeReady, time: 0.28, next: [Overhead] }
+  - { name: Overhead, stage: Strike, pose: Atk_Overhead, legs: Atk_Lunge, time: 0.1, hold: 0.06, aim: None, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3, times: { Guard: 0.3 }, next: [] }
 
 - type: combatWeapon
   id: Knife
@@ -134,9 +128,11 @@
   parryWindow: 0.12
   throwable: true
   throwSpeed: 17
-  combo:
-  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, wound: Piercing, lunge: 0.15, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust } }
-  - { name: Slash, windup: 0.07, active: 0.07, recovery: 0.16, lunge: 0.15, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.15, next: [Stab, SlashWindup] }
+  - { name: Stab, stage: Strike, pose: Atk_Thrust, time: 0.07, hold: 0.04, aim: None, wound: Piercing, lunge: 0.15, times: { Guard: 0.1 }, next: [Slash, SlashWindup] }
+  - { name: SlashWindup, stage: Windup, pose: Atk_SlashWindup, time: 0.07, next: [Slash] }
+  - { name: Slash, stage: Strike, pose: Atk_Slash, time: 0.07, hold: 0.04, aim: None, lunge: 0.15, times: { Guard: 0.12 }, next: [Stab] }
 
 # Stack of throwing knives: each throw spends one; empty means the slot falls back to fists.
 - type: combatWeapon
@@ -153,8 +149,10 @@
   count: 6
   throwable: true
   guardStrength: 8
-  combo:
-  - { name: Stab, windup: 0.06, active: 0.07, recovery: 0.14, wound: Piercing, lunge: 0.1, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust } }
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.15, next: [Stab, StabWindup] }
+  - { name: StabWindup, stage: Windup, pose: Atk_ThrustWindup, time: 0.06, next: [Stab] }
+  - { name: Stab, stage: Strike, pose: Atk_Thrust, time: 0.07, hold: 0.04, aim: None, wound: Piercing, lunge: 0.1, times: { Guard: 0.1 }, next: [] }
 
 - type: combatWeapon
   id: Hammer
@@ -172,10 +170,13 @@
   parryWindow: 0.1
   throwable: true
   throwSpeed: 9
-  combo:
-  - { name: Swing, windup: 0.25, active: 0.12, recovery: 0.4, lunge: 0.2, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
-  - { name: Upswing, windup: 0.28, active: 0.12, recovery: 0.45, damageScale: 1.1, lunge: 0.2, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }
-  heavy: { name: Slam, windup: 0.55, active: 0.15, recovery: 0.7, speedScale: 1.2, damageScale: 1.6, height: High, lunge: 0.35, upper: { windup: Atk_OverheadWindup, strike: Atk_Overhead }, lower: { windup: Atk_LungeReady, strike: Atk_Lunge } }
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.3, next: [Swing, SlamWindup, UpswingWindup] }
+  - { name: Swing, stage: Strike, pose: Atk_Slash, time: 0.12, hold: 0.08, aim: None, lunge: 0.2, times: { Guard: 0.32 }, next: [Upswing, UpswingWindup] }
+  - { name: UpswingWindup, stage: Windup, pose: Atk_BackslashWindup, time: 0.28, direction: Side, next: [Upswing] }
+  - { name: Upswing, stage: Strike, pose: Atk_Backslash, time: 0.12, hold: 0.08, aim: None, damageScale: 1.1, lunge: 0.2, times: { Guard: 0.37 }, next: [Swing] }
+  - { name: SlamWindup, stage: Windup, pose: Atk_OverheadWindup, legs: Atk_LungeReady, time: 0.55, next: [Slam] }
+  - { name: Slam, stage: Strike, pose: Atk_Overhead, legs: Atk_Lunge, time: 0.15, hold: 0.1, aim: None, speedScale: 1.2, damageScale: 1.6, height: High, lunge: 0.35, times: { Guard: 0.6 }, next: [] }
 
 # Offhand shield: steel boss and facing over a wooden board. Stops pistol rounds and arrows (not rifle rounds),
 # absorbs most melee, and its bash is a short blunt shove.
@@ -195,8 +196,10 @@
   shieldLayers:
   - { material: MildSteel, thicknessMm: 2.5 }
   - { material: Wood, thicknessMm: 18 }
-  combo:
-  - { name: Bash, windup: 0.12, active: 0.1, recovery: 0.3, lunge: 0.35, limb: HandL, upper: { windup: Atk_BashWindup, strike: Atk_Bash } }
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.2, next: [Bash, BashWindup] }
+  - { name: BashWindup, stage: Windup, pose: Atk_BashWindup, time: 0.12, next: [Bash] }
+  - { name: Bash, stage: Strike, pose: Atk_Bash, time: 0.1, hold: 0.06, aim: None, lunge: 0.35, limb: HandL, times: { Guard: 0.24 }, next: [] }
 
 - type: combatWeapon
   id: Pistol
@@ -211,8 +214,6 @@
   baseDamage: 12
   damageType: Blunt
   guardStrength: 10
-  combo:
-  - { name: PistolWhip, windup: 0.1, active: 0.08, recovery: 0.25, lunge: 0.15, upper: { windup: Atk_SlashWindup, strike: Atk_Slash } }
 
 - type: combatWeapon
   id: Rifle
@@ -228,8 +229,6 @@
   baseDamage: 20
   damageType: Blunt
   guardStrength: 20
-  combo:
-  - { name: ButtStroke, windup: 0.18, active: 0.1, recovery: 0.35, lunge: 0.2, upper: { windup: Atk_ThrustWindup, strike: Atk_Thrust } }
 
 - type: combatWeapon
   id: Bow
@@ -247,5 +246,3 @@
   damageType: Blunt
   guardStrength: 8
   count: 20
-  combo:
-  - { name: BowSwat, windup: 0.12, active: 0.08, recovery: 0.3, lunge: 0.1, upper: { windup: Atk_BackslashWindup, strike: Atk_Backslash } }

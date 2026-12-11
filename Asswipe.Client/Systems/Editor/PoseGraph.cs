@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 
@@ -103,7 +103,6 @@ public sealed class PoseGraph
         }
         g.Stance = g.AddNode("Stance", PoseGraphNodeKind.Stance, null, 0);
         if (weapon.HasMoves) g.BuildMoveMap(weapon, engageTime);
-        else g.BuildCombo(weapon);
         g.Layout();
         return g;
     }
@@ -272,27 +271,6 @@ public sealed class PoseGraph
             Index = Edges.Count, From = from, To = to, Kind = kind, Time = time,
             Breakdown = $"{into}: {time:0.00} s{(own ? " (this pose's own time for it)" : "")}",
         });
-    }
-
-    private void BuildCombo(CombatWeaponPrototype w)
-    {
-        int prev = -1;
-        for (int i = 0; i < w.Combo.Count; i++)
-        {
-            var m = w.Combo[i];
-            int me = AddNode(m.Name, PoseGraphNodeKind.Move, m, Math.Min(3, i + 1));
-            Nodes[me].ReturnTo = Stance;
-            AddEdge(prev < 0 ? Stance : prev, me, prev < 0 ? PoseGraphEdgeKind.Start : PoseGraphEdgeKind.Link);
-            AddEdge(me, Stance, PoseGraphEdgeKind.Return);
-            prev = me;
-        }
-        if (w.Heavy != null)
-        {
-            int heavy = AddNode(w.Heavy.Name, PoseGraphNodeKind.Move, w.Heavy, 1);
-            Nodes[heavy].ReturnTo = Stance;
-            AddEdge(Stance, heavy, PoseGraphEdgeKind.Start);
-            AddEdge(heavy, Stance, PoseGraphEdgeKind.Return);
-        }
     }
 
     /// <summary>
