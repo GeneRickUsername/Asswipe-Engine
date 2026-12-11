@@ -37,7 +37,7 @@ public sealed partial class AnimationSneakSystem : EntitySystem
             return;
         }
 
-        if (ev.Poses.TryGet(sneak.SneakPose, out var sneakPose))
+        if (ev.Lookup.TryGet(sneak.SneakPose, out var sneakPose))
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, sneakPose, sneak.Weight);
     }
 }
