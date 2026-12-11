@@ -360,14 +360,15 @@ public sealed partial class RagdollSystem : EntitySystem
     private void FlushPendingImpulses()
     {
 
-        for (int i = _pendingVelocities.Count - 1; i >= 0; i--)
+        // Oldest first, so a later request (a hit's push) wins over an earlier one (the momentum kept on going ragdoll).
+        int kept = 0;
+        for (int i = 0; i < _pendingVelocities.Count; i++)
         {
             var p = _pendingVelocities[i];
-            if (SetVelocity(p.Rig, p.Velocity) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
-                _pendingVelocities.RemoveAt(i);
-            else
-                _pendingVelocities[i] = p with { FramesLeft = p.FramesLeft - 1 };
+            if (SetVelocity(p.Rig, p.Velocity) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig)) continue;
+            _pendingVelocities[kept++] = p with { FramesLeft = p.FramesLeft - 1 };
         }
+        _pendingVelocities.RemoveRange(kept, _pendingVelocities.Count - kept);
 
         for (int i = _pendingImpulses.Count - 1; i >= 0; i--)
         {
