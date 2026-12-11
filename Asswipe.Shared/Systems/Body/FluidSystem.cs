@@ -93,7 +93,8 @@ public sealed class FluidSystem : EntitySystem
     // Containers
     // =========================================================================================================
 
-    private void React(FluidContainer c, float dt)
+    /// <summary>Reacts the fluids in one container for <paramref name="dt"/> seconds (by their <see cref="FluidPrototype.Reactions"/>).</summary>
+    public void React(FluidContainer c, float dt)
     {
         if (c.Contents.Count < 2) return;
         _keys.Clear();

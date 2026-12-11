@@ -23,6 +23,12 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>kg per litre.</summary>
     public float Density = 1f;
 
+    /// <summary>
+    /// How thick (m) it lies on the ground: a puddle of it covers volume / thickness. Runny fluids spread thinner and
+    /// wider (water), thick ones stay small (blood).
+    /// </summary>
+    public float FilmThickness = 0.003f;
+
     /// <summary>A stomach (or any container with <c>absorbInto</c>) passes this fluid on into the bloodstream.</summary>
     public bool Absorbable;
 

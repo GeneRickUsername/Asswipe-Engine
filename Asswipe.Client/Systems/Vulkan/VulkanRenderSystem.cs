@@ -31,6 +31,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private GBufferRenderPass _gbuffer = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
     [Dependency] private ParticleRenderPass _particles = default!;
+    [Dependency] private PuddleRenderPass _puddles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
@@ -465,9 +466,11 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             }
 
             // =========================================================================
-            // 3.75. PARTICLES (rain / blood): blended into the g-buffer albedo only, depth-tested by the hardware
+            // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
             // =========================================================================
             Vector4 cameraView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
+            // Puddles on the ground first, so drops in flight and fresh stains draw over them.
+            _puddles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
             _particles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
 
             _vulkan.Vk.CmdEndRendering(cmd);
