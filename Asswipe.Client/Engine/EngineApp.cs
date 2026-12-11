@@ -27,6 +27,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     // Render Passes
     public GBufferRenderPass GBufferPass { get; private set; } = null!;
     public ParticleRenderPass ParticlePass { get; private set; } = null!;
+    public PuddleRenderPass PuddlePass { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
@@ -196,6 +197,8 @@ public abstract class EngineApp : EngineClass, IDisposable
             BloodFlow.FilmView, BloodFlow.FilmSampler);
         ParticlePass = new ParticleRenderPass();
         ParticlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        PuddlePass = new PuddleRenderPass();
+        PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);

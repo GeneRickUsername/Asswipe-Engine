@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Animation;
@@ -99,7 +99,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     {
         if (!_fade.TryGetValue(rig, out var c)) return;
         float w = c.Weight;
-        RigPoseMath.BlendMasked(ev.WorkingBones, c.Pose, w * w * (3f - 2f * w), RigPoseMath.IsUpperBody);
+        RigPoseMath.BlendMasked(ev.WorkingBones, c.Pose, w * w * (3f - 2f * w), RigPoseMath.IsUpperBodyAndHips);
         w -= MathF.Max(0f, ev.DeltaTime) / TransitionTime;
         if (w <= 0f) _fade.Remove(rig); else _fade[rig] = (c.Pose, w);
     }
@@ -134,7 +134,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             case PoseEvaluationStage.Overlay:
                 Weights(action, out float windup, out float strike, out float follow);
-                Apply(ev, attack.Upper, windup, strike, follow, RigPoseMath.IsUpperBody);
+                Apply(ev, attack.Upper, windup, strike, follow, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody);
                 Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLegsLayer);
                 // A kick's shuffle-hop: the whole body rises a little as it hops in on the standing leg.
                 float lift = _combat.HopLift(action);
@@ -301,13 +301,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 ref readonly var act = ref rig.Get<CombatActionComponent>();
                 int fi = act.State == CombatActionState.Windup ? act.PoseTo : act.PoseFrom;
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
-                from ??= w.GuardNode;
+                from ??= CombatActionSystem.GuardNodeOf(w, act);
             }
             if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), from, 1f);
             BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), attack, strike);
         }
         else
-        foreach (var (half, mask) in new[] { (attack.Upper, (Func<string, bool>)RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
+        foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
         {
             if (half == null) continue;
             var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig));
@@ -437,7 +437,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private static void BlendNode(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackDefinition node, float weight)
     {
         if (weight <= 0f) return;
-        if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, RigPoseMath.IsUpperBody);
+        if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, node.Legs.IsValid ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
         if (node.Legs.IsValid && poses.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLegsLayer);
     }
 
@@ -450,7 +450,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private void ApplyGraph(Entity rig, in PoseEvaluationEvent ev, CombatWeaponPrototype w, in CombatActionComponent a)
     {
         w.ResolveGraph();
-        var guard = w.GuardNode;
+        var guard = CombatActionSystem.GuardNodeOf(w, a);
         AttackDefinition? Node(int i) => i >= 0 && i < w.PoseGraph.Count ? w.PoseGraph[i] : null;
         var from = Node(a.PoseFrom) ?? guard;
         var to = Node(a.PoseTo) ?? CombatActionSystem.CurrentAttack(w, a);
@@ -478,7 +478,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 float len = MathF.Max(1e-3f, a.StateLength);
                 float hold = MathF.Min(to.Hold, len * 0.9f);
                 float back = Smooth(Math.Clamp((a.StateTime - hold) / MathF.Max(1e-3f, len - hold), 0f, 1f));
-                var ret = w.PoseNode(to.ReturnTo) ?? guard;
+                var ret = w.ReturnNode(to, guard);
                 if (ret != null && ret.Stage != PoseStage.Guard)
                 {
                     // Into a recovery pose.
@@ -514,12 +514,12 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private static Func<string, bool> MaskOf(AttackBody body) => body switch
     {
-        AttackBody.Upper => RigPoseMath.IsUpperBody,
+        AttackBody.Upper => RigPoseMath.IsUpperBodyAndHips,
         AttackBody.Lower => RigPoseMath.IsLegsLayer,
         _ => FullBody,
     };
 
-    private static readonly Func<string, bool> FullBody = b => RigPoseMath.IsUpperBody(b) || RigPoseMath.IsLowerBody(b);
+    private static readonly Func<string, bool> FullBody = RigPoseMath.IsFullBody;
 
     /// <summary>
     /// Plays the attack's pose chain over the working pose. Each step blends in from the step before it (the first from

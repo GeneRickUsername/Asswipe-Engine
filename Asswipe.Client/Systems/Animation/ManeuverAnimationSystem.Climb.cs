@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -166,7 +166,10 @@ public sealed partial class ManeuverAnimationSystem
         if (rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>())
             k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>());
         if (record) LastGuardWeight = k;
-        if (k > 0.001f && ev.Lookup.TryGet(GuardPose, out var guard))
+        // The guard the fighter is in (a pose graph can have several; one is picked at random), else the default key.
+        string guardPose = rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
+            && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : GuardPose;
+        if (k > 0.001f && (ev.Lookup.TryGet(guardPose, out var guard) || ev.Lookup.TryGet(GuardPose, out guard)))
             RigPoseMath.BlendMasked(ev.WorkingBones, guard, k, RigPoseMath.IsUpperBody);
     }
 }

@@ -9,8 +9,8 @@ using Asswipe.Shared.Engine;
 namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
-/// <c>body &lt;entity|player|rig&gt; [status|ragdoll [seconds]|pain &lt;amount&gt;|organ &lt;id&gt; &lt;damage&gt;|heal]</c>:
-/// organs, pain, consciousness and blood of a character; ragdoll it on demand; hurt or heal it.
+/// <c>body &lt;entity|player|rig&gt; [status|ragdoll [seconds]|pain &lt;amount&gt;|organ &lt;id&gt; &lt;damage&gt;|fluids|fluid &lt;container&gt; &lt;fluid&gt; &lt;litres&gt;|heal]</c>:
+/// organs, pain, consciousness, blood and fluids of a character; ragdoll it on demand; hurt it, add a fluid, or heal it.
 /// </summary>
 public sealed class BodyConsoleCommands : EntitySystem
 {
@@ -21,11 +21,12 @@ public sealed class BodyConsoleCommands : EntitySystem
     [Dependency] private CirculationSystem _circulation = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private DamageSystem _damage = default!;
+    [Dependency] private Asswipe.Shared.Systems.Body.FluidSystem _fluids = default!;
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("body", "body <entity|player|rig> [status|ragdoll [seconds]|pain <amount>|organ <id> <damage>|heal]",
-            "Organs, pain, consciousness and blood of a character; ragdoll it on demand, hurt an organ, or heal it.", Body);
+        _console.Commands.Register("body", "body <entity|player|rig> [status|ragdoll [seconds]|pain <amount>|organ <id> <damage>|fluids|fluid <container> <fluid> <litres>|heal]",
+            "Organs, pain, consciousness, blood and fluids of a character; ragdoll it on demand, hurt an organ, add a fluid, or heal it.", Body);
     }
 
     private void Body(ConsoleContext ctx)
@@ -55,6 +56,18 @@ public sealed class BodyConsoleCommands : EntitySystem
                     }
                 ctx.Error($"No organ '{ctx.Args[2]}'.");
                 return;
+            case "fluids":
+                ctx.Success(FluidReport(rig));
+                return;
+            case "fluid":
+            {
+                if (ctx.Args.Length < 4) { ctx.Error("body <who> fluid <container> <fluid> <litres> (negative takes)"); return; }
+                if (!rig.Has<FluidContainersComponent>()) { ctx.Error("No FluidContainers component."); return; }
+                if (_fluids.Container(rig, ctx.Args[2]) is not { } box) { ctx.Error($"No container '{ctx.Args[2]}'."); return; }
+                box.Add(ctx.Args[3], CombatConsoleCommands.ParseFloat(ctx, 4, 0.1f));
+                ctx.Success(FluidReport(rig));
+                return;
+            }
             case "heal":
                 _damage.Restore(rig);
                 _body.Restore(rig);
@@ -83,6 +96,23 @@ public sealed class BodyConsoleCommands : EntitySystem
             var c = o.Get<OrganComponent>();
             sb.Append($"  {c.Id,-8} {c.Kind,-7} on {c.Bone,-8} {c.Health,5:0.#}/{c.MaxHealth:0}{(c.Destroyed ? "  DESTROYED" : "")}\n");
         }
+        if (rig.Has<FluidContainersComponent>()) sb.Append(FluidReport(rig)).Append('\n');
         ctx.Success(sb.Length == 0 ? "No body data." : sb.ToString().TrimEnd());
+    }
+
+    /// <summary>One line per fluid container: what it holds, in litres.</summary>
+    private static string FluidReport(Entity rig)
+    {
+        if (!rig.Has<FluidContainersComponent>()) return "No FluidContainers component.";
+        var f = rig.Get<FluidContainersComponent>();
+        if (f.Live == null) return "Fluids not ticked yet.";
+        var sb = new StringBuilder();
+        foreach (var c in f.Live)
+        {
+            sb.Append($"  {c.Id,-12} {c.Volume:0.000}/{c.Capacity:0.##} L:");
+            foreach (var (id, litres) in c.Contents.OrderByDescending(kv => kv.Value)) sb.Append($" {id} {litres:0.000}");
+            sb.Append('\n');
+        }
+        return sb.ToString().TrimEnd();
     }
 }

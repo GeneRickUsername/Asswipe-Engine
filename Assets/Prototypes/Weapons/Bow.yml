@@ -1,5 +1,5 @@
 # Authored with the Weapon Editor. Weapon frame: +Z out of the muzzle, +Y up, +X right, metres.
-# Recurve bow (combat stats: Combat/Weapons.yml "Bow"). The riser is the grip; the limbs run up and down +-Y and the
+# Recurve bow (combat stats: Combat/Weapons/Bow.yml). The riser is the grip; the limbs run up and down +-Y and the
 # string sits behind the grip (-Z). Arrows leave from the "Rest" muzzle along +Z. Carried on the back, beside the
 # hammer, in its own "Back.Bow" holster.
 - type: weaponDefinition
