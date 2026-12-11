@@ -79,15 +79,22 @@ public static class ConditionReadout
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
         float faint = nerves?.FaintConsciousness ?? 0.35f;
-        float wake = nerves?.WakeConsciousness ?? 0.7f;
+        float wake = nerves?.WakeConsciousness ?? 0.45f;
         // A knockout writes its own line (with the time it stays out).
         bool knockedOut = rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out;
         if (knockedOut) return;
         if (n.Consciousness < faint)
             lines.Add(new("conscious", $"Unconscious · {Pct(n.Consciousness)} aware", ConditionSeverity.Critical));
-        else if (n.Consciousness < wake)
+        else if (n.Consciousness < MathF.Max(wake, FadingLine))
             lines.Add(new("conscious", $"Fading · {Pct(n.Consciousness)} aware", ConditionSeverity.Serious));
+        // On its feet but not all there (KnockoutSystem's dazed wander): it can't fight or steer.
+        bool down = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
+        if (n.Dazed >= 0.5f && !down && !(rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State != KnockoutState.None))
+            lines.Add(new("dazed", n.Groggy > 0f ? $"Coming round · {Secs(n.Groggy)}" : "Dazed · wandering", ConditionSeverity.Serious));
     }
+
+    /// <summary>Consciousness under which the tag reads Fading (it gets up dazed between the faint line and this).</summary>
+    public const float FadingLine = 0.75f;
 
     private static void AddStun(Entity rig, bool hasReaction, in HitReactionComponent reaction, NerveSystem? nerves, RagdollSystem? ragdolls, List<ConditionLine> lines)
     {
@@ -137,9 +144,19 @@ public static class ConditionReadout
             lines.Add(new("down", why.Length > 0 ? $"Down · {why}" : "Down", ConditionSeverity.Serious));
             return;
         }
+        if (reaction.Struggling)
+        {
+            lines.Add(new("down", "Struggling to rise", ConditionSeverity.Serious));
+            return;
+        }
         if (reaction.RightingTime > 0f)
         {
             lines.Add(new("down", "Getting up", ConditionSeverity.Mild));
+            return;
+        }
+        if (HitReactionSystem.StandingStrength(rig) < 0.28f)
+        {
+            lines.Add(new("down", "Down · the legs won't hold it", ConditionSeverity.Serious));
             return;
         }
         float left = MathF.Max(0f, reaction.GetUpDelay - reaction.StillTime);
@@ -151,7 +168,7 @@ public static class ConditionReadout
         if (!rig.Has<NerveComponent>()) return string.Empty;
         var n = rig.Get<NerveComponent>();
         if (n.ForcedDown > 0f) return $"ragdoll {Secs(n.ForcedDown)}";
-        if (n.Consciousness < (nerves?.WakeConsciousness ?? 0.7f)) return "too dazed to rise";
+        if (n.Consciousness < (nerves?.WakeConsciousness ?? 0.45f)) return "too dazed to rise";
         if (n.Pain > n.RecoverPain) return n.Collapsed ? "curled up in pain" : "in too much pain to rise";
         return string.Empty;
     }

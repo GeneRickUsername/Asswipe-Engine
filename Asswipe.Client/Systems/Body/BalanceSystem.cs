@@ -75,6 +75,8 @@ public sealed class BalanceSystem : EntitySystem
     /// <summary>A leg below this function can buckle; the mean seconds between buckles of a useless leg.</summary>
     public float BuckleFunction { get; set; } = 0.5f;
     public float BuckleInterval { get; set; } = 2.5f;
+    /// <summary>Share of the pace a full limp (one leg useless, the other whole) takes off.</summary>
+    public float LimpSlow { get; set; } = 0.35f;
     /// <summary>Lean (degrees) off a hurt leg per unit of difference between the legs.</summary>
     public float LimpLean { get; set; } = 10f;
     /// <summary>Seconds after a get-up during which a push only makes the body step (no fall, no collapse).</summary>
@@ -204,11 +206,12 @@ public sealed class BalanceSystem : EntitySystem
     {
         ref var move = ref rig.Get<CombatMovementComponent>();
         var cond = rig.Has<LimbConditionComponent>() ? rig.Get<LimbConditionComponent>() : new LimbConditionComponent();
-        float legs = cond.Legs, gain = cond.MotorGain;
+        // What the legs can stand on: mostly the better one (a hurt leg limps; one good leg still holds the body up).
+        float legs = cond.StandingLegs, gain = cond.MotorGain;
         float fL = cond.Function(Limb.LegL), fR = cond.Function(Limb.LegR);
 
         // The body's state shows whether pushed or not: the pace the legs allow, the knees sagging under pain, a limp.
-        move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain);
+        move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain) * (1f - LimpSlow * cond.Limp);
 
         bool standing = Enabled && Standing(rig) && !move.GettingUp && move.Woozy < 0.25f;
         // Just up off the floor: a short grace, so a body doesn't fall straight back down on its first frame up.

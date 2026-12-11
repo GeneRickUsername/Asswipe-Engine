@@ -31,7 +31,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// </list>
 /// Runs at Main / -71: after the input (-75), target awareness (-74) and AI (-73), before the movement (-70).
 /// </summary>
-public sealed class KnockoutSystem : EntitySystem
+public sealed partial class KnockoutSystem : EntitySystem
 {
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private RagdollSystem _ragdolls = default!;
@@ -45,6 +45,12 @@ public sealed class KnockoutSystem : EntitySystem
 
     /// <summary>Woozy stretches that ended back on the feet (tests, debug).</summary>
     public int Recovered { get; private set; }
+
+    /// <summary>Daze over <see cref="KnockoutComponent.FallAt"/> a rung head starts with (so it goes down at the end of the
+    /// woozy stretch, unless it is hit again harder).</summary>
+    public float RungDazeMargin { get; set; } = 0.2f;
+    /// <summary>Head blows that rang the head instead of dropping the body (tests, debug).</summary>
+    public int Rung { get; private set; }
 
     /// <summary>Last head hits counted (target, daze added) for tests.</summary>
     public readonly List<(Entity Target, float Daze)> RecentDaze = new();
@@ -61,6 +67,17 @@ public sealed class KnockoutSystem : EntitySystem
         if (ev.Attacker == Entity.Null && ko.State == KnockoutState.None) return;
         float add = ev.Result.Impulse * ko.DazePerImpulse * (ev.Zone == HitZone.Neck ? 0.5f : 1f);
         ko.Daze += add;
+        // A knockdown-level blow to the head (HitReactionSystem rang it instead of dropping it): the head rings, it
+        // stumbles about for a few seconds losing its legs, then goes out cold. Only a blow massive enough on its own
+        // (InstantAt) drops it at once.
+        if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().HeadRung)
+        {
+            rig.Get<HitReactionComponent>().HeadRung = false;
+            float floor = ko.FallAt + RungDazeMargin;
+            if (ko.Daze < floor) { add += floor - ko.Daze; ko.Daze = floor; }
+            ko.Rung = true;
+            Rung++;
+        }
         RecentDaze.Add((rig, add));
         if (RecentDaze.Count > 32) RecentDaze.RemoveAt(0);
     }
@@ -79,6 +96,7 @@ public sealed class KnockoutSystem : EntitySystem
         _scratch.Clear();
         Core.World.Query(in _query, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch) Step(e, deltaTime);
+        StepDazed(deltaTime);
     }
 
     private static bool IsDead(Entity e) =>
@@ -112,12 +130,13 @@ public sealed class KnockoutSystem : EntitySystem
             case KnockoutState.Woozy:
                 if (down) { Enter(e, ref ko, KnockoutState.Out); return; }
                 ko.Time += dt;
-                ko.Daze = MathF.Max(0f, ko.Daze - ko.DazeDecay * dt);
+                if (!ko.Rung) ko.Daze = MathF.Max(0f, ko.Daze - ko.DazeDecay * dt);
                 if (ko.Daze >= ko.InstantAt) { Fall(e); return; }
                 if (ko.Time >= ko.Duration)
                 {
-                    // Euphoria-style: it either rights itself or the legs go, by how rocked it still is.
-                    if (ko.Daze >= ko.FallAt) Fall(e);
+                    // Euphoria-style: it either rights itself or the legs go, by how rocked it still is. A rung head
+                    // always goes down.
+                    if (ko.Rung || ko.Daze >= ko.FallAt) Fall(e);
                     else { Recovered++; End(e, ref ko); }
                     return;
                 }
@@ -144,12 +163,12 @@ public sealed class KnockoutSystem : EntitySystem
             case KnockoutState.Out:
             {
                 ko.Time += dt;
-                if (!down) { End(e, ref ko); return; }
+                if (!down) { StartGroggy(e); End(e, ref ko); return; }
                 ref var hr = ref e.Get<HitReactionComponent>();
                 if (e.Has<RagdollComponent>()) e.Get<RagdollComponent>().Muscle = ko.OutMuscle;
                 hr.HeldDown = ko.Time < ko.OutTime;
                 if (ko.Time < ko.OutTime) hr.StillTime = 0f;
-                else End(e, ref ko); // the usual get-up from here
+                else { StartGroggy(e); End(e, ref ko); } // the usual get-up from here, coming round dazed
                 break;
             }
         }
@@ -261,6 +280,7 @@ public sealed class KnockoutSystem : EntitySystem
         ClearMovement(e);
         ko.State = KnockoutState.None;
         ko.Time = 0f;
+        ko.Rung = false;
         ko.Daze = MathF.Min(ko.Daze, ko.WoozyAt * 0.3f); // came round: the slate is (mostly) clean
         ko.Sway = Vector3.Zero;
         ko.SwayVelocity = Vector3.Zero;
@@ -275,6 +295,7 @@ public sealed class KnockoutSystem : EntitySystem
     {
         if (ev.Stage != PoseEvaluationStage.Overlay) return;
         Entity rig = ev.RootEntity;
+        PoseDazedLook(rig, ev);
         if (!rig.Has<KnockoutComponent>()) return;
         var ko = rig.Get<KnockoutComponent>();
         if (ko.State != KnockoutState.Woozy || !rig.Has<TransformComponent>()) return;

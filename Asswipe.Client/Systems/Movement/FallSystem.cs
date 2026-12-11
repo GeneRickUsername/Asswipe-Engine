@@ -72,6 +72,12 @@ public sealed class FallSystem : EntitySystem
     public float FaceGuardRange { get; set; } = 0.5f;
     /// <summary>Share of the nerves' ragdoll pain where the writhing starts (it is full at the ragdoll pain).</summary>
     public float WritheFromPain { get; set; } = 0.2f;
+    /// <summary>Writhing in pain: how fast the legs run through the flail keys (times the flight's cycle), how much of
+    /// them they take, the kicks' speed (rad/s of their beat) and the muscle it all gets at full pain.</summary>
+    public float WritheKickRate { get; set; } = 1.4f;
+    public float WritheLegWeight { get; set; } = 0.85f;
+    public float WritheKickSpeed { get; set; } = 13f;
+    public float WritheMuscle { get; set; } = 0.7f;
     /// <summary>Muscle the clutching arms get while down (at full clutch), so the hands stay on the wound.</summary>
     public float ClutchMuscle { get; set; } = 0.6f;
     /// <summary>Pose that covers the face (fists in front of it).</summary>
@@ -336,7 +342,8 @@ public sealed class FallSystem : EntitySystem
             pain = t * t * (3f - 2f * t);
             collapsed = n.Collapsed;
         }
-        float writheTarget = collapsed ? 0f : pain * (1f - MathF.Max(faceTarget, headTarget));
+        // Curled up in massive pain it still kicks, a little less wildly.
+        float writheTarget = pain * (collapsed ? 0.7f : 1f) * (1f - MathF.Max(faceTarget, headTarget));
         float ease = 1f - MathF.Exp(-dt * 8f);
         state.FaceGuard += (faceTarget * awake - state.FaceGuard) * ease;
         state.HeadGuard += (headTarget * awake - state.HeadGuard) * ease;
@@ -346,7 +353,7 @@ public sealed class FallSystem : EntitySystem
         state.Clutch = rig.Has<NerveComponent>() ? rig.Get<NerveComponent>().ClutchWeight * awake : 0f;
 
         // Enough muscle for the poses to show on a weak, knocked-down body.
-        float react = MathF.Max(state.Writhe, MathF.Max(state.HeadGuard, state.FaceGuard));
+        float react = MathF.Max(state.Writhe * WritheMuscle / MathF.Max(0.05f, DownReactionMuscle), MathF.Max(state.HeadGuard, state.FaceGuard));
         react = MathF.Max(react, state.Clutch * ClutchMuscle / MathF.Max(0.05f, DownReactionMuscle));
         if (react > 0.01f && rig.Has<RagdollComponent>())
         {
@@ -391,7 +398,13 @@ public sealed class FallSystem : EntitySystem
             // On the floor: only what the reactions ask for, over whatever the body was doing (its tension relaxes the rest).
             // The clutch (NerveSystem) owns the arms while it holds: the writhe pose and the arm swings give way to it.
             float free = 1f - Math.Clamp(state.Clutch, 0f, 1f);
-            if (state.Writhe > 0.001f && free > 0.01f) BlendFlailCycle(ev, state.Time * 0.5f, state.Writhe * 0.6f * free);
+            // In pain the legs go through the flail keys fast, kicking; the arms and trunk flail too where the clutch
+            // leaves them free (the hands stay on the wound).
+            if (state.Writhe > 0.001f)
+            {
+                BlendFlailCycle(ev, state.Time * WritheKickRate, state.Writhe * WritheLegWeight, RigPoseMath.IsLowerBody);
+                if (free > 0.01f) BlendFlailCycle(ev, state.Time * 0.6f, state.Writhe * 0.6f * free, NotLegs);
+            }
             if (state.HeadGuard > 0.001f && ev.Lookup.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard * free);
             if (state.FaceGuard > 0.001f && ev.Lookup.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard * free);
             if (state.Writhe <= 0.01f) return;
@@ -401,10 +414,12 @@ public sealed class FallSystem : EntitySystem
             float w = state.Writhe, tt = state.Time;
             Swing(rig, ev, "upper_arm.L", MathF.Sin(tt * 2.9f) * 45f * w * free);
             Swing(rig, ev, "upper_arm.R", MathF.Sin(tt * 2.4f + 2f) * 45f * w * free);
-            Swing(rig, ev, "thigh.L", (MathF.Sin(tt * 2.1f + 1f) * 35f + 40f) * w);
-            Swing(rig, ev, "thigh.R", (MathF.Sin(tt * 1.8f + 3f) * 35f + 40f) * w);
-            Swing(rig, ev, "shin.L", -(MathF.Sin(tt * 2.6f) * 25f + 45f) * w);
-            Swing(rig, ev, "shin.R", -(MathF.Sin(tt * 2.2f + 1.5f) * 25f + 45f) * w);
+            // Kicking: each leg draws up and lashes out on its own quick, uneven beat (the feet thrash like a maniac's).
+            float kL = Kick(tt * WritheKickSpeed), kR = Kick(tt * WritheKickSpeed * 0.87f + 1.9f);
+            Swing(rig, ev, "thigh.L", (MathF.Sin(tt * 2.1f + 1f) * 15f + 25f + kL * 45f) * w);
+            Swing(rig, ev, "thigh.R", (MathF.Sin(tt * 1.8f + 3f) * 15f + 25f + kR * 45f) * w);
+            Swing(rig, ev, "shin.L", -(kL * 70f + 10f) * w);
+            Swing(rig, ev, "shin.R", -(kR * 70f + 10f) * w);
             Swing(rig, ev, "spine", (MathF.Sin(tt * 1.5f) * 15f + 10f) * w);
             Twist(rig, ev, "chest", MathF.Sin(tt * 1.1f + 0.5f) * 25f * w);
             return;
@@ -443,7 +458,7 @@ public sealed class FallSystem : EntitySystem
     /// Lerps the working bones toward the flail cycle at <paramref name="time"/>: the two neighbouring keys, baked for this
     /// rig (their effector chains solved), mixed by the eased phase. Without a bake it falls back on the compiled poses.
     /// </summary>
-    private void BlendFlailCycle(in PoseEvaluationEvent ev, float time, float weight)
+    private void BlendFlailCycle(in PoseEvaluationEvent ev, float time, float weight, Func<string, bool>? mask = null)
     {
         var (from, to, t) = FlailPhase(time);
         if (ev.Baked != null)
@@ -452,12 +467,23 @@ public sealed class FallSystem : EntitySystem
             var b = ev.Bake(FlailPoses[to]);
             if (a != null || b != null)
             {
-                PoseBaking.BlendBaked(ev.WorkingBones, ev.Baked.Skeleton, a ?? b, b ?? a, t, weight);
+                PoseBaking.BlendBaked(ev.WorkingBones, ev.Baked.Skeleton, a ?? b, b ?? a, t, weight, mask);
                 return;
             }
         }
-        if (ev.Lookup.TryGet(FlailPoses[from], out var pa)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pa, weight * (1f - t));
-        if (ev.Lookup.TryGet(FlailPoses[to], out var pb)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pb, weight * t);
+        if (ev.Lookup.TryGet(FlailPoses[from], out var pa)) RigPoseMath.BlendMasked(ev.WorkingBones, pa, weight * (1f - t), mask);
+        if (ev.Lookup.TryGet(FlailPoses[to], out var pb)) RigPoseMath.BlendMasked(ev.WorkingBones, pb, weight * t, mask);
+    }
+
+    private static readonly Func<string, bool> NotLegs = b => !RigPoseMath.IsLowerBody(b);
+
+    /// <summary>A kick's shape over its beat: drawn up (1) slowly, lashed out (0) fast, with a ragged edge.</summary>
+    private static float Kick(float phase)
+    {
+        float p = phase / MathF.Tau;
+        p -= MathF.Floor(p);
+        float k = p < 0.65f ? p / 0.65f : 1f - (p - 0.65f) / 0.35f;
+        return Math.Clamp(k * k * (3f - 2f * k) + 0.08f * MathF.Sin(phase * 3.7f), 0f, 1f);
     }
 
     /// <summary>Turns a bone about the character's up axis (+Y): a roll of the trunk from side to side.</summary>
