@@ -1,0 +1,59 @@
+# In-world combat readouts (not screens, so they never take the keyboard or clicks).
+
+# Overhead condition tag: ConditionTagSystem spawns one per body, fills one ConditionTagRow per condition (pain,
+# concussion, stunned, blood loss, ... and the vital organs' integrity) and pins it over the head every frame.
+# Console: conditions [on|off].
+- type: widget
+  id: ConditionTag
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+    pivot: [0.5, 1]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 0
+    padding: [6, 3, 6, 4]
+    crossAlignment: Center
+  - type: WidgetPanel
+    color: [0.02, 0.02, 0.03, 0.62]
+    cornerRadius: 4
+
+- type: widget
+  id: ConditionTagRow
+  components:
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 13
+    horizontalAlignment: Center
+    color: [0.85, 0.85, 0.85, 1.0]
+    padding: [0, 1, 0, 1]
+
+# Floating damage numbers: DamageNumberSystem keeps one full-screen layer and a pool of numbers under it, pops one off
+# where each blow lands and floats it up as it fades. Console: damagenumbers [on|off].
+- type: widget
+  id: DamageNumberLayer
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [1, 1]
+
+- type: widget
+  id: DamageNumber
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 0]
+    anchorMax: [0, 0]
+  - type: WidgetPanel
+    color: [0.55, 0.08, 0.06, 0.9]
+    cornerRadius: 6
+    borderThickness: 1
+    borderColor: [0.0, 0.0, 0.0, 0.85]
+  - type: WidgetText
+    text: ""
+    font: default
+    fontSize: 22
+    horizontalAlignment: Center
+    color: [1.0, 1.0, 1.0, 1.0]
+    padding: [7, 1, 7, 1]
