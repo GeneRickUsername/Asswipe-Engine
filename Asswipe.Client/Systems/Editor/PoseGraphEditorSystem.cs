@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Text;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
@@ -41,7 +41,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// same crossfade (<see cref="AttackAnimationSystem.TransitionTime"/>), and back to rest at the end. A marker runs along
 /// the edge being played. With only a start picked, the stage plays that move on its own.</para>
 ///
-/// <para>The graph is read from the prototypes every time it is built (Reload rebuilds it), so it follows Weapons.yml
+/// <para>The graph is read from the prototypes every time it is built (Reload rebuilds it), so it follows Combat/Weapons/<id>.yml
 /// whatever moves are added or taken out. Timings are as authored (agility 1001).</para>
 ///
 /// Runs at Main / -60 like the other editors (before animation evaluation).
@@ -189,7 +189,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         string current = _graph.Weapon?.ID ?? DefaultWeapon;
         _weaponIndex = Math.Max(0, _weapons.IndexOf(_weapons.Contains(current) ? current : DefaultWeapon));
         if (_weapons.Count > 0) LoadWeapon(_weapons[_weaponIndex]);
-        else SetStatus("No melee weapon with moves is loaded (Assets/Prototypes/Combat/Weapons.yml).");
+        else SetStatus("No melee weapon with moves is loaded (Assets/Prototypes/Combat/Weapons/).");
         FrameGraph();
     }
 
@@ -208,7 +208,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     {
         _weapons.Clear();
         foreach (var w in Proto.EnumeratePrototypes<CombatWeaponPrototype>())
-            if (!w.IsRanged && (w.HasMoves || w.Combo.Count > 0 || w.Heavy != null)) _weapons.Add(w.ID);
+            if (!w.IsRanged && w.HasMoves) _weapons.Add(w.ID);
         _weapons.Sort(StringComparer.OrdinalIgnoreCase);
         // Fists (the player's unarmed move map) first.
         if (_weapons.Remove(DefaultWeapon)) _weapons.Insert(0, DefaultWeapon);

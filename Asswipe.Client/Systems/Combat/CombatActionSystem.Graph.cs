@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -10,7 +10,9 @@ namespace Asswipe.Client.Systems.Combat;
 /// The pose graph (<see cref="CombatWeaponPrototype.PoseGraph"/>): fighting is moving from pose to pose.
 /// <list type="bullet">
 /// <item>At the <b>guard</b>, a press picks a pose from the guard's pool by its button, the direction held and the range
-/// (<see cref="PickMove"/>): a strike goes straight out (the move into it is the hit window), a windup loads first.</item>
+/// (<see cref="PickMove"/>): attack picks a strike, which goes straight out (the move into it is the hit window); heavy
+/// picks a windup, which loads first. A windup loaded from the guard is a <b>heavy attack</b>
+/// (<see cref="HeavyMassScale"/>, <see cref="HeavyPowerScale"/>).</item>
 /// <item>A <b>windup</b> carries on by itself into the first strike in its pool.</item>
 /// <item>A <b>strike</b> that is out holds for its <see cref="AttackDefinition.Hold"/>; a press (queued at any point of the
 /// blow) then moves it on to a pose from the strike's own, smaller pool, which can be another strike, a windup or a
@@ -26,12 +28,42 @@ public sealed partial class CombatActionSystem
 {
     /// <summary>Last pose transition (tests, debug): from, to, and its time (s at agility 1001).</summary>
     public (string From, string To, float Time) LastPoseStep { get; private set; } = (string.Empty, string.Empty, 0f);
+    /// <summary>The last windup thrown from the guard as a heavy attack (tests, debug).</summary>
+    public string LastHeavy { get; private set; } = string.Empty;
+    /// <summary>A heavy attack (a windup from the guard) swings this much more mass, and drives this much harder into a guard.</summary>
+    public float HeavyMassScale = 1.6f;
+    public float HeavyPowerScale = 1.35f;
 
     private static int GuardIndex(CombatWeaponPrototype w)
     {
         var g = w.GuardNode;
         return g == null ? -1 : w.PoseIndex(g.Name);
     }
+
+    private readonly Random _guardRandom = new();
+    /// <summary>Last guard picked for a fighter (tests, debug): who, and the guard's name.</summary>
+    public (Entity Fighter, string Guard) LastGuardPick { get; private set; }
+
+    /// <summary>
+    /// The guard <paramref name="e"/> is in: picked at random among the graph's guards the first time (and again for a new
+    /// weapon), then kept until a strike returns it to another.
+    /// </summary>
+    private int GuardOf(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w)
+    {
+        if (!(a.GuardWeapon == w.ID && a.GuardPose >= 0 && a.GuardPose < w.PoseGraph.Count && w.PoseGraph[a.GuardPose].Stage == PoseStage.Guard))
+        {
+            var guards = w.GuardIndices().ToList();
+            a.GuardWeapon = w.ID;
+            a.GuardPose = guards.Count == 0 ? -1 : guards[_guardRandom.Next(guards.Count)];
+            if (a.GuardPose >= 0) LastGuardPick = (e, w.PoseGraph[a.GuardPose].Name);
+        }
+        a.GuardPoseId = a.GuardPose >= 0 && w.PoseGraph[a.GuardPose].Pose.IsValid ? w.PoseGraph[a.GuardPose].Pose.Id : null;
+        return a.GuardPose;
+    }
+
+    /// <summary>The guard pose a fighter is in (animation), or the graph's first guard.</summary>
+    public static AttackDefinition? GuardNodeOf(CombatWeaponPrototype w, in CombatActionComponent a) =>
+        a.GuardWeapon == w.ID && Node(w, a.GuardPose) is { Stage: PoseStage.Guard } g ? g : w.GuardNode;
 
     private static AttackDefinition? Node(CombatWeaponPrototype w, int i) => i >= 0 && i < w.PoseGraph.Count ? w.PoseGraph[i] : null;
 
@@ -52,7 +84,12 @@ public sealed partial class CombatActionSystem
     public List<string> OfferedPoses(Entity e, CombatWeaponPrototype w)
     {
         w.ResolveGraph();
-        int at = e.Has<CombatActionComponent>() ? e.Get<CombatActionComponent>().PoseTo : -1;
+        int at = -1;
+        if (e.Has<CombatActionComponent>())
+        {
+            ref var a = ref e.Get<CombatActionComponent>();
+            at = a.State == CombatActionState.Idle ? GuardOf(e, ref a, w) : a.PoseTo;
+        }
         if (at < 0) at = GuardIndex(w);
         return PressPool(w, at).Select(i => w.PoseGraph[i].Name).ToList();
     }
@@ -61,7 +98,7 @@ public sealed partial class CombatActionSystem
     private bool StepGraph(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, in CombatActionIntent intent)
     {
         w.ResolveGraph();
-        int guard = GuardIndex(w);
+        int guard = GuardOf(e, ref a, w);
         bool pressed = intent.Attack || intent.Heavy;
         var input = intent.Heavy ? MoveInput.Heavy : MoveInput.Light;
         if (pressed && a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
@@ -117,7 +154,10 @@ public sealed partial class CombatActionSystem
                     // Back where it returns to (the guard): a press that found nothing in the strike's pool starts afresh.
                     bool queued = a.ChainQueued;
                     var qi = a.QueuedInput; var qd = a.QueuedDirection;
-                    int back = at != null ? w.PoseIndex(at.ReturnTo) : -1;
+                    // Back to the guard it is in, or to the other guard the strike names (it is in that one from now on).
+                    var backNode = at != null ? w.ReturnNode(at, Node(w, guard)) : null;
+                    int back = backNode != null ? w.PoseIndex(backNode.Name) : -1;
+                    if (backNode is { Stage: PoseStage.Guard } && back >= 0) { a.GuardPose = back; LastGuardPick = (e, backNode.Name); }
                     EndMoves(ref a);
                     a.PoseFrom = a.PoseTo = back >= 0 ? back : guard;
                     if (queued)
@@ -136,7 +176,7 @@ public sealed partial class CombatActionSystem
     private void GoTo(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
     {
         var node = w.PoseGraph[index];
-        int fromIndex = a.PoseTo >= 0 ? a.PoseTo : GuardIndex(w);
+        int fromIndex = a.PoseTo >= 0 ? a.PoseTo : GuardOf(e, ref a, w);
         var from = Node(w, fromIndex) ?? node;
         float t = CombatWeaponPrototype.EdgeTime(from, node);
         if (node.Stage == PoseStage.Windup)
@@ -145,6 +185,10 @@ public sealed partial class CombatActionSystem
             int strikeIndex = strike != null ? w.PoseIndex(strike.Name) : -1;
             if (strikeIndex < 0) return;
             StartMove(e, ref a, w, strikeIndex, chained);
+            // Loaded from the guard, the blow is a heavy one (more mass and drive behind it); loaded on from a strike in a
+            // chain it is not.
+            a.HeavyAttack = CombatWeaponPrototype.IsHeavyStart(Node(w, fromIndex), node);
+            if (a.HeavyAttack) LastHeavy = node.Name;
             Enter(ref a, CombatActionState.Windup, MathF.Max(0.02f, t));
         }
         else

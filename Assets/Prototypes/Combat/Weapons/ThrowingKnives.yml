@@ -1,0 +1,21 @@
+# Combat weapon (CombatWeaponPrototype). Field and pose-graph reference: Fists.yml in this folder.
+
+# Stack of throwing knives: each throw spends one; empty means the slot falls back to fists.
+- type: combatWeapon
+  id: ThrowingKnives
+  kind: Throwable
+  damageType: Blade
+  massKg: 0.25
+  swingSpeed: 13
+  baseDamage: 25
+  sharpness: 0.9
+  reach: 0.9
+  drawTime: 0.1
+  throwSpeed: 18
+  count: 6
+  throwable: true
+  guardStrength: 8
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.15, next: [Stab, StabWindup] }
+  - { name: StabWindup, stage: Windup, pose: Atk_ThrustWindup, time: 0.06, next: [Stab] }
+  - { name: Stab, stage: Strike, pose: Atk_Thrust, time: 0.07, hold: 0.04, aim: None, wound: Piercing, lunge: 0.1, times: { Guard: 0.1 }, next: [] }

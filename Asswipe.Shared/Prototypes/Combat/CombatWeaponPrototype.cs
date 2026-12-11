@@ -48,11 +48,6 @@ public sealed class CombatWeaponPrototype : IPrototype
     /// <summary>Seconds to put away the previous weapon and draw this one.</summary>
     public float DrawTime = 0.35f;
 
-    /// <summary>The light-attack combo, in order. Pressing attack during a chain window plays the next one.</summary>
-    public List<AttackDefinition> Combo = new();
-    /// <summary>Optional heavy attack (slower, more momentum, can break guards).</summary>
-    public AttackDefinition? Heavy;
-
     /// <summary>Can be thrown (knives, axes, rocks, and any blade as a desperation throw). Throwing empties the slot.</summary>
     public bool Throwable;
     /// <summary>Release speed when thrown (m/s).</summary>
@@ -85,7 +80,7 @@ public sealed class CombatWeaponPrototype : IPrototype
 
     // ------------------------------------------------------------------------------------------------ move map
     /// <summary>
-    /// The move map. When set it replaces <see cref="Combo"/>/<see cref="Heavy"/>: pressing attack picks one of the
+    /// The move map (no weapon uses it now: every melee weapon fights from its <see cref="PoseGraph"/>): pressing attack picks one of the
     /// <see cref="AttackDefinition.Start"/> moves by the input (light or heavy), the direction held and the range to the
     /// opponent; pressing again during a move picks from that move's <see cref="AttackDefinition.Next"/> links.
     /// </summary>
@@ -108,8 +103,8 @@ public sealed class CombatWeaponPrototype : IPrototype
 
     // ------------------------------------------------------------------------------------------------ pose graph
     /// <summary>
-    /// The combat pose graph. When set it replaces <see cref="Moves"/>: fighting is moving from pose to pose, never picking
-    /// packed sequences. Each node is one pose (<see cref="AttackDefinition.Pose"/>, and <see cref="AttackDefinition.Legs"/>
+    /// The combat pose graph, how every melee weapon fights (it replaces <see cref="Moves"/>): fighting is moving from pose
+    /// to pose, never picking packed sequences. Each node is one pose (<see cref="AttackDefinition.Pose"/>, and <see cref="AttackDefinition.Legs"/>
     /// for the legs) with a <see cref="AttackDefinition.Stage"/> (Guard, Windup, Strike or Recovery) and a pool of poses it
     /// can go to next (<see cref="AttackDefinition.Next"/>). From the guard a press picks from the guard's pool; a windup
     /// carries on into the first strike in its pool; a strike that has landed holds for its
@@ -117,10 +112,23 @@ public sealed class CombatWeaponPrototype : IPrototype
     /// <see cref="AttackDefinition.ReturnTo"/> (the guard) when nothing is pressed. Every transition takes the target
     /// pose's <see cref="AttackDefinition.Time"/> (or the source's <see cref="AttackDefinition.Times"/> entry for it) at the
     /// fighter's agility. The pools are plain data, so a skill system can add or take away connections.
+    /// <para>The buttons pick by stage: attack (light) picks a strike straight out of the pool, heavy picks a windup. A
+    /// windup thrown from the guard is a heavy attack (more mass and drive behind it, see
+    /// <see cref="IsHeavyStart"/>); a windup thrown on from a strike in a chain is not.</para>
     /// </summary>
     public List<AttackDefinition> PoseGraph = new();
 
     public bool IsPoseGraph => PoseGraph is { Count: > 0 };
+
+    /// <summary>The button that picks a pose graph node: heavy for a windup, light for a strike (move map: its own
+    /// <see cref="AttackDefinition.Input"/>).</summary>
+    public MoveInput InputOf(AttackDefinition node) =>
+        IsPoseGraph ? (node.Stage == PoseStage.Windup ? MoveInput.Heavy : MoveInput.Light) : node.Input;
+
+    /// <summary>Whether moving from <paramref name="from"/> into <paramref name="to"/> starts a heavy attack: a windup
+    /// loaded from the guard.</summary>
+    public static bool IsHeavyStart(AttackDefinition? from, AttackDefinition to) =>
+        to.Stage == PoseStage.Windup && from is { Stage: PoseStage.Guard };
 
     private bool _graphResolved;
 
@@ -168,7 +176,28 @@ public sealed class CombatWeaponPrototype : IPrototype
         ResolveGraph();
     }
 
-    /// <summary>The graph's guard pose (the first Guard node).</summary>
+    /// <summary>The name a strike's <see cref="AttackDefinition.ReturnTo"/> has by default: back to whichever guard the
+    /// fighter is in.</summary>
+    public const string DefaultGuardName = "Guard";
+
+    /// <summary>Every guard pose in the graph (indices). A fighter starts in one picked at random and stays in it until a
+    /// strike's <see cref="AttackDefinition.ReturnTo"/> names another.</summary>
+    public IEnumerable<int> GuardIndices()
+    {
+        for (int i = 0; i < PoseGraph.Count; i++) if (PoseGraph[i].Stage == PoseStage.Guard) yield return i;
+    }
+
+    /// <summary>Where <paramref name="node"/> goes back to when nothing is pressed, for a fighter in
+    /// <paramref name="currentGuard"/>: the guard it names, but the default (<see cref="DefaultGuardName"/>) or an unknown
+    /// name is the fighter's own guard.</summary>
+    public AttackDefinition? ReturnNode(AttackDefinition node, AttackDefinition? currentGuard)
+    {
+        var r = PoseNode(node.ReturnTo);
+        if (currentGuard != null && (r == null || (r.Stage == PoseStage.Guard && node.ReturnTo == DefaultGuardName))) return currentGuard;
+        return r ?? currentGuard ?? GuardNode;
+    }
+
+    /// <summary>The graph's first guard pose (the editor's stance, and the guard of a fighter not yet placed in one).</summary>
     public AttackDefinition? GuardNode
     {
         get { foreach (var n in PoseGraph) if (n.Stage == PoseStage.Guard) return n; return null; }
@@ -317,7 +346,8 @@ public sealed class AttackDefinition
     // ------------------------------------------------------------------------------------------------ move map
     /// <summary>A starting move: picked from the guard stance (no move running).</summary>
     public bool Start;
-    /// <summary>The button that picks it.</summary>
+    /// <summary>The button that picks it (move map only: in a pose graph the stage decides, heavy for a windup and light
+    /// for a strike).</summary>
     public MoveInput Input = MoveInput.Light;
     /// <summary>The direction to hold (Any = whatever is held).</summary>
     public MoveDirection Direction = MoveDirection.Any;
@@ -347,7 +377,8 @@ public sealed class AttackDefinition
     /// <summary>Pose graph: the pose this node is (upper body), and the legs' pose (unset: the legs keep the locomotion).</summary>
     public ProtoId<PosePrototype> Pose = default;
     public ProtoId<PosePrototype> Legs = default;
-    /// <summary>Pose graph: what the pose is (Guard, Windup, Strike or Recovery).</summary>
+    /// <summary>Pose graph: what the pose is (Guard, Windup, Strike or Recovery). A graph can have several guards: each has
+    /// its own pool, and a fighter starts in one at random.</summary>
     public PoseStage Stage = PoseStage.Strike;
     /// <summary>Pose graph: seconds (at agility 1001) to move into this pose from wherever the fighter is.</summary>
     public float Time = 0.15f;
@@ -355,7 +386,8 @@ public sealed class AttackDefinition
     public Dictionary<string, float>? Times;
     /// <summary>Pose graph: seconds a strike (or recovery pose) is held once reached before it moves on.</summary>
     public float Hold = 0.06f;
-    /// <summary>Pose graph: where a strike goes when nothing more is pressed (default the guard).</summary>
+    /// <summary>Pose graph: where a strike goes when nothing more is pressed. The default, "Guard", is back to the guard the
+    /// fighter is in; another guard's name moves the fighter into that guard.</summary>
     public string ReturnTo = "Guard";
 
     /// <summary>What the move does: a strike, or one of the clinch's grips, shoves and trips (ClinchSystem).</summary>

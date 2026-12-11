@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 
@@ -54,7 +54,7 @@ public sealed class PoseGraphEdge
 }
 
 /// <summary>
-/// The combat move graph of one weapon, read straight from its <see cref="CombatWeaponPrototype"/> (Weapons.yml), as the Pose
+/// The combat move graph of one weapon, read straight from its <see cref="CombatWeaponPrototype"/> (Combat/Weapons/<id>.yml), as the Pose
 /// Graph editor shows it: the guard stance, every move (each shown in its strike pose), and for weapons with clinch moves the
 /// clinch and its own list. Edges carry the time it takes to go from one node's pose to the next node's pose, worked out the
 /// way <see cref="Combat.CombatActionSystem"/> plays them:
@@ -103,7 +103,6 @@ public sealed class PoseGraph
         }
         g.Stance = g.AddNode("Stance", PoseGraphNodeKind.Stance, null, 0);
         if (weapon.HasMoves) g.BuildMoveMap(weapon, engageTime);
-        else g.BuildCombo(weapon);
         g.Layout();
         return g;
     }
@@ -219,13 +218,13 @@ public sealed class PoseGraph
         {
             int me = index[p.Name];
             var node = Nodes[me];
-            var back = w.PoseNode(p.ReturnTo) ?? guard;
+            var back = w.ReturnNode(p, guard);
             node.ReturnTo = back != null && index.TryGetValue(back.Name, out int r) ? r : Stance;
             foreach (var name in p.Next)
             {
                 if (!index.TryGetValue(name, out int to)) continue;
                 var target = Nodes[to].Move!;
-                var kind = me == Stance ? PoseGraphEdgeKind.Start
+                var kind = p.Stage == PoseStage.Guard ? PoseGraphEdgeKind.Start
                     : p.Stage == PoseStage.Windup ? PoseGraphEdgeKind.Carry
                     : PoseGraphEdgeKind.Link;
                 AddPoseEdge(me, to, kind, CombatWeaponPrototype.EdgeTime(p, target), p.Times != null && p.Times.ContainsKey(name));
@@ -237,8 +236,10 @@ public sealed class PoseGraph
         // Columns: steps from the guard (breadth first); anything the guard can't reach goes last.
         var depth = Enumerable.Repeat(-1, Nodes.Count).ToArray();
         var queue = new Queue<int>();
-        depth[Stance] = 0;
-        queue.Enqueue(Stance);
+        // Every guard is a starting column (a graph can have several).
+        for (int i = 0; i < Nodes.Count; i++)
+            if (Nodes[i].Move is { Stage: PoseStage.Guard }) { depth[i] = 0; queue.Enqueue(i); }
+        if (depth[Stance] < 0) { depth[Stance] = 0; queue.Enqueue(Stance); }
         while (queue.Count > 0)
         {
             int u = queue.Dequeue();
@@ -272,27 +273,6 @@ public sealed class PoseGraph
             Index = Edges.Count, From = from, To = to, Kind = kind, Time = time,
             Breakdown = $"{into}: {time:0.00} s{(own ? " (this pose's own time for it)" : "")}",
         });
-    }
-
-    private void BuildCombo(CombatWeaponPrototype w)
-    {
-        int prev = -1;
-        for (int i = 0; i < w.Combo.Count; i++)
-        {
-            var m = w.Combo[i];
-            int me = AddNode(m.Name, PoseGraphNodeKind.Move, m, Math.Min(3, i + 1));
-            Nodes[me].ReturnTo = Stance;
-            AddEdge(prev < 0 ? Stance : prev, me, prev < 0 ? PoseGraphEdgeKind.Start : PoseGraphEdgeKind.Link);
-            AddEdge(me, Stance, PoseGraphEdgeKind.Return);
-            prev = me;
-        }
-        if (w.Heavy != null)
-        {
-            int heavy = AddNode(w.Heavy.Name, PoseGraphNodeKind.Move, w.Heavy, 1);
-            Nodes[heavy].ReturnTo = Stance;
-            AddEdge(Stance, heavy, PoseGraphEdgeKind.Start);
-            AddEdge(heavy, Stance, PoseGraphEdgeKind.Return);
-        }
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Prototypes.Combat;
@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
 /// Writes the Pose Graph editor's connection edits back into the weapon's <c>poseGraph:</c> in its prototype file
-/// (Assets/Prototypes/Combat/Weapons.yml for Fists). Each existing node's <c>next:</c> pool, <c>times:</c> map and
+/// (one file per weapon: Assets/Prototypes/Combat/Weapons/<id>.yml). Each existing node's <c>next:</c> pool, <c>times:</c> map and
 /// <c>returnTo:</c> are rewritten in place on the node's own line, so comments, ordering and every other field stay as
 /// written; poses added in the editor are written as new lines after the last one, and removed poses' lines are dropped. Nodes must be one-line
 /// flow maps (<c>- { name: Jab, ..., next: [..] }</c>), the way the file authors them. The source tree is patched, and the
@@ -104,7 +104,7 @@ public static class PoseGraphAuthoring
             }
             if (!found.Add(node.Name)) continue;
             string patchedLine = PatchNodeLine(line, node);
-            patchedLine = Regex.Replace(patchedLine, @"returnTo:\s*""?[A-Za-z0-9_.\-]+""?", "returnTo: " + node.ReturnTo);
+            patchedLine = PatchReturnTo(patchedLine, node);
             lines[i] = patchedLine;
             lastItem = i;
             itemIndent = indent;
@@ -130,7 +130,6 @@ public static class PoseGraphAuthoring
         parts.Add($"time: {F(n.Time)}");
         if (n.Stage != PoseStage.Windup) parts.Add($"hold: {F(n.Hold)}");
         if (n.ReturnTo != "Guard") parts.Add($"returnTo: {n.ReturnTo}");
-        parts.Add($"input: {n.Input}");
         if (n.Direction != MoveDirection.Any) parts.Add($"direction: {n.Direction}");
         if (n.HasRange) { parts.Add($"minRange: {F(n.MinRange)}"); parts.Add($"maxRange: {F(n.MaxRange)}"); }
         parts.Add($"limb: {n.Limb}");
@@ -148,6 +147,24 @@ public static class PoseGraphAuthoring
         if (n.Times is { Count: > 0 }) parts.Add("times: { " + string.Join(", ", n.Times.Select(kv => $"{kv.Key}: {F(kv.Value)}")) + " }");
         parts.Add("next: [" + string.Join(", ", n.Next) + "]");
         return "- { " + string.Join(", ", parts) + " }";
+    }
+
+    /// <summary>A node line with its <c>returnTo:</c> set (added before <c>next:</c> when it is not the default, dropped
+    /// when it is).</summary>
+    public static string PatchReturnTo(string line, AttackDefinition node)
+    {
+        bool isDefault = node.ReturnTo == CombatWeaponPrototype.DefaultGuardName;
+        if (Regex.IsMatch(line, @"returnTo:\s*""?[A-Za-z0-9_.\-]+""?"))
+        {
+            if (!isDefault) return Regex.Replace(line, @"returnTo:\s*""?[A-Za-z0-9_.\-]+""?", "returnTo: " + node.ReturnTo);
+            line = Regex.Replace(line, @",\s*returnTo:\s*""?[A-Za-z0-9_.\-]+""?", "");
+            return Regex.Replace(line, @"returnTo:\s*""?[A-Za-z0-9_.\-]+""?\s*,\s*", "");
+        }
+        if (isDefault) return line;
+        var m = Regex.Match(line, @"(,\s*)(times:\s*\{|next:\s*\[)");
+        if (m.Success) return line[..m.Index] + ", returnTo: " + node.ReturnTo + line[m.Index..];
+        int close = line.LastIndexOf('}');
+        return close < 0 ? line : line[..close].TrimEnd() + ", returnTo: " + node.ReturnTo + " " + line[close..];
     }
 
     /// <summary>One node line with its <c>next:</c> and <c>times:</c> replaced (times added before next, or dropped when empty).</summary>

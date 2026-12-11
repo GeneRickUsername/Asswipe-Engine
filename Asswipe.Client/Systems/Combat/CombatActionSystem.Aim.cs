@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -6,6 +6,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Physics;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
@@ -25,6 +26,8 @@ public sealed partial class CombatActionSystem
 {
     /// <summary>Strike targeting on (off: strikes go where their poses put them).</summary>
     public bool StrikeTargeting = true;
+    /// <summary>How far along a limb bone (m) a blow aimed at the limb lands.</summary>
+    public float LimbAimAlong = 0.12f;
     /// <summary>Most (m) the aim moves the striking fist or foot off the pose's own line.</summary>
     public float MaxAimShift = 0.35f;
     /// <summary>How far past the limb's posed length (share) the aim may reach.</summary>
@@ -75,6 +78,14 @@ public sealed partial class CombatActionSystem
             "Knee" => ("shin" + sideTag, new Vector3(0f, 0f, 0.05f)),
             _ => (string.Empty, Vector3.Zero),
         };
+        // A bone by name (a counter at the arm that threw the blow): halfway along it.
+        if (at.Bone.Length == 0 && spot.Contains('.') && _aimBones.TryGetValue(spot, out var limbBone) && SkeletonHierarchy.IsAlive(limbBone))
+        {
+            var world = SkeletonHierarchy.ComputeWorldMatrix(limbBone);
+            var boneRot = BoneColliderMath.ExtractRotation(world);
+            point = world.GetTranslation() + Vector3.Transform(new Vector3(0f, LimbAimAlong, 0f), boneRot).ToDouble();
+            return double.IsFinite(point.X + point.Y + point.Z);
+        }
         if (at.Bone.Length == 0 || !_aimBones.TryGetValue(at.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return false;
         var rot = target.Get<TransformComponent>().Rotation;
         var origin = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
@@ -113,7 +124,7 @@ public sealed partial class CombatActionSystem
             && a.StateTime < a.StateLength * DirectAimShare;
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
-        string spot = AimSpot(atk);
+        string spot = a.AimOverride ?? AimSpot(atk);
         if (!TryVitalPoint(target, spot, atk, out var vital) || !_attackAnim.TryStrikeLimb(e, atk, 1f, out var root, out var tip))
         {
             a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
@@ -138,6 +149,8 @@ public sealed partial class CombatActionSystem
         a.AimOffset = Vector3.Transform(shift, Quaternion.Inverse(t.Rotation));
         a.AimBone = spot;
         float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
+        // A counter already knows where it is going (the opening is right there): fully aimed from the start.
+        if (a.Countering) progress = 1f;
         a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
         LastAim = (e, spot, vital, tip + ahead.ToDouble());
     }
