@@ -105,6 +105,71 @@ public sealed class BakedPose
     public int HandStamp;
     /// <summary>Finger bones a hand-shape pose set (tests, editor).</summary>
     public int HandBones;
+    public float BlendDuration = 0.15f;
+
+    private CompiledPose? _flat;
+
+    /// <summary>
+    /// The baked pose as a <see cref="CompiledPose"/>: every bone it owns (its own bone entries, the bones its effector
+    /// chains solved, the baked fingers) with its channels and mask as the weight. Layers that blend compiled poses
+    /// through a body mask use this, so a pose saved as overrides + chains moves the chain bones there too. Built once.
+    /// </summary>
+    public CompiledPose Flatten(RigSkeleton rig)
+    {
+        if (_flat != null) return _flat;
+        int count = 0;
+        for (int i = 0; i < Bones.Length && i < rig.Count; i++)
+            if (Mask[i] > 0f && Channels[i] != PoseChannels.None) count++;
+        var flat = new CompiledPose
+        {
+            Id = Id,
+            BlendDuration = BlendDuration,
+            Revision = Revision,
+            BoneNames = new string[count],
+            Samples = new BonePoseSample[count],
+            Channels = new PoseChannels[count],
+            Weights = new float[count]
+        };
+        int k = 0;
+        for (int i = 0; i < Bones.Length && i < rig.Count; i++)
+        {
+            if (Mask[i] <= 0f || Channels[i] == PoseChannels.None) continue;
+            flat.BoneNames[k] = rig.Names[i];
+            flat.Samples[k] = Bones[i];
+            flat.Channels[k] = Channels[i];
+            flat.Weights[k] = Mask[i];
+            k++;
+        }
+        return _flat = flat;
+    }
+}
+
+/// <summary>
+/// Where pose layers fetch a pose by id: the rig's baked pose (flattened, chains solved) when there is one, otherwise the
+/// shared compiled pose. A <see cref="PoseCache"/> converts to a lookup without a bake.
+/// </summary>
+public readonly struct PoseLookup
+{
+    public readonly PoseCache Cache;
+    public readonly BakedPoseSet? Baked;
+
+    public PoseLookup(PoseCache cache, BakedPoseSet? baked)
+    {
+        Cache = cache;
+        Baked = baked;
+    }
+
+    public bool TryGet(ProtoId<PosePrototype> id, out CompiledPose pose)
+    {
+        if (Baked != null && Baked.TryGet(id, out var baked))
+        {
+            pose = baked.Flatten(Baked.Skeleton);
+            return true;
+        }
+        return Cache.TryGet(id, out pose);
+    }
+
+    public static implicit operator PoseLookup(PoseCache cache) => new(cache, null);
 }
 
 /// <summary>Bakes compiled poses for one rig and keeps them until the pose or the skeleton changes.</summary>
@@ -178,6 +243,7 @@ public static class PoseBaking
         {
             Id = pose.Id,
             Revision = pose.Revision,
+            BlendDuration = pose.BlendDuration,
             Bones = new BonePoseSample[n],
             Channels = new PoseChannels[n],
             Mask = new float[n],

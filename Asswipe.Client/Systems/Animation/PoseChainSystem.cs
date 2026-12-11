@@ -50,7 +50,7 @@ public sealed class PoseChainSystem : EntitySystem
         if (!p.Playing && p.Finished) return; // played out: the chain has blended back out
         bool loop = p.Loop || chain.Loop;
         PoseChainMath.Sample(chain.Steps, p.Time, chain.Return, loop, p.Reverse, out int from, out int to, out float w);
-        PoseChainMath.Apply(ev.Poses, chain.Steps, from, to, w, ev.WorkingBones, Math.Clamp(p.Weight, 0f, 1f));
+        PoseChainMath.Apply(ev.Lookup, chain.Steps, from, to, w, ev.WorkingBones, Math.Clamp(p.Weight, 0f, 1f));
         LastSample[ev.RootEntity] = (from, to, w, p.Time, PoseChainMath.Length(chain.Steps, loop ? 0f : chain.Return));
     }
 }

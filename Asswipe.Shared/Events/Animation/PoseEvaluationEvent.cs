@@ -60,6 +60,9 @@ public record struct PoseEvaluationEvent(
         return true;
     }
 
+    /// <summary>Poses by id for masked / compiled-pose layers: baked for this rig (chains solved) when it can be, else compiled.</summary>
+    public readonly PoseLookup Lookup => new(Poses, Baked);
+
     /// <summary>The baked pose for this rig, when there is one.</summary>
     public readonly BakedPose? Bake(ProtoId<PosePrototype> id) => Baked != null && Baked.TryGet(id, out var b) ? b : null;
 }

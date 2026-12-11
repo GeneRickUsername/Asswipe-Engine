@@ -27,7 +27,7 @@ public sealed partial class AnimationFightSystem : EntitySystem
         float weight = fight.Weight;
 
         // Active strike/flinch pose; the sine bump peaks mid-decay for follow-through past the pose, then settles.
-        if (ev.Poses.TryGet(fight.ActiveActionPose, out var actionPose))
+        if (ev.Lookup.TryGet(fight.ActiveActionPose, out var actionPose))
         {
             float effectiveWeight = weight * (1f + fight.OvershootPeak * MathF.Sin(weight * MathF.PI));
             PoseMath.BlendPoseIntoWorking(ev.WorkingBones, actionPose, effectiveWeight);

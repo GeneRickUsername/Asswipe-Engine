@@ -142,7 +142,7 @@ public static class PoseChainMath
     /// full step weight, then the "to" pose over it by the eased weight (blending out = the "from" pose fading by 1 - weight).
     /// Returns the weights actually applied (from, to), for tests and debug readouts.
     /// </summary>
-    public static (float From, float To) Apply(PoseCache cache, IReadOnlyList<PoseChainStep> steps, int from, int to, float weight,
+    public static (float From, float To) Apply(PoseLookup cache, IReadOnlyList<PoseChainStep> steps, int from, int to, float weight,
         Dictionary<string, Components.Animation.BonePoseSample> working, float layerWeight = 1f)
     {
         float wFrom = 0f, wTo = 0f;

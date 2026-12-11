@@ -166,7 +166,7 @@ public sealed partial class ManeuverAnimationSystem
         if (rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>())
             k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>());
         if (record) LastGuardWeight = k;
-        if (k > 0.001f && ev.Poses.TryGet(GuardPose, out var guard))
+        if (k > 0.001f && ev.Lookup.TryGet(GuardPose, out var guard))
             RigPoseMath.BlendMasked(ev.WorkingBones, guard, k, RigPoseMath.IsUpperBody);
     }
 }

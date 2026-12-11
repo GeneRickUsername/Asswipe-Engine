@@ -135,7 +135,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             case PoseEvaluationStage.Overlay:
                 Weights(action, out float windup, out float strike, out float follow);
                 Apply(ev, attack.Upper, windup, strike, follow, RigPoseMath.IsUpperBody);
-                Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLowerBody);
+                Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLegsLayer);
                 // A kick's shuffle-hop: the whole body rises a little as it hops in on the standing leg.
                 float lift = _combat.HopLift(action);
                 if (lift > 0f && rig.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>())
@@ -209,9 +209,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private void Apply(in PoseEvaluationEvent ev, AttackPoseOverride? half, float windup, float strike, float follow, Func<string, bool> mask)
     {
         if (half == null || half.Weight <= 0f) return;
-        if (windup > 0f && half.Windup.IsValid && ev.Poses.TryGet(half.Windup, out var w))
+        if (windup > 0f && half.Windup.IsValid && ev.Lookup.TryGet(half.Windup, out var w))
             RigPoseMath.BlendMasked(ev.WorkingBones, w, windup * half.Weight, mask);
-        if (strike > 0f && half.Strike.IsValid && ev.Poses.TryGet(half.Strike, out var s))
+        if (strike > 0f && half.Strike.IsValid && ev.Lookup.TryGet(half.Strike, out var s))
             RigPoseMath.BlendMasked(ev.WorkingBones, s, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
     }
 
@@ -273,7 +273,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         PoseMath.CopyInto(_strikeWorking, rest);
         float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
         AttackChain.Sample(attack, time, out int from, out int to, out float w);
-        BlendChain(_strikeWorking, _poses, attack, from, to, w, default);
+        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), attack, from, to, w, default);
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
         LowerOntoDown(rig, attack, root, ref tip);
@@ -303,15 +303,16 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
                 from ??= w.GuardNode;
             }
-            if (from != null) BlendNode(_strikeWorking, _poses, from, 1f);
-            BlendNode(_strikeWorking, _poses, attack, strike);
+            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), from, 1f);
+            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), attack, strike);
         }
         else
-        foreach (var (half, mask) in new[] { (attack.Upper, (Func<string, bool>)RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLowerBody) })
+        foreach (var (half, mask) in new[] { (attack.Upper, (Func<string, bool>)RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
         {
             if (half == null) continue;
-            if (half.Windup.IsValid && _poses.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
-            if (half.Strike.IsValid && _poses.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
+            var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig));
+            if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
+            if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
         }
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
@@ -433,11 +434,11 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     public (string From, string To, float Weight) LastGraph = (string.Empty, string.Empty, 0f);
 
     /// <summary>Blends a pose graph node over the working pose: its pose on the upper body, its leg pose on the legs.</summary>
-    private static void BlendNode(Dictionary<string, BonePoseSample> working, PoseCache poses, AttackDefinition node, float weight)
+    private static void BlendNode(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackDefinition node, float weight)
     {
         if (weight <= 0f) return;
         if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, RigPoseMath.IsUpperBody);
-        if (node.Legs.IsValid && poses.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLowerBody);
+        if (node.Legs.IsValid && poses.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLegsLayer);
     }
 
     /// <summary>
@@ -458,19 +459,19 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         switch (a.State)
         {
             case CombatActionState.Windup:
-                if (from != null) BlendNode(ev.WorkingBones, ev.Poses, from, 1f);
-                BlendNode(ev.WorkingBones, ev.Poses, to, Smooth(t));
+                if (from != null) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f);
+                BlendNode(ev.WorkingBones, ev.Lookup, to, Smooth(t));
                 LastGraph = (from?.Name ?? string.Empty, to.Name, Smooth(t));
                 break;
             case CombatActionState.Active:
-                if (from != null) BlendNode(ev.WorkingBones, ev.Poses, from, 1f);
-                BlendNode(ev.WorkingBones, ev.Poses, to, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
+                if (from != null) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f);
+                BlendNode(ev.WorkingBones, ev.Lookup, to, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
                 LastGraph = (from?.Name ?? string.Empty, to.Name, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
                 break;
             case CombatActionState.Bound:
                 if (!a.BindAttacker) return;
-                if (from != null) BlendNode(ev.WorkingBones, ev.Poses, from, 1f);
-                BlendNode(ev.WorkingBones, ev.Poses, to, a.BindStrike);
+                if (from != null) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f);
+                BlendNode(ev.WorkingBones, ev.Lookup, to, a.BindStrike);
                 break;
             case CombatActionState.Recovery:
             {
@@ -481,14 +482,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (ret != null && ret.Stage != PoseStage.Guard)
                 {
                     // Into a recovery pose.
-                    BlendNode(ev.WorkingBones, ev.Poses, to, 1f);
-                    BlendNode(ev.WorkingBones, ev.Poses, ret, back);
+                    BlendNode(ev.WorkingBones, ev.Lookup, to, 1f);
+                    BlendNode(ev.WorkingBones, ev.Lookup, ret, back);
                 }
                 else
                 {
                     // Back to the guard: the strike eases out over the guard stance underneath it.
-                    if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev.WorkingBones, ev.Poses, from, 1f - back);
-                    BlendNode(ev.WorkingBones, ev.Poses, to, 1f - back);
+                    if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f - back);
+                    BlendNode(ev.WorkingBones, ev.Lookup, to, 1f - back);
                 }
                 LastGraph = (to.Name, ret?.Name ?? string.Empty, back);
                 break;
@@ -514,7 +515,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private static Func<string, bool> MaskOf(AttackBody body) => body switch
     {
         AttackBody.Upper => RigPoseMath.IsUpperBody,
-        AttackBody.Lower => RigPoseMath.IsLowerBody,
+        AttackBody.Lower => RigPoseMath.IsLegsLayer,
         _ => FullBody,
     };
 
@@ -542,14 +543,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (from >= 0) _carry.Remove(rig);
         Carry carry = _carry.TryGetValue(rig, out var c) ? c : default;
 
-        BlendChain(ev.WorkingBones, ev.Poses, attack, from, to, w, carry);
+        BlendChain(ev.WorkingBones, ev.Lookup, attack, from, to, w, carry);
         _lastChain[rig] = (attack, from, to, w);
         if (_lastChain.Count > 256) { _lastChain.Clear(); _carry.Clear(); }
         LastChain = (from, to, w, time);
         Last = (0f, to >= 0 && attack.Steps[to].Strike ? w : 0f, true, true);
     }
 
-    private static void BlendChain(Dictionary<string, BonePoseSample> working, PoseCache poses, AttackDefinition attack, int from, int to, float w, Carry carry)
+    private static void BlendChain(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackDefinition attack, int from, int to, float w, Carry carry)
     {
         var steps = attack.Steps;
         if (to >= 0)
@@ -564,13 +565,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         }
     }
 
-    private static void BlendStep(Dictionary<string, BonePoseSample> working, PoseCache poses, AttackPoseStep step, float weight)
+    private static void BlendStep(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackPoseStep step, float weight)
     {
         if (weight <= 0f) return;
         if (step.Legs.IsValid)
         {
             if (step.Pose.IsValid && poses.TryGet(step.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight * step.Weight, RigPoseMath.IsUpperBody);
-            if (poses.TryGet(step.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight * step.Weight, RigPoseMath.IsLowerBody);
+            if (poses.TryGet(step.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight * step.Weight, RigPoseMath.IsLegsLayer);
             return;
         }
         if (step.Pose.IsValid && poses.TryGet(step.Pose, out var pose)) RigPoseMath.BlendMasked(working, pose, weight * step.Weight, MaskOf(step.Body));

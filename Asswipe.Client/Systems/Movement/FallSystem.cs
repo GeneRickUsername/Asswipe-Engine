@@ -392,8 +392,8 @@ public sealed class FallSystem : EntitySystem
             // The clutch (NerveSystem) owns the arms while it holds: the writhe pose and the arm swings give way to it.
             float free = 1f - Math.Clamp(state.Clutch, 0f, 1f);
             if (state.Writhe > 0.001f && free > 0.01f) BlendFlailCycle(ev, state.Time * 0.5f, state.Writhe * 0.6f * free);
-            if (state.HeadGuard > 0.001f && ev.Poses.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard * free);
-            if (state.FaceGuard > 0.001f && ev.Poses.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard * free);
+            if (state.HeadGuard > 0.001f && ev.Lookup.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard * free);
+            if (state.FaceGuard > 0.001f && ev.Lookup.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard * free);
             if (state.Writhe <= 0.01f) return;
             // Writhing: uneven twisting and curling of the legs and trunk, the knees drawn up, rolling side to side; the
             // arms flail too unless they are holding the wound.
@@ -412,8 +412,8 @@ public sealed class FallSystem : EntitySystem
 
         float flail = MathF.Max(0f, 1f - state.Protect - state.Brace);
         BlendFlailCycle(ev, state.Time, 1f);
-        if (state.Protect > 0.001f && ev.Poses.TryGet(ProtectPose, out var protect)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, protect, state.Protect);
-        if (state.Brace > 0.001f && ev.Poses.TryGet(BracePose, out var brace)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, brace, state.Brace);
+        if (state.Protect > 0.001f && ev.Lookup.TryGet(ProtectPose, out var protect)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, protect, state.Protect);
+        if (state.Brace > 0.001f && ev.Lookup.TryGet(BracePose, out var brace)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, brace, state.Brace);
 
         // Windmill on top of the flail pose: the arms swing round in opposite phase, the legs pedal.
         if (flail <= 0.01f) return;
@@ -456,8 +456,8 @@ public sealed class FallSystem : EntitySystem
                 return;
             }
         }
-        if (ev.Poses.TryGet(FlailPoses[from], out var pa)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pa, weight * (1f - t));
-        if (ev.Poses.TryGet(FlailPoses[to], out var pb)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pb, weight * t);
+        if (ev.Lookup.TryGet(FlailPoses[from], out var pa)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pa, weight * (1f - t));
+        if (ev.Lookup.TryGet(FlailPoses[to], out var pb)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, pb, weight * t);
     }
 
     /// <summary>Turns a bone about the character's up axis (+Y): a roll of the trunk from side to side.</summary>

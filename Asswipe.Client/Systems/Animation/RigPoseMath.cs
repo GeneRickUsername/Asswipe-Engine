@@ -29,6 +29,12 @@ public static class RigPoseMath
         bone.StartsWith("thigh", StringComparison.Ordinal) || bone.StartsWith("shin", StringComparison.Ordinal) ||
         bone.StartsWith("foot", StringComparison.Ordinal) || bone.StartsWith("toe", StringComparison.Ordinal);
 
+    /// <summary>
+    /// The bones a leg layer (an attack's lower half, a pose graph node's legs) drives: the legs and the hips, so a kick's
+    /// hip tilt comes with it. Not <see cref="IsLowerBody"/>, which locomotion uses for the legs alone.
+    /// </summary>
+    public static bool IsLegsLayer(string bone) => bone == "hips" || IsLowerBody(bone);
+
     /// <summary>Blends only the bones the mask accepts (null = all).</summary>
     public static void BlendMasked(Dictionary<string, BonePoseSample> working, CompiledPose? pose, float weight, Func<string, bool>? mask)
     {
