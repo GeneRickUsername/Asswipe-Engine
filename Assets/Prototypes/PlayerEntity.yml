@@ -73,6 +73,7 @@
     - { id: LungL, kind: Lung, bone: chest, offset: [0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
     - { id: LungR, kind: Lung, bone: chest, offset: [-0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
     - { id: Liver, kind: Liver, bone: spine, offset: [-0.06, 0.1, 0.02], halfExtents: [0.08, 0.05, 0.06], maxHealth: 50, pain: 0.7, bleed: 0.008 }
+    - { id: Stomach, kind: Stomach, bone: spine, offset: [0.06, 0.07, 0.05], halfExtents: [0.07, 0.05, 0.05], maxHealth: 40, pain: 0.9, bleed: 0.004 }
   # Pain and consciousness (NerveSystem): clutching the wound, dropping into a ragdoll past ragdollPain, collapsing past
   # massivePain, getting up once the pain is under recoverPain.
   - type: Nerve
@@ -83,6 +84,32 @@
   # Blood and oxygen (CirculationSystem).
   - type: Circulation
     maxBlood: 5
+  # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). Fluids in one
+  # container react; the stomach passes water and nutrients into the bloodstream and leaks (acid hurts) when it is hurt;
+  # the bloodstream follows Circulation's blood, splits it by oxygen, makes new blood from water and nutrients at
+  # bloodRegenRate (L/s), and its nutrients heal hurt limbs and organs (nutrientHealRate points/s); the spinal cavity
+  # makes its cerebrospinal fluid back.
+  - type: FluidContainers
+    bloodRegenRate: 0.002
+    waterPerBlood: 0.5
+    nutrientsPerBlood: 0.05
+    nutrientHealRate: 0.3
+    nutrientsPerHeal: 0.0005
+    containers:
+    - id: Stomach
+      capacity: 1.5
+      organ: Stomach
+      leakRate: 0.05
+      absorbInto: Bloodstream
+      absorbRate: 0.004
+      contents: { Water: 0.4, HydrochloricAcid: 0.05 }
+    - id: Bloodstream
+      capacity: 7
+      contents: { OxygenatedBlood: 5, Water: 0.5, Nutrients: 0.15 }
+    - id: SpinalCavity
+      capacity: 0.16
+      contents: { CerebrospinalFluid: 0.15 }
+      produce: { CerebrospinalFluid: 0.00001 }
   # Lane / free-roam / wall-run movement (CombatMovementSystem). Keyboard drives it while the combat camera is active.
   - type: CombatMovement
     playerControlled: true
