@@ -242,9 +242,12 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels). A bound defender keeps its guard.
         bool canGuard = a.State is CombatActionState.Idle or CombatActionState.Recovery or CombatActionState.Drawing;
-        // Auto-defence: only while not attacking (idle), and a press of attack goes ahead as a counter.
+        // Auto-defence: from the guard, and mid-move with whatever limbs the move leaves free (a high blow with a free hand,
+        // a low one with a free foot). A press of attack from the guard goes ahead as a counter.
         bool pressing = intent.Attack || intent.Heavy;
-        StepDefense(e, ref a, dt, speed, a.State == CombatActionState.Idle && !pressing && weapon != null && !weapon.IsRanged, intent.Block);
+        bool defendState = a.State == CombatActionState.Idle ? !pressing
+            : a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+        StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, BusyLimbs(a, weapon));
         bool wasBlocking = a.Blocking;
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Bound && !a.BindAttacker)
             || (a.State == CombatActionState.Idle && DefenseBlocks(a));

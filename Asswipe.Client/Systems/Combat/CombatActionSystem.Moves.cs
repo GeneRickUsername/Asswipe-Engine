@@ -410,7 +410,12 @@ public sealed partial class CombatActionSystem
         ref readonly var ta = ref target.Get<CombatActionComponent>();
         // The procedural block meets the blow out in front, often before the limb has finished coming up: a forearm (or
         // shin) already on its way into the blow's line takes it as a block once it is part way there.
-        bool meeting = ta.Blocking && ta.GuardRaise >= BlockMeetRaise;
+        // Mid-move (its own blow going out), a fighter isn't guarding, but a free limb sent out by the procedural block
+        // meets the blow once it is part way there: only that limb, on its own side.
+        bool midMove = ta.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+        bool limbOut = midMove && DefenseBlocks(ta) && ta.DefendWeight >= BlockMeetRaise
+                       && IsLeftBone(hit.Bone) == ta.DefendSide > 0f;
+        bool meeting = (ta.Blocking && ta.GuardRaise >= BlockMeetRaise) || limbOut;
         bool checkedLeg = ta.Defense == AutoDefense.Check && meeting && IsLeg(hit.Bone);
         bool intercepted = ta.Defense == AutoDefense.Intercept && meeting && onArm && frontal;
         if (outcome == DefenseOutcome.None && (checkedLeg || intercepted)) outcome = DefenseOutcome.Blocked;
@@ -533,10 +538,14 @@ public sealed partial class CombatActionSystem
         a.ChainQueued = false;
         Enter(ref a, CombatActionState.Bound, bindTime);
         ref var d2 = ref target.Get<CombatActionComponent>();
-        d2.BindAttacker = false;
-        d2.BindWith = e;
-        // The defender's timer runs at its own agility; scale so both let go together.
-        Enter(ref d2, CombatActionState.Bound, bindTime * MathF.Max(0.1f, d2.Speed) / MathF.Max(0.1f, a.Speed));
+        // A defender that blocked with a free limb in the middle of its own blow carries on with that blow.
+        if (d2.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery))
+        {
+            d2.BindAttacker = false;
+            d2.BindWith = e;
+            // The defender's timer runs at its own agility; scale so both let go together.
+            Enter(ref d2, CombatActionState.Bound, bindTime * MathF.Max(0.1f, d2.Speed) / MathF.Max(0.1f, a.Speed));
+        }
         if (arm != Entity.Null)
             _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.25f, 0f, HitFlags.Blocked));
         // The guard takes the blow's weight: the defender is pushed back on its feet.
