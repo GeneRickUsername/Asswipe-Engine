@@ -1086,10 +1086,21 @@ public sealed partial class RagdollSystem : EntitySystem
             if (wanted && !slot.Exists)
             {
                 var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
+                BodyVelocity? inherit = null;
+                if (slot.Parent >= 0 && instance.Slots[slot.Parent] is { Exists: true, Body.Kinematic: false } held)
+                {
+                    // Its parent is already simulated (a partial chain turning into a full ragdoll): the new body starts where
+                    // its bone hangs off that body now, moving with it, not where the animation has it. Started at the
+                    // animated pose, the joint would yank it across (or, built from there, hold it off its socket).
+                    pose = HangOff(held, _bepu.GetPose(held.Body.Handle), slot);
+                    var v = _bepu.GetVelocity(held.Body.Handle);
+                    inherit = new BodyVelocity(v.Linear + Vector3.Cross(v.Angular, pose.Position - _bepu.GetPose(held.Body.Handle).Position), v.Angular);
+                }
                 slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group,
                     collisionMember: SelfCollision && i < 64 ? i : -1, collisionIgnore: SelfCollision ? instance.IgnoreMasks[i] : 0UL);
                 slot.Exists = true;
                 slot.HasPrev = false;
+                if (inherit is { } iv && dynamic) _bepu.SetVelocity(slot.Body.Handle, iv);
                 changed = true;
             }
             else if (!wanted && slot.Exists)
@@ -1122,7 +1133,11 @@ public sealed partial class RagdollSystem : EntitySystem
                 var parent = instance.Slots[slot.Parent];
                 var pivot = slot.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
                 var joint = RestJoint(instance, slot, parent, out var restRelative);
-                slot.Joint = _bepu.AddRagdollJoint(parent.Body.Handle, slot.Body.Handle, pivot, slot.AnimatedBoneRotation, joint, restRelative);
+                // Anchors and axes from the skeleton (the animated poses the pivot was read with), never from where the
+                // bodies happen to be: a body already simulated may have drifted, and that gap would become the joint's.
+                slot.Joint = _bepu.AddRagdollJoint(parent.Body.Handle, slot.Body.Handle, pivot, slot.AnimatedBoneRotation, joint, restRelative,
+                    new RigidPose(parent.Animated.Center.ToFloat(), parent.Animated.Rotation),
+                    new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation));
                 slot.NeutralRelative = NeutralFor(instance, slot, parent, slot.Joint);
             }
             else if (!needJoint && slot.Joint != null)
@@ -1143,6 +1158,19 @@ public sealed partial class RagdollSystem : EntitySystem
         }
 
         if (changed) instance.BuiltMode = ragdoll.Mode;
+    }
+
+    /// <summary>
+    /// Where <paramref name="child"/>'s body goes when its parent's body is at <paramref name="parentPose"/>: the animated
+    /// parent-to-child offset carried over onto the simulated parent.
+    /// </summary>
+    private static RigidPose HangOff(BodySlot parent, RigidPose parentPose, BodySlot child)
+    {
+        Quaternion invAnimParent = Quaternion.Inverse(parent.Animated.Rotation);
+        Vector3 localOffset = Vector3.Transform((child.Animated.Center - parent.Animated.Center).ToFloat(), invAnimParent);
+        Quaternion localRotation = Quaternion.Concatenate(child.Animated.Rotation, invAnimParent);
+        return new RigidPose(parentPose.Position + Vector3.Transform(localOffset, parentPose.Orientation),
+            Quaternion.Normalize(Quaternion.Concatenate(localRotation, parentPose.Orientation)));
     }
 
     /// <summary>Kinematic anchors: parents of a partial chain's top body.</summary>

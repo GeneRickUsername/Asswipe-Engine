@@ -30,7 +30,9 @@ public sealed class PhysicsContext : EngineClass, IDisposable
             BufferPool,
             new SimpleNarrowPhaseCallbacks(CollisionGroups),
             GravityCallbacks,
-            new SolveDescription(8, 1)
+            // 4 substeps: ragdoll joints are springs at 120 Hz (see BepuPhysicsSystem.Ragdoll), which a single 60 Hz solve
+            // cannot hold; at 1 substep and 30 Hz a falling body's sockets stretched 3 to 4 cm (a limb shifted off its joint).
+            new SolveDescription(8, 4)
         );
     }
 

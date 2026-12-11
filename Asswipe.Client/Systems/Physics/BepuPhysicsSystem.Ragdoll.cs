@@ -61,6 +61,13 @@ public sealed partial class BepuPhysicsSystem
 {
     private int _nextCollisionGroup = 1;
 
+    /// <summary>
+    /// Stiffness (Hz) of a ragdoll joint's socket, limits and welds. At 30 Hz the sockets stretched 3 to 4 cm whenever a
+    /// heavy body (the head, the chest) landed or was hit; 120 Hz keeps them under a centimetre. Needs the solver's substeps
+    /// (PhysicsContext): a spring much faster than the solve rate is not held.
+    /// </summary>
+    public const float JointFrequency = 120f;
+
     public Simulation Simulation => _physics.Simulation;
 
     /// <summary>A fresh group id: bodies sharing it never collide with each other.</summary>
@@ -219,12 +226,18 @@ public sealed partial class BepuPhysicsSystem
     /// <see cref="BoneJointDefinition.HingeAxis"/> is expressed in. Limits are measured from the skeleton's rest pose when
     /// <paramref name="restRelative"/> is given (the child body's rest orientation in the parent body's frame), so they
     /// mean the same whatever pose the ragdoll starts in; without it, from the bodies' current poses.
+    /// <para>
+    /// <paramref name="parentFrame"/> and <paramref name="childFrame"/> are the poses the joint's anchors and axes are measured
+    /// in, together with <paramref name="pivot"/> and <paramref name="childBoneRotation"/> (pass the animated collider poses
+    /// the pivot was read from). Without them the bodies' current poses are used, which bakes any gap between where a body
+    /// is and where its bone says it belongs into the joint for good: a limb hangs off its socket, shifted sideways.
+    /// </para>
     /// </summary>
     public RagdollJointHandles AddRagdollJoint(BodyHandle parent, BodyHandle child, Vector3 pivot, Quaternion childBoneRotation, BoneJointDefinition joint,
-        Quaternion? restRelative = null)
+        Quaternion? restRelative = null, RigidPose? parentFrame = null, RigidPose? childFrame = null)
     {
         var sim = _physics.Simulation;
-        RigidPose a = sim.Bodies[parent].Pose, b = sim.Bodies[child].Pose;
+        RigidPose a = parentFrame ?? sim.Bodies[parent].Pose, b = childFrame ?? sim.Bodies[child].Pose;
         Quaternion invA = Quaternion.Inverse(a.Orientation), invB = Quaternion.Inverse(b.Orientation);
         // Where the child body would be if the joint were at rest, with the parent where it is now.
         Quaternion bRest = restRelative is { } rel && float.IsFinite(rel.X) && rel.LengthSquared() > 0.5f
@@ -232,7 +245,7 @@ public sealed partial class BepuPhysicsSystem
             : b.Orientation;
         Quaternion invBRest = Quaternion.Inverse(bRest);
         var handles = new RagdollJointHandles { Kind = joint.Kind, RestRelative = Quaternion.Normalize(Quaternion.Concatenate(bRest, invA)) };
-        var rigid = new SpringSettings(30f, 1f);
+        var rigid = new SpringSettings(JointFrequency, 1f);
 
         if (joint.Kind == RagdollJointKind.Fixed)
         {

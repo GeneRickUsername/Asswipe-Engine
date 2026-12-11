@@ -25,6 +25,12 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 10;
 
+    /// <summary>
+    /// Non-root bones take only their body's rotation and keep their local offset (bone length), so a stretched joint never
+    /// shows as a limb shifted off its socket. Off: every bone goes exactly where its body is.
+    /// </summary>
+    public bool KeepBonesAttached { get; set; } = true;
+
     public override void Update(float deltaTime)
     {
         foreach (var (rig, instance) in _ragdolls.Instances)
@@ -51,7 +57,10 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
                     rotation = Quaternion.Slerp(animRot, rotation, weight);
                 }
 
-                WriteBoneWorld(slot.Bone, head, rotation);
+                // A jointed body only lends its bone a rotation: the bone keeps its own offset from its parent (its length),
+                // so the drawn skeleton stays in one piece even while the solver lets a socket stretch under a hard hit.
+                // Only the root body places the rig.
+                WriteBoneWorld(slot.Bone, head, rotation, keepLocalPosition: slot.Parent >= 0 && KeepBonesAttached);
                 wrote = true;
             }
 
@@ -63,8 +72,11 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
         }
     }
 
-    /// <summary>Sets a bone's local transform so its world head/rotation become the given ones (its local scale is kept).</summary>
-    public static void WriteBoneWorld(Entity bone, Vector3D<double> worldHead, Quaternion worldRotation)
+    /// <summary>
+    /// Sets a bone's local transform so its world head/rotation become the given ones (its local scale is kept). With
+    /// <paramref name="keepLocalPosition"/> only the rotation is set and the bone stays where its parent puts it.
+    /// </summary>
+    public static void WriteBoneWorld(Entity bone, Vector3D<double> worldHead, Quaternion worldRotation, bool keepLocalPosition = false)
     {
         ref var transform = ref bone.Get<TransformComponent>();
         Matrix4X4<double> parentWorld = SkeletonHierarchy.TryGetParent(bone, out Entity parent)
@@ -88,7 +100,7 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
 
         Quaternion localRot = BoneColliderMath.ExtractRotation(local);
         if (!float.IsFinite(localRot.W)) return;
-        transform.Position = local.GetTranslation();
+        if (!keepLocalPosition) transform.Position = local.GetTranslation();
         transform.Rotation = localRot;
     }
 }
