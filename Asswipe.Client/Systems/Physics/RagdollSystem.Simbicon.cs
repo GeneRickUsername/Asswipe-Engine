@@ -107,6 +107,8 @@ public sealed partial class RagdollSystem
     /// <summary>Stance and swing hip muscle relative to the profile's (the stance hip carries the whole upper body).</summary>
     public float SimbiconStanceHipBoost { get; set; } = 1.6f;
     public float SimbiconSwingHipBoost { get; set; } = 1.0f;
+    /// <summary>Stance knee muscle relative to the profile's: one knee holds the whole body up while the other leg swings.</summary>
+    public float SimbiconStanceKneeBoost { get; set; } = 2.5f;
     /// <summary>Most recovery steps in a run before it gives up stepping (the body falls if the push is still winning).</summary>
     public int SimbiconMaxSteps { get; set; } = 5;
     /// <summary>Trunk lean (degrees) past which it is a fall, not a stumble: the controller lets go.</summary>
@@ -348,7 +350,7 @@ public sealed partial class RagdollSystem
 
             // Knees: the swing knee folds to lift the foot, then opens to reach down; the stance knee stays soft.
             Knee(instance, s, s.Swing, s.Phase == SimbiconPhase.Lift ? SimbiconSwingKnee : SimbiconLandKnee, Torque, k);
-            Knee(instance, s, stance, SimbiconStanceKnee, Torque, k);
+            Knee(instance, s, stance, SimbiconStanceKnee, Torque, k, SimbiconStanceKneeBoost);
         }
         else if (s.Engaged)
         {
@@ -358,7 +360,7 @@ public sealed partial class RagdollSystem
                 var thigh = instance.Slots[s.Thigh[leg]];
                 Quaternion now = _bepu.GetPose(thigh.Body.Handle).Orientation;
                 SetMotorBlend(thigh, Quaternion.Concatenate(now, Quaternion.Inverse(pelvisWant)), Torque(thigh, SimbiconStanceHipBoost * 0.6f), k);
-                Knee(instance, s, leg, SimbiconStanceKnee, Torque, k);
+                Knee(instance, s, leg, SimbiconStanceKnee, Torque, k, SimbiconStanceKneeBoost * 0.6f);
             }
         }
         // While a leg swings the legs hold the body alone; standing, the helpers hold it where it landed.
@@ -380,14 +382,14 @@ public sealed partial class RagdollSystem
     }
 
     /// <summary>Bends a knee <paramref name="bend"/> rad past its animated pose (the shin back), with its own muscle.</summary>
-    private void Knee(RagdollInstance instance, SimbiconState s, int leg, float bend, Func<BodySlot, float, float> torque, float weight)
+    private void Knee(RagdollInstance instance, SimbiconState s, int leg, float bend, Func<BodySlot, float, float> torque, float weight, float boost = 1f)
     {
         var shin = instance.Slots[s.Shin[leg]];
         if (shin.Joint is not { Kind: RagdollJointKind.Hinge } joint) return;
         var thigh = instance.Slots[s.Thigh[leg]];
         Quaternion animated = Quaternion.Concatenate(shin.Animated.Rotation, Quaternion.Inverse(thigh.Animated.Rotation));
         Quaternion fold = Quaternion.CreateFromAxisAngle(joint.HingeAxisLocal, s.KneeSign[leg] * bend);
-        SetMotorBlend(shin, Quaternion.Concatenate(fold, animated), torque(shin, 1f), weight);
+        SetMotorBlend(shin, Quaternion.Concatenate(fold, animated), torque(shin, boost), weight);
     }
 
     private void InitSimbicon(RagdollInstance instance, SimbiconState s)
