@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Animation;
@@ -301,7 +301,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 ref readonly var act = ref rig.Get<CombatActionComponent>();
                 int fi = act.State == CombatActionState.Windup ? act.PoseTo : act.PoseFrom;
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
-                from ??= w.GuardNode;
+                from ??= CombatActionSystem.GuardNodeOf(w, act);
             }
             if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), from, 1f);
             BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), attack, strike);
@@ -450,7 +450,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private void ApplyGraph(Entity rig, in PoseEvaluationEvent ev, CombatWeaponPrototype w, in CombatActionComponent a)
     {
         w.ResolveGraph();
-        var guard = w.GuardNode;
+        var guard = CombatActionSystem.GuardNodeOf(w, a);
         AttackDefinition? Node(int i) => i >= 0 && i < w.PoseGraph.Count ? w.PoseGraph[i] : null;
         var from = Node(a.PoseFrom) ?? guard;
         var to = Node(a.PoseTo) ?? CombatActionSystem.CurrentAttack(w, a);
@@ -478,7 +478,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 float len = MathF.Max(1e-3f, a.StateLength);
                 float hold = MathF.Min(to.Hold, len * 0.9f);
                 float back = Smooth(Math.Clamp((a.StateTime - hold) / MathF.Max(1e-3f, len - hold), 0f, 1f));
-                var ret = w.PoseNode(to.ReturnTo) ?? guard;
+                var ret = w.ReturnNode(to, guard);
                 if (ret != null && ret.Stage != PoseStage.Guard)
                 {
                     // Into a recovery pose.

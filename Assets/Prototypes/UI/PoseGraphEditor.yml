@@ -1,9 +1,9 @@
 # Combat Pose Graph (Editor Selector > Combat Pose Graph). PoseGraphEditorSystem drives every named widget below.
-# The weapon's combat graph (Assets/Prototypes/Combat/Weapons.yml) laid out on a plane, one character per node standing in
+# The weapon's combat graph (Assets/Prototypes/Combat/Weapons/<id>.yml) laid out on a plane, one character per node standing in
 # the node's pose. A weapon with a "poseGraph" (Fists) shows one node per pose: the guard, windups, strikes and recovery
 # poses, with each pose's pool as arrowed edges labelled with the seconds into the target pose, and the implicit
 # "nothing pressed" way back dashed. Older "moves" maps and combo/heavy weapons show one node per move. Read-only: edit the timings in
-# Weapons.yml and press Reload. Pose-graph connections (pools and per-connection times) are edited in the right panel.
+# its weapon file and press Reload. Pose-graph connections (pools and per-connection times) are edited in the right panel.
 # Mouse: LMB on a character or its name selects it as the start of a sequence, Shift+LMB (or RMB on a name) picks the end.
 # RMB drag orbit, MMB drag pan, wheel zoom.
 # Actions:

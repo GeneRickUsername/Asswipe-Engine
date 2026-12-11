@@ -135,6 +135,12 @@ public struct CombatActionComponent : IComponent
     /// <summary>Seconds left in which this fighter can't start or queue a blow: its last blow was blocked, so it can't
     /// cancel the defender's block with another strike (CombatActionSystem's block lockout).</summary>
     [YamlIgnore] public float BlockedLockout;
+    /// <summary>Pose graph: the guard this fighter is in (index into the weapon's graph; -1 until one is picked at random),
+    /// and the weapon it was picked for (a new weapon picks again).</summary>
+    [YamlIgnore] public int GuardPose;
+    [YamlIgnore] public string? GuardWeapon;
+    /// <summary>The pose of that guard (the stance animation holds it), null for the default guard key.</summary>
+    [YamlIgnore] public string? GuardPoseId;
     /// <summary>The counter window: seconds left in which a press, during the bind or the block that just stopped
     /// <see cref="CounterFrom"/>'s blow, throws a counter with the free hand (<see cref="CounterHand"/>), and the
     /// attacker's bone that blow was thrown with (the limb a light counter goes for).</summary>
@@ -161,7 +167,7 @@ public struct CombatActionComponent : IComponent
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
-        BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
+        GuardPose = -1; GuardWeapon = null; GuardPoseId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;

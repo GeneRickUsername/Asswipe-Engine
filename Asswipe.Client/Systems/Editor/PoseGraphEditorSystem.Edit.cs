@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
@@ -99,6 +99,16 @@ public sealed partial class PoseGraphEditorSystem
     {
         var w = EditableWeapon(out string why);
         if (w == null || !PickedPair(out var from, out var to, out why)) { SetStatus(why); return false; }
+        if (to.Stage == PoseStage.Guard)
+        {
+            // Into a guard: that is where the pose settles when nothing is pressed (its returnTo), not a press.
+            if (from.Stage is not (PoseStage.Strike or PoseStage.Recovery)) { SetStatus($"Only a strike or recovery pose settles into a guard ({from.Name} is a {from.Stage})."); return false; }
+            if (from.ReturnTo == to.Name) { SetStatus($"{from.Name} already settles into {to.Name}."); return false; }
+            from.ReturnTo = to.Name;
+            if (time is float tg) SetTime(from, to, tg);
+            Edited($"{from.Name} now settles into the guard {to.Name} when nothing is pressed.");
+            return true;
+        }
         if (from.Next.Contains(to.Name)) { SetStatus($"{from.Name} already goes to {to.Name}."); return false; }
         from.Next.Add(to.Name);
         if (time is float t) SetTime(from, to, t);
@@ -111,6 +121,14 @@ public sealed partial class PoseGraphEditorSystem
     {
         var w = EditableWeapon(out string why);
         if (w == null || !PickedPair(out var from, out var to, out why)) { SetStatus(why); return false; }
+        if (to.Stage == PoseStage.Guard && from.ReturnTo == to.Name && to.Name != CombatWeaponPrototype.DefaultGuardName)
+        {
+            from.ReturnTo = CombatWeaponPrototype.DefaultGuardName;
+            from.Times?.Remove(to.Name);
+            if (from.Times is { Count: 0 }) from.Times = null;
+            Edited($"{from.Name} settles back into whichever guard the fighter is in again.");
+            return true;
+        }
         if (!from.Next.Remove(to.Name))
         {
             SetStatus(Connected(w, from, to, out bool ret) && ret

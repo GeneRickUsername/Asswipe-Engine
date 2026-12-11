@@ -176,7 +176,28 @@ public sealed class CombatWeaponPrototype : IPrototype
         ResolveGraph();
     }
 
-    /// <summary>The graph's guard pose (the first Guard node).</summary>
+    /// <summary>The name a strike's <see cref="AttackDefinition.ReturnTo"/> has by default: back to whichever guard the
+    /// fighter is in.</summary>
+    public const string DefaultGuardName = "Guard";
+
+    /// <summary>Every guard pose in the graph (indices). A fighter starts in one picked at random and stays in it until a
+    /// strike's <see cref="AttackDefinition.ReturnTo"/> names another.</summary>
+    public IEnumerable<int> GuardIndices()
+    {
+        for (int i = 0; i < PoseGraph.Count; i++) if (PoseGraph[i].Stage == PoseStage.Guard) yield return i;
+    }
+
+    /// <summary>Where <paramref name="node"/> goes back to when nothing is pressed, for a fighter in
+    /// <paramref name="currentGuard"/>: the guard it names, but the default (<see cref="DefaultGuardName"/>) or an unknown
+    /// name is the fighter's own guard.</summary>
+    public AttackDefinition? ReturnNode(AttackDefinition node, AttackDefinition? currentGuard)
+    {
+        var r = PoseNode(node.ReturnTo);
+        if (currentGuard != null && (r == null || (r.Stage == PoseStage.Guard && node.ReturnTo == DefaultGuardName))) return currentGuard;
+        return r ?? currentGuard ?? GuardNode;
+    }
+
+    /// <summary>The graph's first guard pose (the editor's stance, and the guard of a fighter not yet placed in one).</summary>
     public AttackDefinition? GuardNode
     {
         get { foreach (var n in PoseGraph) if (n.Stage == PoseStage.Guard) return n; return null; }
@@ -356,7 +377,8 @@ public sealed class AttackDefinition
     /// <summary>Pose graph: the pose this node is (upper body), and the legs' pose (unset: the legs keep the locomotion).</summary>
     public ProtoId<PosePrototype> Pose = default;
     public ProtoId<PosePrototype> Legs = default;
-    /// <summary>Pose graph: what the pose is (Guard, Windup, Strike or Recovery).</summary>
+    /// <summary>Pose graph: what the pose is (Guard, Windup, Strike or Recovery). A graph can have several guards: each has
+    /// its own pool, and a fighter starts in one at random.</summary>
     public PoseStage Stage = PoseStage.Strike;
     /// <summary>Pose graph: seconds (at agility 1001) to move into this pose from wherever the fighter is.</summary>
     public float Time = 0.15f;
@@ -364,7 +386,8 @@ public sealed class AttackDefinition
     public Dictionary<string, float>? Times;
     /// <summary>Pose graph: seconds a strike (or recovery pose) is held once reached before it moves on.</summary>
     public float Hold = 0.06f;
-    /// <summary>Pose graph: where a strike goes when nothing more is pressed (default the guard).</summary>
+    /// <summary>Pose graph: where a strike goes when nothing more is pressed. The default, "Guard", is back to the guard the
+    /// fighter is in; another guard's name moves the fighter into that guard.</summary>
     public string ReturnTo = "Guard";
 
     /// <summary>What the move does: a strike, or one of the clinch's grips, shoves and trips (ClinchSystem).</summary>

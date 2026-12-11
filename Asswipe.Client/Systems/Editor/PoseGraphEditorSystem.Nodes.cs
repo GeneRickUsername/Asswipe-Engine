@@ -1,4 +1,4 @@
-using Asswipe.Shared.Animation;
+﻿using Asswipe.Shared.Animation;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
@@ -15,7 +15,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// </summary>
 public sealed partial class PoseGraphEditorSystem
 {
-    private static readonly PoseStage[] AddStages = { PoseStage.Strike, PoseStage.Windup, PoseStage.Recovery };
+    private static readonly PoseStage[] AddStages = { PoseStage.Strike, PoseStage.Windup, PoseStage.Recovery, PoseStage.Guard };
 
     private readonly List<string> _poseIds = new();
     private int _addPose = -1, _addLegs = -1, _addStage;
@@ -84,14 +84,17 @@ public sealed partial class PoseGraphEditorSystem
             Legs = string.IsNullOrEmpty(legsId) ? default : legsId,
             Stage = stage,
             Time = MathF.Max(MinTime, time),
-            Hold = stage == PoseStage.Windup ? 0f : 0.06f,
-            ReturnTo = w.GuardNode?.Name ?? "Guard",
+            Hold = stage is PoseStage.Windup or PoseStage.Guard ? 0f : 0.06f,
+            ReturnTo = CombatWeaponPrototype.DefaultGuardName,
             Next = new List<string>(),
         };
         if (stage == PoseStage.Strike && from is { Stage: PoseStage.Strike }) CopyStrike(from, node);
-        else if (from != null) { node.Input = from.Input; node.Limb = from.Limb; }
+        else if (from != null && stage != PoseStage.Guard) { node.Input = from.Input; node.Limb = from.Limb; }
         w.PoseGraph.Add(node);
-        if (from != null && !from.Next.Contains(name)) from.Next.Add(name);
+        // Another guard: a strike (or recovery pose) picked as the start settles into it when nothing is pressed, and the
+        // fighter is in that guard from then on. Fighters start in one of the guards at random.
+        if (stage == PoseStage.Guard) { if (from is { Stage: PoseStage.Strike or PoseStage.Recovery }) from.ReturnTo = name; }
+        else if (from != null && !from.Next.Contains(name)) from.Next.Add(name);
 
         _addName = string.Empty;
         SetText(_addNameInput, string.Empty);
@@ -117,14 +120,14 @@ public sealed partial class PoseGraphEditorSystem
         if (w == null) { SetStatus(why); return false; }
         var node = w.PoseNode(name);
         if (node == null) { SetStatus($"No pose called {name}."); return false; }
-        if (node.Stage == PoseStage.Guard) { SetStatus("The guard can't be removed."); return false; }
+        if (node.Stage == PoseStage.Guard && w.GuardIndices().Count() <= 1) { SetStatus("The last guard can't be removed."); return false; }
         w.PoseGraph.Remove(node);
         foreach (var n in w.PoseGraph)
         {
             n.Next.RemoveAll(x => x == name);
             n.Times?.Remove(name);
             if (n.Times is { Count: 0 }) n.Times = null;
-            if (n.ReturnTo == name) n.ReturnTo = w.GuardNode?.Name ?? "Guard";
+            if (n.ReturnTo == name) n.ReturnTo = CombatWeaponPrototype.DefaultGuardName;
         }
         if (_to >= 0 && _graph.Nodes[_to].Name == name) _to = -1;
         if (_from >= 0 && _graph.Nodes[_from].Name == name) _from = _graph.Stance;

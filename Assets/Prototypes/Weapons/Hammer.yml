@@ -1,5 +1,5 @@
 # Authored with the Weapon Editor. Weapon frame: +Z out of the muzzle, +Y up, +X right, metres.
-# Two-handed war hammer (combat stats: Combat/Weapons.yml "Hammer"). +Z runs up the haft to the head; the striking face
+# Two-handed war hammer (combat stats: Combat/Weapons/Hammer.yml). +Z runs up the haft to the head; the striking face
 # points +Y. Carried across the back (the "Back" holster takes two-handed weapons).
 - type: weaponDefinition
   id: "Hammer"

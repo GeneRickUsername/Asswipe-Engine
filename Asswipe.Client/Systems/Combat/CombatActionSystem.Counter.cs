@@ -1,4 +1,4 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
@@ -79,13 +79,13 @@ public sealed partial class CombatActionSystem
         bool open = a.State == CombatActionState.Bound ? !a.BindAttacker : a.State is CombatActionState.Idle or CombatActionState.Recovery;
         if (!open) return false;
         w.ResolveGraph();
-        int pick = CounterMove(w, a.CounterHand);
+        int guard = GuardOf(e, ref a, w);
+        int pick = CounterMove(w, guard, a.CounterHand);
         if (pick < 0) return false;
 
         // Let go of the bind on this side (the attacker's limb stays held on the guard's rail until its own bind runs
         // out: that is the opening) and throw from the guard.
         if (a.State == CombatActionState.Bound) a.BindWith = Entity.Null;
-        int guard = GuardIndex(w);
         a.State = CombatActionState.Idle;
         a.PoseFrom = a.PoseTo = guard;
         a.Blocking = false;
@@ -106,9 +106,8 @@ public sealed partial class CombatActionSystem
 
     /// <summary>The strike a counter throws with <paramref name="hand"/>: one of the guard's straight strikes with that hand
     /// first, then any strike with it, then any strike in the guard's pool.</summary>
-    private static int CounterMove(CombatWeaponPrototype w, AttackLimb hand)
+    private static int CounterMove(CombatWeaponPrototype w, int guard, AttackLimb hand)
     {
-        int guard = GuardIndex(w);
         var pool = PressPool(w, guard).ToList();
         bool IsStrike(int i) => w.PoseGraph[i] is { Stage: PoseStage.Strike, Kind: MoveKind.Strike, Clinch: false };
         foreach (int i in pool) if (IsStrike(i) && w.PoseGraph[i].Limb == hand) return i;
