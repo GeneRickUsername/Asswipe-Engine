@@ -82,4 +82,10 @@ public sealed class PoseEffectorEntry
     /// degrees). Null = position only: the bone keeps its animated local rotation.
     /// </summary>
     public Quaternion? Rotation;
+
+    /// <summary>
+    /// Optional pole vector: a point, in the same rig frame as <see cref="Target"/>, the chain's middle joint (the elbow or
+    /// knee: the joint just above the effector bone) bends toward. Null = the solver keeps the bend the pose gives it.
+    /// </summary>
+    public Vector3? Pole;
 }

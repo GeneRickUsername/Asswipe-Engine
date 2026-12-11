@@ -70,6 +70,8 @@ public sealed partial class FABRIKSolverSystem
             MaxBend = DefaultMaxBendDegrees * MathF.PI / 180f,
             SoftReach = MathF.Max(0f, spec.SoftReach),
             LimbRadius = MathF.Max(0f, spec.LimbRadius),
+            HasPole = spec.HasPole && double.IsFinite(spec.PolePosition.X),
+            Pole = spec.HasPole ? (spec.PolePosition - origin).ToFloat() : Vector3.Zero,
         };
 
         // The middle joint's limit becomes a bend range. A fixed-plane hinge (no twist) also decides the bend plane and

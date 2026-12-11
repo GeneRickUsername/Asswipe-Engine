@@ -342,6 +342,9 @@ public static class FabrikSolver
         public float SoftReach;
         /// <summary>Limb thickness (m) added to every avoided capsule's radius.</summary>
         public float LimbRadius;
+        /// <summary>Pole vector (solver space): when <see cref="HasPole"/>, the middle joint bends toward this point.</summary>
+        public Vector3 Pole;
+        public bool HasPole;
     }
 
     /// <summary>
@@ -436,6 +439,9 @@ public static class FabrikSolver
     {
         Vector3 Perp(Vector3 v) => v - axis * Vector3.Dot(v, axis);
 
+        // An explicit pole vector decides the side outright.
+        if (s.HasPole && current.Length >= 1 && TryNormalize(Perp(s.Pole - current[0]), out var toPole)) return toPole;
+
         Vector3 kept = Vector3.Zero;
         bool hasCurrent = current.Length == 3
                           && Perp(current[1] - current[0]).Length() > 0.02f * MathF.Max(1e-3f, (current[1] - current[0]).Length())
@@ -454,6 +460,28 @@ public static class FabrikSolver
 
         if (hasCurrent) return kept;
         return AnyPerpendicular(axis);
+    }
+
+    /// <summary>
+    /// Pole vector for a solved chain: turns the middle joint (the one just above the effector: the elbow or the knee) about
+    /// the line through its neighbours until it lies on the side of <paramref name="pole"/>. Both neighbouring joints stay
+    /// where they are, so every bone length and the effector's reach are kept. Chains of fewer than three joints are left alone.
+    /// </summary>
+    public static bool ApplyPole(Span<Vector3> positions, Vector3 pole)
+    {
+        int c = positions.Length;
+        if (c < 3 || !IsFinite(pole)) return false;
+        int j = c - 2;
+        Vector3 a = positions[j - 1], b = positions[j + 1];
+        if (!TryNormalize(b - a, out var axis)) return false;
+        Vector3 joint = positions[j] - a, toPole = pole - a;
+        Vector3 jp = joint - axis * Vector3.Dot(joint, axis);
+        Vector3 pp = toPole - axis * Vector3.Dot(toPole, axis);
+        if (jp.LengthSquared() < EpsilonSq || pp.LengthSquared() < EpsilonSq) return false;
+        float angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(jp, pp), axis), Vector3.Dot(jp, pp));
+        if (MathF.Abs(angle) < 1e-5f) return true;
+        positions[j] = a + Vector3.Transform(joint, Quaternion.CreateFromAxisAngle(axis, angle));
+        return true;
     }
 
     private static float SmoothStep(float e0, float e1, float x)

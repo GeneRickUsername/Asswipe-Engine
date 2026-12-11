@@ -29,10 +29,13 @@ namespace Asswipe.Client.Systems.Editor;
 /// chain targets every frame, so FABRIKSolverSystem solves towards them live. Effectors can be added on any bone,
 /// selected from the list or by clicking their screen marker, dragged in the camera plane or nudged.</para>
 ///
-/// <para>The preview goes through the normal pose pipeline: an <see cref="AnimationComponent"/> holds the loaded base
-/// pose, AnimationEvaluationSystem re-seeds rest + base pose every frame and FABRIK solves on top. "Save pose" captures
-/// the solved local bone transforms (only bones that differ from rest), writes a <see cref="PosePrototype"/> YAML into
-/// <c>Assets/Prototypes/Poses</c> and registers it in the <see cref="PoseCache"/>, so running rigs pick it up at once.</para>
+/// <para>A pose is two things the animator sets by hand: <em>bone overrides</em> (any bone, picked in the list or by
+/// clicking its joint, turned with the gizmo or typed in; see AnimationEditorSystem.Overrides.cs) and <em>effector
+/// chains</em> (IK targets, each with an optional pole vector for its elbow or knee). The overrides become a working pose
+/// in the <see cref="PoseCache"/> that the preview's <see cref="AnimationComponent"/> plays, AnimationEvaluationSystem
+/// re-seeds rest + that pose every frame and FABRIK solves the effectors on top. "Save pose" writes exactly the overrides
+/// and the chains (never the bones the IK moved) as a <see cref="PosePrototype"/> YAML into <c>Assets/Prototypes/Poses</c>
+/// and registers it, so running rigs pick it up at once (their bake solves the same chains).</para>
 ///
 /// Runs at Main / -60: before AnimationEvaluationSystem (-50), so a capture sees last frame's post-IK pose.
 /// </summary>
@@ -76,6 +79,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         /// <summary>The solver turns the effector bone to <see cref="Rotation"/>; off = position only.</summary>
         public bool UseRotation;
         public bool Enabled = true;
+        /// <summary>Pole vector in the rig frame (metres): the elbow / knee bends toward it. Null = no pole.</summary>
+        public Vector3? Pole;
     }
 
     // --- Screen widgets ---
@@ -162,9 +167,9 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 UpdateResnap();
                 UpdateDrag();
                 UpdateGizmo();
-                // While the sequencer plays, the chain owns the limbs: the effectors' IK would pin them to their targets.
-                if (SequencePlayback.Playing) SuspendEffectorIk();
-                else WriteChainTargets();
+                UpdateBonePick();
+                if (_overridesDirty) RebuildWorkingPose();
+                WriteChainTargets();
             }
         }
 
@@ -175,7 +180,6 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (_poses.Revision != _shownPoseRevision)
             RefreshPoseList();
 
-        UpdateSequencer();
         if (_uiDirty) RefreshUi();
         SyncPoseDropdown();
         BuildProps();
@@ -202,7 +206,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _poseInput = Proto.FindWidget(root, "PoseIdInput");
         _rotationButton = Proto.FindWidget(root, "RotationButton");
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
-        AttachSequencer(root);
+        AttachOverrides(root);
         AttachPoseDropdown(root);
         _rows.Clear();
         _markers.Clear();
@@ -250,7 +254,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _rows.Clear();
         _markers.Clear();
         _dragEffector = -1;
-        DetachSequencer();
+        DetachOverrides();
         DetachPoseDropdown();
     }
 
@@ -397,10 +401,22 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             });
         }
 
-        // Apply effectors stored with the current base pose (if it has any).
+        // The preview's own pose (if it starts with one) becomes the overrides and effectors; otherwise the overrides carry
+        // over from the previous preview where its bones exist here.
         ref var anim = ref _preview.Get<AnimationComponent>();
-        if (anim.CurrentPose.IsValid && Proto.TryIndex<PosePrototype>(anim.CurrentPose.Id!) is { Effectors.Count: > 0 } pose)
-            ApplyPoseEffectors(pose);
+        if (anim.CurrentPose.IsValid && anim.CurrentPose.Id != WorkingPoseId && Proto.TryIndex<PosePrototype>(anim.CurrentPose.Id!) is { } pose)
+        {
+            LoadOverridesFrom(pose);
+            if (pose.Effectors.Count > 0) ApplyPoseEffectors(pose);
+            else if (_overrides.Count > 0) _resnapStage = 2; // effectors onto the posed bones, not the rest pose
+        }
+        else
+        {
+            _overrides.RemoveAll(o => !_boneLookup.ContainsKey(o.Bone));
+            _selectedOverride = -1;
+            if (_overrides.Count > 0) _resnapStage = 2;
+        }
+        _overridesDirty = true;
 
         _selected = _effectors.Count > 0 ? 0 : -1;
         _boneIndex = _effectors.Count > 0 ? Math.Max(0, _boneNames.IndexOf(_effectors[0].Bone)) : 0;
@@ -426,7 +442,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             _effectors.Add(new Effector
             {
                 Bone = e.Bone, SourceBone = e.SourceBone ?? string.Empty, ParentHops = Math.Max(1, e.ParentHops), HoldSource = e.HoldSource, Local = e.Target, Enabled = true,
-                UseRotation = e.Rotation.HasValue, Rotation = e.Rotation is { } r ? Quaternion.Normalize(r) : Quaternion.Identity
+                UseRotation = e.Rotation.HasValue, Rotation = e.Rotation is { } r ? Quaternion.Normalize(r) : Quaternion.Identity,
+                Pole = e.Pole
             });
         }
         _selected = _effectors.Count > 0 ? 0 : -1;
@@ -485,6 +502,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             // Effector rotations are stored in the rig frame; the solver wants world.
             spec.HasTargetRotation = e.UseRotation;
             spec.TargetRotation = e.UseRotation ? Quaternion.Normalize(Quaternion.Concatenate(e.Rotation, frame.Rotation)) : Quaternion.Identity;
+            spec.HasPole = e.Pole.HasValue;
+            spec.PolePosition = e.Pole is { } pole ? frame.ToWorld(pole) : default;
             source.Chains[c] = spec;
             c++;
         }
@@ -544,9 +563,9 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             }
         }
 
-        if (action.StartsWith("anim:seq-", StringComparison.Ordinal))
+        if (action.StartsWith("anim:override-", StringComparison.Ordinal) || action.StartsWith("anim:pole-", StringComparison.Ordinal))
         {
-            HandleSequencer(action, widget, text);
+            HandleOverride(action, widget);
             return;
         }
 
@@ -684,6 +703,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     {
         if (index < 0 || index >= _effectors.Count) return;
         _selected = index;
+        _selectedOverride = -1;
         int bone = _boneNames.IndexOf(_effectors[index].Bone);
         if (bone >= 0) _boneIndex = bone;
     }
@@ -701,6 +721,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (existing >= 0)
         {
             _selected = existing;
+            _selectedOverride = -1;
             SetStatus($"'{bone}' already has an effector; selected it.");
             return;
         }
@@ -717,6 +738,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             Enabled = true
         });
         _selected = _effectors.Count - 1;
+        _selectedOverride = -1;
         _chainsDirty = true;
         SetStatus($"Added effector '{bone}' ({_hops} parent hops). Drag its marker to pose.");
     }
@@ -878,10 +900,13 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     /// </summary>
     private void UpdateGizmo()
     {
+        if (HasOverrideSelection()) { UpdateOverrideGizmo(); return; }
+        if (HasSelection() && _gizmoOnPole && _effectors[_selected].Pole.HasValue) { UpdatePoleGizmo(); return; }
         if (!HasSelection() || !_effectors[_selected].Enabled) { return; }
         if (!TryGetEffectorWorldPose(_selected, out var pos, out var rot)) return;
         bool allow = _dragEffector < 0 && !Input.IsMouseCapturedByUi;
         Gizmo.ShowMove = true;
+        Gizmo.ShowRotate = true;
         var before = rot;
         if (!Gizmo.Update(ref pos, ref rot, CameraPosition, allow)) return;
 
@@ -896,27 +921,33 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _uiDirty = true;
     }
 
+    /// <summary>
+    /// Loads a saved pose into the editor: its bone entries become the overrides, its effectors (with their poles) the
+    /// effectors, its hand shapes the hands. Null: back to the rest pose (no overrides). The preview plays the working
+    /// pose built from the overrides, never the saved pose itself, so what is edited is what is shown.
+    /// </summary>
     private void LoadPose(string? id)
     {
         if (!SkeletonHierarchy.IsAlive(_preview) || !_preview.Has<AnimationComponent>()) return;
 
-        ref var anim = ref _preview.Get<AnimationComponent>();
-        anim.CurrentPose = id;
-        anim.TargetPose = default;
-        anim.BlendAlpha = 0f;
-
         var pose = id != null ? Proto.TryIndex<PosePrototype>(id) : null;
+        if (id != null && pose == null) { SetStatus($"Unknown pose '{id}'."); return; }
         _handL = pose?.HandL ?? string.Empty;
         _handR = pose?.HandR ?? string.Empty;
+        if (pose != null) LoadOverridesFrom(pose);
+        else { _overrides.Clear(); _selectedOverride = -1; }
+        _overridesDirty = true;
+        _loadedPoseId = id ?? string.Empty;
+
         if (pose != null && pose.Effectors.Count > 0 && _rigReady)
         {
             ApplyPoseEffectors(pose);
-            SetStatus($"Loaded pose '{id}' with {pose.Effectors.Count} effectors.");
+            SetStatus($"Loaded pose '{id}': {_overrides.Count} bone overrides, {pose.Effectors.Count} effectors.");
         }
         else
         {
             if (_rigReady) _resnapStage = 2; // effectors follow the new base pose
-            SetStatus(id == null ? "Back to the rest pose." : $"Loaded pose '{id}' as the base pose.");
+            SetStatus(id == null ? "Back to the rest pose (no overrides)." : $"Loaded pose '{id}': {_overrides.Count} bone overrides.");
         }
     }
 
@@ -964,11 +995,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     public void SetHandShape(bool left, string id)
     {
         if (left) _handL = id ?? string.Empty; else _handR = id ?? string.Empty;
-        if (SkeletonHierarchy.IsAlive(_preview) && _preview.Has<AnimationComponent>()
-            && _preview.Get<AnimationComponent>().CurrentPose is { IsValid: true } cur && Proto.TryIndex<PosePrototype>(cur.Id!) is { } pose)
-        {
-            if (left) pose.HandL = _handL; else pose.HandR = _handR;
-        }
+        _overridesDirty = true; // the working pose bakes again with the new hand shape
         SetStatus($"{(left ? "Left" : "Right")} hand: {HandLabel(id ?? string.Empty)}. Save the pose to keep it.");
         _uiDirty = true;
     }
@@ -981,14 +1008,17 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             return;
         }
 
-        var rest = SkeletonHierarchy.IsAlive(_preview) ? _evaluation.GetRestPose(_preview) : null;
-        if (!_rigReady || rest == null)
+        if (!_rigReady || !SkeletonHierarchy.IsAlive(_preview))
         {
             SetStatus("Nothing to save: the preview skeleton is not ready.");
             return;
         }
+        if (id.StartsWith("__", StringComparison.Ordinal))
+        {
+            SetStatus("Pose ids starting with '__' are reserved for the editor.");
+            return;
+        }
 
-        PoseAuthoring.CaptureLocal(_preview, _capture);
         var effectors = _effectors.Where(e => e.Enabled).Select(e => new PoseEffectorEntry
         {
             Bone = e.Bone,
@@ -996,10 +1026,13 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             ParentHops = e.ParentHops,
             HoldSource = e.HoldSource && e.SourceBone.Length > 0,
             Target = e.Local,
-            Rotation = e.UseRotation ? e.Rotation : null
+            Rotation = e.UseRotation ? e.Rotation : null,
+            Pole = e.Pole
         });
 
-        var pose = PoseAuthoring.BuildPrototype(id, _previewPrototype, _capture, rest, effectors);
+        // Only what the animator set: the overridden bones and the chains. The bones the chains move are solved again
+        // wherever the pose is baked, so capturing them would only freeze this preview's IK result into the file.
+        var pose = PoseAuthoring.BuildFromOverrides(id, _previewPrototype, OverrideEntries(), effectors);
         pose.HandL = _handL;
         pose.HandR = _handR;
 
@@ -1012,7 +1045,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 PoseAuthoring.Save(pose, runtimeDir);
 
             _poses.Register(pose);
-            SetStatus($"Saved '{id}' ({pose.Bones.Count} bones) to {sourcePath}");
+            _loadedPoseId = id;
+            SetStatus($"Saved '{id}' ({pose.Bones.Count} bone overrides, {pose.Effectors.Count} chains) to {sourcePath}");
         }
         catch (Exception ex)
         {
@@ -1144,7 +1178,15 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             Pen.Line(BoneWorldPosition(e.Bone), frame.ToWorld(e.Local), i == _selected ? MarkerSelectedColor : EffectorLinkColor, i == _selected ? 2.5f : 1.5f);
         }
 
-        if (HasSelection() && _effectors[_selected].Enabled && TryGetEffectorWorldPose(_selected, out var gp, out var gr))
+        DrawOverrideOverlay(frame);
+
+        if (HasOverrideSelection())
+        {
+            if (TryGetOverrideGizmoPose(out var op, out var orot)) Gizmo.Draw(Pen, op, orot, CameraPosition);
+        }
+        else if (HasSelection() && _gizmoOnPole && _effectors[_selected].Pole is { } pole)
+            Gizmo.Draw(Pen, frame.ToWorld(pole), frame.Rotation, CameraPosition);
+        else if (HasSelection() && _effectors[_selected].Enabled && TryGetEffectorWorldPose(_selected, out var gp, out var gr))
             Gizmo.Draw(Pen, gp, gr, CameraPosition);
     }
 
@@ -1169,6 +1211,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 CameraBasis(out Vector3 forward, out _, out _);
                 _dragEffector = i;
                 _selected = i;
+                _selectedOverride = -1;
                 _dragPlaneNormal = forward;
                 _dragPlanePoint = frame.ToWorld(_effectors[i].Local);
                 _dragOffset = TryMouseRay(out var origin, out var dir) && IntersectPlane(origin, dir, _dragPlanePoint, _dragPlaneNormal, out var hit)
@@ -1265,7 +1308,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         string? current = _poseIndex >= 0 && _poseIndex < _poseIds.Count ? _poseIds[_poseIndex] : null;
 
         _poseIds.Clear();
-        _poseIds.AddRange(_poses.EnumerateIds().OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
+        _poseIds.AddRange(_poses.EnumerateIds().Where(id => !id.StartsWith("__", StringComparison.Ordinal)).OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
 
         // After a save, select the pose that was just written.
         string? latest = _statusText.StartsWith("Saved '", StringComparison.Ordinal) ? _statusText.Split('\'')[1] : current;
@@ -1285,7 +1328,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         SetText(_rotationButton, SelectedUsesRotation ? "Rotation on" : "Rotation off");
         SetText(_gizmoSpaceButton, Gizmo.Local ? "Local" : "World");
         SetText(_poseLabel, PoseButtonText());
-        RefreshSequencerUi();
+        RefreshOverrideUi();
 
         if (HasSelection())
         {
@@ -1294,9 +1337,15 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             string rot = e.UseRotation ? $"\nrot [{euler.X:0} {euler.Y:0} {euler.Z:0}] deg" : "\nrot: bone's own (position only)";
             SetText(_selectedLabel, $"{e.Bone}  [{e.Local.X:0.00}, {e.Local.Y:0.00}, {e.Local.Z:0.00}] m{(e.Enabled ? "" : "  (off)")}{rot}  gizmo {(Gizmo.Local ? "local" : "world")}");
         }
+        else if (HasOverrideSelection())
+        {
+            var o = _overrides[_selectedOverride];
+            var euler = EulerDegrees(o.Rotation ?? Quaternion.Identity);
+            SetText(_selectedLabel, $"override {o.Bone}\nlocal rot [{euler.X:0} {euler.Y:0} {euler.Z:0}] deg  (gizmo rings turn it)");
+        }
         else
         {
-            SetText(_selectedLabel, "No effector selected.");
+            SetText(_selectedLabel, "No effector or override selected.");
         }
 
         // Effector rows (pooled; hidden when unused).
@@ -1349,6 +1398,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             SetText: t => TrySetHand(true, t)));
         _props.Add(new PropertyTable.Row("Right hand", () => HandLabel(_handR), d => SetHandShape(false, StepHand(_handR, d)),
             SetText: t => TrySetHand(false, t)));
+        if (HasOverrideSelection()) { BuildOverrideProps(); _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1)); return; }
         if (!HasSelection()) return;
         var e = _effectors[_selected];
         _props.Add(new PropertyTable.Row("Bone", () => e.Bone, _ => { }, SetText: t => false));
@@ -1394,6 +1444,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             }));
         _props.Add(new PropertyTable.Row("Hold source", () => e.SourceBone.Length == 0 ? "(needs a source bone)" : e.HoldSource ? "yes (only the bones below it turn)" : "no (it turns too)",
             _ => { e.HoldSource = !e.HoldSource; _chainsDirty = true; }));
+        BuildPoleProps(e);
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
     }
 
