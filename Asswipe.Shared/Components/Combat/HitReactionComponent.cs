@@ -80,6 +80,10 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public bool HeadRung;
     /// <summary>The stumble's push direction (world, across the ground), set by the blow.</summary>
     [YamlIgnore] public System.Numerics.Vector3 StumbleDirection;
+    /// <summary>This stumble's length (s; 0 = HitReactionSystem.StumbleSeconds) and the blow's severity (its effective
+    /// impulse over the knockdown threshold; 0 = not set).</summary>
+    [YamlIgnore] public float StumbleDuration;
+    [YamlIgnore] public float StumbleSeverity;
     /// <summary>Going over after a lost stumble, or tripped over something behind it; seconds since.</summary>
     [YamlIgnore] public bool Falling;
     [YamlIgnore] public bool Tripped;
