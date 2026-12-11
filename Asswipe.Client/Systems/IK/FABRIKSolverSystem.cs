@@ -382,6 +382,9 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         if (result == FabrikSolver.Result.Skipped)
             return;
 
+        if (spec.HasPole && double.IsFinite(spec.PolePosition.X))
+            FabrikSolver.ApplyPole(_positions.AsSpan(0, n), (spec.PolePosition - origin).ToFloat());
+
         // The end bone's limit: its rotation (from the target) against the last link.
         effectorWorld = LimitEnd(rigEntity, chain, n, effectorWorld);
         target = aimTarget;

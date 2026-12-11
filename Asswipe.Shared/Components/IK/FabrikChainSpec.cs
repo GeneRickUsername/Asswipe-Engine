@@ -4,7 +4,8 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Components.IK;
 
 /// <summary>
-/// One IK chain of a rig (authored in the IK Constraints Editor). A chain holds no pole vector or bend hint: how its
+/// One IK chain of a rig (authored in the IK Constraints Editor). An authored chain holds no pole vector or bend hint
+/// (a pose's effector can lend one at runtime, see <see cref="HasPole"/>): how its
 /// middle joints bend comes from the joint constraints (a fixed-plane hinge bends about its own axis) and otherwise from
 /// the pose the animation gives the chain this frame. Animations only drive the effector targets.
 /// </summary>
@@ -77,6 +78,13 @@ public struct FabrikChainSpec
     /// <summary>World rotation for the end effector when <see cref="HasTargetRotation"/>; otherwise it keeps its local rotation.</summary>
     public Quaternion TargetRotation;
     public bool HasTargetRotation;
+
+    /// <summary>
+    /// World-space pole vector: when <see cref="HasPole"/>, the joint above the effector (elbow, knee) bends toward it. Set
+    /// at runtime by whatever drives the chain (the Animation Editor from a pose's effector); never read from YAML.
+    /// </summary>
+    [YamlDotNet.Serialization.YamlIgnore] public Vector3D<double> PolePosition;
+    [YamlDotNet.Serialization.YamlIgnore] public bool HasPole;
 
     /// <summary>
     /// Copies how a chain solves (solver, soft reach, body avoidance, effector socket and wrist limit)

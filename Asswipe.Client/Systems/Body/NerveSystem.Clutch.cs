@@ -23,6 +23,19 @@ namespace Asswipe.Client.Systems.Body;
 /// </summary>
 public sealed partial class NerveSystem
 {
+    /// <summary>Forward bend to reach a leg wound at the shin (degrees; less the higher the wound).</summary>
+    public float LegHunchDegrees { get; set; } = 55f;
+    /// <summary>Where a hurt arm tucks its hand, from the chest bone (m): to its own side, down, forward.</summary>
+    public float TuckSide { get; set; } = 0.04f;
+    public float TuckDrop { get; set; } = 0.22f;
+    public float TuckForward { get; set; } = 0.17f;
+    /// <summary>Where the last clutch posed the hands (world; tests, debug), before physics and IK.</summary>
+    public (Vector3D<double> Left, Vector3D<double> Right) LastPosedHands { get; private set; }
+    /// <summary>Forward bend of the last clutch posed (degrees; tests, debug).</summary>
+    public float LastHunchDegrees { get; private set; }
+    /// <summary>Last tuck posed (tests, debug): the hurt arm's hand bone, where it was sent (world) and the weight.</summary>
+    public (string Hand, Vector3D<double> Target, float Weight) LastTuck { get; private set; }
+
     /// <summary>How far off the surface the wrist rests (the palm covers the wound).</summary>
     public float ClutchStandOff { get; set; } = 0.07f;
     /// <summary>Hunch towards the wound at full clutch, and when collapsed (degrees).</summary>
@@ -37,8 +50,12 @@ public sealed partial class NerveSystem
     private static readonly string[] ArmL = { "upper_arm.L", "forearm.L", "hand.L" };
     private static readonly string[] ArmR = { "upper_arm.R", "forearm.R", "hand.R" };
 
-    private void StartClutch(Entity rig, string bone, HitZone zone, Vector3D<double> point, Vector3 direction, float damage, float pain)
+    private void StartClutch(Entity rig, string bone, HitZone zone, Vector3D<double> point, Vector3 direction, float damage, float pain, bool pressing = false)
     {
+        // Which hands can hold it at all (WoundReach): the other arm for an arm wound, both for the trunk, head or a leg,
+        // less an arm too hurt to work. No hand for it: nothing holds it.
+        ClutchHands avail = WoundReach.HandsFor(rig, bone);
+        if (avail == ClutchHands.None) return;
         SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
         if (!_clutchBones.TryGetValue(bone, out var b)) return;
 
@@ -49,15 +66,18 @@ public sealed partial class NerveSystem
         Vector3 local = Vector3.Transform((point - world.GetTranslation()).ToFloat(), inv);
         Vector3 normal = direction.LengthSquared() > 1e-8f ? Vector3.Transform(-Vector3.Normalize(direction), inv) : Vector3.UnitZ;
 
-        // Which hand: an arm wound is held by the other hand; anything else by the hand on the wound's side, or both
-        // for a big hit (or when the pain is already massive).
-        bool leftLimb = bone.EndsWith(".L", StringComparison.Ordinal);
-        bool rightLimb = bone.EndsWith(".R", StringComparison.Ordinal);
-        bool arm = zone is HitZone.UpperArm or HitZone.LowerArm or HitZone.Hand;
+        // Which hand: an arm wound is held by the other hand (the hurt arm tucks in, see PoseClutch); a leg wound with
+        // both (bending over to it); the trunk or head with both when pressing it, a big hit or massive pain, else with
+        // the hand on the wound's side. Only hands that work.
         ClutchHands hands;
-        if (arm) hands = leftLimb ? ClutchHands.Right : rightLimb ? ClutchHands.Left : ClutchHands.Right;
-        else if (damage >= n.TwoHandDamage || n.Pain >= n.MassivePain) hands = ClutchHands.Both;
-        else hands = SideOf(rig, point) ? ClutchHands.Left : ClutchHands.Right;
+        var region = WoundReach.RegionOf(bone);
+        if (region != WoundRegion.Trunk || pressing || damage >= n.TwoHandDamage || n.Pain >= n.MassivePain) hands = avail;
+        else
+        {
+            hands = SideOf(rig, point) ? ClutchHands.Left : ClutchHands.Right;
+            if ((hands & avail) == 0) hands = avail;
+            hands &= avail;
+        }
 
         // A stronger, newer wound takes over; a lighter one while already clutching only extends the hold.
         float hold = Math.Clamp(1.5f + pain / 15f, 1.5f, 6f);
@@ -95,12 +115,12 @@ public sealed partial class NerveSystem
         Bleed? bleed = null;
         if (c.Bleeds != null && c.PressedBleedId >= 0)
             foreach (var b in c.Bleeds) if (b.Id == c.PressedBleedId) { bleed = b; break; }
-        bleed ??= CirculationSystem.WorstBleed(c);
+        bleed ??= CirculationSystem.WorstPressable(rig, c);
         if (bleed == null || string.IsNullOrEmpty(bleed.Bone)) return;
 
         n.ClutchPressing = true;
         n.ClutchHold = MathF.Max(n.ClutchHold, 0.25f);
-        if (n.Clutch != ClutchHands.None && n.ClutchBone == bleed.Bone && _pressClutch.TryGetValue(rig, out int on) && on == bleed.Id) return;
+        if (n.Clutch == WoundReach.HandsFor(rig, bleed.Bone) && n.ClutchBone == bleed.Bone && _pressClutch.TryGetValue(rig, out int on) && on == bleed.Id) return;
 
         // Where the wound is now: it moved with its bone since the hit.
         SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
@@ -113,9 +133,8 @@ public sealed partial class NerveSystem
             point = Vector3D.Transform(new Vector3D<double>(bleed.Local.X, bleed.Local.Y, bleed.Local.Z), world);
             outward = Vector3D.TransformNormal(new Vector3D<double>(bleed.LocalOut.X, bleed.LocalOut.Y, bleed.LocalOut.Z), world).ToFloat();
         }
-        bool arm = bleed.Bone.Contains("arm", StringComparison.OrdinalIgnoreCase) || bleed.Bone.StartsWith("hand", StringComparison.OrdinalIgnoreCase);
-        // Painful enough to take the hands over from an older clutch, light enough to keep it to one hand.
-        StartClutch(rig, bleed.Bone, arm ? HitZone.UpperArm : HitZone.Chest, point, -outward, 0f, 10f);
+        // Painful enough to take the hands over from an older clutch; the hands are the ones the wound's place wants.
+        StartClutch(rig, bleed.Bone, HitZone.Chest, point, -outward, 0f, 10f, pressing: true);
         ref var nerve = ref rig.Get<NerveComponent>();
         nerve.ClutchPressing = true;
         _pressClutch[rig] = bleed.Id;
@@ -132,10 +151,13 @@ public sealed partial class NerveSystem
         return Vector3.Dot(point.ToFloat() - mid, across) > 0f;
     }
 
-    private static void StepClutch(ref NerveComponent n, float dt, bool dead)
+    private static void StepClutch(Entity rig, ref NerveComponent n, float dt, bool dead)
     {
         if (dead) { n.ClutchHold = 0f; }
-        if (n.Collapsed && n.Clutch != ClutchHands.None) { n.Clutch = ClutchHands.Both; n.ClutchHold = MathF.Max(n.ClutchHold, 0.5f); }
+        // Collapsed: every hand that can hold the wound does (never the hurt arm on itself).
+        if (n.Collapsed && n.Clutch != ClutchHands.None) { n.Clutch = WoundReach.HandsFor(rig, n.ClutchBone); n.ClutchHold = MathF.Max(n.ClutchHold, 0.5f); }
+        // An arm that stops working lets go.
+        if (n.Clutch != ClutchHands.None && !string.IsNullOrEmpty(n.ClutchBone)) n.Clutch &= WoundReach.HandsFor(rig, n.ClutchBone);
         n.ClutchHold = MathF.Max(0f, n.ClutchHold - dt);
         bool holding = n.Clutch != ClutchHands.None && n.ClutchHold > 0f && (n.Pain >= n.ClutchPain * 0.5f || n.Collapsed || n.ClutchPressing);
         float target = holding ? 1f : 0f;
@@ -169,6 +191,7 @@ public sealed partial class NerveSystem
     {
         var working = ev.WorkingBones;
         float w = SmoothStep(0f, 1f, n.ClutchWeight);
+        var region = WoundReach.RegionOf(n.ClutchBone);
 
         // Hunch towards the wound first (the arms then reach from the hunched chest).
         if (_clutchBones.TryGetValue("chest", out var chest) && _clutchBones.TryGetValue("hips", out var hips))
@@ -181,14 +204,32 @@ public sealed partial class NerveSystem
             Vector3 chestPos = RigPoseMath.CharPosition(rig, chest, working);
             Vector3 up = chestPos - hip;
             Vector3 toward = wound - hip;
+            // A leg wound is below the hips: bending "toward" it would tip the body sideways. Bend forward instead
+            // (character +Z), leaning a little to the wound's side.
+            if (region == WoundRegion.Leg) toward = new Vector3(Math.Clamp(wound.X - hip.X, -0.15f, 0.15f), 0f, 1f);
             Vector3 axis = Vector3.Cross(up, toward);
             if (axis.LengthSquared() > 1e-6f)
             {
                 float degrees = (n.Collapsed ? CollapseHunchDegrees : HunchDegrees) * w;
+                // A leg wound: bend over to it, further the lower it is (the chest down toward a shin).
+                if (region == WoundRegion.Leg && !n.Collapsed)
+                    degrees = LegHunchDegrees * w * Math.Clamp((chestPos.Y - wound.Y) / 0.9f, 0.35f, 1f);
                 var bend = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), degrees * MathF.PI / 180f * 0.5f);
+                LastHunchDegrees = degrees;
                 if (_clutchBones.TryGetValue("spine", out var spine)) RigPoseMath.RotateBoneInCharSpace(rig, spine, working, bend);
                 RigPoseMath.RotateBoneInCharSpace(rig, chest, working, bend);
             }
+        }
+
+        // An arm wound: the hurt arm tucks in against the body, forearm across the belly, before the other hand goes to it.
+        if (region == WoundRegion.Arm && _clutchBones.TryGetValue("chest", out var chestBone))
+        {
+            bool hurtLeft = n.ClutchBone.EndsWith(".L", StringComparison.Ordinal);
+            Vector3 c = RigPoseMath.CharPosition(rig, chestBone, working);
+            // Character space: +X the character's left, +Y up, +Z forward.
+            Vector3 tuck = c + new Vector3((hurtLeft ? 1f : -1f) * TuckSide, -TuckDrop, TuckForward);
+            ReachArm(rig, hurtLeft ? ArmL : ArmR, working, tuck, w, 0f);
+            LastTuck = (hurtLeft ? "hand.L" : "hand.R", RigPoseMath.ToWorld(rig, tuck), w);
         }
 
         Vector3 target = WoundChar(rig, n, woundBone, working, ClutchStandOff);
@@ -215,6 +256,8 @@ public sealed partial class NerveSystem
         if ((n.Clutch & ClutchHands.Left) != 0) ReachArm(rig, ArmL, working, target, w, side: 1f);
         if ((n.Clutch & ClutchHands.Right) != 0) ReachArm(rig, ArmR, working, target, w, side: -1f);
         LastClutch = (n.Clutch, RigPoseMath.ToWorld(rig, target), n.ClutchWeight);
+        if (_clutchBones.TryGetValue("hand.L", out var hl) && _clutchBones.TryGetValue("hand.R", out var hr))
+            LastPosedHands = (RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, hl, working)), RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, hr, working)));
     }
 
     /// <summary>The wound in character space, pushed <paramref name="standOff"/> out along its normal.</summary>

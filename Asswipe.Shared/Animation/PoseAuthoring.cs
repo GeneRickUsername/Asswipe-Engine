@@ -87,7 +87,42 @@ public static class PoseAuthoring
         proto.Bones.Sort((a, b) => string.CompareOrdinal(a.Bone, b.Bone));
 
         if (effectors != null)
-            proto.Effectors.AddRange(effectors.Select(e => new PoseEffectorEntry { Bone = e.Bone, SourceBone = e.SourceBone, ParentHops = e.ParentHops, HoldSource = e.HoldSource, Target = e.Target, Rotation = e.Rotation }));
+            proto.Effectors.AddRange(effectors.Select(e => new PoseEffectorEntry { Bone = e.Bone, SourceBone = e.SourceBone, ParentHops = e.ParentHops, HoldSource = e.HoldSource, Target = e.Target, Rotation = e.Rotation, Pole = e.Pole }));
+
+        return proto;
+    }
+
+    /// <summary>
+    /// Builds a pose from exactly the bones the animator overrode and the effector chains: nothing is captured from the
+    /// solved skeleton, so the bones the chains move are left to the chains (solved when the pose is baked) and every other
+    /// bone keeps its rest transform.
+    /// </summary>
+    public static PosePrototype BuildFromOverrides(
+        string id,
+        string? skeletonPrototype,
+        IEnumerable<PoseBoneEntry> overrides,
+        IEnumerable<PoseEffectorEntry>? effectors = null,
+        float blendDuration = 0.15f)
+    {
+        var proto = new PosePrototype { ID = id, Skeleton = skeletonPrototype, BlendDuration = blendDuration };
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var o in overrides)
+        {
+            if (o == null || string.IsNullOrEmpty(o.Bone) || !seen.Add(o.Bone)) continue;
+            if (!o.Rotation.HasValue && !o.Position.HasValue && !o.Scale.HasValue) continue;
+            proto.Bones.Add(new PoseBoneEntry
+            {
+                Bone = o.Bone,
+                Rotation = o.Rotation is { } r ? Quaternion.Normalize(r) : null,
+                Position = o.Position,
+                Scale = o.Scale,
+                Weight = o.Weight
+            });
+        }
+        proto.Bones.Sort((a, b) => string.CompareOrdinal(a.Bone, b.Bone));
+
+        if (effectors != null)
+            proto.Effectors.AddRange(effectors.Select(e => new PoseEffectorEntry { Bone = e.Bone, SourceBone = e.SourceBone, ParentHops = e.ParentHops, HoldSource = e.HoldSource, Target = e.Target, Rotation = e.Rotation, Pole = e.Pole }));
 
         return proto;
     }
@@ -148,6 +183,8 @@ public static class PoseAuthoring
                 sb.Append("    target: ").Append(V(e.Target)).Append('\n');
                 if (e.Rotation is { } er)
                     sb.Append("    rotation: [").Append(F(er.X)).Append(", ").Append(F(er.Y)).Append(", ").Append(F(er.Z)).Append(", ").Append(F(er.W)).Append("]\n");
+                if (e.Pole is { } pole)
+                    sb.Append("    pole: ").Append(V(pole)).Append('\n');
             }
         }
 

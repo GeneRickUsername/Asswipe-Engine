@@ -288,18 +288,18 @@
       twistMaxDegrees: 10.0
     - boneName: "thigh.L"         # acetabulum: flex/extend, abduct/adduct, rotate
       type: BallAndSocket
-      swingXMinDegrees: -120.0
-      swingXMaxDegrees: 20.0
-      swingZMinDegrees: -45.0
-      swingZMaxDegrees: 30.0
+      swingXMinDegrees: -130.0
+      swingXMaxDegrees: 30.0
+      swingZMinDegrees: -60.0
+      swingZMaxDegrees: 35.0
       twistMinDegrees: -40.0
       twistMaxDegrees: 40.0
     - boneName: "thigh.R"
       type: BallAndSocket
-      swingXMinDegrees: -120.0
-      swingXMaxDegrees: 20.0
-      swingZMinDegrees: -30.0
-      swingZMaxDegrees: 45.0
+      swingXMinDegrees: -130.0
+      swingXMaxDegrees: 30.0
+      swingZMinDegrees: -35.0
+      swingZMaxDegrees: 60.0
       twistMinDegrees: -40.0
       twistMaxDegrees: 40.0
     - boneName: "shin.L"

@@ -1,6 +1,7 @@
 # Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+# One of three flail keys FallSystem cycles through in the air (A > B > C > A): both arms up and wide, legs apart (the old Fall_Flail).
 - type: pose
-  id: "Fall_Flail"
+  id: "Fall_Flail_B"
   skeleton: "PlayerEntity"
   blendDuration: 0.12
   bones:
@@ -21,9 +22,9 @@
   - bone: "shin.R"
     rotation: [0.447122, -0.000773, 0.004233, 0.894463]
   - bone: "spine"
-    rotation: [-0.05494, -0, -0, 0.99849]
+    rotation: [-0.05494, 0, 0, 0.99849]
   - bone: "thigh.L"
-    rotation: [0.93019, 0.041764, 0.000545, 0.364696]
+    rotation: [0.930189, 0.041764, 0.000545, 0.364696]
   - bone: "thigh.R"
     rotation: [0.995921, -0.037776, 0.017817, -0.079982]
   - bone: "upper_arm.L"
@@ -35,7 +36,7 @@
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
-    target: [-0, 1.777167, -0.073484]
+    target: [0, 1.777167, -0.073484]
     rotation: [-0.134084, 0, 0, 0.99097]
   - bone: "hand.L"
     sourceBone: "chest"
@@ -43,21 +44,25 @@
     holdSource: true
     target: [0.531585, 2.022004, -0.123359]
     rotation: [0.14763, -0.027468, -0.06104, 0.986775]
+    pole: [0.95, 1.75, -0.35]
   - bone: "hand.R"
     sourceBone: "chest"
     parentHops: 2
     holdSource: true
     target: [-0.531513, 2.022017, -0.123352]
     rotation: [0.147656, 0.027423, 0.060822, 0.986786]
+    pole: [-0.95, 1.75, -0.35]
   - bone: "foot.L"
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
     target: [0.20117, 0.274731, -0.026767]
     rotation: [0.975692, 0.150244, -0.091429, 0.130742]
+    pole: [0.25, 0.75, 0.8]
   - bone: "foot.R"
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
     target: [-0.178479, 0.428412, -0.500583]
     rotation: [0.972972, -0.165425, 0.067765, -0.146176]
+    pole: [-0.25, 0.8, 0.7]
