@@ -7,14 +7,14 @@
   handR: "Hand_Fist"
   bones:
   - bone: "hips"
-    rotation: [0.770349, 0, 0, 0.637622]
+    rotation: [0.616128, 0, 0, 0.787646]
   effectors:
   - bone: "head"
     sourceBone: "hips"
     parentHops: 2
     holdSource: true
-    target: [0.098422, 1.735109, 0.29908]
-    rotation: [0.196141, -0.002316, 0.011469, 0.980506]
+    target: [0.102744, 1.756045, 0.43411]
+    rotation: [0.192264, -0.002361, 0.01146, 0.981274]
   - bone: "hand.L"
     sourceBone: "chest"
     parentHops: 2
