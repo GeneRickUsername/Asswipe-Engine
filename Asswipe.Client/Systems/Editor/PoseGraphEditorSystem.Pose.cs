@@ -129,7 +129,7 @@ public sealed partial class PoseGraphEditorSystem
     private static void BlendNode(in PoseEvaluationEvent ev, AttackDefinition node, float weight)
     {
         if (weight <= 0f) return;
-        if (node.Pose.IsValid && ev.Lookup.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(ev.WorkingBones, top, weight, RigPoseMath.IsUpperBody);
+        if (node.Pose.IsValid && ev.Lookup.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(ev.WorkingBones, top, weight, node.Legs.IsValid ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
         if (node.Legs.IsValid && ev.Lookup.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(ev.WorkingBones, legs, weight, RigPoseMath.IsLegsLayer);
     }
 
@@ -153,7 +153,7 @@ public sealed partial class PoseGraphEditorSystem
             return;
         }
         AttackAnimationSystem.Weights(a, out float windup, out float strike, out float follow);
-        ApplyHalf(ev, move.Upper, windup, strike, follow, RigPoseMath.IsUpperBody);
+        ApplyHalf(ev, move.Upper, windup, strike, follow, move.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody);
         ApplyHalf(ev, move.Lower, windup, strike, follow, RigPoseMath.IsLegsLayer);
     }
 
@@ -177,7 +177,7 @@ public sealed partial class PoseGraphEditorSystem
         }
         Func<string, bool>? mask = step.Body switch
         {
-            AttackBody.Upper => RigPoseMath.IsUpperBody,
+            AttackBody.Upper => RigPoseMath.IsUpperBodyAndHips,
             AttackBody.Lower => RigPoseMath.IsLegsLayer,
             _ => null,
         };

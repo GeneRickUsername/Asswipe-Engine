@@ -35,6 +35,16 @@ public static class RigPoseMath
     /// </summary>
     public static bool IsLegsLayer(string bone) => bone == "hips" || IsLowerBody(bone);
 
+    /// <summary>
+    /// The bones an upper-body layer drives when no leg layer plays with it (a pose graph node or a step with no legs pose,
+    /// an attack with no lower half): the upper body and the hips, so a hip override on a punch (Atk_Cross) comes with it.
+    /// When a leg layer plays too, the hips are the leg layer's (<see cref="IsLegsLayer"/>).
+    /// </summary>
+    public static bool IsUpperBodyAndHips(string bone) => bone == "hips" || IsUpperBody(bone);
+
+    /// <summary>Every bone a full-body layer drives: upper body, hips and legs.</summary>
+    public static bool IsFullBody(string bone) => bone == "hips" || IsUpperBody(bone) || IsLowerBody(bone);
+
     /// <summary>Blends only the bones the mask accepts (null = all).</summary>
     public static void BlendMasked(Dictionary<string, BonePoseSample> working, CompiledPose? pose, float weight, Func<string, bool>? mask)
     {
