@@ -129,6 +129,18 @@ public sealed partial class RagdollSystem
     /// the step threshold, so it steps back instead of leaning the push out.</summary>
     public float StumbleHipStrategy { get; set; } = 0.25f;
     public float StumbleStepThreshold { get; set; } = 0.4f;
+    /// <summary>Stumbling from a blow: the most a swing thigh reaches (rad; short quick steps that keep the feet under the
+    /// body instead of lunging into the splits), the most steps in one stumble, and how far apart (m) the feet may end up
+    /// before the one further from the body steps back under it (the closing step).</summary>
+    public float StumbleMaxSwingAngle { get; set; } = 0.5f;
+    /// <summary>A hard push needs longer strides to outrun it: the reach grows to this (rad) at
+    /// <see cref="StumbleFastSpeed"/> m/s of the centre of mass.</summary>
+    public float StumbleFastSwingAngle { get; set; } = 0.85f;
+    public float StumbleFastSpeed { get; set; } = 2.2f;
+    public int StumbleMaxSteps { get; set; } = 10;
+    public float StumbleMaxStance { get; set; } = 0.5f;
+    /// <summary>Closing steps taken (tests, debug).</summary>
+    public int ClosingSteps { get; private set; }
     /// <summary>Share of the external helpers taken away while the controller has the body: the root's pull across the
     /// ground (pose matching), and the upright servo.</summary>
     public float SimbiconAssistCut { get; set; } = 1f;
@@ -281,7 +293,23 @@ public sealed partial class RagdollSystem
 
         // ------------------------------------------------------------ SIMBICON FSM
         s.SinceLanding += dt;
-        if (s.Phase == SimbiconPhase.Stand && s.Residual > StepThreshold * (stumbling ? StumbleStepThreshold : 1f) && (cL || cR) && s.Steps < SimbiconMaxSteps)
+        int maxSteps = stumbling ? StumbleMaxSteps : SimbiconMaxSteps;
+        // The closing step: after a stumbling step the feet are split wide (one planted ahead, one behind). The foot
+        // further from the body steps in under it, so the feet stay below the shoulders instead of sliding apart.
+        bool closing = false;
+        if (s.Phase == SimbiconPhase.Stand && stumbling && s.Steps > 0 && s.Steps < maxSteps && cL && cR && s.SinceLanding > 0.05f
+            && Vector3.Distance(a, b) > StumbleMaxStance && s.Residual <= StepThreshold * StumbleStepThreshold)
+        {
+            int far = Vector3.DistanceSquared(a, comG) > Vector3.DistanceSquared(b, comG) ? 0 : 1;
+            s.Swing = far;
+            s.Phase = SimbiconPhase.Lift;
+            s.Time = 0f;
+            stepping = true;
+            stance = 1 - far;
+            closing = true;
+            ClosingSteps++;
+        }
+        if (!closing && s.Phase == SimbiconPhase.Stand && s.Residual > StepThreshold * (stumbling ? StumbleStepThreshold : 1f) && (cL || cR) && s.Steps < maxSteps)
         {
             // Which leg: after a step the other one (SIMBICON alternates); a push to the side, the foot on that side; else the
             // rear foot (the one further from the capture point along the push).
@@ -345,6 +373,11 @@ public sealed partial class RagdollSystem
             Vector3 d = comG - (stance == 0 ? a : b);
             float side = s.Swing == 0 ? 1f : -1f;
             float max = SimbiconMaxSwingAngle;
+            if (stumbling)
+            {
+                float fast = Math.Clamp((v.Length() - 0.5f) / MathF.Max(0.1f, StumbleFastSpeed - 0.5f), 0f, 1f);
+                max = MathF.Min(max, StumbleMaxSwingAngle + (StumbleFastSwingAngle - StumbleMaxSwingAngle) * fast);
+            }
             float thetaS = Math.Clamp(SimbiconCd * Vector3.Dot(d, fwd) + SimbiconCv * Vector3.Dot(v, fwd), -max, max);
             float thetaC = Math.Clamp(side * SimbiconCoronalOffset + SimbiconCd * Vector3.Dot(d, left) + SimbiconCv * Vector3.Dot(v, left), -max, max);
             s.SwingAngles = new Vector2(thetaS, thetaC);

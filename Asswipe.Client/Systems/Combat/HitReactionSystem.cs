@@ -165,7 +165,7 @@ public sealed class HitReactionSystem : EntitySystem
                 float duration = reaction.StumbleDuration > 0f ? reaction.StumbleDuration : StumbleSeconds;
                 reaction.StumbleDuration = MathF.Min(StumbleSeconds, MathF.Max(duration, reaction.StumbleTime + StumbleBaseSeconds + StumbleSecondsPerSeverity * severity));
                 reaction.StumbleSeverity = MathF.Max(reaction.StumbleSeverity, severity);
-                _ragdolls.QueueImpulse(target, hit.Bone, impulse * HardHitLimbShare, hit.Point);
+                _ragdolls.QueueImpulse(target, hit.Bone, impulse * LimbShare(hit.Bone), hit.Point);
                 Record(target, decision, HitReactionTier.Knockdown);
                 return HitReactionTier.Knockdown;
             }
@@ -179,11 +179,22 @@ public sealed class HitReactionSystem : EntitySystem
 
         // Every blow to the body below the launch line goes to the ragdoll stumble: the legs step after the push
         // (SIMBICON) instead of the animated lean. How hard it was sets the push and how long the stumble may last.
-        if (tier is HitReactionTier.Flinch or HitReactionTier.Partial or HitReactionTier.Knockdown && HitStumble && !IsHead(hit.Bone)
+        float hitSeverity = decision.EffectiveImpulse / MathF.Max(1f, reaction.KnockdownThreshold);
+        if (tier is HitReactionTier.Flinch or HitReactionTier.Partial or HitReactionTier.Knockdown && HitStumble
+            && (!IsHead(hit.Bone) || hitSeverity >= HeadStumbleSeverity)
             && !reaction.KnockedDown && decision.EffectiveImpulse >= StumbleMinImpulse && StumbleBudget(target)
             && CanStumble(target, hit, decision, out float hitStrength, out float hitHips))
         {
-            float severity = decision.EffectiveImpulse / MathF.Max(1f, reaction.KnockdownThreshold);
+            float severity = hitSeverity;
+            // A knockdown-level blow to the head: it steps back to catch itself first, and once on its feet the head rings
+            // (KnockoutSystem waits for the stumble to end, then the woozy stretch and the collapse).
+            if (tier == HitReactionTier.Knockdown && RingHeads && IsHead(hit.Bone)
+                && (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) == 0
+                && decision.EffectiveImpulse < reaction.LaunchThreshold && target.Has<CombatMovementComponent>())
+            {
+                reaction.HeadRung = true;
+                HeadsRung++;
+            }
             float fallMuscle = MathF.Min(decision.Muscle, MathF.Max(reaction.KnockdownMuscle, 0.15f));
             KnockDown(target, fallMuscle);
             StartStumble(target, decision with { Muscle = fallMuscle }, hitStrength, hitHips);
@@ -191,7 +202,7 @@ public sealed class HitReactionSystem : EntitySystem
             rs.StumbleDuration = Math.Clamp(StumbleBaseSeconds + StumbleSecondsPerSeverity * severity, StumbleBaseSeconds, StumbleSeconds);
             rs.StumbleSeverity = severity;
             PushStumble(target, hit, severity);
-            _ragdolls.QueueImpulse(target, hit.Bone, impulse * HardHitLimbShare, hit.Point);
+            _ragdolls.QueueImpulse(target, hit.Bone, impulse * LimbShare(hit.Bone), hit.Point);
             HitStumbles++;
             Record(target, decision, HitReactionTier.Knockdown);
             return HitReactionTier.Knockdown;
@@ -322,6 +333,21 @@ public sealed class HitReactionSystem : EntitySystem
     public float StumbleBaseSeconds { get; set; } = 0.8f;
     public float StumbleSecondsPerSeverity { get; set; } = 1.7f;
     public float HardHitLimbShare { get; set; } = 0.35f;
+    /// <summary>The share for a blow to a leg: the body is pushed and steps back; a full spin swept the struck leg out
+    /// behind it into the splits.</summary>
+    public float LegHitLimbShare { get; set; } = 0.12f;
+    /// <summary>Head blows at least this share of a knockdown step the body back to catch itself (lighter ones only snap
+    /// the head and neck).</summary>
+    public float HeadStumbleSeverity { get; set; } = 0.3f;
+    /// <summary>The share for a blow to the head: a light head on a full share snapped the trunk back past saving.</summary>
+    public float HeadHitLimbShare { get; set; } = 0.1f;
+    /// <summary>Share of the body push a head blow gives.</summary>
+    public float HeadPushShare { get; set; } = 0.75f;
+
+    private float LimbShare(string bone) => IsLeg(bone) ? LegHitLimbShare : IsHead(bone) ? HeadHitLimbShare : HardHitLimbShare;
+
+    private static bool IsLeg(string bone) =>
+        bone.StartsWith("thigh", StringComparison.Ordinal) || bone.StartsWith("shin", StringComparison.Ordinal) || bone.StartsWith("foot", StringComparison.Ordinal) || bone.StartsWith("toe", StringComparison.Ordinal);
     /// <summary>Blows that sent the body stumbling on its legs (tests, debug).</summary>
     public int HitStumbles { get; private set; }
 
@@ -338,6 +364,8 @@ public sealed class HitReactionSystem : EntitySystem
         if (dir.LengthSquared() < 1e-6f) return;
         dir = Vector3.Normalize(dir);
         float speed = Math.Clamp(severity * StumblePushAtKnockdown, StumbleMinPush, StumbleMaxPush);
+        // The head is light: a blow there snaps it back and rocks the body, it doesn't carry the whole body as far.
+        if (IsHead(hit.Bone)) speed *= HeadPushShare;
         Vector3 carried = target.Has<CombatMovementComponent>() ? target.Get<CombatMovementComponent>().Velocity : Vector3.Zero;
         _ragdolls.QueueVelocity(target, carried + dir * speed);
         if (target.Has<HitReactionComponent>()) target.Get<HitReactionComponent>().StumbleDirection = dir;
@@ -419,6 +447,14 @@ public sealed class HitReactionSystem : EntitySystem
     public float StumbleAssist { get; set; } = 0.7f;
     /// <summary>Past this lean of the trunk (degrees) or with the hips below this share of their standing height, it gives up.</summary>
     public float StumbleGiveUpTilt { get; set; } = 38f;
+    /// <summary>Past <see cref="StumbleGiveUpTilt"/> it falls only once its hips are below this share of their standing
+    /// height, or it leans past <see cref="StumbleLostTilt"/> (degrees).</summary>
+    public float StumbleLeanSag { get; set; } = 0.85f;
+    public float StumbleLostTilt { get; set; } = 55f;
+    /// <summary>When the stumble's time runs out, a body leaning less than this (degrees) with its hips up counts as
+    /// caught; one mid-step gets this long (s) to put the foot down first.</summary>
+    public float StumbleTimeoutTilt { get; set; } = 25f;
+    public float StumbleTimeoutGrace { get; set; } = 0.6f;
     public float StumbleGiveUpHeight { get; set; } = 0.55f;
     /// <summary>The legs' push while stumbling: the hips are held up to this share of their standing height, with this
     /// stiffness (1/s²) and damping (1/s), at most this much acceleration (m/s², at full legs and muscle).</summary>
@@ -445,22 +481,25 @@ public sealed class HitReactionSystem : EntitySystem
 
     /// <summary>Whether a blow can send the body into the ragdoll stumble: on its feet, awake and strong enough, the floor
     /// under it, and a knockdown its force earned (a forced one: a sweep, a scripted fall, or a launch, goes straight down).</summary>
+    /// <summary>Why the last stumble was refused (debug).</summary>
+    public string LastStumbleRefusal { get; private set; } = "";
+
     private bool CanStumble(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision, out float strength, out float hipHeight)
     {
         strength = 0f; hipHeight = 0f;
-        if (!Stumble || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) != 0) return false;
-        if (!target.Has<HitReactionComponent>() || !target.Has<RagdollComponent>()) return false;
+        if (!Stumble || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) != 0) { LastStumbleRefusal = "off or a knockdown/launch hit"; return false; }
+        if (!target.Has<HitReactionComponent>() || !target.Has<RagdollComponent>()) { LastStumbleRefusal = "no ragdoll"; return false; }
         var rc = target.Get<HitReactionComponent>();
-        if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) return false;
-        if (decision.EffectiveImpulse >= rc.LaunchThreshold) return false;
-        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
+        if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) { LastStumbleRefusal = "already down or stumbling"; return false; }
+        if (decision.EffectiveImpulse >= rc.LaunchThreshold) { LastStumbleRefusal = "over the launch line"; return false; }
+        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) { LastStumbleRefusal = "already a ragdoll"; return false; }
         if (target.Has<CombatMovementComponent>())
         {
             var move = target.Get<CombatMovementComponent>();
-            if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) return false;
+            if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) { LastStumbleRefusal = "not on its feet"; return false; }
         }
-        if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) return false;
-        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) return false;
+        if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) { LastStumbleRefusal = "knocked out"; return false; }
+        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) { LastStumbleRefusal = "collapsed"; return false; }
         strength = LimbConditionComponent.GainOf(target);
         if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
         strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
@@ -468,13 +507,13 @@ public sealed class HitReactionSystem : EntitySystem
         float margin = Math.Clamp((decision.EffectiveImpulse - rc.KnockdownThreshold) / MathF.Max(1f, rc.LaunchThreshold - rc.KnockdownThreshold), 0f, 1f);
         // The muscles fight just as hard after a big blow (the push it gave is what makes it harder to catch); a body too
         // weak to fight at all (legs, pain, shock) goes straight down.
-        if (strength * (1f - 0.5f * margin) < 0.3f) return false;
+        if (strength * (1f - 0.5f * margin) < 0.3f) { LastStumbleRefusal = "too weak"; return false; }
         // The bodies are only built in the physics step: measure the hips on the skeleton (it is still where the bodies start).
         SkeletonHierarchy.BuildBoneNameMap(target, _stumbleBones);
-        if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) return false;
+        if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) { LastStumbleRefusal = "no hips bone"; return false; }
         Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
         float floor = FloorBelow(hips, out bool found);
-        if (!found) return false; // in the air: nothing to stand on
+        if (!found) { LastStumbleRefusal = "in the air"; return false; } // in the air: nothing to stand on
         hipHeight = hips.Y - floor;
         return true;
     }
@@ -561,14 +600,21 @@ public sealed class HitReactionSystem : EntitySystem
             return false;
         }
 
-        bool tooFar = tilt > StumbleGiveUpTilt || height < reaction.StumbleHipHeight * StumbleGiveUpHeight;
+        // Leaning past the line with the hips still up, it is still fighting (a backpedal leans hard): it gives up once the
+        // hips sag too, or the lean is past saving.
+        bool tooFar = tilt > StumbleGiveUpTilt && (height < reaction.StumbleHipHeight * StumbleLeanSag || tilt > StumbleLostTilt)
+                      || height < reaction.StumbleHipHeight * StumbleGiveUpHeight;
         float duration = reaction.StumbleDuration > 0f ? reaction.StumbleDuration : StumbleSeconds;
         bool outOfTime = t >= duration;
         bool weak = LimbConditionComponent.GainOf(entity) * RagdollComponent.ConsciousFactor(ragdoll.Consciousness) < 0.25f;
         bool midStep = _ragdolls.SimbiconOf(entity) is { Phase: not SimbiconPhase.Stand };
         // A light blow is over quickly; a heavy one takes a while to settle.
         float minSeconds = reaction.StumbleSeverity > 0f ? MathF.Min(StumbleMinSeconds, 0.25f + 0.35f * reaction.StumbleSeverity) : StumbleMinSeconds;
-        if (t >= minSeconds && tilt < StumbleCaughtTilt && speed < StumbleCaughtSpeed && !weak && !midStep)
+        // Time's up but still upright on its legs (still drifting a little, or leaning a touch past the caught line): it has
+        // caught itself, it doesn't drop where it stands. It finishes the step it is in first.
+        bool steady = outOfTime && !weak && tilt < StumbleTimeoutTilt && height > reaction.StumbleHipHeight * StumbleLeanSag;
+        if (steady && midStep && t < duration + StumbleTimeoutGrace) outOfTime = false;
+        if (!midStep && !weak && (steady || t >= minSeconds && tilt < StumbleCaughtTilt && speed < StumbleCaughtSpeed))
         {
             // Caught itself: back on its feet and on animation from where the body is.
             StumblesCaught++;

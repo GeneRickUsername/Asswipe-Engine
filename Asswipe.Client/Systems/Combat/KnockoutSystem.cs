@@ -119,6 +119,9 @@ public sealed partial class KnockoutSystem : EntitySystem
         switch (ko.State)
         {
             case KnockoutState.None:
+                // Still stumbling from the blow (on its feet, stepping to catch itself): the ringing waits until it has
+                // caught itself, or until it falls.
+                if (down && e.Get<HitReactionComponent>().Stumbling) return;
                 ko.Daze = MathF.Max(0f, ko.Daze - ko.DazeDecay * dt);
                 if (ko.Daze < ko.WoozyAt) return;
                 if (e.Has<CombatActionComponent>()) ko.SavedAutoDefend = e.Get<CombatActionComponent>().AutoDefend;
