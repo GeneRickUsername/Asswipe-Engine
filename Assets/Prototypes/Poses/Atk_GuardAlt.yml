@@ -1,0 +1,45 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Atk_GuardAlt"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.15
+  handL: "Hand_Fist"
+  handR: "Hand_Fist"
+  bones:
+  - bone: "hips"
+    rotation: [0.681456, -0.253533, -0.27457, 0.629246]
+  effectors:
+  - bone: "head"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0, 1.794642, 0.162037]
+    rotation: [0.248964, 0, -0, 0.968513]
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.089306, 1.716432, 0.529908]
+    rotation: [0.247368, -0.731638, 0.213593, 0.598242]
+    pole: [0.453765, 1.124587, 0.490496]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.231384, 1.656822, 0.31489]
+    rotation: [0.528035, 0.570134, 0.067705, 0.625733]
+    pole: [-0.703958, 1.311306, -0.182781]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.17484, 0.252985, 0.318368]
+    rotation: [0.89668, 0.128142, -0.07714, 0.416646]
+    pole: [0.394597, 0.772245, 0.737561]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.229163, 0.272327, -0.27674]
+    rotation: [0.525077, -0.435778, 0.706358, 0.188282]
+    pole: [-0.839721, 0.68519, -0.425269]
