@@ -126,6 +126,16 @@ public sealed partial class BepuPhysicsSystem
     {
         if (_physics.Simulation.Bodies.BodyExists(body.Handle))
         {
+            // A grip still holding it (ArmSelfPreservationSystem) goes with it: Bepu won't remove a body something is still
+            // constrained to.
+            for (int guard = 0; guard < 64; guard++)
+            {
+                ref var attached = ref _physics.Simulation.Bodies[body.Handle].Constraints;
+                if (attached.Count == 0) break;
+                var handle = attached[attached.Count - 1].ConnectingConstraintHandle;
+                _grips.Remove(handle);
+                _physics.Simulation.Solver.Remove(handle);
+            }
             _physics.CollisionGroups.Clear(body.Handle);
             _physics.Simulation.Bodies.Remove(body.Handle);
         }
@@ -417,13 +427,13 @@ public sealed partial class BepuPhysicsSystem
     /// Pose matching: drives the child towards <paramref name="targetRelative"/> (child orientation in the parent body's frame)
     /// with at most <paramref name="maxTorque"/> N·m. Zero torque is a limp joint.
     /// </summary>
-    public void SetJointMotor(RagdollJointHandles joint, Quaternion targetRelative, float maxTorque, float frequency = 12f)
+    public void SetJointMotor(RagdollJointHandles joint, Quaternion targetRelative, float maxTorque, float frequency = 12f, float dampingRatio = 1f)
     {
         if (joint.Servo is not { } servo) return;
         _physics.Simulation.Solver.ApplyDescription(servo, new AngularServo
         {
             TargetRelativeRotationLocalA = Quaternion.Normalize(targetRelative),
-            SpringSettings = new SpringSettings(MathF.Max(1f, frequency), 1f),
+            SpringSettings = new SpringSettings(MathF.Max(1f, frequency), MathF.Max(0.05f, dampingRatio)),
             ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
         });
     }
@@ -462,6 +472,32 @@ public sealed partial class BepuPhysicsSystem
         });
     }
 
+    /// <summary>A hand's hold on another body: a ball socket at <paramref name="worldPoint"/> between the two.</summary>
+    public ConstraintHandle AddGrip(BodyHandle hand, BodyHandle other, Vector3 worldPoint, float frequency = 30f)
+    {
+        var sim = _physics.Simulation;
+        RigidPose a = sim.Bodies[hand].Pose, b = sim.Bodies[other].Pose;
+        return sim.Solver.Add(hand, other, new BallSocket
+        {
+            LocalOffsetA = Vector3.Transform(worldPoint - a.Position, Quaternion.Inverse(a.Orientation)),
+            LocalOffsetB = Vector3.Transform(worldPoint - b.Position, Quaternion.Inverse(b.Orientation)),
+            SpringSettings = new SpringSettings(MathF.Max(1f, frequency), 1f)
+        });
+    }
+
+    /// <summary>Size of the impulse a constraint applied in the last step (N·s): divide by the step for its force.</summary>
+    public float ConstraintImpulse(ConstraintHandle handle) =>
+        _physics?.Simulation != null && _physics.Simulation.Solver.ConstraintExists(handle) ? _physics.Simulation.Solver.GetAccumulatedImpulseMagnitude(handle) : 0f;
+
+    /// <summary>Mass of a dynamic body (kg); infinite for a kinematic one.</summary>
+    public float BodyMass(BodyHandle handle)
+    {
+        var sim = _physics.Simulation;
+        if (!sim.Bodies.BodyExists(handle)) return 0f;
+        float inv = sim.Bodies[handle].LocalInertia.InverseMass;
+        return inv > 0f ? 1f / inv : float.PositiveInfinity;
+    }
+
     public bool ConstraintExists(ConstraintHandle handle) => _physics?.Simulation != null && _physics.Simulation.Solver.ConstraintExists(handle);
 
     public ConstraintHandle AddBalanceServo(BodyHandle body, Quaternion target, float maxTorque) =>
@@ -472,13 +508,33 @@ public sealed partial class BepuPhysicsSystem
             ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
         });
 
-    public void SetBalanceServo(ConstraintHandle handle, Quaternion target, float maxTorque) =>
+    public void SetBalanceServo(ConstraintHandle handle, Quaternion target, float maxTorque, float frequency = 6f) =>
         _physics.Simulation.Solver.ApplyDescription(handle, new OneBodyAngularServo
         {
             TargetOrientation = Quaternion.Normalize(target),
-            SpringSettings = new SpringSettings(6f, 1f),
+            SpringSettings = new SpringSettings(MathF.Max(0.5f, frequency), 1f),
             ServoSettings = new ServoSettings(float.MaxValue, 0f, MathF.Max(0f, maxTorque))
         });
+
+    private readonly HashSet<ConstraintHandle> _grips = new();
+
+    /// <summary>Marks a constraint as a grip (a hand holding on), so <see cref="RemoveGrip"/> can tell it is still the same
+    /// constraint: one taken away with a removed body leaves its handle free for Bepu to give to the next constraint.</summary>
+    public ConstraintHandle TrackGrip(ConstraintHandle handle)
+    {
+        _grips.Add(handle);
+        return handle;
+    }
+
+    /// <summary>The grip from <see cref="TrackGrip"/> still holds (not let go, nor taken away with a body).</summary>
+    public bool GripHolds(ConstraintHandle handle) => _grips.Contains(handle);
+
+    /// <summary>Lets go of a grip from <see cref="TrackGrip"/>; does nothing if it is already gone.</summary>
+    public void RemoveGrip(ConstraintHandle handle)
+    {
+        if (!_grips.Remove(handle)) return;
+        RemoveConstraint(handle);
+    }
 
     public void RemoveConstraint(ConstraintHandle handle)
     {

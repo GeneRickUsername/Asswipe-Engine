@@ -101,38 +101,47 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         _rigs.Clear();
         Core.World.Query(in _sourceQueryDesc, (Entity rig) => _rigs.Add(rig));
 
-        foreach (var rigEntity in _rigs)
-        {
-            if (!SkeletonHierarchy.IsAlive(rigEntity)) continue;
-
-            ref var source = ref rigEntity.Get<FabrikChainSourceComponent>();
-            if (source.Chains == null || source.Chains.Count == 0) continue;
-
-            for (int i = 0; i < source.Chains.Count; i++)
-            {
-                var spec = source.Chains[i];
-
-                if (!TryEnsureResolvedChain(rigEntity, ref spec))
-                {
-                    ReportOnce(rigEntity, spec, "could not be resolved (missing bones or no parent link between them); retrying");
-                    source.Chains[i] = spec;
-                    continue;
-                }
-
-                // Step 3 of the pose pipeline (secondary IK) on top of the baked, lerped pose. A chain the pose owns
-                // (PoseLock 1) is left exactly as animated; a partly locked one is solved, then eased back toward the pose.
-                float lockWeight = spec.EffectiveLock;
-                LastLocks[(rigEntity, spec.EndEffectorBone)] = lockWeight;
-                if (lockWeight >= 0.999f) { source.Chains[i] = spec; continue; }
-                if (lockWeight > 0.001f) SnapshotChain(spec.ResolvedEntities);
-                SolveChain(rigEntity, ref spec, rigEntity == WatchedRig ? i : -1);
-                if (lockWeight > 0.001f) RestoreTowardSnapshot(spec.ResolvedEntities, lockWeight);
-                source.Chains[i] = spec;
-            }
-        }
+        foreach (var rigEntity in _rigs) SolveRigChains(rigEntity);
 
         if (LastLocks.Count > 4096) LastLocks.Clear();
         PurgeDeadRigs();
+    }
+
+    /// <summary>
+    /// Solves one rig's chains now, on its current bones (the active-ragdoll balance calls it in Physics, before RagdollSystem
+    /// reads the pose for its joint servos, so the servos track the base pose plus the IK). Same rules as the PostPhysics
+    /// pass: locked chains are left as posed, partly locked ones eased back toward the pose.
+    /// </summary>
+    public void SolveRig(Entity rigEntity) => SolveRigChains(rigEntity);
+
+    private void SolveRigChains(Entity rigEntity)
+    {
+        if (!SkeletonHierarchy.IsAlive(rigEntity) || !rigEntity.Has<FabrikChainSourceComponent>()) return;
+
+        ref var source = ref rigEntity.Get<FabrikChainSourceComponent>();
+        if (source.Chains == null || source.Chains.Count == 0) return;
+
+        for (int i = 0; i < source.Chains.Count; i++)
+        {
+            var spec = source.Chains[i];
+
+            if (!TryEnsureResolvedChain(rigEntity, ref spec))
+            {
+                ReportOnce(rigEntity, spec, "could not be resolved (missing bones or no parent link between them); retrying");
+                source.Chains[i] = spec;
+                continue;
+            }
+
+            // Step 3 of the pose pipeline (secondary IK) on top of the baked, lerped pose. A chain the pose owns
+            // (PoseLock 1) is left exactly as animated; a partly locked one is solved, then eased back toward the pose.
+            float lockWeight = spec.EffectiveLock;
+            LastLocks[(rigEntity, spec.EndEffectorBone)] = lockWeight;
+            if (lockWeight >= 0.999f) { source.Chains[i] = spec; continue; }
+            if (lockWeight > 0.001f) SnapshotChain(spec.ResolvedEntities);
+            SolveChain(rigEntity, ref spec, rigEntity == WatchedRig ? i : -1);
+            if (lockWeight > 0.001f) RestoreTowardSnapshot(spec.ResolvedEntities, lockWeight);
+            source.Chains[i] = spec;
+        }
     }
 
     /// <summary>The lock each chain was solved with last frame, by (rig, effector bone) (tests, debug).</summary>
