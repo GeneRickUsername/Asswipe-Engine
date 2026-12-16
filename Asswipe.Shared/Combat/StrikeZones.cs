@@ -6,7 +6,7 @@ namespace Asswipe.Shared.Combat;
 
 /// <summary>
 /// The Animation Editor's three strike points: high, middle and low, in front of the body at about arm's reach, each with
-/// a sphere around it. They stand for the opponent's vital spots (the jaw, the solar plexus, the groin): a strike pose
+/// a sphere around it. They stand for the opponent's vital spots (the head, the trunk, down to the legs and feet): a strike pose
 /// is aimed by putting the limbs that should land the blow inside one sphere. On save, <see cref="Capture"/> takes every
 /// striking limb (fists, feet, elbows, knees, head) found inside a sphere, gives the pose that sphere's band, and stores
 /// each limb's offset from the point; in a fight those limbs converge on the opponent's vital spot plus their offsets.
@@ -15,10 +15,11 @@ public static class StrikeZones
 {
     /// <summary>How far in front of the body (m) the points stand when the pose has no strike distance.</summary>
     public static float Reach = 0.6f;
-    /// <summary>Heights (m above the feet) of the high, middle and low points.</summary>
-    public static float HighHeight = 1.55f, MidHeight = 1.2f, LowHeight = 0.85f;
-    /// <summary>Radius (m) of each point's sphere: about half a metre across.</summary>
-    public static float Radius = 0.25f;
+    /// <summary>Heights (m above the feet) of the high, middle and low points, half a metre apart: the high sphere's top
+    /// is at the top of the head, the low sphere's bottom at the feet, the middle one on the trunk.</summary>
+    public static float HighHeight = 1.4f, MidHeight = 0.9f, LowHeight = 0.4f;
+    /// <summary>Radius (m) of each point's sphere (a bone in two spheres belongs to the nearer point).</summary>
+    public static float Radius = 0.4f;
 
     /// <summary>The bones that can land a blow: the fists, feet, elbows (the forearm's head), knees (the shin's head) and
     /// the head.</summary>

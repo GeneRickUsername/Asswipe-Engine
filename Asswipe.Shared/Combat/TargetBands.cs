@@ -23,12 +23,12 @@ public static class TargetBands
         _ => AttackHeight.Mid,
     };
 
-    /// <summary>The vital spot a band aims at when the move names none: the jaw, the solar plexus, and low the groin (a
-    /// foot: the thigh).</summary>
+    /// <summary>The vital spot a band aims at when the move names none: the jaw, the solar plexus, and low the knee (the
+    /// lowest spot, down by the feet). <paramref name="leg"/> is kept for callers that tell kicks apart.</summary>
     public static string BandSpot(AttackHeight band, bool leg = false) => band switch
     {
         AttackHeight.High => "Jaw",
-        AttackHeight.Low => leg ? "Thigh" : "Groin",
+        AttackHeight.Low => "Knee",
         _ => "SolarPlexus",
     };
 
