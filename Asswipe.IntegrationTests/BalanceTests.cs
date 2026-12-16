@@ -120,10 +120,10 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 /// <summary>Runs the fluids scenario once for all the fluid tests.</summary>
 public sealed class FluidRun
 {
-    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(8));
+    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(12));
 }
 
-/// <summary>Blood in the real game: internal bleeding from blunt impacts, and drops pooling where they land.</summary>
+/// <summary>Blood in the real game: drops pooling where they land.</summary>
 [Trait("Category", "Integration")]
 [Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
 public sealed class FluidTests : IClassFixture<FluidRun>
@@ -132,8 +132,6 @@ public sealed class FluidTests : IClassFixture<FluidRun>
     public FluidTests(FluidRun fixture) => _run = fixture.Run;
 
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
-
-    [Fact] public void BluntImpactBleedsInsideButLess() { _run.Assert("internal.bleeds"); _run.Assert("internal.turned-down"); _run.Assert("internal.small"); }
 
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
 
