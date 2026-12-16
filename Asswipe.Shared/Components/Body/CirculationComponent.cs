@@ -23,11 +23,6 @@ public struct CirculationComponent : IComponent
     public float BluntBleedPerDamage;
     /// <summary>...and this much inside (litres/s per point of damage): it pools in the tissue, it does not drip.</summary>
     public float BruiseInternalBleedPerDamage;
-    /// <summary>
-    /// Everything that bleeds inside (bruises, and organs hit without an open wound) bleeds this share of what it would
-    /// through a wound: blunt impacts drain some blood, not a beating's worth of litres.
-    /// </summary>
-    public float InternalBleedScale;
     /// <summary>Seconds for a small bleed to clot down to a third. Heavier bleeds clot slower (<see cref="ClotCapacity"/>).</summary>
     public float ClotTime;
     /// <summary>
@@ -104,8 +99,7 @@ public struct CirculationComponent : IComponent
         PierceBleedScale = 0.5f;
         SlashBleedScale = 1.5f;
         BluntBleedPerDamage = 0.00006f;
-        BruiseInternalBleedPerDamage = 0.00012f;
-        InternalBleedScale = 0.3f;
+        BruiseInternalBleedPerDamage = 0.00004f;
         ClotTime = 13f;
         ClotCapacity = 0.06f;
         ClotFactorBlood = 0.6f;
