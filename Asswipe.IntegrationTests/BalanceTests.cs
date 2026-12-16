@@ -55,6 +55,14 @@ public sealed class ScenarioRun
         }
     }
 
+    /// <summary>
+    /// How long a scenario may run: <paramref name="defaultMinutes"/>, or INTEGRATION_TIMEOUT_MINUTES when set (a slow
+    /// runner, or ragdoll scenarios that need longer to play out).
+    /// </summary>
+    public static TimeSpan Timeout(double defaultMinutes) =>
+        TimeSpan.FromMinutes(double.TryParse(Environment.GetEnvironmentVariable("INTEGRATION_TIMEOUT_MINUTES"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var minutes) && minutes > 0 ? minutes : defaultMinutes);
+
     /// <summary>Asserts one check passed, with its detail and the run's narration on failure.</summary>
     public void Assert(string id)
     {
@@ -84,7 +92,7 @@ public sealed class ScenarioRun
 /// <summary>Runs the balance scenario once for all the balance tests.</summary>
 public sealed class BalanceRun
 {
-    public readonly ScenarioRun Run = new("balance", TimeSpan.FromMinutes(25));
+    public readonly ScenarioRun Run = new("balance", ScenarioRun.Timeout(25));
 }
 
 /// <summary>
@@ -122,7 +130,7 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 /// <summary>Runs the fluids scenario once for all the fluid tests.</summary>
 public sealed class FluidRun
 {
-    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(12));
+    public readonly ScenarioRun Run = new("fluids", ScenarioRun.Timeout(12));
 }
 
 /// <summary>Blood in the real game: drops pooling where they land.</summary>
