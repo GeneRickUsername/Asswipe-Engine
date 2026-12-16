@@ -30,6 +30,7 @@ public sealed partial class PoseGraphEditorSystem
         if (rig == _stage)
         {
             PlayOnStage(ref ev);
+            StandOnLegs(ev);
             return;
         }
         if (!_actorNode.TryGetValue(rig, out int node) || node < 0 || node >= _graph.Nodes.Count) return;
@@ -41,11 +42,24 @@ public sealed partial class PoseGraphEditorSystem
         {
             // One pose per node: the node's own pose (and legs), held.
             BlendNode(ev, move, 1f);
+            StandOnLegs(ev);
             return;
         }
         // The node's own picture: the strike, held.
         var held = new CombatActionComponent { State = CombatActionState.Active, StateTime = 1f, StateLength = 1f, ChainCount = 1 };
         ApplyMove(ev, move, held);
+        StandOnLegs(ev);
+    }
+
+    private readonly Dictionary<string, Entity> _standBones = new(StringComparer.Ordinal);
+
+    /// <summary>The legs set the height, as in game (ManeuverAnimationSystem): a guard or move authored with its feet off
+    /// the floor is shown standing on them.</summary>
+    private void StandOnLegs(in PoseEvaluationEvent ev)
+    {
+        _standBones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(ev.RootEntity, _standBones);
+        RigPoseMath.StandOnLegs(ev.RootEntity, ev.WorkingBones, ev.RestPose, _standBones);
     }
 
     private void PlayOnStage(ref PoseEvaluationEvent ev)

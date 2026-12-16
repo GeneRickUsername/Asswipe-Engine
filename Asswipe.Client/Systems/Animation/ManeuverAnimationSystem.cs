@@ -272,7 +272,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             // Foot planting: drop the root until the lower foot is back at its rest height, so a crouch bends the knees
             // instead of lowering the model through the floor (and the spring's overshoot is a real dip).
-            float posed = LowestFoot(rig, ev, out float rest);
+            float posed = GroundedFootHeight(rig, ev, out float rest);
             float drop = (posed - rest) * plant;
             if (MathF.Abs(drop) > 0.0005f && float.IsFinite(drop))
             {
@@ -519,18 +519,28 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     private float HipHeight(Entity rig, Dictionary<string, BonePoseSample> working) =>
         Bones(rig).TryGetValue("hips", out var hips) ? MathF.Max(0.2f, RigPoseMath.CharPosition(rig, hips, working).Y) : 0.9f;
 
-    /// <summary>Character-space height of the lower foot in the posed pose, and in the rig's rest pose (cached).</summary>
-    private float LowestFoot(Entity rig, in PoseEvaluationEvent ev, out float restHeight)
+    /// <summary>Feet whose posed heights are within this much (m) of each other both stand: the body is set to their
+    /// average height. Further apart, the lower foot stands and the other stays raised (a lifted lead foot, a kick chamber).</summary>
+    public float FootMergeTolerance = 0.1f;
+
+    /// <summary>
+    /// Character-space height the posed legs stand at, and the rig's rest-pose foot height (cached): the average of the two
+    /// feet when they are close together in height (<see cref="FootMergeTolerance"/>), else the lower foot. Lowering the
+    /// root by (this - rest) puts the standing foot (or both) on the floor.
+    /// </summary>
+    private float GroundedFootHeight(Entity rig, in PoseEvaluationEvent ev, out float restHeight)
     {
         var bones = Bones(rig);
-        float posed = float.MaxValue;
+        float low = float.MaxValue, high = float.MinValue;
         foreach (string name in Feet)
         {
             if (!bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
-            posed = MathF.Min(posed, RigPoseMath.CharPosition(rig, bone, ev.WorkingBones).Y);
+            float y = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones).Y;
+            low = MathF.Min(low, y); high = MathF.Max(high, y);
         }
         restHeight = RestFootHeight(rig, ev);
-        return posed == float.MaxValue ? restHeight : posed;
+        if (low == float.MaxValue) return restHeight;
+        return RigPoseMath.StandingFootHeight(low, high, FootMergeTolerance);
     }
 
     private static readonly string[] Feet = { "foot.L", "foot.R" };
