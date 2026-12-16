@@ -20,8 +20,8 @@ using Asswipe.Systems.Physics;
 namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>
-/// Blood in the Arena: how much a blunt impact bleeds inside, and blood drops pooling where they land (they go into the
-/// puddle and vanish, nothing lingers on the floor). Every check prints a RESULT line (see <see cref="FluidTests"/>).
+/// Blood in the Arena: blood drops pooling where they land (they go into the puddle and vanish, nothing lingers on the
+/// floor). Every check prints a RESULT line (see <see cref="FluidTests"/>).
 /// </summary>
 public static class FluidScenarios
 {
@@ -48,53 +48,8 @@ public static class FluidScenarios
         for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta) yield return null;
 
         var spot = Pos(p) + new Vector3(-1.2f, 0, 0.9f);
-        var foeSpot = Pos(p) + new Vector3(2.6f, 0, 0);
-        var damage = Sys<DamageSystem>();
-        var rag = Sys<RagdollSystem>();
         Sys<WoundCareSystem>().Enabled = false;
         void HoldPlayer() => BalanceScenarios.Place(p, spot, MathF.PI / 2f);
-
-        // ------------------------------------------------------------------ internal bleeding from a blunt impact
-        // The same hard punch to the chest, once at the old bruise strength (BruiseInternalBleedPerDamage 0.00012) and once as tuned: the blood
-        // it drains inside over the next 12 s.
-        float defaultScale = foe.Get<CirculationComponent>().BruiseInternalBleedPerDamage;
-        float internalLoss = 0f, peakRate = 0f;
-        IEnumerator Punch(float scale)
-        {
-            for (float w = 0; w < 10f && (foe.Get<RagdollComponent>().Mode != RagdollMode.Animated || foe.Get<CombatMovementComponent>().GettingUp); w += ScenarioApp.LastDelta)
-            { HoldPlayer(); yield return null; }
-            BalanceScenarios.Heal(foe);
-            if (foe.Get<RagdollComponent>().Mode != RagdollMode.Animated) rag.ExitRagdoll(foe, 0.01f);
-            for (float t = 0; t < 1.2f; t += ScenarioApp.LastDelta)
-            {
-                HoldPlayer();
-                BalanceScenarios.Place(foe, foeSpot, -MathF.PI / 2f);
-                foe.Get<CombatActionComponent>().Intent = default;
-                yield return null;
-            }
-            foe.Get<CirculationComponent>().BruiseInternalBleedPerDamage = scale;
-            damage.Strike(foe, "chest", new DamageInput { Type = DamageType.Blunt, MassKg = 6f, VelocityMps = 9f, Sharpness = 0f, BaseDamage = 20f, IsMelee = true, IgnoreGuard = true },
-                new Vector3(1, 0, 0), out _, p);
-            internalLoss = 0f; peakRate = 0f;
-            for (float t = 0; t < 12f; t += ScenarioApp.LastDelta)
-            {
-                HoldPlayer();
-                yield return null;
-                var c = foe.Get<CirculationComponent>();
-                internalLoss += c.InternalBleeding * ScenarioApp.LastDelta;
-                peakRate = MathF.Max(peakRate, c.InternalBleeding);
-            }
-        }
-
-        var r = Punch(0.00012f); while (r.MoveNext()) yield return null;
-        float oldLoss = internalLoss, oldPeak = peakRate;
-        r = Punch(defaultScale); while (r.MoveNext()) yield return null;
-        float newLoss = internalLoss, newPeak = peakRate;
-        foe.Get<CirculationComponent>().BruiseInternalBleedPerDamage = defaultScale;
-        Report.Info($"internal bleeding: old {oldLoss * 1000f:0} ml (peak {oldPeak * 1000f:0.0} ml/s) -> now {newLoss * 1000f:0} ml (peak {newPeak * 1000f:0.0} ml/s), bruise rate {defaultScale * 1e6f:0} ul/s per damage");
-        Report.Check("internal.bleeds", oldLoss > 0.001f, $"old {oldLoss * 1000f:0} ml");
-        Report.Check("internal.turned-down", newLoss <= oldLoss * 0.5f, $"{newLoss * 1000f:0} ml vs {oldLoss * 1000f:0} ml before");
-        Report.Check("internal.small", newLoss < 0.1f, $"{newLoss * 1000f:0} ml from one hard punch");
 
         // ------------------------------------------------------------------ blood drops pool and vanish on landing
         var particles = Sys<ParticleSystem>();

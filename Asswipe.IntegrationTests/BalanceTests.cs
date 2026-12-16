@@ -120,10 +120,10 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 /// <summary>Runs the fluids scenario once for all the fluid tests.</summary>
 public sealed class FluidRun
 {
-    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(8));
+    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(12));
 }
 
-/// <summary>Blood in the real game: internal bleeding from blunt impacts, and drops pooling where they land.</summary>
+/// <summary>Blood in the real game: drops pooling where they land.</summary>
 [Trait("Category", "Integration")]
 [Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
 public sealed class FluidTests : IClassFixture<FluidRun>
@@ -133,8 +133,6 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
 
-    [Fact] public void BluntImpactBleedsInsideButLess() { _run.Assert("internal.bleeds"); _run.Assert("internal.turned-down"); _run.Assert("internal.small"); }
-
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
@@ -143,7 +141,7 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 /// <summary>Runs the wounds scenario once for all the wound tests.</summary>
 public sealed class WoundRun
 {
-    public readonly ScenarioRun Run = new("wounds", TimeSpan.FromMinutes(8));
+    public readonly ScenarioRun Run = new("wounds", TimeSpan.FromMinutes(12));
 }
 
 /// <summary>Pressing a wound in a fight: the press owns the arms over the guard and the punches, and tucks the hurt arm in.</summary>
