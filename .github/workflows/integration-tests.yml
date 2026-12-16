@@ -16,6 +16,10 @@ on:
         description: 'Tuning overrides, e.g. CapturePointStepSystem.SwingSpeed=4;ArmSelfPreservationSystem.LungeGain=0'
         required: false
         default: ''
+      timeout:
+        description: 'Minutes each scenario may run (overrides the defaults: balance 25, fluids 12)'
+        required: false
+        default: ''
 
 concurrency:
   group: integration-${{ github.ref }}
@@ -24,7 +28,7 @@ concurrency:
 jobs:
   integration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       DOTNET_NOLOGO: '1'
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -33,6 +37,7 @@ jobs:
       GALLIVM_PERF: no_aos_sampling
       BALANCE_ONLY: ${{ github.event.inputs.only }}
       BALANCE_SET: ${{ github.event.inputs.set }}
+      INTEGRATION_TIMEOUT_MINUTES: ${{ github.event.inputs.timeout }}
     steps:
       - uses: actions/checkout@v4
 

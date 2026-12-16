@@ -38,6 +38,11 @@ public sealed class CombatWeaponPrototype : IPrototype
     /// <summary>Speed of the striking part at the moment of contact (m/s).</summary>
     public float SwingSpeed = 12f;
     public float BaseDamage = 30f;
+    /// <summary>Scales the mass behind its melee blows (the striking limb's and body's effective mass): the force a hit
+    /// lands with, and with it some of the damage. 1 = as measured from the body.</summary>
+    public float StrikeMassScale = 1f;
+    /// <summary>Scales the damage of its melee blows, apart from their force.</summary>
+    public float DamageMultiplier = 1f;
     public float Sharpness = 0f;
     /// <summary>The wound this weapon leaves when it gets through (a spear: Piercing); unset: by <see cref="DamageType"/>.</summary>
     public WoundKind? Wound;

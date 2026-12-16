@@ -605,9 +605,9 @@ public sealed partial class CombatActionSystem : EntitySystem
         float massScale = a.HeavyAttack ? HeavyMassScale : 1f;
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not
         // like a truck).
-        massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e));
+        massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e)) * MathF.Max(0f, w.StrikeMassScale);
         float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e));
-        var input = DamageInput.Melee(w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale, w.Sharpness);
+        var input = DamageInput.Melee(w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
         input.Wound = atk.Wound ?? w.Wound;
         if (_tipVelocity.TryGetValue(e, out var motion)) input.Motion = motion;

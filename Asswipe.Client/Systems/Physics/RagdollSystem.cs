@@ -413,6 +413,15 @@ public sealed partial class RagdollSystem : EntitySystem
         return s.Exists ? _bepu.GetVelocity(s.Body.Handle).Linear.Length() : 0f;
     }
 
+    /// <summary>The body's whole mass (kg) by its ragdoll profile; 0 when it has none.</summary>
+    public float TotalMassOf(Entity rig)
+    {
+        if (!rig.Has<RagdollComponent>()) return 0f;
+        var r = rig.Get<RagdollComponent>();
+        var profile = r.Profile.IsValid ? Proto.TryIndex<RagdollProfilePrototype>(r.Profile.Id!) : null;
+        return profile?.TotalMass ?? 0f;
+    }
+
     /// <summary>Dynamic bodies a mode would need on <paramref name="rig"/> (whole profile, or a chain).</summary>
     public int BodiesFor(Entity rig, int chainDepth = -1)
     {

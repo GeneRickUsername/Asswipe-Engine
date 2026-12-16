@@ -179,20 +179,34 @@ public static class BalanceScenarios
             var r = Reset(); while (r.MoveNext()) yield return null;
             Chest(0.15f);
             var w = Watch(6f); while (w.MoveNext()) yield return null;
-            Report.Check("tap.caught", outcome.Caught, $"{outcome.Seconds:0.00} s, {outcome.Steps} steps");
-            Report.Check("tap.upright", outcome.MinHips > standingHips * 0.75f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
+            // Knockback is momentum over the body's mass: a tap barely moves a 75 kg body, so it takes it on the spot.
+            Report.Check("tap.no-stumble", !outcome.Stumbled, $"{outcome.Steps} steps");
+            Report.Check("tap.upright", outcome.MinHips > standingHips * 0.9f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
         }
 
-        // ------------------------------------------------------------------ a solid blow: catch steps, then rest
+        // ------------------------------------------------------------------ a solid blow: a couple of steps, then rest
         if (Only("solid"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
-            Chest(0.6f);
+            // Knockback is the blow's momentum over the body's mass: 60% of a knockdown is still taken on the feet, so a
+            // solid blow here is 90% of one (about 0.65 m/s into a 75 kg body: a couple of steps back).
+            Chest(0.9f);
             var w = Watch(6f); while (w.MoveNext()) yield return null;
             Report.Check("solid.stumbles", outcome.Stumbled);
             Report.Check("solid.steps", outcome.Steps >= 1, $"{outcome.Steps} steps");
             Report.Check("solid.caught", outcome.Caught, outcome.Caught ? $"{outcome.Seconds:0.00} s" : reactions.LastStumbleLoss);
             Report.Check("solid.legs-hold", outcome.MinHips > standingHips * 0.6f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
+            // Once it is back on animation, the balance has handed the leg and arm IK chains back: no sole angle or lock
+            // left over from the stumble (that left the feet pointed).
+            for (float w2 = 0; w2 < 10f && foe.Get<RagdollComponent>().Mode != RagdollMode.Animated; w2 += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
+            for (int i = 0; i < 3; i++) yield return null;
+            var leftover = new List<string>();
+            var chains = foe.Get<Asswipe.Shared.Components.IK.FabrikChainSourceComponent>().Chains;
+            if (chains != null)
+                foreach (var c in chains)
+                    if (c.EndEffectorBone is "foot.L" or "foot.R" or "hand.L" or "hand.R" && (c.HasTargetRotation && c.EndEffectorBone.StartsWith("foot") || c.Claimed))
+                        leftover.Add($"{c.EndEffectorBone} rot {c.HasTargetRotation} claimed {c.Claimed} lock {c.PoseLock:0.00}");
+            Report.Check("solid.chains-released", leftover.Count == 0, string.Join("; ", leftover));
         }
 
         // ------------------------------------------------------------------ a kick to the thigh: steps on, stays up
