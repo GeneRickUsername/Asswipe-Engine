@@ -20,9 +20,10 @@ namespace Asswipe.Client.Systems.Combat;
 /// height (High, Mid or Low) with a limb (a hand, or a foot for a shin check), and says which way it pushes a bound blow
 /// off (<see cref="AttackDefinition.Deflect"/>). When a blow comes in, the defence reads where it will land, takes its
 /// band (<see cref="BindMath.BandOf"/>: under <see cref="LegBlockHeight"/> low, from <see cref="HighBlockHeight"/> high)
-/// and picks the best block for it the same way a strike is picked for its target (TargetBands: the wanted band first,
-/// then the fallback order; in a band the block on the side the blow comes in on). Blocks whose limb is busy are left
-/// out. A graph without blocks keeps the plain forearm-or-shin choice.</para>
+/// and picks a block for it the same way a strike is picked (TargetBands.PickRandom: the wanted band, else one band
+/// away, else two, one of the fitting blocks drawn from the fighter's shared random so every client picks the same; the
+/// blow's own side first). Blocks whose limb is busy are left out. A graph without blocks keeps the plain forearm-or-shin
+/// choice.</para>
 ///
 /// <para><b>Binds.</b> A blow that binds on a guard (a fist on a forearm, a blade on a blade) snaps to a socket on the
 /// guarding surface: the nearest point of the guard's rail, facing out along the surface's normal
@@ -70,12 +71,13 @@ public sealed partial class CombatActionSystem
     private readonly List<int> _blockScratch = new();
 
     /// <summary>
-    /// The best block in <paramref name="w"/>'s graph for a blow in band <paramref name="want"/> coming in on
-    /// <paramref name="side"/> (+1 the defender's left), with the limbs in <paramref name="busy"/> unable to block:
-    /// TargetBands' pick over the free blocks, misfit 1 for a block on the other side (a leg block never takes a high
-    /// blow). -1 when no block is free.
+    /// The block in <paramref name="w"/>'s graph for a blow in band <paramref name="want"/> coming in on
+    /// <paramref name="side"/> (+1 the defender's left), with the limbs in <paramref name="busy"/> unable to block. Picked
+    /// the way strikes are (TargetBands.PickRandom): the wanted band, else one band away, else two, one of the fitting
+    /// blocks drawn from the fighter's shared random. Blocks on the blow's side are taken first unless only the other side
+    /// has one nearer the wanted band; a leg block never takes a high blow. -1 when no block is free.
     /// </summary>
-    public int SelectBlock(CombatWeaponPrototype w, AttackHeight want, float side, int busy, out AttackHeight used)
+    public int SelectBlock(CombatWeaponPrototype w, AttackHeight want, float side, int busy, ref SharedRandom random, out AttackHeight used)
     {
         _blockScratch.Clear();
         foreach (int i in w.BlockIndices())
@@ -84,8 +86,19 @@ public sealed partial class CombatActionSystem
             // A shin can't reach up to a blow at the head, whatever the fallback says.
             if ((busy & LimbBit(limb)) == 0 && !(want == AttackHeight.High && LegLimb(limb))) _blockScratch.Add(i);
         }
-        int pick = TargetBands.PickBest(_blockScratch, i => w.PoseGraph[i].Height,
-            i => (LeftLimb(w.PoseGraph[i].Limb) ? 1f : -1f) == (side >= 0f ? 1f : -1f) ? 0f : 1f, want, out used);
+        bool left = side >= 0f;
+        // Which band each side could give, without drawing yet.
+        int bestSame = int.MaxValue, bestAny = int.MaxValue;
+        foreach (int i in _blockScratch)
+        {
+            int steps = TargetBands.Steps(w.PoseGraph[i].Height, want);
+            bestAny = Math.Min(bestAny, steps);
+            if (LeftLimb(w.PoseGraph[i].Limb) == left) bestSame = Math.Min(bestSame, steps);
+        }
+        if (bestAny == int.MaxValue) { used = want; return -1; }
+        bool sameSideOnly = bestSame == bestAny;
+        int pick = TargetBands.PickRandom(_blockScratch, i => w.PoseGraph[i].Height,
+            sameSideOnly ? i => LeftLimb(w.PoseGraph[i].Limb) == left : null, want, ref random, out used);
         return pick < 0 ? -1 : _blockScratch[pick];
     }
 
@@ -100,7 +113,8 @@ public sealed partial class CombatActionSystem
         if (w != null && w.IsPoseGraph && w.HasBlocks)
         {
             var want = BindMath.BandOf(height, LegBlockHeight, HighBlockHeight);
-            int pick = SelectBlock(w, want, side, busy, out var used);
+            EnsureSeed(e, ref a);
+            int pick = SelectBlock(w, want, side, busy, ref a.Random, out var used);
             if (pick < 0) { leg = false; limbSide = side; SetBlockPose(ref a, null, -1); return false; }
             var node = w.PoseGraph[pick];
             leg = LegLimb(node.Limb);

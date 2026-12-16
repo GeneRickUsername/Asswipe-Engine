@@ -47,7 +47,8 @@ public static class BindScenarios
         if (fists == null || sword == null) yield break;
         string Pick(CombatWeaponPrototype w, AttackHeight want, float side, int busy)
         {
-            int i = combat.SelectBlock(w, want, side, busy, out var used);
+            var random = new SharedRandom { Seed = 12345u };
+            int i = combat.SelectBlock(w, want, side, busy, ref random, out var used);
             return i < 0 ? "none" : $"{w.PoseGraph[i].Name}/{used}";
         }
         string highL = Pick(fists, AttackHeight.High, 1f, 0), midR = Pick(fists, AttackHeight.Mid, -1f, 0), lowL = Pick(fists, AttackHeight.Low, 1f, 0);
