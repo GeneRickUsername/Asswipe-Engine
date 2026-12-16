@@ -43,7 +43,9 @@
   - type: CombatAction
     staggerTime: 0.6
   # Brain (AiSystem): sweeps its look across the view, remembers any enemy it sees (entity and position), walks or runs to
-  # where it last saw it and fights it with the move map, guarding when it sees a blow coming.
+  # where it last saw it and fights it with the move map, guarding when it sees a blow coming. Aggressive: it presses a
+  # reeling target, kicks anyone it has put down until they get up (beatdown), turns on any ally that strikes it, and
+  # joins in on anyone lying on the floor nearby, ally or not (infighting).
   - type: Ai
     team: 1
     viewDistance: 14
@@ -52,3 +54,6 @@
     attackRange: 1.05
     reactionTime: 0.12
     guardChance: 0.7
+    aggression: 0.8
+    beatdown: true
+    infighting: true

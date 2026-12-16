@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.Physics;
@@ -30,6 +31,13 @@ namespace Asswipe.Client.Systems.AI;
 /// <item><b>Fight.</b> In reach it stops and strikes on a rhythm through the move map (light, heavy or a side hook at
 /// random; the kick comes by range), and when the enemy winds up a blow it raises its guard after its reaction time
 /// (scaled by agility), holding it until the blow is over.</item>
+/// <item><b>Beat down.</b> A target that goes down (ragdoll on the floor, knocked down, out cold) stays a target: the brain
+/// stands over it and kicks it (any press at a body on the floor is a kick, see CombatActionSystem.PickMove) on
+/// <see cref="AiComponent.BeatdownIntervalMin"/>..<see cref="AiComponent.BeatdownIntervalMax"/> until it gets up, dies, or
+/// <see cref="AiComponent.BeatdownSeconds"/> pass. Several brains that see it all join in.</item>
+/// <item><b>Infighting.</b> With <see cref="AiComponent.Infighting"/>, a character that strikes the brain (a hit or a blocked
+/// blow) is a target for <see cref="AiComponent.GrudgeSeconds"/> whatever its team, and a character of its own team lying
+/// on the floor in sight is a target too (it joins the beatdown).</item>
 /// </list>
 ///
 /// It writes the same intents the player's input does (movement intent and combat intent), so it fights with exactly the
@@ -51,19 +59,98 @@ public sealed class AiSystem : EntitySystem
     private readonly QueryDescription _brains = new QueryDescription().WithAll<AiComponent, CombatMovementComponent, TransformComponent>();
     private readonly QueryDescription _characters = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
     private readonly List<Entity> _list = new();
-    private readonly List<(Entity E, Vector3D<double> Pos, int Team, bool Alive)> _all = new();
+    private readonly List<(Entity E, Vector3D<double> Pos, int Team, bool Alive, bool Down)> _all = new();
+    /// <summary>Characters lying on the floor this tick (so a hit that drops one is not counted as a beatdown blow).</summary>
+    private readonly HashSet<Entity> _downNow = new();
     private readonly Random _random = new(1234);
 
     /// <summary>Last frame's view per brain (tests, debug): look direction and whether it saw its target.</summary>
     public readonly Dictionary<Entity, (Vector3 Look, bool SeesTarget)> LastView = new();
+
+    /// <summary>Blows (hits that reached the body) thrown by a brain at a character already lying on the floor (tests, debug).</summary>
+    public readonly List<(Entity Attacker, Entity Target)> BeatdownHits = new();
+
+    /// <summary>Grudges taken (victim, attacker) when one character struck another (tests, debug).</summary>
+    public readonly List<(Entity Victim, Entity Attacker)> GrudgesTaken = new();
+
+    /// <summary>A hit that reached the body: a grudge for the brain hit, and a beatdown blow if the target was down.</summary>
+    [Event]
+    public void OnDamageDealt(ref DamageDealtEvent ev)
+    {
+        if (ev.Attacker == Entity.Null || ev.Attacker == ev.Target) return;
+        if (_downNow.Contains(ev.Target) && ev.Attacker.Has<AiComponent>()) BeatdownHits.Add((ev.Attacker, ev.Target));
+        Provoke(ev.Target, ev.Attacker);
+    }
+
+    /// <summary>A blow that was blocked, ducked or parried still was a blow: a grudge all the same.</summary>
+    [Event]
+    public void OnHitDefended(ref HitDefendedEvent ev)
+    {
+        if (ev.Attacker == Entity.Null || ev.Attacker == ev.Target) return;
+        Provoke(ev.Target, ev.Attacker);
+    }
+
+    /// <summary>
+    /// <paramref name="attacker"/> struck <paramref name="victim"/>: a brain with infighting takes a grudge against it (a
+    /// target whatever its team, for <see cref="AiComponent.GrudgeSeconds"/>), and every brain remembers where it was, so
+    /// one struck from behind turns on whoever did it.
+    /// </summary>
+    public void Provoke(Entity victim, Entity attacker)
+    {
+        if (!SkeletonHierarchy.IsAlive(victim) || !SkeletonHierarchy.IsAlive(attacker) || !victim.Has<AiComponent>()
+            || !attacker.Has<CombatMovementComponent>() || !attacker.Has<TransformComponent>()) return;
+        ref var ai = ref victim.Get<AiComponent>();
+        bool hostile = TeamOf(attacker) != ai.Team;
+        if (!hostile && ai.Infighting)
+        {
+            ai.Grudges ??= new List<AiGrudge>();
+            int at = ai.Grudges.FindIndex(g => g.Entity == attacker);
+            var grudge = new AiGrudge { Entity = attacker, Left = ai.GrudgeSeconds };
+            if (at >= 0) ai.Grudges[at] = grudge; else ai.Grudges.Add(grudge);
+            GrudgesTaken.Add((victim, attacker));
+            hostile = true;
+        }
+        if (!hostile) return;
+        ai.Memory ??= new List<AiMemory>();
+        if (ai.Memory.FindIndex(m => m.Entity == attacker) < 0)
+            ai.Memory.Add(new AiMemory { Entity = attacker, Position = BodyPosition(attacker), Age = 0f, Visible = false });
+    }
+
+    private static int TeamOf(Entity e) => e.Has<AiComponent>() ? e.Get<AiComponent>().Team : 0;
+
+    private static bool HasGrudge(in AiComponent ai, Entity other)
+    {
+        if (ai.Grudges == null) return false;
+        foreach (var g in ai.Grudges) if (g.Entity == other) return true;
+        return false;
+    }
+
+    private static Vector3D<double> BodyPosition(Entity e) => CombatActionSystem.BodyPosition(e, e.Get<TransformComponent>());
+
+    /// <summary>Lying on the floor: the ragdoll down (knocked down, out cold) and not dead.</summary>
+    private static bool OnFloor(Entity e) =>
+        !IsDown(e) && (TargetAwarenessSystem.IsDown(e) || (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().KnockedDown));
+
+    /// <summary>Reeling: staggering, stumbling, woozy or getting up, so not able to fight back right now.</summary>
+    private static bool Reeling(Entity e)
+    {
+        if (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { } hr && (hr.Staggering || hr.Stumbling || hr.Dying)) return true;
+        if (e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>() is { } m && (m.GettingUp || m.Woozy > 0.25f)) return true;
+        return e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Staggered;
+    }
 
     public override void Update(float deltaTime)
     {
         if (!Active) return;
         float dt = Math.Clamp(deltaTime, 0f, 0.05f);
         _all.Clear();
+        _downNow.Clear();
         Core.World.Query(in _characters, (Entity e, ref TransformComponent t) =>
-            _all.Add((e, t.Position, e.Has<AiComponent>() ? e.Get<AiComponent>().Team : 0, !Disabled(e))));
+        {
+            bool down = OnFloor(e);
+            if (down) _downNow.Add(e);
+            _all.Add((e, CombatActionSystem.BodyPosition(e, t), e.Has<AiComponent>() ? e.Get<AiComponent>().Team : 0, !IsDown(e), down));
+        });
         _list.Clear();
         Core.World.Query(in _brains, (Entity e) => _list.Add(e));
         foreach (var e in _list) if (SkeletonHierarchy.IsAlive(e)) Think(e, dt);
@@ -95,20 +182,35 @@ public sealed class AiSystem : EntitySystem
         ai.Look = CombatMovementSystem.Forward(up, move.Yaw + sweep);
         See(e, ref ai, t.Position, up);
 
+        if (ai.Grudges != null)
+            for (int i = ai.Grudges.Count - 1; i >= 0; i--)
+            {
+                var g = ai.Grudges[i];
+                g.Left -= dt;
+                if (g.Left <= 0f || !SkeletonHierarchy.IsAlive(g.Entity) || IsDown(g.Entity)) ai.Grudges.RemoveAt(i); else ai.Grudges[i] = g;
+            }
+
         for (int i = ai.Memory.Count - 1; i >= 0; i--)
         {
             var m = ai.Memory[i];
             if (!m.Visible) m.Age += dt;
-            bool gone = !SkeletonHierarchy.IsAlive(m.Entity) || IsDown(m.Entity) || m.Age > ai.MemorySeconds;
+            // Beating a body on the floor: after BeatdownSeconds of it, leave it be until it is up again.
+            if (m.Visible && m.Down && m.Entity == ai.Target) { m.DownFor += dt; if (m.DownFor > ai.BeatdownSeconds) m.Spared = true; }
+            // One of its own side it went for while it lay on the floor is let be once it is up (unless it holds a grudge).
+            bool friend = !m.Down && SkeletonHierarchy.IsAlive(m.Entity) && TeamOf(m.Entity) == ai.Team && !HasGrudge(ai, m.Entity);
+            bool gone = !SkeletonHierarchy.IsAlive(m.Entity) || IsDown(m.Entity) || m.Age > ai.MemorySeconds || friend;
             if (gone) ai.Memory.RemoveAt(i); else ai.Memory[i] = m;
         }
 
-        // The nearest remembered enemy (seen ones first).
+        // The nearest remembered enemy (seen ones first; one on its feet before one on the floor, unless the floored one is
+        // much closer; the current target a little before others, so a beatdown is seen through).
         int pick = -1;
         double best = double.MaxValue;
         for (int i = 0; i < ai.Memory.Count; i++)
         {
-            double d = (ai.Memory[i].Position - t.Position).Length + (ai.Memory[i].Visible ? 0 : 5);
+            var m = ai.Memory[i];
+            if (m.Spared && m.Down) continue;
+            double d = (m.Position - t.Position).Length + (m.Visible ? 0 : 5) + (m.Down ? 1.5 : 0) - (m.Entity == ai.Target ? 1.0 : 0);
             if (d < best) { best = d; pick = i; }
         }
         if (pick < 0)
@@ -135,8 +237,11 @@ public sealed class AiSystem : EntitySystem
         ai.Target = mem.Entity;
         ai.ScanTurn = 0f;
         LastView[e] = (ai.Look, mem.Visible);
-        // Seen now: go for where it is; else for where it was last seen.
-        Vector3D<double> goal = mem.Visible ? mem.Entity.Get<TransformComponent>().Position : mem.Position;
+        // Seen now: go for where it is (the body itself when it lies on the floor); else for where it was last seen.
+        Vector3D<double> goal = mem.Position;
+        bool beatdown = mem.Visible && mem.Down;
+        bool reeling = mem.Visible && !mem.Down && Reeling(mem.Entity);
+        float reach = beatdown ? ai.BeatdownRange : ai.AttackRange;
         Vector3 to = (goal - t.Position).ToFloat();
         to -= up * Vector3.Dot(to, up);
         float dist = to.Length();
@@ -160,7 +265,7 @@ public sealed class AiSystem : EntitySystem
         }
         ai.SearchTime = 0f;
 
-        if (!mem.Visible || dist > ai.AttackRange)
+        if (!mem.Visible || dist > reach)
         {
             ai.State = AiState.Chase;
             // Walk toward it, in the body's frame (the movement reads the intent relative to the facing).
@@ -168,19 +273,42 @@ public sealed class AiSystem : EntitySystem
             Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up));
             float speed = MathF.Cos(MathF.Min(MathF.Abs(turn), MathF.PI * 0.5f)); // turn first, then go
             move.Intent.Move = new Vector2(Vector3.Dot(dir, right), Vector3.Dot(dir, fwd)) * MathF.Max(0.2f, speed);
-            move.Intent.Run = dist > ai.RunDistance;
+            // Aggressive brains rush a target on the floor or reeling, before it can get its feet (or guard) back.
+            move.Intent.Run = dist > ai.RunDistance || ((beatdown || reeling) && dist > reach + 0.6f && ai.Aggression >= 0.5f);
         }
         else ai.State = AiState.Fight;
 
         if (!hasAction) return;
-        Fight(e, ref ai, mem.Entity, dist, mem.Visible, dt);
+        if (beatdown) { BeatDown(e, ref ai, dist, dt); return; }
+        Fight(e, ref ai, mem.Entity, dist, mem.Visible, reeling, dt);
     }
 
     // =========================================================================================================
     // Fighting
     // =========================================================================================================
 
-    private void Fight(Entity e, ref AiComponent ai, Entity enemy, float dist, bool visible, float dt)
+    /// <summary>
+    /// The target lies on the floor: no guard against it, and a press every beatdown interval once over it. Any press at
+    /// a body on the floor within reach is a kick brought down onto it (CombatActionSystem.PickMove, AttackAnimationSystem's
+    /// LowerOntoDown).
+    /// </summary>
+    private void BeatDown(Entity e, ref AiComponent ai, float dist, float dt)
+    {
+        ref var a = ref e.Get<CombatActionComponent>();
+        ai.GuardHold = 0f; ai.ReactTimer = -1f;
+        SetBlock(e, false);
+        ai.AttackTimer -= dt;
+        if (ai.State != AiState.Fight || ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered or CombatActionState.Bound) return;
+        a.Intent.Attack = true;
+        a.Intent.Direction = MoveDirection.Neutral;
+        ai.AttackTimer = Interval(ai, ai.BeatdownIntervalMin, ai.BeatdownIntervalMax);
+    }
+
+    /// <summary>A gap between blows in [min, max], shortened by up to half by the brain's aggression.</summary>
+    private float Interval(in AiComponent ai, float min, float max) =>
+        (min + (max - min) * _random.NextSingle()) * (1f - 0.5f * Math.Clamp(ai.Aggression, 0f, 1f));
+
+    private void Fight(Entity e, ref AiComponent ai, Entity enemy, float dist, bool visible, bool reeling, float dt)
     {
         ref var a = ref e.Get<CombatActionComponent>();
         float agility = AttributesComponent.AgilityOf(e);
@@ -204,8 +332,10 @@ public sealed class AiSystem : EntitySystem
         SetBlock(e, guard);
         if (guard) return;
 
-        // Strike on a rhythm when in reach (the move map picks the kick by range on its own).
+        // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:
+        // an aggressive brain hits it again almost at once.
         ai.AttackTimer -= dt;
+        if (reeling && ai.Aggression > 0f) ai.AttackTimer = MathF.Min(ai.AttackTimer, 0.3f * (1f - ai.Aggression));
         if (ai.State != AiState.Fight && !(dist < 2.2f && visible)) return;
         // Held in a bind (or just blocked a blow): sometimes answer with a counter, at the arm (attack) or the head (heavy).
         if (a.CounterWindow > 0f && a.CounterFrom != Entity.Null && !a.BindAttacker && a.State is CombatActionState.Bound or CombatActionState.Idle
@@ -221,7 +351,7 @@ public sealed class AiSystem : EntitySystem
         if (roll < 0.55f) { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }
         else if (roll < 0.8f) { a.Intent.Heavy = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
         else { a.Intent.Heavy = true; a.Intent.Direction = MoveDirection.Neutral; }
-        ai.AttackTimer = ai.AttackIntervalMin + (ai.AttackIntervalMax - ai.AttackIntervalMin) * _random.NextSingle();
+        ai.AttackTimer = Interval(ai, ai.AttackIntervalMin, ai.AttackIntervalMax);
     }
 
     private static void SetBlock(Entity e, bool on)
@@ -239,16 +369,22 @@ public sealed class AiSystem : EntitySystem
         for (int i = 0; i < ai.Memory!.Count; i++) { var m = ai.Memory[i]; m.Visible = false; ai.Memory[i] = m; }
         foreach (var other in _all)
         {
-            if (other.E == e || !other.Alive || other.Team == ai.Team) continue;
+            if (other.E == e || !other.Alive) continue;
+            // Another team's, one it holds a grudge against, or (infighting) anyone lying on the floor.
+            bool hostile = other.Team != ai.Team || HasGrudge(ai, other.E) || (ai.Infighting && ai.Beatdown && other.Down);
+            if (!hostile || (other.Down && !ai.Beatdown)) continue;
             Vector3 to = (other.Pos - me).ToFloat();
             Vector3 flat = to - up * Vector3.Dot(to, up);
             float d = flat.Length();
             if (d > ai.ViewDistance || d < 1e-3f) continue;
             // Right next to it, it is felt whatever the look; further out it must be in the cone.
             if (d > 1.5f && Vector3.Dot(flat / d, ai.Look) < cos) continue;
-            if (!LineOfSight(me + (up * EyeHeight).ToDouble(), other.Pos + (up * ChestHeight).ToDouble())) continue;
+            // The body on the floor is seen at its pelvis (BodyPosition is the ragdoll's root then), standing at its chest.
+            if (!LineOfSight(me + (up * EyeHeight).ToDouble(), other.Pos + (up * (other.Down ? 0.25f : ChestHeight)).ToDouble())) continue;
             int at = ai.Memory.FindIndex(m => m.Entity == other.E);
-            var entry = new AiMemory { Entity = other.E, Position = other.Pos, Age = 0f, Visible = true };
+            var entry = new AiMemory { Entity = other.E, Position = other.Pos, Age = 0f, Visible = true, Down = other.Down };
+            // Down time and sparing carry over while it stays down; back up, it starts over.
+            if (at >= 0 && other.Down) { entry.DownFor = ai.Memory[at].DownFor; entry.Spared = ai.Memory[at].Spared; }
             if (at >= 0) ai.Memory[at] = entry; else ai.Memory.Add(entry);
         }
     }
