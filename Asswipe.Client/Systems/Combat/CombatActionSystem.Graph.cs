@@ -132,7 +132,7 @@ public sealed partial class CombatActionSystem
                 LastPoseStep = (from.Name, strike.Name, t);
                 Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
-                _lastTip.Remove(e);
+                ForgetTips(e);
                 return true;
             }
 
@@ -198,7 +198,7 @@ public sealed partial class CombatActionSystem
             a.LungeExtra += a.Shuffle; a.Shuffle = a.ShuffleDone = 0f;
             Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
             (a.HitThisSwing ??= new List<Entity>()).Clear();
-            _lastTip.Remove(e);
+            ForgetTips(e);
         }
         a.PoseFrom = fromIndex;
         a.PoseTo = index;

@@ -216,7 +216,7 @@ public sealed partial class CombatActionSystem : EntitySystem
                 a.BindAttacker = false; a.BindWith = Entity.Null;
                 EndChain(ref a);
                 ClearContact(e);
-                _lastTip.Remove(e);
+                ForgetTips(e);
             }
         }
 
@@ -307,7 +307,7 @@ public sealed partial class CombatActionSystem : EntitySystem
                     var atk = CurrentAttack(weapon, a);
                     Enter(ref a, CombatActionState.Active, atk != null ? AttackChain.Timing(atk).Active : 0.1f);
                     (a.HitThisSwing ??= new List<Entity>()).Clear();
-                    _lastTip.Remove(e);
+                    ForgetTips(e);
                 }
                 return;
 
@@ -552,6 +552,9 @@ public sealed partial class CombatActionSystem : EntitySystem
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t);
 
+        // A strike pose: every limb it stores lands the blow.
+        if (w.Kind == WeaponKind.Unarmed && SweepPoseStrike(e, ref a, w, atk, facing)) return;
+
         if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.Legs.IsValid)
             && _attackAnim.TryStrikeLimb(e, atk, a, out var root, out var tip))
         {
@@ -582,7 +585,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// <summary>Last limb sweep segments (tests, debug): from, to.</summary>
     public readonly List<(Vector3D<double> From, Vector3D<double> To)> LastSweeps = new();
 
-    private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing)
+    private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing, float? radiusOverride = null)
     {
         Vector3 seg = (to - from).ToFloat();
         float length = seg.Length();
@@ -591,6 +594,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         float radius = w.Kind != WeaponKind.Unarmed ? SweepRadius
             : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? UnarmedSweepRadius * 1.75f
             : atk.Limb is AttackLimb.KneeL or AttackLimb.KneeR or AttackLimb.ElbowL or AttackLimb.ElbowR ? UnarmedSweepRadius * 1.4f : UnarmedSweepRadius;
+        if (radiusOverride is float ro) radius = ro;
         if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, radius)) return false;
         // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
         // up in the stance (they are in the way at any fighting distance) to the head or body behind them.

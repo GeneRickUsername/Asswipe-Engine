@@ -39,6 +39,34 @@ public sealed class PosePrototype : IPrototype
     /// </summary>
     public string HandL = string.Empty;
     public string HandR = string.Empty;
+
+    /// <summary>
+    /// A strike pose's target, captured by the Animation Editor from its three strike points (high, middle, low): the band
+    /// the blow goes to, the limbs that land it and where each sits off the point. Null: not a strike pose.
+    /// </summary>
+    public PoseStrike? Strike;
+}
+
+/// <summary>Where a strike pose lands (see <see cref="PosePrototype.Strike"/> and <c>Asswipe.Shared.Combat.StrikeZones</c>).</summary>
+public sealed class PoseStrike
+{
+    /// <summary>High (the head), middle (the trunk) or low (the groin and legs).</summary>
+    public Asswipe.Shared.Prototypes.Combat.AttackHeight Band = Asswipe.Shared.Prototypes.Combat.AttackHeight.Mid;
+    /// <summary>Distance (m, centre to centre) to the opponent the blow is made for: a press prefers the strikes made for
+    /// the distance it is at. 0: any distance.</summary>
+    public float Distance;
+    /// <summary>The limbs inside the band's sphere: each lands the blow (a fist, both hands in a clap, the head in a
+    /// headbutt).</summary>
+    public List<PoseStrikeEffector> Effectors = new();
+}
+
+/// <summary>A limb that lands a strike: its bone (the fist, foot, elbow, knee or head) and where it sits off the band's
+/// point, in the body's frame (x right, y up, z forward; m). In a fight it converges on the opponent's vital spot plus this
+/// offset (its turn comes from the look, not stored).</summary>
+public sealed class PoseStrikeEffector
+{
+    public string Bone = string.Empty;
+    public Vector3 Offset;
 }
 
 public sealed class PoseBoneEntry
