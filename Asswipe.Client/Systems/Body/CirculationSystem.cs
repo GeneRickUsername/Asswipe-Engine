@@ -321,7 +321,7 @@ public sealed class CirculationSystem : EntitySystem
         if (ev.Result.Wound != WoundKind.Crushing) return;
         ref var c = ref ev.Target.Get<CirculationComponent>();
         Init(ref c);
-        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage;
+        float add = ev.Result.BodyDamage * c.BruiseInternalBleedPerDamage * c.InternalBleedScale;
         c.InternalBleeding += add;
         c.Bleeding += add;
     }
@@ -343,7 +343,10 @@ public sealed class CirculationSystem : EntitySystem
             if (last.Bleed.Rate >= c.ArterialRate) last.Bleed.Arterial = true; // it reached a vessel-rich organ
         }
         else
+        {
+            add *= c.InternalBleedScale;
             c.InternalBleeding += add;
+        }
         c.Bleeding += add;
     }
 
