@@ -188,6 +188,20 @@ public static class PoseAuthoring
             }
         }
 
+        if (pose.Strike is { } strike)
+        {
+            sb.Append("  strike:\n");
+            sb.Append("    band: ").Append(strike.Band.ToString()).Append('\n');
+            sb.Append("    distance: ").Append(F(strike.Distance)).Append('\n');
+            if (strike.Effectors.Count == 0) sb.Append("    effectors: []\n");
+            else
+            {
+                sb.Append("    effectors:\n");
+                foreach (var e in strike.Effectors)
+                    sb.Append("    - { bone: ").Append(Quote(e.Bone)).Append(", offset: ").Append(V(e.Offset)).Append(" }\n");
+            }
+        }
+
         return sb.ToString();
     }
 

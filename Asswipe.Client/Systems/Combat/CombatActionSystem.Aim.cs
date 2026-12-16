@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -115,13 +116,15 @@ public sealed partial class CombatActionSystem
             || target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || IsDown(target))
         {
             a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
-            if (a.AimWeight <= 0f) { a.AimOffset = Vector3.Zero; a.AimBone = null; }
+            if (a.AimWeight <= 0f) { a.AimOffset = Vector3.Zero; a.AimBone = null; a.PoseAim = false; }
             return;
         }
         // The line follows the target through the windup. A strike thrown straight from a pose (no windup in the pose
         // graph) aims over the first part of its own travel instead.
         bool direct = a.State == CombatActionState.Active && w!.IsPoseGraph && Node(w, a.PoseFrom) is not { Stage: PoseStage.Windup }
             && a.StateTime < a.StateLength * DirectAimShare;
+        // A strike pose (captured in the Animation Editor) aims every limb it stores at the spot plus its offset.
+        if (StepPoseAim(e, ref a, atk, target, direct, dt)) return;
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
         string spot = a.AimOverride ?? AimSpot(atk);
@@ -137,8 +140,7 @@ public sealed partial class CombatActionSystem
         Vector3 ahead = facing * still;
         Vector3 rootAt = (root - t.Position).ToFloat() + ahead;
         Vector3 tipAt = (tip - t.Position).ToFloat() + ahead;
-        // The vital spot plus the strike's own offset from it (authored by Auto target): the blow keeps its line onto the spot.
-        Vector3 want = (vital - t.Position).ToFloat() + Vector3.Transform(atk.StrikeOffset, t.Rotation);
+        Vector3 want = (vital - t.Position).ToFloat();
         // Within the limb's reach from its shoulder or hip.
         float length = (tipAt - rootAt).Length() * AimReachSlack;
         Vector3 fromRoot = want - rootAt;
@@ -156,91 +158,6 @@ public sealed partial class CombatActionSystem
         LastAim = (e, spot, vital, tip + ahead.ToDouble());
     }
 
-    // =========================================================================================================
-    // High / middle / low: the band a strike goes to, how well it fits, and Auto target
-    // =========================================================================================================
-
-    /// <summary>Radius (m) of a strike's sphere of influence: Auto target takes the nearest vital spot within it of the
-    /// posed fist or foot.</summary>
-    public float AutoTargetRadius = 0.35f;
-    /// <summary>Depth (m) of the vital spots in front of a body's root: Auto target stands the reference body this far
-    /// past the posed tip, so its spots meet the tip.</summary>
-    public float AutoTargetDepth = 0.1f;
-
-    /// <summary>Last strike picked by its band (tests, debug): the node, the band wanted, the band it came from, its misfit
-    /// (m) and how many candidates were tied for the press.</summary>
-    public (string Name, AttackHeight Want, AttackHeight Band, float Misfit, int Tied) LastStrikePick { get; private set; }
-
-    /// <summary>The band (high, middle, low) a strike goes to: its vital spot's band, or its height for a strike that keeps
-    /// its pose's own line.</summary>
-    public static AttackHeight StrikeBand(AttackDefinition atk) =>
-        string.Equals(atk.Aim, "None", StringComparison.OrdinalIgnoreCase) ? atk.Height : TargetBands.SpotBand(AimSpot(atk));
-
-    /// <summary>The strike a pool entry throws: itself, or the strike a windup carries on into.</summary>
-    public static AttackDefinition? StrikeOf(CombatWeaponPrototype w, AttackDefinition node) =>
-        node.Stage == PoseStage.Windup && w.IsPoseGraph ? w.AutoStrike(node) : node;
-
-    /// <summary>
-    /// How far (m) <paramref name="e"/>'s posed strike, thrown from where it stands now, ends from where it should land on
-    /// <paramref name="target"/> (the vital spot plus the strike's offset): the bending the IK would have to do. 0 when it
-    /// can't be told (no target, no rig).
-    /// </summary>
-    public float StrikeMisfit(Entity e, AttackDefinition strike, Entity target)
-    {
-        if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !e.Has<TransformComponent>()) return 0f;
-        if (!TryVitalPoint(target, AimSpot(strike), strike, out var vital) || !_attackAnim.TryStrikeLimb(e, strike, 1f, out _, out var tip)) return 0f;
-        var t = e.Get<TransformComponent>();
-        Vector3 ahead = Facing(t) * MathF.Max(0f, strike.Lunge);
-        Vector3 goal = (vital - t.Position).ToFloat() + Vector3.Transform(strike.StrikeOffset, t.Rotation);
-        float d = Vector3.Distance((tip - t.Position).ToFloat() + ahead, goal);
-        return float.IsFinite(d) ? d : 0f;
-    }
-
-    /// <summary>What Auto target found for a strike: the vital spot, its band, the tip's offset from it (attacker's frame,
-    /// the forward part left out) and how far the tip was from it (m).</summary>
-    public readonly record struct AutoTargetResult(string Spot, AttackHeight Band, Vector3 Offset, float Distance);
-
-    /// <summary>
-    /// Auto target for one strike: <paramref name="attacker"/> is posed at full strike, and <paramref name="reference"/>'s
-    /// vital spots (in whatever pose it holds) are stood in front of it, facing it, with their front at the posed tip.
-    /// The nearest spot within the sphere of influence (<see cref="AutoTargetRadius"/>) is the strike's target; its band
-    /// is the strike's height and the tip's offset from it (across and up, in the attacker's frame) the strike offset.
-    /// False when no spot is inside the sphere (or a rig is missing).
-    /// </summary>
-    public bool AutoTarget(Entity attacker, AttackDefinition strike, Entity reference, out AutoTargetResult result)
-    {
-        result = default;
-        if (!attacker.Has<TransformComponent>() || !reference.Has<TransformComponent>()) return false;
-        if (!_attackAnim.TryStrikeLimb(attacker, strike, 1f, out _, out var tip)) return false;
-        var at = attacker.Get<TransformComponent>();
-        var rt = reference.Get<TransformComponent>();
-        var toAttacker = Quaternion.Inverse(at.Rotation);
-        var toReference = Quaternion.Inverse(rt.Rotation);
-        Vector3 tipLocal = Vector3.Transform((tip - at.Position).ToFloat(), toAttacker);
-        float stand = tipLocal.Z + AutoTargetDepth;
-        var spots = new List<(string, Vector3)>(TargetBands.VitalSpots.Length);
-        foreach (var spot in TargetBands.VitalSpots)
-        {
-            if (!TryVitalPoint(reference, spot, strike, out var p)) continue;
-            Vector3 local = Vector3.Transform((p - rt.Position).ToFloat(), toReference);
-            // Turned round to face the attacker and stood in front of it.
-            spots.Add((spot, new Vector3(-local.X, local.Y, stand - local.Z)));
-        }
-        if (!TargetBands.NearestInSphere(tipLocal, spots, AutoTargetRadius, out var found, out var point, out var offset)) return false;
-        offset.Z = 0f; // how deep the blow goes is where the opponent stands, not the editor's reference
-        offset = new Vector3(MathF.Round(offset.X, 3), MathF.Round(offset.Y, 3), 0f);
-        result = new AutoTargetResult(found, TargetBands.SpotBand(found), offset, Vector3.Distance(tipLocal, point));
-        return true;
-    }
-
-    /// <summary>Writes an Auto target result into the strike: its aim, height and strike offset.</summary>
-    public static void ApplyAutoTarget(AttackDefinition strike, in AutoTargetResult r)
-    {
-        strike.Aim = r.Spot;
-        strike.Height = r.Band;
-        strike.StrikeOffset = r.Offset;
-    }
-
     /// <summary>
     /// Where a blow will go at full strike (world): the striking limb's shoulder or hip and its fist or foot, with the aim it
     /// is solving toward. Used by the defender to read the blow.
@@ -253,7 +170,9 @@ public sealed partial class CombatActionSystem
             ref readonly var a = ref attacker.Get<CombatActionComponent>();
             var rot = attacker.Get<TransformComponent>().Rotation;
             // Use the full aim: the defender reads where the blow is going, not how far the attacker has bent it yet.
-            if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
+            if (a.AimBone != null && a.PoseAim && PoseStrikeOf(atk) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(atk.Limb)) is { } fx)
+                tip = PoseAimTarget(attacker, a, fx);
+            else if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
         }
         return true;
     }

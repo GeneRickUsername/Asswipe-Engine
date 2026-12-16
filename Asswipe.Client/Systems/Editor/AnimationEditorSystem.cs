@@ -208,6 +208,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
         AttachOverrides(root);
         AttachPoseDropdown(root);
+        AttachStrike(root);
         _rows.Clear();
         _markers.Clear();
 
@@ -562,6 +563,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 return;
             }
         }
+
+        if (action.StartsWith("anim:strike-", StringComparison.Ordinal) && HandleStrike(action, text)) return;
 
         if (action.StartsWith("anim:override-", StringComparison.Ordinal) || action.StartsWith("anim:pole-", StringComparison.Ordinal))
         {
@@ -934,6 +937,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (id != null && pose == null) { SetStatus($"Unknown pose '{id}'."); return; }
         _handL = pose?.HandL ?? string.Empty;
         _handR = pose?.HandR ?? string.Empty;
+        _strikeDistance = pose?.Strike?.Distance ?? 0f;
         if (pose != null) LoadOverridesFrom(pose);
         else { _overrides.Clear(); _selectedOverride = -1; }
         _overridesDirty = true;
@@ -1035,6 +1039,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         var pose = PoseAuthoring.BuildFromOverrides(id, _previewPrototype, OverrideEntries(), effectors);
         pose.HandL = _handL;
         pose.HandR = _handR;
+        // A strike pose: the band its striking limbs are in, those limbs and their offsets, and the strike distance.
+        pose.Strike = CaptureStrike();
 
         try
         {
@@ -1046,7 +1052,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
             _poses.Register(pose);
             _loadedPoseId = id;
-            SetStatus($"Saved '{id}' ({pose.Bones.Count} bone overrides, {pose.Effectors.Count} chains) to {sourcePath}");
+            string strikeNote = pose.Strike is { } st ? $", strike {st.Band} with {string.Join(" + ", st.Effectors.Select(e => e.Bone))}" : "";
+            SetStatus($"Saved '{id}' ({pose.Bones.Count} bone overrides, {pose.Effectors.Count} chains{strikeNote}) to {sourcePath}");
         }
         catch (Exception ex)
         {
@@ -1179,6 +1186,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         }
 
         DrawOverrideOverlay(frame);
+        DrawStrikeZones(frame);
 
         if (HasOverrideSelection())
         {

@@ -536,6 +536,49 @@
           text: Rest pose
         - type: WidgetClickAction
           action: anim:pose-rest
+    - widget: DimMonoLabel
+      name: StrikeLabel
+      components:
+      - type: WidgetText
+        text: "Strike: -"
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [96, 26]
+        - type: WidgetText
+          text: "Strike dist"
+        - type: WidgetClickAction
+          action: anim:strike-distance-clear
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [30, 26]
+        - type: WidgetText
+          text: "-"
+        - type: WidgetClickAction
+          action: anim:strike-distance-dec
+      - widget: TextField
+        name: StrikeDistanceInput
+        components:
+        - type: WidgetRect
+          size: [130, 26]
+        - type: WidgetText
+          fontSize: 13
+          padding: [6, 4, 6, 4]
+        - type: WidgetTextInput
+          placeholder: "m (0 = any)"
+          action: anim:strike-distance
+          maxLength: 8
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [30, 26]
+        - type: WidgetText
+          text: "+"
+        - type: WidgetClickAction
+          action: anim:strike-distance-inc
     - widget: HRow
       children:
       - widget: TextField

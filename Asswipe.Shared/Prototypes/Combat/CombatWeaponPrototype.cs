@@ -319,14 +319,6 @@ public sealed class AttackDefinition
     /// plexus, Low the liver for a hand and the thigh for a foot). "None" keeps the pose's own line.
     /// </summary>
     public string? Aim;
-    /// <summary>
-    /// Where the strike's fist or foot sits relative to its vital spot (<see cref="Aim"/>) at full extension, in the
-    /// attacker's own frame (x right, y up, z forward; m). The Pose Graph editor's Auto target sets it, with
-    /// <see cref="Aim"/> and <see cref="Height"/>, from the vital spot nearest the posed tip. In a fight the limb's IK
-    /// converges on the opponent's vital spot plus this offset, so the blow keeps its authored line onto the spot wherever
-    /// the spot is. Zero: straight onto the spot.
-    /// </summary>
-    public System.Numerics.Vector3 StrikeOffset;
     /// <summary>Lunge distance during the active window (m).</summary>
     public float Lunge = 0.2f;
 

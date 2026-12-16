@@ -1,5 +1,6 @@
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Prototypes.Combat;
+using System.Numerics;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
@@ -11,9 +12,9 @@ public sealed class StrikeTargetingRun
 }
 
 /// <summary>
-/// Targeted strikes in the real game (Arena): Auto target finds each strike's vital spot (high, middle, low) within its
-/// sphere of influence, a press picks the best-fitting strike of the band it wants (a middle one falls back to high, then
-/// low), and the striking limb converges on the vital spot plus the strike's offset.
+/// Targeted strikes in the real game (Arena): picks by distance, then band (one band away, then two), drawn from the
+/// shared random so the same seed replays the same picks; and a strike pose's captured limbs (a two-handed clap) all
+/// converge on the vital spot plus their offsets and all land the blow.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class StrikeTargetingTests : IClassFixture<StrikeTargetingRun>
@@ -21,63 +22,94 @@ public sealed class StrikeTargetingTests : IClassFixture<StrikeTargetingRun>
     private readonly ScenarioRun _run;
     public StrikeTargetingTests(StrikeTargetingRun fixture) => _run = fixture.Run;
 
-    [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); _run.Assert("fists"); }
+    [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); _run.Assert("fists"); _run.Assert("jab"); }
 
-    [Fact] public void AutoTargetFindsAVitalSpotForEveryHandStrike() => _run.Assert("autotarget.found");
+    [Fact] public void DrawsOnlyFromTheBandWanted() { _run.Assert("pick.mid"); _run.Assert("pick.high"); _run.Assert("pick.low"); }
 
-    [Fact] public void AutoTargetBandIsTheSpotsBand() => _run.Assert("autotarget.band");
+    [Fact] public void FallsBackOneBandThenTwo() { _run.Assert("pick.one-band-away"); _run.Assert("pick.one-before-two"); _run.Assert("pick.two-bands-away"); }
 
-    [Fact] public void AutoTargetStaysInTheSphereOfInfluence() => _run.Assert("autotarget.sphere");
+    [Fact] public void SameSeedReplaysThePicks() => _run.Assert("random.replays");
 
-    [Fact] public void PicksTheBandWanted() { _run.Assert("pick.mid"); _run.Assert("pick.high"); _run.Assert("pick.low"); }
+    [Fact] public void DistanceComesBeforeHeight() { _run.Assert("pick.distance-first"); _run.Assert("pick.distance-far"); }
 
-    [Fact] public void PicksTheBestFitInTheBand() => _run.Assert("pick.best-fit");
+    [Fact] public void APressThrowsTheStrikeOfItsBand() => _run.Assert("press.clap");
 
-    [Fact] public void MiddleFallsBackToHighThenLow() { _run.Assert("pick.mid-falls-back-high"); _run.Assert("pick.mid-falls-back-low"); }
+    [Fact] public void StrikePoseAimsAtTheBandsVitalSpot() => _run.Assert("aim.spot");
 
-    [Fact] public void APressThrowsTheBandItWants() => _run.Assert("press.mid");
+    [Fact] public void EveryCapturedLimbConvergesOnTheSpot() => _run.Assert("aim.both-hands");
 
-    [Fact] public void AimIsTheVitalSpotPlusTheOffset() => _run.Assert("aim.offset");
-
-    [Fact] public void StrikingHandConvergesOnTheSpot() => _run.Assert("aim.converges");
+    [Fact] public void EveryCapturedLimbLandsTheBlow() => _run.Assert("sweep.both-hands");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
 
-/// <summary>The band order and best-fit pick on their own (no game).</summary>
+/// <summary>The shared random, the band pick and the editor's strike capture on their own (no game).</summary>
 public sealed class TargetBandsTests
 {
+    private static int Pick(AttackHeight[] pool, AttackHeight want, ref SharedRandom r, out AttackHeight used) =>
+        TargetBands.PickRandom(pool, x => x, null, want, ref r, out used);
+
     [Fact]
-    public void FallbackOrders()
+    public void SharedRandomReplaysFromItsSeed()
     {
-        Assert.Equal(new[] { AttackHeight.Mid, AttackHeight.High, AttackHeight.Low }, TargetBands.FallbackOrder(AttackHeight.Mid));
-        Assert.Equal(new[] { AttackHeight.High, AttackHeight.Mid, AttackHeight.Low }, TargetBands.FallbackOrder(AttackHeight.High));
-        Assert.Equal(new[] { AttackHeight.Low, AttackHeight.Mid, AttackHeight.High }, TargetBands.FallbackOrder(AttackHeight.Low));
+        var a = new SharedRandom(42); var b = new SharedRandom(42); var c = new SharedRandom(43);
+        var sa = Enumerable.Range(0, 32).Select(_ => a.Range(10)).ToArray();
+        var sb = Enumerable.Range(0, 32).Select(_ => b.Range(10)).ToArray();
+        var sc = Enumerable.Range(0, 32).Select(_ => c.Range(10)).ToArray();
+        Assert.Equal(sa, sb);
+        Assert.NotEqual(sa, sc);
+        Assert.Equal(32u, a.Draws);
+        Assert.All(sa, v => Assert.InRange(v, 0, 9));
+        var resumed = new SharedRandom(42, 16);
+        Assert.Equal(sa.Skip(16), Enumerable.Range(0, 16).Select(_ => resumed.Range(10)));
     }
 
     [Fact]
-    public void PicksTheLeastMisfitInTheFirstBandThatHasAny()
+    public void PicksTheWantedBandThenOneAwayThenTwo()
     {
-        var pool = new[] { (AttackHeight.High, 0.1f), (AttackHeight.Low, 0.0f), (AttackHeight.Mid, 0.3f), (AttackHeight.Mid, 0.2f) };
-        Assert.Equal(3, TargetBands.PickBest(pool, x => x.Item1, x => x.Item2, AttackHeight.Mid, out var b) );
-        Assert.Equal(AttackHeight.Mid, b);
-        var noMid = new[] { (AttackHeight.Low, 0.0f), (AttackHeight.High, 0.4f) };
-        Assert.Equal(1, TargetBands.PickBest(noMid, x => x.Item1, x => x.Item2, AttackHeight.Mid, out b));
-        Assert.Equal(AttackHeight.High, b);
-        Assert.Equal(0, TargetBands.PickBest(new[] { (AttackHeight.Low, 1f) }, x => x.Item1, x => x.Item2, AttackHeight.Mid, out b));
-        Assert.Equal(AttackHeight.Low, b);
-        Assert.Equal(-1, TargetBands.PickBest(Array.Empty<(AttackHeight, float)>(), x => x.Item1, x => x.Item2, AttackHeight.Mid, out _));
+        var r = new SharedRandom(7);
+        var pool = new[] { AttackHeight.High, AttackHeight.Low, AttackHeight.Mid, AttackHeight.Mid };
+        var seen = new HashSet<int>();
+        for (int k = 0; k < 40; k++) { seen.Add(Pick(pool, AttackHeight.Mid, ref r, out var used)); Assert.Equal(AttackHeight.Mid, used); }
+        Assert.Equal(new HashSet<int> { 2, 3 }, seen);
+
+        seen.Clear();
+        var noMid = new[] { AttackHeight.High, AttackHeight.Low };
+        for (int k = 0; k < 40; k++) seen.Add(Pick(noMid, AttackHeight.Mid, ref r, out _));
+        Assert.Equal(new HashSet<int> { 0, 1 }, seen); // high and low are both one band from the middle
+
+        Assert.Equal(1, Pick(new[] { AttackHeight.Low, AttackHeight.Mid }, AttackHeight.High, ref r, out var u1));
+        Assert.Equal(AttackHeight.Mid, u1);
+        Assert.Equal(0, Pick(new[] { AttackHeight.Low }, AttackHeight.High, ref r, out var u2));
+        Assert.Equal(AttackHeight.Low, u2);
+        Assert.Equal(-1, Pick(Array.Empty<AttackHeight>(), AttackHeight.Mid, ref r, out _));
+        Assert.Equal(-1, TargetBands.PickRandom(pool, x => x, _ => false, AttackHeight.Mid, ref r, out _));
     }
 
     [Fact]
-    public void SpotBands()
+    public void CaptureTakesTheLimbsInsideASphere()
     {
-        Assert.Equal(AttackHeight.High, TargetBands.SpotBand("Jaw"));
-        Assert.Equal(AttackHeight.Mid, TargetBands.SpotBand("Liver"));
-        Assert.Equal(AttackHeight.Low, TargetBands.SpotBand("Thigh"));
-        Assert.True(TargetBands.NearestInSphere(System.Numerics.Vector3.Zero,
-            new[] { ("Far", new System.Numerics.Vector3(1f, 0f, 0f)), ("Near", new System.Numerics.Vector3(0f, 0.1f, 0f)) }, 0.35f, out var spot, out _, out var off));
-        Assert.Equal("Near", spot);
-        Assert.Equal(-0.1f, off.Y, 4);
+        var mid = StrikeZones.Point(AttackHeight.Mid);
+        var high = StrikeZones.Point(AttackHeight.High);
+        var bones = new (string, Vector3)[]
+        {
+            ("hand.L", mid + new Vector3(0.05f, 0.02f, 0f)),
+            ("hand.R", mid + new Vector3(-0.05f, 0.02f, 0f)),
+            ("head", high + new Vector3(0f, 0f, -0.6f)),      // far behind the high point: out
+            ("spine", mid),                                   // not a striking bone
+        };
+        var strike = StrikeZones.Capture(bones, 0.9f);
+        Assert.NotNull(strike);
+        Assert.Equal(AttackHeight.Mid, strike!.Band);
+        Assert.Equal(0.9f, strike.Distance);
+        Assert.Equal(new[] { "hand.L", "hand.R" }, strike.Effectors.Select(e => e.Bone));
+        Assert.Equal(0.05f, strike.Effectors[0].Offset.X, 3);
+        Assert.Equal(0.02f, strike.Effectors[1].Offset.Y, 3);
+
+        var headbutt = StrikeZones.Capture(new[] { ("head", high + new Vector3(0f, 0.03f, -0.05f)) });
+        Assert.Equal(AttackHeight.High, headbutt!.Band);
+        Assert.Equal("head", headbutt.Effectors.Single().Bone);
+
+        Assert.Null(StrikeZones.Capture(new[] { ("hand.L", new Vector3(0.3f, 1f, 0f)) }));
     }
 }

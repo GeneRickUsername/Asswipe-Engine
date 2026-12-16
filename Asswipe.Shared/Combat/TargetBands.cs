@@ -1,14 +1,13 @@
-using System.Numerics;
 using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Combat;
 
 /// <summary>
 /// High, middle and low targeting, shared by everything that picks a pose by where on the body it goes (strikes now,
-/// blocks next): which band a vital spot sits in, the order bands are tried in when none of the wanted one fits, and the
-/// best-fit pick over a pose pool. A pose is picked from the wanted band when the pool has one there (the one that needs
-/// the least bending to land, its misfit), else from the next band in <see cref="FallbackOrder"/>: a middle strike falls
-/// back to a high one, then a low one.
+/// blocks next). A pick takes the poses that fit (the caller's filter: distance, button, free limb...), keeps those of
+/// the band wanted and draws one of them from the fighter's <see cref="SharedRandom"/>, so every machine picks the same.
+/// When none of the wanted band fits, it looks one band away (from the middle that is high or low alike), then two away
+/// (a high want reaching down to low, or a low want up to high).
 /// </summary>
 public static class TargetBands
 {
@@ -24,60 +23,42 @@ public static class TargetBands
         _ => AttackHeight.Mid,
     };
 
-    private static readonly AttackHeight[] MidOrder = { AttackHeight.Mid, AttackHeight.High, AttackHeight.Low };
-    private static readonly AttackHeight[] HighOrder = { AttackHeight.High, AttackHeight.Mid, AttackHeight.Low };
-    private static readonly AttackHeight[] LowOrder = { AttackHeight.Low, AttackHeight.Mid, AttackHeight.High };
-
-    /// <summary>The bands tried for <paramref name="want"/>, in order: the band itself, then the middle (or the top for a
-    /// middle want), then the far one.</summary>
-    public static IReadOnlyList<AttackHeight> FallbackOrder(AttackHeight want) => want switch
+    /// <summary>The vital spot a band aims at when the move names none: the jaw, the solar plexus, and low the groin (a
+    /// foot: the thigh).</summary>
+    public static string BandSpot(AttackHeight band, bool leg = false) => band switch
     {
-        AttackHeight.High => HighOrder,
-        AttackHeight.Low => LowOrder,
-        _ => MidOrder,
+        AttackHeight.High => "Jaw",
+        AttackHeight.Low => leg ? "Thigh" : "Groin",
+        _ => "SolarPlexus",
     };
 
-    /// <summary>
-    /// The best fit for <paramref name="want"/> among <paramref name="items"/>: the first band in
-    /// <see cref="FallbackOrder"/> that has any item, and in it the item with the smallest misfit (ties: the first).
-    /// Returns its index (-1 for an empty list) and the band it came from.
-    /// </summary>
-    public static int PickBest<T>(IReadOnlyList<T> items, Func<T, AttackHeight> band, Func<T, float> misfit, AttackHeight want, out AttackHeight used)
-    {
-        used = want;
-        foreach (var b in FallbackOrder(want))
-        {
-            int best = -1;
-            float bestMisfit = float.MaxValue;
-            for (int i = 0; i < items.Count; i++)
-            {
-                if (band(items[i]) != b) continue;
-                float m = misfit(items[i]);
-                if (!float.IsFinite(m)) m = float.MaxValue * 0.5f;
-                if (best < 0 || m < bestMisfit) { best = i; bestMisfit = m; }
-            }
-            if (best >= 0) { used = b; return best; }
-        }
-        return -1;
-    }
+    /// <summary>Bands from high (0) to low (2).</summary>
+    public static int Level(AttackHeight band) => band switch { AttackHeight.High => 0, AttackHeight.Low => 2, _ => 1 };
+
+    /// <summary>How many bands apart two bands are (0, 1 or 2).</summary>
+    public static int Steps(AttackHeight a, AttackHeight b) => Math.Abs(Level(a) - Level(b));
 
     /// <summary>
-    /// The vital spot within the sphere of influence (<paramref name="radius"/>) of a strike's tip: the nearest one, its
-    /// point and the tip's offset from it (tip minus point). False when none is inside the sphere.
+    /// Picks one of <paramref name="items"/> for <paramref name="want"/>: among those that pass <paramref name="fits"/>
+    /// (null: all), the ones of the wanted band, else one band away, else two; one of them drawn at random from
+    /// <paramref name="random"/>. Returns its index (-1 when none fits) and its band. Draws one number only when more than
+    /// one is left to choose from.
     /// </summary>
-    public static bool NearestInSphere(Vector3 tip, IEnumerable<(string Spot, Vector3 Point)> spots, float radius,
-        out string spot, out Vector3 point, out Vector3 offset)
+    public static int PickRandom<T>(IReadOnlyList<T> items, Func<T, AttackHeight> band, Func<T, bool>? fits, AttackHeight want,
+        ref SharedRandom random, out AttackHeight used)
     {
-        spot = string.Empty; point = default; offset = default;
-        float best = radius;
-        bool found = false;
-        foreach (var (name, p) in spots)
+        used = want;
+        Span<int> pool = items.Count <= 64 ? stackalloc int[items.Count] : new int[items.Count];
+        for (int steps = 0; steps <= 2; steps++)
         {
-            float d = Vector3.Distance(tip, p);
-            if (!float.IsFinite(d) || d > best) continue;
-            best = d; spot = name; point = p; found = true;
+            int n = 0;
+            for (int i = 0; i < items.Count; i++)
+                if ((fits == null || fits(items[i])) && Steps(band(items[i]), want) == steps) pool[n++] = i;
+            if (n == 0) continue;
+            int pick = pool[random.Range(n)];
+            used = band(items[pick]);
+            return pick;
         }
-        if (found) offset = tip - point;
-        return found;
+        return -1;
     }
 }

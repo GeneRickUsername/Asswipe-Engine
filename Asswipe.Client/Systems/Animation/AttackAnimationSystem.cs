@@ -9,6 +9,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 using Vector3 = System.Numerics.Vector3;
@@ -328,12 +329,52 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     public bool TryStrikeLimb(Entity rig, AttackDefinition attack, float strike, out Vector3D<double> root, out Vector3D<double> tip)
     {
+        if (!TryStrikeBones(rig, attack, strike, RootBone(attack.Limb), EffectorBone(attack.Limb), out root, out tip)) return false;
+        LowerOntoDown(rig, attack, root, ref tip);
+        return IsFinite(root) && IsFinite(tip);
+    }
+
+    /// <summary>The joint a striking bone swings from: a fist from the elbow, a foot from the knee, an elbow from the
+    /// shoulder, a knee from the hip, the head from the neck.</summary>
+    public static string StrikeRootBone(string bone) => bone switch
+    {
+        "hand.L" => "forearm.L",
+        "hand.R" => "forearm.R",
+        "foot.L" => "shin.L",
+        "foot.R" => "shin.R",
+        "forearm.L" => "upper_arm.L",
+        "forearm.R" => "upper_arm.R",
+        "shin.L" => "thigh.L",
+        "shin.R" => "thigh.R",
+        "head" => "neck",
+        _ => "chest",
+    };
+
+    /// <summary>
+    /// A strike pose's limb at this point of the strike (world): the joint it swings from and the striking bone, posed as
+    /// <see cref="TryStrikeLimb(Entity, AttackDefinition, float, out Vector3D{double}, out Vector3D{double})"/> poses it,
+    /// with a fist or foot carried onto the vital spot plus its offset by the aim (in step with the strike).
+    /// </summary>
+    public bool TryStrikeBone(Entity rig, AttackDefinition attack, in CombatActionComponent action, PoseStrikeEffector limb, out Vector3D<double> root, out Vector3D<double> tip)
+    {
+        Weights(action, out _, out float strike, out _);
+        if (!TryStrikeBones(rig, attack, strike, StrikeRootBone(limb.Bone), limb.Bone, out root, out tip)) return false;
+        if (action.PoseAim && CombatActionSystem.Steerable(limb.Bone))
+        {
+            float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);
+            tip += (CombatActionSystem.PoseAimTarget(rig, action, limb) - tip) * k;
+        }
+        return IsFinite(root) && IsFinite(tip);
+    }
+
+    private bool TryStrikeBones(Entity rig, AttackDefinition attack, float strike, string rootName, string tipName, out Vector3D<double> root, out Vector3D<double> tip)
+    {
         root = tip = default;
         var rest = _evaluation.GetRestPose(rig);
         if (rest == null || rest.Count == 0) return false;
         _bones.Clear();
         SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
-        if (!_bones.TryGetValue(RootBone(attack.Limb), out Entity rootBone) || !_bones.TryGetValue(EffectorBone(attack.Limb), out Entity tipBone))
+        if (!_bones.TryGetValue(rootName, out Entity rootBone) || !_bones.TryGetValue(tipName, out Entity tipBone))
             return false;
 
         PoseMath.CopyInto(_strikeWorking, rest);
@@ -362,7 +403,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         }
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
-        LowerOntoDown(rig, attack, root, ref tip);
         return IsFinite(root) && IsFinite(tip);
     }
 
@@ -418,6 +458,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         _bones.Clear();
         SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
         string striker = EffectorBone(attack.Limb);
+        // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
+        var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _combat.PoseStrikeOf(attack) : null;
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
@@ -429,14 +471,22 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                     upper |= step.Body != AttackBody.Lower;
                     lower |= step.Body != AttackBody.Upper || step.Legs.IsValid;
                 }
-            bool posed = name == striker || (arm && upper) || (leg && lower);
+            var aimed = poseStrike?.Effectors.FirstOrDefault(x => x.Bone == name);
+            bool posed = name == striker || (arm && upper) || (leg && lower) || aimed != null;
             if (!posed || !_bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             var spec = chains[i];
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
             // Strike targeting: the striking fist or foot is solved toward the vital spot it is after, in step with the strike.
-            if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
+            if (aimed != null)
+            {
+                ref readonly var actP = ref rig.Get<CombatActionComponent>();
+                Weights(actP, out _, out float strikeP, out _);
+                float k = Math.Clamp(actP.AimWeight * Math.Clamp(strikeP, 0f, 1f), 0f, 1f);
+                spec.TargetPosition += (CombatActionSystem.PoseAimTarget(rig, actP, aimed) - spec.TargetPosition) * k;
+            }
+            else if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
             {
                 ref readonly var act0 = ref rig.Get<CombatActionComponent>();
                 Weights(act0, out _, out float strikeW, out _);
