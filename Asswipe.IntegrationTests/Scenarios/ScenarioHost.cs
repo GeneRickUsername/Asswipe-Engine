@@ -68,6 +68,7 @@ public static class Program
         ScenarioDriverSystem.Script = name switch
         {
             "balance" => BalanceScenarios.Run(),
+            "beatdown" => BeatdownScenarios.Run(),
             "combat-pose" => CombatPoseScenarios.Run(),
             "strike-targeting" => StrikeTargetingScenarios.Run(),
             "binds" => BindScenarios.Run(),

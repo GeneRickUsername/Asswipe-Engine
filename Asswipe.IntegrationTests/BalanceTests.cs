@@ -178,3 +178,32 @@ public sealed class WoundTests : IClassFixture<WoundRun>
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
+
+/// <summary>Runs the beatdown scenario once for all the beatdown tests.</summary>
+public sealed class BeatdownRun
+{
+    public readonly ScenarioRun Run = new("beatdown", ScenarioRun.Timeout(12));
+}
+
+/// <summary>Aggressive enemy brains: they kick a fighter on the floor (the player or their own ally) and turn on an ally that strikes them.</summary>
+[Trait("Category", "Integration")]
+[Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
+public sealed class BeatdownTests : IClassFixture<BeatdownRun>
+{
+    private readonly ScenarioRun _run;
+    public BeatdownTests(BeatdownRun fixture) => _run = fixture.Run;
+
+    [Fact] public void ArenaLoadsWithFoes() { _run.Assert("arena"); _run.Assert("foes"); }
+
+    [Fact] public void FoeBeatsDownThePlayer() { _run.Assert("player.targeted"); _run.Assert("player.closes-in"); _run.Assert("player.kicked"); }
+
+    [Fact] public void BeatdownKicksLand() => _run.Assert("player.lands");
+
+    [Fact] public void FoeBeatsDownADownedAlly() { _run.Assert("ally.targeted"); _run.Assert("ally.kicked"); }
+
+    [Fact] public void FoeLeavesAnAllyBeOnceItIsUp() => _run.Assert("ally.spared-when-up");
+
+    [Fact] public void AllyThatStrikesBecomesATarget() => _run.Assert("grudge.turns");
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}
