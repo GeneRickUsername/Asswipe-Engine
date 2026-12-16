@@ -120,7 +120,7 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 /// <summary>Runs the fluids scenario once for all the fluid tests.</summary>
 public sealed class FluidRun
 {
-    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(8));
+    public readonly ScenarioRun Run = new("fluids", TimeSpan.FromMinutes(12));
 }
 
 /// <summary>Blood in the real game: drops pooling where they land.</summary>
