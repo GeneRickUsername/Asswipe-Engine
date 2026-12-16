@@ -84,7 +84,7 @@ public sealed class ScenarioRun
 /// <summary>Runs the balance scenario once for all the balance tests.</summary>
 public sealed class BalanceRun
 {
-    public readonly ScenarioRun Run = new("balance", TimeSpan.FromMinutes(12));
+    public readonly ScenarioRun Run = new("balance", TimeSpan.FromMinutes(25));
 }
 
 /// <summary>

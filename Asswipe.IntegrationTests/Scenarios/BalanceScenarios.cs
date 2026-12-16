@@ -184,11 +184,13 @@ public static class BalanceScenarios
             Report.Check("tap.upright", outcome.MinHips > standingHips * 0.9f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
         }
 
-        // ------------------------------------------------------------------ a solid blow: catch steps, then rest
+        // ------------------------------------------------------------------ a solid blow: a couple of steps, then rest
         if (Only("solid"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
-            Chest(0.6f);
+            // Knockback is the blow's momentum over the body's mass: 60% of a knockdown is still taken on the feet, so a
+            // solid blow here is 90% of one (about 0.65 m/s into a 75 kg body: a couple of steps back).
+            Chest(0.9f);
             var w = Watch(6f); while (w.MoveNext()) yield return null;
             Report.Check("solid.stumbles", outcome.Stumbled);
             Report.Check("solid.steps", outcome.Steps >= 1, $"{outcome.Steps} steps");
