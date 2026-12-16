@@ -75,6 +75,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
     public int Braces { get; private set; }
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<ActiveRagdollRigComponent, BalanceMetricsComponent, ArmGrabStateComponent>();
+    private readonly BalanceChainClaims _claims = new();
 
     public override void Update(float deltaTime)
     {
@@ -88,10 +89,12 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
                 arms.Left.Task = arms.Right.Task = ArmTask.None;
                 arms.Left.Weight = arms.Right.Weight = 0f;
                 arms.Lunge = arms.Curl = 0f;
+                _claims.Release(e);
                 return;
             }
             Step(e, ref rig, ref m, ref arms, dt);
         });
+        _claims.Purge();
     }
 
     private void Step(Entity e, ref ActiveRagdollRigComponent rig, ref BalanceMetricsComponent m, ref ArmGrabStateComponent arms, float dt)
@@ -242,6 +245,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
             if (chain >= 0 && arm.Weight > 0.001f)
             {
                 var spec = chains![chain];
+                _claims.Take(e, spec);
                 spec.TargetPosition = RagdollSystem.ToAnimated(physical, animated, target).ToDouble();
                 spec.HasTargetRotation = false;
                 spec.HasPole = false;

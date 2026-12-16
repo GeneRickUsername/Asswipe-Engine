@@ -194,6 +194,17 @@ public static class BalanceScenarios
             Report.Check("solid.steps", outcome.Steps >= 1, $"{outcome.Steps} steps");
             Report.Check("solid.caught", outcome.Caught, outcome.Caught ? $"{outcome.Seconds:0.00} s" : reactions.LastStumbleLoss);
             Report.Check("solid.legs-hold", outcome.MinHips > standingHips * 0.6f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
+            // Once it is back on animation, the balance has handed the leg and arm IK chains back: no sole angle or lock
+            // left over from the stumble (that left the feet pointed).
+            for (float w2 = 0; w2 < 10f && foe.Get<RagdollComponent>().Mode != RagdollMode.Animated; w2 += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
+            for (int i = 0; i < 3; i++) yield return null;
+            var leftover = new List<string>();
+            var chains = foe.Get<Asswipe.Shared.Components.IK.FabrikChainSourceComponent>().Chains;
+            if (chains != null)
+                foreach (var c in chains)
+                    if (c.EndEffectorBone is "foot.L" or "foot.R" or "hand.L" or "hand.R" && (c.HasTargetRotation && c.EndEffectorBone.StartsWith("foot") || c.Claimed))
+                        leftover.Add($"{c.EndEffectorBone} rot {c.HasTargetRotation} claimed {c.Claimed} lock {c.PoseLock:0.00}");
+            Report.Check("solid.chains-released", leftover.Count == 0, string.Join("; ", leftover));
         }
 
         // ------------------------------------------------------------------ a kick to the thigh: steps on, stays up

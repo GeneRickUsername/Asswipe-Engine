@@ -94,6 +94,7 @@ public sealed class CapturePointStepSystem : EntitySystem
     public int Steps { get; private set; }
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<ActiveRagdollRigComponent, BalanceMetricsComponent, RagdollComponent>();
+    private readonly BalanceChainClaims _claims = new();
 
     public override void Update(float deltaTime)
     {
@@ -106,11 +107,13 @@ public sealed class CapturePointStepSystem : EntitySystem
                 m.ActiveSwingFoot = SwingFoot.None;
                 m.LegWeight = 0f;
                 if (rig.Support != null) Array.Clear(rig.Support);
+                _claims.Release(e);
                 m.RestTime = 0f;
                 return;
             }
             Step(e, ref rig, ref m, dt);
         });
+        _claims.Purge();
     }
 
     private void Step(Entity e, ref ActiveRagdollRigComponent rig, ref BalanceMetricsComponent m, float dt)
@@ -427,6 +430,7 @@ public sealed class CapturePointStepSystem : EntitySystem
             Quaternion target = RagdollSystem.ToAnimated(reference, animated, world);
 
             float w = Math.Clamp(m.LegWeight, 0f, 1f);
+            _claims.Take(e, spec);
             spec.TargetPosition = mapped.ToDouble();
             spec.TargetRotation = target;
             spec.HasTargetRotation = true;
