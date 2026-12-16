@@ -65,7 +65,8 @@ public sealed class ScenarioRun
 
     private string Tail()
     {
-        var lines = Output.Split('\n').Where(l => l.StartsWith("RESULT", StringComparison.Ordinal) || l.StartsWith("  ", StringComparison.Ordinal) || l.Contains("SCENARIO")).TakeLast(40);
+        var lines = Output.Split('\n').Where(l => l.StartsWith("RESULT", StringComparison.Ordinal) || l.StartsWith("  ", StringComparison.Ordinal) || l.Contains("SCENARIO")
+            || l.Contains("Exception", StringComparison.Ordinal) || l.Contains("rror", StringComparison.Ordinal)).TakeLast(40);
         return string.Join('\n', lines);
     }
 
