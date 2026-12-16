@@ -124,9 +124,42 @@ public sealed class CirculationSystem : EntitySystem
     /// </summary>
     public static void PressWound(Entity rig, float strength = 1f)
     {
-        if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<CirculationComponent>()) return;
+        if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<CirculationComponent>() || !CanPressWound(rig)) return;
         ref var c = ref rig.Get<CirculationComponent>();
         c.PressWanted = MathF.Max(c.PressWanted, Math.Clamp(strength, 0f, 1f));
+    }
+
+    /// <summary>Below this consciousness a character can't hold pressure on a wound (it is too far gone).</summary>
+    public static float PressMinConsciousness { get; set; } = 0.5f;
+    /// <summary>Share of the nerves' ragdoll pain at and over which the pain is too much to press a wound (the hands
+    /// still grab it, they don't hold it shut).</summary>
+    public static float PressMaxPainShare { get; set; } = 0.75f;
+    /// <summary>Concussion (NerveComponent.Daze) and dazed share (NerveComponent.Dazed) at which it can't press either.</summary>
+    public static float PressMaxConcussion { get; set; } = 0.25f;
+    public static float PressMaxDazed { get; set; } = 0.5f;
+
+    /// <summary>
+    /// Whether <paramref name="rig"/> can press on its wounds to slow the bleeding: alive, conscious enough, not dazed (a
+    /// knockout, concussion, coming round) and not in too much pain. No key, brain or clutch presses a wound otherwise.
+    /// </summary>
+    public static bool CanPressWound(Entity rig) => WhyCantPress(rig) == null;
+
+    /// <summary>Why <paramref name="rig"/> can't press its wounds now ("unconscious", "dazed", "in too much pain",
+    /// "dead"), or null when it can.</summary>
+    public static string? WhyCantPress(Entity rig)
+    {
+        if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<DeadComponent>()) return "dead";
+        if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>() is { Dead: true } or { Dying: true }) return "dead";
+        if (rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State != KnockoutState.None)
+            return rig.Get<KnockoutComponent>().State is KnockoutState.Out or KnockoutState.Falling ? "unconscious" : "dazed";
+        if (rig.Has<NerveComponent>())
+        {
+            ref readonly var n = ref rig.Get<NerveComponent>();
+            if (n.Consciousness < PressMinConsciousness) return "unconscious";
+            if (n.Daze >= PressMaxConcussion || n.Dazed >= PressMaxDazed) return "dazed";
+            if (n.Pain >= n.RagdollPain * PressMaxPainShare) return "in too much pain";
+        }
+        return null;
     }
 
     /// <summary>The wound a hand would go to: the one losing the most blood (arteries first, they lose the most).</summary>
@@ -180,7 +213,7 @@ public sealed class CirculationSystem : EntitySystem
                 if (worst != null && worst != held) { held = worst; c.Press = 0f; }
             }
         }
-        else if (!dead && rig.Has<NerveComponent>())
+        else if (!dead && rig.Has<NerveComponent>() && CanPressWound(rig))
         {
             var n = rig.Get<NerveComponent>();
             if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.3f && !string.IsNullOrEmpty(n.ClutchBone))

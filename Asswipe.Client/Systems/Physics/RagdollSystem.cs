@@ -42,6 +42,7 @@ public sealed partial class RagdollSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
+    [Dependency] private Asswipe.Systems.IK.FABRIKSolverSystem _fabrik = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Physics;
     public override int Order => -10;
@@ -77,6 +78,8 @@ public sealed partial class RagdollSystem : EntitySystem
         public Quaternion NeutralRelative = Quaternion.Identity;
         /// <summary>Motor target the animation tracking set this frame (the balance controller blends from it).</summary>
         public Quaternion LastMotorTarget = Quaternion.Identity;
+        /// <summary>The <see cref="ActiveRagdollJoint"/> this body is the child of (-1: not one the balance drives).</summary>
+        public int ActiveJoint = -1;
     }
 
     public sealed class RagdollInstance
@@ -97,7 +100,6 @@ public sealed partial class RagdollSystem : EntitySystem
         /// <summary>Physics time stepped since the last update (for gravity compensation in impact detection).</summary>
         public float LastStepTime;
         /// <summary>Standing balance controller (SIMBICON stepping, capture point strategies); null until first used.</summary>
-        public SimbiconState? Simbicon;
 
         public int DynamicBodyCount
         {
@@ -158,6 +160,10 @@ public sealed partial class RagdollSystem : EntitySystem
                 }
             }
 
+            // The balance's IK (catch steps, arm reaches, the wound press) is solved on the blended pose now, so the joint
+            // servos below track the base pose plus FABRIK, not the base pose alone.
+            if (ragdoll.Mode == RagdollMode.Active && rig.Has<ActiveRagdollRigComponent>() && rig.Get<ActiveRagdollRigComponent>().Balancing)
+                _fabrik.SolveRig(rig);
             ReadAnimatedPoses(instance);
 
             // Partial reactions time out, then blend back to animation before their bodies go away.
@@ -202,6 +208,7 @@ public sealed partial class RagdollSystem : EntitySystem
             else ragdoll.HasRootBody = false;
 
             Reconcile(instance, ragdoll);
+            BindActiveRig(rig, instance);
             bool dead = rig.Has<DeadComponent>();
             if (dead) ragdoll.Consciousness = 0f;
             DetectImpacts(instance, ragdoll, deltaTime);
@@ -360,14 +367,15 @@ public sealed partial class RagdollSystem : EntitySystem
     private void FlushPendingImpulses()
     {
 
-        for (int i = _pendingVelocities.Count - 1; i >= 0; i--)
+        // Oldest first, so a later request (a hit's push) wins over an earlier one (the momentum kept on going ragdoll).
+        int kept = 0;
+        for (int i = 0; i < _pendingVelocities.Count; i++)
         {
             var p = _pendingVelocities[i];
-            if (SetVelocity(p.Rig, p.Velocity) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig))
-                _pendingVelocities.RemoveAt(i);
-            else
-                _pendingVelocities[i] = p with { FramesLeft = p.FramesLeft - 1 };
+            if (SetVelocity(p.Rig, p.Velocity) || p.FramesLeft <= 1 || !SkeletonHierarchy.IsAlive(p.Rig)) continue;
+            _pendingVelocities[kept++] = p with { FramesLeft = p.FramesLeft - 1 };
         }
+        _pendingVelocities.RemoveRange(kept, _pendingVelocities.Count - kept);
 
         for (int i = _pendingImpulses.Count - 1; i >= 0; i--)
         {
@@ -655,7 +663,8 @@ public sealed partial class RagdollSystem : EntitySystem
             {
                 Def = def,
                 Bone = bone,
-                Mass = MathF.Max(0.2f, profile.TotalMass * MathF.Max(0f, def.MassFraction) / fractionSum)
+                Mass = MathF.Max(0.2f, profile.TotalMass * MathF.Max(0f, def.MassFraction) / fractionSum),
+                ActiveJoint = ActiveJointOf(def.Bone)
             });
         }
 
@@ -1167,6 +1176,12 @@ public sealed partial class RagdollSystem : EntitySystem
         };
         float scale = MathF.Max(0f, ragdoll.StrengthScale);
         bool hasCondition = SkeletonHierarchy.IsAlive(instance.Rig) && instance.Rig.Has<LimbConditionComponent>();
+        // The balance's servo settings (ImpactComplianceSystem, FallAndRecoveryStateSystem): per-joint spring frequency, and
+        // a force scale on every joint.
+        bool active = ragdoll.Mode == RagdollMode.Active && SkeletonHierarchy.IsAlive(instance.Rig) && instance.Rig.Has<ActiveRagdollRigComponent>();
+        var rig = active ? instance.Rig.Get<ActiveRagdollRigComponent>() : default;
+        active &= rig.Bound && rig.Frequency != null;
+        float forceScale = active ? Math.Clamp(rig.ForceScale, 0f, 1f) : 1f;
 
         foreach (var slot in instance.Slots)
         {
@@ -1191,8 +1206,19 @@ public sealed partial class RagdollSystem : EntitySystem
                 torque *= t * t;
                 slot.SlackTime = MathF.Max(0f, slot.SlackTime - dt);
             }
+            float frequency = MotorFrequency, damping = 1f;
+            if (active)
+            {
+                torque *= forceScale;
+                if (slot.ActiveJoint >= 0)
+                {
+                    frequency = rig.Frequency[slot.ActiveJoint];
+                    if (rig.Support != null) torque = MathF.Max(torque, rig.Support[slot.ActiveJoint] * muscle * scale * forceScale);
+                }
+                damping = rig.DampingRatio;
+            }
             slot.LastMotorTarget = target;
-            _bepu.SetJointMotor(slot.Joint, target, torque);
+            _bepu.SetJointMotor(slot.Joint, target, torque, frequency, damping);
             // Tissue: a faint pull toward the relaxed pose (muscles at rest), on even when limp or dead, and the soft
             // limits that slow the joint as it nears the end of its range instead of letting it slam into the stop.
             float tension = TensionPerKg * slot.Mass * (dead ? DeadTensionScale : 1f);
@@ -1200,21 +1226,15 @@ public sealed partial class RagdollSystem : EntitySystem
             ApplySoftLimits(slot, parent, dt);
         }
 
-        // Standing balance from the legs themselves (SIMBICON + capture point): overrides the hip and knee motors while
-        // it works, and takes over from the external upright servo and the root's horizontal pull by its weight.
-        StepSimbicon(instance, ragdoll, dt, muscle * scale, dead);
-        float walk = instance.Simbicon?.HelperCut ?? 0f;
-
         if (instance.Balance is { } balance && instance.RootSlot >= 0)
         {
             var root = instance.Slots[instance.RootSlot];
             float torque = instance.Profile.TotalMass * 25f * Math.Clamp(ragdoll.Balance, 0f, 1f) * muscle * scale;
-            torque *= 1f - walk * Math.Clamp(SimbiconUprightCut, 0f, 1f);
-            _bepu.SetBalanceServo(balance, root.Animated.Rotation, torque);
+            if (active) torque *= forceScale * Math.Clamp(rig.UprightScale, 0f, 1f);
+            _bepu.SetBalanceServo(balance, root.Animated.Rotation, torque, active ? rig.Frequency[(int)ActiveRagdollJoint.Pelvis] : 6f);
         }
 
-        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale, walk * Math.Clamp(SimbiconAssistCut, 0f, 1f),
-            instance.Simbicon?.Anchor ?? Vector3.Zero);
+        if (ragdoll.Mode == RagdollMode.Active) MatchRootPose(instance, ragdoll, dt, muscle * scale);
     }
 
     /// <summary>
@@ -1222,17 +1242,14 @@ public sealed partial class RagdollSystem : EntitySystem
     /// ragdoll stands and moves with its animation while hits, contacts and gravity still push it around. The cap (a share
     /// of body weight) is what lets a strong enough blow, or losing consciousness, knock it over.
     /// </summary>
-    /// <param name="anchor">Offset of the whole target (world): where recovery steps have carried the body.</param>
-    /// <param name="horizontalCut">Share of the pull across the ground taken away (0..1): while the legs balance the body
-    /// themselves it only helps carry its weight, so a push moves it and the feet have to catch it.</param>
-    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength, float horizontalCut = 0f, Vector3 anchor = default)
+    private void MatchRootPose(RagdollInstance instance, in RagdollComponent ragdoll, float dt, float strength)
     {
         float match = Math.Clamp(ragdoll.PoseMatch, 0f, 1f) * strength;
         if (match <= 0f || dt <= 0f || instance.RootSlot < 0) return;
         var root = instance.Slots[instance.RootSlot];
         if (!root.Exists || root.Body.Kinematic) return;
         var rootPose = _bepu.GetPose(root.Body.Handle);
-        if ((root.Animated.Center.ToFloat() + anchor - rootPose.Position).LengthSquared() > 4f) return; // thrown or fallen: motors only
+        if ((root.Animated.Center.ToFloat() - rootPose.Position).LengthSquared() > 4f) return; // thrown or fallen: motors only
 
         Vector3 gravity = _bepu.GravityAt(rootPose.Position);
         float g = gravity.Length();
@@ -1249,14 +1266,8 @@ public sealed partial class RagdollSystem : EntitySystem
             float c = 2f * 2f * MathF.PI * frequency;
             var pose = _bepu.GetPose(slot.Body.Handle);
             var velocity = _bepu.GetVelocity(slot.Body.Handle);
-            Vector3 error = slot.Animated.Center.ToFloat() + anchor - pose.Position;
+            Vector3 error = slot.Animated.Center.ToFloat() - pose.Position;
             Vector3 accel = error * k - velocity.Linear * c - gravity;
-            if (horizontalCut > 0f && g > 1e-3f)
-            {
-                Vector3 upAxis = -gravity / g;
-                Vector3 across = accel - upAxis * Vector3.Dot(accel, upAxis);
-                accel -= across * horizontalCut;
-            }
 
             float maxAccel = (isRoot ? 2.5f : 1.5f) * g * match + 0.01f;
             float len = accel.Length();

@@ -72,6 +72,9 @@ public struct KnockoutComponent : IComponent
     [YamlIgnore] public float StartPoseMatch;
     [YamlIgnore] public float StartBalance;
     [YamlIgnore] public float StartMuscle;
+    /// <summary>Rung by a knockdown-level head blow (KnockoutSystem): the daze doesn't wear off while it stumbles, and the
+    /// woozy stretch always ends in the fall.</summary>
+    [YamlIgnore] public bool Rung;
     /// <summary>Knockouts so far (tests).</summary>
     [YamlIgnore] public int Count;
 
@@ -85,13 +88,13 @@ public struct KnockoutComponent : IComponent
         WoozyAt = 1f;
         InstantAt = 2.2f;
         FallAt = 1.45f;
-        WoozyMinTime = 1.2f;
+        WoozyMinTime = 2f;
         WoozyMaxTime = 3.2f;
         SwayDegrees = 14f;
         StumbleSpeed = 1.5f;
         Control = 0.15f;
         WoozyCrouchStart = 0.15f;
-        WoozyCrouchEnd = 0.45f;
+        WoozyCrouchEnd = 0.6f;
         HeadLollDegrees = 22f;
         CollapseTime = 0.9f;
         OutTime = 3f;

@@ -63,6 +63,7 @@ public sealed class WoundCareSystem : EntitySystem
             var worst = CirculationSystem.WorstPressable(e, e.Get<CirculationComponent>()); // no hand for it: nothing to do
             if (worst == null || (worst.Rate < TendBleedRate && !worst.Arterial)) continue;
             if (e.Has<NerveComponent>() && e.Get<NerveComponent>().Consciousness < MinConsciousness) continue;
+            if (!CirculationSystem.CanPressWound(e)) continue; // out cold, dazed or in too much pain
             if (InCombat(e)) continue;
             CirculationSystem.PressWound(e);
             Tending.Add(e);

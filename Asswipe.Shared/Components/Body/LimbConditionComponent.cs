@@ -44,6 +44,23 @@ public struct LimbConditionComponent : IComponent
     /// <summary>The weaker leg's function (the body stands on both).</summary>
     public readonly float Legs => MathF.Min(Function(Limb.LegL), Function(Limb.LegR));
 
+    /// <summary>
+    /// What the legs together can stand on: mostly the better leg (a body stands, hops and limps on one good leg), some of
+    /// the worse. One leg at <see cref="MinFunction"/> and the other whole is about 0.68; both useless is the minimum.
+    /// Standing up, collapsing under its own weight and how hard a stumble can fight read this, not <see cref="Legs"/>.
+    /// </summary>
+    public readonly float StandingLegs
+    {
+        get
+        {
+            float l = Function(Limb.LegL), r = Function(Limb.LegR);
+            return 0.65f * MathF.Max(l, r) + 0.35f * MathF.Min(l, r);
+        }
+    }
+
+    /// <summary>How unevenly the legs work (0 even .. 1 one whole and one useless): how badly the body limps.</summary>
+    public readonly float Limp => MathF.Abs(Function(Limb.LegL) - Function(Limb.LegR)) / MathF.Max(0.01f, 1f - MinFunction);
+
     /// <summary>The limb a bone belongs to (by the zone and its .L / .R suffix), or null for the head and trunk.</summary>
     public static Limb? LimbOf(string bone, Asswipe.Shared.Prototypes.Physics.HitZone zone)
     {

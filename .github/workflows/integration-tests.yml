@@ -1,0 +1,86 @@
+name: Integration tests
+
+# Runs Asswipe.IntegrationTests: the real game, headless (Xvfb + Mesa's lavapipe software Vulkan), driving gameplay
+# scenarios in the Arena and checking what happens. Each check shows up as a RESULT line in the job summary.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Run only these balance blows (comma list: tap,solid,kick,knockdown); empty = all'
+        required: false
+        default: ''
+      set:
+        description: 'Tuning overrides, e.g. CapturePointStepSystem.SwingSpeed=4;ArmSelfPreservationSystem.LungeGain=0'
+        required: false
+        default: ''
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+      LP_PERF: no_rast_linear
+      GALLIVM_PERF: no_aos_sampling
+      BALANCE_ONLY: ${{ github.event.inputs.only }}
+      BALANCE_SET: ${{ github.event.inputs.set }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install headless display and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools \
+            libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libxext6 libxkbcommon-x11-0 libgl1 libegl1 libxrender1 libxxf86vm1 libx11-xcb1 libglfw3
+          ls /usr/share/vulkan/icd.d/
+          vulkaninfo --summary 2>&1 | head -40 || true
+
+      - name: Start a virtual display
+        run: |
+          Xvfb :99 -screen 0 1330x770x24 -nolisten tcp &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          sleep 2
+
+      - name: Build
+        run: dotnet build Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj -c Debug
+
+      - name: Run integration tests
+        run: |
+          set -o pipefail
+          # Silk.NET doesn't find the bundled native libraries (GLFW, Assimp, shaderc) on the runner; let the loader find them by name.
+          export LD_LIBRARY_PATH="$PWD/Asswipe.IntegrationTests/bin/Debug/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          ldd Asswipe.IntegrationTests/bin/Debug/net10.0/runtimes/linux-x64/native/libglfw.so.3 || true
+          dotnet Asswipe.IntegrationTests/bin/Debug/net10.0/Asswipe.IntegrationTests.dll -probe || true
+          dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj --no-build \
+            --logger "trx;LogFileName=integration.trx" --results-directory TestResults 2>&1 | tee integration.log
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '### Integration test results'
+            echo '```'
+            grep -E '^RESULT|^  (down|caught|override)|Passed!|Failed!' integration.log | awk '!seen[$0]++' || echo 'no results (see the log artifact)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-results
+          path: |
+            integration.log
+            TestResults/

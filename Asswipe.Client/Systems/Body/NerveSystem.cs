@@ -44,8 +44,9 @@ public sealed partial class NerveSystem : EntitySystem
     public float CollapseMuscle { get; set; } = 0.5f;
     /// <summary>Below this consciousness a standing character faints into a ragdoll.</summary>
     public float FaintConsciousness { get; set; } = 0.35f;
-    /// <summary>A downed character needs this much consciousness to get up.</summary>
-    public float WakeConsciousness { get; set; } = 0.7f;
+    /// <summary>A downed character needs this much consciousness to get up. Under KnockoutSystem's fading line it comes
+    /// up dazed: it looks about and wanders, and can't fight, until it comes round.</summary>
+    public float WakeConsciousness { get; set; } = 0.45f;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<NerveComponent>();
     private readonly List<Entity> _scratch = new();
@@ -83,6 +84,10 @@ public sealed partial class NerveSystem : EntitySystem
 
         bool massive = n.Pain >= n.MassivePain;
         bool wantDown = !dead && (n.Pain >= n.RagdollPain || n.Consciousness < FaintConsciousness || n.ForcedDown > 0f);
+        // The head is ringing (KnockoutSystem's woozy stretch): it stumbles about and goes down when the stretch ends, not
+        // at once from the brain's concussion or the blow's pain. Only massive pain drops it sooner.
+        if (wantDown && !massive && n.ForcedDown <= 0f && rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State == KnockoutState.Woozy)
+            wantDown = false;
         bool holdDown = !dead && (n.Pain > n.RecoverPain || n.Consciousness < WakeConsciousness || n.ForcedDown > 0f);
         bool knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         float consciousness = n.Consciousness;
@@ -134,7 +139,7 @@ public sealed partial class NerveSystem : EntitySystem
     {
         if (!rig.Has<NerveComponent>()) return;
         ref var n = ref rig.Get<NerveComponent>();
-        n.Pain = 0f; n.Daze = 0f; n.Consciousness = 1f; n.ForcedDown = 0f;
+        n.Pain = 0f; n.Daze = 0f; n.Consciousness = 1f; n.ForcedDown = 0f; n.Dazed = 0f; n.Groggy = 0f;
         n.Down = false; n.Collapsed = false;
         n.Clutch = ClutchHands.None; n.ClutchHold = 0f; n.ClutchWeight = 0f;
         if (rig.Has<HitReactionComponent>()) rig.Get<HitReactionComponent>().HeldDown = false;

@@ -409,12 +409,17 @@ public static class PoseBaking
     /// <paramref name="a"/> may be null: the working pose itself is then the start.
     /// </summary>
     public static void BlendBaked(Dictionary<string, BonePoseSample> working, RigSkeleton rig, BakedPose? a, BakedPose? b, float t, float weight = 1f)
+        => BlendBaked(working, rig, a, b, t, weight, null);
+
+    /// <summary>As above, only the bones <paramref name="mask"/> accepts (null = all).</summary>
+    public static void BlendBaked(Dictionary<string, BonePoseSample> working, RigSkeleton rig, BakedPose? a, BakedPose? b, float t, float weight, Func<string, bool>? mask)
     {
         if (!float.IsFinite(t) || !float.IsFinite(weight) || MathF.Abs(weight) < 1e-4f) return;
         if (a == null && b == null) return;
         int n = rig.Count;
         for (int i = 0; i < n; i++)
         {
+            if (mask != null && !mask(rig.Names[i])) continue;
             float ma = a?.Mask[i] ?? 0f, mb = b?.Mask[i] ?? 0f;
             if (ma <= 0f && mb <= 0f) continue;
             if (!working.TryGetValue(rig.Names[i], out var current)) continue;

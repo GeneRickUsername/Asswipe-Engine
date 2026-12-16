@@ -100,13 +100,14 @@ public unsafe class VulkanContext : EngineClass, IDisposable
             PpEnabledExtensionNames = pExtensions
         };
 
-        if (Vk.CreateInstance(&instanceInfo, null, out var instance) != Result.Success)
+        var created = Vk.CreateInstance(&instanceInfo, null, out var instance);
+        if (created != Result.Success)
         {
             SilkMarshal.Free((nint)pLayers);
             SilkMarshal.Free((nint)pExtensions);
             Marshal.FreeHGlobal(appNamePtr);
             Marshal.FreeHGlobal(engineNamePtr);
-            throw new Exception("[Vulkan Context] Failed to create Vulkan Instance.");
+            throw new Exception($"[Vulkan Context] Failed to create Vulkan Instance ({created}; layers [{string.Join(", ", layers)}], extensions [{string.Join(", ", extensions)}]).");
         }
         Instance = instance;
 

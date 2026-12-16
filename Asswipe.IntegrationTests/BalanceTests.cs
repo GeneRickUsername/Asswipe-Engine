@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>
+/// Runs one scenario of the real game in a child process (a ScenarioApp: client, assets, physics) and collects the
+/// <c>RESULT</c> lines it prints. Without a display it runs under <c>xvfb-run</c> when that is installed.
+/// </summary>
+public sealed class ScenarioRun
+{
+    public readonly Dictionary<string, (bool Pass, string Detail)> Results = new(StringComparer.Ordinal);
+    public readonly string Output;
+    public readonly int ExitCode;
+
+    public ScenarioRun(string scenario, TimeSpan timeout)
+    {
+        string dll = typeof(ScenarioRun).Assembly.Location;
+        string root = RepositoryRoot();
+        bool headless = OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")) && OnPath("xvfb-run");
+        var info = headless
+            ? new ProcessStartInfo("xvfb-run", $"-a -s \"-screen 0 1330x770x24\" dotnet \"{dll}\" -scenario {scenario}")
+            : new ProcessStartInfo("dotnet", $"\"{dll}\" -scenario {scenario}");
+        info.WorkingDirectory = root;
+        info.RedirectStandardOutput = true;
+        info.RedirectStandardError = true;
+        info.UseShellExecute = false;
+
+        var output = new System.Text.StringBuilder();
+        using var process = new Process { StartInfo = info };
+        process.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        if (!process.WaitForExit(timeout))
+        {
+            process.Kill(entireProcessTree: true);
+            ExitCode = -1;
+        }
+        else
+        {
+            process.WaitForExit();
+            ExitCode = process.ExitCode;
+        }
+        Output = output.ToString();
+
+        foreach (var line in Output.Split('\n'))
+        {
+            var text = line.TrimEnd('\r');
+            if (!text.StartsWith("RESULT ", StringComparison.Ordinal)) continue;
+            var parts = text.Split(' ', 4);
+            if (parts.Length < 3) continue;
+            Results[parts[1]] = (parts[2] == "PASS", parts.Length > 3 ? parts[3] : "");
+        }
+    }
+
+    /// <summary>Asserts one check passed, with its detail and the run's narration on failure.</summary>
+    public void Assert(string id)
+    {
+        if (!Results.TryGetValue(id, out var result))
+            Xunit.Assert.Fail($"'{id}' never ran (exit {ExitCode}).\n{Tail()}");
+        Xunit.Assert.True(result.Pass, $"{id}: {result.Detail}\n{Tail()}");
+    }
+
+    private string Tail()
+    {
+        var lines = Output.Split('\n').Where(l => l.StartsWith("RESULT", StringComparison.Ordinal) || l.StartsWith("  ", StringComparison.Ordinal) || l.Contains("SCENARIO")
+            || l.Contains("Exception", StringComparison.Ordinal) || l.Contains("rror", StringComparison.Ordinal)).TakeLast(40);
+        return string.Join('\n', lines);
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (dir.GetFiles("*.slnx").Length > 0 && Directory.Exists(Path.Combine(dir.FullName, "Assets"))) return dir.FullName;
+        return Directory.GetCurrentDirectory();
+    }
+
+    private static bool OnPath(string tool) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Any(d => File.Exists(Path.Combine(d, tool)));
+}
+
+/// <summary>Runs the balance scenario once for all the balance tests.</summary>
+public sealed class BalanceRun
+{
+    public readonly ScenarioRun Run = new("balance", TimeSpan.FromMinutes(12));
+}
+
+/// <summary>
+/// The active-ragdoll balance (Capture Point stepping, impact compliance, fall and recovery) in the real game: a foe in
+/// the Arena is hit and has to deal with it.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class BalanceTests : IClassFixture<BalanceRun>
+{
+    private readonly ScenarioRun _run;
+    public BalanceTests(BalanceRun fixture) => _run = fixture.Run;
+
+    [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
+
+    [Fact] public void LightTapIsHeldWithPosture() { _run.Assert("tap.caught"); _run.Assert("tap.upright"); }
+
+    [Fact] public void SolidBlowStumblesIntoCatchSteps() { _run.Assert("solid.stumbles"); _run.Assert("solid.steps"); }
+
+    [Fact] public void SolidBlowComesToRestOnItsFeet() { _run.Assert("solid.caught"); _run.Assert("solid.legs-hold"); }
+
+    [Fact] public void StruckLimbGoesCompliant() => _run.Assert("kick.compliance");
+
+    [Fact] public void ThighKickStepsAndStaysUp() { _run.Assert("kick.steps"); _run.Assert("kick.stays-up"); }
+
+    [Fact] public void KnockdownBlowKeepsStepping() => _run.Assert("knockdown.keeps-stepping");
+
+    [Fact] public void KnockdownBlowRecoversOrGetsUp() => _run.Assert("knockdown.recovers");
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}

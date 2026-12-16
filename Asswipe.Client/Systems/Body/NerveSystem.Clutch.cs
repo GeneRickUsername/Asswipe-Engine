@@ -158,6 +158,8 @@ public sealed partial class NerveSystem
         if (n.Collapsed && n.Clutch != ClutchHands.None) { n.Clutch = WoundReach.HandsFor(rig, n.ClutchBone); n.ClutchHold = MathF.Max(n.ClutchHold, 0.5f); }
         // An arm that stops working lets go.
         if (n.Clutch != ClutchHands.None && !string.IsNullOrEmpty(n.ClutchBone)) n.Clutch &= WoundReach.HandsFor(rig, n.ClutchBone);
+        // Down in pain: the hands stay on the hit spot while it hurts (it writhes and kicks around them).
+        if (!dead && n.Down && n.Pain >= n.ClutchPain && n.Clutch != ClutchHands.None) n.ClutchHold = MathF.Max(n.ClutchHold, 0.3f);
         n.ClutchHold = MathF.Max(0f, n.ClutchHold - dt);
         bool holding = n.Clutch != ClutchHands.None && n.ClutchHold > 0f && (n.Pain >= n.ClutchPain * 0.5f || n.Collapsed || n.ClutchPressing);
         float target = holding ? 1f : 0f;

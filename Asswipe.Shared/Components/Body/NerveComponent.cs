@@ -38,6 +38,14 @@ public struct NerveComponent : IComponent
     [YamlIgnore] public float Consciousness;
     /// <summary>Concussion from brain damage and head impacts, 0..1 (decays).</summary>
     [YamlIgnore] public float Daze;
+    /// <summary>
+    /// How dazed or fading the character is on its feet, 0..1 (DazedSystem: concussion, a knockout it is coming round
+    /// from, consciousness fading). At <c>DazedSystem.DazedAt</c> and over it can't fight or steer: it looks about and
+    /// wanders where its feet take it.
+    /// </summary>
+    [YamlIgnore] public float Dazed;
+    /// <summary>Seconds left of coming round after being knocked out cold (DazedSystem).</summary>
+    [YamlIgnore] public float Groggy;
     [YamlIgnore] public bool Down;
     [YamlIgnore] public bool Collapsed;
     /// <summary>Seconds left of a requested ragdoll (on demand).</summary>

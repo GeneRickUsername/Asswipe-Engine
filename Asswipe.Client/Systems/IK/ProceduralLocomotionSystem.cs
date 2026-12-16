@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -262,6 +263,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 _sampler.Apply(ev.Poses, in ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
                 ApplySideStep(ev.RootEntity, ref ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev);
                 ApplyBounce(ev.RootEntity, ref ev.RootEntity.Get<ProceduralLocomotionComponent>(), ev.WorkingBones);
+                ApplyLimpFeet(ev.RootEntity, ev);
                 break;
 
             case PoseEvaluationStage.IkTargets:
@@ -301,6 +303,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         float strideScale = (loco.StrideScale > 0f ? loco.StrideScale : 1f) * SideStrideFactor(loco);
         float amount = Math.Clamp(loco.StrideAmount, 0f, 1f);
         _placed.Clear();
+        var (hurtL, hurtR) = LimpOf(rootEntity);
 
         foreach (var limb in loco.Limbs)
         {
@@ -323,7 +326,25 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             int chainIndex = FindOrCreateChainIndex(ref chainSource, limb.EndEffectorBone, parentHops: 2);
 
             float phase = GaitSequenceSampler.Wrap01(loco.CurrentPhase + limb.PhaseOffset);
-            Vector3 offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, amount, strideScale);
+            Vector3 offset;
+            float hurt = limb.Role == GaitLimbRole.LeftFoot ? hurtL : limb.Role == GaitLimbRole.RightFoot ? hurtR : 0f;
+            if (hurt > 0.001f)
+            {
+                // The limp: a hurt leg takes a shorter step, at an odd angle (toed out, set wide), and spends less of the
+                // cycle bearing weight (its stance is cut short, the sound leg carries the body longer).
+                // Outward: the side of the body the foot rests on (rightDir is Y × the move, the way +yaw turns it).
+                float side = Vector3.Dot(Vector3.Transform(limb.RestLocalOffset, rootRot), rightDir);
+                float outSide = MathF.Abs(side) > 1e-4f ? MathF.Sign(side) : (limb.Role == GaitLimbRole.LeftFoot ? 1f : -1f);
+                float angle = outSide * hurt * LimpStepAngle * MathF.PI / 180f;
+                var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
+                Vector3 legDir = Vector3.Normalize(Vector3.Transform(moveDir, turn));
+                Vector3 legRight = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, legDir));
+                float stance = 0.5f - LimpStanceCut * hurt;
+                float warped = phase < stance ? phase / stance * 0.5f : 0.5f + (phase - stance) / (1f - stance) * 0.5f;
+                offset = EvaluateStrideOffset(legDir, legRight, rootRot, limb, warped, amount, strideScale * (1f - LimpStrideCut * hurt))
+                         + rightDir * (outSide * LimpWiden * hurt);
+            }
+            else offset = EvaluateStrideOffset(moveDir, rightDir, rootRot, limb, phase, amount, strideScale);
 
             if (FabrikSolver.IsFinite(offset))
             {
@@ -336,6 +357,42 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
         ApplySurface(rootEntity, ref loco, ref chainSource, boneLookup, working, rootPos, rootRot, dt);
         ApplyHeadLook(rootEntity, ref loco, ref chainSource, boneLookup, working, rest, rootRot, dt);
+    }
+
+    /// <summary>The procedural limp: shortest share of the stride a useless leg keeps (it takes this much less), its
+    /// step angle (degrees, toed out), how far out it is set (m), and how much of the cycle's stance it gives up.</summary>
+    public float LimpStrideCut { get; set; } = 0.55f;
+    public float LimpStepAngle { get; set; } = 28f;
+    public float LimpWiden { get; set; } = 0.07f;
+    public float LimpStanceCut { get; set; } = 0.15f;
+    /// <summary>Leg function where the limp starts, and where it is full.</summary>
+    public float LimpFrom { get; set; } = 0.7f;
+    public float LimpFull { get; set; } = 0.15f;
+
+    /// <summary>How much each leg limps (0 whole .. 1 full limp), from the body's limb condition.</summary>
+    public (float Left, float Right) LimpOf(Entity rig)
+    {
+        if (!rig.Has<LimbConditionComponent>()) return (0f, 0f);
+        var c = rig.Get<LimbConditionComponent>();
+        static float Hurt(float f, float from, float full)
+        {
+            float t = Math.Clamp((from - f) / MathF.Max(1e-3f, from - full), 0f, 1f);
+            return t * t * (3f - 2f * t);
+        }
+        return (Hurt(c.Function(Limb.LegL), LimpFrom, LimpFull), Hurt(c.Function(Limb.LegR), LimpFrom, LimpFull));
+    }
+
+    /// <summary>Locomotion stage: a limping foot is turned out (toes pointing off the line it walks).</summary>
+    private void ApplyLimpFeet(Entity rig, in PoseEvaluationEvent ev)
+    {
+        var (l, r) = LimpOf(rig);
+        if (l <= 0.001f && r <= 0.001f) return;
+        var bones = GetBoneLookup(rig);
+        const float deg = MathF.PI / 180f;
+        if (l > 0.001f && bones.TryGetValue("foot.L", out var fl))
+            Asswipe.Client.Systems.Animation.RigPoseMath.RotateBoneInCharSpace(rig, fl, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitY, l * LimpStepAngle * deg));
+        if (r > 0.001f && bones.TryGetValue("foot.R", out var fr))
+            Asswipe.Client.Systems.Animation.RigPoseMath.RotateBoneInCharSpace(rig, fr, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -r * LimpStepAngle * deg));
     }
 
     private Dictionary<string, Entity> GetBoneLookup(Entity rig, bool forceRebuild = false)

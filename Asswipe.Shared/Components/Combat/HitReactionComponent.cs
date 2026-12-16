@@ -56,6 +56,10 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float Righting;
     [YamlIgnore] public GetUpKind RightingKind;
     [YamlIgnore] public bool RightingRoll;
+    /// <summary>Too weak to stand and trying anyway (HitReactionSystem's struggle): this try is a righting that sinks back
+    /// unless the body has become able to stand; <see cref="StruggleRest"/> is the breather left before the next one.</summary>
+    [YamlIgnore] public bool Struggling;
+    [YamlIgnore] public float StruggleRest;
     /// <summary>Fighting to stay up (HitReactionSystem): seconds into the stumble (0 = not stumbling), the muscle it falls
     /// with if it loses, and the hips' standing height when it started.</summary>
     [YamlIgnore] public float StumbleTime;
@@ -71,6 +75,22 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float StaggerLeft;
     [YamlIgnore] public System.Numerics.Vector3 StaggerPush;
     [YamlIgnore] public float StaggerFallMuscle;
+    /// <summary>A knockdown-level blow to the head that rang it instead of dropping the body (HitReactionSystem sets it,
+    /// KnockoutSystem takes it with the hit's damage and makes it a woozy stretch that ends out cold).</summary>
+    [YamlIgnore] public bool HeadRung;
+    /// <summary>The stumble's push direction (world, across the ground), set by the blow.</summary>
+    [YamlIgnore] public System.Numerics.Vector3 StumbleDirection;
+    /// <summary>This stumble's length (s; 0 = HitReactionSystem.StumbleSeconds) and the blow's severity (its effective
+    /// impulse over the knockdown threshold; 0 = not set).</summary>
+    [YamlIgnore] public float StumbleDuration;
+    [YamlIgnore] public float StumbleSeverity;
+    /// <summary>Going over after a lost stumble, or tripped over something behind it; seconds since.</summary>
+    [YamlIgnore] public bool Falling;
+    [YamlIgnore] public bool Tripped;
+    [YamlIgnore] public float TripTime;
+    /// <summary>How much the arms reach out to catch the fall (0..1), and which way it is going (world).</summary>
+    [YamlIgnore] public float Catch;
+    [YamlIgnore] public System.Numerics.Vector3 CatchDirection;
     [YamlIgnore] public float StillTime;
     [YamlIgnore] public float DownTime;
     /// <summary>The rig's own RagdollComponent.Muscle, restored after getting up.</summary>

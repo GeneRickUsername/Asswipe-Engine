@@ -2,6 +2,7 @@ using System.Numerics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuPhysics.Trees;
+using Asswipe.Shared.Physics;
 
 namespace Asswipe.Systems.Physics;
 
@@ -61,6 +62,74 @@ public sealed partial class BepuPhysicsSystem
         Vector3 n = handler.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(handler.Normal) : -direction;
         if (Vector3.Dot(n, direction) > 0f) n = -n;
         hit = new WorldRayHit { Distance = handler.T, Normal = n, Collidable = handler.Collidable };
+        return true;
+    }
+
+    /// <summary>Result of <see cref="SweepSphere"/>.</summary>
+    public struct SweepHit
+    {
+        public float Distance;
+        public Vector3 Point;
+        public Vector3 Normal;
+        public CollidableReference Collidable;
+    }
+
+    private struct ClosestSweepHandler : ISweepHitHandler
+    {
+        public int IgnoreGroup;
+        public float MinBodyMass;
+        public BepuPhysics.Bodies Bodies;
+        public BodyCollisionGroups Groups;
+        public float T;
+        public Vector3 Point, Normal;
+        public CollidableReference Collidable;
+        public bool Hit;
+
+        public bool AllowTest(CollidableReference collidable)
+        {
+            if (collidable.Mobility == CollidableMobility.Static) return true;
+            var handle = collidable.BodyHandle;
+            if (!Bodies.BodyExists(handle)) return false;
+            if (IgnoreGroup != 0 && Groups.Get(handle) == IgnoreGroup) return false; // its own bodies
+            float inv = Bodies[handle].LocalInertia.InverseMass;
+            return inv <= 0f || 1f / inv >= MinBodyMass;
+        }
+
+        public bool AllowTest(CollidableReference collidable, int childIndex) => true;
+
+        public void OnHit(ref float maximumT, float t, in Vector3 hitLocation, in Vector3 hitNormal, CollidableReference collidable)
+        {
+            if (t >= maximumT) return;
+            maximumT = t;
+            T = t; Point = hitLocation; Normal = hitNormal; Collidable = collidable; Hit = true;
+        }
+
+        public void OnHitAtZeroT(ref float maximumT, CollidableReference collidable)
+        {
+            // Already touching at the start: no usable contact point.
+        }
+    }
+
+    /// <summary>
+    /// Closest thing a sphere of <paramref name="radius"/> hits moving from <paramref name="origin"/> along the unit
+    /// <paramref name="direction"/> for <paramref name="maxDistance"/>: statics, kinematic bodies, and dynamic bodies of at
+    /// least <paramref name="minBodyMass"/> kg, never the bodies of collision group <paramref name="ignoreGroup"/>.
+    /// </summary>
+    public bool SweepSphere(Vector3 origin, float radius, Vector3 direction, float maxDistance, float minBodyMass, int ignoreGroup, out SweepHit hit)
+    {
+        hit = default;
+        var simulation = _physics?.Simulation;
+        if (simulation == null || maxDistance <= 0f || radius <= 0f) return false;
+        var handler = new ClosestSweepHandler
+        {
+            IgnoreGroup = ignoreGroup, MinBodyMass = minBodyMass, Bodies = simulation.Bodies, Groups = _physics!.CollisionGroups, T = float.MaxValue
+        };
+        var sphere = new Sphere(radius);
+        simulation.Sweep(sphere, new RigidPose(origin), new BodyVelocity(direction), maxDistance, _physics.BufferPool, ref handler);
+        if (!handler.Hit) return false;
+        Vector3 n = handler.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(handler.Normal) : -direction;
+        if (Vector3.Dot(n, direction) > 0f) n = -n;
+        hit = new SweepHit { Distance = handler.T, Point = handler.Point, Normal = n, Collidable = handler.Collidable };
         return true;
     }
 }
