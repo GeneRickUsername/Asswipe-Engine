@@ -192,6 +192,17 @@ public sealed class CombatWeaponPrototype : IPrototype
         for (int i = 0; i < PoseGraph.Count; i++) if (PoseGraph[i].Stage == PoseStage.Guard) yield return i;
     }
 
+    /// <summary>Every block pose in the graph (indices).</summary>
+    public IEnumerable<int> BlockIndices()
+    {
+        for (int i = 0; i < PoseGraph.Count; i++) if (PoseGraph[i].Stage == PoseStage.Block) yield return i;
+    }
+
+    public bool HasBlocks
+    {
+        get { foreach (var n in PoseGraph) if (n.Stage == PoseStage.Block) return true; return false; }
+    }
+
     /// <summary>Where <paramref name="node"/> goes back to when nothing is pressed, for a fighter in
     /// <paramref name="currentGuard"/>: the guard it names, but the default (<see cref="DefaultGuardName"/>) or an unknown
     /// name is the fighter's own guard.</summary>
@@ -400,6 +411,8 @@ public sealed class AttackDefinition
     /// <summary>Only from the clinch (close quarters): knees, elbows, grips, shoves, trips. Other moves are not offered
     /// while clinched, and these are not offered outside it.</summary>
     public bool Clinch;
+    /// <summary>Block node: which way a blow bound on this block is pushed off (aside, up, down or around).</summary>
+    public BindDeflect Deflect = BindDeflect.Aside;
     /// <summary>A grip's socket on the opponent (ClinchProfile sockets: Collar, ShoulderL, WristR, HipL, ...).</summary>
     public string Socket = string.Empty;
     /// <summary>A trip or pull's push on the opponent's balance (m/s of the centre of mass), and a shove's on both.</summary>
@@ -417,6 +430,26 @@ public enum PoseStage : byte
     Windup,
     /// <summary>A pose the body recovers into after a blow (held, then back to the guard unless something is pressed).</summary>
     Recovery,
+    /// <summary>
+    /// A block: the pose a limb takes to meet a blow coming in at its <see cref="AttackDefinition.Height"/> (High, Mid or
+    /// Low) with its <see cref="AttackDefinition.Limb"/>. Never pressed into: the defence picks the best one for where the
+    /// blow is going (CombatActionSystem.Blocks), and a blow that binds on it is pushed off the way its
+    /// <see cref="AttackDefinition.Deflect"/> says.
+    /// </summary>
+    Block,
+}
+
+/// <summary>Which way a block pushes a bound blow off its line (CombatActionSystem's bind).</summary>
+public enum BindDeflect : byte
+{
+    /// <summary>Out to the side of the blocking limb.</summary>
+    Aside = 0,
+    /// <summary>Lifted up and over.</summary>
+    Up,
+    /// <summary>Pressed down.</summary>
+    Down,
+    /// <summary>Wound round both fighters: carried along an arc about the middle between them, toward the block's side.</summary>
+    Around,
 }
 
 public enum MoveTier : byte

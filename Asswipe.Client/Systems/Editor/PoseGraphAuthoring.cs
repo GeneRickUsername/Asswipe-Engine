@@ -144,6 +144,11 @@ public static class PoseGraphAuthoring
             parts.Add($"bindTime: {F(n.BindTime)}");
             if (n.BodyShare >= 0f) parts.Add($"bodyShare: {F(n.BodyShare)}");
         }
+        if (n.Stage == PoseStage.Block)
+        {
+            parts.Add($"height: {n.Height}");
+            parts.Add($"deflect: {n.Deflect}");
+        }
         if (n.Times is { Count: > 0 }) parts.Add("times: { " + string.Join(", ", n.Times.Select(kv => $"{kv.Key}: {F(kv.Value)}")) + " }");
         parts.Add("next: [" + string.Join(", ", n.Next) + "]");
         return "- { " + string.Join(", ", parts) + " }";

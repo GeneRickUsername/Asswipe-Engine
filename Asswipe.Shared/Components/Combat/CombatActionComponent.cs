@@ -164,6 +164,16 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public string? AimOverride;
     /// <summary>The current blow is a counter (thrown from a bind or block).</summary>
     [YamlIgnore] public bool Countering;
+    /// <summary>
+    /// Strike lock: the world point the current blow is going for, fixed when the move starts (the vital spot where it was
+    /// then). The strike goes there and doesn't track the opponent: one who moves off the spot makes it miss.
+    /// </summary>
+    [YamlIgnore] public bool AimLocked;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> AimLockPoint;
+    /// <summary>The block pose the defence picked from the weapon's graph for the blow coming in (index into the graph,
+    /// -1: none, or a graph without blocks), and its pose (null when it has none: the limb is placed by IK alone).</summary>
+    [YamlIgnore] public int BlockPose;
+    [YamlIgnore] public string? BlockPoseId;
 
     public CombatActionComponent()
     {
@@ -180,6 +190,7 @@ public struct CombatActionComponent : IComponent
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
         GuardPose = -1; GuardWeapon = null; GuardPoseId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
+        AimLocked = false; AimLockPoint = default; BlockPose = -1; BlockPoseId = null;
     }
 
     public readonly bool Staggered => State == CombatActionState.Staggered;

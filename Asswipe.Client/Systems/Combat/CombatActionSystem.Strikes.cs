@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -162,10 +162,16 @@ public sealed partial class CombatActionSystem
         a.AimOffset = Vector3.Zero;
         if (a.State != CombatActionState.Windup && !direct && a.PoseAim) return true; // committed
         string spot = a.AimOverride ?? PoseSpot(atk, strike);
-        if (!TryVitalPoint(target, spot, atk, out var vital))
+        // Strike lock: the vital point is taken once, when the move starts, and held there in the world.
+        Vector3D<double> vital = a.AimLockPoint;
+        if (!(a.AimLocked && StrikeLock))
         {
-            a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
-            return true;
+            if (!TryVitalPoint(target, spot, atk, out vital))
+            {
+                a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
+                return true;
+            }
+            if (StrikeLock) { a.AimLocked = true; a.AimLockPoint = vital; LastLock = (e, spot, vital); }
         }
         a.AimPoint = vital;
         a.AimBone = spot;

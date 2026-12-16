@@ -30,3 +30,9 @@
   - { name: Thrust, stage: Strike, pose: Atk_Thrust, legs: Atk_Lunge, time: 0.1, hold: 0.06, aim: None, speedScale: 1.1, damageScale: 1.3, wound: Piercing, lunge: 0.45, times: { Guard: 0.26 }, next: [Slash] }
   - { name: OverheadWindup, stage: Windup, pose: Atk_OverheadWindup, legs: Atk_LungeReady, time: 0.28, next: [Overhead] }
   - { name: Overhead, stage: Strike, pose: Atk_Overhead, legs: Atk_Lunge, time: 0.1, hold: 0.06, aim: None, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3, times: { Guard: 0.3 }, next: [] }
+  # Blocks (see Fists): the sword hand takes every one, so they differ by height and by how the bound blade is pushed
+  # off. A blade bound on this one snaps to a socket on its edge (the Blade rail of its weapon definition) and slides
+  # along it while the block winds it away.
+  - { name: BlockHigh, stage: Block, height: High, limb: HandR, deflect: Around, next: [] }
+  - { name: BlockMid, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
+  - { name: BlockLow, stage: Block, height: Low, limb: HandR, deflect: Down, next: [] }

@@ -200,6 +200,8 @@ public sealed partial class CombatActionSystem
     {
         a.SignalAge += dt;
         if (a.SignalFrom != Entity.Null && a.SignalAge > a.SignalEta + 0.6f) a.SignalFrom = Entity.Null;
+        // Holding a bind: the blocking limb stays on the blow and pushes it off (CombatActionSystem.Blocks).
+        if (StepBoundDefense(e, ref a, dt, speed)) return;
         Entity attacker = Entity.Null;
         AttackDefinition? atk = null;
         float timeLeft = 0f;
@@ -237,8 +239,9 @@ public sealed partial class CombatActionSystem
             var guardWeapon = DefenderGuard(e);
             float raise = (guardWeapon?.GuardRaiseTime ?? 0.16f) / MathF.Max(0.1f, speed);
             float sideNow = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip);
-            // High blows are met with a hand, low ones with a foot: whichever on that side is free, else the other side's.
-            bool limbFree = PickBlockLimb(low, sideNow, busy, out sideNow);
+            // The block for where it lands: the weapon's block pose for that height (its limb and side), else a hand for a
+            // high blow and a foot for a low one, whichever on that side is free, else the other side's.
+            bool limbFree = ChooseBlock(e, ref a, tipHeight, sideNow, busy, out low, out sideNow);
             LastBlockLimb = (low, sideNow, busy);
             Limb blockLimb = low ? (sideNow >= 0f ? Limb.LegL : Limb.LegR) : (sideNow >= 0f ? Limb.ArmL : Limb.ArmR);
             float limb = MathF.Max(0.25f, LimbConditionComponent.StrengthOf(e, blockLimb));
@@ -255,16 +258,24 @@ public sealed partial class CombatActionSystem
                 return;
             }
         }
-        // The height can change as the blow comes (a kick that rises): switch limbs while it is still early, if one is free.
-        else if (a.DefendWeight < 0.5f && (a.Defense == AutoDefense.Check) != low)
+        // The height can change as the blow comes (a kick that rises): pick again while it is still early, if a limb is free.
+        else if (a.DefendWeight < 0.5f && BlockNeedsRepick(e, a, tipHeight, low))
         {
-            if (!PickBlockLimb(low, BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip), busy, out _)) { ReleaseDefense(ref a, dt, speed); return; }
-            a.Defense = low ? AutoDefense.Check : AutoDefense.Intercept;
+            if (!ChooseBlock(e, ref a, tipHeight, BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip), busy, out bool leg, out _))
+            { ReleaseDefense(ref a, dt, speed); return; }
+            a.Defense = leg ? AutoDefense.Check : AutoDefense.Intercept;
         }
 
         float side = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip);
-        // The limb that blocks may be the other side's when this side's is busy; and one that has become busy lets go.
-        if (!PickBlockLimb(a.Defense == AutoDefense.Check, side, busy, out side)) { ReleaseDefense(ref a, dt, speed); return; }
+        // The limb that blocks may be the other side's when this side's is busy; and one that has become busy lets go. A
+        // block pose keeps its own limb.
+        if (BlockNodeOf(e, a) is { } blockNode)
+        {
+            if (!BlockLimbFree(e, a, busy)) { ReleaseDefense(ref a, dt, speed); return; }
+            side = LeftLimb(blockNode.Limb) ? 1f : -1f;
+        }
+        else if (!PickBlockLimb(a.Defense == AutoDefense.Check, side, busy, out side)) { ReleaseDefense(ref a, dt, speed); return; }
+        low = a.Defense == AutoDefense.Check;
         // The meeting point: on the blow's line where it passes BlockReach in front of us (its limb from the shoulder or hip
         // out to the aimed fist or foot); without the line, in front of us at the blow's height on its side.
         float height = havePath ? tipHeight : (low ? 0.6f : HeightOf(atk!.Height) + 0.2f);
@@ -311,13 +322,14 @@ public sealed partial class CombatActionSystem
 
     private void ReleaseDefense(ref CombatActionComponent a, float dt, float speed)
     {
-        if (a.Defense == AutoDefense.None) { a.DefendWeight = 0f; a.DefendVelocity = 0f; return; }
+        if (a.Defense == AutoDefense.None) { a.DefendWeight = 0f; a.DefendVelocity = 0f; a.BlockPose = -1; a.BlockPoseId = null; return; }
         SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, 0f, DefendFrequency * 0.7f * speed, 1f, dt);
         if (a.DefendWeight <= 0.01f && MathF.Abs(a.DefendVelocity) < 0.05f)
         {
             a.Defense = AutoDefense.None;
             a.DefendFrom = Entity.Null;
             a.DefendWeight = a.DefendVelocity = 0f;
+            a.BlockPose = -1; a.BlockPoseId = null;
         }
     }
 

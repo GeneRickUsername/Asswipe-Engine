@@ -53,6 +53,19 @@
   - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, legs: Atk_KickChamber, time: 0.28, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, times: { KickExtend: 0.3 }, next: [KickExtend] }
   - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, legs: Atk_KickExtend, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, power: 1.6, bindTime: 0.35, times: { Guard: 0.32 }, next: [] }
   - { name: GuardAlt, stage: Guard, pose: Atk_GuardAlt, legs: Atk_GuardAlt, time: 0.2, hold: 0, limb: HandR, next: [Cross] }
+  # Block poses (stage: Block). Never pressed into: when a blow comes in, the defence reads where it will land and picks
+  # the block for its height (height: High, Mid or Low) the way a strike is picked: that band first, then one band away,
+  # then two, drawn from the fighter's shared random among those that fit (the block on the side the
+  # blow comes in on first). A block whose limb is busy (the arm throwing a punch, the legs in a kick) is left out. "limb" is
+  # what blocks (a hand: the forearm across the blow; a foot: the shin up into it). A blow that binds on the block snaps
+  # to a socket on the forearm or shin (facing out along its surface) and the block pushes it off: "deflect" Aside, Up,
+  # Down, or Around (round both fighters). "pose" is optional: without one, the IK puts the limb on the blow by itself.
+  - { name: BlockHighL, stage: Block, height: High, limb: HandL, deflect: Up, next: [] }
+  - { name: BlockHighR, stage: Block, height: High, limb: HandR, deflect: Up, next: [] }
+  - { name: BlockMidL, stage: Block, height: Mid, limb: HandL, deflect: Aside, next: [] }
+  - { name: BlockMidR, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
+  - { name: BlockLowL, stage: Block, height: Low, limb: FootL, deflect: Down, next: [] }
+  - { name: BlockLowR, stage: Block, height: Low, limb: FootR, deflect: Down, next: [] }
   # Procedural block: it takes guardRaiseTime (at agility 1001) for the forearm (high blows) or shin (low blows) to go
   # out into the blow's line, and only blocks once there. The limbs meet and the blow is slowed by attacker strength x
   # power against defender strength x guardPower (ratio r): what is left of its speed is v(r - 1)/(r + 1). Equal
