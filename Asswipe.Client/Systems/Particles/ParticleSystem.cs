@@ -22,7 +22,7 @@ namespace Asswipe.Client.Systems.Particles;
 /// <item>Rain: streaks spawned in a box above the emitter or the camera. Each drop finds the ground under it once (one
 /// world raycast at spawn) and splashes there.</item>
 /// <item>Blood: droplets sprayed from a point with gravity and drag. Each carries some litres of blood: where it lands
-/// it pours them into a puddle (<see cref="PuddleSystem"/>) and leaves a small stain that fades out. Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
+/// it pours them into a puddle (<see cref="PuddleSystem"/>) and is gone (with pooling off it leaves a stain that fades). Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
 /// </list>
 /// </summary>
 public sealed class ParticleSystem : EntitySystem
@@ -83,6 +83,32 @@ public sealed class ParticleSystem : EntitySystem
 
     /// <summary>Live particles (all kinds).</summary>
     public int Count => _count;
+
+    /// <summary>Blood drops that landed, poured into a puddle and vanished.</summary>
+    public int DropsPooled { get; private set; }
+
+    /// <summary>Blood on the ground as particles: stains, and drops at or below their floor (none while pooling).</summary>
+    public int Landed
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 0; i < _count; i++)
+                if (_particles[i].Kind == Kind.Stain || (_particles[i].Kind == Kind.Blood && _particles[i].Position.Y <= _particles[i].GroundY + 0.01f)) n++;
+            return n;
+        }
+    }
+
+    /// <summary>Blood drops still in the air.</summary>
+    public int BloodInFlight
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 0; i < _count; i++) if (_particles[i].Kind == Kind.Blood) n++;
+            return n;
+        }
+    }
 
     /// <summary>Blood from character hits. Off: hits spray nothing (EmitBlood still works).</summary>
     public bool BloodOnHit = true;
@@ -306,9 +332,15 @@ public sealed class ParticleSystem : EntitySystem
                     p.Position += p.Velocity * dt;
                     if (p.Position.Y <= p.GroundY)
                     {
-                        // Pool what it carries, and settle as a stain just above the floor.
+                        // Pool what it carries and vanish: the puddle shows it from here on.
                         if (Pooling && p.OnGround && p.Litres > 0f && p.Fluid != null)
+                        {
                             _puddles.Deposit(new Vector3(p.Position.X, p.GroundY, p.Position.Z), p.Fluid, p.Litres);
+                            DropsPooled++;
+                            Kill(i);
+                            continue;
+                        }
+                        // Nothing to pool (pooling off, or no fluid): settle as a stain just above the floor that fades.
                         p.Litres = 0f;
                         p.Kind = Kind.Stain;
                         p.Position.Y = p.GroundY + 0.004f;
