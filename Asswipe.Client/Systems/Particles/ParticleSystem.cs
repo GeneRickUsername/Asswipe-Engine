@@ -87,14 +87,17 @@ public sealed class ParticleSystem : EntitySystem
     /// <summary>Blood drops that landed, poured into a puddle and vanished.</summary>
     public int DropsPooled { get; private set; }
 
-    /// <summary>Blood on the ground as particles: stains, and drops at or below their floor (none while pooling).</summary>
+    /// <summary>
+    /// Blood left on the floor as particles: stains (none while pooling). A drop counts once it has gone below its floor
+    /// without being taken; one still falling, however close to the floor, is in flight.
+    /// </summary>
     public int Landed
     {
         get
         {
             int n = 0;
             for (int i = 0; i < _count; i++)
-                if (_particles[i].Kind == Kind.Stain || (_particles[i].Kind == Kind.Blood && _particles[i].Position.Y <= _particles[i].GroundY + 0.01f)) n++;
+                if (_particles[i].Kind == Kind.Stain || (_particles[i].Kind == Kind.Blood && _particles[i].Position.Y < _particles[i].GroundY)) n++;
             return n;
         }
     }
