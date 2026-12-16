@@ -70,6 +70,7 @@ public static class Program
             "balance" => BalanceScenarios.Run(),
             "beatdown" => BeatdownScenarios.Run(),
             "combat-pose" => CombatPoseScenarios.Run(),
+            "strike-targeting" => StrikeTargetingScenarios.Run(),
             "fluids" => FluidScenarios.Run(),
             "wounds" => WoundScenarios.Run(),
             _ => null

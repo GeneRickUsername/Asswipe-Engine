@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -115,13 +116,15 @@ public sealed partial class CombatActionSystem
             || target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || IsDown(target))
         {
             a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
-            if (a.AimWeight <= 0f) { a.AimOffset = Vector3.Zero; a.AimBone = null; }
+            if (a.AimWeight <= 0f) { a.AimOffset = Vector3.Zero; a.AimBone = null; a.PoseAim = false; }
             return;
         }
         // The line follows the target through the windup. A strike thrown straight from a pose (no windup in the pose
         // graph) aims over the first part of its own travel instead.
         bool direct = a.State == CombatActionState.Active && w!.IsPoseGraph && Node(w, a.PoseFrom) is not { Stage: PoseStage.Windup }
             && a.StateTime < a.StateLength * DirectAimShare;
+        // A strike pose (captured in the Animation Editor) aims every limb it stores at the spot plus its offset.
+        if (StepPoseAim(e, ref a, atk, target, direct, dt)) return;
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
         string spot = a.AimOverride ?? AimSpot(atk);
@@ -167,7 +170,9 @@ public sealed partial class CombatActionSystem
             ref readonly var a = ref attacker.Get<CombatActionComponent>();
             var rot = attacker.Get<TransformComponent>().Rotation;
             // Use the full aim: the defender reads where the blow is going, not how far the attacker has bent it yet.
-            if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
+            if (a.AimBone != null && a.PoseAim && PoseStrikeOf(atk) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(atk.Limb)) is { } fx)
+                tip = PoseAimTarget(attacker, a, fx);
+            else if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
         }
         return true;
     }

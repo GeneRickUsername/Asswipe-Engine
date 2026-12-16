@@ -1,0 +1,216 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Animation;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.YAML;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>
+/// Strike poses (<see cref="PosePrototype.Strike"/>, captured in the Animation Editor from its high, middle and low
+/// points) in a fight.
+/// <list type="bullet">
+/// <item><b>Picking.</b> A press in a pose graph takes the pool's poses for its button (a windup for heavy, a strike for
+/// light), keeps those made for the distance to the opponent (<see cref="PoseStrike.Distance"/> within
+/// <see cref="StrikeDistanceTolerance"/>, and inside a move's range window), then those of the band wanted (one band away,
+/// then two, when none is), and draws one from the fighter's replicated <see cref="SharedRandom"/>.</item>
+/// <item><b>Aiming.</b> Every limb the pose stores converges on the opponent's vital spot for its band (or the move's own
+/// <c>aim</c> when that is in the band) plus the limb's offset: through the windup the spot is followed, once the blow is
+/// out it is held.</item>
+/// <item><b>Landing.</b> Every one of those limbs is a hitting limb: each is swept through the active window (a clap's two
+/// hands, a headbutt's head).</item>
+/// </list>
+/// A strike whose pose has no strike data keeps the single-limb aim of CombatActionSystem.Aim.
+/// </summary>
+public sealed partial class CombatActionSystem
+{
+    /// <summary>How far (m) from a strike's distance the opponent may be for the strike to count as made for it.</summary>
+    public float StrikeDistanceTolerance = 0.3f;
+
+    /// <summary>Last pose-graph pick (tests, debug): the node, the band wanted, the band it came from, how many fit the
+    /// distance, and how many of those were drawn from.</summary>
+    public (string Name, AttackHeight Want, AttackHeight Band, int ByDistance, int Drawn) LastStrikePick { get; private set; }
+
+    /// <summary>Limbs swept by the last pose strike (tests, debug).</summary>
+    public readonly List<string> LastStrikeBones = new();
+
+    private readonly Dictionary<(Entity, string), Vector3D<double>> _lastBoneTip = new();
+
+    private void ForgetTips(Entity e)
+    {
+        _lastTip.Remove(e);
+        if (_lastBoneTip.Count == 0) return;
+        foreach (var key in _lastBoneTip.Keys.Where(k => k.Item1 == e).ToList()) _lastBoneTip.Remove(key);
+    }
+
+    /// <summary>The strike a pool entry throws: itself, or the strike a windup carries on into.</summary>
+    public static AttackDefinition? StrikeOf(CombatWeaponPrototype w, AttackDefinition node) =>
+        node.Stage == PoseStage.Windup && w.IsPoseGraph ? w.AutoStrike(node) : node;
+
+    /// <summary>The strike data of a move's pose (its upper-body pose, else its legs' pose), or null.</summary>
+    public PoseStrike? PoseStrikeOf(AttackDefinition atk)
+    {
+        PoseStrike? Of(ProtoId<PosePrototype> id)
+        {
+            if (!id.IsValid) return null;
+            var strike = Proto.TryIndex<PosePrototype>(id.Id!)?.Strike;
+            return strike is { Effectors.Count: > 0 } ? strike : null;
+        }
+        return Of(atk.Pose) ?? Of(atk.Legs);
+    }
+
+    /// <summary>The band (high, middle, low) a strike goes to: its pose's, else its aim's, else its height.</summary>
+    public AttackHeight StrikeBand(AttackDefinition atk)
+    {
+        if (PoseStrikeOf(atk) is { } s) return s.Band;
+        if (!string.IsNullOrEmpty(atk.Aim) && !string.Equals(atk.Aim, "None", StringComparison.OrdinalIgnoreCase)) return TargetBands.SpotBand(atk.Aim);
+        return atk.Height;
+    }
+
+    /// <summary>The distance (m) a strike is made for (0: any).</summary>
+    public float StrikeDistance(AttackDefinition atk) => PoseStrikeOf(atk)?.Distance ?? 0f;
+
+    private readonly List<int> _pickPool = new();
+    private readonly List<int> _pickNear = new();
+
+    /// <summary>The seed a fighter draws from: the replicated one, or one made from the entity when nothing has seeded it
+    /// yet (single player).</summary>
+    private static void EnsureSeed(Entity e, ref CombatActionComponent a)
+    {
+        if (a.Random.Seed != 0) return;
+        a.Random.Seed = SharedRandom.Hash(0x5EEDu, (uint)e.Id) | 1u;
+    }
+
+    /// <summary>
+    /// Pose graph pick (see the type's summary): button, then distance, then band, then a draw from the shared random.
+    /// Someone lying on the floor in front: only kicks (feet) are taken. Returns -1 when nothing fits the button.
+    /// </summary>
+    private int PickPose(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, AttackHeight want)
+    {
+        float dist = NearestOpponent(e, out Entity nearest);
+        bool down = nearest != Entity.Null && IsDown(nearest) && dist <= DownKickRange;
+        if (nearest == Entity.Null) dist = -1f;
+
+        _pickPool.Clear();
+        foreach (int i in candidates)
+        {
+            if (i < 0 || i >= w.Moves.Count || w.InputOf(w.Moves[i]) != input) continue;
+            if (down && StrikeOf(w, w.Moves[i]) is not { Limb: AttackLimb.FootL or AttackLimb.FootR }) continue;
+            _pickPool.Add(i);
+        }
+        if (_pickPool.Count == 0 && down)
+            foreach (int i in candidates)
+                if (i >= 0 && i < w.Moves.Count && w.InputOf(w.Moves[i]) == input) _pickPool.Add(i);
+        if (_pickPool.Count == 0) return -1;
+
+        // Distance first: the moves made for where the opponent is (in their range window, and near their strike
+        // distance). None: the ones whose strike distance is nearest.
+        _pickNear.Clear();
+        float Gap(int i)
+        {
+            var m = w.Moves[i];
+            if (dist < 0f) return 0f;
+            if (m.HasRange && (dist < m.MinRange || dist > m.MaxRange)) return MathF.Min(MathF.Abs(dist - m.MinRange), MathF.Abs(dist - m.MaxRange)) + StrikeDistanceTolerance;
+            var s = StrikeOf(w, m);
+            float d = s != null ? StrikeDistance(s) : 0f;
+            return d <= 0f ? 0f : MathF.Max(0f, MathF.Abs(dist - d) - StrikeDistanceTolerance);
+        }
+        float bestGap = float.MaxValue;
+        foreach (int i in _pickPool) bestGap = MathF.Min(bestGap, Gap(i));
+        foreach (int i in _pickPool) if (Gap(i) <= bestGap + 1e-4f) _pickNear.Add(i);
+
+        // Then the band, then the shared random.
+        ref var a = ref e.Get<CombatActionComponent>();
+        EnsureSeed(e, ref a);
+        int pick = TargetBands.PickRandom(_pickNear, i => StrikeOf(w, w.Moves[i]) is { } s ? StrikeBand(s) : AttackHeight.Mid, null, want, ref a.Random, out var band);
+        if (pick < 0) return -1;
+        int chosen = _pickNear[pick];
+        int drawn = 0;
+        foreach (int i in _pickNear)
+            if (TargetBands.Steps(StrikeOf(w, w.Moves[i]) is { } s ? StrikeBand(s) : AttackHeight.Mid, want) == TargetBands.Steps(band, want)) drawn++;
+        LastStrikePick = (w.Moves[chosen].Name, want, band, _pickNear.Count, drawn);
+        return chosen;
+    }
+
+    // =========================================================================================================
+    // Aim and sweep of a strike pose's limbs
+    // =========================================================================================================
+
+    /// <summary>The vital spot a strike pose goes for: the move's own aim when it is in the pose's band, else the band's.</summary>
+    public static string PoseSpot(AttackDefinition atk, PoseStrike strike)
+    {
+        if (!string.IsNullOrEmpty(atk.Aim) && TargetBands.SpotBand(atk.Aim) == strike.Band && TargetBands.VitalSpots.Contains(atk.Aim)) return atk.Aim!;
+        bool leg = strike.Effectors.Count > 0 && strike.Effectors.All(x => x.Bone.StartsWith("foot", StringComparison.Ordinal) || x.Bone.StartsWith("shin", StringComparison.Ordinal));
+        return TargetBands.BandSpot(strike.Band, leg);
+    }
+
+    /// <summary>
+    /// The aim of a strike pose (true: handled): the vital spot followed through the windup (or the first part of a strike
+    /// thrown straight from a pose), held once the blow is out; the weight eases in the same way as the single-limb aim.
+    /// </summary>
+    private bool StepPoseAim(Entity e, ref CombatActionComponent a, AttackDefinition atk, Entity target, bool direct, float dt)
+    {
+        var strike = PoseStrikeOf(atk);
+        if (strike == null) { a.PoseAim = false; return false; }
+        a.AimOffset = Vector3.Zero;
+        if (a.State != CombatActionState.Windup && !direct && a.PoseAim) return true; // committed
+        string spot = a.AimOverride ?? PoseSpot(atk, strike);
+        if (!TryVitalPoint(target, spot, atk, out var vital))
+        {
+            a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
+            return true;
+        }
+        a.AimPoint = vital;
+        a.AimBone = spot;
+        a.PoseAim = true;
+        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
+        if (a.Countering || (a.State != CombatActionState.Windup && !direct)) progress = 1f;
+        a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
+        var t = e.Get<TransformComponent>();
+        LastAim = (e, spot, vital, t.Position);
+        return true;
+    }
+
+    /// <summary>Where a strike pose's limb is being sent (world): the vital spot plus its offset in the attacker's frame.</summary>
+    public static Vector3D<double> PoseAimTarget(Entity rig, in CombatActionComponent a, PoseStrikeEffector limb) =>
+        a.AimPoint + Vector3.Transform(limb.Offset, rig.Get<TransformComponent>().Rotation).ToDouble();
+
+    /// <summary>The bones IK can move onto a target (the ends of the arm and leg chains).</summary>
+    public static bool Steerable(string bone) => bone is "hand.L" or "hand.R" or "foot.L" or "foot.R";
+
+    /// <summary>Hit radius of a striking bone: a foot is broad, an elbow, knee or head a little broader than a fist.</summary>
+    private float BoneSweepRadius(string bone) =>
+        bone.StartsWith("foot", StringComparison.Ordinal) ? UnarmedSweepRadius * 1.75f
+        : bone == "head" || bone.StartsWith("forearm", StringComparison.Ordinal) || bone.StartsWith("shin", StringComparison.Ordinal) ? UnarmedSweepRadius * 1.4f
+        : UnarmedSweepRadius;
+
+    /// <summary>The active window's hit test of a strike pose: every limb it stores is swept (true: handled).</summary>
+    private bool SweepPoseStrike(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing)
+    {
+        var strike = PoseStrikeOf(atk);
+        if (strike == null || atk.HasChain) return false;
+        LastStrikeBones.Clear();
+        bool any = false;
+        foreach (var limb in strike.Effectors)
+        {
+            if (!_attackAnim.TryStrikeBone(e, atk, a, limb, out var root, out var tip)) continue;
+            any = true;
+            LastStrikeBones.Add(limb.Bone);
+            // The blow is the fist (foot, elbow...) and the part of the limb just behind it.
+            root = root + (tip - root) * 0.5;
+            var key = (e, limb.Bone);
+            if (_lastBoneTip.TryGetValue(key, out var prev) && _dt > 1e-4f) _tipVelocity[e] = ((tip - prev) / _dt).ToFloat();
+            bool hit = Cast(e, ref a, w, atk, root, tip, facing, BoneSweepRadius(limb.Bone));
+            if (!hit && _lastBoneTip.TryGetValue(key, out var last)) Cast(e, ref a, w, atk, last, tip, facing, BoneSweepRadius(limb.Bone));
+            _lastBoneTip[key] = tip;
+        }
+        return any;
+    }
+}

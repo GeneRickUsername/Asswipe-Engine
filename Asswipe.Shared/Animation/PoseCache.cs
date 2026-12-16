@@ -112,6 +112,12 @@ public sealed class PoseCache : EngineClass
                 Pole = e.Pole is { } pv ? new Vector3(-pv.X, pv.Y, pv.Z) : null,
             });
         }
+        if (source.Strike is { } strike)
+        {
+            pose.Strike = new PoseStrike { Band = strike.Band, Distance = strike.Distance };
+            foreach (var e in strike.Effectors)
+                if (e != null) pose.Strike.Effectors.Add(new PoseStrikeEffector { Bone = MirrorBoneName(e.Bone), Offset = new Vector3(-e.Offset.X, e.Offset.Y, e.Offset.Z) });
+        }
         return pose;
     }
 

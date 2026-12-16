@@ -34,6 +34,10 @@ public struct CombatActionIntent
     public int SwapStep;
     /// <summary>Direction held with the attack (move map): forward, back, left or right of the facing, or neutral.</summary>
     public Asswipe.Shared.Prototypes.Combat.MoveDirection Direction;
+    /// <summary>Where on the opponent a press wants to land (pose graph): high (the head), middle (the trunk) or low (the
+    /// groin and legs). A strike of that band is drawn from the pool, else one a band away, then two (TargetBands).
+    /// Middle by default.</summary>
+    public Asswipe.Shared.Prototypes.Combat.AttackHeight TargetHeight;
 }
 
 /// <summary>
@@ -70,6 +74,7 @@ public struct CombatActionComponent : IComponent
     /// <summary>Move-map input pressed during a move, picked from its links when it can chain.</summary>
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveInput QueuedInput;
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveDirection QueuedDirection;
+    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackHeight QueuedHeight;
     /// <summary>Bound: the other side of the bind, whether this side is the attacker, and the strike weight held.</summary>
     [YamlIgnore] public Entity BindWith;
     /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
@@ -122,6 +127,13 @@ public struct CombatActionComponent : IComponent
     /// how much of it is in (0..1; it eases in over the windup and is held once the blow is out).
     /// </summary>
     [YamlIgnore] public System.Numerics.Vector3 AimOffset;
+    /// <summary>Strike targeting of a strike pose (its <c>strike</c> limbs): the opponent's vital spot (world) the limbs
+    /// converge on, each at its own offset (see <see cref="AimWeight"/>), and whether it is in use for this blow.</summary>
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> AimPoint;
+    [YamlIgnore] public bool PoseAim;
+    /// <summary>The fighter's replicated random stream: moves are drawn from it, so every machine with the same seed picks
+    /// the same (the server sets <see cref="Asswipe.Shared.Combat.SharedRandom.Seed"/>; 0 until seeded).</summary>
+    [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
     [YamlIgnore] public float AimWeight;
     [YamlIgnore] public string? AimBone;
     /// <summary>The step-in of a kick (m): the shuffle forward made on the standing leg while the kicking leg comes up, and
@@ -162,7 +174,7 @@ public struct CombatActionComponent : IComponent
         StateTime = 0f; StateLength = 0f; ComboIndex = 0; HeavyAttack = false; ChainQueued = false; ThrowQueued = false;
         Blocking = false; BlockTime = 0f; Ducking = false; SwapTarget = -1; FireCooldown = 0f; DrawAmount = 0f;
         HitThisSwing = null; ChainCount = 0;
-        GuardRaise = 0f; QueuedInput = default; QueuedDirection = default;
+        GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = default;
         BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;

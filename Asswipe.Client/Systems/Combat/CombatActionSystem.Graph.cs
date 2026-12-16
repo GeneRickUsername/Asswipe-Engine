@@ -103,7 +103,7 @@ public sealed partial class CombatActionSystem
         var input = intent.Heavy ? MoveInput.Heavy : MoveInput.Light;
         if (pressed && a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
         {
-            a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction;
+            a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction; a.QueuedHeight = intent.TargetHeight;
         }
 
         switch (a.State)
@@ -112,7 +112,7 @@ public sealed partial class CombatActionSystem
             {
                 a.PoseFrom = a.PoseTo = guard;
                 if (!pressed || (a.Blocking && intent.Block)) return false;
-                int next = PickMove(e, w, PressPool(w, guard).ToList(), input, intent.Direction);
+                int next = PickMove(e, w, PressPool(w, guard).ToList(), input, intent.Direction, intent.TargetHeight);
                 if (next < 0) return false;
                 GoTo(e, ref a, w, next, chained: false);
                 return true;
@@ -132,7 +132,7 @@ public sealed partial class CombatActionSystem
                 LastPoseStep = (from.Name, strike.Name, t);
                 Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
-                _lastTip.Remove(e);
+                ForgetTips(e);
                 return true;
             }
 
@@ -146,14 +146,14 @@ public sealed partial class CombatActionSystem
                 // Held out for the strike's hold, then a queued press moves on to a pose from this pose's own pool.
                 if (a.ChainQueued && a.StateTime >= hold)
                 {
-                    int next = PickMove(e, w, PressPool(w, a.PoseTo).ToList(), a.QueuedInput, a.QueuedDirection);
+                    int next = PickMove(e, w, PressPool(w, a.PoseTo).ToList(), a.QueuedInput, a.QueuedDirection, a.QueuedHeight);
                     if (next >= 0) { GoTo(e, ref a, w, next, chained: true); return true; }
                 }
                 if (a.StateTime >= a.StateLength)
                 {
                     // Back where it returns to (the guard): a press that found nothing in the strike's pool starts afresh.
                     bool queued = a.ChainQueued;
-                    var qi = a.QueuedInput; var qd = a.QueuedDirection;
+                    var qi = a.QueuedInput; var qd = a.QueuedDirection; var qh = a.QueuedHeight;
                     // Back to the guard it is in, or to the other guard the strike names (it is in that one from now on).
                     var backNode = at != null ? w.ReturnNode(at, Node(w, guard)) : null;
                     int back = backNode != null ? w.PoseIndex(backNode.Name) : -1;
@@ -162,7 +162,7 @@ public sealed partial class CombatActionSystem
                     a.PoseFrom = a.PoseTo = back >= 0 ? back : guard;
                     if (queued)
                     {
-                        int next = PickMove(e, w, PressPool(w, a.PoseTo).ToList(), qi, qd);
+                        int next = PickMove(e, w, PressPool(w, a.PoseTo).ToList(), qi, qd, qh);
                         if (next >= 0) GoTo(e, ref a, w, next, chained: false);
                     }
                 }
@@ -198,7 +198,7 @@ public sealed partial class CombatActionSystem
             a.LungeExtra += a.Shuffle; a.Shuffle = a.ShuffleDone = 0f;
             Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
             (a.HitThisSwing ??= new List<Entity>()).Clear();
-            _lastTip.Remove(e);
+            ForgetTips(e);
         }
         a.PoseFrom = fromIndex;
         a.PoseTo = index;

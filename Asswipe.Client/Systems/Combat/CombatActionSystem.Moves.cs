@@ -66,10 +66,11 @@ public sealed partial class CombatActionSystem
     /// <summary>
     /// The best move among <paramref name="candidates"/> for a press: a move whose range window holds the opponent wins
     /// whatever the button; otherwise the button must match and the direction must match (exact or side beats any).
-    /// Returns -1 when none fits.
+    /// Returns -1 when none fits. A pose graph picks differently (<see cref="PickPose"/>).
     /// </summary>
-    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir)
+    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir, AttackHeight want = AttackHeight.Mid)
     {
+        if (w.IsPoseGraph) return PickPose(e, w, candidates, input, want);
         float dist = -1f;
         int best = -1;
         float bestScore = float.MinValue;
