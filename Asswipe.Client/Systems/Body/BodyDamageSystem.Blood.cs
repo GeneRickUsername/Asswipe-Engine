@@ -66,8 +66,15 @@ public sealed partial class BodyDamageSystem
     private readonly Dictionary<Entity, BloodBody> _blood = new();
     private readonly List<Entity> _bloodScratch = new();
 
-    /// <summary>Litres of blood a parcel that runs off the skin carries down to the ground (it pools there).</summary>
+    /// <summary>Least blood (litres) a drop that runs off the skin carries down to the ground (it pools there).</summary>
     public float DripOffLitres = 0.002f;
+    /// <summary>Fluid that did not fit on the skin and was thrown off as drops, in litres so far (tests, debug).</summary>
+    public float SpilledLitres { get; private set; }
+    /// <summary>Times fluid that did not fit was thrown off (tests, debug).</summary>
+    public int Spills { get; private set; }
+
+    // Where fluid was last painted on each body (mesh space): the GPU's overflow comes back without a place.
+    private readonly Dictionary<Entity, Vector3> _fluidPaintedAt = new();
     /// <summary>Parcels that ran off the skin and dripped (tests, debug).</summary>
     public int DrippedOff { get; private set; }
     /// <summary>Parcels sent off so far (tests, debug).</summary>
@@ -207,6 +214,39 @@ public sealed partial class BodyDamageSystem
         body.Sources.Add(new Source { At = at, Pending = units });
     }
 
+    private uint _bloodFrame;
+
+    /// <summary>
+    /// Throws <paramref name="units"/> of fluid (of <see cref="BodyDamageTextures.FluidFull"/> a texel) off the skin at a
+    /// mesh-space point as drops: the skin there could not hold it. They fall and pool on the ground.
+    /// </summary>
+    private void Spill(Entity entity, Vector3 meshPoint, byte fluid, float units)
+    {
+        if (!(units > 0f) || !entity.IsAlive() || !entity.Has<TransformComponent>()) return;
+        if (!entity.Has<Asswipe.Shared.Components.Mesh.RenderMeshComponent>()) return;
+        var mesh = _mesh.GetMesh(entity.Get<Asswipe.Shared.Components.Mesh.RenderMeshComponent>().MeshId);
+        if (mesh == null) return;
+        Matrix4x4 world = entity.Get<TransformComponent>().WorldMatrix.ToFloat();
+        float scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), 1e-4f);
+        var record = _bloodPass.MeshFor(mesh, scale);
+        if (record == null) return;
+        float litres = units / BodyDamageTextures.FluidFull * FilmLitresPerSquareMetre * record.TexelArea;
+        if (!(litres > 1e-6f)) return;
+        string pooled = fluid == BodyDamageTextures.FluidWater ? "Water" : ParticleSystem.VenousBlood;
+        // A few drops per millilitre, slow, off the skin and down.
+        float amount = Math.Clamp(litres * 2000f, 0f, 60f);
+        _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, amount, 0.6f, litres, pooled);
+        SpilledLitres += litres;
+        Spills++;
+    }
+
+    private static Vector3 MeshToWorld(Entity entity, Vector3 meshPoint)
+    {
+        ref readonly var transform = ref entity.Get<TransformComponent>();
+        Matrix4x4 rotScale = transform.WorldMatrix.ToFloat() with { M41 = 0, M42 = 0, M43 = 0 };
+        return Vector3.Transform(meshPoint, rotScale) + transform.WorldMatrix.GetTranslation().ToFloat();
+    }
+
     private BloodBody? BodyFor(Entity entity)
     {
         if (_blood.TryGetValue(entity, out var body)) return body;
@@ -234,20 +274,28 @@ public sealed partial class BodyDamageSystem
         _bloodPass.Gravity = Gravity;
         _bloodPass.Enabled = BloodFlow;
 
-        // Drips the GPU saw run off the skin, a few frames ago.
-        foreach (var (meshPoint, layer) in _bloodPass.TakeDrips())
+        // Drips the GPU saw run off the skin, a few frames ago, with the blood they still carried.
+        foreach (var (meshPoint, layer, volume) in _bloodPass.TakeDrips())
         {
-            foreach (var (entity, _) in _blood)
+            foreach (var (entity, body) in _blood)
             {
                 if (_textures.IndexOf(entity) != layer || !entity.IsAlive()) continue;
-                ref readonly var transform = ref entity.Get<TransformComponent>();
-                Matrix4x4 rotScale = transform.WorldMatrix.ToFloat() with { M41 = 0, M42 = 0, M43 = 0 };
-                Vector3 world = Vector3.Transform(meshPoint, rotScale) + transform.WorldMatrix.GetTranslation().ToFloat();
-                _particles.EmitBlood(world, -Vector3.UnitY, 0f, 0.2f, DripOffLitres);
+                float litres = body.Mesh != null ? volume * FilmLitresPerSquareMetre * body.Mesh.TexelArea : 0f;
+                _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, 0f, 0.2f, MathF.Max(litres, DripOffLitres));
                 DrippedOff++;
                 break;
             }
         }
+
+        // Fluid painted onto skin that was already full: it runs off as drops from where it was painted.
+        foreach (var (layer, fluid, units) in _textures.TakeFluidOverflow())
+        {
+            Entity entity = _textures.OwnerOf(layer);
+            if (!entity.IsAlive() || !_fluidPaintedAt.TryGetValue(entity, out var at)) continue;
+            Spill(entity, at, fluid, units);
+        }
+        if (_fluidPaintedAt.Count > 0 && (_bloodFrame++ & 255) == 0)
+            foreach (var gone in _fluidPaintedAt.Keys.Where(e => !e.IsAlive() || !_textures.Has(e)).ToList()) _fluidPaintedAt.Remove(gone);
 
         if (_blood.Count == 0 || !(deltaTime > 0f)) return;
         float dt = MathF.Min(deltaTime, 0.1f);

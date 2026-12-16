@@ -20,15 +20,17 @@ namespace Asswipe.Client.Graphics.Passes;
 /// <see cref="ParcelsPerBody"/> per body. Each frame every parcel is skinned with its body's palette (the same bones the
 /// g-buffer draws with), slides the way gravity pulls along that skin, fast on vertical skin and not at all on level
 /// skin, and crosses into the neighbouring triangle at an edge. Triangles are linked by position, so a parcel runs
-/// straight across UV seams. It leaves blood in its body's layer of the <see cref="Film"/> (R32_UINT, the same layers as
-/// <see cref="BodyDamageTextures"/>) at the UV it is at; a texel takes blood until it is full, then the blood runs on over
-/// it. On level skin, or when it stops getting anywhere, a parcel pools and spreads out. At an open edge of the mesh it
-/// drips off: those come back to the CPU (<see cref="TakeDrips"/>) a few frames later as drip particles.
+/// straight across UV seams. It leaves blood in its body's layer of the <see cref="BodyDamageTextures"/> array itself, at
+/// the UV it is at: the fluid amount (B) goes up and the fluid type (A) turns to blood, through the array's R32_UINT view
+/// (one packed texel per uint, added to atomically). A texel takes blood until it is full, then the blood runs on over it.
+/// On level skin, or when it stops getting anywhere, a parcel pools and spreads out. At an open edge of the mesh it drips
+/// off, and a pool that has run out of room (or out of time) with blood left throws the rest off too: those come back to
+/// the CPU (<see cref="TakeDrips"/>) a few frames later, with the blood they carry, as drip particles.
 /// </para>
 /// <para>
 /// The CPU only queues new parcels (<see cref="Emit"/>) and says which bodies are live this frame
-/// (<see cref="SetBody"/>), so the cost no longer grows with the bodies on screen. The g-buffer adds the film to the
-/// damage texture's blood (set 2, binding 4).
+/// (<see cref="SetBody"/>), so the cost no longer grows with the bodies on screen. The g-buffer reads the blood straight
+/// from the damage texture.
 /// </para>
 /// </summary>
 public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
@@ -41,8 +43,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public const int ParcelsPerBody = 64;
     public const int MaxEmitsPerFrame = 256;
     public const int MaxDripsPerFrame = 64;
-    /// <summary>Film units of a full texel (blood alpha 1).</summary>
-    public const uint Full = 4096;
+    /// <summary>Units of a full texel: the damage texture's fluid amount (B) is one byte.</summary>
+    public const uint Full = BodyDamageTextures.FluidFull;
 
     public const int MaxVertices = 1 << 18;
     public const int MaxTriangles = 1 << 18;
@@ -65,10 +67,6 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public VulkanBuffer Emits { get; private set; } = null!;
     public VulkanBuffer Drips { get; private set; } = null!;
 
-    public Image Film { get; private set; }
-    public ImageView FilmView { get; private set; }
-    public Sampler FilmSampler { get; private set; }
-    private DeviceMemory _filmMemory;
 
     private DescriptorSetLayout _setLayout;
     private PipelineLayout _pipelineLayout;
@@ -116,10 +114,9 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
 
     private readonly (Entity Entity, MeshRecord? Mesh)[] _bodies = new (Entity, MeshRecord?)[Layers];
     private readonly uint[] _generation = new uint[Layers];
-    private readonly bool[] _clear = new bool[Layers];
     private readonly List<GpuEmit> _emits = new();
     private readonly int[] _nextSlot = new int[Layers];
-    private readonly List<(Vector3 MeshPoint, int Layer)> _drips = new();
+    private readonly List<(Vector3 MeshPoint, int Layer, float Volume)> _drips = new();
     private long _lastTicks;
 
     /// <summary>Parcels emitted and drips read back so far (tests, debug).</summary>
@@ -136,111 +133,20 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         NormalMaps = _buffers.CreateBuffer((ulong)MaxNormalTexels * sizeof(uint), BufferUsageFlags.StorageBufferBit, host);
         Bodies = _buffers.CreateBuffer(_frames * (ulong)(Layers * sizeof(GpuBody)), BufferUsageFlags.StorageBufferBit, host);
         Emits = _buffers.CreateBuffer(_frames * (ulong)(MaxEmitsPerFrame * sizeof(GpuEmit)), BufferUsageFlags.StorageBufferBit, host);
-        Drips = _buffers.CreateBuffer(16 + _frames * (ulong)MaxDripsPerFrame * 16, BufferUsageFlags.StorageBufferBit, host);
+        Drips = _buffers.CreateBuffer(16 + _frames * (ulong)MaxDripsPerFrame * 32, BufferUsageFlags.StorageBufferBit, host);
         Parcels = _buffers.CreateBuffer((ulong)(Layers * ParcelsPerBody * 48), BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit,
             MemoryPropertyFlags.DeviceLocalBit);
         Bodies.GetMappedSpan<byte>().Clear();
         Drips.GetMappedSpan<byte>().Clear();
 
-        CreateFilm();
         CreatePipeline();
         CreateSet();
 
         CommandBuffer cmd = _buffers.BeginSingleTimeCommands();
         _vulkan.Vk.CmdFillBuffer(cmd, Parcels.Handle, 0, Vk.WholeSize, 0);
-        TransitionAndClearFilm(cmd);
         _buffers.EndSingleTimeCommands(cmd);
         _lastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         _initialized = true;
-    }
-
-    // =========================================================================================================
-    // Film image
-    // =========================================================================================================
-
-    private void CreateFilm()
-    {
-        var vk = _vulkan.Vk;
-        var device = _vulkan.Device;
-        ImageCreateInfo info = new()
-        {
-            SType = StructureType.ImageCreateInfo,
-            ImageType = ImageType.Type2D,
-            Format = Format.R32Uint,
-            Extent = new Extent3D(Size, Size, 1),
-            MipLevels = 1,
-            ArrayLayers = Layers,
-            Samples = SampleCountFlags.Count1Bit,
-            Tiling = ImageTiling.Optimal,
-            Usage = ImageUsageFlags.StorageBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit,
-            SharingMode = SharingMode.Exclusive,
-            InitialLayout = ImageLayout.Undefined
-        };
-        if (vk.CreateImage(device, &info, null, out Image image) != Result.Success) throw new Exception("[BloodFlowPass] Failed to create the film image.");
-        Film = image;
-        vk.GetImageMemoryRequirements(device, image, out MemoryRequirements req);
-        MemoryAllocateInfo alloc = new()
-        {
-            SType = StructureType.MemoryAllocateInfo,
-            AllocationSize = req.Size,
-            MemoryTypeIndex = _buffers.FindMemoryType(req.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit)
-        };
-        if (vk.AllocateMemory(device, &alloc, null, out _filmMemory) != Result.Success) throw new Exception("[BloodFlowPass] Failed to allocate the film.");
-        vk.BindImageMemory(device, image, _filmMemory, 0);
-
-        ImageViewCreateInfo view = new()
-        {
-            SType = StructureType.ImageViewCreateInfo,
-            Image = image,
-            ViewType = ImageViewType.Type2DArray,
-            Format = Format.R32Uint,
-            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, Layers)
-        };
-        if (vk.CreateImageView(device, &view, null, out ImageView imageView) != Result.Success) throw new Exception("[BloodFlowPass] Failed to create the film view.");
-        FilmView = imageView;
-
-        SamplerCreateInfo sampler = new()
-        {
-            SType = StructureType.SamplerCreateInfo,
-            MagFilter = Filter.Nearest,
-            MinFilter = Filter.Nearest,
-            MipmapMode = SamplerMipmapMode.Nearest,
-            AddressModeU = SamplerAddressMode.ClampToEdge,
-            AddressModeV = SamplerAddressMode.ClampToEdge,
-            AddressModeW = SamplerAddressMode.ClampToEdge,
-            MaxLod = 0f
-        };
-        if (vk.CreateSampler(device, &sampler, null, out Sampler s) != Result.Success) throw new Exception("[BloodFlowPass] Failed to create the film sampler.");
-        FilmSampler = s;
-    }
-
-    private void TransitionAndClearFilm(CommandBuffer cmd)
-    {
-        var vk = _vulkan.Vk;
-        ImageMemoryBarrier toGeneral = new()
-        {
-            SType = StructureType.ImageMemoryBarrier,
-            SrcAccessMask = 0,
-            DstAccessMask = AccessFlags.TransferWriteBit,
-            OldLayout = ImageLayout.Undefined,
-            NewLayout = ImageLayout.General,
-            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-            Image = Film,
-            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, Layers)
-        };
-        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &toGeneral);
-        ClearColorValue zero = new(0u, 0u, 0u, 0u);
-        ImageSubresourceRange all = new(ImageAspectFlags.ColorBit, 0, 1, 0, Layers);
-        vk.CmdClearColorImage(cmd, Film, ImageLayout.General, &zero, 1, &all);
-        ImageMemoryBarrier done = toGeneral with
-        {
-            SrcAccessMask = AccessFlags.TransferWriteBit,
-            DstAccessMask = AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit,
-            OldLayout = ImageLayout.General
-        };
-        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit,
-            0, 0, null, 0, null, 1, &done);
     }
 
     // =========================================================================================================
@@ -312,8 +218,11 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
 
     private bool _boundBones;
 
-    /// <summary>Points binding 2 at the g-buffer's bone palette buffer (it exists after the g-buffer pass is set up).</summary>
-    public void BindBones(VulkanBuffer bones)
+    /// <summary>
+    /// Points binding 2 at the g-buffer's bone palette buffer (it exists after the g-buffer pass is set up) and binding 6
+    /// at the damage texture array's R32_UINT view (<see cref="BodyDamageTextures.StorageView"/>), where the blood goes.
+    /// </summary>
+    public void BindBones(VulkanBuffer bones, ImageView damage)
     {
         var buffers = new[] { Vertices, Triangles, bones, Bodies, Parcels, Emits, Drips, NormalMaps };
         uint[] bindings = { 0, 1, 2, 3, 4, 5, 7, 8 };
@@ -324,7 +233,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             infos[i] = new DescriptorBufferInfo { Buffer = buffers[i].Handle, Offset = 0, Range = Vk.WholeSize };
             writes[i] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = bindings[i], DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &infos[i] };
         }
-        DescriptorImageInfo image = new() { ImageView = FilmView, ImageLayout = ImageLayout.General };
+        DescriptorImageInfo image = new() { ImageView = damage, ImageLayout = ImageLayout.General };
         writes[8] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 6, DescriptorCount = 1, DescriptorType = DescriptorType.StorageImage, PImageInfo = &image };
         _vulkan.Vk.UpdateDescriptorSets(_vulkan.Device, 9, writes, 0, null);
         _boundBones = true;
@@ -469,11 +378,13 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         if (_generation[layer] == 0) _generation[layer] = 1;
     }
 
-    /// <summary>Wipes a layer's film and drops its parcels (the layer changed hands, or its blood was washed off).</summary>
+    /// <summary>
+    /// Drops a layer's parcels (the layer changed hands, or its blood was washed off). The blood already on the skin is the
+    /// damage texture's, which wipes it itself.
+    /// </summary>
     public void ResetLayer(int layer)
     {
         if ((uint)layer >= Layers || layer == 0) return;
-        _clear[layer] = true;
         _generation[layer] = (_generation[layer] + 1) & 0xFFFFFF;
         if (_generation[layer] == 0) _generation[layer] = 1;
         _bodies[layer] = default;
@@ -491,10 +402,13 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         return true;
     }
 
-    /// <summary>Drips read back since the last call: where they left the skin (mesh space) and the body's layer.</summary>
-    public List<(Vector3 MeshPoint, int Layer)> TakeDrips()
+    /// <summary>
+    /// Drips read back since the last call: where they left the skin (mesh space), the body's layer and the blood they
+    /// carry (full texels' worth).
+    /// </summary>
+    public List<(Vector3 MeshPoint, int Layer, float Volume)> TakeDrips()
     {
-        var list = new List<(Vector3, int)>(_drips);
+        var list = new List<(Vector3, int, float)>(_drips);
         _drips.Clear();
         return list;
     }
@@ -502,7 +416,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     public Vector3 Gravity = -Vector3.UnitY;
 
     /// <summary>
-    /// Records the frame's blood: clears, new parcels, one step of every parcel. Outside any rendering pass, after the
+    /// Records the frame's blood: new parcels, one step of every parcel. Outside any rendering pass, after the
     /// bone palettes are written and before the g-buffer pass. The frame's fence must have been waited on.
     /// </summary>
     public void Record(CommandBuffer cmd, uint frameIndex)
@@ -519,33 +433,15 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         uint dripCount = Math.Min(counts[(int)region], MaxDripsPerFrame);
         if (dripCount > 0)
         {
-            var slots = Drips.GetMappedSpan<Vector4>().Slice(1 + (int)region * MaxDripsPerFrame, (int)dripCount);
-            foreach (var d in slots) _drips.Add((new Vector3(d.X, d.Y, d.Z), (int)d.W));
+            var slots = Drips.GetMappedSpan<Vector4>().Slice(1 + (int)region * MaxDripsPerFrame * 2, (int)dripCount * 2);
+            for (int k = 0; k < (int)dripCount; k++)
+            {
+                Vector4 d = slots[k * 2], v = slots[k * 2 + 1];
+                _drips.Add((new Vector3(d.X, d.Y, d.Z), (int)d.W, v.X / Full));
+            }
             DripsRead += dripCount;
         }
         counts[(int)region] = 0;
-
-        // Clears.
-        bool cleared = false;
-        for (int l = 1; l < Layers; l++)
-        {
-            if (!_clear[l]) continue;
-            _clear[l] = false;
-            ClearColorValue zero = new(0u, 0u, 0u, 0u);
-            ImageSubresourceRange range = new(ImageAspectFlags.ColorBit, 0, 1, (uint)l, 1);
-            if (!cleared)
-            {
-                ImageMemoryBarrier before = FilmBarrier(AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit, AccessFlags.TransferWriteBit);
-                vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &before);
-            }
-            vk.CmdClearColorImage(cmd, Film, ImageLayout.General, &zero, 1, &range);
-            cleared = true;
-        }
-        if (cleared)
-        {
-            ImageMemoryBarrier after = FilmBarrier(AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit);
-            vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 0, null, 0, null, 1, &after);
-        }
 
         // Bodies: this frame's bone offsets and gravity in each body's mesh space.
         int bodyBase = (int)region * Layers;
@@ -590,7 +486,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             Dt = dt,
             BodyBase = (uint)bodyBase,
             EmitBase = region * MaxEmitsPerFrame,
-            DripBase = region * MaxDripsPerFrame,
+            DripBase = region * MaxDripsPerFrame * 2,
             DripRegion = region,
             DripCapacity = MaxDripsPerFrame,
             RunSpeed = RunSpeed,
@@ -601,7 +497,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             Full = Full
         };
 
-        // The previous frame's step and the fragment shader reads are done with the parcels and the film.
+        // The previous frame's step and the fragment shader reads are done with the parcels and the damage texture.
         MemoryBarrier toCompute = new()
         {
             SType = StructureType.MemoryBarrier,
@@ -629,7 +525,7 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         vk.CmdPushConstants(cmd, _pipelineLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(Push), &push);
         vk.CmdDispatch(cmd, (push.Count + 63) / 64, 1, 1);
 
-        // The g-buffer reads the film; the host reads the drips after the fence.
+        // The g-buffer reads the blood; the host reads the drips after the fence.
         MemoryBarrier toFragment = new()
         {
             SType = StructureType.MemoryBarrier,
@@ -642,45 +538,6 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
     }
 
     public long FramesRecorded { get; private set; }
-
-    private ImageMemoryBarrier FilmBarrier(AccessFlags src, AccessFlags dst) => new()
-    {
-        SType = StructureType.ImageMemoryBarrier,
-        SrcAccessMask = src,
-        DstAccessMask = dst,
-        OldLayout = ImageLayout.General,
-        NewLayout = ImageLayout.General,
-        SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
-        DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
-        Image = Film,
-        SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, Layers)
-    };
-
-    /// <summary>Reads one layer of the film back (blocking: waits for the device; tests and debug only). 1.0 = full.</summary>
-    public float[] ReadLayer(int layer)
-    {
-        var result = new float[Size * Size];
-        if (!_initialized || (uint)layer >= Layers) return result;
-        var vk = _vulkan.Vk;
-        vk.DeviceWaitIdle(_vulkan.Device);
-        using var staging = _buffers.CreateBuffer((ulong)(Size * Size * 4), BufferUsageFlags.TransferDstBit,
-            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
-        CommandBuffer cmd = _buffers.BeginSingleTimeCommands();
-        ImageMemoryBarrier before = FilmBarrier(AccessFlags.ShaderWriteBit | AccessFlags.ShaderReadBit, AccessFlags.TransferReadBit);
-        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &before);
-        BufferImageCopy copy = new()
-        {
-            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, (uint)layer, 1),
-            ImageExtent = new Extent3D(Size, Size, 1)
-        };
-        vk.CmdCopyImageToBuffer(cmd, Film, ImageLayout.General, staging.Handle, 1, &copy);
-        ImageMemoryBarrier after = FilmBarrier(AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit);
-        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &after);
-        _buffers.EndSingleTimeCommands(cmd);
-        var data = staging.GetMappedSpan<uint>();
-        for (int i = 0; i < result.Length; i++) result[i] = data[i] / (float)Full;
-        return result;
-    }
 
     /// <summary>Every live parcel (blocking readback; tests and debug only): its body's layer, where it is, pooled or running.</summary>
     public List<(int Layer, uint Triangle, float B1, float B2, bool Pooled, float Volume)> ReadParcels()
@@ -715,10 +572,6 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         vk.DestroyPipelineLayout(device, _pipelineLayout, null);
         vk.DestroyDescriptorPool(device, _pool, null);
         vk.DestroyDescriptorSetLayout(device, _setLayout, null);
-        vk.DestroySampler(device, FilmSampler, null);
-        vk.DestroyImageView(device, FilmView, null);
-        vk.DestroyImage(device, Film, null);
-        vk.FreeMemory(device, _filmMemory, null);
         Vertices.Dispose(); Triangles.Dispose(); NormalMaps.Dispose(); Bodies.Dispose(); Parcels.Dispose(); Emits.Dispose(); Drips.Dispose();
         _initialized = false;
     }

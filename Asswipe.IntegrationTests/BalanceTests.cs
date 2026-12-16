@@ -133,7 +133,7 @@ public sealed class FluidRun
     public readonly ScenarioRun Run = new("fluids", ScenarioRun.Timeout(12));
 }
 
-/// <summary>Blood in the real game: drops pooling where they land.</summary>
+/// <summary>Blood in the real game: drops pooling where they land, tiny puddles drying up, fluid on the skin.</summary>
 [Trait("Category", "Integration")]
 [Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
 public sealed class FluidTests : IClassFixture<FluidRun>
@@ -144,6 +144,12 @@ public sealed class FluidTests : IClassFixture<FluidRun>
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
 
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
+
+    [Fact] public void TinyPuddlesEvaporate() { _run.Assert("puddles.tiny-evaporate"); _run.Assert("puddles.big-stay"); }
+
+    [Fact] public void SkinFluidIsAmountInBAndTypeInA() { _run.Assert("skin.painted"); _run.Assert("skin.channels"); }
+
+    [Fact] public void SkinFluidFillsToCapacityAndOverflowsAsDrops() { _run.Assert("skin.fills-to-capacity"); _run.Assert("skin.overflow-drops"); }
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }

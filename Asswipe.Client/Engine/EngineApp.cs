@@ -191,10 +191,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         BodyDamage.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         BloodFlow = new BloodFlowPass();
         BloodFlow.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
-        BloodFlow.BindBones(GBufferPass.GlobalBoneSsbo);
+        BloodFlow.BindBones(GBufferPass.GlobalBoneSsbo, BodyDamage.StorageView);
         BodyDamage.LayerReset += BloodFlow.ResetLayer; // a layer changing hands wipes its running blood too
-        MaterialManager.InitializeSurfaceMaterials(GBufferSurfaceMaterialSet2Layout, GBufferPass.MaterialSlotSsbo, BodyDamage.Texture,
-            BloodFlow.FilmView, BloodFlow.FilmSampler);
+        MaterialManager.InitializeSurfaceMaterials(GBufferSurfaceMaterialSet2Layout, GBufferPass.MaterialSlotSsbo, BodyDamage.ImageView,
+            BodyDamage.Sampler);
         ParticlePass = new ParticleRenderPass();
         ParticlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         PuddlePass = new PuddleRenderPass();

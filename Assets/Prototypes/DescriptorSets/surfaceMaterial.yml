@@ -17,14 +17,9 @@
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: FragmentBit
-    # sampler2DArray: per-body damage textures (R damage, G dirt, B water, A blood), sampled on UV0. The layer comes from
-    # InstanceData.damageLayer (0 = none); see BodyDamageTextures.
+    # sampler2DArray: per-body damage textures (R damage, G dirt, B fluid amount, A fluid type), sampled on UV0. The layer
+    # comes from InstanceData.damageLayer (0 = none); see BodyDamageTextures. The running blood is written into B and A.
     - binding: 3
-      descriptorType: CombinedImageSampler
-      count: 1
-      stageFlags: FragmentBit
-    # usampler2DArray: blood running down each body (BloodFlowPass film, R32_UINT, 4096 = full), same layers as binding 3.
-    - binding: 4
       descriptorType: CombinedImageSampler
       count: 1
       stageFlags: FragmentBit

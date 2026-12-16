@@ -1,0 +1,54 @@
+#version 450
+// Merges a rectangle the CPU painted into a body's damage texture (BodyDamageTextures.RecordUploads).
+//
+// A texel is one packed uint (the R32_UINT view of the RGBA8 array): R damage, G dirt, B fluid amount (255 = full),
+// A fluid type (0 none, 1 water, 2 blood). The CPU owns R and G, so they replace the GPU's. B and A are fluid the CPU
+// painted since its last upload: it is added to what the texel already holds (blood that ran there, earlier paint) up to
+// full, and what does not fit is counted per layer and fluid type for the CPU to throw off the skin as drops. With flag
+// bit 0 set (a fresh or washed layer) the CPU's B and A replace the GPU's instead.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Staging { uint staging[]; };
+layout(set = 0, binding = 1, r32ui) uniform uimage2DArray damage;
+layout(std430, set = 0, binding = 2) buffer Overflow { uint overflow[]; }; // per frame region, layer and fluid type
+
+layout(push_constant) uniform Push {
+    uint layer;
+    uint x0, y0, width, height;
+    uint stagingOffset; // first uint of this rectangle (tightly packed rows)
+    uint flags;         // bit 0: set the fluid instead of adding it
+    uint overflowBase;  // this region and layer's first counter
+} pc;
+
+const uint FULL = 255u;
+const uint FLUID_TYPES = 4u;
+
+void main() {
+    uvec2 local = gl_GlobalInvocationID.xy;
+    if (local.x >= pc.width || local.y >= pc.height) return;
+    uint cpu = staging[pc.stagingOffset + local.y * pc.width + local.x];
+    ivec3 at = ivec3(int(pc.x0 + local.x), int(pc.y0 + local.y), int(pc.layer));
+
+    if ((pc.flags & 1u) != 0u) {
+        uint amount = (cpu >> 16) & 255u;
+        imageStore(damage, at, uvec4(amount == 0u ? (cpu & 0xFFFFu) : cpu, 0u, 0u, 0u));
+        return;
+    }
+
+    uint gpu = imageLoad(damage, at).r;
+    uint have = (gpu >> 16) & 255u, haveType = gpu >> 24;
+    uint add = (cpu >> 16) & 255u, addType = cpu >> 24;
+    uint put = min(add, FULL - have);
+    if (add > put && addType < FLUID_TYPES) atomicAdd(overflow[pc.overflowBase + addType], add - put);
+
+    // One fluid per texel: whichever there is more of once they mix.
+    uint type = have == 0u ? addType : haveType;
+    if (put > 0u && addType != haveType) {
+        uint mine = put, theirs = have;
+        type = mine >= theirs ? addType : haveType;
+    }
+    uint amount = have + put;
+    if (amount == 0u) type = 0u;
+    imageStore(damage, at, uvec4((cpu & 0xFFFFu) | (amount << 16) | (type << 24), 0u, 0u, 0u));
+}

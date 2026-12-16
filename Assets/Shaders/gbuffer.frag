@@ -23,11 +23,10 @@ layout(set = 2, binding = 1) uniform sampler2DArray u_SurfaceDetail;
 // Effect masks sampled on UV0. Layer 0 = dirt, layer 1 = damage.
 layout(set = 2, binding = 2) uniform sampler2DArray u_EffectMasks;
 // Per-body damage textures (BodyDamageTextures), one layer per body that was hit, sampled on UV0.
-// R = damage (cuts, scratches), G = dirt, B = water, A = blood. Layer 0 is blank and never read.
+// R = damage (cuts, scratches), G = dirt, B = fluid amount (1 = a full film), A = fluid type (FLUID_*, as a byte).
+// Blood running down the body (BloodFlowPass) is written straight into B and A. Layer 0 is blank and never read.
 layout(set = 2, binding = 3) uniform sampler2DArray u_BodyDamage;
-// Blood running down each body (BloodFlowPass, blood_flow.comp): R32_UINT, BLOOD_FULL = fully bloody. Same layers.
-layout(set = 2, binding = 4) uniform usampler2DArray u_BloodFilm;
-const float BLOOD_FULL = 4096.0;
+const uint FLUID_WATER = 1u, FLUID_BLOOD = 2u; // BodyDamageTextures.Fluid*
 
 // Keep in step with SurfaceMaterial.cs
 const uint SURFACE_FLESH   = 0u;
@@ -75,26 +74,22 @@ float effectMask(float mask, float amount) {
     return smoothstep(t, t + 0.12, mask);
 }
 
-// The running blood at this pixel, filtered by hand (integer textures are not filtered).
-float bloodFilm() {
-    vec2 p = v_UV * vec2(textureSize(u_BloodFilm, 0).xy) - 0.5;
-    ivec2 i = ivec2(floor(p));
-    vec2 f = p - vec2(i);
-    ivec2 hi = textureSize(u_BloodFilm, 0).xy - 1;
-    int l = int(v_DamageLayer);
-    float a = float(texelFetch(u_BloodFilm, ivec3(clamp(i, ivec2(0), hi), l), 0).r);
-    float b = float(texelFetch(u_BloodFilm, ivec3(clamp(i + ivec2(1, 0), ivec2(0), hi), l), 0).r);
-    float c = float(texelFetch(u_BloodFilm, ivec3(clamp(i + ivec2(0, 1), ivec2(0), hi), l), 0).r);
-    float d = float(texelFetch(u_BloodFilm, ivec3(clamp(i + ivec2(1, 1), ivec2(0), hi), l), 0).r);
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) / BLOOD_FULL;
-}
-
-// This body's damage texture at this pixel (all zero when it has none), with the running blood added to A.
+// This body's damage texture at this pixel (all zero when it has none), unpacked to R damage, G dirt, B water, A blood.
+// The fluid type can't be filtered (between blood = 2 and none = 0 lies water = 1), so the 2x2 texels a bilinear read
+// would blend are gathered, and each fluid's amount is filtered on its own from the texels that hold it.
 vec4 bodyDamage() {
     if (v_DamageLayer == 0u) return vec4(0.0);
-    vec4 bd = texture(u_BodyDamage, vec3(v_UV, float(v_DamageLayer)));
-    bd.a = min(1.0, bd.a + bloodFilm());
-    return bd;
+    vec3 at = vec3(v_UV, float(v_DamageLayer));
+    vec2 rg = texture(u_BodyDamage, at).rg;
+    vec4 amount = textureGather(u_BodyDamage, at, 2);
+    uvec4 type = uvec4(textureGather(u_BodyDamage, at, 3) * 255.0 + 0.5);
+    vec2 f = fract(v_UV * vec2(textureSize(u_BodyDamage, 0).xy) - 0.5);
+    // Gather order: (0,1), (1,1), (1,0), (0,0) of the footprint.
+    vec4 w = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+    vec4 a = amount * w;
+    float water = dot(a, vec4(equal(type, uvec4(FLUID_WATER))));
+    float blood = dot(a, vec4(equal(type, uvec4(FLUID_BLOOD))));
+    return vec4(rg, water, blood);
 }
 
 // Damage texture R is how deep the flesh is hurt, 0..1 over this many metres (BodyDamageSystem.DamageDepthMeters).
