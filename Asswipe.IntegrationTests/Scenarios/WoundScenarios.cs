@@ -1,0 +1,157 @@
+using System.Collections;
+using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.AI;
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Systems.Physics;
+using Silk.NET.Maths;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>
+/// Pressing a wound in a fight, in the Arena: a foe with a cut on its right forearm keeps its guard up and throws
+/// punches while it presses the cut. The press owns the arms: the left hand stays on the wound and the hurt right arm
+/// stays tucked in against the chest, whatever the guard and the punches want. Every check prints a RESULT line (see
+/// <see cref="WoundTests"/>).
+/// </summary>
+public static class WoundScenarios
+{
+    static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
+    static Entity Player => Sys<SinglePlayerSystem>().PlayerEntity;
+    static Vector3 Pos(Entity e) => e.Get<TransformComponent>().Position.ToFloat();
+
+    /// <summary>The hand chain's IK target and whether a layer claimed it, as the last pose evaluation left it.</summary>
+    static (Vector3 Target, bool Claimed) Chain(Entity e, string hand)
+    {
+        if (!e.Has<FabrikChainSourceComponent>()) return (Vector3.Zero, false);
+        var chains = e.Get<FabrikChainSourceComponent>().Chains;
+        if (chains == null) return (Vector3.Zero, false);
+        foreach (var c in chains)
+            if (c.EndEffectorBone == hand) return (c.TargetPosition.ToFloat(), c.Claimed);
+        return (Vector3.Zero, false);
+    }
+
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var sp = Sys<SinglePlayerSystem>();
+        bool playing = sp.Play("Arena");
+        Report.Check("arena", playing, sp.LastError ?? "");
+        if (!playing) yield break;
+        for (int i = 0; i < 60; i++) yield return null;
+
+        var p = Player;
+        Entity foe = Entity.Null;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent, CirculationComponent, NerveComponent>(), (Entity e) => { if (foe == Entity.Null) foe = e; });
+        Report.Check("foe", p != Entity.Null && foe != Entity.Null);
+        if (foe == Entity.Null) yield break;
+        foe.Remove<AiComponent>(); // the script fights for it
+        // The engine holds physics off for its first 10 s: no ragdoll bodies before then.
+        for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta) yield return null;
+
+        var spot = Pos(p) + new Vector3(-1.2f, 0, 0.9f);
+        var foeSpot = Pos(p) + new Vector3(2.4f, 0, 0);
+        void Hold()
+        {
+            BalanceScenarios.Place(p, spot, MathF.PI / 2f);
+            BalanceScenarios.Place(foe, foeSpot, -MathF.PI / 2f);
+        }
+        BalanceScenarios.Heal(foe);
+        if (foe.Get<RagdollComponent>().Mode != RagdollMode.Animated) Sys<RagdollSystem>().ExitRagdoll(foe, 0.01f);
+        for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(); foe.Get<CombatActionComponent>().Intent = default; yield return null; }
+
+        var loadout = foe.Has<LoadoutComponent>() ? foe.Get<LoadoutComponent>() : default;
+        string held = loadout.Slots != null && loadout.Current >= 0 && loadout.Current < loadout.Slots.Count ? loadout.Slots[loadout.Current].Id ?? "?" : "fists";
+        Report.Info($"foe holds {held}");
+
+        // ------------------------------------------------------------------ a cut on the right forearm
+        var forearm = BalanceScenarios.Bone(foe, "forearm.R");
+        var hand = BalanceScenarios.Bone(foe, "hand.R");
+        {
+            ref var c = ref foe.Get<CirculationComponent>();
+            c.Bleeds ??= new List<Bleed>();
+            var bleed = new Bleed
+            {
+                Id = c.NextBleedId++,
+                Kind = WoundKind.Slashing,
+                Rate = 0.03f,
+                Bone = "forearm.R",
+                Point = new Vector3D<double>(0.5 * (forearm.X + hand.X), 0.5 * (forearm.Y + hand.Y), 0.5 * (forearm.Z + hand.Z)),
+                Direction = new Vector3(1, 0, 0),
+                CutLength = 0.08f,
+            };
+            c.Bleeds.Add(bleed);
+            c.Bleeding += bleed.Rate;
+        }
+
+        // ------------------------------------------------------------------ guard and punch while pressing it
+        var nerves = Sys<NerveSystem>();
+        var care = Sys<WoundCareSystem>();
+        int frames = 0, fighting = 0, inCombat = 0, fromPress = 0, tucked = 0, holding = 0, guardClaims = 0;
+        float maxWeight = 0f, worstTuck = 0f, worstHold = 0f;
+        string tuckHand = "";
+        float punchAt = 0.6f;
+        for (float t = 0; t < 5f; t += ScenarioApp.LastDelta)
+        {
+            Hold();
+            foe.Get<CombatActionComponent>().Intent.Block = true;
+            if (t >= punchAt) { foe.Get<CombatActionComponent>().Intent.Attack = true; punchAt += 1.1f; }
+            CirculationSystem.PressWound(foe);
+            yield return null;
+
+            if (t < 1.2f) continue; // the hands get there (the press ramps in)
+            var n = foe.Get<NerveComponent>();
+            var act = foe.Get<CombatActionComponent>();
+            frames++;
+            if (act.Blocking || act.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery) fighting++;
+            if (care.InCombat(foe)) inCombat++;
+            if (n.ClutchFromPress) fromPress++;
+            maxWeight = MathF.Max(maxWeight, n.ClutchWeight);
+
+            // The hurt arm: its hand goes where the tuck sent it (in against the chest), not to the guard or a punch.
+            var tuck = nerves.LastTuck;
+            tuckHand = tuck.Hand;
+            var r = Chain(foe, "hand.R");
+            float dTuck = Vector3.Distance(r.Target, tuck.Target.ToFloat());
+            if (tuck.Hand == "hand.R" && r.Claimed && dTuck < 0.12f) tucked++;
+            worstTuck = MathF.Max(worstTuck, dTuck);
+
+            // The other hand presses the cut.
+            var l = Chain(foe, "hand.L");
+            float dHold = Vector3.Distance(l.Target, nerves.LastClutch.Wound.ToFloat());
+            if ((nerves.LastClutch.Hands & ClutchHands.Left) != 0 && l.Claimed && dHold < 0.15f) holding++;
+            worstHold = MathF.Max(worstHold, dHold);
+        }
+        foe.Get<CombatActionComponent>().Intent = default;
+
+        Report.Info($"press in a fight: {frames} frames, fighting {fighting}, in combat {inCombat}, from press {fromPress}, weight {maxWeight:0.00}; " +
+                    $"tucked {tucked} (hand {tuckHand}, worst {worstTuck:0.000} m), holding {holding} (worst {worstHold:0.000} m)");
+        Report.Check("press.in-fight", frames > 0 && fighting >= frames * 0.8f && inCombat >= frames * 0.9f, $"fighting {fighting}/{frames}, in combat {inCombat}/{frames}");
+        Report.Check("press.owns-arms", fromPress == frames && maxWeight > 0.95f, $"from press {fromPress}/{frames}, clutch weight {maxWeight:0.00}");
+        Report.Check("press.holds-wound", holding >= frames * 0.9f, $"{holding}/{frames} frames, worst {worstHold:0.000} m");
+        Report.Check("press.tucks-arm", tucked >= frames * 0.9f, $"{tucked}/{frames} frames ({tuckHand}), worst {worstTuck:0.000} m");
+
+        // ------------------------------------------------------------------ let go: the fight gets the arms back
+        float weightAfter = 1f;
+        for (float t = 0; t < 2f; t += ScenarioApp.LastDelta)
+        {
+            Hold();
+            foe.Get<CombatActionComponent>().Intent.Block = true;
+            yield return null;
+            weightAfter = foe.Get<NerveComponent>().ClutchWeight;
+        }
+        var after = foe.Get<NerveComponent>();
+        Report.Check("press.lets-go", weightAfter < 0.05f && !after.ClutchFromPress, $"clutch weight {weightAfter:0.00} 2 s after letting go");
+        foe.Get<CombatActionComponent>().Intent = default;
+    }
+}

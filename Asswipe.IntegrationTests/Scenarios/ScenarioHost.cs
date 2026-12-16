@@ -70,6 +70,7 @@ public static class Program
             "balance" => BalanceScenarios.Run(),
             "combat-pose" => CombatPoseScenarios.Run(),
             "fluids" => FluidScenarios.Run(),
+            "wounds" => WoundScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

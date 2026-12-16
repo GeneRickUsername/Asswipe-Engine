@@ -301,6 +301,8 @@ public sealed class HolsterSystem : EntitySystem
 
     private void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
     {
+        // A hand pressing a wound (or the hurt arm tucked in under it) stays there: the press owns the arm in a fight.
+        if (Asswipe.Client.Systems.Body.NerveSystem.PressHolds(e, bone == "hand.L")) return;
         if (!e.Has<FabrikChainSourceComponent>()) return;
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;

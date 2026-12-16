@@ -125,6 +125,10 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
+        ev = ev with { Stage = PoseEvaluationStage.Priority };
+        EventBus.Send(ref ev);
+        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+
         // 4. Commit before IK targets are placed, so target code reading bone transforms sees the final pose.
         Commit(rootEntity, state);
         ReleaseClaims(rootEntity);
@@ -134,6 +138,10 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
         ev = ev with { Stage = PoseEvaluationStage.IkOverrides };
+        EventBus.Send(ref ev);
+        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+
+        ev = ev with { Stage = PoseEvaluationStage.IkPriority };
         EventBus.Send(ref ev);
 
         EvaluatedRigs++;

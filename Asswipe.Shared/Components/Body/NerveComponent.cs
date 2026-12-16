@@ -66,6 +66,8 @@ public struct NerveComponent : IComponent
     [YamlIgnore] public float ClutchBlend;
     /// <summary>The clutch is a chosen press on a bleeding wound (CirculationSystem.PressWound): it holds without pain.</summary>
     [YamlIgnore] public bool ClutchPressing;
+    /// <summary>The clutch came from a press (and is still on, or fading out): it owns the arms over every combat layer.</summary>
+    [YamlIgnore] public bool ClutchFromPress;
 
     public NerveComponent()
     {
