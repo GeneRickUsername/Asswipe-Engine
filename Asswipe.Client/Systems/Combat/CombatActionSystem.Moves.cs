@@ -84,7 +84,7 @@ public sealed partial class CombatActionSystem
     /// whatever the button; otherwise the button must match and the direction must match (exact or side beats any).
     /// Returns -1 when none fits. A pose graph picks differently (<see cref="PickPose"/>).
     /// </summary>
-    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir, AttackHeight want = AttackHeight.Mid)
+    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir, AttackHeight? want = null)
     {
         if (w.IsPoseGraph) return PickPose(e, w, candidates, input, want);
         float dist = -1f;
@@ -279,6 +279,7 @@ public sealed partial class CombatActionSystem
     private static void EndMoves(ref CombatActionComponent a)
     {
         a.QueuedStart = false;
+        a.AutoSpot = null;
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
         a.HeavyAttack = false;

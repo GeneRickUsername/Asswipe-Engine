@@ -136,7 +136,7 @@ public sealed partial class CombatActionSystem
         if (StepPoseAim(e, ref a, atk, target, direct, dt)) return;
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
-        string spot = a.AimOverride ?? AimSpot(atk);
+        string spot = a.AimOverride ?? MatchedSpot(a, StrikeBand(atk)) ?? AimSpot(atk);
         // Strike lock: the spot is taken once, where it is when the move starts, and held there in the world. The limb
         // still bends onto it as the attacker's own body moves, but it no longer follows the opponent.
         Vector3D<double> vital = a.AimLockPoint;
