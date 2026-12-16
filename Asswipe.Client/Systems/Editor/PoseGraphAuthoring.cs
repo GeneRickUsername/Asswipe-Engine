@@ -105,6 +105,7 @@ public static class PoseGraphAuthoring
             if (!found.Add(node.Name)) continue;
             string patchedLine = PatchNodeLine(line, node);
             patchedLine = PatchReturnTo(patchedLine, node);
+            if (node.Stage == PoseStage.Strike) patchedLine = PatchTarget(patchedLine, node);
             lines[i] = patchedLine;
             lastItem = i;
             itemIndent = indent;
@@ -137,6 +138,7 @@ public static class PoseGraphAuthoring
         {
             if (!string.IsNullOrEmpty(n.Aim)) parts.Add($"aim: {n.Aim}");
             if (n.Height != AttackHeight.Mid) parts.Add($"height: {n.Height}");
+            if (n.StrikeOffset != System.Numerics.Vector3.Zero) parts.Add($"strikeOffset: {Vec(n.StrikeOffset)}");
             parts.Add($"speedScale: {F(n.SpeedScale)}");
             parts.Add($"damageScale: {F(n.DamageScale)}");
             parts.Add($"lunge: {F(n.Lunge)}");
@@ -147,6 +149,37 @@ public static class PoseGraphAuthoring
         if (n.Times is { Count: > 0 }) parts.Add("times: { " + string.Join(", ", n.Times.Select(kv => $"{kv.Key}: {F(kv.Value)}")) + " }");
         parts.Add("next: [" + string.Join(", ", n.Next) + "]");
         return "- { " + string.Join(", ", parts) + " }";
+    }
+
+    private static string Vec(System.Numerics.Vector3 v) =>
+        $"[{PrototypeFileWriter.F(v.X)}, {PrototypeFileWriter.F(v.Y)}, {PrototypeFileWriter.F(v.Z)}]";
+
+    /// <summary>A strike's line with its target written: <c>aim:</c>, <c>height:</c> (dropped when Mid) and
+    /// <c>strikeOffset:</c> (dropped when zero), as Auto target sets them.</summary>
+    public static string PatchTarget(string line, AttackDefinition node)
+    {
+        line = PatchField(line, "aim", string.IsNullOrEmpty(node.Aim) ? null : node.Aim, @"""?[A-Za-z0-9_.\-]+""?");
+        line = PatchField(line, "height", node.Height == AttackHeight.Mid ? null : node.Height.ToString(), @"[A-Za-z]+");
+        line = PatchField(line, "strikeOffset", node.StrikeOffset == System.Numerics.Vector3.Zero ? null : Vec(node.StrikeOffset), @"\[[^\]]*\]");
+        return line;
+    }
+
+    /// <summary>One <c>key: value</c> of a flow-map line set in place (added before <c>times:</c>/<c>next:</c>, or before the
+    /// closing brace), or taken out when <paramref name="value"/> is null.</summary>
+    public static string PatchField(string line, string key, string? value, string valuePattern)
+    {
+        string field = $@"\b{key}:\s*{valuePattern}";
+        if (Regex.IsMatch(line, field))
+        {
+            if (value != null) return Regex.Replace(line, field, $"{key}: {value}");
+            line = Regex.Replace(line, @",\s*" + field, "");
+            return Regex.Replace(line, field + @"\s*,\s*", "");
+        }
+        if (value == null) return line;
+        var m = Regex.Match(line, @"(,\s*)(times:\s*\{|next:\s*\[)");
+        if (m.Success) return line[..m.Index] + $", {key}: {value}" + line[m.Index..];
+        int close = line.LastIndexOf('}');
+        return close < 0 ? line : line[..close].TrimEnd() + $", {key}: {value} " + line[close..];
     }
 
     /// <summary>A node line with its <c>returnTo:</c> set (added before <c>next:</c> when it is not the default, dropped

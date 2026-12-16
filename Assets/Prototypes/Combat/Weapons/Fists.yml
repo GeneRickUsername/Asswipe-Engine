@@ -41,6 +41,10 @@
   # A press in the guard's pool goes to a strike or a windup; the guard and recovery poses are reached by letting go.
   # Strike fields: "limb", "aim" (vital spot the IK bends the blow onto), "power" (into a guard, times strength),
   # "bindTime" (held on the guard when strengths are equal), "bodyShare" (body mass behind the blow), "lunge".
+  # "height" (High, Mid, Low: the band of its vital spot) and "strikeOffset" ([x, y, z], attacker's frame: where the
+  # fist or foot sits off the vital spot) are set by the Pose Graph editor's Auto target from the spot nearest the posed
+  # blow; the IK lands on the opponent's spot plus that offset. A press picks the best-fitting strike of the band it wants
+  # from the pool (a middle one falls back to high, then low).
   # Clinch moves are left out while grappling is off.
   poseGraph:
   - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, times: { KickChamber: 0.5 }, next: [Jab, CrossWindup, HookWindup, KickChamber] }

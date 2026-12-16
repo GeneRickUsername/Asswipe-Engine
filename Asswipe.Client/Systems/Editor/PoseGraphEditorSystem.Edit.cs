@@ -26,7 +26,7 @@ public sealed partial class PoseGraphEditorSystem
 
     private bool _dirty;
     private string _snapshotWeapon = string.Empty;
-    private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo)> _snapshot = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo, string? Aim, AttackHeight Height, System.Numerics.Vector3 StrikeOffset)> _snapshot = new(StringComparer.Ordinal);
     private Entity _edgeLabel, _timeInput, _saveButton;
 
     /// <summary>Connection edits not yet saved (tests, the panel).</summary>
@@ -55,7 +55,7 @@ public sealed partial class PoseGraphEditorSystem
         _snapshotNodes.AddRange(w.PoseGraph);
         _snapshotWeapon = w.ID;
         foreach (var n in w.PoseGraph)
-            _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null, n.ReturnTo);
+            _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null, n.ReturnTo, n.Aim, n.Height, n.StrikeOffset);
         _dirty = false;
     }
 
@@ -250,6 +250,7 @@ public sealed partial class PoseGraphEditorSystem
             n.Next = new List<string>(s.Next);
             n.Times = s.Times != null ? new Dictionary<string, float>(s.Times) : null;
             n.ReturnTo = s.ReturnTo;
+            n.Aim = s.Aim; n.Height = s.Height; n.StrikeOffset = s.StrikeOffset;
         }
         _dirty = false;
         w.InvalidateGraph();
@@ -275,6 +276,7 @@ public sealed partial class PoseGraphEditorSystem
                 else SetStatus($"'{s}' isn't a time in seconds.");
                 return true;
             case "pg:save": Save(); return true;
+            case "pg:auto-target": AutoTargetStrikes(); return true;
             case "pg:revert": Revert(); return true;
         }
         return false;

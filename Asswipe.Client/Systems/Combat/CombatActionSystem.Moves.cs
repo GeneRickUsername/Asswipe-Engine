@@ -66,10 +66,15 @@ public sealed partial class CombatActionSystem
     /// <summary>
     /// The best move among <paramref name="candidates"/> for a press: a move whose range window holds the opponent wins
     /// whatever the button; otherwise the button must match and the direction must match (exact or side beats any).
+    /// In a pose graph, strikes that fit the press equally well are told apart by where they land
+    /// (<paramref name="want"/>, high, middle or low on the opponent): the best fit of that band, else of the next band in
+    /// <see cref="TargetBands.FallbackOrder"/> (a middle strike falls back to a high one, then a low one), the best fit
+    /// being the one whose posed blow ends nearest its vital spot on the opponent (<see cref="StrikeMisfit"/>).
     /// Returns -1 when none fits.
     /// </summary>
-    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir)
+    public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir, AttackHeight want = AttackHeight.Mid)
     {
+        _tied.Clear();
         float dist = -1f;
         int best = -1;
         float bestScore = float.MinValue;
@@ -94,10 +99,24 @@ public sealed partial class CombatActionSystem
             // A range move out of its window is only a fallback.
             if (m.HasRange) score -= 0.5f;
             scored:
-            if (score > bestScore) { bestScore = score; best = i; }
+            if (score > bestScore) { bestScore = score; best = i; _tied.Clear(); }
+            if (score == bestScore) _tied.Add(i);
         }
-        return best;
+        if (best < 0 || !w.IsPoseGraph || _tied.Count < 2) return best;
+        // Tied for the press: the best fit for the band wanted.
+        Entity target = nearest;
+        int pick = TargetBands.PickBest(_tied,
+            i => StrikeOf(w, w.Moves[i]) is { } s ? StrikeBand(s) : AttackHeight.Mid,
+            i => StrikeOf(w, w.Moves[i]) is { } s ? StrikeMisfit(e, s, target) : float.MaxValue,
+            want, out var band);
+        if (pick < 0) return best;
+        int chosen = _tied[pick];
+        var strike = StrikeOf(w, w.Moves[chosen]);
+        LastStrikePick = (w.Moves[chosen].Name, want, band, strike != null ? StrikeMisfit(e, strike, target) : 0f, _tied.Count);
+        return chosen;
     }
+
+    private readonly List<int> _tied = new();
 
     /// <summary>A move's tier in the graph (<see cref="MoveTier.Auto"/>: a starter if it starts, else a chain attack).</summary>
     public static MoveTier TierOf(AttackDefinition m) => m.Tier != MoveTier.Auto ? m.Tier : m.Start ? MoveTier.Starter : MoveTier.Chain;

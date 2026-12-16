@@ -34,6 +34,10 @@ public struct CombatActionIntent
     public int SwapStep;
     /// <summary>Direction held with the attack (move map): forward, back, left or right of the facing, or neutral.</summary>
     public Asswipe.Shared.Prototypes.Combat.MoveDirection Direction;
+    /// <summary>Where on the opponent a press wants to land (pose graph): high (the head), middle (the trunk) or low (the
+    /// groin and legs). The best-fitting strike of that band is picked from the pool, else a middle one falls back to high,
+    /// then low (TargetBands). Middle by default.</summary>
+    public Asswipe.Shared.Prototypes.Combat.AttackHeight TargetHeight;
 }
 
 /// <summary>
@@ -70,6 +74,7 @@ public struct CombatActionComponent : IComponent
     /// <summary>Move-map input pressed during a move, picked from its links when it can chain.</summary>
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveInput QueuedInput;
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveDirection QueuedDirection;
+    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackHeight QueuedHeight;
     /// <summary>Bound: the other side of the bind, whether this side is the attacker, and the strike weight held.</summary>
     [YamlIgnore] public Entity BindWith;
     /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
@@ -162,7 +167,7 @@ public struct CombatActionComponent : IComponent
         StateTime = 0f; StateLength = 0f; ComboIndex = 0; HeavyAttack = false; ChainQueued = false; ThrowQueued = false;
         Blocking = false; BlockTime = 0f; Ducking = false; SwapTarget = -1; FireCooldown = 0f; DrawAmount = 0f;
         HitThisSwing = null; ChainCount = 0;
-        GuardRaise = 0f; QueuedInput = default; QueuedDirection = default;
+        GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = default;
         BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;

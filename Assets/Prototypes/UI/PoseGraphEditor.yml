@@ -540,6 +540,17 @@
     - widget: HRow
       children:
       - widget: SmallButton
+        name: AutoTargetButton
+        components:
+        - type: WidgetRect
+          size: [272, 26]
+        - type: WidgetText
+          text: "Auto target strikes (high / mid / low)"
+        - type: WidgetClickAction
+          action: pg:auto-target
+    - widget: HRow
+      children:
+      - widget: SmallButton
         components:
         - type: WidgetRect
           size: [90, 26]
