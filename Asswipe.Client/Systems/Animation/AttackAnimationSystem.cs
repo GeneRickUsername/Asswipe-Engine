@@ -74,13 +74,10 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (rig.Has<CombatActionComponent>()) WatchTransitions(rig, rig.Get<CombatActionComponent>());
         bool moving = _fade.ContainsKey(rig) || (rig.Has<CombatActionComponent>() && Attacking(rig.Get<CombatActionComponent>().State));
         Entity head = moving ? HeadBone(rig) : Entity.Null;
-        Entity hips = moving && _bones.TryGetValue("hips", out var h) && SkeletonHierarchy.IsAlive(h) ? h : Entity.Null;
         Quaternion before = head != Entity.Null ? CharRotation(rig, head, ev.WorkingBones) : Quaternion.Identity;
-        Matrix4x4 hipsBefore = hips != Entity.Null ? RigPoseMath.CharMatrix(rig, hips, ev.WorkingBones) : Matrix4x4.Identity;
         Evaluate(ref ev);
         BlendCarry(rig, ev);
         RecordHeadOffset(rig, head, before, ev.WorkingBones);
-        RecordHipsOffset(rig, hips, hipsBefore, ev.WorkingBones);
     }
 
     // =========================================================================================================
@@ -102,34 +99,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     {
         var q = HeadOffset(rig);
         return 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * 180f / MathF.PI;
-    }
-
-    private readonly Dictionary<Entity, Matrix4x4> _hipsOffset = new();
-
-    /// <summary>
-    /// How the running move (and its crossfade) moved the hips this frame, in character space (row vectors): a point that
-    /// rides on the hips at <c>p</c> before the move's layers is at <c>p * HipsOffset</c> after them (identity when no move
-    /// is playing). The idle feet (TurnStepAnimationSystem) take it as where they want to stand, so a move that twists,
-    /// shifts or drives the hips makes the planted feet shuffle after them.
-    /// </summary>
-    public Matrix4x4 HipsOffset(Entity rig) => _hipsOffset.TryGetValue(rig, out var m) ? m : Matrix4x4.Identity;
-
-    /// <summary>How far (m) the move moved the hips this frame, and how far it turned them (degrees; tests, debug).</summary>
-    public (float Shift, float Turn) HipsOffsetSize(Entity rig)
-    {
-        if (!_hipsOffset.TryGetValue(rig, out var m) || !Matrix4x4.Decompose(m, out _, out var r, out var t)) return (0f, 0f);
-        return (t.Length(), 2f * MathF.Acos(Math.Clamp(MathF.Abs(r.W), 0f, 1f)) * 180f / MathF.PI);
-    }
-
-    private void RecordHipsOffset(Entity rig, Entity hips, Matrix4x4 before, Dictionary<string, BonePoseSample> working)
-    {
-        if (hips == Entity.Null || !Matrix4x4.Invert(before, out var inverse)) { _hipsOffset.Remove(rig); return; }
-        Matrix4x4 delta = inverse * RigPoseMath.CharMatrix(rig, hips, working);
-        // Rigid part only (a pose's scale keys don't move the feet).
-        if (!Matrix4x4.Decompose(delta, out _, out var r, out var t) || !float.IsFinite(r.W) || !float.IsFinite(t.X + t.Y + t.Z)
-            || (MathF.Abs(r.W) > 0.99999f && t.LengthSquared() < 1e-8f)) { _hipsOffset.Remove(rig); return; }
-        if (_hipsOffset.Count > 512) _hipsOffset.Clear();
-        _hipsOffset[rig] = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(r)) * Matrix4x4.CreateTranslation(t);
     }
 
     private Entity HeadBone(Entity rig)

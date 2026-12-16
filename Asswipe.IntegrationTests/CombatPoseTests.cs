@@ -28,9 +28,11 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void CrossKeepsItsHeadOffset() { _run.Assert("cross.head-offset"); _run.Assert("cross.head-follows-move"); }
 
-    [Fact] public void MovesCarryTheFeetWithTheHips() { _run.Assert("jab.hips-carry"); _run.Assert("cross.hips-carry"); }
+    [Fact] public void AlternateGuardKeepsItsHipTurn() { _run.Assert("guardalt.active"); _run.Assert("guardalt.hips"); }
 
-    [Fact] public void FeetShuffleAfterTheHips() { _run.Assert("jab.shuffle"); _run.Assert("cross.shuffle"); }
+    [Fact] public void AlternateGuardFeetTakeItsStance() => _run.Assert("guardalt.stance-feet");
+
+    [Fact] public void MovingInTheCombatStanceShuffles() => _run.Assert("shuffle.forward");
 
     [Fact] public void HeadOffsetLetsGoAfterTheMove() { _run.Assert("jab.offset-clears"); _run.Assert("cross.offset-clears"); }
 
