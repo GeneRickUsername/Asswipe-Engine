@@ -33,14 +33,14 @@ public static class BalanceScenarios
     static Entity Player => Sys<SinglePlayerSystem>().PlayerEntity;
     static Vector3 Pos(Entity e) => e.Get<TransformComponent>().Position.ToFloat();
 
-    static Vector3 Bone(Entity e, string bone)
+    internal static Vector3 Bone(Entity e, string bone)
     {
         var map = new Dictionary<string, Entity>(StringComparer.Ordinal);
         SkeletonHierarchy.BuildBoneNameMap(e, map);
         return SkeletonHierarchy.ComputeWorldMatrix(map[bone]).GetTranslation().ToFloat();
     }
 
-    static void Place(Entity e, Vector3 at, float yaw)
+    internal static void Place(Entity e, Vector3 at, float yaw)
     {
         ref var t = ref e.Get<TransformComponent>();
         t.Position = new Vector3D<double>(at.X, at.Y, at.Z);
@@ -51,7 +51,7 @@ public static class BalanceScenarios
         if (!e.Has<TransformDirtyComponent>()) e.Add(new TransformDirtyComponent());
     }
 
-    static void Heal(Entity e)
+    internal static void Heal(Entity e)
     {
         Sys<DamageSystem>().Restore(e);
         Sys<BodySystem>().Restore(e);
