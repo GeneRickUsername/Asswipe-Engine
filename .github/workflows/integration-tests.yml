@@ -60,6 +60,8 @@ jobs:
       - name: Run integration tests
         run: |
           set -o pipefail
+          # Silk.NET doesn't find the bundled native libraries (GLFW, Assimp, shaderc) on the runner; let the loader find them by name.
+          export LD_LIBRARY_PATH="$PWD/Asswipe.IntegrationTests/bin/Debug/net10.0/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           ldd Asswipe.IntegrationTests/bin/Debug/net10.0/runtimes/linux-x64/native/libglfw.so.3 || true
           dotnet Asswipe.IntegrationTests/bin/Debug/net10.0/Asswipe.IntegrationTests.dll -probe || true
           dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj --no-build \
