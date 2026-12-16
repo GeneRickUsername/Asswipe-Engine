@@ -69,6 +69,7 @@ public static class Program
         {
             "balance" => BalanceScenarios.Run(),
             "fluids" => FluidScenarios.Run(),
+            "wounds" => WoundScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

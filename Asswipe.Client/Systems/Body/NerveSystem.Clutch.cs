@@ -97,6 +97,7 @@ public sealed partial class NerveSystem
         n.ClutchPoint = local;
         n.ClutchNormal = normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : Vector3.UnitZ;
         n.ClutchHold = MathF.Max(n.ClutchHold, hold);
+        n.ClutchFromPress = pressing;
     }
 
     /// <summary>Which bleed each pressing character's hands are on (so a held press does not restart every frame).</summary>
@@ -166,6 +167,8 @@ public sealed partial class NerveSystem
         float rate = holding ? 5f : 1.6f;
         n.ClutchWeight += Math.Clamp(target - n.ClutchWeight, -rate * dt, rate * dt);
         if (n.ClutchWeight <= 0f && !holding) n.Clutch = ClutchHands.None;
+        if (n.ClutchPressing) n.ClutchFromPress = true;
+        if (n.Clutch == ClutchHands.None) n.ClutchFromPress = false;
         n.ClutchBlend = MathF.Min(1f, n.ClutchBlend + dt / ClutchMoveSeconds);
         if (n.ClutchBlend >= 1f) n.PrevClutch = ClutchHands.None;
     }
@@ -173,10 +176,23 @@ public sealed partial class NerveSystem
     /// <summary>Seconds the hands take to move from one clutched wound to a newer one.</summary>
     public const float ClutchMoveSeconds = 0.3f;
 
+    /// <summary>
+    /// Whether a wound press owns this arm now (the pressing hand, or the hurt arm tucked in while the other hand presses
+    /// it): combat layers that drive the hands after the pose (guard, weapon grip, holstering) leave it alone.
+    /// </summary>
+    public static bool PressHolds(Entity rig, bool left)
+    {
+        if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<NerveComponent>()) return false;
+        ref readonly var n = ref rig.Get<NerveComponent>();
+        if (!n.ClutchFromPress || n.Clutch == ClutchHands.None || n.ClutchWeight <= 0.001f || string.IsNullOrEmpty(n.ClutchBone)) return false;
+        if ((n.Clutch & (left ? ClutchHands.Left : ClutchHands.Right)) != 0) return true;
+        return WoundReach.RegionOf(n.ClutchBone) == WoundRegion.Arm && n.ClutchBone.EndsWith(left ? ".L" : ".R", StringComparison.Ordinal);
+    }
+
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage is not (PoseEvaluationStage.Overlay or PoseEvaluationStage.IkOverrides)) return;
+        if (ev.Stage is not (PoseEvaluationStage.Overlay or PoseEvaluationStage.IkOverrides or PoseEvaluationStage.Priority or PoseEvaluationStage.IkPriority)) return;
         Entity rig = ev.RootEntity;
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
@@ -186,10 +202,17 @@ public sealed partial class NerveSystem
             return;
         }
 
-        SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
-        if (!_clutchBones.TryGetValue(n.ClutchBone, out var woundBone)) { if (ev.Stage == PoseEvaluationStage.IkOverrides) ClearPoles(rig); return; }
+        // A press (chosen, not a flinch from pain) goes last, over strikes, guards and clinches: the hands stay on the
+        // wound and the hurt arm stays tucked in during a fight. A pain clutch stays in the Overlay with the other layers.
+        bool late = n.ClutchFromPress;
+        var poseStage = late ? PoseEvaluationStage.Priority : PoseEvaluationStage.Overlay;
+        var ikStage = late ? PoseEvaluationStage.IkPriority : PoseEvaluationStage.IkOverrides;
+        if (ev.Stage != poseStage && ev.Stage != ikStage) return;
 
-        if (ev.Stage == PoseEvaluationStage.Overlay) PoseClutch(rig, n, woundBone, ev);
+        SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
+        if (!_clutchBones.TryGetValue(n.ClutchBone, out var woundBone)) { if (ev.Stage == ikStage) ClearPoles(rig); return; }
+
+        if (ev.Stage == poseStage) PoseClutch(rig, n, woundBone, ev);
         else PlaceClutchTargets(rig, n, ev);
     }
 

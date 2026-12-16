@@ -18,6 +18,12 @@ public enum PoseEvaluationStage : byte
     Overlay,
 
     /// <summary>
+    /// After every Overlay handler, before the pose is committed: layers that must win over all the others whatever order
+    /// their handlers run in (a wound being pressed owns the arms over strikes, guards and clinches).
+    /// </summary>
+    Priority,
+
+    /// <summary>
     /// The pose is final: place IK effector targets from it (ProceduralLocomotionSystem writes FabrikChainSource targets).
     /// Do not change <see cref="PoseEvaluationEvent.WorkingBones"/> here. FABRIKSolverSystem solves them in PostPhysics.
     /// </summary>
@@ -27,7 +33,10 @@ public enum PoseEvaluationStage : byte
     /// After every IkTargets handler: override layers (maneuvers, attacks, turn stepping) move the targets locomotion placed.
     /// Handlers within one stage run in reflection order, so anything that must win over the gait's targets goes here.
     /// </summary>
-    IkOverrides
+    IkOverrides,
+
+    /// <summary>After every IkOverrides handler: the IK side of <see cref="Priority"/> (its limbs' targets go last).</summary>
+    IkPriority
 }
 
 /// <summary>
