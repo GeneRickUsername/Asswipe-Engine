@@ -17,12 +17,21 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public static class RigPoseMath
 {
-    /// <summary>Bones above the hips: spine, chest, neck, head, shoulders, arms, hands.</summary>
+    /// <summary>Bones above the hips: spine, chest, neck, head, shoulders, arms, hands and fingers.</summary>
     public static bool IsUpperBody(string bone) =>
         bone.StartsWith("spine", StringComparison.Ordinal) || bone.StartsWith("chest", StringComparison.Ordinal) ||
         bone.StartsWith("neck", StringComparison.Ordinal) || bone.StartsWith("head", StringComparison.Ordinal) ||
         bone.StartsWith("shoulder", StringComparison.Ordinal) || bone.StartsWith("upper_arm", StringComparison.Ordinal) ||
-        bone.StartsWith("forearm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal);
+        bone.StartsWith("forearm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal) ||
+        IsFinger(bone);
+
+    /// <summary>
+    /// Finger bones (f_index.01.L .. f_pinky.03.R, thumb.01.L .., palm.*): the hand shape a pose bakes in (Hand_Fist on
+    /// the attack poses). Part of the upper body, so a punch's fist comes with its arm instead of the hand staying open.
+    /// </summary>
+    public static bool IsFinger(string bone) =>
+        bone.StartsWith("f_", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal) ||
+        bone.StartsWith("palm", StringComparison.Ordinal);
 
     /// <summary>The legs: thighs, shins, feet, toes.</summary>
     public static bool IsLowerBody(string bone) =>

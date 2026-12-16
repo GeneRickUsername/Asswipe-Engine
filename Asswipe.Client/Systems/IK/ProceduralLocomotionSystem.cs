@@ -206,6 +206,10 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     private void ApplySideStep(Entity rig, ref ProceduralLocomotionComponent loco, in PoseEvaluationEvent ev)
     {
         float weight = 0f;
+        // Squared up in the combat stance, every direction is the shuffle (the feet step apart and together along the
+        // movement, the stance kept), never the forward walk cycle swinging the hips and thighs.
+        bool combat = rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>()
+            && rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().SquaredUp;
         if (loco.StrideAmount > 1e-3f && rig.Has<TransformComponent>() && loco.MoveDirection.LengthSquared() > 1e-6f)
         {
             Vector3 local = Vector3.Transform(loco.MoveDirection, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation));
@@ -217,6 +221,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 float t = Math.Clamp((side - 0.42f) / (0.9f - 0.42f), 0f, 1f);
                 weight = t * t * (3f - 2f * t) * Math.Clamp(loco.StrideAmount, 0f, 1f) * Math.Clamp(loco.GaitWeight, 0f, 1f);
             }
+            if (combat) weight = MathF.Max(weight, Math.Clamp(loco.StrideAmount, 0f, 1f) * Math.Clamp(loco.GaitWeight, 0f, 1f));
         }
         // Eased, so turning from a strafe into a walk doesn't snap the legs.
         float prev = SideStepWeight.TryGetValue(rig, out var p) ? p : 0f;
@@ -355,8 +360,46 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             }
         }
 
+        ApplyGuardStance(rootEntity, ref chainSource, boneLookup, working, rest, rootRot);
         ApplySurface(rootEntity, ref loco, ref chainSource, boneLookup, working, rootPos, rootRot, dt);
         ApplyHeadLook(rootEntity, ref loco, ref chainSource, boneLookup, working, rest, rootRot, dt);
+    }
+
+    [Dependency] private Asswipe.Client.Systems.Animation.ManeuverAnimationSystem _maneuvers = default!;
+
+    /// <summary>Last guard stance shift of the feet per rig (m, largest foot; tests, debug).</summary>
+    public readonly Dictionary<Entity, float> LastStanceShift = new();
+
+    /// <summary>
+    /// The guard's stance (a guard pose that places the feet, Atk_GuardAlt's bladed side-on stance): each foot target is
+    /// moved across the ground by how far the posed foot sits from the rest pose's foot, so the stride steps around the
+    /// stance instead of around the feet-together rest, and standing still the feet stay where the guard puts them
+    /// (TurnStepAnimationSystem steps them there).
+    /// </summary>
+    private void ApplyGuardStance(Entity rig, ref FabrikChainSourceComponent source, Dictionary<string, Entity> bones,
+        Dictionary<string, BonePoseSample> working, IReadOnlyDictionary<string, BonePoseSample>? rest, Quaternion rootRot)
+    {
+        if (rest == null || _maneuvers.GuardWeight(rig) <= 0.001f) { LastStanceShift.Remove(rig); return; }
+        if (!rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() || !rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().SquaredUp)
+        { LastStanceShift.Remove(rig); return; }
+        var restPose = rest as Dictionary<string, BonePoseSample> ?? new Dictionary<string, BonePoseSample>(rest);
+        Vector3 scale = rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Scale : Vector3.One;
+        float largest = 0f;
+        foreach (var limb in _placed)
+        {
+            if (!limb.Foot || !bones.TryGetValue(limb.Bone, out var foot) || !SkeletonHierarchy.IsAlive(foot)) continue;
+            Vector3 shift = Asswipe.Client.Systems.Animation.RigPoseMath.CharPosition(rig, foot, working)
+                          - Asswipe.Client.Systems.Animation.RigPoseMath.CharPosition(rig, foot, restPose);
+            shift.Y = 0f; // across the ground; the gait and the surface keep the height
+            shift *= scale;
+            if (!FabrikSolver.IsFinite(shift)) continue;
+            var spec = source.Chains[limb.Chain];
+            spec.TargetPosition += Vector3.Transform(shift, rootRot).ToDouble();
+            source.Chains[limb.Chain] = spec;
+            largest = MathF.Max(largest, shift.Length());
+        }
+        LastStanceShift[rig] = largest;
+        if (LastStanceShift.Count > 512) LastStanceShift.Clear();
     }
 
     /// <summary>The procedural limp: shortest share of the stride a useless leg keeps (it takes this much less), its
