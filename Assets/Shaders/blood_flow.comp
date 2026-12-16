@@ -2,9 +2,11 @@
 // Blood running down the skin (BloodFlowPass). Every parcel of blood is a point on the body's surface: a triangle and
 // barycentric coordinates. Each frame it is skinned with the body's palette, slides along the triangle the way gravity
 // pulls across that skin, and crosses into the neighbouring triangle at an edge (the adjacency is welded by position, so
-// UV seams do not stop it). Where it goes it leaves blood in the body's film layer at the UV it is at, until the texels
-// there are full and the blood runs on over them. On skin too level to run on it pools, spreading out around where it
-// stopped. At an open edge of the mesh it drips off: the CPU reads those back and emits drip particles.
+// UV seams do not stop it). Where it goes it leaves blood in the body's layer of the damage texture at the UV it is at
+// (fluid amount in B, fluid type in A; see BodyDamageTextures), until the texels there are full and the blood runs on over
+// them. On skin too level to run on it pools, spreading out around where it stopped. At an open edge of the mesh it drips
+// off, and a pool with no room left (or out of time) throws what it still carries off as well: the CPU reads those back,
+// with the blood they carry, and emits drip particles.
 //
 // mode 0: write this frame's new parcels (emits) into their slots. mode 1: step every parcel.
 
@@ -27,9 +29,9 @@ struct Body {
 struct Parcel {
     uint tri;       // within its mesh
     float b1, b2;   // barycentrics of vertices 1 and 2
-    float volume;   // film units (FULL = one full texel)
+    float volume;   // fluid units (FULL = one full texel)
     float age;
-    uint body;      // film layer; 0 = free slot
+    uint body;      // damage texture layer; 0 = free slot
     uint flags;     // bit 0 pooled; bits 8.. generation of its body
     float depth;    // furthest along gravity so far (m)
     float stuck;    // seconds without getting further
@@ -50,8 +52,10 @@ layout(std430, set = 0, binding = 2) readonly buffer Bones { mat4 bones[]; };
 layout(std430, set = 0, binding = 3) readonly buffer Bodies { Body bodies[]; };
 layout(std430, set = 0, binding = 4) buffer Parcels { Parcel parcels[]; };
 layout(std430, set = 0, binding = 5) readonly buffer Emits { Emit emits[]; };
-layout(set = 0, binding = 6, r32ui) uniform uimage2DArray film;
-layout(std430, set = 0, binding = 7) buffer Drips { uint dripCounts[4]; vec4 drips[]; }; // a counter and a slice of drips per frame region
+// The body damage texture array, one packed RGBA8 texel per uint: R damage, G dirt, B fluid amount, A fluid type.
+layout(set = 0, binding = 6, r32ui) uniform uimage2DArray damage;
+// A counter and a slice of drips per frame region; a drip is two vec4s: (mesh point, layer) and (blood it carries, 0, 0, 0).
+layout(std430, set = 0, binding = 7) buffer Drips { uint dripCounts[4]; vec4 drips[]; };
 layout(std430, set = 0, binding = 8) readonly buffer NormalMaps { uint normalTexels[]; };
 
 layout(push_constant) uniform Push {
@@ -65,15 +69,16 @@ layout(push_constant) uniform Push {
     uint dripCapacity;
     float runSpeed;     // m/s on vertical skin
     float poolSlope;    // sine of the tilt under which blood pools
-    float trail;        // film units a texel keeps from a parcel crossing it
+    float trail;        // fluid units a texel keeps from a parcel crossing it
     float stuckSeconds;
     float life;         // seconds a parcel lives
-    float full;         // film units of a full texel
+    float full;         // fluid units of a full texel (255: B is one byte)
     float pad0, pad1;
 } pc;
 
 const uint NONE = 0xFFFFFFFFu;
 const int SIZE = 512;
+const uint FLUID_BLOOD = 2u; // BodyDamageTextures.FluidBlood
 
 vec3 skin(uint vi, uint boneOffset, out vec3 normal, out vec2 uv) {
     MeshVertex v = verts[vi];
@@ -126,24 +131,36 @@ vec3 bentNormal(Body b, Tri t, vec2 uv) {
     return normalize(mix(t.n, n, b.params.x));
 }
 
-// Leaves up to `want` film units at uv (over the 2x2 texels bilinear filtering reads there), never filling a texel past
+// Adds `add` units of blood to one texel, never past full: returns what it took. The texel's other channels stay as they
+// are; its fluid turns to blood once there is more blood in it than whatever was there.
+uint addBlood(ivec3 at, uint add) {
+    uint cap = uint(pc.full);
+    uint packed = imageLoad(damage, at).r;
+    for (int tries = 0; tries < 8; tries++) {
+        uint have = (packed >> 16) & 255u, type = packed >> 24;
+        uint put = min(add, cap - min(have, cap));
+        if (put == 0u) return 0u;
+        uint blood = put + (type == FLUID_BLOOD ? have : 0u), other = type == FLUID_BLOOD ? 0u : have;
+        uint newType = blood >= other ? FLUID_BLOOD : type;
+        uint next = (packed & 0xFFFFu) | ((have + put) << 16) | (newType << 24);
+        uint was = imageAtomicCompSwap(damage, at, packed, next);
+        if (was == packed) return put;
+        packed = was; // someone else got there first: try again on what is there now
+    }
+    return 0u;
+}
+
+// Leaves up to `want` fluid units at uv (over the 2x2 texels bilinear filtering reads there), never filling a texel past
 // full. Returns what it left.
 float deposit(uint layer, vec2 uv, float want) {
     vec2 p = uv * float(SIZE) - 0.5;
     ivec2 base = ivec2(floor(p));
     float left = 0.0;
+    uint each = uint(max(want * 0.25, 0.0) + 0.5);
+    if (each == 0u) return 0.0;
     for (int k = 0; k < 4; k++) {
         ivec2 c = clamp(base + ivec2(k & 1, k >> 1), ivec2(0), ivec2(SIZE - 1));
-        uint add = uint(max(want * 0.25, 0.0));
-        if (add == 0u) continue;
-        uint old = imageAtomicAdd(film, ivec3(c, int(layer)), add);
-        uint cap = uint(pc.full);
-        if (old + add > cap) {
-            uint over = min(old + add - cap, add);
-            imageAtomicAdd(film, ivec3(c, int(layer)), uint(-int(over)));
-            add -= over;
-        }
-        left += float(add);
+        left += float(addBlood(ivec3(c, int(layer)), each));
     }
     return left;
 }
@@ -156,6 +173,16 @@ float hash01(uint x) {
 void kill(uint i) {
     parcels[i].body = 0u;
     parcels[i].volume = 0.0;
+}
+
+// The blood a parcel still carries leaves the skin at `pos` (mesh space): the CPU turns it into drip particles.
+void drip(uint i, vec3 pos, uint body, float volume) {
+    uint k = atomicAdd(dripCounts[pc.dripRegion], 1u);
+    if (k < pc.dripCapacity) {
+        drips[pc.dripBase + k * 2u] = vec4(pos, float(body));
+        drips[pc.dripBase + k * 2u + 1u] = vec4(max(volume, 0.0), 0.0, 0.0, 0.0);
+    }
+    kill(i);
 }
 
 void main() {
@@ -195,7 +222,12 @@ void main() {
                 left += got;
             }
         if (left < each * 0.5) p.poolRadius = min(p.poolRadius + 1.0, 7.0); // full here: it spreads
-        if (p.volume < 1.0 || p.age > pc.life || (left == 0.0 && p.poolRadius >= 7.0)) { kill(i); return; }
+        if (p.volume < 1.0) { kill(i); return; }
+        // No room left around it, or out of time: what it still carries runs off the skin as drops.
+        if (p.age > pc.life || (left == 0.0 && p.poolRadius >= 7.0)) {
+            drip(i, t.p0 + (t.p1 - t.p0) * p.b1 + (t.p2 - t.p0) * p.b2, p.body, p.volume);
+            return;
+        }
         parcels[i] = p;
         return;
     }
@@ -253,10 +285,8 @@ void main() {
         uint nb = tris[(b.mesh.y + p.tri) * 6u + 3u + uint(edge)];
         vec3 exitPos = t.p0 + e1 * p.b1 + e2 * p.b2;
         if (nb == NONE) {
-            // Off an open edge of the mesh: it drips.
-            uint k = atomicAdd(dripCounts[pc.dripRegion], 1u);
-            if (k < pc.dripCapacity) drips[pc.dripBase + k] = vec4(exitPos, float(p.body));
-            kill(i);
+            // Off an open edge of the mesh: it drips, with all it still carries.
+            drip(i, exitPos, p.body, p.volume);
             return;
         }
         Tri q = loadTri(b, nb, 1.0 / 3.0, 1.0 / 3.0);

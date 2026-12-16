@@ -26,6 +26,10 @@ namespace Asswipe.Client.Systems.Particles;
 /// volume-weighted middle and the covered area is kept, then it spreads on from there.</item>
 /// <item><b>Colour</b>: the fluids' colours mixed by their share of the volume, so a splash of water in a pool of blood
 /// barely changes it, and the other way round.</item>
+/// <item><b>Evaporation</b>: a puddle holding less than <see cref="TinyLitres"/> dries up within
+/// <see cref="TinyDrySeconds"/> unless more lands in it, and a drop smaller than <see cref="MinPuddleLitres"/> that lands
+/// on bare ground just soaks in. Many tiny puddles cost the most (every pair is checked for merging each frame) and are
+/// barely seen.</item>
 /// </list>
 /// <see cref="PuddleRenderPass"/> draws them (a 256x256 shape texture scaled to the radius, its edge roughed up by noise).
 /// A map loading or unloading clears them. <c>puddles [clear|pour &lt;who&gt; &lt;fluid&gt; [litres]]</c> in the console.
@@ -41,7 +45,13 @@ public sealed class PuddleSystem : EntitySystem
     public override int Order => 905;
 
     /// <summary>Most puddles at once: past it, new fluid joins the nearest puddle, and failing that the smallest goes.</summary>
-    public int MaxPuddles { get; set; } = 512;
+    public int MaxPuddles { get; set; } = 256;
+    /// <summary>A puddle holding less than this (litres) evaporates.</summary>
+    public float TinyLitres { get; set; } = 0.015f;
+    /// <summary>Seconds a tiny puddle takes to dry up from <see cref="TinyLitres"/> (a smaller one, less).</summary>
+    public float TinyDrySeconds { get; set; } = 3f;
+    /// <summary>A drop carrying less than this (litres) that lands outside every puddle soaks in instead of starting one.</summary>
+    public float MinPuddleLitres { get; set; } = 0.0004f;
     /// <summary>Seconds for a puddle to spread most of the way (63%) out to the size its volume covers.</summary>
     public float SpreadTime { get; set; } = 1.5f;
     /// <summary>Film thickness (m) of a fluid with no prototype.</summary>
@@ -66,6 +76,8 @@ public sealed class PuddleSystem : EntitySystem
     public int Merges { get; private set; }
     /// <summary>Litres poured into puddles so far (tests).</summary>
     public float LitresPooled { get; private set; }
+    /// <summary>Puddles that dried up so far (tests).</summary>
+    public int Evaporated { get; private set; }
 
     public override void RegisterSystem()
     {
@@ -109,7 +121,8 @@ public sealed class PuddleSystem : EntitySystem
             if (nearest > 1f) { RemoveSmallest(); into = Entity.Null; }
         }
 
-        if (into == Entity.Null) return Spawn(ground, fluid, litres);
+        if (into == Entity.Null)
+            return litres < MinPuddleLitres ? Entity.Null : Spawn(ground, fluid, litres); // a speck soaks in
 
         var box = Container(into)!;
         float before = box.Volume;
@@ -158,16 +171,38 @@ public sealed class PuddleSystem : EntitySystem
         _puddles.RemoveAll(e => !SkeletonHierarchy.IsAlive(e) || !e.Has<PuddleComponent>());
         float dt = Math.Clamp(deltaTime, 0f, 0.1f);
 
+        Evaporate(dt);
         foreach (var e in _puddles)
         {
             Refresh(e); // the fluids may have reacted since
             ref var p = ref e.Get<PuddleComponent>();
             p.Age += dt;
-            if (p.Radius < p.TargetRadius)
-                p.Radius += (p.TargetRadius - p.Radius) * (1f - MathF.Exp(-dt / MathF.Max(0.05f, SpreadTime)));
+            // Spreads out to what its volume covers, and draws in as it dries.
+            p.Radius += (p.TargetRadius - p.Radius) * (1f - MathF.Exp(-dt / MathF.Max(0.05f, SpreadTime)));
         }
         MergeTouching();
         Upload();
+    }
+
+    /// <summary>Tiny puddles dry up: they lose <see cref="TinyLitres"/> per <see cref="TinyDrySeconds"/>, and go when empty.</summary>
+    private void Evaporate(float dt)
+    {
+        if (!(TinyLitres > 0f) || !(dt > 0f)) return;
+        float loss = TinyLitres / MathF.Max(0.05f, TinyDrySeconds) * dt;
+        for (int i = _puddles.Count - 1; i >= 0; i--)
+        {
+            var box = Container(_puddles[i]);
+            float volume = box?.Volume ?? 0f;
+            if (volume >= TinyLitres) continue;
+            if (box != null && volume > loss)
+            {
+                box.RemoveShare(loss / volume);
+                continue;
+            }
+            DespawnEntity(_puddles[i]);
+            _puddles.RemoveAt(i);
+            Evaporated++;
+        }
     }
 
     /// <summary>Joins every pair of puddles that touch, until none do.</summary>

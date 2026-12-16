@@ -16,9 +16,14 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
-/// Paints hits into each body's damage texture (<see cref="BodyDamageTextures"/>: R damage, G dirt, B water, A blood,
-/// 512x512 on the mesh's UV0). The first hit on a body gives it a texture; the g-buffer shader then cuts, dirties, wets
-/// and bloodies that body exactly where it was painted, without breaking up the instanced draw.
+/// Paints hits into each body's damage texture (<see cref="BodyDamageTextures"/>: R damage, G dirt, B fluid amount,
+/// A fluid type, 512x512 on the mesh's UV0). The first hit on a body gives it a texture; the g-buffer shader then cuts,
+/// dirties, wets and bloodies that body exactly where it was painted, without breaking up the instanced draw.
+/// <para>
+/// Fluid (blood from a cut, water) fills each texel only up to what it can still hold: what is already there (blood that
+/// ran down from a wound, earlier paint) is checked on the GPU, and what does not fit comes back a frame or two later and
+/// is thrown off the skin as drops (<see cref="ParticleSystem"/>), which pool on the ground.
+/// </para>
 /// <para>
 /// Painting works in the body's current pose: the mesh is skinned on the CPU (same math as the GPU), and every triangle
 /// near the hit is rasterised in UV space; a texel's strength falls off with the 3D distance from the hit to the point
@@ -33,14 +38,26 @@ public sealed partial class BodyDamageSystem : EntitySystem
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
+    /// <summary>The damage textures this paints into (tests, debug).</summary>
+    public BodyDamageTextures Textures => _textures;
+
     /// <summary>Hits paint damage and blood. Off: only <see cref="Paint"/> calls do.</summary>
     public bool PaintOnHit = true;
 
     /// <summary>A hit point further than this (m) from the skin is not painted (it hit armor or a loose collider).</summary>
     public float MaxSnapDistance = 0.2f;
 
-    /// <summary>One channel painted around a point: <paramref name="Amount"/> (0..1) at the centre, gone at <paramref name="Radius"/> (m).</summary>
-    public readonly record struct Stroke(int Channel, float Radius, float Amount);
+    /// <summary>
+    /// One channel painted around a point: <paramref name="Amount"/> (0..1) at the centre, gone at <paramref name="Radius"/>
+    /// (m). On <see cref="BodyDamageTextures.ChannelFluid"/> it adds that much <paramref name="Fluid"/> (a full film at 1).
+    /// </summary>
+    public readonly record struct Stroke(int Channel, float Radius, float Amount, byte Fluid = BodyDamageTextures.FluidNone)
+    {
+        /// <summary>Blood around the point: a full film at <paramref name="amount"/> 1.</summary>
+        public static Stroke Blood(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidBlood);
+        /// <summary>Water around the point: soaked through at <paramref name="amount"/> 1.</summary>
+        public static Stroke Water(float radius, float amount) => new(BodyDamageTextures.ChannelFluid, radius, amount, BodyDamageTextures.FluidWater);
+    }
 
     private Vector3[] _skinned = Array.Empty<Vector3>();
     private readonly float[] _stamp = new float[BodyDamageTextures.Size * BodyDamageTextures.Size];
@@ -89,7 +106,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
                 PaintHit(ev.Target, ev.Point - half, ev.Point + half,
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.022f + 0.01f * spread, 0.12f * spread),
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.006f + 0.008f * spread, 0.25f + 0.75f * severity),
-                    new Stroke(BodyDamageTextures.ChannelBlood, 0.025f + 0.02f * spread, 0.35f + 0.55f * open));
+                    Stroke.Blood(0.025f + 0.02f * spread, 0.35f + 0.55f * open));
                 break;
             }
             case WoundKind.Piercing:
@@ -98,7 +115,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
                 PaintHit(ev.Target, ev.Point,
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.03f + 0.015f * spread, 0.15f * spread),
                     new Stroke(BodyDamageTextures.ChannelDamage, 0.01f + 0.01f * spread, 0.35f + 0.65f * severity),
-                    new Stroke(BodyDamageTextures.ChannelBlood, 0.03f + 0.02f * spread, 0.3f + 0.4f * open));
+                    Stroke.Blood(0.03f + 0.02f * spread, 0.3f + 0.4f * open));
                 break;
             }
             default:
@@ -225,15 +242,35 @@ public sealed partial class BodyDamageSystem : EntitySystem
         return true;
     }
 
-    /// <summary>Sets one channel over the whole body (dirt after a roll in the mud, soaked by rain, washed clean).</summary>
+    /// <summary>
+    /// Sets damage or dirt over the whole body (dirt after a roll in the mud, scrubbed clean). For fluid use
+    /// <see cref="FillFluid"/>.
+    /// </summary>
     public bool Fill(Entity entity, int channel, float amount)
     {
-        if (!TryPrepare(entity, out _, out _, out _)) return false;
+        if (channel is BodyDamageTextures.ChannelFluid or BodyDamageTextures.ChannelFluidType)
+            return FillFluid(entity, amount > 0f ? BodyDamageTextures.FluidWater : BodyDamageTextures.FluidNone, amount);
+        if ((uint)channel > 3u || !TryPrepare(entity, out _, out _, out _)) return false;
         Span<byte> pixels = _textures.Acquire(entity);
         byte value = (byte)Math.Clamp(amount * 255f + 0.5f, 0f, 255f);
         for (int i = channel; i < pixels.Length; i += 4) pixels[i] = value;
-        if (channel == BodyDamageTextures.ChannelBlood) _bloodPass.ResetLayer(_textures.IndexOf(entity)); // washed: the running blood too
         _textures.MarkDirty(entity, 0, 0, BodyDamageTextures.Size, BodyDamageTextures.Size);
+        return true;
+    }
+
+    /// <summary>
+    /// Covers the whole body in one fluid, replacing whatever fluid was on it (soaked by rain), or washes it clean
+    /// (<paramref name="amount"/> 0 or <see cref="BodyDamageTextures.FluidNone"/>): the blood still running stops too.
+    /// </summary>
+    public bool FillFluid(Entity entity, byte fluid, float amount)
+    {
+        if (!TryPrepare(entity, out _, out _, out _)) return false;
+        Span<byte> pixels = _textures.Acquire(entity);
+        byte value = fluid == BodyDamageTextures.FluidNone ? (byte)0 : (byte)Math.Clamp(amount * 255f + 0.5f, 0f, 255f);
+        byte type = value == 0 ? BodyDamageTextures.FluidNone : fluid;
+        for (int i = 0; i < pixels.Length; i += 4) { pixels[i + BodyDamageTextures.ChannelFluid] = value; pixels[i + BodyDamageTextures.ChannelFluidType] = type; }
+        _bloodPass.ResetLayer(_textures.IndexOf(entity)); // the running blood goes with it
+        _textures.SetFluidOnUpload(entity);
         return true;
     }
 
@@ -316,7 +353,9 @@ public sealed partial class BodyDamageSystem : EntitySystem
 
         foreach (var stroke in strokes)
         {
-            if (stroke.Amount <= 0f || stroke.Radius <= 0f || (uint)stroke.Channel > 3u) continue;
+            if (stroke.Amount <= 0f || stroke.Radius <= 0f || (uint)stroke.Channel > 2u) continue; // A (fluid type) goes with B
+            bool fluid = stroke.Channel == BodyDamageTextures.ChannelFluid;
+            if (fluid && stroke.Fluid == BodyDamageTextures.FluidNone) continue;
             float radius = stroke.Radius / scale; // mesh units
 
             // 1. Stamp: the strongest coverage of each texel over all triangles (max, so texels on the shared edge of two
@@ -338,7 +377,9 @@ public sealed partial class BodyDamageSystem : EntitySystem
             }
             if (sx0 >= sx1 || sy0 >= sy1) continue;
 
-            // 2. Add the stamp into the channel and clear it for the next stroke.
+            // 2. Add the stamp into the channel and clear it for the next stroke. Fluid goes into the texels' fluid still to
+            //    be added (B, A); the GPU adds it to what the skin already holds and sends back what doesn't fit.
+            float spilled = 0f;
             for (int y = sy0; y < sy1; y++)
             {
                 for (int x = sx0; x < sx1; x++)
@@ -349,10 +390,25 @@ public sealed partial class BodyDamageSystem : EntitySystem
                     _stamp[i] = 0f;
                     float noise = 0.7f + 0.3f * Hash(x, y, stroke.Channel);
                     int p = i * 4 + stroke.Channel;
-                    pixels[p] = (byte)Math.Min(255f, pixels[p] + stroke.Amount * f * noise * 255f);
+                    float add = stroke.Amount * f * noise * 255f;
+                    if (!fluid) { pixels[p] = (byte)Math.Min(255f, pixels[p] + add); continue; }
+
+                    int have = pixels[p];
+                    int put = Math.Min(255 - have, (int)(add + 0.5f));
+                    spilled += add - put;
+                    if (put <= 0) continue;
+                    byte type = pixels[p + 1];
+                    if (have == 0 || type == stroke.Fluid || put >= have) type = stroke.Fluid; // one fluid per texel: the larger share
+                    pixels[p] = (byte)(have + put);
+                    pixels[p + 1] = type;
                 }
             }
             _textures.MarkDirty(entity, sx0, sy0, sx1, sy1);
+            if (fluid)
+            {
+                _fluidPaintedAt[entity] = (center + centerB) * 0.5f;
+                if (spilled >= 1f) Spill(entity, (center + centerB) * 0.5f, stroke.Fluid, spilled);
+            }
         }
     }
 
