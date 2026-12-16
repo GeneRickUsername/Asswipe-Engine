@@ -626,6 +626,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             if (PhysicalStrikes) ApplyContactImpulse(e, atk, hit, ref input, w);
         }
         if (w.Kind == WeaponKind.Unarmed && w.HasMoves && TryClash(e, ref a, w, atk, hit, input, to)) return true;
+        // A weapon stopped on a guarding weapon binds there (the block still takes the hit through DamageSystem as before).
+        if (TryBladeBind(e, ref a, w, atk, hit, input)) { _damage.ApplyHit(hit, input, e); return true; }
         _damage.ApplyHit(hit, input, e);
         return true;
     }

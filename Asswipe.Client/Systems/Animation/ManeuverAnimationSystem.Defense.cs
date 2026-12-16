@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Combat;
@@ -35,7 +35,17 @@ public sealed partial class ManeuverAnimationSystem
         if (!rig.Has<CombatActionComponent>()) return;
         ref readonly var a = ref rig.Get<CombatActionComponent>();
         if (record) LastDefensePose = (a.Defense, a.DefendWeight);
+        // The block pose picked from the combat graph (when it has an authored pose) comes in with the block; the IK then
+        // puts its limb on the blow.
+        if (a.Defense == AutoDefense.None || a.BlockPoseId is not { Length: > 0 } id || a.DefendWeight <= 1e-3f) return;
+        if (!ev.Lookup.TryGet(id, out var pose)) return;
+        float w = Math.Clamp(a.DefendWeight, 0f, 1f);
+        RigPoseMath.BlendMasked(ev.WorkingBones, pose, w * w * (3f - 2f * w), RigPoseMath.IsFullBody);
+        if (record) LastBlockPoseBlend = (id, w);
     }
+
+    /// <summary>Last block pose blended in for the player (tests, debug): the pose and its weight.</summary>
+    public (string Pose, float Weight) LastBlockPoseBlend { get; private set; }
 
     /// <summary>The block's hand or foot goes where its forearm or shin meets the blow (claimed, so the solver takes it there).</summary>
     private void ClaimDefenseLimbs(Entity rig, List<FabrikChainSpec> chains, in PoseEvaluationEvent ev)

@@ -49,12 +49,28 @@ public sealed partial class CombatActionSystem
     /// <summary>Last move picked (tests, debug): its name and whether it was chained from another.</summary>
     public (string Name, bool Chained) LastMove { get; private set; } = (string.Empty, false);
 
+    /// <summary>A bind (see CombatActionSystem.Blocks): the socket on the guard and the push-off.</summary>
     private sealed class Bind
     {
         public Entity Defender;
+        /// <summary>The guarding bone the socket rides on, and the guard rail's ends in its frame.</summary>
         public Entity Bone;
-        public GuardRail Rail = new();
+        public Vector3 A, B;
+        /// <summary>Where along the rail the blow met it (0..1), and whether it slides on along it over the bind.</summary>
         public float T0;
+        public bool Slide;
+        /// <summary>The surface's normal at the socket (bone frame), and how far the striking point stands off it (m).</summary>
+        public Vector3 Normal;
+        public float Standoff;
+        /// <summary>From the striking point to the striking hand (world, at the snap): a blade meets with its edge.</summary>
+        public Vector3 HandOffset;
+        /// <summary>A weapon's bind (else a limb's): the reactions differ.</summary>
+        public bool Blade;
+        /// <summary>The push-off: which way, out to which side (world), world up, and the middle of the fight.</summary>
+        public BindDeflect Deflect;
+        public Vector3 Side, Up, Pivot;
+        /// <summary>The striking point held at the snap, and where the defender's blocking limb met it then (world).</summary>
+        public Vector3 HeldStart, DefendBase;
     }
 
     private readonly Dictionary<Entity, Bind> _binds = new();
@@ -194,7 +210,7 @@ public sealed partial class CombatActionSystem
         a.ChainQueued = a.ThrowQueued = false;
         a.ChainCount = chained ? a.ChainCount + 1 : 1;
         a.StrikeRate = 1f;
-        a.AimWeight = 0f; a.AimOffset = Vector3.Zero; a.AimBone = null;
+        a.AimWeight = 0f; a.AimOffset = Vector3.Zero; a.AimBone = null; a.AimLocked = false;
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
         float d = NearestOpponent(e, out var target);
@@ -360,8 +376,9 @@ public sealed partial class CombatActionSystem
         if (a.StateTime < a.StateLength) return;
         if (a.BindAttacker)
         {
-            _binds.Remove(e);
             var atk = CurrentAttack(weapon, a);
+            FinishDeflect(e, weapon, atk);
+            _binds.Remove(e);
             a.BindAttacker = false;
             a.BindWith = Entity.Null;
             Enter(ref a, CombatActionState.Recovery, atk != null ? AttackChain.Timing(atk).Recovery : 0.2f);
@@ -374,18 +391,29 @@ public sealed partial class CombatActionSystem
         }
     }
 
-    /// <summary>Where a bound attacker's striking limb is held (world), or false when it is not bound.</summary>
+    /// <summary>Where a bound attacker's striking hand (or foot) is held (world): its striking point on the guard's socket,
+    /// pushed off by the block as the bind runs. False when it is not bound.</summary>
     public bool TryBindPoint(Entity attacker, out Vector3D<double> point)
     {
         point = default;
         if (!_binds.TryGetValue(attacker, out var b) || !SkeletonHierarchy.IsAlive(b.Bone) || !attacker.Has<CombatActionComponent>()) return false;
         ref var a = ref attacker.Get<CombatActionComponent>();
         if (a.State != CombatActionState.Bound || !a.BindAttacker) return false;
-        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
-        float t = b.Rail.Slide ? b.T0 + (1f - b.T0) * progress * progress * (3f - 2f * progress) : b.T0;
-        RailWorld(b.Bone, b.Rail, out var start, out var along);
-        point = start + (along * t).ToDouble();
+        if (!BindStrikePoint(b, BindProgress(a), out var at, out _)) return false;
+        point = (at + b.HandOffset).ToDouble();
         return true;
+    }
+
+    /// <summary>Where a bound attacker's striking point is (world), and the socket's normal, without the hand's offset
+    /// (tests, debug).</summary>
+    public bool TryBindStrikePoint(Entity attacker, out Vector3 point, out Vector3 normal)
+    {
+        point = normal = default;
+        if (!_binds.TryGetValue(attacker, out var b) || !attacker.Has<CombatActionComponent>()) return false;
+        ref readonly var a = ref attacker.Get<CombatActionComponent>();
+        if (a.State != CombatActionState.Bound || !a.BindAttacker) return false;
+        float progress = BindProgress(a);
+        return SocketNow(b, progress, out _, out normal) && BindStrikePoint(b, progress, out point, out _);
     }
 
     private static void RailWorld(Entity bone, GuardRail rail, out Vector3D<double> start, out Vector3 along)
@@ -548,30 +576,24 @@ public sealed partial class CombatActionSystem
         if (railBone == Entity.Null) { Stagger(e, 0.4f, 0f); LastClash = (ClashOutcome.Bounce, ratio, hit.Point); return true; }
 
         LastClash = (ClashOutcome.Bind, ratio, hit.Point);
-        Weights(a, out float strike);
-        _binds[e] = new Bind { Defender = target, Bone = railBone, Rail = railDef, T0 = bestT };
-        float bindTime = atk.BindTime;
-        a.BindAttacker = true;
-        a.BindWith = target;
-        a.BindStrike = strike;
-        a.ChainQueued = false;
-        Enter(ref a, CombatActionState.Bound, bindTime);
-        ref var d2 = ref target.Get<CombatActionComponent>();
-        // A defender that blocked with a free limb in the middle of its own blow carries on with that blow.
-        if (d2.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery))
+        // The fist (or foot) snaps to the socket on the guarding limb's rail and is held there.
+        var bind = new Bind { Defender = target, Slide = railDef.Slide };
+        Vector3 railA, railB;
+        if (railDef.Vector.LengthSquared() > 1e-8f)
         {
-            d2.BindAttacker = false;
-            d2.BindWith = e;
-            // The defender's timer runs at its own agility; scale so both let go together.
-            Enter(ref d2, CombatActionState.Bound, bindTime * MathF.Max(0.1f, d2.Speed) / MathF.Max(0.1f, a.Speed));
+            RailWorld(railBone, railDef, out var railStart, out var railAlong);
+            railA = railStart.ToFloat();
+            railB = railA + railAlong;
         }
+        else railA = railB = SkeletonHierarchy.ComputeWorldMatrix(railBone).GetTranslation().ToFloat();
+        PlaceSocket(bind, e, atk, railBone, railA, railB, tip.ToFloat(), dir, LimbBindStandoff);
+        Bound(e, ref a, atk, target, bind, railDef.Bone.Length > 0 ? railDef.Bone : armName, input);
+        // A fist bound on an arm jars it.
         if (arm != Entity.Null)
             _reactions.React(new CharacterHitEvent(target, armName, hit.Point, dir, input.Momentum * 0.25f, 0f, HitFlags.Blocked));
         // The guard takes the blow's weight: the defender is pushed back on its feet.
         _balance.Push(target, dir * (input.Momentum * 0.45f / MathF.Max(20f, MassOf(target))));
-        BlockedBy(e, target, railDef.Bone.Length > 0 ? railDef.Bone : armName, bindTime / MathF.Max(0.1f, a.Speed));
-        TryBindPoint(e, out var p);
-        _lastClash = (ClashOutcome.Bind, ratio, p);
+        _lastClash = (ClashOutcome.Bind, ratio, _lastClash.Item3);
         return true;
     }
 

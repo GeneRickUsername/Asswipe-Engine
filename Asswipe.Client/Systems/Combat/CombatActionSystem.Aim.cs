@@ -19,7 +19,9 @@ namespace Asswipe.Client.Systems.Combat;
 /// (<see cref="CombatActionComponent.AimOffset"/>, in the attacker's own frame). AttackAnimationSystem adds it to the
 /// striking limb's IK target in step with the strike, so the windup looks as authored and the blow bends onto the spot as
 /// it goes out; the hit sweep follows the same shifted limb. Once the blow is out the aim is committed (the offset stops
-/// tracking), so a defender who moves still makes it miss. The offset is kept within <see cref="MaxAimShift"/> and the
+/// tracking), so a defender who moves still makes it miss. With <see cref="StrikeLock"/> (the default) the spot itself is
+/// fixed in the world when the move starts: the windup bends the limb onto that point, not onto the opponent's body as it
+/// moves, so a strike never tracks its target. The offset is kept within <see cref="MaxAimShift"/> and the
 /// limb's reach.
 /// </summary>
 public sealed partial class CombatActionSystem
@@ -32,6 +34,12 @@ public sealed partial class CombatActionSystem
     public float MaxAimShift = 0.35f;
     /// <summary>How far past the limb's posed length (share) the aim may reach.</summary>
     public float AimReachSlack = 1.05f;
+
+    /// <summary>Strikes lock the spot they go for in world space when they start (off: the aim follows the opponent through
+    /// the windup).</summary>
+    public bool StrikeLock = true;
+    /// <summary>Last strike lock (tests, debug): attacker, the spot's name and the world point it was locked at.</summary>
+    public (Entity Attacker, string Spot, Vector3D<double> Point) LastLock { get; private set; }
 
     /// <summary>Last aim (tests, debug): attacker, the spot's name, its world point and the posed tip it bent from.</summary>
     public (Entity Attacker, string Spot, Vector3D<double> Point, Vector3D<double> PosedTip) LastAim { get; private set; }
@@ -100,7 +108,8 @@ public sealed partial class CombatActionSystem
     }
 
     /// <summary>
-    /// Tracks the aim for a character's current move: through the windup the vital spot is followed and the offset eased
+    /// Tracks the aim for a character's current move: through the windup the limb is bent onto the vital spot (locked where
+    /// it was when the move started, see <see cref="StrikeLock"/>) and the offset eased
     /// in; once the blow is out it is held; between moves it lets go.
     /// </summary>
     /// <summary>Share of a direct strike's travel (no windup before it) over which it still finds its aim.</summary>
@@ -125,7 +134,16 @@ public sealed partial class CombatActionSystem
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
         string spot = a.AimOverride ?? AimSpot(atk);
-        if (!TryVitalPoint(target, spot, atk, out var vital) || !_attackAnim.TryStrikeLimb(e, atk, 1f, out var root, out var tip))
+        // Strike lock: the spot is taken once, where it is when the move starts, and held there in the world. The limb
+        // still bends onto it as the attacker's own body moves, but it no longer follows the opponent.
+        Vector3D<double> vital = a.AimLockPoint;
+        bool haveVital = a.AimLocked && StrikeLock;
+        if (!haveVital)
+        {
+            haveVital = TryVitalPoint(target, spot, atk, out vital);
+            if (haveVital && StrikeLock) { a.AimLocked = true; a.AimLockPoint = vital; LastLock = (e, spot, vital); }
+        }
+        if (!haveVital || !_attackAnim.TryStrikeLimb(e, atk, 1f, out var root, out var tip))
         {
             a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
             return;
