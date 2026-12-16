@@ -39,9 +39,9 @@ public sealed class CapturePointStepSystem : EntitySystem
     public override int Order => -15;
 
     /// <summary>Half the length of a sole (m): the Base of Support is the capsule this wide around the planted feet.</summary>
-    public float FootSupportRadius { get; set; } = 0.1f;
+    public float FootSupportRadius { get; set; } = 0.12f;
     /// <summary>The Capture Point may be this far outside the Base of Support (m) before it steps (the ankles handle it).</summary>
-    public float SupportMargin { get; set; } = 0.03f;
+    public float SupportMargin { get; set; } = 0.06f;
     /// <summary>Kinematic workspace of the swing foot: the most a single step reaches from the stance foot, as a share of
     /// the leg's length.</summary>
     public float StepReachShare { get; set; } = 1.2f;

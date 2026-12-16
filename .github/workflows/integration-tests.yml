@@ -4,7 +4,7 @@ name: Integration tests
 # scenarios in the Arena and checking what happens. Each check shows up as a RESULT line in the job summary.
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:

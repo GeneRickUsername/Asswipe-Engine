@@ -27,7 +27,7 @@ public sealed class ImpactComplianceSystem : EntitySystem
     /// <summary>Servo spring frequency (Hz) of a joint nothing has hurt.</summary>
     public float BaseFrequency { get; set; } = 14f;
     /// <summary>The pelvis' upright servo frequency (Hz) unhurt: softer than the joints, it only leans the body back up.</summary>
-    public float PelvisFrequency { get; set; } = 6f;
+    public float PelvisFrequency { get; set; } = 12f;
     /// <summary>Frequency (Hz) the struck arm, trunk, neck and head drop to at full pain.</summary>
     public float HitFrequency { get; set; } = 3f;
     /// <summary>Frequency (Hz) a struck leg drops to at full pain: the leg still has to carry the body.</summary>
