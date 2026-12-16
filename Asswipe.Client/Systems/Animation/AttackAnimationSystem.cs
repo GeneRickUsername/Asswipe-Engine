@@ -72,8 +72,54 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (ev.Stage != PoseEvaluationStage.Overlay) { Evaluate(ref ev); return; }
         Entity rig = ev.RootEntity;
         if (rig.Has<CombatActionComponent>()) WatchTransitions(rig, rig.Get<CombatActionComponent>());
+        bool moving = _fade.ContainsKey(rig) || (rig.Has<CombatActionComponent>() && Attacking(rig.Get<CombatActionComponent>().State));
+        Entity head = moving ? HeadBone(rig) : Entity.Null;
+        Quaternion before = head != Entity.Null ? CharRotation(rig, head, ev.WorkingBones) : Quaternion.Identity;
         Evaluate(ref ev);
         BlendCarry(rig, ev);
+        RecordHeadOffset(rig, head, before, ev.WorkingBones);
+    }
+
+    // =========================================================================================================
+    // Head offset
+    // =========================================================================================================
+
+    private readonly Dictionary<Entity, Quaternion> _headOffset = new();
+
+    /// <summary>
+    /// How the running move (and its crossfade) turned the head this frame, in character space: the head's character-space
+    /// rotation after the attack layers times the inverse of the one before them (identity when no move is playing). The
+    /// head look (ProceduralLocomotionSystem) keeps this on top of the look direction, so a move's chest and head can point
+    /// somewhere else (a hook's dipped head, an overhead's lean) instead of being turned straight back at the target.
+    /// </summary>
+    public Quaternion HeadOffset(Entity rig) => _headOffset.TryGetValue(rig, out var q) ? q : Quaternion.Identity;
+
+    /// <summary>Angle (degrees) of <see cref="HeadOffset"/> (tests, debug).</summary>
+    public float HeadOffsetDegrees(Entity rig)
+    {
+        var q = HeadOffset(rig);
+        return 2f * MathF.Acos(Math.Clamp(MathF.Abs(q.W), 0f, 1f)) * 180f / MathF.PI;
+    }
+
+    private Entity HeadBone(Entity rig)
+    {
+        _bones.Clear();
+        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        return _bones.TryGetValue("head", out var head) && SkeletonHierarchy.IsAlive(head) ? head : Entity.Null;
+    }
+
+    private static Quaternion CharRotation(Entity rig, Entity bone, Dictionary<string, BonePoseSample> working) =>
+        Matrix4x4.Decompose(RigPoseMath.CharMatrix(rig, bone, working), out _, out Quaternion r, out _) && float.IsFinite(r.W)
+            ? Quaternion.Normalize(r) : Quaternion.Identity;
+
+    private void RecordHeadOffset(Entity rig, Entity head, Quaternion before, Dictionary<string, BonePoseSample> working)
+    {
+        if (head == Entity.Null) { _headOffset.Remove(rig); return; }
+        Quaternion after = CharRotation(rig, head, working);
+        Quaternion offset = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(before), after));
+        if (!float.IsFinite(offset.W) || MathF.Abs(offset.W) > 0.99999f) { _headOffset.Remove(rig); return; }
+        if (_headOffset.Count > 512) _headOffset.Clear();
+        _headOffset[rig] = offset;
     }
 
     private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;

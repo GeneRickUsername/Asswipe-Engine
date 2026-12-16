@@ -68,6 +68,7 @@ public static class Program
         ScenarioDriverSystem.Script = name switch
         {
             "balance" => BalanceScenarios.Run(),
+            "combat-pose" => CombatPoseScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

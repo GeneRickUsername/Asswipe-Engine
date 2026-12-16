@@ -1,0 +1,34 @@
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>Runs the combat pose scenario once for all the combat pose tests.</summary>
+public sealed class CombatPoseRun
+{
+    public readonly ScenarioRun Run = new("combat-pose", TimeSpan.FromMinutes(8));
+}
+
+/// <summary>
+/// The fists' poses in the real game (Arena): the striking hand makes the fist its attack pose bakes in, and a move's
+/// own turn of the head and chest is kept as an offset on top of the head look.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
+{
+    private readonly ScenarioRun _run;
+    public CombatPoseTests(CombatPoseRun fixture) => _run = fixture.Run;
+
+    [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); _run.Assert("rig"); }
+
+    [Fact] public void JabMakesAFist() => _run.Assert("jab.fist");
+
+    [Fact] public void CrossMakesAFist() => _run.Assert("cross.fist");
+
+    [Fact] public void JabKeepsItsHeadOffset() { _run.Assert("jab.head-offset"); _run.Assert("jab.head-follows-move"); }
+
+    [Fact] public void CrossKeepsItsHeadOffset() { _run.Assert("cross.head-offset"); _run.Assert("cross.head-follows-move"); }
+
+    [Fact] public void HeadOffsetLetsGoAfterTheMove() { _run.Assert("jab.offset-clears"); _run.Assert("cross.offset-clears"); }
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}
