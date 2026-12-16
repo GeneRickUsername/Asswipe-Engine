@@ -84,6 +84,7 @@ public static class CombatPoseScenarios
 
         var attacks = Sys<AttackAnimationSystem>();
         var loco = Sys<ProceduralLocomotionSystem>();
+        var stepper = Sys<TurnStepAnimationSystem>();
         var rest = Sys<AnimationEvaluationSystem>().GetRestPose(p);
         var fist = Sys<PoseCache>().Get("Hand_Fist");
         var bones = Bones(p);
@@ -131,6 +132,8 @@ public static class CombatPoseScenarios
         {
             ref var a = ref p.Get<CombatActionComponent>();
             if (heavy) a.Intent.Heavy = true; else a.Intent.Attack = true;
+            int steps0 = stepper.Steps.GetValueOrDefault(p);
+            float maxHipsShift = 0f, maxHipsTurn = 0f, maxCarry = 0f;
             float maxOffset = 0f, maxUsed = 0f, maxHeadTurn = 0f, worstFist = 0f, bestRest = 0f;
             bool struck = false;
             float t = 0f;
@@ -142,6 +145,9 @@ public static class CombatPoseScenarios
                 float off = attacks.HeadOffsetDegrees(p);
                 maxOffset = MathF.Max(maxOffset, off);
                 maxUsed = MathF.Max(maxUsed, loco.LastMoveOffset(p));
+                var (hs, ht) = attacks.HipsOffsetSize(p);
+                maxHipsShift = MathF.Max(maxHipsShift, hs); maxHipsTurn = MathF.Max(maxHipsTurn, ht);
+                maxCarry = MathF.Max(maxCarry, stepper.LastHipsCarry.GetValueOrDefault(p));
                 maxHeadTurn = MathF.Max(maxHeadTurn, Angle(HeadInBody(p, head), guardHead));
                 if (state == CombatActionState.Active || (state == CombatActionState.Recovery && !struck))
                 {
@@ -161,9 +167,14 @@ public static class CombatPoseScenarios
                 $"fingers {worstFist:0.0} deg off the fist, {bestRest:0.0} deg off rest (fist is {fistFromRest:0.0} deg off rest)");
             Report.Check($"{name}.head-offset", maxOffset > 2f && maxUsed > 2f, $"move turned the head {maxOffset:0.0} deg, head look kept {maxUsed:0.0} deg");
             Report.Check($"{name}.head-follows-move", maxHeadTurn > MathF.Min(maxOffset * 0.4f, 6f), $"head turned {maxHeadTurn:0.0} deg from the guard (move offset {maxOffset:0.0})");
+            int steps = stepper.Steps.GetValueOrDefault(p) - steps0;
+            Report.Info($"{name}: hips moved {maxHipsShift:0.000} m / {maxHipsTurn:0.0} deg, feet carried {maxCarry:0.000} m, {steps} steps (step at {stepper.StepDistance:0.00} m)");
+            Report.Check($"{name}.hips-carry", (maxHipsShift < 0.002f && maxHipsTurn < 1f) || maxCarry > 0.002f,
+                $"hips moved {maxHipsShift:0.000} m / {maxHipsTurn:0.0} deg, feet carried {maxCarry:0.000} m");
+            Report.Check($"{name}.shuffle", maxCarry < stepper.StepDistance * 1.2f || steps > 0, $"feet carried {maxCarry:0.000} m, {steps} steps");
             // Settle back into the guard: the offset lets go.
             for (float s = 0; s < 1.2f; s += ScenarioApp.LastDelta) { Place(p, spot, yaw); HoldFoe(); yield return null; }
-            Report.Check($"{name}.offset-clears", attacks.HeadOffsetDegrees(p) == 0f && loco.LastMoveOffset(p) == 0f,
+            Report.Check($"{name}.offset-clears", attacks.HeadOffsetDegrees(p) == 0f && loco.LastMoveOffset(p) == 0f && attacks.HipsOffsetSize(p) == (0f, 0f),
                 $"{attacks.HeadOffsetDegrees(p):0.0} deg left after the move ({p.Get<CombatActionComponent>().State})");
         }
 

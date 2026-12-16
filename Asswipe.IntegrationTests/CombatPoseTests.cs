@@ -28,6 +28,10 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void CrossKeepsItsHeadOffset() { _run.Assert("cross.head-offset"); _run.Assert("cross.head-follows-move"); }
 
+    [Fact] public void MovesCarryTheFeetWithTheHips() { _run.Assert("jab.hips-carry"); _run.Assert("cross.hips-carry"); }
+
+    [Fact] public void FeetShuffleAfterTheHips() { _run.Assert("jab.shuffle"); _run.Assert("cross.shuffle"); }
+
     [Fact] public void HeadOffsetLetsGoAfterTheMove() { _run.Assert("jab.offset-clears"); _run.Assert("cross.offset-clears"); }
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
