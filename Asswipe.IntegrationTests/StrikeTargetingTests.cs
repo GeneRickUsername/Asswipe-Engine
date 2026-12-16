@@ -89,8 +89,8 @@ public sealed class TargetBandsTests
     [Fact]
     public void CaptureTakesTheLimbsInsideASphere()
     {
-        var mid = StrikeZones.Point(AttackHeight.Mid);
-        var high = StrikeZones.Point(AttackHeight.High);
+        var mid = StrikeZones.Point(AttackHeight.Mid, 0.9f);
+        var high = StrikeZones.Point(AttackHeight.High, 0.9f);
         var bones = new (string, Vector3)[]
         {
             ("hand.L", mid + new Vector3(0.05f, 0.02f, 0f)),
@@ -106,10 +106,17 @@ public sealed class TargetBandsTests
         Assert.Equal(0.05f, strike.Effectors[0].Offset.X, 3);
         Assert.Equal(0.02f, strike.Effectors[1].Offset.Y, 3);
 
-        var headbutt = StrikeZones.Capture(new[] { ("head", high + new Vector3(0f, 0.03f, -0.05f)) });
+        var headbutt = StrikeZones.Capture(new[] { ("head", high + new Vector3(0f, 0.03f, -0.05f)) }, 0.9f);
         Assert.Equal(AttackHeight.High, headbutt!.Band);
         Assert.Equal("head", headbutt.Effectors.Single().Bone);
 
         Assert.Null(StrikeZones.Capture(new[] { ("hand.L", new Vector3(0.3f, 1f, 0f)) }));
+
+        // The points stand out at the strike distance: a fist 1.1 m out is in the middle sphere only for a 1.1 m strike.
+        var far = new[] { ("hand.R", new Vector3(0f, StrikeZones.MidHeight, 1.1f)) };
+        Assert.Null(StrikeZones.Capture(far));
+        var atDistance = StrikeZones.Capture(far, 1.1f);
+        Assert.Equal(AttackHeight.Mid, atDistance!.Band);
+        Assert.Equal(0f, atDistance.Effectors.Single().Offset.Length(), 3);
     }
 }

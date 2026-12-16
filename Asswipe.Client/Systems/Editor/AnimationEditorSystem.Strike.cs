@@ -10,7 +10,8 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
-/// Strike points. Three points stand in front of the preview at about arm's reach, high, middle and low
+/// Strike points. Three points stand in front of the preview, high, middle and low, as far out as the strike distance
+/// (about arm's reach when it is 0)
 /// (<see cref="StrikeZones"/>), each inside a sphere. They stand for the opponent's vital spots: pose the limbs that
 /// should land the blow inside a sphere (a fist for a jab, both hands for a clap, the head for a headbutt). Every striking
 /// limb inside a sphere is highlighted and joined to its point; on Save the pose stores that band, those limbs and each
@@ -87,7 +88,7 @@ public sealed partial class AnimationEditorSystem
         Vector3 right = Vector3.Transform(Vector3.UnitX, frame.Rotation), up = Vector3.Transform(Vector3.UnitY, frame.Rotation), fwd = Vector3.Transform(Vector3.UnitZ, frame.Rotation);
         foreach (var band in StrikeZones.Bands)
         {
-            var at = frame.ToWorld(StrikeZones.Point(band));
+            var at = frame.ToWorld(StrikeZones.Point(band, _strikeDistance));
             bool hot = strike != null && strike.Band == band;
             var color = hot ? StrikeZoneHotColor : StrikeZoneColor;
             Pen.Point(at, color, hot ? 9f : 6f);

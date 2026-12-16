@@ -13,7 +13,7 @@ namespace Asswipe.Shared.Combat;
 /// </summary>
 public static class StrikeZones
 {
-    /// <summary>How far in front of the body (m) the points stand.</summary>
+    /// <summary>How far in front of the body (m) the points stand when the pose has no strike distance.</summary>
     public static float Reach = 0.6f;
     /// <summary>Heights (m above the feet) of the high, middle and low points.</summary>
     public static float HighHeight = 1.55f, MidHeight = 1.2f, LowHeight = 0.85f;
@@ -26,17 +26,21 @@ public static class StrikeZones
 
     public static readonly AttackHeight[] Bands = { AttackHeight.High, AttackHeight.Mid, AttackHeight.Low };
 
-    /// <summary>A band's point in the body's frame (x right, y up, z forward; m, from the feet).</summary>
-    public static Vector3 Point(AttackHeight band) => new(0f, band switch
+    /// <summary>How far out the points stand for a strike distance: that distance, or <see cref="Reach"/> when it is 0.</summary>
+    public static float Out(float distance) => distance > 0f ? distance : Reach;
+
+    /// <summary>A band's point in the body's frame (x right, y up, z forward; m, from the feet), at the strike distance
+    /// (<see cref="Out"/>).</summary>
+    public static Vector3 Point(AttackHeight band, float distance = 0f) => new(0f, band switch
     {
         AttackHeight.High => HighHeight,
         AttackHeight.Low => LowHeight,
         _ => MidHeight,
-    }, Reach);
+    }, Out(distance));
 
     /// <summary>
     /// The strike a pose makes, from where its striking bones are (<paramref name="bones"/>: name and position in the
-    /// body's frame). Each bone inside a sphere belongs to the nearest point it is in; the pose takes the band that holds
+    /// body's frame), with the points out at <paramref name="distance"/> (the strike distance; 0: <see cref="Reach"/>). Each bone inside a sphere belongs to the nearest point it is in; the pose takes the band that holds
     /// the most of them (a tie: the one with the bone nearest its point), and keeps those bones with their offsets from
     /// that band's point. Null when no striking bone is inside any sphere.
     /// </summary>
@@ -50,10 +54,10 @@ public static class StrikeZones
             float bestD = float.MaxValue;
             foreach (var band in Bands)
             {
-                float d = Vector3.Distance(local, Point(band));
+                float d = Vector3.Distance(local, Point(band, distance));
                 if (d <= Radius && d < bestD) { bestD = d; best = band; }
             }
-            if (bestD < float.MaxValue) inside.Add((bone, best, local - Point(best), bestD));
+            if (bestD < float.MaxValue) inside.Add((bone, best, local - Point(best, distance), bestD));
         }
         if (inside.Count == 0) return null;
         AttackHeight pick = inside
