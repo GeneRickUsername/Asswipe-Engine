@@ -7,6 +7,9 @@
   massKg: 0.6
   swingSpeed: 13
   baseDamage: 25
+  # Mass behind its blows (force: knockback is that momentum over the struck body's mass) and damage, each on its own.
+  strikeMassScale: 1
+  damageMultiplier: 0.75
   sharpness: 0.95
   reach: 1.0
   drawTime: 0.15

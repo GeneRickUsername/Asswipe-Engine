@@ -158,7 +158,7 @@ public sealed class HitReactionSystem : EntitySystem
                 Vector3 dir = hit.Direction; dir.Y = 0f;
                 if (dir.LengthSquared() > 1e-6f)
                 {
-                    Vector3 push = Vector3.Normalize(dir) * Math.Clamp(severity * StumblePushAtKnockdown, StumbleMinPush, StumbleMaxPush);
+                    Vector3 push = Vector3.Normalize(dir) * KnockbackSpeed(target, hit.Impulse);
                     foreach (var b in StumbleBodies) _ragdolls.AddBodyVelocity(target, b, push, Vector3.Zero);
                     reaction.StumbleDirection = Vector3.Normalize(dir);
                 }
@@ -181,6 +181,7 @@ public sealed class HitReactionSystem : EntitySystem
         if (tier is HitReactionTier.Flinch or HitReactionTier.Partial or HitReactionTier.Knockdown && HitStumble
             && (!IsHead(hit.Bone) || hitSeverity >= HeadStumbleSeverity)
             && !reaction.KnockedDown && decision.EffectiveImpulse >= StumbleMinImpulse && StumbleBudget(target)
+            && (IsHead(hit.Bone) || NeedsStep(target, hit.Impulse))
             && CanStumble(target, hit, decision, out float hitStrength, out float hitHips))
         {
             float severity = hitSeverity;
@@ -332,8 +333,6 @@ public sealed class HitReactionSystem : EntitySystem
     public float HeadStumbleSeverity { get; set; } = 0.3f;
     /// <summary>The share for a blow to the head: a light head on a full share snapped the trunk back past saving.</summary>
     public float HeadHitLimbShare { get; set; } = 0.1f;
-    /// <summary>Share of the body push a head blow gives.</summary>
-    public float HeadPushShare { get; set; } = 0.75f;
 
     private float LimbShare(string bone) => IsLeg(bone) ? LegHitLimbShare : IsHead(bone) ? HeadHitLimbShare : HardHitLimbShare;
 
@@ -349,14 +348,35 @@ public sealed class HitReactionSystem : EntitySystem
         return target.Has<PlayerComponent>() || _ragdolls.CountInMode(RagdollMode.Active) < MaxKnockdowns;
     }
 
+    /// <summary>
+    /// Knockback is momentum: the blow's impulse (N·s, from the striking and struck masses, CombatActionSystem's contact
+    /// model) over the whole body's mass (kg) is how fast it sets the body moving (m/s). Big mass into small mass moves it;
+    /// a jab into a heavy body barely does. Capped at <see cref="MaxKnockbackSpeed"/> only as a guard against bad data.
+    /// </summary>
+    public float KnockbackSpeed(Entity target, float impulse)
+    {
+        float mass = _ragdolls.TotalMassOf(target);
+        if (mass <= 1f) mass = 75f;
+        return Math.Clamp(impulse / mass, 0f, MaxKnockbackSpeed);
+    }
+    public float MaxKnockbackSpeed { get; set; } = 8f;
+
+    /// <summary>The Capture Point a standing body can still hold with its ankles and hips (m from over its feet): a blow that
+    /// moves it less than this is taken on the spot (a flinch), no step.</summary>
+    public float FootingReach { get; set; } = 0.12f;
+
+    /// <summary>
+    /// Whether a blow moves the body far enough to need a step: its knockback speed puts the Capture Point
+    /// (Pratt &amp; Goswami Eq. 10: v·√(z0/g), at standing centre-of-mass height) past <see cref="FootingReach"/>.
+    /// </summary>
+    private bool NeedsStep(Entity target, float impulse) => KnockbackSpeed(target, impulse) * MathF.Sqrt(1f / 9.81f) > FootingReach;
+
     private void PushStumble(Entity target, in CharacterHitEvent hit, float severity)
     {
         Vector3 dir = hit.Direction; dir.Y = 0f;
         if (dir.LengthSquared() < 1e-6f) return;
         dir = Vector3.Normalize(dir);
-        float speed = Math.Clamp(severity * StumblePushAtKnockdown, StumbleMinPush, StumbleMaxPush);
-        // The head is light: a blow there snaps it back and rocks the body, it doesn't carry the whole body as far.
-        if (IsHead(hit.Bone)) speed *= HeadPushShare;
+        float speed = KnockbackSpeed(target, hit.Impulse);
         Vector3 carried = target.Has<CombatMovementComponent>() ? target.Get<CombatMovementComponent>().Velocity : Vector3.Zero;
         _ragdolls.QueueVelocity(target, carried + dir * speed);
         if (target.Has<HitReactionComponent>()) target.Get<HitReactionComponent>().StumbleDirection = dir;

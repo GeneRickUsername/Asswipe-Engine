@@ -179,8 +179,9 @@ public static class BalanceScenarios
             var r = Reset(); while (r.MoveNext()) yield return null;
             Chest(0.15f);
             var w = Watch(6f); while (w.MoveNext()) yield return null;
-            Report.Check("tap.caught", outcome.Caught, $"{outcome.Seconds:0.00} s, {outcome.Steps} steps");
-            Report.Check("tap.upright", outcome.MinHips > standingHips * 0.75f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
+            // Knockback is momentum over the body's mass: a tap barely moves a 75 kg body, so it takes it on the spot.
+            Report.Check("tap.no-stumble", !outcome.Stumbled, $"{outcome.Steps} steps");
+            Report.Check("tap.upright", outcome.MinHips > standingHips * 0.9f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
         }
 
         // ------------------------------------------------------------------ a solid blow: catch steps, then rest

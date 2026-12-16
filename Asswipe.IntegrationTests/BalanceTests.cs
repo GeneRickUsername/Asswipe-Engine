@@ -100,7 +100,7 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
 
-    [Fact] public void LightTapIsHeldWithPosture() { _run.Assert("tap.caught"); _run.Assert("tap.upright"); }
+    [Fact] public void LightTapDoesNotStumble() { _run.Assert("tap.no-stumble"); _run.Assert("tap.upright"); }
 
     [Fact] public void SolidBlowStumblesIntoCatchSteps() { _run.Assert("solid.stumbles"); _run.Assert("solid.steps"); }
 

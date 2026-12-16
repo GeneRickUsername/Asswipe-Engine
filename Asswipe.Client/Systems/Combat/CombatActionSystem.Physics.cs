@@ -130,7 +130,7 @@ public sealed partial class CombatActionSystem
     /// <summary>Sets the blow's mass so its momentum is the contact impulse, and scales its damage by the effective mass.</summary>
     private void ApplyContactImpulse(Entity e, AttackDefinition atk, in CharacterRayHit hit, ref DamageInput input, CombatWeaponPrototype w)
     {
-        float m1 = StrikeMass(e, atk, out float reference);
+        float m1 = StrikeMass(e, atk, out float reference) * MathF.Max(0f, w.StrikeMassScale);
         float m2 = StruckMass(hit.Target, hit.Bone, hit.Collider.Zone);
         float reduced = m1 * m2 / MathF.Max(0.1f, m1 + m2);
         float v = MathF.Max(0.5f, input.VelocityMps);
