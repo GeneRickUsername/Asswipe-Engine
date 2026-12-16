@@ -24,6 +24,18 @@ public struct AiMemory
     public Vector3D<double> Position;
     public float Age;
     public bool Visible;
+    /// <summary>Lying on the floor (knocked down, out cold) when last seen, how long the brain has been beating it there,
+    /// and whether it gave up on it (<see cref="AiComponent.BeatdownSeconds"/>) until it is back on its feet.</summary>
+    public bool Down;
+    public float DownFor;
+    public bool Spared;
+}
+
+/// <summary>A character that struck this one (hit or blocked): fair game whatever its team, for <see cref="Left"/> seconds.</summary>
+public struct AiGrudge
+{
+    public Entity Entity;
+    public float Left;
 }
 
 /// <summary>
@@ -32,6 +44,12 @@ public struct AiMemory
 /// inside the view cone, in range and in line of sight is put in <see cref="Memory"/> with its position. The brain walks
 /// (or runs) to the remembered position of the nearest one, and once in reach fights it with the move map: attacks on a
 /// rhythm, and raises its guard when it sees a blow coming (after its reaction time).
+/// <para>Beatdowns: a target that goes down is not let off. The brain closes in over the body and kicks it on a fast
+/// rhythm (<see cref="BeatdownIntervalMin"/>..<see cref="BeatdownIntervalMax"/>) until it gets up, dies, or
+/// <see cref="BeatdownSeconds"/> pass. <see cref="Aggression"/> shortens the gaps between blows and makes it rush a target
+/// that is reeling (staggering, stumbling, woozy, getting up). With <see cref="Infighting"/>, its own side is fair game too:
+/// any character that strikes it becomes a target for <see cref="GrudgeSeconds"/>, and anyone lying on the floor nearby,
+/// ally or not, gets a beating.</para>
 /// </summary>
 public struct AiComponent : IComponent
 {
@@ -55,9 +73,25 @@ public struct AiComponent : IComponent
     public float GuardChance;
     /// <summary>Turn rate (degrees per second) toward where it is going.</summary>
     public float TurnRate;
+    /// <summary>0..1: how hard it presses. Shortens the gaps between its attacks (by up to half) and makes it rush in on a
+    /// target that is reeling.</summary>
+    public float Aggression;
+    /// <summary>Keeps fighting a target that goes down: closes to <see cref="BeatdownRange"/> (m, to the body) and kicks it
+    /// every <see cref="BeatdownIntervalMin"/>..<see cref="BeatdownIntervalMax"/> s, for at most <see cref="BeatdownSeconds"/>
+    /// (then it leaves it be until it is up again). Off: a downed target is ignored.</summary>
+    public bool Beatdown;
+    public float BeatdownRange;
+    public float BeatdownIntervalMin;
+    public float BeatdownIntervalMax;
+    public float BeatdownSeconds;
+    /// <summary>Turns on its own side: anyone who strikes it is a target for <see cref="GrudgeSeconds"/>, and anyone down
+    /// within sight gets a beatdown, team or not.</summary>
+    public bool Infighting;
+    public float GrudgeSeconds;
 
     [YamlIgnore] public AiState State;
     [YamlIgnore] public List<AiMemory>? Memory;
+    [YamlIgnore] public List<AiGrudge>? Grudges;
     [YamlIgnore] public Entity Target;
     /// <summary>Current look direction (world, horizontal) and the scan phase.</summary>
     [YamlIgnore] public Vector3 Look;
@@ -85,8 +119,17 @@ public struct AiComponent : IComponent
         ReactionTime = 0.12f;
         GuardChance = 0.7f;
         TurnRate = 360f;
+        Aggression = 0.5f;
+        Beatdown = true;
+        BeatdownRange = 1.0f;
+        BeatdownIntervalMin = 0.35f;
+        BeatdownIntervalMax = 0.8f;
+        BeatdownSeconds = 8f;
+        Infighting = false;
+        GrudgeSeconds = 20f;
         State = AiState.Scan;
         Memory = null;
+        Grudges = null;
         Target = Entity.Null;
         Look = Vector3.UnitZ;
         ScanPhase = 0f;
