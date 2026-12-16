@@ -45,7 +45,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth mesa-vulkan-drivers libvulkan1 vulkan-tools \
             libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libxext6 libxkbcommon-x11-0 libgl1 libegl1 libxrender1 libxxf86vm1 libx11-xcb1 libglfw3
-          vulkaninfo --summary 2>/dev/null | head -20 || true
+          ls /usr/share/vulkan/icd.d/
+          vulkaninfo --summary 2>&1 | head -40 || true
 
       - name: Start a virtual display
         run: |
