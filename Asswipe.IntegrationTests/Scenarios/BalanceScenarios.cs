@@ -64,6 +64,30 @@ public static class BalanceScenarios
         Sys<BalanceSystem>().Reset(e);
     }
 
+    /// <summary>
+    /// Tuning hook: BALANCE_SET="CapturePointStepSystem.SwingSpeed=4;ArmSelfPreservationSystem.LungeGain=0" sets system
+    /// properties before the scenario runs (BALANCE_ONLY="tap,kick" runs only those blows).
+    /// </summary>
+    static void ApplyOverrides()
+    {
+        var spec = Environment.GetEnvironmentVariable("BALANCE_SET");
+        if (string.IsNullOrWhiteSpace(spec)) return;
+        foreach (var item in spec.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = item.Split('=', 2); var dot = eq[0].Split('.', 2);
+            if (eq.Length < 2 || dot.Length < 2) continue;
+            var system = ScenarioApp.C.SystemRegistry.GetType().GetMethods().First(m => m.Name == "GetSystem" && m.IsGenericMethod);
+            var type = AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => { try { return a.GetTypes(); } catch { return Array.Empty<Type>(); } }).FirstOrDefault(t => t.Name == dot[0]);
+            var instance = type == null ? null : system.MakeGenericMethod(type).Invoke(ScenarioApp.C.SystemRegistry, null);
+            var property = type?.GetProperty(dot[1]);
+            if (instance == null || property == null) { Report.Info($"override {item}: not found"); continue; }
+            property.SetValue(instance, Convert.ChangeType(eq[1], property.PropertyType, System.Globalization.CultureInfo.InvariantCulture));
+            Report.Info($"override {item}");
+        }
+    }
+
+    static bool Only(string blow) => Environment.GetEnvironmentVariable("BALANCE_ONLY") is not { Length: > 0 } o || o.Split(',').Contains(blow);
+
     public static IEnumerator Run()
     {
         for (int i = 0; i < 5; i++) yield return null;
@@ -90,6 +114,7 @@ public static class BalanceScenarios
         var cps = Sys<CapturePointStepSystem>();
         var compliance = Sys<ImpactComplianceSystem>();
         Sys<WoundCareSystem>().Enabled = false;
+        ApplyOverrides();
 
         void HoldPlayer() => Place(p, spot, MathF.PI / 2f);
         IEnumerator Settle(float secs)
@@ -149,6 +174,7 @@ public static class BalanceScenarios
         }
 
         // ------------------------------------------------------------------ a light tap: posture only, no fall
+        if (Only("tap"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
             Chest(0.15f);
@@ -158,6 +184,7 @@ public static class BalanceScenarios
         }
 
         // ------------------------------------------------------------------ a solid blow: catch steps, then rest
+        if (Only("solid"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
             Chest(0.6f);
@@ -169,6 +196,7 @@ public static class BalanceScenarios
         }
 
         // ------------------------------------------------------------------ a kick to the thigh: steps on, stays up
+        if (Only("kick"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
             damage.Strike(foe, "thigh.L", new DamageInput { Type = DamageType.Blunt, MassKg = 4f, VelocityMps = 8f, Sharpness = 0f, BaseDamage = 8f, IsMelee = true, IgnoreGuard = true }, new Vector3(1, 0, 0), out _, p);
@@ -186,6 +214,7 @@ public static class BalanceScenarios
 
         // ------------------------------------------------------------------ a knockdown-level blow: keeps stepping, then
         // either catches itself or goes down and gets back up
+        if (Only("knockdown"))
         {
             var r = Reset(); while (r.MoveNext()) yield return null;
             Chest(1.15f);
