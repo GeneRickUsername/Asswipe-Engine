@@ -144,6 +144,37 @@ public static class RigPoseMath
         working[name] = sample;
     }
 
+    /// <summary>
+    /// The height the legs stand at, from the two feet's heights: both feet stand when they are within
+    /// <paramref name="mergeTolerance"/> of each other (their average), else the lower one stands and the other stays raised.
+    /// </summary>
+    public static float StandingFootHeight(float left, float right, float mergeTolerance) =>
+        MathF.Abs(left - right) <= mergeTolerance ? 0.5f * (left + right) : MathF.Min(left, right);
+
+    [ThreadStatic] private static Dictionary<string, BonePoseSample>? _restScratch;
+
+    /// <summary>
+    /// Puts the posed legs on the floor: the root is lowered (or raised) until the standing foot height
+    /// (<see cref="StandingFootHeight"/>) is the rest pose's. A pose authored with its feet off the floor under standing
+    /// hips (a wide guard stance) sinks into bent knees. Returns the drop (m).
+    /// </summary>
+    public static float StandOnLegs(Entity rig, Dictionary<string, BonePoseSample> working, IReadOnlyDictionary<string, BonePoseSample> rest,
+        Dictionary<string, Entity> bones, float mergeTolerance = 0.1f, float maxDrop = 0.6f)
+    {
+        if (!rig.Has<SkeletonComponent>() || !bones.TryGetValue("foot.L", out var l) || !bones.TryGetValue("foot.R", out var r)) return 0f;
+        Entity root = rig.Get<SkeletonComponent>().RootBone;
+        if (!SkeletonHierarchy.IsAlive(root) || !SkeletonHierarchy.IsAlive(l) || !SkeletonHierarchy.IsAlive(r)) return 0f;
+        var scratch = _restScratch ??= new Dictionary<string, BonePoseSample>(StringComparer.Ordinal);
+        scratch.Clear();
+        foreach (var kv in rest) scratch[kv.Key] = kv.Value;
+        float restHeight = MathF.Min(CharPosition(rig, l, scratch).Y, CharPosition(rig, r, scratch).Y);
+        float drop = StandingFootHeight(CharPosition(rig, l, working).Y, CharPosition(rig, r, working).Y, mergeTolerance) - restHeight;
+        if (!float.IsFinite(drop) || MathF.Abs(drop) < 0.0005f) return 0f;
+        drop = Math.Clamp(drop, -0.1f, maxDrop);
+        TransformRoot(rig, root, working, Quaternion.Identity, Vector3.Zero, new Vector3(0f, -drop, 0f));
+        return drop;
+    }
+
     /// <summary>World position of a character-space point.</summary>
     public static Silk.NET.Maths.Vector3D<double> ToWorld(Entity rig, Vector3 charPoint)
     {

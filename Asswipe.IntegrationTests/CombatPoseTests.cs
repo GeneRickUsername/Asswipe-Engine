@@ -32,6 +32,8 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void AlternateGuardFeetTakeItsStance() => _run.Assert("guardalt.stance-feet");
 
+    [Fact] public void AlternateGuardLegsSetItsHeight() => _run.Assert("guardalt.feet-grounded");
+
     [Fact] public void MovingInTheCombatStanceShuffles() => _run.Assert("shuffle.forward");
 
     [Fact] public void HeadOffsetLetsGoAfterTheMove() { _run.Assert("jab.offset-clears"); _run.Assert("cross.offset-clears"); }

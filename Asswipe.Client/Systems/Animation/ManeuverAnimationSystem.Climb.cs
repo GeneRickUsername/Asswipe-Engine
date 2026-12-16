@@ -148,6 +148,10 @@ public sealed partial class ManeuverAnimationSystem
     public float LastGuardWeight { get; private set; }
 
     private readonly Dictionary<Entity, float> _guardApplied = new();
+    private readonly Dictionary<Entity, float> _guardHeight = new();
+
+    /// <summary>How far (m) the guard's legs lowered the body this frame (tests, debug).</summary>
+    public float GuardHeight(Entity rig) => _guardHeight.TryGetValue(rig, out var h) ? h : 0f;
 
     /// <summary>How much of the guard key a rig wore this frame (0..1): the stance its feet stand in.</summary>
     public float GuardWeight(Entity rig) => _guardApplied.TryGetValue(rig, out var k) ? k : 0f;
@@ -181,6 +185,22 @@ public sealed partial class ManeuverAnimationSystem
         if (k > 0.001f && (ev.Lookup.TryGet(guardPose, out var guard) || ev.Lookup.TryGet(GuardPose, out guard)))
             RigPoseMath.BlendMasked(ev.WorkingBones, guard, k, RigPoseMath.IsFullBody);
         if (k > 0.001f) _guardApplied[rig] = k; else _guardApplied.Remove(rig);
+        // The guard's legs set its height: a pose authored with the feet up off the floor under standing-height hips
+        // (Atk_GuardAlt's wide, bladed stance) lowers the body until its feet stand (GroundedFootHeight: both feet when
+        // they are at about the same height, else the lower one), so the stance sinks into bent knees instead of the legs
+        // hanging in the air.
+        _guardHeight.Remove(rig);
+        if (k > 0.001f && RootBone(rig) is var root && root != Entity.Null)
+        {
+            float drop = GroundedFootHeight(rig, ev, out float rest) - rest;
+            if (float.IsFinite(drop) && MathF.Abs(drop) > 0.0005f)
+            {
+                drop = Math.Clamp(drop, -0.1f, 0.6f);
+                RigPoseMath.TransformRoot(rig, root, ev.WorkingBones, Quaternion.Identity, Vector3.Zero, new Vector3(0f, -drop, 0f));
+                _guardHeight[rig] = drop;
+            }
+        }
+        if (_guardHeight.Count > 512) _guardHeight.Clear();
         if (_guardApplied.Count > 512) _guardApplied.Clear();
     }
 }

@@ -126,6 +126,10 @@ public static class CombatPoseScenarios
             if (fist.TryFind(f + ".L", out int k) && rest.TryGetValue(f + ".L", out var r)) fistFromRest = MathF.Max(fistFromRest, Angle(fist.Samples[k].Rotation, r.Rotation));
 
         Quaternion guardHead = HeadInBody(p, head);
+        // The feet standing in the plain guard (Atk_Guard keys no legs): their height above the body's floor.
+        float FootHeight(string bone) => Vector3.Dot(SkeletonHierarchy.ComputeWorldMatrix(bones[bone]).GetTranslation().ToFloat() - Pos(p),
+            Vector3.Transform(Vector3.UnitY, p.Get<TransformComponent>().Rotation));
+        float standL = FootHeight("foot.L"), standR = FootHeight("foot.R");
 
         // One move thrown at the foe: track the striking hand, the move's head offset and the head against the guard.
         IEnumerator Throw(string name, bool heavy, string side)
@@ -191,6 +195,18 @@ public static class CombatPoseScenarios
             Report.Check("guardalt.active", act.GuardPoseId == "Atk_GuardAlt" && guardW > 0.9f && hasHips, $"guard {act.GuardPoseId}, weight {guardW:0.00}");
             Report.Check("guardalt.hips", keyed > 10f && off < keyed * 0.25f, $"hips {off:0.0} deg off the key, {turned:0.0} deg off rest (key turns them {keyed:0.0} deg)");
             Report.Check("guardalt.stance-feet", stance > 0.02f, $"feet moved {stance:0.000} m into the stance");
+            // The guard's legs set its height: both feet stand on the floor (the body is lowered into the wide stance)
+            // instead of hanging in the air under hips held at standing height.
+            float maxL = 0f, maxR = 0f;
+            for (float s = 0; s < 0.5f; s += ScenarioApp.LastDelta)
+            {
+                Place(p, spot, yaw); HoldFoe(); yield return null;
+                maxL = MathF.Max(maxL, FootHeight("foot.L") - standL);
+                maxR = MathF.Max(maxR, FootHeight("foot.R") - standR);
+            }
+            float hipsDrop = Sys<ManeuverAnimationSystem>().GuardHeight(p);
+            Report.Info($"guardalt feet above their standing height: L {maxL:0.000} m, R {maxR:0.000} m (standing L {standL:0.000}, R {standR:0.000}); guard lowers the body {hipsDrop:0.000} m");
+            Report.Check("guardalt.feet-grounded", maxL < 0.03f && maxR < 0.03f, $"feet L {maxL:0.000} m, R {maxR:0.000} m above standing");
         }
         guardHead = HeadInBody(p, head);
         // After a jab the fists settle into GuardAlt, whose pool is the cross: a light press throws it (right hand).
