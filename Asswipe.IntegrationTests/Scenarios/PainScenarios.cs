@@ -104,6 +104,7 @@ public static class PainScenarios
         var rc = foe.Get<RagdollComponent>();
         var hr = foe.Get<HitReactionComponent>();
         float early = rc.Consciousness;
+        Report.Check("ko.arms-do-nothing", foe.Has<ArmGrabStateComponent>() && foe.Get<ArmGrabStateComponent>().Left.Task == ArmTask.None && foe.Get<ArmGrabStateComponent>().Right.Task == ArmTask.None, "arm tasks none while out");
         Report.Check("ko.balances", rc.Mode == RagdollMode.Active && hr.Stumbling && early > 0.6f && early <= 0.8f,
             $"mode {rc.Mode}, stumbling {hr.Stumbling}, muscle share {early:0.00}");
         for (float t = 0; t < 4.5f; t += ScenarioApp.LastDelta) { Hold(); yield return null; }
