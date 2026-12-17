@@ -289,6 +289,9 @@ public sealed class HolsterSystem : EntitySystem
         return map.TryGetValue(name, out bone) && SkeletonHierarchy.IsAlive(bone);
     }
 
+    /// <summary>Hand chain specs (their effector sockets) of rigs whose own chains were cleared by an editor, by rig and hand bone.</summary>
+    public static readonly Dictionary<(Entity Rig, string Hand), FabrikChainSpec> EditorSockets = new();
+
     /// <summary>World transform of a hand's grip socket (the chain's effector socket), from the current bones.</summary>
     public static bool TryHandSocket(Entity rig, string hand, out Vector3 position, out Quaternion rotation)
     {
@@ -300,6 +303,8 @@ public sealed class HolsterSystem : EntitySystem
         if (rig.Has<FabrikChainSourceComponent>() && rig.Get<FabrikChainSourceComponent>().Chains is { } chains)
             foreach (var c in chains)
                 if (c.EndEffectorBone == hand) { spec = c; found = true; break; }
+        // A rig staged without its IK chains (the pose editors) keeps the grip sockets here.
+        if (!found && EditorSockets.TryGetValue((rig, hand), out var staged)) { spec = staged; found = true; }
         Quaternion handRot = FABRIKSolverSystem.ComputeWorldRotation(bone);
         Vector3 handPos = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation().ToFloat();
         if (found && spec.HasEffectorSocket)
