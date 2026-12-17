@@ -181,7 +181,7 @@ public sealed class HitReactionSystem : EntitySystem
         if (tier is HitReactionTier.Flinch or HitReactionTier.Partial or HitReactionTier.Knockdown && HitStumble
             && (!IsHead(hit.Bone) || hitSeverity >= HeadStumbleSeverity)
             && !reaction.KnockedDown && decision.EffectiveImpulse >= StumbleMinImpulse && StumbleBudget(target)
-            && (IsHead(hit.Bone) || NeedsStep(target, hit.Impulse))
+            && (IsHead(hit.Bone) || tier == HitReactionTier.Knockdown || NeedsStep(target, hit.Impulse))
             && CanStumble(target, hit, decision, out float hitStrength, out float hitHips))
         {
             float severity = hitSeverity;
@@ -330,6 +330,9 @@ public sealed class HitReactionSystem : EntitySystem
     public float LegHitLimbShare { get; set; } = 0.12f;
     /// <summary>Head blows at least this share of a knockdown step the body back to catch itself (lighter ones only snap
     /// the head and neck).</summary>
+    /// <summary>How much of the legs' catching strength a launch-level blow takes away (0..1, scaled by how far past the
+    /// knockdown line the blow is).</summary>
+    public float HardStumbleWeakening { get; set; } = 0.4f;
     public float HeadStumbleSeverity { get; set; } = 0.3f;
     /// <summary>The share for a blow to the head: a light head on a full share snapped the trunk back past saving.</summary>
     public float HeadHitLimbShare { get; set; } = 0.1f;
@@ -478,11 +481,10 @@ public sealed class HitReactionSystem : EntitySystem
     private bool CanStumble(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision, out float strength, out float hipHeight)
     {
         strength = 0f; hipHeight = 0f;
-        if (!Stumble || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal | HitFlags.Contact)) != 0) { LastStumbleRefusal = "off or a knockdown/launch hit"; return false; }
+        if (!Stumble || (hit.Flags & (HitFlags.Lethal | HitFlags.Contact)) != 0) { LastStumbleRefusal = "off, lethal or a limb contact"; return false; }
         if (!target.Has<HitReactionComponent>() || !target.Has<RagdollComponent>()) { LastStumbleRefusal = "no ragdoll"; return false; }
         var rc = target.Get<HitReactionComponent>();
         if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) { LastStumbleRefusal = "already down or stumbling"; return false; }
-        if (decision.EffectiveImpulse >= rc.LaunchThreshold) { LastStumbleRefusal = "over the launch line"; return false; }
         if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) { LastStumbleRefusal = "already a ragdoll"; return false; }
         if (target.Has<CombatMovementComponent>())
         {
@@ -496,9 +498,15 @@ public sealed class HitReactionSystem : EntitySystem
         strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
         // Just over the knockdown line it has a real chance; near a launch the legs have little to fight with.
         float margin = Math.Clamp((decision.EffectiveImpulse - rc.KnockdownThreshold) / MathF.Max(1f, rc.LaunchThreshold - rc.KnockdownThreshold), 0f, 1f);
+        // There is no knockdown tier any more: a blow that used to floor the body is a hard stumble. A launch, or a blow over the
+        // launch line, is the hardest (the legs have almost nothing to fight with); a Knockdown flag is at least half way.
+        if ((hit.Flags & HitFlags.Launch) != 0 || decision.EffectiveImpulse >= rc.LaunchThreshold) margin = 1f;
+        else if ((hit.Flags & HitFlags.Knockdown) != 0) margin = MathF.Max(margin, 0.5f);
         // The muscles fight just as hard after a big blow (the push it gave is what makes it harder to catch); a body too
         // weak to fight at all (legs, pain, shock) goes straight down.
         if (strength * (1f - 0.5f * margin) < 0.3f) { LastStumbleRefusal = "too weak"; return false; }
+        // The harder the blow, the less the legs have to catch it with (a hard stumble is harder to hold).
+        strength *= 1f - HardStumbleWeakening * margin;
         // The bodies are only built in the physics step: measure the hips on the skeleton (it is still where the bodies start).
         _stumbleBones = SkeletonHierarchy.BoneMap(target);
         if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) { LastStumbleRefusal = "no hips bone"; return false; }

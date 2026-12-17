@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.Numerics;
+using Asswipe.Shared.Events.Combat;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
@@ -362,5 +363,16 @@ public static class ParryScenarios
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");
+
+        // ------------------------------------------------------------------ no knockdown: a floor-level blow is a hard stumble
+        Sys<DamageSystem>().Restore(p);
+        Sys<BodySystem>().Restore(p);
+        for (float t = 0; t < 2f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+        var reactions = Sys<HitReactionSystem>();
+        int stumblesBeforeHard = reactions.Stumbles;
+        var pushDir = new Vector3(0f, 0f, 1f);
+        reactions.React(new CharacterHitEvent(p, "chest", Pos(p).ToDouble() + new Silk.NET.Maths.Vector3D<double>(0, 1.2, 0), pushDir, 200f, 5f, HitFlags.Knockdown | HitFlags.Launch));
+        Report.Check("hit.hard-stumble", reactions.Stumbles > stumblesBeforeHard && p.Get<HitReactionComponent>().Stumbling,
+            $"a launch-level blow is a stumble, not a drop: stumbles +{reactions.Stumbles - stumblesBeforeHard}, stumbling {p.Get<HitReactionComponent>().Stumbling} ({reactions.LastStumbleRefusal})");
     }
 }

@@ -16,6 +16,8 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed partial class ManeuverAnimationSystem
 {
+    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combatSystem = default!;
+
     /// <summary>How far (m) the hand sits above the meeting point (so the forearm's middle is on the blow), and in front.</summary>
     public float ForearmHandRise = 0.13f;
     public float ForearmHandForward = 0.04f;
@@ -64,6 +66,29 @@ public sealed partial class ManeuverAnimationSystem
         Vector3 target = arm
             ? meet + up * ForearmHandRise + ahead * ForearmHandForward
             : meet - up * ShinFootDrop + ahead * ShinFootForward;
+        // A weapon in the hand parries with its blade, not the hand: the hand goes back along the blade so the middle of it
+        // lies across the blow's line at the meeting point (the blade's direction is the posed forearm's, as the contact
+        // test takes it).
+        float bladeLength = arm ? _combatSystem.GuardBladeLength(rig) : 0f;
+        bool bladeAim = false;
+        Vector3 bladeBack = Vector3.Zero;
+        if (bladeLength > 0.05f)
+        {
+            var allBones = Bones(rig);
+            string forearm = a.DefendSide > 0f ? "forearm.L" : "forearm.R";
+            if (allBones.TryGetValue(limb, out var handBone) && allBones.TryGetValue(forearm, out var foreBone))
+            {
+                var h = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, handBone, ev.WorkingBones));
+                var f = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, foreBone, ev.WorkingBones));
+                Vector3 along = (h - f).ToFloat();
+                if (along.LengthSquared() > 1e-6f && float.IsFinite(along.X + along.Y + along.Z))
+                {
+                    bladeBack = Vector3.Normalize(along) * (bladeLength * 0.5f);
+                    bladeAim = true;
+                }
+            }
+        }
+        if (bladeAim) target = meet - bladeBack;
         if (!arm)
         {
             float h = Vector3.Dot(target - t.Position.ToFloat(), up);
