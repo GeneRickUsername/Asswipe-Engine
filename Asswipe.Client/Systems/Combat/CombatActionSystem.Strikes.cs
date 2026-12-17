@@ -238,11 +238,16 @@ public sealed partial class CombatActionSystem
     /// <summary>The bones IK can move onto a target (the ends of the arm and leg chains).</summary>
     public static bool Steerable(string bone) => bone is "hand.L" or "hand.R" or "foot.L" or "foot.R";
 
-    /// <summary>Hit radius of a striking bone: a foot is broad, an elbow, knee or head a little broader than a fist.</summary>
-    private float BoneSweepRadius(string bone) =>
-        bone.StartsWith("foot", StringComparison.Ordinal) ? UnarmedSweepRadius * 1.75f
-        : bone == "head" || bone.StartsWith("forearm", StringComparison.Ordinal) || bone.StartsWith("shin", StringComparison.Ordinal) ? UnarmedSweepRadius * 1.4f
-        : UnarmedSweepRadius;
+    /// <summary>Hit radius of a striking bone: a foot is broad, an elbow, knee or head a little broader than a fist. The weapon's
+    /// own <see cref="CombatWeaponPrototype.SweepRadius"/> (when set) replaces the engine default it scales.</summary>
+    private float BoneSweepRadius(CombatWeaponPrototype w, string bone)
+    {
+        float baseRadius = BaseSweepRadius(w);
+        if (w.Kind != WeaponKind.Unarmed) return baseRadius;
+        return bone.StartsWith("foot", StringComparison.Ordinal) ? baseRadius * 1.75f
+            : bone == "head" || bone.StartsWith("forearm", StringComparison.Ordinal) || bone.StartsWith("shin", StringComparison.Ordinal) ? baseRadius * 1.4f
+            : baseRadius;
+    }
 
     /// <summary>The active window's hit test of a strike pose: every limb it stores is swept (true: handled).</summary>
     private bool SweepPoseStrike(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing)
@@ -267,8 +272,8 @@ public sealed partial class CombatActionSystem
             else root = root + (tip - root) * 0.5;
             var key = (e, limb.Bone);
             if (_lastBoneTip.TryGetValue(key, out var prev) && _dt > 1e-4f) _tipVelocity[e] = ((tip - prev) / _dt).ToFloat();
-            bool hit = Cast(e, ref a, w, atk, root, tip, facing, BoneSweepRadius(limb.Bone));
-            if (!hit && _lastBoneTip.TryGetValue(key, out var last)) Cast(e, ref a, w, atk, last, tip, facing, BoneSweepRadius(limb.Bone));
+            bool hit = Cast(e, ref a, w, atk, root, tip, facing, BoneSweepRadius(w, limb.Bone));
+            if (!hit && _lastBoneTip.TryGetValue(key, out var last)) Cast(e, ref a, w, atk, last, tip, facing, BoneSweepRadius(w, limb.Bone));
             _lastBoneTip[key] = tip;
         }
         return any;

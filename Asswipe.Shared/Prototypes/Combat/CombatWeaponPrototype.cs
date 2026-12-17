@@ -48,6 +48,10 @@ public sealed class CombatWeaponPrototype : IPrototype
     public WoundKind? Wound;
     /// <summary>Reach from the chest (m).</summary>
     public float Reach = 1.3f;
+    /// <summary>Radius of its melee sweep (m): how thick the hit test around the weapon (or fist) is. 0 = the engine default
+    /// (<c>CombatActionSystem.SweepRadius</c> armed, <c>UnarmedSweepRadius</c> bare-handed; console: <c>sweepradius</c>).
+    /// Feet, elbows, knees and the head scale it as they do the unarmed default.</summary>
+    public float SweepRadius = 0f;
     /// <summary>Needs both hands (bows, rifles, big hammers): the offhand shield is slung and does not guard.</summary>
     public bool TwoHanded;
     /// <summary>Seconds to put away the previous weapon and draw this one.</summary>

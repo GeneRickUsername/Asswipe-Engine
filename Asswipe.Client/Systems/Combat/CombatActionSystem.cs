@@ -61,8 +61,9 @@ public sealed partial class CombatActionSystem : EntitySystem
     public float ThrowWindup = 0.16f;
     public float ChainedThrowWindup = 0.06f;
     public float ChainedThrowSpeedBonus = 1.25f;
+    /// <summary>Default sweep radius of an armed blow (m); a weapon's own <see cref="CombatWeaponPrototype.SweepRadius"/> overrides it.</summary>
     public float SweepRadius = 0.22f;
-    /// <summary>Sweep radius of a fist or foot (m): about the fist itself.</summary>
+    /// <summary>Default sweep radius of a fist or foot (m): about the fist itself. A weapon's own <see cref="CombatWeaponPrototype.SweepRadius"/> overrides it.</summary>
     public float UnarmedSweepRadius = 0.08f;
     public float Gravity = 9.81f;
 
@@ -666,15 +667,21 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// <summary>Seconds of combat time since start (stamps <see cref="SweepRecord.Time"/>).</summary>
     public float SweepClock;
 
+    /// <summary>The weapon's sweep radius before any limb scaling: its own <see cref="CombatWeaponPrototype.SweepRadius"/> when
+    /// set, else the engine default for armed or bare-handed blows.</summary>
+    public float BaseSweepRadius(CombatWeaponPrototype w) =>
+        w.SweepRadius > 0f ? w.SweepRadius : w.Kind != WeaponKind.Unarmed ? SweepRadius : UnarmedSweepRadius;
+
     private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing, float? radiusOverride = null)
     {
         Vector3 seg = (to - from).ToFloat();
         float length = seg.Length();
         if (LastSweeps.Count > 64) LastSweeps.RemoveAt(0);
         LastSweeps.Add((from, to));
-        float radius = w.Kind != WeaponKind.Unarmed ? SweepRadius
-            : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? UnarmedSweepRadius * 1.75f
-            : atk.Limb is AttackLimb.KneeL or AttackLimb.KneeR or AttackLimb.ElbowL or AttackLimb.ElbowR ? UnarmedSweepRadius * 1.4f : UnarmedSweepRadius;
+        float baseRadius = BaseSweepRadius(w);
+        float radius = w.Kind != WeaponKind.Unarmed ? baseRadius
+            : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? baseRadius * 1.75f
+            : atk.Limb is AttackLimb.KneeL or AttackLimb.KneeR or AttackLimb.ElbowL or AttackLimb.ElbowR ? baseRadius * 1.4f : baseRadius;
         if (radiusOverride is float ro) radius = ro;
         var record = new SweepRecord { From = from, To = to, Radius = radius, Time = SweepClock };
         if (RecentSweeps.Count > 64) RecentSweeps.RemoveAt(0);

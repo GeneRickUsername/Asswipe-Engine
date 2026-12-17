@@ -107,6 +107,7 @@ public sealed class DebugOverlaySystem : EntitySystem
 
     public override void RegisterSystem()
     {
+        RegisterSweepRadius();
         _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|all|off]",
             "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
             {
@@ -124,6 +125,22 @@ public sealed class DebugOverlaySystem : EntitySystem
                     }
                 }
                 ctx.Success($"overlay: {Layers}");
+            });
+    }
+
+    private void RegisterSweepRadius()
+    {
+        _console.Commands.Register("sweepradius", "sweepradius [armed|unarmed] [metres]",
+            "Show or set the default combat sweep radius (a weapon's own SweepRadius overrides it).", ctx =>
+            {
+                if (ctx.Args.Length == 0) { ctx.Print($"sweepradius: armed {_combat.SweepRadius:0.000} m, unarmed {_combat.UnarmedSweepRadius:0.000} m"); return; }
+                bool armed = ctx.Args[0].Equals("armed", StringComparison.OrdinalIgnoreCase);
+                if (!armed && !ctx.Args[0].Equals("unarmed", StringComparison.OrdinalIgnoreCase)) { ctx.Error("Use 'armed' or 'unarmed'."); return; }
+                if (ctx.Args.Length < 2) { ctx.Print($"sweepradius {ctx.Args[0]}: {(armed ? _combat.SweepRadius : _combat.UnarmedSweepRadius):0.000} m"); return; }
+                if (!float.TryParse(ctx.Args[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r) || !(r > 0f) || r > 2f)
+                { ctx.Error("Radius must be a number of metres between 0 and 2."); return; }
+                if (armed) _combat.SweepRadius = r; else _combat.UnarmedSweepRadius = r;
+                ctx.Success($"sweepradius {ctx.Args[0]}: {r:0.000} m");
             });
     }
 
