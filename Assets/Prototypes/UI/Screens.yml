@@ -818,7 +818,7 @@
       name: ColliderEditorButton
       components:
       - type: WidgetText
-        text: Skeleton Collider Editor
+        text: Collider Editor
       - type: WidgetClickAction
         action: screen:ColliderEditor
     - widget: MenuButton

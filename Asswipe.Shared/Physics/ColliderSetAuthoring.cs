@@ -50,4 +50,17 @@ public static class ColliderSetAuthoring
     /// <summary>The set a plain single shape (the old one-collider-per-entity data) turns into: that shape at the entity origin.</summary>
     public static ColliderSetPrototype FromSingle(string id, BoneColliderDefinition shape, float mass = 10f) =>
         new() { ID = id, Mass = mass, Colliders = new() { RagdollAuthoring.Clone(shape) } };
+
+    public const string ComponentName = "ColliderSet";
+
+    /// <summary>Points entity <paramref name="entityId"/>'s prototype file at <paramref name="setId"/> (<c>- type: ColliderSet</c>); null/empty removes the block.</summary>
+    public static string SetOnEntity(string entityId, string? setId, out string text)
+    {
+        Func<int, List<string>>? lines = string.IsNullOrEmpty(setId) ? null
+            : indent => new List<string> { new string(' ', indent) + "- type: " + ComponentName, new string(' ', indent + 2) + "set: " + setId };
+        string root = Asswipe.Shared.Animation.PoseAuthoring.ResolveSourcePrototypesDirectory();
+        if (Asswipe.Shared.YAML.EntityComponentAuthoring.FindEntityFile(root, entityId) == null)
+            throw new InvalidOperationException($"No prototype file defines '{entityId}'.");
+        return Asswipe.Shared.YAML.EntityComponentAuthoring.Save(entityId, ComponentName, lines, Folder, () => string.Empty, out text);
+    }
 }

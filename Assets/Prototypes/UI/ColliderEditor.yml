@@ -1,4 +1,5 @@
-# Skeleton Collider Editor (Editor Selector > Skeleton Collider Editor). ColliderEditorSystem drives every named widget.
+# Collider Editor (Editor Selector > Collider Editor). ColliderEditorSystem drives every named widget.
+# Two modes (Mode button): bone colliders for skeletons, and a shape list for static meshes (see ColliderEditorSystem.Shapes.cs).
 # Edits a ragdollProfile (Assets/Prototypes/Ragdolls): one capsule/sphere/box/cylinder per bone with offset, rotation,
 # scale, hit zone, mass share and joint limits. Collider outlines and bone joints are drawn as dots over the 3D preview.
 # Actions:
@@ -80,7 +81,7 @@
     - widget: Label
       components:
       - type: WidgetText
-        text: SKELETON COLLIDERS
+        text: COLLIDERS
         font: stencil
         fontSize: 24
         color: [1.0, 0.78, 0.25, 1.0]
@@ -92,6 +93,26 @@
         clipChildren: true
       - type: WidgetText
         text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        name: ModeButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Mode: bones"
+        - type: WidgetClickAction
+          action: col:mode
+      - widget: SmallButton
+        name: GizmoSpaceButton
+        components:
+        - type: WidgetRect
+          size: [148, 26]
+        - type: WidgetText
+          text: "Axes: shape"
+        - type: WidgetClickAction
+          action: col:gizmo-space
     - widget: AnimEditorSection
       components:
       - type: WidgetText
@@ -118,7 +139,7 @@
     - widget: AnimEditorSection
       components:
       - type: WidgetText
-        text: "Ragdoll profile"
+        text: "Ragdoll profile / collider set"
     - widget: HRow
       children:
       - widget: AnimEditorArrow
@@ -182,6 +203,7 @@
     - widget: HRow
       children:
       - widget: SmallButton
+        name: AddBodyButton
         components:
         - type: WidgetRect
           size: [196, 26]

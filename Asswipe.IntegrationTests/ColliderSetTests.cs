@@ -177,4 +177,23 @@ public sealed class ColliderSetTests
         var wrapped = ColliderSetAuthoring.FromSingle("Old", MakeBox(Vector3.Zero, new Vector3(1, 1, 1)));
         Assert.False(bepu.BuildCompound(wrapped.Colliders, wrapped.Mass, Vector3.One, dynamic: false).IsCompound);
     }
+
+    [Fact]
+    public void GizmoPoseRoundTripsThroughTheEntityFrame()
+    {
+        // An entity turned and moved: the editor hands the gizmo a world pose and stores the shape in the entity frame.
+        var entityRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.7f, 0.3f, -0.2f));
+        var entityWorld = Silk.NET.Maths.Matrix4X4.CreateFromQuaternion(new Silk.NET.Maths.Quaternion<double>(entityRot.X, entityRot.Y, entityRot.Z, entityRot.W))
+                          * Silk.NET.Maths.Matrix4X4.CreateTranslation(new Silk.NET.Maths.Vector3D<double>(5000, 20, -300));
+        var def = new BoneColliderDefinition();
+        var worldPos = new Silk.NET.Maths.Vector3D<double>(5001.5, 21, -299);
+        var worldRot = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(-1.1f, 0.4f, 0.9f));
+
+        Asswipe.Client.Systems.Editor.ColliderEditorSystem.ApplyGizmo(def, entityWorld, worldPos, worldRot, new Vector3(1, 2, 3));
+        var back = BoneColliderMath.GetWorldPose(entityWorld, def);
+
+        Assert.True((back.Center - worldPos).Length < 1e-3);
+        Assert.True(MathF.Abs(Quaternion.Dot(back.Rotation, worldRot)) > 0.99999f);
+        Assert.Equal(new Vector3(1, 2, 3), def.Scale);
+    }
 }
