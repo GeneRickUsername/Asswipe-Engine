@@ -76,6 +76,7 @@ public static class Program
             "wounds" => WoundScenarios.Run(),
             "sword-belt" => SwordBeltScenarios.Run(),
             "pose-graph-weapon" => PoseGraphWeaponScenarios.Run(),
+            "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

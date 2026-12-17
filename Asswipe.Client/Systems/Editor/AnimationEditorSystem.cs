@@ -181,7 +181,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             RefreshPoseList();
 
         if (_uiDirty) RefreshUi();
-        SyncPoseDropdown();
+        SyncDropdowns();
         BuildProps();
         _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
@@ -207,7 +207,9 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _rotationButton = Proto.FindWidget(root, "RotationButton");
         _gizmoSpaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
         AttachOverrides(root);
-        AttachPoseDropdown(root);
+        AttachDropdowns(root);
+        _weaponLabel = Proto.FindWidget(root, "WeaponLabel");
+        RefreshWeapons();
         AttachStrike(root);
         _rows.Clear();
         _markers.Clear();
@@ -256,7 +258,9 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _markers.Clear();
         _dragEffector = -1;
         DetachOverrides();
-        DetachPoseDropdown();
+        DetachDropdowns();
+        ClearSockets();
+        _weaponLabel = Entity.Null;
     }
 
     private void EnsureCamera()
@@ -345,6 +349,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             AddComponent(_preview, new FabrikChainSourceComponent { Chains = new List<FabrikChainSpec>(), Constraints = new List<IKBoneConstraint>() });
         }
 
+        EquipPreview();
+
         _rigReady = false;
         _effectors.Clear();
         _selected = -1;
@@ -359,6 +365,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
     private void DespawnPreview()
     {
+        ClearSockets();
         if (SkeletonHierarchy.IsAlive(_preview))
         {
             _evaluation.InvalidateRig(_preview);
@@ -601,6 +608,13 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 break;
             }
 
+            case "anim:proto-dropdown": ToggleDropdown(_protoDrop); break;
+            case "anim:bone-dropdown": ToggleDropdown(_boneDrop); break;
+            case "anim:weapon-dropdown": ToggleDropdown(_weaponDrop); break;
+            case "anim:weapon-prev": StepWeapon(-1); break;
+            case "anim:weapon-next": StepWeapon(1); break;
+            case "anim:drop-pick": PickFromDropdown(widget); break;
+
             case "anim:bone-prev":
             case "anim:bone-next":
                 if (_boneNames.Count == 0) break;
@@ -672,15 +686,11 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             case "anim:pose-next":
                 if (_poseIds.Count == 0) break;
                 _poseIndex = (_poseIndex + (action.EndsWith("next") ? 1 : -1) + _poseIds.Count) % _poseIds.Count;
-                _poseDropdownOpen = false;
+                _poseDrop.Open = false;
                 break;
 
             case "anim:pose-dropdown":
-                TogglePoseDropdown();
-                break;
-
-            case "anim:pose-pick":
-                PickPoseFromDropdown(widget);
+                ToggleDropdown(_poseDrop);
                 break;
 
             case "anim:pose-load":
@@ -1330,8 +1340,9 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _uiDirty = false;
 
         SetText(_status, _statusText);
-        SetText(_protoLabel, _previewPrototype.Length > 0 ? _previewPrototype : "(none)");
-        SetText(_boneLabel, _boneNames.Count > 0 ? _boneNames[Math.Clamp(_boneIndex, 0, _boneNames.Count - 1)] : "(no skeleton yet)");
+        SetText(_protoLabel, (_previewPrototype.Length > 0 ? _previewPrototype : "(none)") + DropdownArrow(_protoDrop));
+        SetText(_boneLabel, (_boneNames.Count > 0 ? _boneNames[Math.Clamp(_boneIndex, 0, _boneNames.Count - 1)] : "(no skeleton yet)") + DropdownArrow(_boneDrop));
+        SetText(_weaponLabel, (_weaponId.Length > 0 ? _weaponId : NoWeapon) + DropdownArrow(_weaponDrop));
         SetText(_hopsLabel, $"{_hops} hops");
         SetText(_rotationButton, SelectedUsesRotation ? "Rotation on" : "Rotation off");
         SetText(_gizmoSpaceButton, Gizmo.Local ? "Local" : "World");
