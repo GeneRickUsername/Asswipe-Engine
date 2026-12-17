@@ -117,8 +117,8 @@ public sealed class HitReactionSystem : EntitySystem
 
         // All structural changes before any component ref is taken (adding a component moves the entity's storage).
         if (!target.Has<HitReactionComponent>()) AddComponent(target, new HitReactionComponent());
-        if (!target.Has<AnimationComponent>() && !target.Has<Asswipe.Shared.Components.IK.ProceduralLocomotionComponent>())
-            AddComponent(target, new AnimationComponent()); // the flinch OverlayAdditive stage needs the rig to be evaluated
+        if (!target.Has<AnimatedRigComponent>() && !target.Has<AnimationComponent>() && !target.Has<Asswipe.Shared.Components.IK.ProceduralLocomotionComponent>())
+            AddComponent(target, new AnimatedRigComponent()); // the flinch OverlayAdditive stage needs the rig to be evaluated
         if (target.Has<RagdollComponent>() && !target.Has<AnimationFightComponent>())
             AddComponent(target, new AnimationFightComponent()); // ragdoll recovery snapshots blend through it
 

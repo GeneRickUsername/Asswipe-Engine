@@ -70,7 +70,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
     private readonly QueryDescription _animatedQuery = new QueryDescription()
         .WithAll<ChildrenComponent>()
-        .WithAny<AnimationComponent, ProceduralLocomotionComponent, AnimationSneakComponent, AnimationFightComponent>();
+        .WithAny<AnimationComponent, ProceduralLocomotionComponent, AnimationSneakComponent, AnimationFightComponent, AnimatedRigComponent>();
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
