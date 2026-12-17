@@ -176,21 +176,22 @@ public sealed partial class NerveSystem
     /// <summary>Seconds the hands take to move from one clutched wound to a newer one.</summary>
     public const float ClutchMoveSeconds = 0.3f;
 
-    /// <summary>
-    /// Whether a wound press owns this arm now (the pressing hand, or the hurt arm tucked in while the other hand presses
-    /// it): combat layers that drive the hands after the pose (guard, weapon grip, holstering) leave it alone.
-    /// </summary>
-    public static bool PressHolds(Entity rig, bool left)
-    {
-        if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<NerveComponent>()) return false;
-        ref readonly var n = ref rig.Get<NerveComponent>();
-        if (!n.ClutchFromPress || n.Clutch == ClutchHands.None || n.ClutchWeight <= 0.001f || string.IsNullOrEmpty(n.ClutchBone)) return false;
-        if ((n.Clutch & (left ? ClutchHands.Left : ClutchHands.Right)) != 0) return true;
-        return WoundReach.RegionOf(n.ClutchBone) == WoundRegion.Arm && n.ClutchBone.EndsWith(left ? ".L" : ".R", StringComparison.Ordinal);
-    }
-
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
+    {
+        // The press's hand targets go last of the hand layers: HolsterSystem runs them at IkPriority (PlacePressHands),
+        // right after the gun and the holsters, so the press wins on its arms without those layers checking for it.
+        if (ev.Stage == PoseEvaluationStage.IkPriority) return;
+        Clutch(in ev);
+    }
+
+    /// <summary>The chosen press's hand targets (IkPriority). Called by HolsterSystem after the gun and holster hands.</summary>
+    public void PlacePressHands(in PoseEvaluationEvent ev)
+    {
+        if (ev.Stage == PoseEvaluationStage.IkPriority) Clutch(in ev);
+    }
+
+    private void Clutch(in PoseEvaluationEvent ev)
     {
         if (ev.Stage is not (PoseEvaluationStage.OverlayPose or PoseEvaluationStage.IkOverrides or PoseEvaluationStage.Priority or PoseEvaluationStage.IkPriority)) return;
         Entity rig = ev.RootEntity;
@@ -509,7 +510,9 @@ public sealed partial class NerveSystem
             Vector3 local = RigPoseMath.CharPosition(rig, hand, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
             spec.TargetPosition = RigPoseMath.ToWorld(rig, local); spec.Claimed = true;
+            // Position only: a grip socket left over from a weapon or holster layer earlier in the frame must not turn it.
             spec.HasTargetRotation = false;
+            spec.TargetIsSocket = false;
             // The pole is where the pose put the elbow (bent toward its pole, swung clear of the torso), so the solver
             // keeps the same bend and does not fold the elbow back into the body.
             if (_clutchBones.TryGetValue(isLeft ? "forearm.L" : "forearm.R", out var fore))

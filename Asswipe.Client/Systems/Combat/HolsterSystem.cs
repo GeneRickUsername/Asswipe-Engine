@@ -8,6 +8,7 @@ using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.IK;
@@ -27,10 +28,16 @@ namespace Asswipe.Client.Systems.Combat;
 /// the weapon hand moves to its guard pose, laying the weapon's block rails across it; a one-handed weapon with an
 /// offhand shield also brings the shield up in front of the same zone.</item>
 /// </list>
-/// Main / 22: after the firearm view (20) and the animation's IK targets (-50), before the solver (PostPhysics).
+/// The hands are placed at the IkPriority stage of the pose evaluation, after every IkOverrides layer (gait, attacks,
+/// clinch, pain clutch), in one fixed order: the firearm view (<see cref="FirearmViewSystem.PoseRig"/>), then holsters and
+/// guard zones, then a chosen wound press (<see cref="Asswipe.Client.Systems.Body.NerveSystem.PlacePressHands"/>), which
+/// takes back the arms it holds. <see cref="Update"/> only forgets dead rigs.
 /// </summary>
 public sealed class HolsterSystem : EntitySystem
 {
+    [Dependency] private FirearmViewSystem _firearm = default!;
+    [Dependency] private Asswipe.Client.Systems.Body.NerveSystem _nerve = default!;
+
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 22;
 
@@ -70,18 +77,26 @@ public sealed class HolsterSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        float dt = Math.Clamp(deltaTime, 0f, 0.05f);
         _entities.Clear();
         Core.World.Query(in _query, (Entity e) => _entities.Add(e));
-        foreach (var e in _entities)
-        {
-            if (!SkeletonHierarchy.IsAlive(e)) continue;
-            if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
-            Drive(e, st, dt);
-        }
-
         if (_states.Count > _entities.Count)
             foreach (var dead in _states.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList()) _states.Remove(dead);
+    }
+
+    /// <summary>The hand layers in order: gun, holsters and guard zones, then a chosen wound press.</summary>
+    [Event]
+    public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
+    {
+        if (ev.Stage != PoseEvaluationStage.IkPriority) return;
+        Entity e = ev.RootEntity;
+        if (!SkeletonHierarchy.IsAlive(e)) return;
+        _firearm.PoseRig(e, ev.DeltaTime);
+        if (e.Has<LoadoutComponent>() && e.Has<CombatActionComponent>() && e.Has<TransformComponent>())
+        {
+            if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
+            Drive(e, st, Math.Clamp(ev.DeltaTime, 0f, 0.05f));
+        }
+        _nerve.PlacePressHands(in ev);
     }
 
     private void Drive(Entity e, State st, float dt)
@@ -301,8 +316,6 @@ public sealed class HolsterSystem : EntitySystem
 
     private void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
     {
-        // A hand pressing a wound (or the hurt arm tucked in under it) stays there: the press owns the arm in a fight.
-        if (Asswipe.Client.Systems.Body.NerveSystem.PressHolds(e, bone == "hand.L")) return;
         if (!e.Has<FabrikChainSourceComponent>()) return;
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;

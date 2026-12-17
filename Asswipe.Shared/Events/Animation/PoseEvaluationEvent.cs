@@ -44,7 +44,10 @@ public enum PoseEvaluationStage : byte
     /// </summary>
     IkOverrides,
 
-    /// <summary>After every IkOverrides handler: the IK side of <see cref="Priority"/> (its limbs' targets go last).</summary>
+    /// <summary>
+    /// After every IkOverrides handler: the hand layers, in one handler (HolsterSystem) so their order is fixed: the gun's
+    /// grip, holsters and guard zones, then the IK side of <see cref="Priority"/> (a chosen wound press's hands go last).
+    /// </summary>
     IkPriority
 }
 
