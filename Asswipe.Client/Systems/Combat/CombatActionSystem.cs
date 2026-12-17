@@ -594,14 +594,18 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     /// <summary>
     /// How far <paramref name="e"/> can hit with <paramref name="w"/> (m from the shoulder): its arm length plus the
-    /// weapon's length. Fists and claws are just the arm. Falls back to the weapon's authored reach when the rig has no
+    /// weapon's length, plus <see cref="CombatRangeBuffer"/>. Fists and claws are just the arm. Falls back to the weapon's authored reach when the rig has no
     /// measured arm yet.
     /// </summary>
     public float CombatReach(Entity e, CombatWeaponPrototype w)
     {
         float arm = ArmLengthOf(e);
-        return arm > 0f ? arm + MeleeLengthOf(w) : w.Reach;
+        return (arm > 0f ? arm + MeleeLengthOf(w) : w.Reach) + CombatRangeBuffer;
     }
+
+    /// <summary>Five feet (m; the engine is in metres) added to every fighter's combat range on top of arm length (+ weapon
+    /// length): the distance at which an attack is signalled to its target and a defender reads a blow. Tunable.</summary>
+    public static float CombatRangeBuffer = 1.524f;
 
     /// <summary>How much farther than bare hands the weapon <paramref name="e"/> holds reaches (m): the AI keeps this much more distance.</summary>
     public float WeaponExtension(Entity e) => CurrentWeapon(e) is { } w ? MeleeLengthOf(w) : 0f;
