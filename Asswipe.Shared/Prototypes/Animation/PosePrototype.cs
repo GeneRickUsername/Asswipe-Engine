@@ -67,6 +67,10 @@ public sealed class PoseStrikeEffector
 {
     public string Bone = string.Empty;
     public Vector3 Offset;
+    /// <summary>From the bone (the hand) to the tip of the weapon it holds, in the body's frame, as posed. Not zero: the
+    /// weapon's tip is what lands the blow, so <see cref="Offset"/> is the tip's offset from the band's point and the hand
+    /// is sent to the vital spot plus the offset minus this. Zero: the bone itself lands it (fists, claws, feet).</summary>
+    public Vector3 Tip;
 }
 
 public sealed class PoseBoneEntry

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
@@ -58,7 +60,22 @@ public sealed partial class AnimationEditorSystem
             if (!double.IsFinite(at.X + at.Y + at.Z) || (at.X == 0 && at.Y == 0 && at.Z == 0)) continue;
             bones.Add((bone, frame.ToLocal(at)));
         }
-        return StrikeZones.Capture(bones, _strikeDistance);
+        return StrikeZones.Capture(bones, _strikeDistance, WeaponTips(frame));
+    }
+
+    /// <summary>The tip of the melee weapon in the preview's hand, by the hand bone holding it, in the body's frame: the
+    /// tip is what the strike targeting aims, not the hand.</summary>
+    private Dictionary<string, Vector3>? WeaponTips(PoseAuthoring.RigFrame frame)
+    {
+        if (_weaponId.Length == 0) return null;
+        var def = Proto.TryIndex<WeaponDefinitionPrototype>(_weaponId);
+        if (def?.MeleeTip() is not { } tipLocal) return null;
+        foreach (var p in _heldView.Placed(_preview))
+        {
+            if (p.Where != HeldWeaponViewSystem.Where.InHand || p.Weapon != def.ID) continue;
+            return new Dictionary<string, Vector3> { [def.HandBone] = frame.ToLocal((p.Position + Vector3.Transform(tipLocal, p.Rotation)).ToDouble()) };
+        }
+        return null;
     }
 
     private bool HandleStrike(string action, string text)
@@ -96,7 +113,13 @@ public sealed partial class AnimationEditorSystem
             Pen.Circle(at, fwd, up, StrikeZones.Radius, color, 24, hot ? 2f : 1.2f);
             Pen.Circle(at, right, fwd, StrikeZones.Radius, color, 24, hot ? 2f : 1.2f);
             if (!hot) continue;
-            foreach (var e in strike!.Effectors) Pen.Line(BoneWorldPosition(e.Bone), at, StrikeLimbColor, 2f);
+            foreach (var e in strike!.Effectors)
+            {
+                var hand = BoneWorldPosition(e.Bone);
+                var tipAt = e.Tip == Vector3.Zero ? hand : frame.ToWorld(frame.ToLocal(hand) + e.Tip);
+                if (e.Tip != Vector3.Zero) Pen.Line(hand, tipAt, StrikeLimbColor, 2f);
+                Pen.Line(tipAt, at, StrikeLimbColor, 2f);
+            }
         }
 
         string text = strike == null

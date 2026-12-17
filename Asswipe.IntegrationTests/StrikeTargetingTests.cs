@@ -125,4 +125,42 @@ public sealed class TargetBandsTests
         Assert.Equal(AttackHeight.Mid, atDistance!.Band);
         Assert.Equal(0f, atDistance.Effectors.Single().Offset.Length(), 3);
     }
+
+    [Fact]
+    public void AWeaponTipLandsTheBlowNotTheHand()
+    {
+        var mid = StrikeZones.Point(AttackHeight.Mid, 0.9f);
+        // A hand 0.75 m behind the point holds a sword whose tip is in the sphere: the hand alone would be out of it.
+        var hand = mid + new Vector3(0f, 0f, -0.75f);
+        var tips = new Dictionary<string, Vector3> { ["hand.R"] = mid + new Vector3(0.02f, 0f, 0f) };
+        Assert.Null(StrikeZones.Capture(new[] { ("hand.R", hand) }, 0.9f));
+        var strike = StrikeZones.Capture(new[] { ("hand.R", hand) }, 0.9f, tips);
+        Assert.NotNull(strike);
+        var fx = strike!.Effectors.Single();
+        Assert.Equal(0.02f, fx.Offset.X, 3);
+        Assert.Equal(0f, fx.Offset.Z, 3);
+        Assert.Equal(0.75f, fx.Tip.Z, 3);
+        // A bare fist stores no tip.
+        Assert.Equal(Vector3.Zero, StrikeZones.Capture(new[] { ("hand.R", mid) }, 0.9f)!.Effectors.Single().Tip);
+    }
+
+    [Fact]
+    public void MeleeLengthComesFromTheEdgeSocketOrRails()
+    {
+        var sword = new WeaponDefinitionPrototype();
+        sword.Function.Kind = WeaponKind.Blade;
+        sword.Sockets.Add(new WeaponSocketDefinition { Kind = WeaponSocketKind.Grip });
+        sword.Sockets.Add(new WeaponSocketDefinition { Kind = WeaponSocketKind.Edge, Position = new Vector3(0f, 0f, 0.75f) });
+        Assert.Equal(0.75f, sword.MeleeLength(), 3);
+
+        var staff = new WeaponDefinitionPrototype();
+        staff.Function.Kind = WeaponKind.Blunt;
+        staff.BlockRails.Add(new WeaponBlockRail { Start = new Vector3(0f, 0f, 0.1f), End = new Vector3(0f, 0f, 1.2f) });
+        Assert.Equal(1.2f, staff.MeleeLength(), 3);
+
+        var gun = new WeaponDefinitionPrototype();
+        gun.Function.Kind = WeaponKind.Firearm;
+        gun.Sockets.Add(new WeaponSocketDefinition { Kind = WeaponSocketKind.Edge, Position = new Vector3(0f, 0f, 0.3f) });
+        Assert.Equal(0f, gun.MeleeLength());
+    }
 }

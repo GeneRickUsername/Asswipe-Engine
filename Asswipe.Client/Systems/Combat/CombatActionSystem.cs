@@ -579,8 +579,32 @@ public sealed partial class CombatActionSystem : EntitySystem
     }
 
     /// <summary>How far past the hand a weapon reaches (none for fists and kicks).</summary>
-    public static float WeaponLength(CombatWeaponPrototype w, AttackLimb limb) =>
-        limb is AttackLimb.FootL or AttackLimb.FootR || w.Kind == WeaponKind.Unarmed ? 0.08f : MathF.Max(0.1f, w.Reach - 0.7f);
+    public float WeaponLength(CombatWeaponPrototype w, AttackLimb limb) =>
+        limb is AttackLimb.FootL or AttackLimb.FootR || w.Kind == WeaponKind.Unarmed ? 0.08f
+        : MeleeLengthOf(w) is var len and > 0f ? len : MathF.Max(0.1f, w.Reach - 0.7f);
+
+    /// <summary>How far the weapon's tip is past the hand (m), from its definition (its Edge socket or block rails); 0 for
+    /// fists, claws, kicks and anything without a melee tip.</summary>
+    public float MeleeLengthOf(CombatWeaponPrototype w) =>
+        w.Kind == WeaponKind.Unarmed ? 0f : Proto.TryIndex<WeaponDefinitionPrototype>(w.ID)?.MeleeLength() ?? 0f;
+
+    /// <summary>Arm length of <paramref name="e"/> (shoulder to hand, m), as measured from its rig; 0 when not measured.</summary>
+    public static float ArmLengthOf(Entity e) =>
+        e.Has<ActiveRagdollRigComponent>() ? e.Get<ActiveRagdollRigComponent>().ArmLength : 0f;
+
+    /// <summary>
+    /// How far <paramref name="e"/> can hit with <paramref name="w"/> (m from the shoulder): its arm length plus the
+    /// weapon's length. Fists and claws are just the arm. Falls back to the weapon's authored reach when the rig has no
+    /// measured arm yet.
+    /// </summary>
+    public float CombatReach(Entity e, CombatWeaponPrototype w)
+    {
+        float arm = ArmLengthOf(e);
+        return arm > 0f ? arm + MeleeLengthOf(w) : w.Reach;
+    }
+
+    /// <summary>How much farther than bare hands the weapon <paramref name="e"/> holds reaches (m): the AI keeps this much more distance.</summary>
+    public float WeaponExtension(Entity e) => CurrentWeapon(e) is { } w ? MeleeLengthOf(w) : 0f;
 
     /// <summary>Last limb sweep segments (tests, debug): from, to.</summary>
     public readonly List<(Vector3D<double> From, Vector3D<double> To)> LastSweeps = new();

@@ -112,6 +112,26 @@ public sealed class WeaponDefinitionPrototype : IPrototype
 
     public WeaponSocketDefinition? FindSocket(WeaponSocketKind kind) => Sockets.FirstOrDefault(s => s.Kind == kind);
 
+    /// <summary>
+    /// Where a melee weapon's striking tip sits in its own frame: the Edge socket, else the far end of its farthest block
+    /// rail. Null for anything that is not a blade or a blunt weapon, or has neither.
+    /// </summary>
+    public Vector3? MeleeTip()
+    {
+        if (Function.Kind is not (WeaponKind.Blade or WeaponKind.Blunt)) return null;
+        if (FindSocket(WeaponSocketKind.Edge) is { } edge) return edge.Position;
+        Vector3? best = null;
+        float far = -1f;
+        foreach (var r in BlockRails)
+            foreach (var p in new[] { r.Start, r.End })
+                if (p.LengthSquared() > far) { far = p.LengthSquared(); best = p; }
+        return best;
+    }
+
+    /// <summary>How far the tip is past the grip (m); 0 for a weapon with no melee tip.</summary>
+    public float MeleeLength() =>
+        MeleeTip() is { } tip ? Vector3.Distance(tip, FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero) : 0f;
+
     public WeaponActionDefinition? FindAction(string name) =>
         Actions.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
 

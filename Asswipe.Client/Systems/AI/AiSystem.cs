@@ -46,6 +46,7 @@ namespace Asswipe.Client.Systems.AI;
 public sealed class AiSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
+    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -73;
@@ -245,7 +246,9 @@ public sealed class AiSystem : EntitySystem
         bool beatdown = mem.Visible && mem.Down;
         bool reeling = mem.Visible && !mem.Down && Reeling(mem.Entity);
         // How close it comes: over a body on the floor its beatdown range; to one on its feet the top of its kept band.
-        float reach = beatdown ? ai.BeatdownRange : ai.KeepDistanceMax > 0f ? ai.KeepDistanceMax : ai.AttackRange;
+        // The ranges are tuned for bare hands (the arm); an armed fighter also has its weapon's length.
+        float ext = _combat.WeaponExtension(e);
+        float reach = beatdown ? ai.BeatdownRange : (ai.KeepDistanceMax > 0f ? ai.KeepDistanceMax : ai.AttackRange) + ext;
         Vector3 to = (goal - t.Position).ToFloat();
         to -= up * Vector3.Dot(to, up);
         float dist = to.Length();
@@ -286,7 +289,7 @@ public sealed class AiSystem : EntitySystem
         {
             ai.State = AiState.Fight;
             // Too close: step back to the kept distance (it doesn't stand in the target's face, or on a body on the floor).
-            float keep = beatdown ? ai.BeatdownKeepDistance : ai.KeepDistanceMin;
+            float keep = beatdown ? ai.BeatdownKeepDistance : ai.KeepDistanceMin > 0f ? ai.KeepDistanceMin + ext : 0f;
             if (keep > 0f && dist < keep)
             {
                 Vector3 fwd = CombatMovementSystem.Forward(up, move.Yaw);
@@ -352,7 +355,7 @@ public sealed class AiSystem : EntitySystem
         if (guard) return;
 
         // Well inside its kept distance (a blow's lunge carried it in): it steps back out before it strikes again.
-        if (ai.KeepDistanceMin > 0f && dist < ai.KeepDistanceMin - 0.1f) { ai.AttackTimer -= dt; return; }
+        if (ai.KeepDistanceMin > 0f && dist < ai.KeepDistanceMin + _combat.WeaponExtension(e) - 0.1f) { ai.AttackTimer -= dt; return; }
 
         // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:
         // an aggressive brain hits it again almost at once.
