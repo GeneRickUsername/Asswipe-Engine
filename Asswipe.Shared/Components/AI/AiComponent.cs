@@ -96,6 +96,9 @@ public struct AiComponent : IComponent
     /// within sight gets a beatdown, team or not.</summary>
     public bool Infighting;
     public float GrudgeSeconds;
+    /// <summary>Draws a weapon it carries (a belted sword, the best melee weapon of its loadout) when it goes for a target
+    /// with its hands empty, instead of fighting bare-handed. Off: it fights with whatever it holds.</summary>
+    public bool DrawWeapons;
 
     [YamlIgnore] public AiState State;
     [YamlIgnore] public List<AiMemory>? Memory;
@@ -137,6 +140,7 @@ public struct AiComponent : IComponent
         BeatdownSeconds = 8f;
         Infighting = false;
         GrudgeSeconds = 20f;
+        DrawWeapons = true;
         State = AiState.Scan;
         Memory = null;
         Grudges = null;
