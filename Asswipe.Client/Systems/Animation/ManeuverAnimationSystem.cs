@@ -109,24 +109,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         switch (ev.Stage)
         {
-            case PoseEvaluationStage.OverlayPose: Pose(rig, ref move, ev); BlendRecovery(rig, ev); break;
+            case PoseEvaluationStage.OverlayPose: Pose(rig, ref move, ev); break;
             case PoseEvaluationStage.IkOverrides: PlaceTargets(rig, in move, ev); break;
         }
-    }
-
-    /// <summary>
-    /// Out of a ragdoll: the snapshot of the pose it lay in goes over everything this layer did (the get-up key, the turn
-    /// onto the floor, the foot plant, the tilt), so the first frame is exactly the ragdoll's pose and the get-up grows out
-    /// of it as the snapshot's weight decays (AnimationFightSystem), instead of snapping to the get-up's turn.
-    /// </summary>
-    private static void BlendRecovery(Entity rig, in PoseEvaluationEvent ev)
-    {
-        if (!rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()) return;
-        var fight = rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>();
-        if (fight.TemporaryRecoveryPose == null || fight.Weight <= 1e-4f) return;
-        // Eased: the body leaves the lying pose slowly, then moves into the get-up.
-        float w = Math.Clamp(fight.Weight, 0f, 1f);
-        ev.Blend(fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
     }
 
     // ---------------------------------------------------------------------------------------------------------
