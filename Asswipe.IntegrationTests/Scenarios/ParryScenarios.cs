@@ -336,7 +336,7 @@ public static class ParryScenarios
             l.Initialized = true;
         }
         Arm(p); Arm(foe);
-        var swordGap = spot + ahead * 1.25f;  // moved back once to break the bind
+        var swordGap = spot + ahead * 2.0f;  // moved back once to break the bind
         for (float t = 0; t < 2.5f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
@@ -376,6 +376,7 @@ public static class ParryScenarios
             }
         }
         var bp = combat.LastParry;
+        Report.Info($"sword guard: limb {combat.LastBlockLimb}, pick {combat.LastBlockPick.Node}, defend side {p.Get<CombatActionComponent>().DefendSide}, defend point {p.Get<CombatActionComponent>().DefendPoint}, blade {p.Get<CombatActionComponent>().DefendBlade}, guard weapon {combat.GuardBladeLength(p):0.00} m; foe at {Pos(foe)} player at {Pos(p)}");
         Report.Info($"sword trace (t:defendWeight/foeStateTime/parries): {bladeTrace}");
         Report.Info($"sword: foe-player gap {Vector3.Distance(Pos(foe), Pos(p)):0.00} m, hits recorded {Sys<DamageSystem>().RecentHits.Count - hitsBefore}, last hit {Sys<DamageSystem>().RecentHits.LastOrDefault().Hit.Bone ?? "none"} ({Sys<DamageSystem>().RecentHits.LastOrDefault().Defense}), sweeps {combat.LastSweeps.Count}; foe states {bladeStates}; player defense {p.Get<CombatActionComponent>().Defense}, last defense rail {Sys<DamageSystem>().LastDefense.Rail ?? "none"}; foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, parries {combat.ParryCount - bladeBefore}, quality {bp.Quality:0.00}, zones {bp.AttackerZone} on {bp.DefenderZone}, knocked {bladePeak:0.00} m, wear {string.Join(", ", combat.WearTally.Select(kv => $"{kv.Key} {kv.Value:0.000}"))}");
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,

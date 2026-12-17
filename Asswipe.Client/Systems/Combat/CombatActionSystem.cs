@@ -574,6 +574,14 @@ public sealed partial class CombatActionSystem : EntitySystem
             float limbLength = limb.Length();
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
             var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
+            // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
+            // model), not a guess along the forearm. The arm behind it is not what hits.
+            if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
+                && TryBladeSegment(e, out var bladeGrip, out var bladeTip, out _, out bool bladeLeft) && bladeLeft == LeftLimb(atk.Limb))
+            {
+                root = bladeGrip.ToDouble();
+                tipOut = bladeTip.ToDouble();
+            }
             // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
             // shoulder: a bent arm up close does not count as having landed.
             if (w.Kind == WeaponKind.Unarmed) root = root + (tip - root) * 0.5;

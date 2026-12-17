@@ -229,7 +229,28 @@ public sealed partial class CombatActionSystem
             if (attackerWeapon != null && attackerWeapon.Kind != WeaponKind.Unarmed)
             {
                 Vector3 limbDir = (tip - root).ToFloat();
-                if (limbDir.LengthSquared() > 1e-6f) tip += (Vector3.Normalize(limbDir) * WeaponLength(attackerWeapon, atk!.Limb)).ToDouble();
+                if (limbDir.LengthSquared() > 1e-6f)
+                {
+                    limbDir = Vector3.Normalize(limbDir);
+                    Vector3 bladeDir = limbDir;
+                    // The blade sits at an angle to the forearm in the hand: take that from how the sword is drawn now and carry it
+                    // to the limb's direction at the end of the swing.
+                    if (TryBladeSegment(attacker, out var drawnGrip, out var drawnTip, out _, out _)
+                        && TryLiveLimb(attacker, Asswipe.Client.Systems.Animation.AttackAnimationSystem.RootBone(atk!.Limb),
+                            Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(atk.Limb), out var liveRoot, out var liveHandAt))
+                    {
+                        Vector3 liveLimb = (liveHandAt - liveRoot).ToFloat();
+                        Vector3 drawn = drawnTip - drawnGrip;
+                        if (liveLimb.LengthSquared() > 1e-6f && drawn.LengthSquared() > 1e-6f)
+                        {
+                            Vector3 from0 = Vector3.Normalize(liveLimb), to0 = Vector3.Normalize(drawn);
+                            Vector3 axis = Vector3.Cross(from0, to0);
+                            float sin = axis.Length(), cos = Math.Clamp(Vector3.Dot(from0, to0), -1f, 1f);
+                            if (sin > 1e-4f) bladeDir = Vector3.Transform(limbDir, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos)));
+                        }
+                    }
+                    tip += (bladeDir * WeaponLength(attackerWeapon, atk!.Limb)).ToDouble();
+                }
             }
             // Meet it on an intercept course, not at the end of the swing: the blow sweeps from where the weapon is now to where
             // it ends, and the guard goes to a point along the way (part way between the two, InterceptMid), so the blade is
@@ -239,6 +260,14 @@ public sealed partial class CombatActionSystem
                 float k = Math.Clamp(InterceptMid, 0f, 1f);
                 root = Vector3D.Lerp(liveGrip.ToDouble(), finalHand, k);
                 tip = Vector3D.Lerp(liveTip.ToDouble(), tip, k);
+                // Once the blade is moving (the sweep has its speed), the drawn blade itself is the best guide: carry it a short way
+                // along its own motion instead of rebuilding it from the pose, which does not know how the sword sits in the hand.
+                if (CurrentAttackerActive(attacker) && _tipVelocity.TryGetValue(attacker, out var bladeVel) && bladeVel.LengthSquared() > 1f)
+                {
+                    float ahead0 = Math.Clamp(BladeLookAhead, 0f, 0.3f);
+                    root = liveGrip.ToDouble() + (bladeVel * (ahead0 * 0.6f)).ToDouble();
+                    tip = liveTip.ToDouble() + (bladeVel * ahead0).ToDouble();
+                }
             }
             else if (SkeletonHierarchy.BoneMap(attacker).TryGetValue(Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(atk!.Limb), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))
             {
@@ -358,18 +387,20 @@ public sealed partial class CombatActionSystem
         // The signal's time is the move's planned timing, sent before the graph sets its real (slower or faster) windup and
         // strike: read what is left from the attacker's own state instead.
         var attackerState = attacker.Get<CombatActionComponent>();
+        // A sword's blade is out past the hand: it meets the guard early in the strike, a fist later.
+        float contactShare = CurrentWeapon(attacker) is { Kind: not WeaponKind.Unarmed } ? ActiveBladeContactShare : ActiveContactShare;
         if (attackerState.State == CombatActionState.Windup)
         {
             float activeLength = 0.2f;
             if (CurrentWeapon(attacker) is { } aw && Node(aw, attackerState.PoseTo) is { } fromNode && Node(aw, attackerState.ComboIndex) is { } strikeNode)
                 activeLength = CombatWeaponPrototype.EdgeTime(fromNode, strikeNode);
             float rate = MathF.Max(0.1f, attackerState.Speed);
-            untilLanding = (attackerState.StateLength - attackerState.StateTime) / rate + ActiveContactShare * activeLength / rate;
+            untilLanding = (attackerState.StateLength - attackerState.StateTime) / rate + contactShare * activeLength / rate;
         }
         // Once the blow is out: the blade reaches the meeting point about ActiveContactShare of the way through the strike (the
         // guard goes to a point along the swing, not its end), whatever the signal's planned timing said.
         if (attackerState.State == CombatActionState.Active)
-            untilLanding = MathF.Max(0f, attackerState.StateLength * ActiveContactShare - attackerState.StateTime) / MathF.Max(0.1f, attackerState.Speed);
+            untilLanding = MathF.Max(0f, attackerState.StateLength * contactShare - attackerState.StateTime) / MathF.Max(0.1f, attackerState.Speed);
         float goIn = InterceptLead / MathF.Max(0.1f, speed);
         float want = untilLanding <= goIn || a.DefendWeight > 0.2f ? 1f : 0f;
         SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, want, DefendFrequency * speed, DefendDamping, dt);
@@ -387,6 +418,13 @@ public sealed partial class CombatActionSystem
     public float InterceptMid = 0.5f;
     /// <summary>How far through the strike's active window the blade reaches the guard's meeting point (it is on the way, not at the end).</summary>
     public float ActiveContactShare = 0.4f;
+    /// <summary>The same for a blade: it reaches the guard early in the strike, as the sweep now follows the sword itself.</summary>
+    public float ActiveBladeContactShare = 0.1f;
+    /// <summary>How far ahead (s) the guard carries the attacker's drawn blade along its own motion to find where to meet it.</summary>
+    public float BladeLookAhead = 0.08f;
+
+    private static bool CurrentAttackerActive(Entity attacker) =>
+        attacker.Has<CombatActionComponent>() && attacker.Get<CombatActionComponent>().State == CombatActionState.Active;
 
     /// <summary>Which side of the defender (+1 its left, -1 its right) a blow comes in on: the side the striking limb swings
     /// from, seen from the defender, or where its aimed tip is when the path is known and clearly off centre.</summary>
