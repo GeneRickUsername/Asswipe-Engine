@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;

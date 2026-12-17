@@ -355,7 +355,7 @@ public sealed class AiSystem : EntitySystem
         if (guard) return;
 
         // Well inside its kept distance (a blow's lunge carried it in): it steps back out before it strikes again.
-        if (ai.KeepDistanceMin > 0f && dist < ai.KeepDistanceMin + ext - 0.1f) { ai.AttackTimer -= dt; return; }
+        if (ai.KeepDistanceMin > 0f && dist < ai.KeepDistanceMin + _combat.WeaponExtension(e) - 0.1f) { ai.AttackTimer -= dt; return; }
 
         // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:
         // an aggressive brain hits it again almost at once.
