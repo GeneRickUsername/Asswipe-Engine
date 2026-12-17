@@ -123,7 +123,7 @@ public static class StrikeTargetingScenarios
         var added = new[] { high, midA, midB, low, nearHigh, farMid, clap };
         w.PoseGraph.AddRange(added);
         int I(AttackDefinition n) => w.PoseIndex(n.Name);
-        HashSet<string> Picks(AttackHeight want, int times, params AttackDefinition[] pool)
+        HashSet<string> Picks(AttackHeight? want, int times, params AttackDefinition[] pool)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             for (int k = 0; k < times; k++)
@@ -168,6 +168,35 @@ public static class StrikeTargetingScenarios
         var byDistFar = Picks(AttackHeight.High, 10, nearHigh, farMid);
         Report.Check("pick.distance-far", byDistFar.SetEquals(new[] { farMid.Name }), $"foe at 1.6 m, wanted high: drew {S(byDistFar)}");
         for (float t = 0; t < 0.3f; t += ScenarioApp.LastDelta) { Hold(); yield return null; }
+
+        // ------------------------------------------------------------------ no band asked for: the closest vital spot
+        // With no target height the strike goes to the band of the strike point the foe's nearest vital spot is closest
+        // to, and aims at that spot. Raised a metre the foe's legs are by the high point; sunk a metre its head is by the low.
+        (AttackHeight Band, string Spot, HashSet<string> Drawn, string? Auto) Auto()
+        {
+            combat.ClosestVital(p, foe, out var band, out var spotName, out _);
+            var drawn = Picks(null, 20, high, midA, midB, low);
+            return (band, spotName, drawn, p.Get<CombatActionComponent>().AutoSpot);
+        }
+        HashSet<string> Expect(AttackHeight band) => band switch
+        {
+            AttackHeight.High => new HashSet<string> { high.Name },
+            AttackHeight.Low => new HashSet<string> { low.Name },
+            _ => new HashSet<string> { midA.Name, midB.Name },
+        };
+        var standing = Auto();
+        for (float t = 0; t < 0.1f; t += ScenarioApp.LastDelta) { Place(p, spot, yaw); Place(foe, foeSpot + Vector3.UnitY, yaw + MathF.PI); yield return null; }
+        var raised = Auto();
+        for (float t = 0; t < 0.1f; t += ScenarioApp.LastDelta) { Place(p, spot, yaw); Place(foe, foeSpot - Vector3.UnitY, yaw + MathF.PI); yield return null; }
+        var sunk = Auto();
+        for (float t = 0; t < 0.3f; t += ScenarioApp.LastDelta) { Hold(); yield return null; }
+        Report.Info($"closest vital: standing {standing.Spot} ({standing.Band}) drew {S(standing.Drawn)}; raised {raised.Spot} ({raised.Band}); sunk {sunk.Spot} ({sunk.Band})");
+        Report.Check("closest.band", standing.Drawn.SetEquals(Expect(standing.Band)) && raised.Drawn.SetEquals(Expect(raised.Band)) && sunk.Drawn.SetEquals(Expect(sunk.Band)),
+            $"drew {S(standing.Drawn)} / {S(raised.Drawn)} / {S(sunk.Drawn)} for {standing.Band} / {raised.Band} / {sunk.Band}");
+        Report.Check("closest.follows-body", raised.Band == AttackHeight.High && sunk.Band == AttackHeight.Low, $"raised {raised.Band}, sunk {sunk.Band}");
+        Report.Check("closest.spot", standing.Auto == standing.Spot && raised.Auto == raised.Spot && sunk.Auto == sunk.Spot, $"aims {standing.Auto}/{raised.Auto}/{sunk.Auto} for {standing.Spot}/{raised.Spot}/{sunk.Spot}");
+        var asked = Picks(AttackHeight.Mid, 1, high, midA, midB, low);
+        Report.Check("closest.only-when-unasked", p.Get<CombatActionComponent>().AutoSpot == null, $"asked for middle, matched {p.Get<CombatActionComponent>().AutoSpot ?? "nothing"}");
 
         // ------------------------------------------------------------------ a press: the clap, both hands on the spot
         foreach (var g in w.PoseGraph)

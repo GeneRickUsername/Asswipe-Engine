@@ -34,6 +34,12 @@ public sealed class StrikeTargetingTests : IClassFixture<StrikeTargetingRun>
 
     [Fact] public void APressThrowsTheStrikeOfItsBand() => _run.Assert("press.clap");
 
+    [Fact] public void NoBandAskedPicksTheClosestVitalsBand() { _run.Assert("closest.band"); _run.Assert("closest.follows-body"); }
+
+    [Fact] public void NoBandAskedAimsAtTheClosestVital() => _run.Assert("closest.spot");
+
+    [Fact] public void AskedBandSkipsTheClosestVital() => _run.Assert("closest.only-when-unasked");
+
     [Fact] public void StrikePoseAimsAtTheBandsVitalSpot() => _run.Assert("aim.spot");
 
     [Fact] public void EveryCapturedLimbConvergesOnTheSpot() => _run.Assert("aim.both-hands");

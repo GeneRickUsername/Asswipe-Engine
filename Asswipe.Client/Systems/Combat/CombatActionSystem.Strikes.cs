@@ -90,28 +90,30 @@ public sealed partial class CombatActionSystem
 
     /// <summary>
     /// Pose graph pick (see the type's summary): button, then distance, then band, then a draw from the shared random.
-    /// Someone lying on the floor in front: only kicks (feet) are taken. Returns -1 when nothing fits the button.
+    /// Someone lying on the floor in front: any press takes the kicks (feet), whichever button. Returns -1 when nothing fits.
     /// </summary>
-    private int PickPose(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, AttackHeight want)
+    private int PickPose(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, AttackHeight? wanted)
     {
         float dist = NearestOpponent(e, out Entity nearest);
+        // No band asked for: the one whose strike point the opponent's nearest vital spot is closest to (only for a
+        // strike; the spot is what the blow then goes for).
+        string? matched = null;
+        AttackHeight want = wanted ?? AttackHeight.Mid;
+        if (wanted == null && nearest != Entity.Null && ClosestVital(e, nearest, out var autoBand, out var autoSpot, out _))
+        {
+            want = autoBand;
+            matched = autoSpot;
+        }
         bool down = nearest != Entity.Null && IsDown(nearest) && dist <= DownKickRange;
         if (nearest == Entity.Null) dist = -1f;
 
         _pickPool.Clear();
-        foreach (int i in candidates)
-        {
-            if (i < 0 || i >= w.Moves.Count || w.InputOf(w.Moves[i]) != input) continue;
-            if (down && StrikeOf(w, w.Moves[i]) is not { Limb: AttackLimb.FootL or AttackLimb.FootR }) continue;
-            _pickPool.Add(i);
-        }
-        // Nothing to kick with for this press (the kick loads from a windup, a heavy press; and a punch's recovery or the
-        // alternate guard only lead on to punches): fists don't reach the floor, so any press at a body lying there is a
-        // kick, from this pose's pool or else the guard's.
-        if (_pickPool.Count == 0 && down)
+        // Someone lying on the floor in front: any press is a kick at them, whichever button (fists don't reach the floor),
+        // from this pose's pool or else the guard's (a punch's recovery or the alternate guard only lead on to punches).
+        if (down)
             foreach (int i in candidates.Concat(PressPool(w, GuardIndex(w))))
                 if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && !_pickPool.Contains(i)) _pickPool.Add(i);
-        if (_pickPool.Count == 0 && down)
+        if (_pickPool.Count == 0)
             foreach (int i in candidates)
                 if (i >= 0 && i < w.Moves.Count && w.InputOf(w.Moves[i]) == input) _pickPool.Add(i);
         if (_pickPool.Count == 0) return -1;
@@ -142,8 +144,42 @@ public sealed partial class CombatActionSystem
         foreach (int i in _pickNear)
             if (TargetBands.Steps(StrikeOf(w, w.Moves[i]) is { } s ? StrikeBand(s) : AttackHeight.Mid, want) == TargetBands.Steps(band, want)) drawn++;
         LastStrikePick = (w.Moves[chosen].Name, want, band, _pickNear.Count, drawn);
+        bool strikes = StrikeOf(w, w.Moves[chosen]) is { Kind: MoveKind.Strike };
+        a.AutoSpot = strikes ? matched : null;
+        a.AutoBand = want;
         return chosen;
     }
+
+    /// <summary>
+    /// The opponent's vital spot nearest one of the strike points (high, middle, low: <see cref="StrikeZones.Point"/> in
+    /// front of <paramref name="e"/> at arm's reach), that point's band and how far apart they are. False when no spot can
+    /// be found on <paramref name="target"/>.
+    /// </summary>
+    public bool ClosestVital(Entity e, Entity target, out AttackHeight band, out string spot, out float distance)
+    {
+        band = AttackHeight.Mid; spot = string.Empty; distance = float.MaxValue;
+        if (!e.Has<TransformComponent>() || !SkeletonHierarchy.IsAlive(target)) return false;
+        var t = e.Get<TransformComponent>();
+        Span<Vector3D<double>> points = stackalloc Vector3D<double>[3];
+        for (int b = 0; b < 3; b++) points[b] = t.Position + Vector3.Transform(StrikeZones.Point(StrikeZones.Bands[b]), t.Rotation).ToDouble();
+        foreach (var name in TargetBands.VitalSpots)
+        {
+            if (!TryVitalPoint(target, name, ClosestVitalProbe, out var at)) continue;
+            for (int b = 0; b < 3; b++)
+            {
+                float d = (float)Vector3D.Distance(at, points[b]);
+                if (d < distance) { distance = d; band = StrikeZones.Bands[b]; spot = name; }
+            }
+        }
+        return spot.Length > 0;
+    }
+
+    /// <summary>The limb ClosestVital reads sided spots (temple, ribs, thigh) for: a right hand's.</summary>
+    private static readonly AttackDefinition ClosestVitalProbe = new() { Limb = AttackLimb.HandR };
+
+    /// <summary>The spot a strike was matched to when it was thrown, if the strike goes to that band (else null).</summary>
+    public static string? MatchedSpot(in CombatActionComponent a, AttackHeight strikeBand) =>
+        a.AutoSpot != null && a.AutoBand == strikeBand ? a.AutoSpot : null;
 
     // =========================================================================================================
     // Aim and sweep of a strike pose's limbs
@@ -167,7 +203,7 @@ public sealed partial class CombatActionSystem
         if (strike == null) { a.PoseAim = false; return false; }
         a.AimOffset = Vector3.Zero;
         if (a.State != CombatActionState.Windup && !direct && a.PoseAim) return true; // committed
-        string spot = a.AimOverride ?? PoseSpot(atk, strike);
+        string spot = a.AimOverride ?? MatchedSpot(a, strike.Band) ?? PoseSpot(atk, strike);
         // Strike lock: the vital point is taken once, when the move starts, and held there in the world.
         Vector3D<double> vital = a.AimLockPoint;
         if (!(a.AimLocked && StrikeLock))
