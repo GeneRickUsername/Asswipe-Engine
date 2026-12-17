@@ -22,6 +22,8 @@
   # parry knocks it. Left out they are derived from massKg (about 4.5 Hz for 1.5 kg) and 0.7.
   springFrequency: 4.5
   springDamping: 0.7
+  # Response r: how the tip reacts to its own speed. Negative trails behind a swing (the weight of it), positive leads.
+  springResponse: -0.4
   # What the blade does on contact: the edges cut, the point (a thrust) pierces, the flat bludgeons. It parries with its edge.
   zones:
   - { name: EdgeL, kind: Edge, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }

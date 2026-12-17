@@ -220,6 +220,31 @@ public sealed partial class CombatActionSystem
         Vector3 ahead = Vector3.Normalize(flat.LengthSquared() > 1e-6f ? flat : Facing(me));
         Vector3 myLeft = Vector3.Cross(up, Facing(me));
         bool havePath = PredictStrike(attacker, atk!, out var root, out var tip);
+        // The blow's path is the whole blade, not just the hand: the guard goes to where the attacker's weapon will be.
+        if (havePath)
+        {
+            var finalHand = tip;
+            var attackerWeapon = CurrentWeapon(attacker);
+            if (attackerWeapon != null && attackerWeapon.Kind != WeaponKind.Unarmed)
+            {
+                Vector3 limbDir = (tip - root).ToFloat();
+                if (limbDir.LengthSquared() > 1e-6f) tip += (Vector3.Normalize(limbDir) * WeaponLength(attackerWeapon, atk!.Limb)).ToDouble();
+            }
+            // Meet it on an intercept course, not at the end of the swing: the blow sweeps from where the weapon is now to where
+            // it ends, and the guard goes to a point along the way (part way between the two, InterceptMid), so the blade is
+            // there when the guard arrives instead of the guard waiting where the swing finishes.
+            if (TryBladeSegment(attacker, out var liveGrip, out var liveTip, out _, out _))
+            {
+                float k = Math.Clamp(InterceptMid, 0f, 1f);
+                root = Vector3D.Lerp(liveGrip.ToDouble(), finalHand, k);
+                tip = Vector3D.Lerp(liveTip.ToDouble(), tip, k);
+            }
+            else if (SkeletonHierarchy.BoneMap(attacker).TryGetValue(Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(atk!.Limb), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))
+            {
+                var liveHand = SkeletonHierarchy.ComputeWorldMatrix(liveBone).GetTranslation();
+                tip = Vector3D.Lerp(liveHand, tip, Math.Clamp(InterceptMid, 0f, 1f));
+            }
+        }
         float tipHeight = havePath ? Vector3.Dot((tip - me.Position).ToFloat(), up) : (IsKick(atk!) ? 0.6f : HeightOf(atk!.Height));
         bool low = tipHeight < LegBlockHeight;
 
@@ -295,6 +320,10 @@ public sealed partial class CombatActionSystem
         }
         // The guarding weapon is a second-order system too (WeaponDynamicsSystem): a parry's recoil moves the point it meets the
         // blow at, and the motion of that point is what the weapon's response (r, a dip against it) reacts to.
+        // The meeting point is a smoothed target, not read fresh each frame: the attacker's aim and the pose it is predicted from
+        // wobble as it winds up, and a limb chasing that wobble jumps.
+        if (_defendPrev.TryGetValue(e, out var smoothFrom) && a.DefendWeight > 0.02f && Vector3.DistanceSquared(smoothFrom, a.DefendPoint) < 1f)
+            a.DefendPoint = Vector3.Lerp(smoothFrom, a.DefendPoint, 1f - MathF.Exp(-DefendPointFollow * dt));
         var guardProto = DefenderGuard(e);
         if (guardProto != null)
         {
@@ -310,6 +339,21 @@ public sealed partial class CombatActionSystem
         // back (the stance's guard, weight 0) until the blow is InterceptLead from landing, then rises into its line, still
         // moving when they meet. One that was up and still when the blow came (a feint, a late swing) is only an early block.
         float untilLanding = a.SignalFrom == attacker ? a.SignalEta - a.SignalAge : timeLeft + 0.05f / MathF.Max(0.1f, speed);
+        // The signal's time is the move's planned timing, sent before the graph sets its real (slower or faster) windup and
+        // strike: read what is left from the attacker's own state instead.
+        var attackerState = attacker.Get<CombatActionComponent>();
+        if (attackerState.State == CombatActionState.Windup)
+        {
+            float activeLength = 0.2f;
+            if (CurrentWeapon(attacker) is { } aw && Node(aw, attackerState.PoseTo) is { } fromNode && Node(aw, attackerState.ComboIndex) is { } strikeNode)
+                activeLength = CombatWeaponPrototype.EdgeTime(fromNode, strikeNode);
+            float rate = MathF.Max(0.1f, attackerState.Speed);
+            untilLanding = (attackerState.StateLength - attackerState.StateTime) / rate + ActiveContactShare * activeLength / rate;
+        }
+        // Once the blow is out: the blade reaches the meeting point about ActiveContactShare of the way through the strike (the
+        // guard goes to a point along the swing, not its end), whatever the signal's planned timing said.
+        if (attackerState.State == CombatActionState.Active)
+            untilLanding = MathF.Max(0f, attackerState.StateLength * ActiveContactShare - attackerState.StateTime) / MathF.Max(0.1f, attackerState.Speed);
         float goIn = InterceptLead / MathF.Max(0.1f, speed);
         float want = untilLanding <= goIn || a.DefendWeight > 0.2f ? 1f : 0f;
         SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, want, DefendFrequency * speed, DefendDamping, dt);
@@ -319,6 +363,12 @@ public sealed partial class CombatActionSystem
     /// <summary>Seconds before a blow lands at which the guarding limb starts to go in (at agility 1001): it is part way in
     /// and still rising when they meet.</summary>
     public float InterceptLead = 0.09f;
+    /// <summary>How fast (1/s) the guard's meeting point follows the blow's predicted line once the guard is coming up.</summary>
+    public float DefendPointFollow = 18f;
+    /// <summary>How far along the swing (0 where the weapon is now, 1 where it ends) the guard goes to meet it.</summary>
+    public float InterceptMid = 0.5f;
+    /// <summary>How far through the strike's active window the blade reaches the guard's meeting point (it is on the way, not at the end).</summary>
+    public float ActiveContactShare = 0.4f;
 
     /// <summary>Which side of the defender (+1 its left, -1 its right) a blow comes in on: the side the striking limb swings
     /// from, seen from the defender, or where its aimed tip is when the path is known and clearly off centre.</summary>

@@ -60,6 +60,7 @@ public sealed class ParryTests : IClassFixture<ParryRun>
     [Fact] public void NoBindNobodyHeldOrStaggered() => _run.Assert("play.no-bind");
     [Fact] public void AttackersWeaponIsKnockedOffItsLine() => _run.Assert("play.knocked-off-line");
     [Fact] public void SpringBringsTheWeaponHome() => _run.Assert("play.recovers");
+    [Fact] public void AttackersWeaponTrailsItsSwing() => _run.Assert("spring.attacker-trail");
     [Fact] public void DefenderGetsTheRiposteWindow() => _run.Assert("play.riposte-window");
     [Fact] public void DefenderIsNotThrown() => _run.Assert("play.not-thrown");
     [Fact] public void FistOnFistDoesNotStumble() => _run.Assert("play.no-stumble");

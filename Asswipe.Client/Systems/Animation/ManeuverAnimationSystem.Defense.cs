@@ -72,7 +72,13 @@ public sealed partial class ManeuverAnimationSystem
         float bladeLength = arm ? _combatSystem.GuardBladeLength(rig) : 0f;
         bool bladeAim = false;
         Vector3 bladeBack = Vector3.Zero;
-        if (bladeLength > 0.05f)
+        if (bladeLength > 0.05f && _combatSystem.TryBladeSegment(rig, out var bladeGrip, out var bladeTip, out _, out _))
+        {
+            // Where the weapon was drawn last frame: its middle goes on the blow, whatever the hand's turn.
+            bladeBack = (bladeTip - bladeGrip) * 0.5f;
+            bladeAim = true;
+        }
+        else if (bladeLength > 0.05f)
         {
             var allBones = Bones(rig);
             string forearm = a.DefendSide > 0f ? "forearm.L" : "forearm.R";

@@ -60,6 +60,8 @@ public sealed partial class CombatActionSystem
     /// <summary>Last parry or soft block (tests, debug), and how many there have been.</summary>
     public ParryReport LastParry { get; private set; }
     public int ParryCount { get; private set; }
+    /// <summary>The guard's weight and velocity at the last parry's contact, whether it was intercepting, and how long the signal said was left (tests, debug).</summary>
+    public (float Weight, float Velocity, bool Intercepting, float SignalLeft) LastParryTiming { get; private set; }
     /// <summary>Wear the clashes worked out for the weapons' zones, by weapon id. Items are indestructible for now, so
     /// nothing is applied: this is what would be.</summary>
     public readonly Dictionary<string, float> WearTally = new(StringComparer.Ordinal);
@@ -159,6 +161,7 @@ public sealed partial class CombatActionSystem
         float weight = intercepting ? ta.DefendWeight : ta.GuardRaise;
         float velocity = intercepting ? ta.DefendVelocity : 0f;
         float timing = ParryMath.Timing(weight, velocity, BlockMeetRaise);
+        LastParryTiming = (weight, velocity, intercepting, ta.SignalEta - ta.SignalAge);
         // Blades that cross are in contact whatever either was doing: the weapons meet, and who is the faster and stronger decides.
         if (_bladeContact) timing = MathF.Max(timing, 0.8f);
         else if (timing <= 0f || (!intercepting && !(ta.Blocking && ta.GuardRaise >= BlockMeetRaise))) return false;
@@ -266,6 +269,29 @@ public sealed partial class CombatActionSystem
     public float GuardBladeLength(Entity e) =>
         DefenderGuard(e) is { } g && g.Kind != WeaponKind.Unarmed ? MeleeLengthOf(g) : 0f;
 
+    /// <summary>
+    /// The wielded weapon's blade in the world, where it was drawn this frame: from the grip socket to the tip (the Edge
+    /// socket), with the radius of its block rails (a capsule). False for bare hands, holstered weapons and anything with no
+    /// melee tip.
+    /// </summary>
+    public bool TryBladeSegment(Entity e, out Vector3 grip, out Vector3 tip, out float radius, out bool left)
+    {
+        grip = tip = default; radius = 0.04f; left = false;
+        foreach (var p in _heldWeapons.Placed(e))
+        {
+            if (p.Where != HeldWeaponViewSystem.Where.InHand) continue;
+            var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
+            if (def?.MeleeTip() is not { } end) continue;
+            Vector3 g = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
+            grip = p.Position + Vector3.Transform(g, p.Rotation);
+            tip = p.Position + Vector3.Transform(end, p.Rotation);
+            if (def.BlockRails.Count > 0) radius = MathF.Max(0.02f, def.BlockRails.Max(r => r.Radius));
+            left = string.Equals(def.HandBone, "hand.L", StringComparison.Ordinal);
+            return (tip - grip).LengthSquared() > 1e-4f;
+        }
+        return false;
+    }
+
     /// <summary>Extra reach (m) around a guarding weapon's blade within which a sweep counts as having met it.</summary>
     public float BladeContactSlack = 0.03f;
 
@@ -290,20 +316,34 @@ public sealed partial class CombatActionSystem
             if (guardW == null || guardW.Kind == WeaponKind.Unarmed) continue;
             float length = MeleeLengthOf(guardW);
             if (length <= 0.05f) continue;
-            var node = BlockNodeOf(target, ta);
-            var held = CurrentWeapon(target);
-            bool left = node != null ? LeftLimb(node.Limb) : held != null && CurrentAttack(held, ta) is { } swing ? LeftLimb(swing.Limb) : false;
-            SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
-            string handName = left ? "hand.L" : "hand.R", armName = left ? "forearm.L" : "forearm.R";
-            if (!_clashBones.TryGetValue(handName, out var hand) || !_clashBones.TryGetValue(armName, out var fore)
-                || !SkeletonHierarchy.IsAlive(hand) || !SkeletonHierarchy.IsAlive(fore)) continue;
-            Vector3 h = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
-            Vector3 f = SkeletonHierarchy.ComputeWorldMatrix(fore).GetTranslation().ToFloat();
-            Vector3 along = h - f;
-            if (along.LengthSquared() < 1e-6f) continue;
-            Vector3 q1 = h + Vector3.Normalize(along) * length;
-            BlockMath.ClosestPoints(p0, p1, h, q1, out var onSweep, out var onBlade);
-            if ((onSweep - onBlade).Length() > radius + BladeContactSlack) continue;
+            string handName;
+            Vector3 q0, q1;
+            float reach = radius;
+            if (TryBladeSegment(target, out var gripAt, out var tipAt, out var bladeRadius, out bool bladeLeft))
+            {
+                q0 = gripAt; q1 = tipAt; reach = MathF.Max(radius, bladeRadius);
+                handName = bladeLeft ? "hand.L" : "hand.R";
+                SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+            }
+            else
+            {
+                // No drawn model yet: the blade is taken along the forearm from the hand.
+                var node = BlockNodeOf(target, ta);
+                var held = CurrentWeapon(target);
+                bool left = node != null ? LeftLimb(node.Limb) : held != null && CurrentAttack(held, ta) is { } swing ? LeftLimb(swing.Limb) : false;
+                SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+                handName = left ? "hand.L" : "hand.R";
+                string armName = left ? "forearm.L" : "forearm.R";
+                if (!_clashBones.TryGetValue(handName, out var hand) || !_clashBones.TryGetValue(armName, out var fore)
+                    || !SkeletonHierarchy.IsAlive(hand) || !SkeletonHierarchy.IsAlive(fore)) continue;
+                Vector3 h = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
+                Vector3 f = SkeletonHierarchy.ComputeWorldMatrix(fore).GetTranslation().ToFloat();
+                Vector3 along = h - f;
+                if (along.LengthSquared() < 1e-6f) continue;
+                q0 = h; q1 = h + Vector3.Normalize(along) * length;
+            }
+            BlockMath.ClosestPoints(p0, p1, q0, q1, out var onSweep, out var onBlade);
+            if ((onSweep - onBlade).Length() > reach + radius + BladeContactSlack) continue;
             float distance = (onSweep - p0).Length();
             if (distance >= bestAlong) continue;
             var def = _damage.ProfileOf(target)?.Find(handName);
