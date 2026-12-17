@@ -63,8 +63,13 @@ public sealed class SecondaryMotionSystem : EntitySystem
     /// <summary>Last angle (degrees) each soft bone trailed its animated direction by (tests, debug).</summary>
     public readonly RigMap<(Entity Rig, string Bone), float> LastLag = new(k => k.Rig);
 
+    /// <summary>The spring of every soft bone this frame (debug overlay's <c>springs</c> layer, tests): where the pose puts the
+    /// tip (<c>Target</c>), where the spring has it (<c>Tip</c>), the bone's head, and its speed (m/s). Rebuilt every update.</summary>
+    public readonly List<(Entity Rig, int Index, Vector3 Head, Vector3 Target, Vector3 Tip, float Speed)> DebugSprings = new();
+
     public override void Update(float deltaTime)
     {
+        DebugSprings.Clear();
         if (!(deltaTime > 0f) || !float.IsFinite(deltaTime)) return;
         float dt = MathF.Min(deltaTime, 1f / 30f);
 
@@ -190,6 +195,7 @@ public sealed class SecondaryMotionSystem : EntitySystem
             state.Position[i] = simTip;
             state.Velocity[i] = v;
             LastLag[(rig, bone.Get<BoneComponent>().BoneName)] = angle * 180f / MathF.PI;
+            DebugSprings.Add((rig, i, head, target, simTip, v.Length()));
 
             if (angle < 1e-5f) continue;
             // World swing D, then back into the bone's local frame: W' = D W, L' = P^-1 D P L with P = W L^-1.

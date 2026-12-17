@@ -46,6 +46,8 @@ public sealed class StrikeTargetingTests : IClassFixture<StrikeTargetingRun>
 
     [Fact] public void EveryCapturedLimbLandsTheBlow() => _run.Assert("sweep.both-hands");
 
+    [Fact] public void SweepsAreRecordedForTheOverlay() => _run.Assert("sweep.recorded");
+
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
 
