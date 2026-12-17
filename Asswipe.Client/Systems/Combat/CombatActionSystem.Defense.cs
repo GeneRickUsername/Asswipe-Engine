@@ -313,8 +313,23 @@ public sealed partial class CombatActionSystem
             // Never past our own body or further out than a limb reaches.
             Vector3 rel = a.DefendPoint - me.Position.ToFloat();
             float fwd = Vector3.Dot(rel, ahead);
-            float clamped = Math.Clamp(fwd, 0.22f, 0.6f);
+            // A weapon crosses the blow out in front with the arm extended (the middle of the blade is the meeting point); bare
+            // hands meet it close, forearm on forearm.
+            float bladeReachLength = low ? 0f : GuardBladeLength(e);
+            bool crossing = bladeReachLength > 0.05f;
+            float clamped = crossing ? Math.Clamp(fwd, BladeCrossNear, BladeCrossFar) : Math.Clamp(fwd, 0.22f, 0.6f);
             a.DefendPoint += ahead * (clamped - fwd);
+            a.DefendBlade = default;
+            if (crossing)
+            {
+                // The blade lies across the attacker's: the guard's own forward-and-up line, made perpendicular to the incoming
+                // blade (a crossing at the middle, point toward the opponent, as the fencing plates show).
+                Vector3 incoming = seg.LengthSquared() > 1e-6f ? Vector3.Normalize(seg) : ahead;
+                Vector3 crossDir = ahead * 0.8f + up * 0.4f;
+                crossDir -= incoming * Vector3.Dot(crossDir, incoming);
+                if (Vector3.Dot(crossDir, ahead) < 0.15f) crossDir = ahead * 0.8f + up * 0.4f;
+                if (crossDir.LengthSquared() > 1e-6f) a.DefendBlade = Vector3.Normalize(crossDir);
+            }
             float h = Vector3.Dot(rel, up);
             if (low && h < 0.35f) a.DefendPoint += up * (0.35f - h);
         }
@@ -365,6 +380,8 @@ public sealed partial class CombatActionSystem
     public float InterceptLead = 0.09f;
     /// <summary>How fast (1/s) the guard's meeting point follows the blow's predicted line once the guard is coming up.</summary>
     public float DefendPointFollow = 18f;
+    /// <summary>How far in front of the body (m) a weapon crosses the blow: the middle of the blade, so the arm is out and the hand nearer.</summary>
+    public float BladeCrossNear = 0.7f, BladeCrossFar = 1.0f;
     /// <summary>How far along the swing (0 where the weapon is now, 1 where it ends) the guard goes to meet it.</summary>
     public float InterceptMid = 0.5f;
     /// <summary>How far through the strike's active window the blade reaches the guard's meeting point (it is on the way, not at the end).</summary>
