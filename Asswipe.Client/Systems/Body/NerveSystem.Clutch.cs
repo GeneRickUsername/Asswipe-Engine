@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -71,7 +71,7 @@ public sealed partial class NerveSystem
         // the hand on the wound's side. Only hands that work.
         ClutchHands hands;
         var region = WoundReach.RegionOf(bone);
-        if (region != WoundRegion.Trunk || pressing || damage >= n.TwoHandDamage || n.Pain >= n.MassivePain) hands = avail;
+        if (region != WoundRegion.Trunk || pressing || damage >= n.TwoHandDamage) hands = avail;
         else
         {
             hands = SideOf(rig, point) ? ClutchHands.Left : ClutchHands.Right;
@@ -80,7 +80,8 @@ public sealed partial class NerveSystem
         }
 
         // A stronger, newer wound takes over; a lighter one while already clutching only extends the hold.
-        float hold = Math.Clamp(1.5f + pain / 15f, 1.5f, 6f);
+        // While in pain the hands hold the place for as long as the pain lasts (pain is seconds here); a press holds briefly.
+        float hold = pressing ? 1.5f : MathF.Max(1.5f, pain);
         if (n.ClutchWeight > 0.2f && n.ClutchHold > hold * 0.5f && pain < 10f) { n.ClutchHold = MathF.Max(n.ClutchHold, hold); return; }
         // Already holding a wound: the hands slide over to the new one instead of jumping there in one frame.
         if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.02f && !string.IsNullOrEmpty(n.ClutchBone))
@@ -155,14 +156,12 @@ public sealed partial class NerveSystem
     private static void StepClutch(Entity rig, ref NerveComponent n, float dt, bool dead)
     {
         if (dead) { n.ClutchHold = 0f; }
-        // Collapsed: every hand that can hold the wound does (never the hurt arm on itself).
-        if (n.Collapsed && n.Clutch != ClutchHands.None) { n.Clutch = WoundReach.HandsFor(rig, n.ClutchBone); n.ClutchHold = MathF.Max(n.ClutchHold, 0.5f); }
         // An arm that stops working lets go.
         if (n.Clutch != ClutchHands.None && !string.IsNullOrEmpty(n.ClutchBone)) n.Clutch &= WoundReach.HandsFor(rig, n.ClutchBone);
         // Down in pain: the hands stay on the hit spot while it hurts (it writhes and kicks around them).
-        if (!dead && n.Down && n.Pain >= n.ClutchPain && n.Clutch != ClutchHands.None) n.ClutchHold = MathF.Max(n.ClutchHold, 0.3f);
+        if (!dead && n.InPain && n.Clutch != ClutchHands.None) n.ClutchHold = MathF.Max(n.ClutchHold, 0.3f);
         n.ClutchHold = MathF.Max(0f, n.ClutchHold - dt);
-        bool holding = n.Clutch != ClutchHands.None && n.ClutchHold > 0f && (n.Pain >= n.ClutchPain * 0.5f || n.Collapsed || n.ClutchPressing);
+        bool holding = n.Clutch != ClutchHands.None && n.ClutchHold > 0f && (n.InPain || n.ClutchPressing) && !n.Unconscious;
         float target = holding ? 1f : 0f;
         float rate = holding ? 5f : 1.6f;
         n.ClutchWeight += Math.Clamp(target - n.ClutchWeight, -rate * dt, rate * dt);
@@ -242,9 +241,9 @@ public sealed partial class NerveSystem
             Vector3 axis = Vector3.Cross(up, toward);
             if (axis.LengthSquared() > 1e-6f)
             {
-                float degrees = (n.Collapsed ? CollapseHunchDegrees : HunchDegrees) * w;
+                float degrees = HunchDegrees * w;
                 // A leg wound: bend over to it, further the lower it is (the chest down toward a shin).
-                if (region == WoundRegion.Leg && !n.Collapsed)
+                if (region == WoundRegion.Leg)
                     degrees = LegHunchDegrees * w * Math.Clamp((chestPos.Y - wound.Y) / 0.9f, 0.35f, 1f);
                 var bend = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), degrees * MathF.PI / 180f * 0.5f);
                 LastHunchDegrees = degrees;

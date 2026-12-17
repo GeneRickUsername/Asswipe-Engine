@@ -304,6 +304,30 @@ public sealed class HitReactionSystem : EntitySystem
         return true;
     }
 
+    /// <summary>
+    /// An upright body that goes out cold does not drop limp: it goes straight into balancing (the ragdoll stumble with no
+    /// push), on whatever muscle it has left, and falls when that runs out (<see cref="StepStumble"/> never calls an
+    /// unconscious body caught). Returns false when it cannot (no ragdoll, already down, in the air).
+    /// </summary>
+    public bool BeginBalancing(Entity target)
+    {
+        if (!SkeletonHierarchy.IsAlive(target) || !target.Has<RagdollComponent>()) return false;
+        if (target.Has<HitReactionComponent>())
+        {
+            var rc = target.Get<HitReactionComponent>();
+            if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) return false;
+        }
+        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
+        _stumbleBones = SkeletonHierarchy.BoneMap(target);
+        if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) return false;
+        Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
+        float floor = FloorBelow(hips, out bool found);
+        if (!found) return false;
+        if (!KnockDown(target, StumbleMuscle)) return false;
+        StartStumble(target, new HitReactionDecision(HitReactionTier.Knockdown, 0f, 0, StumbleMuscle), 1f, hips.Y - floor);
+        return true;
+    }
+
     // =========================================================================================================
     // The stumble: an active ragdoll fighting to stay on its feet before it gives up and falls
     // =========================================================================================================
@@ -426,7 +450,6 @@ public sealed class HitReactionSystem : EntitySystem
         if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) return false;
         if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
         if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) return false;
-        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) return false;
         float strength = LimbConditionComponent.GainOf(target);
         if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
         strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
@@ -492,7 +515,6 @@ public sealed class HitReactionSystem : EntitySystem
             if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) { LastStumbleRefusal = "not on its feet"; return false; }
         }
         if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) { LastStumbleRefusal = "knocked out"; return false; }
-        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) { LastStumbleRefusal = "collapsed"; return false; }
         strength = LimbConditionComponent.GainOf(target);
         if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
         strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
@@ -611,7 +633,8 @@ public sealed class HitReactionSystem : EntitySystem
             return false;
         }
 
-        if (t >= StumbleMinSeconds && m.RestTime >= StumbleRestSeconds)
+        bool outCold = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().Unconscious;
+        if (!outCold && t >= StumbleMinSeconds && m.RestTime >= StumbleRestSeconds)
         {
             // Caught itself: back on its feet and on animation from where the body is.
             StumblesCaught++;

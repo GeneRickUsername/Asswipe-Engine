@@ -225,3 +225,32 @@ public sealed class BeatdownTests : IClassFixture<BeatdownRun>
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
+
+/// <summary>Runs the pain scenario once for all the pain tests.</summary>
+public sealed class PainRun
+{
+    public readonly ScenarioRun Run = new("pain", ScenarioRun.Timeout(12));
+}
+
+/// <summary>Pain, knockouts and low oxygen in the real game: the rolls set the states, the states change the body.</summary>
+[Trait("Category", "Integration")]
+[Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
+public sealed class PainTests : IClassFixture<PainRun>
+{
+    private readonly ScenarioRun _run;
+    public PainTests(PainRun fixture) => _run = fixture.Run;
+
+    [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
+
+    [Fact] public void SmallBlowNeverRolls() => _run.Assert("small.no-roll");
+
+    [Fact] public void PainSlowsTheBodyButItStaysUp() { _run.Assert("pain.rolled"); _run.Assert("pain.slower"); _run.Assert("pain.stays-up"); _run.Assert("pain.ends"); }
+
+    [Fact] public void KnockoutBalancesOnFadingMuscleThenFallsAndStaysDown() { _run.Assert("ko.rolled"); _run.Assert("ko.balances"); _run.Assert("ko.muscle-fades"); _run.Assert("ko.falls-and-stays"); _run.Assert("ko.stays-down"); }
+
+    [Fact] public void WakingBodyGetsUp() => _run.Assert("ko.wakes-and-gets-up");
+
+    [Fact] public void LowOxygenRollsEveryTenSeconds() => _run.Assert("oxygen.rolls-every-10s");
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}

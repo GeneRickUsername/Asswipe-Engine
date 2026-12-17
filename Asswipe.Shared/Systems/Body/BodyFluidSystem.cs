@@ -228,7 +228,7 @@ public sealed class BodyFluidSystem : EntitySystem
     private void OnCausePain(Entity<NerveComponent> ent, ref EntityEffectEvent<CausePain> args)
     {
         float pain = args.Args.Available * args.Effect.PerLitre * args.Args.Scale;
-        if (pain > 0f) ent.Comp.Pain += pain;
+        if (pain > 0f) ent.Comp.PendingPain += pain;
     }
 
     [Event]

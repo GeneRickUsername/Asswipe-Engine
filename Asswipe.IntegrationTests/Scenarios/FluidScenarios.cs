@@ -246,12 +246,12 @@ public static class FluidScenarios
         float otherHealth = other != Entity.Null ? other.Get<OrganComponent>().Health : 0f;
         string Acids(FluidContainer c) => $"{(c.Get("HydrochloricAcid") + c.Get("GastricAcid")) * 1000f:0.00} ml acid";
         float stomachVol0 = stomachBox.Volume, acid0 = stream.Get("HydrochloricAcid") + stream.Get("GastricAcid");
-        float pain0 = foe.Get<NerveComponent>().Pain;
+        float pain0 = foe.Get<NerveComponent>().PendingPain;
         string before = $"stomach {stomachVol0 * 1000f:0} ml, blood {Acids(stream)}";
         fluids.Tick(foe, 1f);
         fluids.Tick(foe, 1f);
         float stomachVol1 = stomachBox.Volume, acid1 = stream.Get("HydrochloricAcid") + stream.Get("GastricAcid");
-        float pain1 = foe.Get<NerveComponent>().Pain;
+        float pain1 = foe.Get<NerveComponent>().PendingPain;
         float otherAfter = other != Entity.Null ? other.Get<OrganComponent>().Health : 0f;
         Report.Info($"leak: {before} -> stomach {stomachVol1 * 1000f:0} ml, blood {Acids(stream)}, integrity {stomachBox.Integrity:0.00}, pain {pain0:0.0} -> {pain1:0.0}, organ {otherHealth:0.000} -> {otherAfter:0.000}");
         Report.Check("leak.into-blood", stomachVol1 < stomachVol0 && acid1 > acid0 && stomachBox.Integrity < 0.5f,
@@ -259,7 +259,7 @@ public static class FluidScenarios
         Report.Check("leak.acid-hurts", pain1 > pain0 && otherAfter < otherHealth, $"pain {pain0:0.00} -> {pain1:0.00}, organ {otherHealth:0.000} -> {otherAfter:0.000}");
         stomachOrgan.Get<OrganComponent>().Health = soHealth;
         if (other != Entity.Null) other.Get<OrganComponent>().Health = otherHealth;
-        foe.Get<NerveComponent>().Pain = pain0;
+        foe.Get<NerveComponent>().PendingPain = pain0;
         circ = ref foe.Get<CirculationComponent>();
         circ.Blood = circ.MaxBlood;
         fluids.Restore(foe);

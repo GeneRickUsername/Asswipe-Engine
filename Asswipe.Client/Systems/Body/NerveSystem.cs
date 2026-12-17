@@ -1,7 +1,8 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
@@ -17,17 +18,16 @@ namespace Asswipe.Client.Systems.Body;
 /// <summary>
 /// Pain, consciousness and the body's reactions to them, for characters with a <see cref="NerveComponent"/>:
 /// <list type="bullet">
-/// <item><b>Pain</b> comes from body damage (scaled by how sensitive the hit zone is) and from damaged organs, and fades.</item>
-/// <item><b>Consciousness</b> is the lowest of what pain, blood oxygen (CirculationSystem) and the brain (damage, concussion)
-/// allow. It drops fast and comes back slowly, and scales the ragdoll's muscle and pose matching
-/// (<see cref="RagdollComponent.Consciousness"/>).</item>
-/// <item><b>Clutching</b> (NerveSystem.Clutch.cs): a painful hit makes the character hold the wound with the nearest free
-/// hand, or both hands for big hits and massive pain, and hunch towards it.</item>
-/// <item><b>Pain ragdoll</b>: past <see cref="NerveComponent.RagdollPain"/>, fainting, or on request
-/// (<see cref="RequestRagdoll"/>), the character drops into an active ragdoll (HitReactionSystem's knockdown) and is held
-/// down until the pain is below <see cref="NerveComponent.RecoverPain"/> and it is awake again; then it gets up by itself.</item>
-/// <item><b>Collapse</b>: past <see cref="NerveComponent.MassivePain"/> it goes down with more muscle, curled up and
-/// clutching with both hands.</item>
+/// <item><b>Pain</b> is a state, not a scale: a hit whose damage is over Constitution × 0.02 rolls
+/// (<see cref="PainRule"/>, dice from <see cref="RollSystem"/>). The result is no pain, in pain for 5 × the difference
+/// seconds, or (a penetrating roll) knocked out for 10 × the difference seconds. <see cref="PainThresholdEvent"/> and
+/// <see cref="PainLineEvent"/> let modifiers change the numbers.</item>
+/// <item><b>Oxygen</b>: under 20% oxygen (divided by Constitution / 1001) a penetrating d20 is rolled every 10 s against
+/// Constitution × 0.01; over the line is a knockout of 5 × the difference seconds.</item>
+/// <item><b>Unconscious</b>: not dead. An upright body goes straight into balancing (HitReactionSystem) on muscle that starts
+/// at 80% and ramps to 0% over Constitution × 0.01 seconds; one that falls stays down until it wakes.</item>
+/// <item><b>In pain</b>: the hands hold the hurt place (NerveSystem.Clutch.cs), the legs keep the body up, and a body that
+/// falls stays down until the pain is over (movement and limb speed are cut by LimbConditionSystem).</item>
 /// </list>
 /// Runs at Main / -53, before AnimationEvaluationSystem (-50), whose Overlay and IkOverrides stages apply the clutch.
 /// </summary>
@@ -39,14 +39,21 @@ public sealed partial class NerveSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -53;
 
-    /// <summary>Muscle of a pain ragdoll, and of a massive-pain collapse (more, so the clutch and curl show).</summary>
+    /// <summary>Muscle of a requested ragdoll (RequestRagdoll).</summary>
     public float PainRagdollMuscle { get; set; } = 0.25f;
-    public float CollapseMuscle { get; set; } = 0.5f;
-    /// <summary>Below this consciousness a standing character faints into a ragdoll.</summary>
-    public float FaintConsciousness { get; set; } = 0.35f;
-    /// <summary>A downed character needs this much consciousness to get up. Under KnockoutSystem's fading line it comes
-    /// up dazed: it looks about and wanders, and can't fight, until it comes round.</summary>
-    public float WakeConsciousness { get; set; } = 0.45f;
+    /// <summary>Muscle an unconscious body starts with (share of full), which ramps down to nothing over Constitution × 0.01 s.</summary>
+    public float UnconsciousMuscle { get; set; } = 0.8f;
+    /// <summary>Oxygen under which the oxygen roll runs (at baseline Constitution; a tougher body has a lower line), and
+    /// seconds between those rolls.</summary>
+    public float OxygenLine { get; set; } = 0.2f;
+    public float OxygenRollSeconds { get; set; } = 10f;
+    /// <summary>Seconds of knockout per point the oxygen roll is over the line.</summary>
+    public float OxygenKnockoutPerPoint { get; set; } = 5f;
+
+    /// <summary>Pain results rolled so far, by outcome (tests, debug).</summary>
+    public int PainRolls { get; private set; }
+    public PainResult LastPain { get; private set; }
+    public PainResult LastOxygenRoll { get; private set; }
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<NerveComponent>();
     private readonly List<Entity> _scratch = new();
@@ -64,65 +71,125 @@ public sealed partial class NerveSystem : EntitySystem
     {
         bool dead = rig.Has<DeadComponent>();
         float oxygen = rig.Has<CirculationComponent>() ? rig.Get<CirculationComponent>().Oxygen : 1f;
-        float brain = _body.Function(rig, OrganKind.Brain);
+
+        float pending = rig.Get<NerveComponent>().PendingPain;
+        if (pending > 0f)
+        {
+            rig.Get<NerveComponent>().PendingPain = 0f;
+            RollPain(rig, pending, null);
+        }
+        if (!dead) StepOxygen(rig, oxygen, dt);
 
         ref var n = ref rig.Get<NerveComponent>();
-        n.Pain = MathF.Max(0f, n.Pain - (n.PainDecay + n.Pain * n.PainFade) * dt);
         n.Daze = MathF.Max(0f, n.Daze - dt * 0.08f);
         n.ForcedDown = MathF.Max(0f, n.ForcedDown - dt);
-
-        float fromPain = 1f - SmoothStep(n.FaintPain, n.BlackoutPain, n.Pain);
-        float fromOxygen = SmoothStep(0.2f, 0.6f, oxygen);
-        float fromBrain = SmoothStep(0.15f, 0.6f, brain) * (1f - Math.Clamp(n.Daze, 0f, 1f));
-        float target = dead ? 0f : MathF.Min(fromPain, MathF.Min(fromOxygen, fromBrain));
-        float tau = target < n.Consciousness ? 0.25f : 2.5f;
-        n.Consciousness += (target - n.Consciousness) * (1f - MathF.Exp(-dt / tau));
-        if (dead) n.Consciousness = 0f;
+        if (dead) { n.PainLeft = 0f; n.UnconsciousLeft = 0f; }
+        n.PainLeft = MathF.Max(0f, n.PainLeft - dt);
+        if (n.UnconsciousLeft > 0f)
+        {
+            n.UnconsciousLeft = MathF.Max(0f, n.UnconsciousLeft - dt);
+            n.UnconsciousElapsed += dt;
+        }
+        else n.UnconsciousElapsed = 0f;
+        n.Consciousness = dead || n.Unconscious ? 0f : 1f;
+        // Maneuverability: pain takes 20% off movement and 50% off limb speed, and the brain's integrity (1 whole, no
+        // minimum) multiplies both. Everything multiplies.
+        float brain = Math.Clamp(_body.Function(rig, OrganKind.Brain), 0f, 1f);
+        n.MoveScale = (n.InPain ? 0.8f : 1f) * brain;
+        n.LimbSpeedScale = (n.InPain ? 0.5f : 1f) * brain;
 
         PressClutch(rig, ref n, dead);
         StepClutch(rig, ref n, dt, dead);
 
-        bool massive = n.Pain >= n.MassivePain;
-        bool wantDown = !dead && (n.Pain >= n.RagdollPain || n.Consciousness < FaintConsciousness || n.ForcedDown > 0f);
-        // The head is ringing (KnockoutSystem's woozy stretch): it stumbles about and goes down when the stretch ends, not
-        // at once from the brain's concussion or the blow's pain. Only massive pain drops it sooner.
-        if (wantDown && !massive && n.ForcedDown <= 0f && rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State == KnockoutState.Woozy)
-            wantDown = false;
-        bool holdDown = !dead && (n.Pain > n.RecoverPain || n.Consciousness < WakeConsciousness || n.ForcedDown > 0f);
+        bool unconscious = n.Unconscious;
+        float ramp = MathF.Max(0.1f, AttributesComponent.ConstitutionScoreOf(rig) * PainRule.LinePerConstitution);
+        float muscle = dead ? 0f : unconscious ? UnconsciousMuscle * MathF.Max(0f, 1f - n.UnconsciousElapsed / ramp) : 1f;
+        bool wantDown = !dead && n.ForcedDown > 0f;
+        bool hold = !dead && (n.InPain || unconscious || n.ForcedDown > 0f);
+        bool balance = unconscious && !dead;
         bool knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
-        float consciousness = n.Consciousness;
-        bool wasDown = n.Down;
 
-        if (wantDown && !knockedDown && !wasDown)
+        if (wantDown && !knockedDown)
         {
-            n.Collapsed = massive;
-            n.Down = true;
             // KnockDown may add components (storage moves): no NerveComponent ref after this call.
-            if (!_reactions.KnockDown(rig, massive ? CollapseMuscle : PainRagdollMuscle))
-                rig.Get<NerveComponent>().Down = false;
+            _reactions.KnockDown(rig, PainRagdollMuscle);
             knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         }
-        else if (knockedDown && !wasDown && holdDown)
+        else if (balance && !knockedDown && rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode == RagdollMode.Animated)
         {
-            n.Down = true; // a hit knocked it down: the pain or fainting keeps it there
-        }
-        else if (massive && wasDown && !n.Collapsed)
-        {
-            n.Collapsed = true;
+            // Out cold on its feet: it goes straight into balancing, and falls when the muscle runs out.
+            _reactions.BeginBalancing(rig);
+            knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         }
 
         ref var nerve = ref rig.Get<NerveComponent>();
-        if (nerve.Down && !knockedDown)
-        {
-            nerve.Down = false; // got up
-            nerve.Collapsed = false;
-        }
-        if (nerve.Collapsed && nerve.Pain < nerve.MassivePain * 0.6f) nerve.Collapsed = false;
-
+        nerve.Down = knockedDown && hold;
         if (rig.Has<HitReactionComponent>())
-            rig.Get<HitReactionComponent>().HeldDown = nerve.Down && holdDown;
+            rig.Get<HitReactionComponent>().HeldDown = knockedDown && hold;
         if (rig.Has<RagdollComponent>())
-            rig.Get<RagdollComponent>().Consciousness = consciousness;
+            rig.Get<RagdollComponent>().Consciousness = muscle;
+    }
+
+    /// <summary>
+    /// Under the oxygen line (20%, divided by Constitution / 1001) a penetrating d20 is rolled every
+    /// <see cref="OxygenRollSeconds"/>; over Constitution × 0.01 knocks the body out for 5 × the difference seconds.
+    /// </summary>
+    private void StepOxygen(Entity rig, float oxygen, float dt)
+    {
+        float constitution = AttributesComponent.ConstitutionScoreOf(rig);
+        float line = OxygenLine / MathF.Max(0.05f, constitution / AttributesComponent.Baseline);
+        if (oxygen >= line) { rig.Get<NerveComponent>().OxygenTimer = OxygenRollSeconds; return; }
+        float timer = rig.Get<NerveComponent>().OxygenTimer;
+        if (timer <= 0f) timer = OxygenRollSeconds;
+        timer -= dt;
+        if (timer > 0f) { rig.Get<NerveComponent>().OxygenTimer = timer; return; }
+        timer += OxygenRollSeconds;
+
+        var lineEvent = new PainLineEvent { Target = rig, Line = constitution * PainRule.LinePerConstitution };
+        EventBus.Send(ref lineEvent);
+        ref var n = ref rig.Get<NerveComponent>();
+        n.OxygenTimer = timer;
+        var random = n.Random;
+        float roll = RollSystem.RollPenetrating(ref random, 20, 6, out bool penetrated, SeedOf(rig));
+        n.Random = random;
+        float difference = roll - lineEvent.Line;
+        LastOxygenRoll = new PainResult(difference > 0f ? PainOutcome.Unconscious : PainOutcome.None, difference > 0f ? OxygenKnockoutPerPoint * difference : 0f, roll, lineEvent.Line, penetrated);
+        if (difference > 0f) Knockout(ref n, OxygenKnockoutPerPoint * difference);
+    }
+
+    private static uint SeedOf(Entity rig) => SharedRandom.Hash(0x9A1Du, (uint)rig.Id) | 1u;
+
+    private static void Knockout(ref NerveComponent n, float seconds)
+    {
+        if (!n.Unconscious) n.UnconsciousElapsed = 0f;
+        n.UnconsciousLeft = MathF.Max(n.UnconsciousLeft, seconds);
+    }
+
+    /// <summary>
+    /// The pain check for one blow of <paramref name="damage"/>: the threshold (Constitution × 0.02) and the line
+    /// (Constitution × 0.01) go out as events first so modifiers can change them. Returns what it came to; when it is pain or
+    /// a knockout the timers are set (the longer time wins, a knockout over pain).
+    /// </summary>
+    public PainResult RollPain(Entity rig, float damage, (string Bone, HitZone Zone, Vector3D<double> Point, Vector3 Direction)? hit)
+    {
+        float constitution = AttributesComponent.ConstitutionScoreOf(rig);
+        var thresholdEvent = new PainThresholdEvent { Target = rig, Damage = damage, Threshold = constitution * PainRule.ThresholdPerConstitution };
+        EventBus.Send(ref thresholdEvent);
+        if (damage <= thresholdEvent.Threshold) return new PainResult(PainOutcome.None, 0f, 0f, 0f, false);
+        var lineEvent = new PainLineEvent { Target = rig, Line = constitution * PainRule.LinePerConstitution };
+        EventBus.Send(ref lineEvent);
+
+        ref var n = ref rig.Get<NerveComponent>();
+        var random = n.Random;
+        var result = PainRule.Resolve(damage, thresholdEvent.Threshold, lineEvent.Line, ref random, SeedOf(rig));
+        n.Random = random;
+        PainRolls++;
+        LastPain = result;
+        if (result.Outcome == PainOutcome.InPain) n.PainLeft = MathF.Max(n.PainLeft, result.Seconds);
+        else if (result.Outcome == PainOutcome.Unconscious) Knockout(ref n, result.Seconds);
+        if (result.Outcome != PainOutcome.None && hit is { } h && !_body.IsDeadOrDying(rig) && h.Direction != Vector3.Zero)
+            StartClutch(rig, h.Bone, h.Zone, h.Point, h.Direction, damage, result.Seconds);
+        return result;
     }
 
     /// <summary>Drops the character into a ragdoll for at least <paramref name="seconds"/>; it gets up by itself after.</summary>
@@ -139,8 +206,9 @@ public sealed partial class NerveSystem : EntitySystem
     {
         if (!rig.Has<NerveComponent>()) return;
         ref var n = ref rig.Get<NerveComponent>();
-        n.Pain = 0f; n.Daze = 0f; n.Consciousness = 1f; n.ForcedDown = 0f; n.Dazed = 0f; n.Groggy = 0f;
-        n.Down = false; n.Collapsed = false;
+        n.PainLeft = 0f; n.UnconsciousLeft = 0f; n.UnconsciousElapsed = 0f; n.PendingPain = 0f; n.OxygenTimer = 0f;
+        n.Daze = 0f; n.Consciousness = 1f; n.ForcedDown = 0f; n.Dazed = 0f; n.Groggy = 0f;
+        n.Down = false;
         n.Clutch = ClutchHands.None; n.ClutchHold = 0f; n.ClutchWeight = 0f;
         if (rig.Has<HitReactionComponent>()) rig.Get<HitReactionComponent>().HeldDown = false;
         if (rig.Has<RagdollComponent>()) rig.Get<RagdollComponent>().Consciousness = 1f;
@@ -149,20 +217,6 @@ public sealed partial class NerveSystem : EntitySystem
     // =========================================================================================================
     // Pain sources
     // =========================================================================================================
-
-    /// <summary>How much a hit on each zone hurts, relative to its damage.</summary>
-    public static float ZoneSensitivity(HitZone zone) => zone switch
-    {
-        HitZone.Head => 1.2f,
-        HitZone.Neck => 1.3f,
-        HitZone.Chest => 1.0f,
-        HitZone.Abdomen => 1.3f,
-        HitZone.Pelvis => 1.4f,
-        HitZone.UpperArm or HitZone.LowerArm => 0.7f,
-        HitZone.Hand or HitZone.Foot => 0.9f,
-        HitZone.UpperLeg or HitZone.LowerLeg => 0.8f,
-        _ => 1f
-    };
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
@@ -178,16 +232,13 @@ public sealed partial class NerveSystem : EntitySystem
     {
         Entity rig = ev.Target;
         if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<NerveComponent>() || ev.Result.BodyDamage <= 0f) return;
-        ref var n = ref rig.Get<NerveComponent>();
-        // Constitution is pain tolerance: a tougher body feels less from the same blow.
-        float pain = ev.Result.BodyDamage * n.Sensitivity * ZoneSensitivity(ev.Zone) / AttributesComponent.ConstitutionOf(rig);
-        n.Pain += pain;
-
-        if (_body.IsDeadOrDying(rig) || n.Pain < n.ClutchPain) return;
-        var (point, dir, bone) = _lastHit.TryGetValue(rig, out var h) ? h : (default, Vector3.Zero, ev.Bone);
-        _lastHit.Remove(rig);
-        if (dir == Vector3.Zero) return;
-        StartClutch(rig, string.IsNullOrEmpty(bone) ? ev.Bone : bone, ev.Zone, point, dir, ev.Result.BodyDamage, pain);
+        (string, HitZone, Vector3D<double>, Vector3)? hit = null;
+        if (_lastHit.TryGetValue(rig, out var h))
+        {
+            hit = (string.IsNullOrEmpty(h.Bone) ? ev.Bone : h.Bone, ev.Zone, h.Point, h.Direction);
+            _lastHit.Remove(rig);
+        }
+        RollPain(rig, ev.Result.BodyDamage, hit);
     }
 
     [Event]
@@ -196,7 +247,6 @@ public sealed partial class NerveSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(ev.Owner) || !ev.Owner.Has<NerveComponent>() || !SkeletonHierarchy.IsAlive(ev.Organ)) return;
         var organ = ev.Organ.Get<OrganComponent>();
         ref var n = ref ev.Owner.Get<NerveComponent>();
-        n.Pain += ev.Damage * organ.PainScale / AttributesComponent.ConstitutionOf(ev.Owner);
         if (organ.Kind == OrganKind.Brain)
             n.Daze = MathF.Min(1.2f, n.Daze + ev.Damage / MathF.Max(1f, organ.MaxHealth) * 2.5f);
     }
