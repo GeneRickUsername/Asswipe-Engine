@@ -158,6 +158,8 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public string? GuardWeapon;
     /// <summary>The pose of that guard (the stance animation holds it), null for the default guard key.</summary>
     [YamlIgnore] public string? GuardPoseId;
+    /// <summary>The legs pose of the guard the fighter is in (the weapon graph's guard node), if it has one.</summary>
+    [YamlIgnore] public string? GuardLegsId;
     /// <summary>The counter window: seconds left in which a press, during the bind or the block that just stopped
     /// <see cref="CounterFrom"/>'s blow, throws a counter with the free hand (<see cref="CounterHand"/>), and the
     /// attacker's bone that blow was thrown with (the limb a light counter goes for).</summary>
@@ -194,7 +196,7 @@ public struct CombatActionComponent : IComponent
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
-        GuardPose = -1; GuardWeapon = null; GuardPoseId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
+        GuardPose = -1; GuardWeapon = null; GuardPoseId = null; GuardLegsId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
         AimLocked = false; AimLockPoint = default; BlockPose = -1; BlockPoseId = null;
     }
 
