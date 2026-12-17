@@ -5,6 +5,11 @@
   handBone: "hand.R"
   supportBone: "hand.L"
   holster: "Shield.Back"
+  # Drawn from the saved model (boxes stapled together from the parts above, no UVs yet): replace it with a real one.
+  model: "Assets/Models/roundshield.obj"
+  modelPosition: [0, 0, 0]
+  modelRotation: [0, 0, 0, 1]
+  modelScale: [1, 1, 1]
   function:
     kind: Shield
     reach: 1.3

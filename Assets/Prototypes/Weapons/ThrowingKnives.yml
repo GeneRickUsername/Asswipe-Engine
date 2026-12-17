@@ -15,6 +15,11 @@
   - { name: "Blade", role: Frame, position: [0, 0, 0.09], rotation: [0, 0, 0, 1], size: [0.006, 0.025, 0.12], color: [0.7, 0.72, 0.75, 1] }
   - { name: "Handle", role: Frame, position: [0, 0, -0.03], rotation: [0, 0, 0, 1], size: [0.015, 0.022, 0.1], color: [0.42, 0.27, 0.15, 1] }
   holster: "Belt.Front"
+  # Drawn from the saved model (boxes stapled together from the parts above, no UVs yet): replace it with a real one.
+  model: "Assets/Models/throwingknives.obj"
+  modelPosition: [0, 0, 0]
+  modelRotation: [0, 0, 0, 1]
+  modelScale: [1, 1, 1]
   actions:
   - name: "Throw"
     loop: true

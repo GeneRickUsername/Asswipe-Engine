@@ -70,12 +70,20 @@ public sealed class WeaponEditorSystem : EntitySystem
     private PropertyTable? _table;
     private Entity _root = Entity.Null, _overlay = Entity.Null;
     private Entity _status, _weaponLabel, _skeletonLabel, _holdButton, _handsButton, _socketLabel, _partLabel, _spaceButton, _snapButton,
-        _propTable, _stepButton, _nameInput, _actionLabel, _playButton, _loopButton, _timeLabel, _keyLabel, _stateLabel, _idInput;
+        _propTable, _stepButton, _nameInput, _actionLabel, _playButton, _loopButton, _timeLabel, _keyLabel, _stateLabel, _idInput, _modelLabel;
     private readonly Dictionary<Tab, Entity> _tabButtons = new();
 
     private readonly List<string> _weaponIds = new();
     private int _weaponIndex;
     private readonly List<string> _skeletons = new();
+
+    /// <summary>The "no model" entry of the model list: the weapon is drawn from its box parts.</summary>
+    public const string NoModel = "(none: boxes)";
+    private readonly List<string> _modelFiles = new() { NoModel };
+    private EditorDropdowns _drops = null!;
+    private EditorDropdown _weaponDrop = null!, _skelDrop = null!, _modelDrop = null!;
+    private Entity _modelEntity = Entity.Null;
+    private string _modelLoaded = string.Empty;
     private WeaponDefinitionPrototype _def = new();
     private bool _dirty;
     private bool _rigReady;
@@ -101,6 +109,16 @@ public sealed class WeaponEditorSystem : EntitySystem
     private readonly Queue<(string Action, Entity Widget, string Text)> _pending = new();
 
     public WeaponDefinitionPrototype Working => _def;
+    /// <summary>The entity drawing the weapon's saved model (Null while it draws box parts).</summary>
+    public Entity ModelEntity => _modelEntity;
+    /// <summary>The model file the model entity was spawned for (tests).</summary>
+    public string ModelPath => _modelLoaded;
+    /// <summary>Saved .obj files the model drop-down lists, "(none: boxes)" first (tests, debug).</summary>
+    public IReadOnlyList<string> ModelFiles => _modelFiles;
+    public IReadOnlyList<string> WeaponIds => _weaponIds;
+    public bool WeaponDropdownOpen => _weaponDrop?.Open ?? false;
+    public bool SkeletonDropdownOpen => _skelDrop?.Open ?? false;
+    public bool ModelDropdownOpen => _modelDrop?.Open ?? false;
     public Entity PreviewEntity => _view?.Preview ?? Entity.Null;
     public bool RigReady => _rigReady;
     public float Time => _time;
@@ -138,7 +156,7 @@ public sealed class WeaponEditorSystem : EntitySystem
 
         if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
 
-        _view.UpdateCamera(blockMouse: Gizmo.Dragging);
+        _view.UpdateCamera(blockMouse: Gizmo.Dragging || _drops.All.Any(d => d.Open && d.List.IsAlive() && d.List.Has<WidgetRectComponent>() && d.List.Get<WidgetRectComponent>().Contains(Input.MousePosition)));
         if (_playing) Advance(deltaTime * _speed);
         if (_rigReady)
         {
@@ -147,6 +165,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         }
         DrawOverlay();
         if (_uiDirty) RefreshUi();
+        _drops.Sync();
         _table?.Sync(_propTable, _props, _propIndex, _interaction.FocusedWidget);
     }
 
@@ -163,7 +182,7 @@ public sealed class WeaponEditorSystem : EntitySystem
         _handsButton = W("HandsButton"); _socketLabel = W("SocketLabel"); _partLabel = W("PartLabel"); _spaceButton = W("GizmoSpaceButton");
         _snapButton = W("SnapButton"); _propTable = W("PropTable"); (_table ??= new PropertyTable(Proto, "wpn", visibleRows: 16)).Detach(); _stepButton = W("StepButton");
         _nameInput = W("NameInput"); _actionLabel = W("ActionLabel"); _playButton = W("PlayButton"); _loopButton = W("LoopButton");
-        _timeLabel = W("TimeLabel"); _keyLabel = W("KeyLabel"); _stateLabel = W("StateLabel"); _idInput = W("IdInput");
+        _timeLabel = W("TimeLabel"); _keyLabel = W("KeyLabel"); _stateLabel = W("StateLabel"); _idInput = W("IdInput"); _modelLabel = W("ModelLabel");
         _tabButtons.Clear();
         foreach (Tab t in Enum.GetValues<Tab>()) _tabButtons[t] = W("Tab" + t);
 
@@ -173,6 +192,15 @@ public sealed class WeaponEditorSystem : EntitySystem
         _weaponIds.Sort(StringComparer.OrdinalIgnoreCase);
         _skeletons.Clear();
         _skeletons.AddRange(_view.MeshPrototypeIds());
+        RefreshModelFiles();
+        if (_drops == null)
+        {
+            _drops = new EditorDropdowns(Proto, "WeaponEditorDropRow", SetText);
+            _weaponDrop = _drops.Add("weapon", "WeaponDropdown", () => _weaponIds, () => _weaponIndex, i => LoadWeapon(_weaponIds[i]));
+            _skelDrop = _drops.Add("skeleton", "SkeletonDropdown", () => _skeletons, () => _skeletons.IndexOf(_def.Preview), i => SetSkeleton(_skeletons[i]));
+            _modelDrop = _drops.Add("model", "ModelDropdown", () => _modelFiles, ModelIndex, i => SetModel(_modelFiles[i]));
+        }
+        _drops.Attach(root);
 
         _view.PlaceStage(PreviewOrigin);
         _view.EnsureCamera();
@@ -190,6 +218,8 @@ public sealed class WeaponEditorSystem : EntitySystem
     {
         foreach (var (e, _) in _partEntities) if (SkeletonHierarchy.IsAlive(e)) DespawnEntity(e);
         _partEntities.Clear();
+        DespawnModel();
+        _drops?.Detach();
         _view.Close();
         _root = _overlay = Entity.Null;
         _rigReady = false;
@@ -212,11 +242,74 @@ public sealed class WeaponEditorSystem : EntitySystem
         _playing = false;
         Sim.Reset(_def);
         Reseat();
+        RefreshModelFiles();
         SetText(_idInput, id);
         LoadSkeleton(_def.Preview);
         RebuildProps();
         SetStatus(saved != null ? $"'{id}': {_def.Sockets.Count} sockets, {_def.Parts.Count} parts, {_def.Actions.Count} actions."
             : $"'{id}' has no definition yet: started from the {_def.Function.Kind} template. Save to keep it.");
+    }
+
+    private void SetSkeleton(string proto)
+    {
+        LoadSkeleton(proto);
+        _dirty = true;
+    }
+
+    // =====================================================================================================
+    // Model: the weapon is drawn from its saved .obj (Assets/Models), as in game
+    // =====================================================================================================
+
+    /// <summary>Lists the saved .obj files under Assets/Models, as the paths a weapon definition's model field holds.</summary>
+    private void RefreshModelFiles()
+    {
+        _modelFiles.Clear();
+        _modelFiles.Add(NoModel);
+        string dir = Path.GetFullPath(Path.Combine("Assets", "Models"));
+        if (Directory.Exists(dir))
+            _modelFiles.AddRange(Directory.EnumerateFiles(dir, "*.obj").Select(f => "Assets/Models/" + Path.GetFileName(f))
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase));
+        if (_def.Model.Length > 0 && !_modelFiles.Contains(_def.Model)) _modelFiles.Add(_def.Model);
+    }
+
+    private int ModelIndex() => _def.Model.Length == 0 ? 0 : Math.Max(0, _modelFiles.IndexOf(_def.Model));
+
+    /// <summary>Draws the weapon from <paramref name="file"/> (an Assets/Models .obj; "(none: boxes)" or empty for the box parts).</summary>
+    public void SetModel(string file)
+    {
+        if (file == NoModel) file = string.Empty;
+        _def.Model = file;
+        _dirty = true;
+        RebuildProps();
+        SetStatus(file.Length == 0 ? "Drawing the box parts." : $"Model {file}: set its position, rotation and scale under Properties > Function.");
+    }
+
+    private void DespawnModel()
+    {
+        if (SkeletonHierarchy.IsAlive(_modelEntity)) DespawnEntity(_modelEntity);
+        _modelEntity = Entity.Null;
+        _modelLoaded = string.Empty;
+    }
+
+    /// <summary>Spawns the model's entity (MeshLoadSystem loads the file) and places it with the weapon; hides it when there is no model.</summary>
+    private bool PoseModel(Vector3D<double> origin, Quaternion rot)
+    {
+        if (_def.Model.Length == 0) { DespawnModel(); return false; }
+        if (_modelLoaded != _def.Model || !SkeletonHierarchy.IsAlive(_modelEntity))
+        {
+            DespawnModel();
+            _modelEntity = SpawnEntity();
+            AddComponent(_modelEntity, new TransformComponent { Scale = Vector3.Zero });
+            AddComponent(_modelEntity, new LoadMeshComponent { MeshPath = _def.Model });
+            _modelLoaded = _def.Model;
+        }
+        Quaternion modelRot = _def.ModelRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(_def.ModelRotation) : Quaternion.Identity;
+        ref var t = ref _modelEntity.Get<TransformComponent>();
+        t.Position = origin + Vector3.Transform(_def.ModelPosition, rot).ToDouble();
+        t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(modelRot, rot));
+        t.Scale = _def.ModelScale;
+        t.WorldMatrix = t.LocalMatrix;
+        return true;
     }
 
     private void LoadSkeleton(string proto)
@@ -310,8 +403,15 @@ public sealed class WeaponEditorSystem : EntitySystem
             case "wpn:skel-prev":
             case "wpn:skel-next":
                 if (_skeletons.Count == 0) break;
-                LoadSkeleton(_skeletons[Wrap(_skeletons.IndexOf(_def.Preview) + Dir(action), _skeletons.Count)]);
-                _dirty = true;
+                SetSkeleton(_skeletons[Wrap(_skeletons.IndexOf(_def.Preview) + Dir(action), _skeletons.Count)]);
+                break;
+            case "wpn:weapon-dropdown": _drops.Toggle(_weaponDrop); break;
+            case "wpn:skel-dropdown": _drops.Toggle(_skelDrop); break;
+            case "wpn:model-dropdown": _drops.Toggle(_modelDrop); break;
+            case "wpn:drop-pick": _drops.PickFromRow(widget); break;
+            case "wpn:model-prev":
+            case "wpn:model-next":
+                SetModel(_modelFiles[Wrap(ModelIndex() + Dir(action), _modelFiles.Count)]);
                 break;
             case "wpn:hold": _sights = !_sights; break;
             case "wpn:hands": _hands = !_hands; break;
@@ -690,6 +790,9 @@ public sealed class WeaponEditorSystem : EntitySystem
         if (!TryGetWeaponPose(out var origin, out var rot)) return;
         var sample = CurrentAction is { } a ? WeaponActions.Sample(a, _time) : default;
 
+        // The saved model draws the weapon when it has one; the box parts then stay as editing guides (outlined, not drawn).
+        bool modelDrawn = PoseModel(origin, rot);
+
         // Part entities (one cube each; rebuilt when a colour changes).
         while (_partEntities.Count > _def.Parts.Count)
         {
@@ -726,7 +829,7 @@ public sealed class WeaponEditorSystem : EntitySystem
             ref var t = ref _partEntities[i].Entity.Get<TransformComponent>();
             t.Position = origin + Vector3.Transform(local, rot).ToDouble();
             t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(partRot, rot));
-            t.Scale = visible ? part.Size : Vector3.Zero;
+            t.Scale = visible && !modelDrawn ? part.Size : Vector3.Zero;
             t.WorldMatrix = t.LocalMatrix;
         }
 
@@ -971,6 +1074,9 @@ public sealed class WeaponEditorSystem : EntitySystem
                     _props.Add(new Prop("Throw speed", () => $"{f.ThrowSpeed:0.0} m/s", d => f.ThrowSpeed = MathF.Max(1f, f.ThrowSpeed + d * S(0.5f, 2f)), v => f.ThrowSpeed = MathF.Max(1f, v)));
                 if (f.Kind is not (WeaponKind.Firearm or WeaponKind.Bow))
                     _props.Add(new Prop("Reach", () => $"{f.Reach:0.00} m", d => f.Reach = MathF.Max(0.2f, f.Reach + d * S(0.05f, 0.2f)), v => f.Reach = MathF.Max(0.2f, v)));
+                AddVector("Model position", () => _def.ModelPosition, v => _def.ModelPosition = v, 0.002f, 0.01f, Mm);
+                AddTurns("Model rotation", () => _def.ModelRotation, q => _def.ModelRotation = q);
+                AddVector("Model scale", () => _def.ModelScale, v => _def.ModelScale = Vector3.Max(v, new Vector3(0.01f)), 0.02f, 0.1f, x => $"{x:0.00}x");
                 if (f.Kind == WeaponKind.Shield)
                     _props.Add(new Prop("Guard arc", () => Deg(f.GuardArcDegrees), d => f.GuardArcDegrees = Math.Clamp(f.GuardArcDegrees + d * S(5f, 20f), 10f, 360f), v => f.GuardArcDegrees = Math.Clamp(v, 10f, 360f)));
                 break;
@@ -1085,8 +1191,9 @@ public sealed class WeaponEditorSystem : EntitySystem
     {
         _uiDirty = false;
         SetText(_status, _statusText);
-        SetText(_weaponLabel, _def.ID + (_dirty ? " *" : "") + $"  ({_def.Function.Kind})");
-        SetText(_skeletonLabel, _def.Preview);
+        SetText(_weaponLabel, _def.ID + (_dirty ? " *" : "") + $"  ({_def.Function.Kind})" + EditorDropdowns.Arrow(_weaponDrop));
+        SetText(_skeletonLabel, _def.Preview + EditorDropdowns.Arrow(_skelDrop));
+        SetText(_modelLabel, (_def.Model.Length == 0 ? NoModel : Path.GetFileName(_def.Model)) + EditorDropdowns.Arrow(_modelDrop));
         SetText(_holdButton, _sights ? "At sights" : "Low ready");
         SetText(_handsButton, _hands ? "Hands on" : "Hands off");
         SetText(_socketLabel, _socket >= 0 && _socket < _def.Sockets.Count ? $"{_socket + 1}/{_def.Sockets.Count} {_def.Sockets[_socket].Name} ({_def.Sockets[_socket].Kind})" : $"- /{_def.Sockets.Count}");
