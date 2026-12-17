@@ -30,14 +30,14 @@ public sealed partial class AnimationFightSystem : EntitySystem
         if (ev.Lookup.TryGet(fight.ActiveActionPose, out var actionPose))
         {
             float effectiveWeight = weight * (1f + fight.OvershootPeak * MathF.Sin(weight * MathF.PI));
-            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, actionPose, effectiveWeight);
+            ev.Blend(actionPose, effectiveWeight);
         }
 
         // Stored temporary recovery snapshot (e.g., hit reaction / ragdoll exit)
         // Characters that move (CombatMovement) get it from ManeuverAnimationSystem instead, on top of everything that
         // turns or drops the body, so a ragdoll's get-up starts exactly from where it lies.
         if (fight.TemporaryRecoveryPose != null && !ev.RootEntity.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
-            PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, weight);
+            ev.Blend(fight.TemporaryRecoveryPose, weight);
 
         float decay = fight.DecayRate > 0f ? fight.DecayRate : 3.5f;
         fight.Weight = MathF.Max(0f, fight.Weight - decay * ev.DeltaTime);

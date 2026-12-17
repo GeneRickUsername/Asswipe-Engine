@@ -405,8 +405,8 @@ public sealed class FallSystem : EntitySystem
                 BlendFlailCycle(ev, state.Time * WritheKickRate, state.Writhe * WritheLegWeight, RigPoseMath.IsLowerBody);
                 if (free > 0.01f) BlendFlailCycle(ev, state.Time * 0.6f, state.Writhe * 0.6f * free, NotLegs);
             }
-            if (state.HeadGuard > 0.001f && ev.Lookup.TryGet(ProtectPose, out var guard)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, guard, state.HeadGuard * free);
-            if (state.FaceGuard > 0.001f && ev.Lookup.TryGet(FaceGuardPose, out var cover)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, cover, state.FaceGuard * free);
+            if (state.HeadGuard > 0.001f) ev.Blend(ProtectPose, state.HeadGuard * free);
+            if (state.FaceGuard > 0.001f) ev.Blend(FaceGuardPose, state.FaceGuard * free);
             if (state.Writhe <= 0.01f) return;
             // Writhing: uneven twisting and curling of the legs and trunk, the knees drawn up, rolling side to side; the
             // arms flail too unless they are holding the wound.
@@ -427,8 +427,8 @@ public sealed class FallSystem : EntitySystem
 
         float flail = MathF.Max(0f, 1f - state.Protect - state.Brace);
         BlendFlailCycle(ev, state.Time, 1f);
-        if (state.Protect > 0.001f && ev.Lookup.TryGet(ProtectPose, out var protect)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, protect, state.Protect);
-        if (state.Brace > 0.001f && ev.Lookup.TryGet(BracePose, out var brace)) PoseMath.BlendPoseIntoWorking(ev.WorkingBones, brace, state.Brace);
+        if (state.Protect > 0.001f) ev.Blend(ProtectPose, state.Protect);
+        if (state.Brace > 0.001f) ev.Blend(BracePose, state.Brace);
 
         // Windmill on top of the flail pose: the arms swing round in opposite phase, the legs pedal.
         if (flail <= 0.01f) return;
@@ -471,8 +471,8 @@ public sealed class FallSystem : EntitySystem
                 return;
             }
         }
-        if (ev.Lookup.TryGet(FlailPoses[from], out var pa)) RigPoseMath.BlendMasked(ev.WorkingBones, pa, weight * (1f - t), mask);
-        if (ev.Lookup.TryGet(FlailPoses[to], out var pb)) RigPoseMath.BlendMasked(ev.WorkingBones, pb, weight * t, mask);
+        ev.Blend(FlailPoses[from], weight * (1f - t), mask);
+        ev.Blend(FlailPoses[to], weight * t, mask);
     }
 
     private static readonly Func<string, bool> NotLegs = b => !RigPoseMath.IsLowerBody(b);

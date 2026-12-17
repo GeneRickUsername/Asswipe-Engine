@@ -1203,7 +1203,7 @@ public sealed class HitReactionSystem : EntitySystem
         {
             var r = ev.RootEntity.Get<HitReactionComponent>();
             if (r.KnockedDown && r.Righting > 0.001f)
-                ev.BlendPose(r.RightingKind == GetUpKind.FaceUp ? "GetUp_FaceUp" : "GetUp_FaceDown", r.Righting);
+                ev.Blend(r.RightingKind == GetUpKind.FaceUp ? "GetUp_FaceUp" : "GetUp_FaceDown", r.Righting);
             if (r.KnockedDown && r.Stumbling) PoseStumble(ev, r.StumbleTime);
             if (r.KnockedDown && r.Catch > 0.01f) PoseCatch(ev, r);
         }
@@ -1300,7 +1300,7 @@ public sealed class HitReactionSystem : EntitySystem
         fwd /= len; left /= len;
         _stumbleBones = SkeletonHierarchy.BoneMap(rig);
         const float deg = MathF.PI / 180f;
-        if (fwd > 0f) ev.BlendPose(CatchPose, w * fwd);
+        if (fwd > 0f) ev.Blend(CatchPose, w * fwd);
         if (fwd < 0f)
         {
             // Backward: both arms reach back and down behind the hips, elbows nearly straight.

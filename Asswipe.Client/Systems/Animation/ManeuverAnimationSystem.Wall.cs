@@ -472,11 +472,11 @@ public sealed partial class ManeuverAnimationSystem
         if (!ledge && w <= 1e-3f) { _hang.Remove(rig); return false; }
         _hang[rig] = (w, v);
 
-        if (!ledge) { ev.BlendPose(LedgeHangPose, Math.Clamp(w, 0f, 1f)); return false; } // let go: fading out under the jump pose
+        if (!ledge) { ev.Blend(LedgeHangPose, Math.Clamp(w, 0f, 1f)); return false; } // let go: fading out under the jump pose
         // What was there before (the jump pose) under the catch.
-        if (air > 0.001f) ev.BlendPose(JumpUpPose, air * (1f - Math.Clamp(w, 0f, 1f)));
-        ev.BlendPose(LedgeHangPose, Math.Clamp(w, 0f, 1f));
-        if (over > 0.001f) ev.BlendPose(CrouchPose, over);
+        if (air > 0.001f) ev.Blend(JumpUpPose, air * (1f - Math.Clamp(w, 0f, 1f)));
+        ev.Blend(LedgeHangPose, Math.Clamp(w, 0f, 1f));
+        if (over > 0.001f) ev.Blend(CrouchPose, over);
         if (record) LastLedge = (Math.Clamp(w, 0f, 1f), over);
         return true;
     }

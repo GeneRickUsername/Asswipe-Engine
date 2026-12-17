@@ -221,8 +221,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         if (weight < 1e-3f) { SideStepWeight.Remove(rig); return; }
         SideStepWeight[rig] = weight;
         if (SideStepWeight.Count > 512) SideStepWeight.Clear();
-        if (!ev.Lookup.TryGet(SideStepPose, out var pose)) return;
-        Asswipe.Client.Systems.Animation.RigPoseMath.BlendMasked(ev.WorkingBones, pose, weight, SideStepMask);
+        ev.Blend(SideStepPose, weight, SideStepMask);
     }
 
     private static readonly Func<string, bool> SideStepMask = b =>

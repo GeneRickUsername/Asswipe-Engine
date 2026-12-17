@@ -126,7 +126,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (fight.TemporaryRecoveryPose == null || fight.Weight <= 1e-4f) return;
         // Eased: the body leaves the lying pose slowly, then moves into the get-up.
         float w = Math.Clamp(fight.Weight, 0f, 1f);
-        Asswipe.Shared.Extensions.PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
+        ev.Blend(fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -172,8 +172,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             float down = StepDown(rig, in move, ev.DeltaTime);
             if (record) LastJump = (air, down);
-            ev.BlendPose(JumpUpPose, air);
-            ev.BlendPose(JumpLandPose, air * down);
+            ev.Blend(JumpUpPose, air);
+            ev.Blend(JumpLandPose, air * down);
         }
 
         // The crouch spring goes on top of the jump layer: a landing's give shows while the jump pose is still fading out
@@ -185,7 +185,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // landing too, not only a standing one.
         float give = Math.Clamp(crouch - move.CrouchRest, 0f, 1f);
         crouchWeight = MathF.Max(crouchWeight, give);
-        if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
+        if (crouchWeight > 0.001f) ev.Blend(CrouchPose, crouchWeight);
         if (record) LastCrouchWeight = crouchWeight;
 
         if (kind == Maneuver.AirFlip)
@@ -194,7 +194,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             // un-tuck are the same curve, so the angular momentum reads as conserved: fast when small, slow when open).
             float tuck = FlipTuck(move.RollPhase, move.FlipAnticipation);
             if (record) LastFlipTuck = tuck;
-            ev.BlendPose(FlipPose, tuck);
+            ev.Blend(FlipPose, tuck);
             var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
             turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
             angle = move.RollAngle;
@@ -216,8 +216,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 PoseBaking.BlendBaked(ev.WorkingBones, ev.Baked.Skeleton, front, sideKey, side, tuck);
             else
             {
-                ev.BlendPose(RollFrontPose, tuck);
-                ev.BlendPose(RollSidePose, tuck * side);
+                ev.Blend(RollFrontPose, tuck);
+                ev.Blend(RollSidePose, tuck * side);
             }
             var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
             turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
@@ -232,7 +232,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             // blends into this), then turning up off the floor into the crouch on one smooth curve while the key fades.
             float u = Smooth(move.GetUpRiseProgress);
             bool down = move.GetUpKind == GetUpKind.FaceDown;
-            ev.BlendPose(down ? GetUpFaceDownPose : GetUpFaceUpPose, 1f - u);
+            ev.Blend(down ? GetUpFaceDownPose : GetUpFaceUpPose, 1f - u);
             float a = (down ? GetUpFaceDownAngle : -GetUpFaceUpAngle) * (1f - u);
             if (record) LastGetUp = (1f - u, a);
             if (MathF.Abs(a) > 1e-3f) { angle = a; turnAxis = Vector3.UnitX; grounded = true; }

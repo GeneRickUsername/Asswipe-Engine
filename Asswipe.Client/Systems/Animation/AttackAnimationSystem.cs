@@ -145,7 +145,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     {
         if (!_fade.TryGetValue(rig, out var c)) return;
         float w = c.Weight;
-        RigPoseMath.BlendMasked(ev.WorkingBones, c.Pose, w * w * (3f - 2f * w), RigPoseMath.IsUpperBodyAndHips);
+        ev.Blend(c.Pose, w * w * (3f - 2f * w), RigPoseMath.IsUpperBodyAndHips);
         w -= MathF.Max(0f, ev.DeltaTime) / TransitionTime;
         if (w <= 0f) _fade.Remove(rig); else _fade[rig] = (c.Pose, w);
     }
@@ -255,10 +255,10 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private void Apply(in PoseEvaluationEvent ev, AttackPoseOverride? half, float windup, float strike, float follow, Func<string, bool> mask)
     {
         if (half == null || half.Weight <= 0f) return;
-        if (windup > 0f && half.Windup.IsValid && ev.Lookup.TryGet(half.Windup, out var w))
-            RigPoseMath.BlendMasked(ev.WorkingBones, w, windup * half.Weight, mask);
-        if (strike > 0f && half.Strike.IsValid && ev.Lookup.TryGet(half.Strike, out var s))
-            RigPoseMath.BlendMasked(ev.WorkingBones, s, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
+        if (windup > 0f && half.Windup.IsValid)
+            ev.Blend(half.Windup, windup * half.Weight, mask);
+        if (strike > 0f && half.Strike.IsValid)
+            ev.Blend(half.Strike, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
     }
 
     private static float Smooth(float t) => t * t * (3f - 2f * t);

@@ -49,6 +49,10 @@ public static class PoseMath
 
     /// <summary>Blends a cached pose into the working bones. Only the channels the pose drives are touched.</summary>
     public static void BlendPoseIntoWorking(Dictionary<string, BonePoseSample> workingBones, CompiledPose? pose, float weight)
+        => BlendPoseIntoWorking(workingBones, pose, weight, null);
+
+    /// <summary>As above, only the bones <paramref name="mask"/> accepts (null = every bone the pose owns).</summary>
+    public static void BlendPoseIntoWorking(Dictionary<string, BonePoseSample> workingBones, CompiledPose? pose, float weight, Func<string, bool>? mask)
     {
         if (pose == null || MathF.Abs(weight) < 0.0001f || !float.IsFinite(weight))
             return;
@@ -56,6 +60,7 @@ public static class PoseMath
         var names = pose.BoneNames;
         for (int i = 0; i < names.Length; i++)
         {
+            if (mask != null && !mask(names[i])) continue;
             if (!workingBones.TryGetValue(names[i], out var current))
                 continue;
 

@@ -65,7 +65,7 @@ public sealed partial class ManeuverAnimationSystem
         if (_climb.Count > 512) _climb.Clear();
         float k = Math.Clamp(w, 0f, 1f);
         if (record) LastClimbWeight = k;
-        if (k > 0.001f) ev.BlendPose(LedgeHangPose, k * ClimbHangWeight);
+        if (k > 0.001f) ev.Blend(LedgeHangPose, k * ClimbHangWeight);
         return on;
     }
 
@@ -182,8 +182,7 @@ public sealed partial class ManeuverAnimationSystem
             && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : GuardPose;
         // The whole key: only the bones the guard pose owns move, so a guard that keys the hips (a side-on stance) or
         // places the feet keeps them instead of having the hips and legs masked off.
-        if (k > 0.001f && (ev.Lookup.TryGet(guardPose, out var guard) || ev.Lookup.TryGet(GuardPose, out guard)))
-            RigPoseMath.BlendMasked(ev.WorkingBones, guard, k, RigPoseMath.IsFullBody);
+        if (k > 0.001f && !ev.Blend(guardPose, k, RigPoseMath.IsFullBody)) ev.Blend(GuardPose, k, RigPoseMath.IsFullBody);
         if (k > 0.001f) _guardApplied[rig] = k; else _guardApplied.Remove(rig);
         // The guard's legs set its height: a pose authored with the feet up off the floor under standing-height hips
         // (Atk_GuardAlt's wide, bladed stance) lowers the body until its feet stand (GroundedFootHeight: both feet when
