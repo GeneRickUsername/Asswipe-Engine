@@ -47,6 +47,7 @@ public sealed class BindTests : IClassFixture<BindRun>
     [Fact] public void StrikeLocksItsTargetInTheWorld() => _run.Assert("lock.world");
 
     [Fact] public void SwordsBindOnTheBlade() => _run.Assert("blade.bind");
+    [Fact] public void ArmedBlockHoldsTheWeaponsGuardPose() => _run.Assert("blade.guard-pose");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }

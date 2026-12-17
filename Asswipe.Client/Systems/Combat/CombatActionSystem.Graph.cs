@@ -58,6 +58,7 @@ public sealed partial class CombatActionSystem
             if (a.GuardPose >= 0) LastGuardPick = (e, w.PoseGraph[a.GuardPose].Name);
         }
         a.GuardPoseId = a.GuardPose >= 0 && w.PoseGraph[a.GuardPose].Pose.IsValid ? w.PoseGraph[a.GuardPose].Pose.Id : null;
+        a.GuardLegsId = a.GuardPose >= 0 && w.PoseGraph[a.GuardPose].Legs.IsValid ? w.PoseGraph[a.GuardPose].Legs.Id : null;
         return a.GuardPose;
     }
 

@@ -227,6 +227,12 @@ public static class BindScenarios
             p.Get<CombatActionComponent>().Intent.Block = true;
             yield return null;
         }
+        {
+            // An armed fighter blocking holds the sword graph's own guard (it used to move only the grip hand).
+            var pa = p.Get<CombatActionComponent>();
+            float armedGuard = Sys<Asswipe.Client.Systems.Animation.ManeuverAnimationSystem>().GuardWeight(p);
+            Report.Check("blade.guard-pose", pa.GuardPoseId is { Length: > 0 } && armedGuard > 0.9f, $"blocking {pa.Blocking}, guard {pa.GuardPoseId ?? "none"}, weight {armedGuard:0.00}");
+        }
         int bladeBefore = combat.BindCount;
         bool bladeBound = false;
         foe.Get<CombatActionComponent>().Intent.Attack = true;

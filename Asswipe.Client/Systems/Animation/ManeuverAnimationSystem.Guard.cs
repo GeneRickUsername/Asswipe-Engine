@@ -46,12 +46,18 @@ public sealed partial class ManeuverAnimationSystem
 
     private void PoseGuard(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev, bool record)
     {
+        bool hasLoadout = rig.Has<Asswipe.Shared.Components.Combat.LoadoutComponent>();
+        bool unarmed = !hasLoadout || rig.Get<Asswipe.Shared.Components.Combat.LoadoutComponent>().Current < 0;
+        // Armed: the weapon graph's own guard (its pose and legs, set by the combat action) is held while blocking or squared
+        // up, so the body takes the weapon's stance instead of standing slack with only the grip hand moved.
+        bool armedGuard = !unarmed && rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
+            && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 };
+        bool notClimbing = move.Mode is not (MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
         bool blocking = rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
             && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().Blocking
-            && rig.Has<Asswipe.Shared.Components.Combat.LoadoutComponent>() && rig.Get<Asswipe.Shared.Components.Combat.LoadoutComponent>().Current < 0
-            && move.Mode is not (MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
+            && (unarmed || armedGuard) && notClimbing;
         // Combat stance: squared up to a nearby character (the target override), the fists come up too.
-        blocking |= move.SquaredUp && (!rig.Has<Asswipe.Shared.Components.Combat.LoadoutComponent>() || rig.Get<Asswipe.Shared.Components.Combat.LoadoutComponent>().Current < 0);
+        blocking |= move.SquaredUp && (unarmed || armedGuard);
         if (!blocking && !_guard.ContainsKey(rig)) { _guardApplied.Remove(rig); if (record) LastGuardWeight = 0f; return; }
         var (w, v) = _guard.TryGetValue(rig, out var st) ? st : (0f, 0f);
         SpringDamper.Step(ref w, ref v, blocking ? 1f : 0f, GuardFrequency, GuardDamping, MathF.Max(0f, ev.DeltaTime));
@@ -67,6 +73,15 @@ public sealed partial class ManeuverAnimationSystem
         // The guard the fighter is in (a pose graph can have several; one is picked at random), else the default key.
         string guardPose = rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
             && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : GuardPose;
+        if (!unarmed)
+        {
+            ref readonly var ac = ref rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>();
+            bool upper = k > 0.001f && ac.GuardPoseId is { Length: > 0 } up && ev.Blend(up, k, ac.GuardLegsId is { Length: > 0 } ? RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
+            if (k > 0.001f && ac.GuardLegsId is { Length: > 0 } lg) ev.Blend(lg, k, RigPoseMath.IsLegsLayer);
+            if (upper) _guardApplied[rig] = k; else _guardApplied.Remove(rig);
+            _guardHeight.Remove(rig);
+            return;
+        }
         // The whole key: only the bones the guard pose owns move, so a guard that keys the hips (a side-on stance) or
         // places the feet keeps them instead of having the hips and legs masked off.
         if (k > 0.001f && !ev.Blend(guardPose, k, RigPoseMath.IsFullBody)) ev.Blend(GuardPose, k, RigPoseMath.IsFullBody);
