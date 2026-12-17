@@ -253,7 +253,8 @@ public sealed partial class CombatActionSystem
         bool any = false;
         foreach (var limb in strike.Effectors)
         {
-            if (!_attackAnim.TryStrikeBone(e, atk, a, limb, out var root, out var tip)) continue;
+            if (!TryLiveLimb(e, Asswipe.Client.Systems.Animation.AttackAnimationSystem.StrikeRootBone(limb.Bone), limb.Bone, out var root, out var tip)
+                && !_attackAnim.TryStrikeBone(e, atk, a, limb, out root, out tip)) continue;
             any = true;
             LastStrikeBones.Add(limb.Bone);
             // The blow is the fist (foot, elbow...) and the part of the limb just behind it; with a weapon it is the weapon,

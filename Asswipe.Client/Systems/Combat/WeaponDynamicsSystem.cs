@@ -90,6 +90,15 @@ public sealed class WeaponDynamicsSystem : EntitySystem
         return WeaponOffsetMath.TimeToLine(b.Offset, deltaV);
     }
 
+    /// <summary>Every weapon spring being tracked: its fighter, hand, offset off the pose (m), velocity (m/s) and whether it is back
+    /// on its line (debug overlay's <c>springs</c> layer, tests). Fills <paramref name="into"/> after clearing it.</summary>
+    public void CopyActive(List<(Entity Rig, bool Left, Vector3 Offset, Vector3 Velocity, bool OnLine)> into)
+    {
+        into.Clear();
+        foreach (var (key, b) in _bodies)
+            if (SkeletonHierarchy.IsAlive(key.Item1)) into.Add((key.Item1, key.Item2, b.Offset.Value, b.Offset.Velocity, b.Offset.OnLine));
+    }
+
     /// <summary>Puts a fighter's weapons back on their lines (it is disabled, or lost the weapon).</summary>
     public void Clear(Entity e)
     {

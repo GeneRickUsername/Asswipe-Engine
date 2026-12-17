@@ -5,7 +5,9 @@ using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
@@ -33,7 +35,8 @@ public enum DebugOverlayLayers
     Trajectory = 1 << 4,
     /// <summary>Combat limb sweeps: each cast as a capsule (red when it struck something), fading out over about half a second.</summary>
     Sweeps = 1 << 5,
-    /// <summary>Second-order dynamics of the soft bones: the pose's tip (dot), the spring's tip (dot), the lag between and a trail.</summary>
+    /// <summary>Second-order dynamics: the soft bones' tips and each fighter's weapon spring (the parry knock): the pose's point (dot),
+    /// the spring's point (dot), the lag between and a trail.</summary>
     Springs = 1 << 6,
     All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs,
 }
@@ -51,6 +54,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     [Dependency] private CombatMovementSystem _movement = default!;
     [Dependency] private CombatActionSystem _combat = default!;
     [Dependency] private SecondaryMotionSystem _secondary = default!;
+    [Dependency] private WeaponDynamicsSystem _weaponDynamics = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
     public override int Order => -10;
@@ -82,6 +86,9 @@ public sealed class DebugOverlaySystem : EntitySystem
     public int SpringTrailLength = 24;
     private readonly Dictionary<(Entity Rig, int Index), Queue<Vector3D<double>>> _springTrails = new();
     private readonly List<(Entity Rig, int Index)> _trailKeys = new();
+    private readonly List<(Entity Rig, bool Left, Vector3 Offset, Vector3 Velocity, bool OnLine)> _weaponSprings = new();
+    /// <summary>Trail keys of weapon springs start here (soft bone indices are below).</summary>
+    private const int WeaponTrailBase = 1000;
     private readonly HashSet<(Entity Rig, int Index)> _trailSeen = new();
     private Vector3D<double>[] _trailBuffer = new Vector3D<double>[32];
     private static readonly Vector4 TrajectoryColor = new(0.85f, 0.5f, 1f, 0.95f);
@@ -168,6 +175,47 @@ public sealed class DebugOverlaySystem : EntitySystem
         }
     }
 
+    /// <summary>
+    /// The weapon springs of the parry system (<see cref="WeaponDynamicsSystem"/>): a knock moves the weapon off the line its pose
+    /// holds, and the spring brings it home. Shown per hand: the pose's point (green: the guard's meet point while defending,
+    /// else the hand), the spring's point (magenta, with a trail), the offset between them (red while the weapon is off its line,
+    /// cyan once back on it) and an arrow for its velocity.
+    /// </summary>
+    private void DrawWeaponSprings()
+    {
+        _weaponDynamics.CopyActive(_weaponSprings);
+        foreach (var (rig, left, offset, velocity, onLine) in _weaponSprings)
+        {
+            if (offset == Vector3.Zero) continue;
+            Vector3 anchor;
+            if (rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>() is { Defense: not AutoDefense.None } a
+                && (a.DefendSide >= 0f) == left)
+                anchor = a.DefendPoint - offset;
+            else
+            {
+                _boneMap.Clear();
+                SkeletonHierarchy.BuildBoneNameMap(rig, _boneMap);
+                if (!_boneMap.TryGetValue(left ? "hand.L" : "hand.R", out var hand)) continue;
+                anchor = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
+            }
+            Vector3 tip = anchor + offset;
+            var key = (rig, WeaponTrailBase + (left ? 1 : 0));
+            _trailSeen.Add(key);
+            if (!_springTrails.TryGetValue(key, out var trail)) _springTrails[key] = trail = new Queue<Vector3D<double>>();
+            trail.Enqueue(tip.ToDouble());
+            while (trail.Count > Math.Max(2, SpringTrailLength)) trail.Dequeue();
+            if (_trailBuffer.Length < trail.Count) _trailBuffer = new Vector3D<double>[trail.Count];
+            int n = 0;
+            foreach (var p in trail) _trailBuffer[n++] = p;
+            Pen.Polyline(_trailBuffer.AsSpan(0, n), SpringTipColor with { W = 0.45f }, 1.5f);
+
+            Pen.Line(anchor.ToDouble(), tip.ToDouble(), onLine ? LaneColor with { W = 0.95f } : SweepHitColor, 3f);
+            Pen.Arrow(tip.ToDouble(), (tip + velocity * 0.1f).ToDouble(), SweepMissColor, 2f);
+            Pen.Point(anchor.ToDouble(), SpringTargetColor, 8f);
+            Pen.Point(tip.ToDouble(), SpringTipColor, 8f);
+        }
+    }
+
     /// <summary>Each soft bone's spring: the pose's tip, the spring's tip, a line for the lag and a trail of where the tip has been.</summary>
     private void DrawSprings()
     {
@@ -189,6 +237,7 @@ public sealed class DebugOverlaySystem : EntitySystem
             Pen.Point(target.ToDouble(), SpringTargetColor, 6f);
             Pen.Point(tip.ToDouble(), SpringTipColor, 6f);
         }
+        DrawWeaponSprings();
         _trailKeys.Clear();
         foreach (var k in _springTrails.Keys) if (!_trailSeen.Contains(k)) _trailKeys.Add(k);
         foreach (var k in _trailKeys) _springTrails.Remove(k);
