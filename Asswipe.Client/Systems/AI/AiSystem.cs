@@ -320,7 +320,7 @@ public sealed class AiSystem : EntitySystem
         ai.GuardHold = 0f; ai.ReactTimer = -1f;
         SetBlock(e, false);
         ai.AttackTimer -= dt;
-        if (ai.State != AiState.Fight || ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered or CombatActionState.Bound) return;
+        if (ai.State != AiState.Fight || ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered) return;
         a.Intent.Attack = true;
         a.Intent.Direction = MoveDirection.Neutral;
         ai.AttackTimer = Interval(ai, ai.BeatdownIntervalMin, ai.BeatdownIntervalMax);
@@ -362,15 +362,15 @@ public sealed class AiSystem : EntitySystem
         ai.AttackTimer -= dt;
         if (reeling && ai.Aggression > 0f) ai.AttackTimer = MathF.Min(ai.AttackTimer, 0.3f * (1f - ai.Aggression));
         if (ai.State != AiState.Fight && !(dist < 2.2f && visible)) return;
-        // Held in a bind (or just blocked a blow): sometimes answer with a counter, at the arm (attack) or the head (heavy).
-        if (a.CounterWindow > 0f && a.CounterFrom != Entity.Null && !a.BindAttacker && a.State is CombatActionState.Bound or CombatActionState.Idle
+        // Just parried a blow (the attacker is still off line): sometimes answer with a riposte, at the arm (attack) or the head (heavy).
+        if (a.CounterWindow > 0f && a.CounterFrom != Entity.Null && a.State is CombatActionState.Idle or CombatActionState.Recovery
             && _random.NextSingle() < dt * 4f)
         {
             if (_random.Next(2) == 0) a.Intent.Attack = true; else a.Intent.Heavy = true;
             a.Intent.Direction = MoveDirection.Neutral;
             return;
         }
-        if (ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered or CombatActionState.Bound) return;
+        if (ai.AttackTimer > 0f || a.BlockedLockout > 0f || a.State is CombatActionState.Staggered) return;
         // Attack throws a strike straight out; heavy loads a windup from the guard first (a heavy blow), sideways the hook.
         float roll = _random.NextSingle();
         if (roll < 0.55f) { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }

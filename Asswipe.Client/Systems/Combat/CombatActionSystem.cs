@@ -53,6 +53,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnim = default!;
+    [Dependency] private WeaponDynamicsSystem _dynamics = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -65;
@@ -195,7 +196,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         if (Disabled(e))
         {
-            if (a.State == CombatActionState.Bound) _binds.Remove(e);
+            a.BlockedLockout = _dynamics.OnLine(e) ? 0f : 0.05f;
             a.Defense = AutoDefense.None; a.DefendWeight = a.DefendVelocity = 0f; a.DefendFrom = Entity.Null; a.DefendTimer = -1f;
             a.QueuedStart = false;
             a.GuardRaise = 0f;
@@ -210,10 +211,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         {
             a.Intent = default;
             intent.Attack = intent.Heavy = intent.Throw = intent.AttackHeld = false;
-            if (a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Bound)
+            if (a.State is CombatActionState.Windup or CombatActionState.Active)
             {
-                _binds.Remove(e);
-                a.BindAttacker = false; a.BindWith = Entity.Null;
                 EndChain(ref a);
                 ClearContact(e);
                 ForgetTips(e);
@@ -221,26 +220,28 @@ public sealed partial class CombatActionSystem : EntitySystem
         }
 
         a.FireCooldown = MathF.Max(0f, a.FireCooldown - dt);
-        // Block lockout: a fighter whose blow was just blocked can't press another one in (or have one queued) until it
-        // runs out, so it can't cancel the defender's block with a second strike.
-        if (a.BlockedLockout > 0f)
+        // A fighter whose weapon was knocked off its line by a parry can't press another blow in (or have one queued) until
+        // the weapon is back on it: its second-order spring (WeaponDynamicsSystem) decides how long, not a timer, so a heavy
+        // weapon knocked hard stays open longest. BlockedLockout is just that flag.
+        bool offLine = !_dynamics.OnLine(e);
+        a.BlockedLockout = offLine ? 0.05f : 0f;
+        if (offLine)
         {
-            a.BlockedLockout = MathF.Max(0f, a.BlockedLockout - dt);
             intent.Attack = intent.Heavy = false;
             a.ChainQueued = a.QueuedStart = false;
         }
         a.CounterWindow = MathF.Max(0f, a.CounterWindow - dt);
-        // Agility: the moves, the guard and the binds run at the character's speed.
+        // Agility: the moves and the guard run at the character's speed.
         float speed = AttributesComponent.AgilityOf(e);
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
-        a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound
+        a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
             ? dt * speed * rate : dt;
         var weapon = CurrentWeapon(e);
         StepAim(e, ref a, weapon, dt);
 
-        // Guard and duck: only from neutral (or while recovering, which the guard cancels). A bound defender keeps its guard.
+        // Guard and duck: only from neutral (or while recovering, which the guard cancels).
         bool canGuard = a.State is CombatActionState.Idle or CombatActionState.Recovery or CombatActionState.Drawing;
         // Auto-defence: from the guard, and mid-move with whatever limbs the move leaves free (a high blow with a free hand,
         // a low one with a free foot). A press of attack from the guard goes ahead as a counter.
@@ -249,8 +250,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             : a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, BusyLimbs(a, weapon));
         bool wasBlocking = a.Blocking;
-        a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Bound && !a.BindAttacker)
-            || (a.State == CombatActionState.Idle && DefenseBlocks(a));
+        a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.
         float raise = DefenderGuard(e)?.GuardRaiseTime ?? 0f;
         if (a.Blocking) a.GuardRaise = raise <= 0f ? 1f : MathF.Min(1f, a.GuardRaise + dt * speed / raise);
@@ -270,11 +270,10 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         // A strike that is out is committed to its line: the body doesn't turn after an opponent who slips it.
         if (e.Has<CombatMovementComponent>())
-            e.Get<CombatMovementComponent>().Committed = a.State is CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
+            e.Get<CombatMovementComponent>().Committed = a.State is CombatActionState.Active or CombatActionState.Recovery;
 
-        // A press during the bind (or just after a block) is a counter with the free hand.
+        // A press just after a parry is a riposte with the hand that parried (or the free hand, unarmed).
         if ((intent.Attack || intent.Heavy) && TryCounter(e, ref a, weapon, intent)) return;
-        if (a.State == CombatActionState.Bound) { StepBound(e, ref a, weapon); return; }
         if (weapon != null && weapon.IsPoseGraph) { if (StepGraph(e, ref a, weapon, intent)) return; }
         else if (weapon != null && weapon.HasMoves && StepMoves(e, ref a, weapon, intent)) return;
 
@@ -657,9 +656,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             // The impulse from the limb's real effective mass and the struck body's, not a fixed fist mass.
             if (PhysicalStrikes) ApplyContactImpulse(e, atk, hit, ref input, w);
         }
-        if (w.Kind == WeaponKind.Unarmed && w.HasMoves && TryClash(e, ref a, w, atk, hit, input, to)) return true;
-        // A weapon stopped on a guarding weapon binds there (the block still takes the hit through DamageSystem as before).
-        if (TryBladeBind(e, ref a, w, atk, hit, input)) { _damage.ApplyHit(hit, input, e); return true; }
+        // A blow that meets a guard is parried (or softly blocked) on its own: CombatActionSystem.Parry.
+        if (TryParry(e, ref a, w, atk, hit, input, to)) return true;
         _damage.ApplyHit(hit, input, e);
         return true;
     }
@@ -772,6 +770,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Event]
     public void OnHitDefended(ref HitDefendedEvent ev)
     {
+        // Melee parries are settled in TryParry (the weapon is knocked off its line; nobody is staggered).
+        if (_sendingParryEvent) return;
         switch (ev.Outcome)
         {
             case DefenseOutcome.Parried:
@@ -797,8 +797,6 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatActionComponent>()) return;
         ref var a = ref e.Get<CombatActionComponent>();
-        _binds.Remove(e);
-        a.BindAttacker = false;
         a.Blocking = false;
         a.GuardRaise = 0f;
         a.ChainQueued = a.ThrowQueued = false;

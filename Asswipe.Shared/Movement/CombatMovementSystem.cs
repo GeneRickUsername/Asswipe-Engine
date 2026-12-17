@@ -1214,7 +1214,6 @@ public sealed class CombatMovementSystem : EntitySystem
             CombatActionState.Windup or CombatActionState.Active => 0.35f,
             CombatActionState.Recovery or CombatActionState.Throwing => 0.6f,
             CombatActionState.Reloading or CombatActionState.Drawing => 0.7f,
-            CombatActionState.Bound => 0.1f,
             _ => 1f,
         };
     }

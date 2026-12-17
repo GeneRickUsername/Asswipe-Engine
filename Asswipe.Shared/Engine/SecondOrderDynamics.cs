@@ -23,6 +23,17 @@ public struct SecondOrderDynamics
         yd = new(0);
     }
 
+    /// <summary>The current output.</summary>
+    public readonly Vector3 Value => y;
+    /// <summary>The current output's velocity.</summary>
+    public readonly Vector3 Velocity => yd;
+
+    /// <summary>A velocity kick: the state's velocity jumps by <paramref name="deltaV"/> and the system carries on from there.</summary>
+    public void Kick(Vector3 deltaV) => yd += deltaV;
+
+    /// <summary>Back to rest at <paramref name="at"/>.</summary>
+    public void Reset(Vector3 at) { xp = at; y = at; yd = Vector3.Zero; }
+
     public Vector3 Update(float T, Vector3 x, Vector3? xd = null)
     {
         // estimate velocity

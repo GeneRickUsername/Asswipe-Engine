@@ -97,14 +97,23 @@ public sealed class CombatWeaponPrototype : IPrototype
     public float GuardRaiseTime = 0f;
     /// <summary>Strength the guard meets a blow with (times the defender's strength factor).</summary>
     public float GuardPower = 1f;
-    /// <summary>Attacker-to-defender strength ratio at or above which the blow drives through the guard: it lands on the
-    /// guarding arm and carries on into the body.</summary>
-    public float OverwhelmRatio = 1.6f;
-    /// <summary>Ratio below which the blow bounces off the guard (the attacker recoils). Between the two the limbs bind.</summary>
-    public float BounceRatio = 0.75f;
-    /// <summary>Rails the guard binds along: a socket (bone and offset) and a vector giving the rail's length and
-    /// direction in that bone's frame.</summary>
-    public List<GuardRail> GuardRails = new();
+
+    // ------------------------------------------------------------------------------------------------ parry dynamics and zones
+    /// <summary>
+    /// The second-order dynamics that bring the weapon back on line after a parry knocks it (see <see cref="Asswipe.Shared.Combat.WeaponOffset"/>):
+    /// frequency (Hz), damping ratio and response. 0 = derived from <see cref="MassKg"/> (a heavy weapon comes back slowly,
+    /// and that is the opening) and 0.7. A small negative response dips the weapon against the motion of its pose.
+    /// </summary>
+    public float SpringFrequency = 0f;
+    public float SpringDamping = 0f;
+    public float SpringResponse = 0f;
+    /// <summary>
+    /// The zones of the weapon that make contact: edges cut, a point pierces, a flat or a fist bludgeons. Leave out for the
+    /// defaults of its <see cref="Kind"/> (see <see cref="Asswipe.Shared.Combat.WeaponZones"/>).
+    /// </summary>
+    public List<WeaponZone> Zones = new();
+    /// <summary>The zone this weapon parries with; unset: the edge of a blade, the flat of anything else, the forearm unarmed.</summary>
+    public ZoneKind? ParryZone;
 
     // ------------------------------------------------------------------------------------------------ pose graph
     /// <summary>
@@ -276,15 +285,6 @@ public sealed class CombatWeaponPrototype : IPrototype
 /// along <see cref="Vector"/>. A blow that binds is held against it: at the point it met (no slide), or sliding along it to
 /// the end over the bind (slide).
 /// </summary>
-public sealed class GuardRail
-{
-    public string Name = string.Empty;
-    public string Bone = string.Empty;
-    public System.Numerics.Vector3 Offset;
-    public System.Numerics.Vector3 Vector = new(0f, 0.25f, 0f);
-    public bool Slide;
-}
-
 /// <summary>Which button picks a move.</summary>
 public enum MoveInput : byte
 {
@@ -375,8 +375,9 @@ public sealed class AttackDefinition
     public float MaxRange = 0f;
     /// <summary>How hard the move drives into a guard (times the attacker's strength factor).</summary>
     public float Power = 1f;
-    /// <summary>Seconds the limbs stay bound when the blow binds on a guard rail.</summary>
-    public float BindTime = 0.4f;
+    /// <summary>The zone of this weapon the move strikes with (an edge for a slash, the point for a thrust, the flat); unset:
+    /// by the weapon's kind and the move's name (a thrust is the point).</summary>
+    public ZoneKind? Zone;
 
     public bool HasRange => MaxRange > 0f;
 
@@ -411,8 +412,8 @@ public sealed class AttackDefinition
     /// <summary>Only from the clinch (close quarters): knees, elbows, grips, shoves, trips. Other moves are not offered
     /// while clinched, and these are not offered outside it.</summary>
     public bool Clinch;
-    /// <summary>Block node: which way a blow bound on this block is pushed off (aside, up, down or around).</summary>
-    public BindDeflect Deflect = BindDeflect.Aside;
+    /// <summary>Block node: which way this block turns a blow's weapon (aside, up, down or around).</summary>
+    public ParryDeflect Deflect = ParryDeflect.Aside;
     /// <summary>A grip's socket on the opponent (ClinchProfile sockets: Collar, ShoulderL, WristR, HipL, ...).</summary>
     public string Socket = string.Empty;
     /// <summary>A trip or pull's push on the opponent's balance (m/s of the centre of mass), and a shove's on both.</summary>
@@ -439,8 +440,8 @@ public enum PoseStage : byte
     Block,
 }
 
-/// <summary>Which way a block pushes a bound blow off its line (CombatActionSystem's bind).</summary>
-public enum BindDeflect : byte
+/// <summary>Which way a block turns a parried blow's weapon off its line.</summary>
+public enum ParryDeflect : byte
 {
     /// <summary>Out to the side of the blocking limb.</summary>
     Aside = 0,
@@ -448,8 +449,41 @@ public enum BindDeflect : byte
     Up,
     /// <summary>Pressed down.</summary>
     Down,
-    /// <summary>Wound round both fighters: carried along an arc about the middle between them, toward the block's side.</summary>
+    /// <summary>Wound round: to the block's side and a little back toward the attacker.</summary>
     Around,
+}
+
+/// <summary>What a weapon's zone does on contact.</summary>
+public enum ZoneKind : byte
+{
+    /// <summary>A sharp edge: it cuts.</summary>
+    Edge = 0,
+    /// <summary>A point: it pierces.</summary>
+    Point,
+    /// <summary>The flat, the haft or the guard: it bludgeons.</summary>
+    Flat,
+    /// <summary>A fist, elbow, knee, foot or a hammer's head: it bludgeons.</summary>
+    Bludgeon,
+}
+
+/// <summary>What a zone is made of (what a clash does to it, see <see cref="Asswipe.Shared.Combat.ClashMath"/>).</summary>
+public enum ZoneMaterial : byte
+{
+    Steel = 0,
+    Wood,
+    Flesh,
+    Chitin,
+    Plate,
+}
+
+/// <summary>A zone of a weapon: where on it contact happens (in the weapon's frame, along its length) and what it does.</summary>
+public sealed class WeaponZone
+{
+    public string Name = string.Empty;
+    public ZoneKind Kind = ZoneKind.Edge;
+    public ZoneMaterial Material = ZoneMaterial.Steel;
+    /// <summary>The zone's ends along the weapon (m from the hand); a point has only <see cref="From"/>.</summary>
+    public System.Numerics.Vector3 From, To;
 }
 
 public enum MoveTier : byte

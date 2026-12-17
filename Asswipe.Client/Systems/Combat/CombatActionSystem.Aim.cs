@@ -119,7 +119,7 @@ public sealed partial class CombatActionSystem
     private void StepAim(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? w, float dt)
     {
         var atk = w != null && w.HasMoves ? CurrentAttack(w, a) : null;
-        bool striking = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
+        bool striking = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         Entity target = a.StrikeTarget;
         if (!StrikeTargeting || atk == null || !striking || atk.HasChain || atk.Kind != MoveKind.Strike || string.Equals(atk.Aim, "None", StringComparison.OrdinalIgnoreCase)
             || target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || IsDown(target))

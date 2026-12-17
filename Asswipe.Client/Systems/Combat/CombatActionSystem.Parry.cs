@@ -1,0 +1,264 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Prototypes.Combat;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>What the last parry did (tests, debug).</summary>
+public readonly record struct ParryReport(Entity Attacker, Entity Defender, bool Parried, float Quality, float Impulse, float Peak,
+    Vector3 Kick, float Recovery, ZoneKind AttackerZone, ZoneKind DefenderZone, ClashResult Clash);
+
+/// <summary>
+/// The parry: what happens when a blow meets a guard that is up. It is automatic: the procedural block
+/// (CombatActionSystem.Defense) has already put the guarding limb or weapon into the blow's line, so contact only has to
+/// say how well it went. There is no bind and no frozen pair of fighters.
+///
+/// <list type="number">
+/// <item><b>Quality</b> (0..1): the guard's timing (<see cref="ParryMath.Timing"/>: meeting the blow on its way in is a parry,
+/// a guard that was up and still is an early block), the placement (on the guarding limb or weapon, or past it) and the two
+/// fighters' strengths. From <see cref="ParryMath.ParryThreshold"/> up it is a parry; below, a soft block that lets some of
+/// the blow through.</item>
+/// <item><b>One velocity kick</b> (<see cref="ParryMath.Exchange"/>): a partly elastic exchange of the two effective masses at
+/// the closing speed, scaled by the quality. It goes into the attacker's weapon only (the way the block pose says, with a
+/// little back along the blow), sized so the tip is never displaced more than <see cref="ParryMaxPeak"/>: a knock, not a
+/// throw. The weapon's second-order spring (WeaponDynamicsSystem) does the rest. It overshoots a little and comes home at
+/// its own pace, and until it is home that fighter can't start a blow.</item>
+/// <item><b>The clash</b> (<see cref="ClashMath"/>): zone against zone, both ways. An edge on an edge nicks both, an edge on a
+/// forearm cuts it, a fist on an edge is cut, a fist on a fist bruises both, with a little natural armor against a bludgeon.
+/// Weapons are indestructible for now: their wear is worked out and tallied (<see cref="WearTally"/>), not applied.</item>
+/// <item><b>The riposte</b> (CombatActionSystem.Counter): the defender's window is the attacker's recovery time plus a grace.</item>
+/// </list>
+/// </summary>
+public sealed partial class CombatActionSystem
+{
+    /// <summary>How far up (0..1) a blocking forearm or shin must be to take a blow that meets it on its way.</summary>
+    public float BlockMeetRaise = 0.1f;
+    /// <summary>How much more a shin holds than a forearm.</summary>
+    public float ShinHoldScale = 1.5f;
+    /// <summary>Restitution of a parry (low: a knock, not a bounce), the size of its kick, and the most the attacker's tip
+    /// is displaced by it (m).</summary>
+    public float ParryRestitution = 0.2f;
+    public float ParryKickScale = 1.5f;
+    public float ParryMaxPeak = 0.4f;
+    /// <summary>Share of the parry's push the guarding weapon takes (its own recoil).</summary>
+    public float ParryDefenderShare = 0.4f;
+    /// <summary>Overall scale of the damage a clash does to the flesh of either side (tuning).</summary>
+    public float ClashDamageScale = 1f;
+    /// <summary>Share of a parried blow that still reaches a forearm that parried bare (the rest is turned).</summary>
+    public float ParryGlance = 0.35f;
+
+    /// <summary>Last parry or soft block (tests, debug), and how many there have been.</summary>
+    public ParryReport LastParry { get; private set; }
+    public int ParryCount { get; private set; }
+    /// <summary>Wear the clashes worked out for the weapons' zones, by weapon id. Items are indestructible for now, so
+    /// nothing is applied: this is what would be.</summary>
+    public readonly Dictionary<string, float> WearTally = new(StringComparer.Ordinal);
+
+    /// <summary>Raised for every parry between networked fighters: the digest a client sends the server to check
+    /// (<see cref="ParryContactMessage"/>).</summary>
+    public event Action<ParryContactMessage>? ParryReported;
+    private uint _parrySequence;
+
+    private readonly Dictionary<string, Entity> _clashBones = new(StringComparer.Ordinal);
+    private bool _sendingParryEvent;
+
+    /// <summary>The weapon's spring profile for this fighter's arm.</summary>
+    public WeaponSpringProfile SpringOf(Entity e, CombatWeaponPrototype w, AttackLimb limb) =>
+        WeaponSpringProfile.Of(w, LimbConditionComponent.StrengthOf(e, LimbOf(limb)) * MathF.Sqrt(AttributesComponent.StrengthOf(e)));
+
+    /// <summary>How far the weapon (or fist) a fighter strikes with on <paramref name="limb"/>'s side is off its pose (world, m).</summary>
+    public Vector3 WeaponOffsetOf(Entity e, AttackLimb limb) => _dynamics.OffsetOf(e, LeftLimb(limb));
+
+    /// <summary>The weapon on <paramref name="e"/>'s <paramref name="left"/> hand is back on its line.</summary>
+    public bool WeaponOnLine(Entity e, bool left) => _dynamics.OnLine(e, left);
+
+    /// <summary>How fast the weapon on <paramref name="left"/>'s side is moving off its pose (m/s; tests, debug).</summary>
+    public Vector3 WeaponVelocityOf(Entity e, bool left) => _dynamics.VelocityOf(e, left);
+
+    /// <summary>
+    /// A blow met a guard: returns false when the guard does not cover it (the hit lands as usual), true when the parry (or the
+    /// soft block) settled it.
+    /// </summary>
+    private bool TryParry(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, in CharacterRayHit hit,
+        DamageInput input, Vector3D<double> tip)
+    {
+        if (w.Kind is WeaponKind.Firearm or WeaponKind.Bow) return false;
+        Entity target = hit.Target;
+        if (!target.Has<CombatActionComponent>() || !target.Has<TransformComponent>()) return false;
+        var defender = _damage.DefenderOf(target, out var guard, hit.Point.ToFloat());
+        if (guard == null) return false;
+        var outcome = DefenseRules.Resolve(defender, input, hit.Collider.Zone, out var detail);
+        // Bare-handed, the arms are the guard: a blow that meets a guarding arm from the front is on the guard even when it
+        // lands outside the guard zone's box (the fists cover the face, above the mid zone).
+        bool onArm = IsArm(hit.Bone);
+        bool frontal = Vector3.Dot(-input.Direction, defender.Facing) > MathF.Cos(guard.GuardArcDegrees * 0.5f * MathF.PI / 180f);
+        // The raised forearms also cover what is right behind them (head, neck, upper chest).
+        bool behindArms = hit.Bone is "head" or "neck" or "chest";
+        if (outcome == DefenseOutcome.None && defender.Blocking && (onArm || behindArms) && frontal) outcome = DefenseOutcome.Blocked;
+        ref readonly var ta = ref target.Get<CombatActionComponent>();
+        // The procedural block meets the blow out in front, often before the limb has finished coming up: a forearm (or shin)
+        // already on its way into the blow's line takes it once it is part way there. Mid-move only the free limb on its
+        // own side.
+        bool midMove = ta.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+        bool limbOut = midMove && DefenseBlocks(ta) && ta.DefendWeight >= BlockMeetRaise && IsLeftBone(hit.Bone) == ta.DefendSide > 0f;
+        bool meeting = (ta.Blocking && ta.GuardRaise >= BlockMeetRaise) || limbOut;
+        bool checkedLeg = ta.Defense == AutoDefense.Check && meeting && IsLeg(hit.Bone);
+        bool intercepted = ta.Defense == AutoDefense.Intercept && meeting && onArm && frontal;
+        if (outcome == DefenseOutcome.None && (checkedLeg || intercepted)) outcome = DefenseOutcome.Blocked;
+        if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
+
+        Vector3 dir = input.Direction;
+        var tt = target.Get<TransformComponent>();
+        Vector3 up = Up(tt), left = Vector3.Cross(up, Facing(tt));
+
+        SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+        // The guarding arm nearest the blow.
+        string armName = string.Empty;
+        double nearest = double.MaxValue;
+        foreach (var name in new[] { "forearm.L", "forearm.R" })
+        {
+            if (!_clashBones.TryGetValue(name, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
+            double d = (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - hit.Point).Length;
+            if (d < nearest) { nearest = d; armName = name; }
+        }
+
+        // ---- who parries with what
+        var guardW = DefenderGuard(target);
+        bool armed = guardW != null && guardW.Kind != WeaponKind.Unarmed;
+        // A weapon in the guarding hand is out in front of that arm: a blow that meets the arm there has met the weapon first.
+        var guardNode = BlockNodeOf(target, ta);
+        bool weaponArmLeft = guardNode != null ? LeftLimb(guardNode.Limb) : false;
+        bool onWeaponArm = armed && onArm && !checkedLeg && IsLeftBone(hit.Bone) == weaponArmLeft && (ta.Defense == AutoDefense.Intercept || ta.Blocking);
+        bool onWeapon = armed && (detail.Rail != null || onWeaponArm) && !checkedLeg;
+        bool defenderFlesh = !onWeapon;
+        ZoneKind aZone = WeaponZones.StrikeZone(w, atk);
+        ZoneMaterial aMat = w.Kind == WeaponKind.Unarmed ? ZoneMaterial.Flesh : WeaponZones.MaterialOf(w, aZone);
+        ZoneKind dZone = defenderFlesh ? ZoneKind.Bludgeon : WeaponZones.ParryZone(guardW);
+        ZoneMaterial dMat = defenderFlesh ? ZoneMaterial.Flesh : WeaponZones.MaterialOf(guardW, dZone);
+        string guardBone = checkedLeg ? hit.Bone
+            : onWeapon ? (weaponArmLeft ? "hand.L" : "hand.R")
+            : armName;
+
+        // ---- quality: timing, placement, strength
+        // A guarding limb on its way into the blow's line is an intercept; one that is just up (a guard held, a blow with no
+        // windup to read) is only a block; one that is not in the way yet is too late, and the blow lands.
+        bool intercepting = DefenseBlocks(ta) && ta.DefendWeight >= BlockMeetRaise;
+        float weight = intercepting ? ta.DefendWeight : ta.GuardRaise;
+        float velocity = intercepting ? ta.DefendVelocity : 0f;
+        float timing = ParryMath.Timing(weight, velocity, BlockMeetRaise);
+        if (timing <= 0f || (!intercepting && !(ta.Blocking && ta.GuardRaise >= BlockMeetRaise))) return false;
+        float placement = detail.Rail != null || (onArm && frontal) || checkedLeg ? 1f : 0.8f;
+        float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, LimbOf(atk.Limb)) * (a.HeavyAttack ? HeavyPowerScale : 1f);
+        Limb holdLimb = checkedLeg ? (IsLeftBone(hit.Bone) ? Limb.LegL : Limb.LegR) : (guardBone.EndsWith(".L", StringComparison.Ordinal) ? Limb.ArmL : Limb.ArmR);
+        float hold = AttributesComponent.StrengthOf(target) * MathF.Max(0.01f, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb)
+                     * (checkedLeg ? ShinHoldScale : 1f);
+        float quality = timing * placement * ParryMath.StrengthFactor(attack, hold);
+
+        // ---- the exchange
+        float closing = MathF.Max(0.5f, input.VelocityMps);
+        float defenderMass = onWeapon ? guardW!.MassKg + 1.5f : MathF.Max(1.5f, MassOf(target) * 0.04f);
+        float across = Vector3.Dot((hit.Point - tt.Position).ToFloat(), left);
+        float sideSign = MathF.Abs(across) > 0.05f ? MathF.Sign(across) : ta.DefendSide != 0f ? MathF.Sign(ta.DefendSide) : 1f;
+        var node = BlockNodeOf(target, ta);
+        float height = Vector3.Dot((hit.Point - tt.Position).ToFloat(), up);
+        var hint = node?.Deflect ?? BlockMath.BandOf(height, LegBlockHeight, HighBlockHeight) switch
+        {
+            AttackHeight.High => ParryDeflect.Up,
+            AttackHeight.Low => ParryDeflect.Down,
+            _ => ParryDeflect.Aside,
+        };
+        Vector3 kickDir = ParryMath.KickDirection(hint, dir, left * sideSign, up);
+        bool atkLeft = LeftLimb(atk.Limb);
+        var atkSpring = SpringOf(e, w, atk.Limb);
+        bool defLeft = guardBone.EndsWith(".L", StringComparison.Ordinal);
+        var defSpring = guardW != null
+            ? WeaponSpringProfile.Of(guardW, LimbConditionComponent.StrengthOf(target, holdLimb))
+            : new WeaponSpringProfile(6f, 0.7f, 0f);
+        var ex = ParryMath.Exchange(input.MassKg, defenderMass, closing, quality, kickDir, atkSpring, defSpring, ParryRestitution,
+            ParryKickScale, ParryMaxPeak, ParryDefenderShare);
+
+        // The one kick into the attacker's weapon; a small recoil into the defender's.
+        _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
+        _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
+        float recovery = _dynamics.TimeToLine(e, atkLeft);
+
+        // ---- the clash: what each zone does to the other
+        var clash = ClashMath.Resolve(aZone, aMat, WeaponZones.SharpnessOf(w, aZone), dZone, dMat, WeaponZones.SharpnessOf(guardW, dZone), ex.Impulse);
+        if (clash.AttackerWear > 0f) AddWear(w.ID, clash.AttackerWear);
+        if (clash.DefenderWear > 0f && guardW != null) AddWear(guardW.ID, clash.DefenderWear);
+        float fleshOnDefender = (clash.DefenderCut + clash.DefenderBlunt) * ClashDamageScale;
+        if (clash.DefenderFlesh && fleshOnDefender > 0.01f && !string.IsNullOrEmpty(guardBone))
+        {
+            var onForearm = input;
+            onForearm.BaseDamage = fleshOnDefender;
+            onForearm.IgnoreGuard = true;
+            _damage.Strike(target, guardBone, onForearm, dir, out _, e);
+        }
+        float fleshOnAttacker = (clash.AttackerCut + clash.AttackerBlunt) * ClashDamageScale;
+        if (clash.AttackerFlesh && fleshOnAttacker > 0.01f)
+        {
+            bool cuts = ClashMath.Cuts(dZone);
+            var back = cuts
+                ? DamageInput.Melee(guardW?.DamageType ?? DamageType.Blade, guardW?.MassKg ?? 1f, closing, fleshOnAttacker, WeaponZones.SharpnessOf(guardW, dZone))
+                : DamageInput.Melee(DamageType.Blunt, defenderMass, closing, fleshOnAttacker);
+            back.IgnoreGuard = true;
+            back = back.WithDirection(-dir);
+            _damage.Strike(e, EffectorBone(atk.Limb), back, -dir, out _, target);
+        }
+        // A soft block lets some of the blow through to where it was going.
+        if (ex.Through > 0.01f)
+        {
+            var through = input;
+            through.BaseDamage *= ex.Through;
+            through.IgnoreGuard = true;
+            _damage.ApplyHit(hit, through, e);
+        }
+
+        // The parry turns the blow, it doesn't throw anyone: the guard's balance feels a little of it.
+        _balance.Push(target, dir * (input.Momentum * 0.12f * ex.Quality / MathF.Max(20f, MassOf(target))));
+
+        // The riposte, and AI and the rest of the game hearing about it.
+        BlockedBy(e, target, guardBone, recovery);
+        _sendingParryEvent = true;
+        var ev = new HitDefendedEvent(target, e, hit.Bone, ex.Parried ? DefenseOutcome.Parried : DefenseOutcome.Blocked, input.Type, ex.Impulse);
+        EventBus.Send(ref ev);
+        _sendingParryEvent = false;
+
+        if (ParryReported != null && e.Has<NetworkIdComponent>() && target.Has<NetworkIdComponent>())
+        {
+            ParryReported(new ParryContactMessage
+            {
+                Sequence = ++_parrySequence,
+                AttackerNetId = e.Get<NetworkIdComponent>().NetId.Id,
+                DefenderNetId = target.Get<NetworkIdComponent>().NetId.Id,
+                AttackerWeapon = w.ID, DefenderWeapon = guardW?.ID ?? string.Empty,
+                AttackerZone = (byte)aZone, DefenderZone = (byte)dZone,
+                Parried = ex.Parried, Quality = ex.Quality, Impulse = ex.Impulse, ClosingSpeed = closing,
+                AttackerMass = input.MassKg, DefenderMass = defenderMass, Peak = ex.Peak,
+            });
+        }
+        LastParry = new ParryReport(e, target, ex.Parried, ex.Quality, ex.Impulse, ex.Peak, ex.AttackerKick, recovery, aZone, dZone, clash);
+        ParryCount++;
+        LastBlockSpeeds = (closing, 0f);
+        return true;
+    }
+
+    /// <summary>Last blow's speed into a guard and the speed left of it (tests, debug).</summary>
+    public (float In, float Out) LastBlockSpeeds { get; private set; }
+
+    private void AddWear(string weapon, float wear)
+    {
+        WearTally.TryGetValue(weapon, out float w);
+        WearTally[weapon] = w + wear;
+    }
+}

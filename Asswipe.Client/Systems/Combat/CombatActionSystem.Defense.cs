@@ -36,6 +36,8 @@ public sealed partial class CombatActionSystem
     public float DefendFrequency = 7f;
     public float DefendDamping = 0.9f;
 
+    private readonly Dictionary<Entity, Vector3> _defendPrev = new();
+
     private readonly record struct Contact(Entity Target, Vector3 Local, Vector3 Direction);
     private readonly Dictionary<Entity, Contact> _contacts = new();
 
@@ -163,10 +165,7 @@ public sealed partial class CombatActionSystem
         int busy = 0;
         if ((a.GripHands & 1) != 0) busy |= BusyArmL;
         if ((a.GripHands & 2) != 0) busy |= BusyArmR;
-        if (a.State == CombatActionState.Bound && !a.BindAttacker)
-            busy |= a.CounterHand == AttackLimb.HandR ? BusyArmL : BusyArmR; // the guard arm holds the bind
-        bool moving = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
-            || (a.State == CombatActionState.Bound && a.BindAttacker);
+        bool moving = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         if (moving && CurrentAttack(w, a) is { } atk)
         {
             busy |= atk.Limb switch
@@ -200,8 +199,6 @@ public sealed partial class CombatActionSystem
     {
         a.SignalAge += dt;
         if (a.SignalFrom != Entity.Null && a.SignalAge > a.SignalEta + 0.6f) a.SignalFrom = Entity.Null;
-        // Holding a bind: the blocking limb stays on the blow and pushes it off (CombatActionSystem.Blocks).
-        if (StepBoundDefense(e, ref a, dt, speed)) return;
         Entity attacker = Entity.Null;
         AttackDefinition? atk = null;
         float timeLeft = 0f;
@@ -296,11 +293,32 @@ public sealed partial class CombatActionSystem
             float h = Vector3.Dot(rel, up);
             if (low && h < 0.35f) a.DefendPoint += up * (0.35f - h);
         }
+        // The guarding weapon is a second-order system too (WeaponDynamicsSystem): a parry's recoil moves the point it meets the
+        // blow at, and the motion of that point is what the weapon's response (r, a dip against it) reacts to.
+        var guardProto = DefenderGuard(e);
+        if (guardProto != null)
+        {
+            var prof = WeaponSpringProfile.Of(guardProto, LimbConditionComponent.StrengthOf(e, side >= 0f ? Limb.ArmL : Limb.ArmR));
+            Vector3 pointVelocity = _defendPrev.TryGetValue(e, out var prev) && dt > 1e-4f ? (a.DefendPoint - prev) / dt : Vector3.Zero;
+            _dynamics.SetPoseVelocity(e, side >= 0f, prof, pointVelocity);
+            _defendPrev[e] = a.DefendPoint;
+            a.DefendPoint += _dynamics.OffsetOf(e, side >= 0f);
+        }
         a.DefendDirection = toward;
         a.DefendSide = side;
-        SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, 1f, DefendFrequency * speed, DefendDamping, dt);
+        // A parry is an intercept: the guarding limb or weapon goes in so it meets the blow on its way, not before. It holds
+        // back (the stance's guard, weight 0) until the blow is InterceptLead from landing, then rises into its line, still
+        // moving when they meet. One that was up and still when the blow came (a feint, a late swing) is only an early block.
+        float untilLanding = a.SignalFrom == attacker ? a.SignalEta - a.SignalAge : timeLeft + 0.05f / MathF.Max(0.1f, speed);
+        float goIn = InterceptLead / MathF.Max(0.1f, speed);
+        float want = untilLanding <= goIn || a.DefendWeight > 0.2f ? 1f : 0f;
+        SpringDamper.Step(ref a.DefendWeight, ref a.DefendVelocity, want, DefendFrequency * speed, DefendDamping, dt);
         a.DefendWeight = Math.Clamp(a.DefendWeight, 0f, 1.1f);
     }
+
+    /// <summary>Seconds before a blow lands at which the guarding limb starts to go in (at agility 1001): it is part way in
+    /// and still rising when they meet.</summary>
+    public float InterceptLead = 0.09f;
 
     /// <summary>Which side of the defender (+1 its left, -1 its right) a blow comes in on: the side the striking limb swings
     /// from, seen from the defender, or where its aimed tip is when the path is known and clearly off centre.</summary>

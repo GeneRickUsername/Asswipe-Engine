@@ -35,6 +35,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
     [Dependency] private ClientPacketConsumerSystem _packets = default!;
     [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
+    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -72,6 +73,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
     public override void RegisterSystem()
     {
         Core.NetworkMessageManager.Subscribe<AssignedPlayerEntityMessage>(OnAssigned);
+        _combat.ParryReported += OnParryReported;
         _packets.EntityReplicated += OnEntityReplicated;
         _packets.PredictedTransformReceived += Reconcile;
         _packets.PredictedFirearmReceived += ReconcileFirearm;
@@ -86,6 +88,15 @@ public sealed class NetworkPlayerSystem : EntitySystem
         LogInfo($"Server assigned player entity NetId {msg.NetEntityId}.");
         if (_registry.TryGetEntity(new NetEntity(msg.NetEntityId), out var e) && e.IsAlive())
             Bind(e);
+    }
+
+    /// <summary>Combat is simulated here, not on the server: when the character this client controls takes part in a parry,
+    /// the digest goes to the server, which only checks that the numbers are possible and agree with the other side's.</summary>
+    private void OnParryReported(ParryContactMessage msg)
+    {
+        if (!_network.IsConnected || AssignedNetId == 0 || _network.Connection.ServerPeer is not { } peer) return;
+        if (msg.AttackerNetId != AssignedNetId && msg.DefenderNetId != AssignedNetId) return;
+        Core.NetworkMessageManager.SendMessage(peer, msg, DeliveryMethod.ReliableOrdered);
     }
 
     private void OnEntityReplicated(Entity e, uint netId)

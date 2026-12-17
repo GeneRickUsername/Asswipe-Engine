@@ -17,6 +17,17 @@
   guardAbsorb: 0.6
   guardStrength: 30
   parryWindow: 0.18
+  # Parry dynamics: the sword's second-order spring (frequency Hz, damping ratio, response) brings it back on line after a
+  # parry knocks it. Left out they are derived from massKg (about 4.5 Hz for 1.5 kg) and 0.7.
+  springFrequency: 4.5
+  springDamping: 0.7
+  # What the blade does on contact: the edges cut, the point (a thrust) pierces, the flat bludgeons. It parries with its edge.
+  zones:
+  - { name: EdgeL, kind: Edge, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
+  - { name: EdgeR, kind: Edge, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
+  - { name: Point, kind: Point, material: Steel, from: [0, 0, 1.15], to: [0, 0, 1.15] }
+  - { name: Flat, kind: Flat, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
+  parryZone: Edge
   throwable: true
   throwSpeed: 13
   # Attack slashes straight out; heavy loads the overhead from the guard (forward: the thrust). Slash, backslash and
@@ -29,6 +40,6 @@
   - { name: BlockMid, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
   - { name: BlockLow, stage: Block, height: Low, limb: HandR, deflect: Down, next: [] }
   - { name: Guard_1SwordN, stage: Guard, pose: Atk_Guard_1SwordN, legs: Atk_Guard_1SwordN, time: 0.2, hold: 0, limb: HandR, times: { Guard_1Sword_LWindup: 0.2 }, next: [Guard_1Sword_LWindup, Guard_1SwordThrust] }
-  - { name: Guard_1Sword_LStrike2, stage: Strike, pose: Atk_Guard_1Sword_LStrike, legs: Atk_Guard_1Sword_LStrike, time: 0.2, hold: 0.06, limb: HandR, speedScale: 1, damageScale: 1, lunge: 0.2, power: 1, bindTime: 0.4, next: [] }
+  - { name: Guard_1Sword_LStrike2, stage: Strike, pose: Atk_Guard_1Sword_LStrike, legs: Atk_Guard_1Sword_LStrike, time: 0.2, hold: 0.06, limb: HandR, speedScale: 1, damageScale: 1, lunge: 0.2, power: 1, next: [] }
   - { name: Guard_1Sword_LWindup, stage: Windup, pose: Atk_Guard_1Sword_LWindup, legs: Atk_Guard_1Sword_LWindup, time: 0.2, limb: HandR, next: [Guard_1Sword_LStrike2] }
-  - { name: Guard_1SwordThrust, stage: Strike, pose: Atk_Guard_1SwordThrust, legs: Atk_Guard_1SwordThrust, time: 0.2, hold: 0.06, limb: HandR, speedScale: 1, damageScale: 1, lunge: 0.2, power: 1, bindTime: 0.4, next: [Guard_1Sword_LWindup] }
+  - { name: Guard_1SwordThrust, stage: Strike, pose: Atk_Guard_1SwordThrust, legs: Atk_Guard_1SwordThrust, time: 0.2, hold: 0.06, limb: HandR, zone: Point, speedScale: 1, damageScale: 1, lunge: 0.2, power: 1, next: [Guard_1Sword_LWindup] }

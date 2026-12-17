@@ -1,11 +1,13 @@
 ﻿using System.Collections.Concurrent;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -18,6 +20,7 @@ public class ServerNetworkManager : EngineClass
     [Dependency] private readonly NetworkEntityRegistry _net = default!;
     [Dependency] private readonly NetworkMessageManager _message = default!;
     [Dependency] private readonly Core _core = default!;
+    [Dependency] private readonly PrototypeManager _proto = default!;
     // Systems register after this manager is constructed (and injected), so look MapSystem up when needed.
     private MapSystem _maps => _core.SystemRegistry.GetSystem<MapSystem>();
 
@@ -75,6 +78,7 @@ public class ServerNetworkManager : EngineClass
         // 3. Client gone: its character (and rig) goes too; PVS tells the other clients.
         listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
         {
+            Contacts.Forget(peer.Id);
             if (_sessions.TryRemove(peer, out var session) && session.PlayerEntity.IsAlive())
                 _entity.DespawnReplicated(_maps, session.PlayerEntity);
             LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
@@ -92,6 +96,7 @@ public class ServerNetworkManager : EngineClass
             }
         };
         _message.Subscribe<PlayerInputMessage>(OnPlayerInput);
+        _message.Subscribe<ParryContactMessage>(OnParryContact);
 
         // 5. Handle LAN server discovery broadcasts
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
@@ -163,6 +168,28 @@ public class ServerNetworkManager : EngineClass
         if (e.Has<Asswipe.Shared.Components.Player.InputAckComponent>())
             e.Get<Asswipe.Shared.Components.Player.InputAckComponent>().Received = input.Sequence; // acked after the tick simulates it
     }
+
+    /// <summary>
+    /// The server's whole part in combat: the clients simulate it, and the server checks their numbers. Each parry a client
+    /// reports is checked against the weapons' stats and, when both sides are clients, against the other's report; a client
+    /// whose numbers are mostly off is marked (<see cref="Contacts"/>), nothing is rolled back.
+    /// </summary>
+    private void OnParryContact(NetPeer? peer, ParryContactMessage m)
+    {
+        if (peer == null || !_sessions.ContainsKey(peer)) return;
+        var weapon = string.IsNullOrEmpty(m.AttackerWeapon) ? null : _proto.TryIndex<CombatWeaponPrototype>(m.AttackerWeapon);
+        var verdict = Contacts.Submit(peer.Id, m, _clock.Elapsed.TotalSeconds, weapon);
+        if (verdict is ContactVerdict.Implausible or ContactVerdict.Disagreed)
+        {
+            var t = Contacts.TallyOf(peer.Id);
+            LogWarning($"Contact from {peer.Address} {verdict} ({t.LastFault}): {t.Failed} of {t.Contacts} contacts failed.");
+            if (Contacts.Suspect(peer.Id)) LogWarning($"Client {peer.Address} is marked: most of its reported contacts do not check out.");
+        }
+    }
+
+    /// <summary>The book of contacts clients reported, and how each client's numbers have checked out.</summary>
+    public ContactLedger Contacts { get; } = new();
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
 
     public void PollEvents()
     {

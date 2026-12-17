@@ -12,9 +12,7 @@ public enum CombatActionState : byte
     Swapping,
     Reloading,
     Drawing,
-    Staggered,
-    /// <summary>A blow and a guard locked together on a rail (both sides), see CombatActionSystem's clash.</summary>
-    Bound
+    Staggered
 }
 
 /// <summary>What a controller asks of the combat layer this frame (edge fields are consumed).</summary>
@@ -80,8 +78,6 @@ public struct CombatActionComponent : IComponent
     /// that point's band. Null: the strike aims at its own spot.</summary>
     [YamlIgnore] public string? AutoSpot;
     [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackHeight AutoBand;
-    /// <summary>Bound: the other side of the bind, whether this side is the attacker, and the strike weight held.</summary>
-    [YamlIgnore] public Entity BindWith;
     /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
     [YamlIgnore] public Entity StrikeTarget;
     /// <summary>Set by ClinchSystem: in the clinch with someone (only clinch moves are offered then, and only then).</summary>
@@ -94,8 +90,6 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public int SignalMove;
     [YamlIgnore] public float SignalEta;
     [YamlIgnore] public float SignalAge;
-    [YamlIgnore] public bool BindAttacker;
-    [YamlIgnore] public float BindStrike;
     /// <summary>Speed multiplier of the actions (agility), refreshed each frame.</summary>
     [YamlIgnore] public float Speed;
 
@@ -192,7 +186,7 @@ public struct CombatActionComponent : IComponent
         Blocking = false; BlockTime = 0f; Ducking = false; SwapTarget = -1; FireCooldown = 0f; DrawAmount = 0f;
         HitThisSwing = null; ChainCount = 0;
         GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = null; AutoSpot = null;
-        BindWith = Entity.Null; BindAttacker = false; BindStrike = 0f; Speed = 1f;
+        Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;

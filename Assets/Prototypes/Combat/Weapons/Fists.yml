@@ -39,19 +39,19 @@
   # - "time" is how long (seconds at agility 1001) it takes to move INTO a pose; "times: { Pose: s }" on a node overrides
   #   that for its own links. Every link is data: a skill system can add or remove names from a pool.
   # A press in the guard's pool goes to a strike or a windup; the guard and recovery poses are reached by letting go.
-  # Strike fields: "limb", "aim" (vital spot the IK bends the blow onto), "power" (into a guard, times strength),
-  # "bindTime" (held on the guard when strengths are equal), "bodyShare" (body mass behind the blow), "lunge".
+  # Strike fields: "limb", "aim" (vital spot the IK bends the blow onto), "power" (into a guard, times strength), "zone" (Edge, Point, Flat or Bludgeon: what the blow does on contact),
+  # "bodyShare" (body mass behind the blow), "lunge".
   # Clinch moves are left out while grappling is off.
   poseGraph:
   - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, times: { KickChamber: 0.5 }, next: [Jab, CrossWindup, HookWindup, KickChamber] }
   # Jab: straight out from the guard. (A second, different jab pose, e.g. Atk_JabAlt, would go in its pool.)
-  - { name: Jab, stage: Strike, pose: Atk_Jab, time: 0.2, hold: 0.05, aim: Jaw, limb: HandL, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, power: 0.7, bindTime: 0.3, bodyShare: 0.02, returnTo: GuardAlt, times: { Guard: 0.16, Cross: 0.25 }, next: [CrossWindup, HookWindup, Hook, Cross] }
+  - { name: Jab, stage: Strike, pose: Atk_Jab, time: 0.2, hold: 0.05, aim: Jaw, limb: HandL, speedScale: 0.9, damageScale: 0.8, lunge: 0.1, power: 0.7, bodyShare: 0.02, returnTo: GuardAlt, times: { Guard: 0.16, Cross: 0.25 }, next: [CrossWindup, HookWindup, Hook, Cross] }
   - { name: CrossWindup, stage: Windup, pose: Atk_CrossWindup, time: 0.2, next: [Cross] }
-  - { name: Cross, stage: Strike, pose: Atk_Cross, time: 0.14, hold: 0.06, aim: Jaw, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bindTime: 0.4, bodyShare: 0.05, next: [Jab, HookWindup, KickChamber] }
+  - { name: Cross, stage: Strike, pose: Atk_Cross, time: 0.14, hold: 0.06, aim: Jaw, speedScale: 1.05, damageScale: 1.2, lunge: 0.15, power: 1.25, bodyShare: 0.05, next: [Jab, HookWindup, KickChamber] }
   - { name: HookWindup, stage: Windup, pose: Atk_HookWindup, time: 0.18, direction: Side, next: [Hook] }
-  - { name: Hook, stage: Strike, pose: Atk_Hook, time: 0.15, hold: 0.07, aim: Temple, height: High, speedScale: 1.15, damageScale: 1.3, lunge: 0.2, power: 1.1, bindTime: 0.4, bodyShare: 0.045, times: { Guard: 0.26 }, next: [Jab, CrossWindup] }
+  - { name: Hook, stage: Strike, pose: Atk_Hook, time: 0.15, hold: 0.07, aim: Temple, height: High, speedScale: 1.15, damageScale: 1.3, lunge: 0.2, power: 1.1, bodyShare: 0.045, times: { Guard: 0.26 }, next: [Jab, CrossWindup] }
   - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, legs: Atk_KickChamber, time: 0.28, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, times: { KickExtend: 0.3 }, next: [KickExtend] }
-  - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, legs: Atk_KickExtend, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, power: 1.6, bindTime: 0.35, times: { Guard: 0.32 }, next: [] }
+  - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, legs: Atk_KickExtend, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, lunge: 0.3, power: 1.6, times: { Guard: 0.32 }, next: [] }
   - { name: GuardAlt, stage: Guard, pose: Atk_GuardAlt, legs: Atk_GuardAlt, time: 0.2, hold: 0, limb: HandR, times: { Cross: 0.29 }, next: [Cross] }
   # Block poses (stage: Block). Never pressed into: when a blow comes in, the defence reads where it will land and picks
   # the block for its height (height: High, Mid or Low) the way a strike is picked: that band first, then one band away,
@@ -67,16 +67,12 @@
   - { name: BlockLowL, stage: Block, height: Low, limb: FootL, deflect: Down, next: [] }
   - { name: BlockLowR, stage: Block, height: Low, limb: FootR, deflect: Down, next: [] }
   # Procedural block: it takes guardRaiseTime (at agility 1001) for the forearm (high blows) or shin (low blows) to go
-  # out into the blow's line, and only blocks once there. The limbs meet and the blow is slowed by attacker strength x
-  # power against defender strength x guardPower (ratio r): what is left of its speed is v(r - 1)/(r + 1). Equal
-  # strengths stop it on the guard (held on the nearest rail: socket = bone + offset, vector = the rail's length and
-  # direction in that bone's frame); a stronger attacker drives on through, slowed; a stronger defender knocks it back,
-  # slower than it came. overwhelmRatio and bounceRatio are no longer used. Bare forearms don't slide.
+  # out into the blow's line, and only parries once there. The parry is automatic: the blow's weapon gets one velocity kick
+  # (a partly elastic exchange of the two masses, scaled by how well the guard met it), strength against guardPower, and
+  # the fist's second-order spring (springFrequency, springDamping, springResponse; 0 = derived from massKg) brings it back.
+  # The fists' zones are flesh bludgeons: a forearm parrying a blade is cut, a fist on a fist bruises both.
   guardRaiseTime: 0.08
   guardPower: 1.0
-  overwhelmRatio: 1.6
-  bounceRatio: 0.75
-  guardRails:
-  - { name: "Forearm.L", bone: "forearm.L", offset: [0, 0, 0], vector: [0, 0.26, 0], slide: false }
-  - { name: "Forearm.R", bone: "forearm.R", offset: [0, 0, 0], vector: [0, 0.26, 0], slide: false }
+  springFrequency: 6
+  springDamping: 0.7
   throwable: false
