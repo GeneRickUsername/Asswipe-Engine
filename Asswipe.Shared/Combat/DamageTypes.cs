@@ -112,6 +112,8 @@ public struct DamageInput
     public bool IsMelee;
     /// <summary>The guard was already settled (a clash that drove through it): skip the defense rules.</summary>
     public bool IgnoreGuard;
+    /// <summary>A parry's weapon contact: the limb flinches, the body is never stepped or dropped by it (HitFlags.Contact).</summary>
+    public bool Contact;
     /// <summary>The wound this hit leaves when it gets through (a spear thrust pierces); null: by <see cref="Type"/>.</summary>
     public WoundKind? Wound;
     /// <summary>How the striking edge or fist was moving when it landed (world, m/s); zero when unknown. A cut runs along it.</summary>

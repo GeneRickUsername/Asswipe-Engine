@@ -383,6 +383,7 @@ public sealed class DamageSystem : EntitySystem
         bool wasDying = _body.IsDeadOrDying(target);
         if (wasDead) flags |= HitFlags.Lethal;
         if (result.Glancing) flags |= HitFlags.Glancing;
+        if (input.Contact) flags |= HitFlags.Contact;
 
         // 4. Reaction and events.
         Vector3 pushDir = result.Outcome == PenetrationOutcome.Ricochet ? -hit.Normal : input.Direction;

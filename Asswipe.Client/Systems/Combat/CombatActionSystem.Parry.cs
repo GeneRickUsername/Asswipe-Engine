@@ -53,7 +53,7 @@ public sealed partial class CombatActionSystem
     /// <summary>Share of the parry's push the guarding weapon takes (its own recoil).</summary>
     public float ParryDefenderShare = 0.4f;
     /// <summary>Overall scale of the damage a clash does to the flesh of either side (tuning).</summary>
-    public float ClashDamageScale = 1f;
+    public float ClashDamageScale = 0.35f;
     /// <summary>Share of a parried blow that still reaches a forearm that parried bare (the rest is turned).</summary>
     public float ParryGlance = 0.35f;
 
@@ -202,6 +202,7 @@ public sealed partial class CombatActionSystem
             var onForearm = input;
             onForearm.BaseDamage = fleshOnDefender;
             onForearm.IgnoreGuard = true;
+            onForearm.Contact = true;
             _damage.Strike(target, guardBone, onForearm, dir, out _, e);
         }
         float fleshOnAttacker = (clash.AttackerCut + clash.AttackerBlunt) * ClashDamageScale;
@@ -212,6 +213,7 @@ public sealed partial class CombatActionSystem
                 ? DamageInput.Melee(guardW?.DamageType ?? DamageType.Blade, guardW?.MassKg ?? 1f, closing, fleshOnAttacker, WeaponZones.SharpnessOf(guardW, dZone))
                 : DamageInput.Melee(DamageType.Blunt, defenderMass, closing, fleshOnAttacker);
             back.IgnoreGuard = true;
+            back.Contact = true;
             back = back.WithDirection(-dir);
             _damage.Strike(e, EffectorBone(atk.Limb), back, -dir, out _, target);
         }
@@ -221,6 +223,7 @@ public sealed partial class CombatActionSystem
             var through = input;
             through.BaseDamage *= ex.Through;
             through.IgnoreGuard = true;
+            through.Contact = IsArm(hit.Bone);
             _damage.ApplyHit(hit, through, e);
         }
 
@@ -251,6 +254,56 @@ public sealed partial class CombatActionSystem
         ParryCount++;
         LastBlockSpeeds = (closing, 0f);
         return true;
+    }
+
+    /// <summary>Extra reach (m) around a guarding weapon's blade within which a sweep counts as having met it.</summary>
+    public float BladeContactSlack = 0.03f;
+
+    /// <summary>
+    /// The sweep from <paramref name="from"/> to <paramref name="to"/> against the blade (hand out along the forearm, the
+    /// weapon's length) of any guarding defender: where it crosses first, before <paramref name="beforeDistance"/> along the
+    /// sweep, is a hit on that defender's weapon hand, so the parry sees the weapon met and not just the body behind it.
+    /// </summary>
+    private bool TryBladeContact(Entity e, Vector3D<double> from, Vector3D<double> to, float radius, float beforeDistance, out CharacterRayHit best)
+    {
+        best = default;
+        float bestAlong = beforeDistance;
+        bool found = false;
+        Vector3 p0 = from.ToFloat(), p1 = to.ToFloat();
+        foreach (var target in _entities)
+        {
+            if (target == e || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) continue;
+            ref readonly var ta = ref target.Get<CombatActionComponent>();
+            bool guarding = (ta.Blocking && ta.GuardRaise >= BlockMeetRaise) || (DefenseBlocks(ta) && ta.DefendWeight >= BlockMeetRaise);
+            if (!guarding) continue;
+            var guardW = DefenderGuard(target);
+            if (guardW == null || guardW.Kind == WeaponKind.Unarmed) continue;
+            float length = MeleeLengthOf(guardW);
+            if (length <= 0.05f) continue;
+            var node = BlockNodeOf(target, ta);
+            if (node == null) continue;
+            bool left = LeftLimb(node.Limb);
+            SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
+            string handName = left ? "hand.L" : "hand.R", armName = left ? "forearm.L" : "forearm.R";
+            if (!_clashBones.TryGetValue(handName, out var hand) || !_clashBones.TryGetValue(armName, out var fore)
+                || !SkeletonHierarchy.IsAlive(hand) || !SkeletonHierarchy.IsAlive(fore)) continue;
+            Vector3 h = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
+            Vector3 f = SkeletonHierarchy.ComputeWorldMatrix(fore).GetTranslation().ToFloat();
+            Vector3 along = h - f;
+            if (along.LengthSquared() < 1e-6f) continue;
+            Vector3 q1 = h + Vector3.Normalize(along) * length;
+            BlockMath.ClosestPoints(p0, p1, h, q1, out var onSweep, out var onBlade);
+            if ((onSweep - onBlade).Length() > radius + BladeContactSlack) continue;
+            float distance = (onSweep - p0).Length();
+            if (distance >= bestAlong) continue;
+            var def = _damage.ProfileOf(target)?.Find(handName);
+            if (def == null) continue;
+            Vector3 normal = Vector3.Normalize(p0 - p1 + new Vector3(1e-4f));
+            best = new CharacterRayHit(target, handName, def, onBlade.ToDouble(), normal, distance);
+            bestAlong = distance;
+            found = true;
+        }
+        return found;
     }
 
     /// <summary>Last blow's speed into a guard and the speed left of it (tests, debug).</summary>

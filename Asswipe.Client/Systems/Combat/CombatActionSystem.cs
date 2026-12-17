@@ -653,12 +653,17 @@ public sealed partial class CombatActionSystem : EntitySystem
         var record = new SweepRecord { From = from, To = to, Radius = radius, Time = SweepClock };
         if (RecentSweeps.Count > 64) RecentSweeps.RemoveAt(0);
         RecentSweeps.Add(record);
-        if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, radius)) return false;
+        if (length < 1e-3f) return false;
+        bool bodyHit = _damage.Raycast(from, seg / length, length, out var hit, e, radius);
+        // A guard's weapon is in the way before the body behind it: the blow meets the blade first.
+        bool onBlade = TryBladeContact(e, from, to, radius, bodyHit ? hit.Distance : float.MaxValue, out var bladeHit);
+        if (onBlade) { hit = bladeHit; bodyHit = true; }
+        if (!bodyHit) return false;
         record.Hit = true;
         // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
         // up in the stance (they are in the way at any fighting distance) to the head or body behind them.
         // A counter thrown at a limb goes for the arm itself.
-        if (w.Kind == WeaponKind.Unarmed && IsArm(hit.Bone) && !Guarding(hit.Target) && !(a.Countering && a.AimOverride != null)
+        if (!onBlade && w.Kind == WeaponKind.Unarmed && IsArm(hit.Bone) && !Guarding(hit.Target) && !(a.Countering && a.AimOverride != null)
             && !_damage.Raycast(from, seg / length, length, out hit, e, radius, IsBody)) return false;
         a.HitThisSwing ??= new List<Entity>();
         if (a.HitThisSwing.Contains(hit.Target)) return true;

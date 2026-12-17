@@ -17,7 +17,10 @@ public enum HitFlags : ushort
     /// <summary>Glancing/ricochet: only a flinch at most.</summary>
     Glancing = 1 << 4,
     /// <summary>Never escalate past a flinch (scripted, cosmetic).</summary>
-    FlinchOnly = 1 << 5
+    FlinchOnly = 1 << 5,
+    /// <summary>Weapon-on-weapon or weapon-on-limb contact in a parry: the limb flinches and takes its damage, but the body is
+    /// never stepped, staggered or dropped by it.</summary>
+    Contact = 1 << 6
 }
 
 /// <summary>What a hit does to the body, cheapest first.</summary>
@@ -51,7 +54,7 @@ public static class HitReactionRules
         float effective = MathF.Max(0f, impulse) / stability + MathF.Max(0f, target.Poise);
         if ((flags & HitFlags.Glancing) != 0) effective *= 0.35f;
 
-        if ((flags & HitFlags.FlinchOnly) != 0)
+        if ((flags & (HitFlags.FlinchOnly | HitFlags.Contact)) != 0)
             return new HitReactionDecision(effective > 0.01f ? HitReactionTier.Flinch : HitReactionTier.None, effective, 0, 1f);
 
         if ((flags & HitFlags.Launch) != 0 || effective >= target.LaunchThreshold)
