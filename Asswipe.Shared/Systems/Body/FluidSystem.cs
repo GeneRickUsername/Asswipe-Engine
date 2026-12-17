@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Prototypes.Body;
 
 namespace Asswipe.Shared.Systems.Body;
@@ -16,11 +17,12 @@ namespace Asswipe.Shared.Systems.Body;
 /// that leak hurt (pain).</item>
 /// <item><b>Production</b>: fluids a container makes by itself (cerebrospinal fluid) refill toward their starting amount.</item>
 /// <item><b>Blood</b>: the bloodstream follows <see cref="CirculationComponent.Blood"/>. Blood lost to bleeding takes the
-/// same share of everything in the bloodstream; blood comes back at <see cref="FluidContainersComponent.BloodRegenRate"/>
-/// from the water and nutrients in it (slower without); and its oxygen (<see cref="CirculationComponent.Oxygen"/>) splits
-/// it into oxygenated and deoxygenated blood.</item>
-/// <item><b>Healing</b>: nutrients in the blood heal hurt limbs (<see cref="LimbConditionComponent"/>) and organs
-/// (<see cref="OrganComponent"/>, not destroyed ones), on top of their own slow healing, as far as the oxygen lets them.</item>
+/// same share of everything in the bloodstream; the body's reserves bring it back at
+/// <see cref="FluidContainersComponent.ReserveBloodRegen"/>; and its oxygen (<see cref="CirculationComponent.Oxygen"/>)
+/// splits it into oxygenated and deoxygenated blood.</item>
+/// <item><b>Effects</b>: in a living body every fluid applies its <see cref="FluidPrototype.Effects"/> (entity effects) to
+/// the body, once per container it is in. Their handlers live in BodyEffectsSystem: nutrients in the blood make blood from
+/// water (<c>RegenerateBlood</c>, on the fluid containers) and heal hurt limbs and organs (<c>HealBody</c>, on the body).</item>
 /// </list>
 /// Runs at Main / -50 (after CirculationSystem has bled this frame).
 /// </summary>
@@ -35,6 +37,9 @@ public sealed class FluidSystem : EntitySystem
     private readonly QueryDescription _query = new QueryDescription().WithAll<FluidContainersComponent>();
     private readonly List<Entity> _scratch = new();
     private readonly List<string> _keys = new();
+    private readonly List<string> _effectKeys = new();
+
+    [Dependency] private EntityEffectSystem _effects = default!;
 
     public override void Update(float deltaTime)
     {
@@ -82,10 +87,32 @@ public sealed class FluidSystem : EntitySystem
                 if (!string.IsNullOrEmpty(c.Definition.AbsorbInto) && f.Get(c.Definition.AbsorbInto) is { } into && into != c)
                     Absorb(c, into, dt);
 
-        if (f.Get(FluidContainersComponent.Bloodstream) is { } blood)
+        var blood = f.Get(FluidContainersComponent.Bloodstream);
+        if (blood != null) SyncBlood(e, ref f, blood, dt, dead);
+
+        // The fluids act on the living body (their effects' handlers may write into this component: re-read it after).
+        if (!dead)
+            foreach (var c in f.Live!)
+                Metabolize(e, c, dt);
+
+        if (blood != null) Oxygenate(e, blood, dead);
+    }
+
+    /// <summary>
+    /// Applies the <see cref="FluidPrototype.Effects"/> of every fluid in <paramref name="c"/> to <paramref name="e"/> for
+    /// <paramref name="dt"/> seconds (tests call it directly).
+    /// </summary>
+    public void Metabolize(Entity e, FluidContainer c, float dt)
+    {
+        if (c.Contents.Count == 0) return;
+        _effectKeys.Clear();
+        _effectKeys.AddRange(c.Contents.Keys);
+        foreach (var id in _effectKeys)
         {
-            SyncBlood(e, ref f, blood, dt, dead);
-            if (!dead) Heal(e, ref f, blood, dt);
+            if (Proto.TryIndex<FluidPrototype>(id) is not { Effects.Count: > 0 } fluid) continue;
+            float have = c.Get(id);
+            if (have <= 0f) continue;
+            _effects.Apply(fluid.Effects, new EntityEffectArgs(e, dt, c, id, have));
         }
     }
 
@@ -191,24 +218,22 @@ public sealed class FluidSystem : EntitySystem
             blood.Add(FluidContainersComponent.OxygenatedBlood, circ.Blood - inStream);
         }
 
-        if (!dead && circ.Blood < circ.MaxBlood)
+        if (!dead && circ.Blood < circ.MaxBlood && f.ReserveBloodRegen > 0f)
         {
-            float want = MathF.Min(f.BloodRegenRate * dt, circ.MaxBlood - circ.Blood);
-            float water = blood.Get(FluidContainersComponent.Water), food = blood.Get(FluidContainersComponent.Nutrients);
-            // Made from water and nutrients as far as they go; the rest at the reserve rate.
-            float fromSupply = want;
-            if (f.WaterPerBlood > 0f) fromSupply = MathF.Min(fromSupply, water / f.WaterPerBlood);
-            if (f.NutrientsPerBlood > 0f) fromSupply = MathF.Min(fromSupply, food / f.NutrientsPerBlood);
-            fromSupply = MathF.Max(0f, fromSupply);
-            float made = fromSupply + (want - fromSupply) * Math.Clamp(f.ReserveRegenShare, 0f, 1f);
-            blood.Add(FluidContainersComponent.Water, -fromSupply * f.WaterPerBlood);
-            blood.Add(FluidContainersComponent.Nutrients, -fromSupply * f.NutrientsPerBlood);
+            // The body's reserves, fed or not; fluids add to it with their RegenerateBlood effects.
+            float made = MathF.Min(f.ReserveBloodRegen * dt, circ.MaxBlood - circ.Blood);
             blood.Add(FluidContainersComponent.DeoxygenatedBlood, made);
-            circ.Blood = MathF.Min(circ.MaxBlood, circ.Blood + made);
-            f.LastRegen = made;
+            circ.Blood += made;
+            f.LastRegen += made;
         }
+    }
 
-        // The lungs load it and the tissues use it: the oxygenated share follows the blood's oxygen.
+    /// <summary>The lungs load it and the tissues use it: the oxygenated share of the blood follows its oxygen.</summary>
+    private static void Oxygenate(Entity e, FluidContainer blood, bool dead)
+    {
+        if (!e.Has<CirculationComponent>()) return;
+        ref var circ = ref e.Get<CirculationComponent>();
+        if (!circ.Initialized) return;
         float total = blood.Get(FluidContainersComponent.OxygenatedBlood) + blood.Get(FluidContainersComponent.DeoxygenatedBlood);
         float oxygen = dead ? 0f : Math.Clamp(circ.Oxygen, 0f, 1f);
         blood.Contents.Remove(FluidContainersComponent.OxygenatedBlood);
@@ -217,66 +242,11 @@ public sealed class FluidSystem : EntitySystem
         blood.Add(FluidContainersComponent.DeoxygenatedBlood, total * (1f - oxygen));
     }
 
-    private void Heal(Entity e, ref FluidContainersComponent f, FluidContainer blood, float dt)
-    {
-        float food = blood.Get(FluidContainersComponent.Nutrients);
-        if (food <= 0f || f.NutrientHealRate <= 0f) return;
-        float oxygen = e.Has<CirculationComponent>() ? Math.Clamp(e.Get<CirculationComponent>().Oxygen, 0f, 1f) : 1f;
-        float budget = f.NutrientHealRate * dt * oxygen;
-        if (f.NutrientsPerHeal > 0f) budget = MathF.Min(budget, food / f.NutrientsPerHeal);
-        if (budget <= 0f) return;
-
-        // Count what is hurt, then share the budget evenly.
-        int hurt = 0;
-        bool limbs = e.Has<LimbConditionComponent>();
-        if (limbs)
-        {
-            var l = e.Get<LimbConditionComponent>();
-            if (l.ArmL > 0f) hurt++;
-            if (l.ArmR > 0f) hurt++;
-            if (l.LegL > 0f) hurt++;
-            if (l.LegR > 0f) hurt++;
-        }
-        var organs = Organs(e);
-        foreach (var o in organs)
-        {
-            if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
-            var c = o.Get<OrganComponent>();
-            if (!c.Destroyed && c.Health < c.MaxHealth) hurt++;
-        }
-        if (hurt == 0) return;
-        float each = budget / hurt, healed = 0f;
-        if (limbs)
-        {
-            ref var l = ref e.Get<LimbConditionComponent>();
-            healed += HealLimb(ref l.ArmL, each) + HealLimb(ref l.ArmR, each) + HealLimb(ref l.LegL, each) + HealLimb(ref l.LegR, each);
-        }
-        foreach (var o in organs)
-        {
-            if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
-            ref var c = ref o.Get<OrganComponent>();
-            if (c.Destroyed || c.Health >= c.MaxHealth) continue;
-            float add = MathF.Min(each, c.MaxHealth - c.Health);
-            c.Health += add;
-            healed += add;
-        }
-        blood.Add(FluidContainersComponent.Nutrients, -healed * f.NutrientsPerHeal);
-        f.LastHealed = healed;
-    }
-
-    private static float HealLimb(ref float damage, float amount)
-    {
-        if (damage <= 0f) return 0f;
-        float h = MathF.Min(damage, amount);
-        damage -= h;
-        return h;
-    }
-
     // =========================================================================================================
     // Helpers
     // =========================================================================================================
 
-    private static IReadOnlyList<Entity> Organs(Entity e) =>
+    internal static IReadOnlyList<Entity> Organs(Entity e) =>
         e.Has<BodyComponent>() ? (IReadOnlyList<Entity>?)e.Get<BodyComponent>().OrganEntities ?? Array.Empty<Entity>() : Array.Empty<Entity>();
 
     /// <summary>Average function of the body's organs of a kind (1 when it has none).</summary>

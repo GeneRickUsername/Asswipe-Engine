@@ -1,14 +1,36 @@
 ﻿using System.Reflection;
 using System.Runtime.CompilerServices;
+using Arch.Core;
+using Arch.Core.Extensions;
 
 namespace Asswipe.Engine; // Match your project namespace
 
 // Custom delegate matching methods that take a ref struct parameter
 public delegate void EventDelegate<T>(ref T ev) where T : struct;
 
+/// <summary>A directed handler on any entity: <c>void On(Entity uid, ref TEvent ev)</c>.</summary>
+public delegate void DirectedEventDelegate<TEvent>(Entity uid, ref TEvent ev) where TEvent : struct;
+
+/// <summary>A directed handler on entities with a component: <c>void On(Entity&lt;TComp&gt; ent, ref TEvent ev)</c>.</summary>
+public delegate void ComponentEventDelegate<TComp, TEvent>(Entity<TComp> ent, ref TEvent ev) where TComp : struct where TEvent : struct;
+
+/// <summary>
+/// The local event bus. Methods marked <see cref="EventAttribute">[Event]</see> are found on start-up; what they take
+/// decides how they are reached:
+/// <list type="bullet">
+/// <item><c>void On(ref TEvent ev)</c>: a broadcast handler, reached by <see cref="Send{T}"/> (and by
+/// <see cref="Raise{T}"/> with <c>broadcast: true</c>).</item>
+/// <item><c>void On(Entity&lt;TComp&gt; ent, ref TEvent ev)</c>: a directed handler, like SS14's
+/// <c>SubscribeLocalEvent&lt;TComp, TEvent&gt;</c>. <see cref="Raise{T}"/> on an entity reaches it only when the entity has
+/// <c>TComp</c>, and hands it the (entity, component) pair.</item>
+/// <item><c>void On(Entity uid, ref TEvent ev)</c>: a directed handler for any entity the event is raised on.</item>
+/// </list>
+/// </summary>
 public static class EventBus
 {
     private static readonly Dictionary<Type, List<(object? Target, MethodInfo Method)>> Subscribers = new();
+    /// <summary>Event type → its directed handlers (each a <see cref="DirectedEventDelegate{TEvent}"/>), in registration order.</summary>
+    private static readonly Dictionary<Type, List<Delegate>> Directed = new();
     private static bool _isInitialized = false;
 
     public static void Initialize(IEnumerable<object>? registeredSystems = null)
@@ -33,19 +55,27 @@ public static class EventBus
                     if (Attribute.IsDefined(method, typeof(EventAttribute)))
                     {
                         var parameters = method.GetParameters();
+
+                        // Find if we have an active instance for this system type
+                        object? targetInstance = null;
+                        if (!method.IsStatic && registeredSystems != null)
+                        {
+                            targetInstance = registeredSystems.FirstOrDefault(s => s.GetType() == type);
+                        }
+
                         if (parameters.Length == 1 && parameters[0].ParameterType.IsByRef)
                         {
                             var eventType = parameters[0].ParameterType.GetElementType()!;
-
-                            // Find if we have an active instance for this system type
-                            object? targetInstance = null;
-                            if (!method.IsStatic && registeredSystems != null)
-                            {
-                                targetInstance = registeredSystems.FirstOrDefault(s => s.GetType() == type);
-                            }
-
                             RegisterSubscriber(eventType, targetInstance, method);
                             subscriberCount++;
+                        }
+                        else if (parameters.Length == 2 && parameters[1].ParameterType.IsByRef)
+                        {
+                            if (!method.IsStatic && targetInstance == null) continue; // a system that isn't running
+                            if (RegisterDirected(parameters[0].ParameterType, parameters[1].ParameterType.GetElementType()!, targetInstance, method))
+                                subscriberCount++;
+                            else
+                                Console.WriteLine($"[EventBus] {type.Name}.{method.Name}: a directed [Event] handler takes (Entity, ref TEvent) or (Entity<TComp>, ref TEvent).");
                         }
                     }
                 }
@@ -63,6 +93,54 @@ public static class EventBus
         }
 
         Subscribers[eventType].Add((target, method));
+    }
+
+    private static bool RegisterDirected(Type first, Type eventType, object? target, MethodInfo method)
+    {
+        if (!eventType.IsValueType) return false;
+        MethodInfo? bind;
+        if (first == typeof(Entity))
+            bind = typeof(EventBus).GetMethod(nameof(BindEntity), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(eventType);
+        else if (first.IsGenericType && first.GetGenericTypeDefinition() == typeof(Entity<>))
+            bind = typeof(EventBus).GetMethod(nameof(BindComponent), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(first.GetGenericArguments()[0], eventType);
+        else
+            return false;
+
+        var handler = (Delegate)bind.Invoke(null, new[] { target, method })!;
+        if (!Directed.TryGetValue(eventType, out var list)) Directed[eventType] = list = new List<Delegate>();
+        list.Add(handler);
+        return true;
+    }
+
+    private static DirectedEventDelegate<TEvent> BindEntity<TEvent>(object? target, MethodInfo method) where TEvent : struct =>
+        (DirectedEventDelegate<TEvent>)Delegate.CreateDelegate(typeof(DirectedEventDelegate<TEvent>), target, method);
+
+    private static DirectedEventDelegate<TEvent> BindComponent<TComp, TEvent>(object? target, MethodInfo method) where TComp : struct where TEvent : struct
+    {
+        var typed = (ComponentEventDelegate<TComp, TEvent>)Delegate.CreateDelegate(typeof(ComponentEventDelegate<TComp, TEvent>), target, method);
+        return (Entity uid, ref TEvent ev) =>
+        {
+            if (uid.Has<TComp>()) typed(new Entity<TComp>(uid), ref ev);
+        };
+    }
+
+    /// <summary>
+    /// Raises <paramref name="ev"/> on <paramref name="target"/>: every directed handler for <typeparamref name="T"/> whose
+    /// component the entity has runs, in registration order, each seeing what the one before left in the event. With
+    /// <paramref name="broadcast"/> the broadcast handlers (<see cref="Send{T}"/>) run afterwards too.
+    /// </summary>
+    public static void Raise<T>(Entity target, ref T ev, bool broadcast = false) where T : struct
+    {
+        if (target != Entity.Null && target.IsAlive() && Directed.TryGetValue(typeof(T), out var list))
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                ((DirectedEventDelegate<T>)list[i])(target, ref ev);
+                if (!target.IsAlive()) break; // a handler deleted it
+            }
+        }
+        if (broadcast) Send(ref ev);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -39,6 +40,13 @@ public sealed class FluidPrototype : IPrototype
 
     /// <summary>What this fluid does when it shares a container with another.</summary>
     public List<FluidReaction> Reactions = new();
+
+    /// <summary>
+    /// What this fluid does to the living body that holds it (<see cref="EntityEffect"/>): FluidSystem applies each one,
+    /// every fluid tick, for each container the fluid is in, scaled by the tick's seconds. Use an <c>InContainer</c>
+    /// condition to limit one to, say, the bloodstream. The effects use up the fluid themselves.
+    /// </summary>
+    public List<EntityEffect> Effects = new();
 }
 
 /// <summary>

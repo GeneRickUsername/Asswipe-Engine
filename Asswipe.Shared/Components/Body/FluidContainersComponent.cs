@@ -72,7 +72,8 @@ public sealed class FluidContainer
 /// of <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype"/> litres. FluidSystem (shared) ticks them once a second:
 /// fluids in one container react, the stomach passes what it can absorb into the bloodstream, a damaged organ leaks, the
 /// bloodstream follows CirculationSystem's blood (bleeding drains every fluid in it, its oxygen splits the blood into
-/// oxygenated and deoxygenated), blood regenerates from water and nutrients, and nutrients heal hurt limbs and organs.
+/// oxygenated and deoxygenated), and each fluid applies its <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype.Effects"/>
+/// to the body (nutrients make blood and heal hurt limbs and organs: see Fluids.yml).
 /// </summary>
 public struct FluidContainersComponent : IComponent
 {
@@ -87,34 +88,23 @@ public struct FluidContainersComponent : IComponent
 
     public List<FluidContainerDefinition> Containers;
 
-    /// <summary>Litres of blood the body makes per second while it is short (it needs water and nutrients for it).</summary>
-    public float BloodRegenRate;
-    /// <summary>Litres of water and of nutrients used per litre of blood made.</summary>
-    public float WaterPerBlood;
-    public float NutrientsPerBlood;
-    /// <summary>With no water or nutrients left, blood still comes back at this share of the rate (the body's reserves).</summary>
-    public float ReserveRegenShare;
-    /// <summary>Damage healed per second, shared over hurt limbs and organs, while there are nutrients in the blood...</summary>
-    public float NutrientHealRate;
-    /// <summary>...using this many litres of nutrients per point healed.</summary>
-    public float NutrientsPerHeal;
+    /// <summary>
+    /// Litres of blood the body makes per second from its own reserves while it is short, fed or not. Fluids add to it
+    /// with a <c>RegenerateBlood</c> effect (nutrients, in Fluids.yml).
+    /// </summary>
+    public float ReserveBloodRegen;
 
     [YamlIgnore] public List<FluidContainer>? Live;
     [YamlIgnore] public float TickTimer;
-    /// <summary>Damage the nutrients healed in the last tick (tests, readout).</summary>
+    /// <summary>Damage the fluids' effects healed in the last tick (tests, readout).</summary>
     [YamlIgnore] public float LastHealed;
-    /// <summary>Blood made in the last tick (litres).</summary>
+    /// <summary>Blood made in the last tick, reserves and fluids together (litres).</summary>
     [YamlIgnore] public float LastRegen;
 
     public FluidContainersComponent()
     {
         Containers = new List<FluidContainerDefinition>();
-        BloodRegenRate = 0.002f;
-        WaterPerBlood = 0.5f;
-        NutrientsPerBlood = 0.05f;
-        ReserveRegenShare = 0.25f;
-        NutrientHealRate = 0.3f;
-        NutrientsPerHeal = 0.0005f;
+        ReserveBloodRegen = 0.0005f;
         Live = null;
         TickTimer = 0f;
         LastHealed = 0f;

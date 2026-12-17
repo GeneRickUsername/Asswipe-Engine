@@ -8,6 +8,14 @@
 #   corrosive   pain per litre per second when it leaks out of a ruptured organ
 #   reactions   with: other fluid id, ratio: litres of it per litre of this one, rate: share of the limiting amount
 #               reacting per second, products: fluid id -> share of the reacted volume
+#   effects     entity effects (Asswipe.Shared/EntityEffects) the fluid applies, every tick, to the living body holding
+#               it, once per container it is in, scaled by the tick's seconds; each uses the fluid up itself.
+#               `type` names the effect class; `conditions` (all must hold) narrow it, e.g. InContainer { ids: [...] }
+#               or FluidAmount { min, max }; `probability` is its chance per tick.
+#     RegenerateBlood  rate: blood (L/s) while the body is short, perLitre: L of this fluid per L of blood,
+#                      requires: other fluid id -> L per L of blood (same container), product: the fluid made
+#     HealBody         rate: damage healed per second over hurt limbs and organs, perPoint: L of this fluid per point,
+#                      needsOxygen: scale by the blood's oxygen
 - type: fluid
   id: Water
   name: Water
@@ -42,6 +50,21 @@
   color: [0.95, 0.8, 0.4, 0.8]
   density: 1.05
   absorbable: true
+  # In the blood they make new blood from water (on top of the body's reserves) and heal hurt limbs and organs.
+  effects:
+  - type: RegenerateBlood
+    rate: 0.0015
+    perLitre: 0.05
+    requires: { Water: 0.5 }
+    conditions:
+    - type: InContainer
+      ids: [Bloodstream]
+  - type: HealBody
+    rate: 0.3
+    perPoint: 0.0005
+    conditions:
+    - type: InContainer
+      ids: [Bloodstream]
 
 - type: fluid
   id: OxygenatedBlood

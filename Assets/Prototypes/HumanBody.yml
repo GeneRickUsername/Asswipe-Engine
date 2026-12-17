@@ -86,15 +86,11 @@
     maxBlood: 5
   # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). Fluids in one
   # container react; the stomach passes water and nutrients into the bloodstream and leaks (acid hurts) when it is hurt;
-  # the bloodstream follows Circulation's blood, splits it by oxygen, makes new blood from water and nutrients at
-  # bloodRegenRate (L/s), and its nutrients heal hurt limbs and organs (nutrientHealRate points/s); the spinal cavity
-  # makes its cerebrospinal fluid back.
+  # the bloodstream follows Circulation's blood, splits it by oxygen and makes new blood from the body's reserves at
+  # reserveBloodRegen (L/s); the spinal cavity makes its cerebrospinal fluid back. What the fluids themselves do to the
+  # body (nutrients making blood from water, healing limbs and organs) is their effects list in Fluids.yml.
   - type: FluidContainers
-    bloodRegenRate: 0.002
-    waterPerBlood: 0.5
-    nutrientsPerBlood: 0.05
-    nutrientHealRate: 0.3
-    nutrientsPerHeal: 0.0005
+    reserveBloodRegen: 0.0005
     containers:
     - id: Stomach
       capacity: 1.5

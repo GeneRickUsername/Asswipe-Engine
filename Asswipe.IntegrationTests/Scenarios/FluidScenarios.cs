@@ -16,6 +16,10 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.EntityEffects;
+using Asswipe.Shared.EntityEffects.Effects;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Systems.Physics;
 
 namespace Asswipe.IntegrationTests.Scenarios;
@@ -46,6 +50,9 @@ public static class FluidScenarios
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null) yield break;
         foe.Remove<AiComponent>();
+
+        // ------------------------------------------------------------------ fluid entity effects (nutrients in the blood)
+        foreach (var step in FluidEffects(foe)) yield return step;
         // The engine holds physics off for its first 10 s: no ragdoll bodies before then.
         for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta) yield return null;
 
@@ -142,5 +149,72 @@ public static class FluidScenarios
         Report.Check("skin.fills-to-capacity", fuller > 0 && over == 0, $"{fuller} took more, {over} bad");
         Report.Check("skin.overflow-drops", spilledUnits > 0 && damage.Spills > spills0 && maxInFlight > inFlight0, $"{spilledUnits} units, {damage.Spills - spills0} spills, {maxInFlight - inFlight0} drops");
         damage.BloodFlow = true;
+    }
+
+    /// <summary>
+    /// The nutrients' entity effects (Fluids.yml): they load from YAML by their <c>type</c>, make blood from water while the
+    /// body is short (on its fluid containers) and heal hurt limbs (on its body), and a directed handler skips an entity
+    /// without its component.
+    /// </summary>
+    static IEnumerable FluidEffects(Entity foe)
+    {
+        var fluids = Sys<FluidSystem>();
+        var proto = ScenarioApp.C.PrototypeManager.TryIndex<FluidPrototype>(FluidContainersComponent.Nutrients);
+        var kinds = proto?.Effects.Select(fx => fx.GetType().Name).ToList() ?? new List<string>();
+        bool conditioned = proto != null && proto.Effects.All(fx => fx.Conditions.Count > 0 && fx.Conditions[0] is Asswipe.Shared.EntityEffects.Conditions.InContainer);
+        Report.Check("effects.loaded", kinds.Contains(nameof(RegenerateBlood)) && kinds.Contains(nameof(HealBody)) && conditioned,
+            $"Nutrients effects: [{string.Join(", ", kinds)}], InContainer conditions {conditioned}");
+
+        for (int i = 0; i < 30 && !foe.Get<CirculationComponent>().Initialized; i++) yield return null;
+        var stream = fluids.Container(foe, FluidContainersComponent.Bloodstream);
+        if (stream == null || !foe.Get<CirculationComponent>().Initialized) { Report.Check("effects.regen", false, "no bloodstream or circulation"); yield break; }
+
+        // Short of a litre of blood: the nutrients and water make it back faster than the reserves alone. The stomach is
+        // emptied meanwhile so it doesn't top the bloodstream's water back up.
+        var stomach = fluids.Container(foe, FluidContainersComponent.Stomach);
+        var stomachHeld = stomach?.Contents.ToList();
+        stomach?.Contents.Clear();
+        ref var circ = ref foe.Get<CirculationComponent>();
+        circ.Blood = circ.MaxBlood - 1f;
+        fluids.Tick(foe, 1f); // the bloodstream drops to match
+        float reserve = foe.Get<FluidContainersComponent>().ReserveBloodRegen;
+        float food0 = stream.Get(FluidContainersComponent.Nutrients), water0 = stream.Get(FluidContainersComponent.Water);
+        float blood0 = foe.Get<CirculationComponent>().Blood;
+        fluids.Tick(foe, 1f);
+        var f = foe.Get<FluidContainersComponent>();
+        float made = foe.Get<CirculationComponent>().Blood - blood0;
+        float food1 = stream.Get(FluidContainersComponent.Nutrients), water1 = stream.Get(FluidContainersComponent.Water);
+        Report.Info($"regen: {made * 1000f:0.00} ml blood in 1 s (reserves {reserve * 1000f:0.00} ml), nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml, water {water0 * 1000f:0.00} -> {water1 * 1000f:0.00} ml");
+        Report.Check("effects.regen", made > reserve * 1.5f && food1 < food0 && water1 < water0 && MathF.Abs(f.LastRegen - made) < 1e-5f,
+            $"{made * 1000f:0.00} ml made, reserves {reserve * 1000f:0.00} ml, nutrients used {(food0 - food1) * 1000f:0.000} ml, water used {(water0 - water1) * 1000f:0.00} ml");
+        circ = ref foe.Get<CirculationComponent>();
+        circ.Blood = circ.MaxBlood;
+        if (stomach != null) foreach (var (id, litres) in stomachHeld) stomach.Contents[id] = litres;
+
+        // A hurt arm: the nutrients heal it through the body.
+        bool hadLimbs = foe.Has<LimbConditionComponent>();
+        if (!hadLimbs) foe.Add(new LimbConditionComponent());
+        foe.Get<LimbConditionComponent>().ArmL = 10f;
+        food0 = stream.Get(FluidContainersComponent.Nutrients);
+        fluids.Tick(foe, 1f);
+        float arm = foe.Get<LimbConditionComponent>().ArmL;
+        float healed = foe.Get<FluidContainersComponent>().LastHealed;
+        food1 = stream.Get(FluidContainersComponent.Nutrients);
+        Report.Info($"heal: arm 10 -> {arm:0.000}, {healed:0.000} points healed, nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml");
+        Report.Check("effects.heal", arm < 10f && healed > 0f && food1 < food0, $"arm {arm:0.000}, healed {healed:0.000}");
+        foe.Get<LimbConditionComponent>().ArmL = 0f;
+
+        // Directed: HealBody is handled for Entity<BodyComponent>, so a bare entity with a hurt arm is left alone.
+        var bare = ScenarioApp.C.World.Create(new LimbConditionComponent { ArmL = 5f });
+        bool applied = Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f }, new EntityEffectArgs(bare, 1f, Quantity: 1f));
+        float bareArm = bare.Get<LimbConditionComponent>().ArmL;
+        // ...and the same effect on the foe goes through.
+        foe.Get<LimbConditionComponent>().ArmL = 5f;
+        Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f, NeedsOxygen = false }, new EntityEffectArgs(foe, 1f, Quantity: 1f));
+        float foeArm = foe.Get<LimbConditionComponent>().ArmL;
+        foe.Get<LimbConditionComponent>().ArmL = 0f;
+        if (!hadLimbs) foe.Remove<LimbConditionComponent>();
+        ScenarioApp.C.World.Destroy(bare);
+        Report.Check("effects.directed", applied && bareArm == 5f && foeArm < 5f, $"bare entity arm {bareArm}, foe arm {foeArm}");
     }
 }
