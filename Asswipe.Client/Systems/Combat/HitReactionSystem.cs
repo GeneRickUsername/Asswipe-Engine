@@ -124,7 +124,6 @@ public sealed class HitReactionSystem : EntitySystem
 
         ref var reaction = ref target.Get<HitReactionComponent>();
         var decision = HitReactionRules.Classify(reaction, hit.Impulse, hit.Flags);
-        if ((hit.Flags & HitFlags.Contact) == 0) reaction.Poise = HitReactionRules.AccumulatePoise(reaction, hit.Impulse);
 
         HitReactionTier tier = ApplyBudget(target, decision);
         Vector3 impulse = SafeNormalize(hit.Direction) * hit.Impulse;
@@ -226,7 +225,6 @@ public sealed class HitReactionSystem : EntitySystem
                     if (StumbleLimbImpactShare > 0f) _ragdolls.QueueLimbImpact(target, impulse * StumbleLimbImpactShare);
                     break;
                 }
-                if (TryStartStagger(target, hit, decision, impulse)) { tier = HitReactionTier.Flinch; StartFlinch(target, hit, reaction); break; }
                 // From a partial reaction straight into the full ragdoll: the bodies already simulated keep their state (the
                 // old exit with no recovery snapped the hit limb back to the animation for one frame first).
                 KnockDown(target, decision.Muscle);
@@ -394,55 +392,6 @@ public sealed class HitReactionSystem : EntitySystem
 
     /// <summary>Muscle a downed body relaxes to while it lies there and nothing else asks for more.</summary>
     public float DownRestingMuscle { get; set; } = 0.22f;
-
-    // =========================================================================================================
-    // The stagger: on its feet, stepping after the push (BalanceSystem), until it rights itself or falls
-    // =========================================================================================================
-
-    /// <summary>
-    /// A blow hard enough to floor a conscious body first staggers it on its feet (animated, the balance's recovery steps
-    /// chasing the centre of mass, arms out) for up to <see cref="StaggerSeconds"/>. It rights itself or falls; only then
-    /// does the ragdoll take over. Off: it ragdolls at once (or does the ragdoll stumble, <see cref="Stumble"/>).
-    /// </summary>
-    public bool Stagger { get; set; } = true;
-    public float StaggerSeconds { get; set; } = 2.4f;
-    /// <summary>Velocity (m/s) the stagger gives the centre of mass per N·s of the blow's impulse over the body's mass
-    /// (on top of the balance's own share of the hit), and the least and most it gives.</summary>
-    public float StaggerPushShare { get; set; } = 1.5f;
-    public float StaggerMinPush { get; set; } = 1.5f;
-    public float StaggerMaxPush { get; set; } = 3f;
-    /// <summary>Staggers started (tests, debug).</summary>
-    public int Staggers { get; private set; }
-
-    private bool TryStartStagger(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision, Vector3 impulse)
-    {
-        if (!Stagger || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) != 0) return false;
-        if (!target.Has<CombatMovementComponent>() || !target.Has<RagdollComponent>()) return false;
-        ref var rc = ref target.Get<HitReactionComponent>();
-        // Hit hard again while already staggering: down it goes.
-        if (rc.Staggering || rc.KnockedDown) return false;
-        if (decision.EffectiveImpulse >= rc.LaunchThreshold) return false;
-        var move = target.Get<CombatMovementComponent>();
-        if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) return false;
-        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
-        if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) return false;
-        float strength = LimbConditionComponent.GainOf(target);
-        if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
-        strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
-        if (strength < 0.3f) return false;
-        float mass = MathF.Max(20f, move.Mass);
-        Vector3 push = impulse * (StaggerPushShare / mass);
-        push.Y = 0f;
-        float pushLen = push.Length();
-        if (pushLen > 1e-4f) push *= Math.Clamp(pushLen, StaggerMinPush, StaggerMaxPush) / pushLen;
-        rc.Staggering = true;
-        rc.StaggerLeft = StaggerSeconds;
-        rc.StaggerPush += push;
-        rc.StaggerFallMuscle = decision.Muscle;
-        rc.Poise *= 0.5f;
-        Staggers++;
-        return true;
-    }
 
     /// <summary>
     /// The ragdoll stumble: a knockdown-level blow turns the body into an active ragdoll that balances on its own legs
@@ -763,7 +712,6 @@ public sealed class HitReactionSystem : EntitySystem
         foreach (var entity in _scratch)
         {
             ref var reaction = ref entity.Get<HitReactionComponent>();
-            reaction.Poise = MathF.Max(0f, reaction.Poise - reaction.PoiseRecovery * deltaTime);
             if (reaction.Dying) { UpdateDying(entity, ref reaction, deltaTime); continue; }
             if (reaction.KnockedDown) UpdateKnockdown(entity, ref reaction, deltaTime);
         }
