@@ -9,6 +9,8 @@ public enum RigidBodyShapeKind : byte
     Sphere = 1,
     Cylinder = 2,
     /// <summary>X = radius, Y = segment length (between the cap centres).</summary>
-    Capsule = 3
+    Capsule = 3,
+    /// <summary>Several shapes from the entity's <see cref="ColliderSetComponent"/> in one Bepu compound.</summary>
+    Compound = 4
 }
 
