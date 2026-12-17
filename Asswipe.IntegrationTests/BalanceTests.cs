@@ -114,6 +114,7 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 
     [Fact] public void SolidBlowComesToRestOnItsFeet() { _run.Assert("solid.caught"); _run.Assert("solid.legs-hold"); }
 
+    [Fact] public void MusclesDampTheBlowWhileTheCoMIsInTheSupportPrism() => _run.Assert("solid.damped-in-support");
     [Fact] public void BalanceHandsTheLimbsBackToAnimation() => _run.Assert("solid.chains-released");
 
     [Fact] public void StruckLimbGoesCompliant() => _run.Assert("kick.compliance");

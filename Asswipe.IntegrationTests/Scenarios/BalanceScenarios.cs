@@ -140,12 +140,14 @@ public static class BalanceScenarios
         // One blow and what the balance does with it, until it has caught itself or gone down.
         float standingHips = 0f;
         (bool Stumbled, bool Caught, int Steps, float MinHips, float Travel, float Seconds) outcome = default;
+        (bool SawSupport, bool SawOutside, float Braced, float Damped) support = default;
         IEnumerator Watch(float seconds)
         {
             int steps0 = cps.Steps, caught0 = reactions.StumblesCaught, lost0 = reactions.StumblesLost;
             var start = Bone(foe, "hips");
             standingHips = start.Y;
             outcome = default;
+            support = default;
             outcome.MinHips = start.Y;
             yield return null;
             outcome.Stumbled = foe.Get<HitReactionComponent>().Stumbling;
@@ -154,6 +156,12 @@ public static class BalanceScenarios
             {
                 HoldPlayer();
                 yield return null;
+                if (foe.Has<BalanceMetricsComponent>())
+                {
+                    var bm = foe.Get<BalanceMetricsComponent>();
+                    if (bm.InSupport) { support.SawSupport = true; support.Braced += bm.BracedSpeed; support.Damped += bm.DampedSpeed; }
+                    else if (bm.SupportOutside > 0.06f && bm.SupportOutside < 100f) support.SawOutside = true;
+                }
                 var hips = Bone(foe, "hips");
                 outcome.MinHips = MathF.Min(outcome.MinHips, hips.Y);
                 outcome.Travel = MathF.Max(outcome.Travel, new Vector2(hips.X - start.X, hips.Z - start.Z).Length());
@@ -193,6 +201,7 @@ public static class BalanceScenarios
             Chest(0.9f);
             var w = Watch(6f); while (w.MoveNext()) yield return null;
             Report.Check("solid.stumbles", outcome.Stumbled);
+            Report.Check("solid.damped-in-support", support.SawSupport && support.Damped > 0f, $"braced {support.Braced:0.000} m/s, damped {support.Damped:0.000} m/s, left the prism: {support.SawOutside}");
             Report.Check("solid.steps", outcome.Steps >= 1, $"{outcome.Steps} steps");
             Report.Check("solid.caught", outcome.Caught, outcome.Caught ? $"{outcome.Seconds:0.00} s" : reactions.LastStumbleLoss);
             Report.Check("solid.legs-hold", outcome.MinHips > standingHips * 0.6f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
