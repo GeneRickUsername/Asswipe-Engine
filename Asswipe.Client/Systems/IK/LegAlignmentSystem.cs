@@ -39,7 +39,7 @@ public sealed class LegAlignmentSystem : EntitySystem
     /// <summary>Fastest the knee turn may change (degrees per second).</summary>
     public float MaxKneeSpeed { get; set; } = 600f;
 
-    private readonly Dictionary<(Entity, string), float> _applied = new();
+    private readonly RigMap<(Entity, string), float> _applied = new(k => k.Item1);
     private float _dt;
 
     private static float Smooth01(float x) { x = Math.Clamp(x, 0f, 1f); return x * x * (3f - 2f * x); }
@@ -49,12 +49,11 @@ public sealed class LegAlignmentSystem : EntitySystem
     private readonly Dictionary<string, Entity> _names = new(StringComparer.Ordinal);
 
     /// <summary>Last frame's knee-to-foot misalignment before the fix and the foot roll after it, degrees (tests, debug).</summary>
-    public readonly Dictionary<(Entity Rig, string Side), (float KneeOff, float Roll)> Last = new();
+    public readonly RigMap<(Entity Rig, string Side), (float KneeOff, float Roll)> Last = new(k => k.Rig);
 
     public override void Update(float deltaTime)
     {
         _dt = deltaTime;
-        if (_applied.Count > 1024) _applied.Clear();
         _rigs.Clear();
         Core.World.Query(in _query, (Entity rig) => _rigs.Add(rig));
         foreach (var rig in _rigs)
@@ -67,7 +66,6 @@ public sealed class LegAlignmentSystem : EntitySystem
             SkeletonHierarchy.BuildBoneNameMap(rig, _names);
             foreach (var side in Sides) Align(rig, side, rest);
         }
-        if (Last.Count > 1024) Last.Clear();
     }
 
     private static readonly string[] Sides = { "L", "R" };

@@ -33,7 +33,7 @@ public sealed partial class ManeuverAnimationSystem
     public Vector2 ClimbFootRest = new(0.16f, 0.35f);
     public float ClimbHandOffFace = 0.05f, ClimbFootOffFace = 0.08f;
 
-    private readonly Dictionary<Entity, (float Weight, float Velocity, Vector2 Direction, float Distance)> _climb = new();
+    private readonly RigMap<(float Weight, float Velocity, Vector2 Direction, float Distance)> _climb = new();
 
     /// <summary>Last frame's climb (the player): key weight, and the four limb targets in character space (tests, debug).</summary>
     public float LastClimbWeight { get; private set; }
@@ -62,10 +62,9 @@ public sealed partial class ManeuverAnimationSystem
         }
         if (!on && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _climb.Remove(rig); if (record) LastClimbWeight = 0f; return false; }
         _climb[rig] = (w, v, dir, dist);
-        if (_climb.Count > 512) _climb.Clear();
         float k = Math.Clamp(w, 0f, 1f);
         if (record) LastClimbWeight = k;
-        if (k > 0.001f) ev.BlendPose(LedgeHangPose, k * ClimbHangWeight);
+        if (k > 0.001f) ev.Blend(LedgeHangPose, k * ClimbHangWeight);
         return on;
     }
 
@@ -142,13 +141,13 @@ public sealed partial class ManeuverAnimationSystem
     public float GuardFrequency = 7f;
     public float GuardDamping = 0.8f;
 
-    private readonly Dictionary<Entity, (float Weight, float Velocity)> _guard = new();
+    private readonly RigMap<(float Weight, float Velocity)> _guard = new();
 
     /// <summary>Last frame's guard key weight (the player) (tests, debug).</summary>
     public float LastGuardWeight { get; private set; }
 
-    private readonly Dictionary<Entity, float> _guardApplied = new();
-    private readonly Dictionary<Entity, float> _guardHeight = new();
+    private readonly RigMap<float> _guardApplied = new();
+    private readonly RigMap<float> _guardHeight = new();
 
     /// <summary>How far (m) the guard's legs lowered the body this frame (tests, debug).</summary>
     public float GuardHeight(Entity rig) => _guardHeight.TryGetValue(rig, out var h) ? h : 0f;
@@ -170,7 +169,6 @@ public sealed partial class ManeuverAnimationSystem
         w = Math.Clamp(w, 0f, 1.1f);
         if (!blocking && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _guard.Remove(rig); _guardApplied.Remove(rig); if (record) LastGuardWeight = 0f; return; }
         _guard[rig] = (w, v);
-        if (_guard.Count > 512) _guard.Clear();
         float k = Math.Clamp(w, 0f, 1f);
         // A strike owns the upper body: the guard gives way while it runs (it used to sit over the strike at full weight
         // in the combat stance, so the punch never left the guard and only the hit test knew it had been thrown).
@@ -182,8 +180,7 @@ public sealed partial class ManeuverAnimationSystem
             && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : GuardPose;
         // The whole key: only the bones the guard pose owns move, so a guard that keys the hips (a side-on stance) or
         // places the feet keeps them instead of having the hips and legs masked off.
-        if (k > 0.001f && (ev.Lookup.TryGet(guardPose, out var guard) || ev.Lookup.TryGet(GuardPose, out guard)))
-            RigPoseMath.BlendMasked(ev.WorkingBones, guard, k, RigPoseMath.IsFullBody);
+        if (k > 0.001f && !ev.Blend(guardPose, k, RigPoseMath.IsFullBody)) ev.Blend(GuardPose, k, RigPoseMath.IsFullBody);
         if (k > 0.001f) _guardApplied[rig] = k; else _guardApplied.Remove(rig);
         // The guard's legs set its height: a pose authored with the feet up off the floor under standing-height hips
         // (Atk_GuardAlt's wide, bladed stance) lowers the body until its feet stand (GroundedFootHeight: both feet when
@@ -200,7 +197,5 @@ public sealed partial class ManeuverAnimationSystem
                 _guardHeight[rig] = drop;
             }
         }
-        if (_guardHeight.Count > 512) _guardHeight.Clear();
-        if (_guardApplied.Count > 512) _guardApplied.Clear();
     }
 }

@@ -61,7 +61,7 @@ public sealed class SecondaryMotionSystem : EntitySystem
     private readonly Dictionary<Entity, RigState> _states = new();
 
     /// <summary>Last angle (degrees) each soft bone trailed its animated direction by (tests, debug).</summary>
-    public readonly Dictionary<(Entity Rig, string Bone), float> LastLag = new();
+    public readonly RigMap<(Entity Rig, string Bone), float> LastLag = new(k => k.Rig);
 
     public override void Update(float deltaTime)
     {
@@ -80,7 +80,6 @@ public sealed class SecondaryMotionSystem : EntitySystem
                 if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<SecondaryMotionComponent>()) (dead ??= new()).Add(rig);
             if (dead != null) foreach (var rig in dead) _states.Remove(rig);
         }
-        if (LastLag.Count > 2048) LastLag.Clear();
     }
 
     private void Step(Entity rig, float dt)

@@ -92,7 +92,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
     private static readonly string[] Effectors = { "foot.L", "foot.R", "hand.L", "hand.R" };
     /// <summary>Per rig: how far the jump layer is faded in (eases in at take-off and out on landing).</summary>
-    private readonly Dictionary<Entity, (float Weight, float Velocity)> _air = new();
+    private readonly RigMap<(float Weight, float Velocity)> _air = new();
 
     /// <summary>Jump pose spring: natural frequency (Hz) and damping ratio (below 1 it follows through a little).</summary>
     public float AirFrequency = 2.6f;
@@ -109,24 +109,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         switch (ev.Stage)
         {
-            case PoseEvaluationStage.OverlayPose: Pose(rig, ref move, ev); BlendRecovery(rig, ev); break;
+            case PoseEvaluationStage.OverlayPose: Pose(rig, ref move, ev); break;
             case PoseEvaluationStage.IkOverrides: PlaceTargets(rig, in move, ev); break;
         }
-    }
-
-    /// <summary>
-    /// Out of a ragdoll: the snapshot of the pose it lay in goes over everything this layer did (the get-up key, the turn
-    /// onto the floor, the foot plant, the tilt), so the first frame is exactly the ragdoll's pose and the get-up grows out
-    /// of it as the snapshot's weight decays (AnimationFightSystem), instead of snapping to the get-up's turn.
-    /// </summary>
-    private static void BlendRecovery(Entity rig, in PoseEvaluationEvent ev)
-    {
-        if (!rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()) return;
-        var fight = rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>();
-        if (fight.TemporaryRecoveryPose == null || fight.Weight <= 1e-4f) return;
-        // Eased: the body leaves the lying pose slowly, then moves into the get-up.
-        float w = Math.Clamp(fight.Weight, 0f, 1f);
-        Asswipe.Shared.Extensions.PoseMath.BlendPoseIntoWorking(ev.WorkingBones, fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -172,8 +157,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             float down = StepDown(rig, in move, ev.DeltaTime);
             if (record) LastJump = (air, down);
-            ev.BlendPose(JumpUpPose, air);
-            ev.BlendPose(JumpLandPose, air * down);
+            ev.Blend(JumpUpPose, air);
+            ev.Blend(JumpLandPose, air * down);
         }
 
         // The crouch spring goes on top of the jump layer: a landing's give shows while the jump pose is still fading out
@@ -185,7 +170,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // landing too, not only a standing one.
         float give = Math.Clamp(crouch - move.CrouchRest, 0f, 1f);
         crouchWeight = MathF.Max(crouchWeight, give);
-        if (crouchWeight > 0.001f) ev.BlendPose(CrouchPose, crouchWeight);
+        if (crouchWeight > 0.001f) ev.Blend(CrouchPose, crouchWeight);
         if (record) LastCrouchWeight = crouchWeight;
 
         if (kind == Maneuver.AirFlip)
@@ -194,7 +179,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             // un-tuck are the same curve, so the angular momentum reads as conserved: fast when small, slow when open).
             float tuck = FlipTuck(move.RollPhase, move.FlipAnticipation);
             if (record) LastFlipTuck = tuck;
-            ev.BlendPose(FlipPose, tuck);
+            ev.Blend(FlipPose, tuck);
             var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
             turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
             angle = move.RollAngle;
@@ -216,8 +201,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 PoseBaking.BlendBaked(ev.WorkingBones, ev.Baked.Skeleton, front, sideKey, side, tuck);
             else
             {
-                ev.BlendPose(RollFrontPose, tuck);
-                ev.BlendPose(RollSidePose, tuck * side);
+                ev.Blend(RollFrontPose, tuck);
+                ev.Blend(RollSidePose, tuck * side);
             }
             var d = new Vector3(MathF.Sin(move.RollHeading), 0f, MathF.Cos(move.RollHeading));
             turnAxis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, d));
@@ -232,7 +217,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             // blends into this), then turning up off the floor into the crouch on one smooth curve while the key fades.
             float u = Smooth(move.GetUpRiseProgress);
             bool down = move.GetUpKind == GetUpKind.FaceDown;
-            ev.BlendPose(down ? GetUpFaceDownPose : GetUpFaceUpPose, 1f - u);
+            ev.Blend(down ? GetUpFaceDownPose : GetUpFaceUpPose, 1f - u);
             float a = (down ? GetUpFaceDownAngle : -GetUpFaceUpAngle) * (1f - u);
             if (record) LastGetUp = (1f - u, a);
             if (MathF.Abs(a) > 1e-3f) { angle = a; turnAxis = Vector3.UnitX; grounded = true; }
@@ -316,7 +301,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     }
 
     /// <summary>Per rig: how much the feet are planted (0 in the air, 1 on the ground) and its rate.</summary>
-    private readonly Dictionary<Entity, (float Weight, float Velocity)> _plant = new();
+    private readonly RigMap<(float Weight, float Velocity)> _plant = new();
     /// <summary>Foot planting spring: natural frequency (Hz), critically damped.</summary>
     public float PlantFrequency = 9f;
 
@@ -329,7 +314,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         SpringDamper.Step(ref w, ref v, grounded ? 1f : 0f, PlantFrequency, 1f, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1f);
         _plant[rig] = (w, v);
-        if (_plant.Count > 512) _plant.Clear();
         LastPlantWeight = w;
         return w;
     }
@@ -348,12 +332,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         w = Math.Clamp(w, 0f, 1.1f);
         if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); return 0f; }
         _air[rig] = (w, v);
-        if (_air.Count > 512) _air.Clear();
         return w;
     }
 
     /// <summary>Per rig: the jump layer's Jump_Up .. Jump_Down mix and its rate.</summary>
-    private readonly Dictionary<Entity, (float Value, float Velocity)> _down = new();
+    private readonly RigMap<(float Value, float Velocity)> _down = new();
 
     /// <summary>
     /// The Jump_Up .. Jump_Down mix, followed by a spring while airborne and <em>held</em> once grounded. It used to be read
@@ -368,7 +351,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         else v = 0f;
         d = Math.Clamp(d, 0f, 1f);
         _down[rig] = (d, v);
-        if (_down.Count > 512) _down.Clear();
         return d;
     }
 
@@ -424,7 +406,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float PoseLockTime = 0.22f;
 
     /// <summary>Per rig and effector bone: how far the pose owns the chain (0 = secondary IK, 1 = the baked pose).</summary>
-    private readonly Dictionary<(Entity Rig, string Bone), float> _locks = new();
+    private readonly RigMap<(Entity Rig, string Bone), float> _locks = new(k => k.Rig);
 
     /// <summary>Last frame's pose lock of a chain (tests, debug).</summary>
     public float PoseLock(Entity rig, string bone) => _locks.GetValueOrDefault((rig, bone));
@@ -482,7 +464,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             spec.PoseLock = Smooth(current);
             chains[i] = spec;
         }
-        if (_locks.Count > 4096) _locks.Clear();
 
         if (move.Mode == MovementMode.Climb || (_climb.ContainsKey(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
             ClaimClimbLimbs(rig, in move, chains);

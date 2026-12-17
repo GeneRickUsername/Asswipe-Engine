@@ -94,7 +94,7 @@ public sealed partial class PoseGraphEditorSystem
         if (_carry.TryGetValue(rig, out var c))
         {
             float w = c.Weight;
-            RigPoseMath.BlendMasked(ev.WorkingBones, c.Pose, w * w * (3f - 2f * w), null);
+            ev.Blend(c.Pose, w * w * (3f - 2f * w));
             float rate = _playing ? Speeds[_speedIndex] : 0f;
             w -= MathF.Max(0f, ev.DeltaTime) * rate / MathF.Max(1e-3f, _attackAnim.TransitionTime);
             if (w <= 0f) _carry.Remove(rig); else _carry[rig] = (c.Pose, w);
@@ -142,13 +142,13 @@ public sealed partial class PoseGraphEditorSystem
     private static void BlendNode(in PoseEvaluationEvent ev, AttackDefinition node, float weight)
     {
         if (weight <= 0f) return;
-        if (node.Pose.IsValid && ev.Lookup.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(ev.WorkingBones, top, weight, node.Legs.IsValid ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
-        if (node.Legs.IsValid && ev.Lookup.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(ev.WorkingBones, legs, weight, RigPoseMath.IsLegsLayer);
+        if (node.Pose.IsValid) ev.Blend(node.Pose, weight, node.Legs.IsValid ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
+        if (node.Legs.IsValid) ev.Blend(node.Legs, weight, RigPoseMath.IsLegsLayer);
     }
 
     private static void ApplyGuard(in PoseEvaluationEvent ev)
     {
-        if (ev.Lookup.TryGet(GuardPose, out var guard)) RigPoseMath.BlendMasked(ev.WorkingBones, guard, 1f, RigPoseMath.IsUpperBody);
+        ev.Blend(GuardPose, 1f, RigPoseMath.IsUpperBody);
     }
 
     private static void ApplyMove(in PoseEvaluationEvent ev, AttackDefinition move, in CombatActionComponent a)
@@ -173,10 +173,10 @@ public sealed partial class PoseGraphEditorSystem
     private static void ApplyHalf(in PoseEvaluationEvent ev, AttackPoseOverride? half, float windup, float strike, float follow, Func<string, bool> mask)
     {
         if (half == null || half.Weight <= 0f) return;
-        if (windup > 0f && half.Windup.IsValid && ev.Lookup.TryGet(half.Windup, out var w))
-            RigPoseMath.BlendMasked(ev.WorkingBones, w, windup * half.Weight, mask);
-        if (strike > 0f && half.Strike.IsValid && ev.Lookup.TryGet(half.Strike, out var s))
-            RigPoseMath.BlendMasked(ev.WorkingBones, s, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
+        if (windup > 0f && half.Windup.IsValid)
+            ev.Blend(half.Windup, windup * half.Weight, mask);
+        if (strike > 0f && half.Strike.IsValid)
+            ev.Blend(half.Strike, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
     }
 
     private static void BlendStep(in PoseEvaluationEvent ev, AttackPoseStep step, float weight)
@@ -184,8 +184,8 @@ public sealed partial class PoseGraphEditorSystem
         if (weight <= 0f) return;
         if (step.Legs.IsValid)
         {
-            if (step.Pose.IsValid && ev.Lookup.TryGet(step.Pose, out var top)) RigPoseMath.BlendMasked(ev.WorkingBones, top, weight * step.Weight, RigPoseMath.IsUpperBody);
-            if (ev.Lookup.TryGet(step.Legs, out var legs)) RigPoseMath.BlendMasked(ev.WorkingBones, legs, weight * step.Weight, RigPoseMath.IsLegsLayer);
+            if (step.Pose.IsValid) ev.Blend(step.Pose, weight * step.Weight, RigPoseMath.IsUpperBody);
+            ev.Blend(step.Legs, weight * step.Weight, RigPoseMath.IsLegsLayer);
             return;
         }
         Func<string, bool>? mask = step.Body switch
@@ -194,6 +194,6 @@ public sealed partial class PoseGraphEditorSystem
             AttackBody.Lower => RigPoseMath.IsLegsLayer,
             _ => null,
         };
-        if (step.Pose.IsValid && ev.Lookup.TryGet(step.Pose, out var pose)) RigPoseMath.BlendMasked(ev.WorkingBones, pose, weight * step.Weight, mask);
+        if (step.Pose.IsValid) ev.Blend(step.Pose, weight * step.Weight, mask);
     }
 }

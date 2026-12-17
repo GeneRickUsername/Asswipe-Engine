@@ -125,6 +125,8 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
+        BlendRecoverySnapshot(rootEntity, in ev);
+
         ev = ev with { Stage = PoseEvaluationStage.OverlayAdditive };
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
@@ -221,6 +223,22 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             float w = anim.ActiveBlend.IsTimeDomain ? anim.BlendAlpha : anim.ActiveBlend.Evaluate(anim.BlendAlpha);
             PoseMath.BlendPoseIntoWorking(_workingBones, toPose, w * baseWeight);
         }
+    }
+
+    /// <summary>
+    /// Out of a ragdoll (or a hit): the snapshot of the pose the body lay in (<see cref="AnimationFightComponent.TemporaryRecoveryPose"/>,
+    /// captured by <see cref="CaptureCurrentSnapshot"/>) goes over every OverlayPose layer (the get-up key, the turn onto the
+    /// floor, the foot plant, the tilt, attacks), so the first frame is exactly that pose and the get-up grows out of it as
+    /// the snapshot's weight decays (AnimationFightSystem), eased so the body leaves the lying pose slowly. The one place
+    /// it is applied; additive layers (look, flinch, balance) go on top.
+    /// </summary>
+    private static void BlendRecoverySnapshot(Entity rig, in PoseEvaluationEvent ev)
+    {
+        if (!rig.Has<AnimationFightComponent>()) return;
+        var fight = rig.Get<AnimationFightComponent>();
+        if (fight.TemporaryRecoveryPose == null || fight.Weight <= 1e-4f) return;
+        float w = Math.Clamp(fight.Weight, 0f, 1f);
+        ev.Blend(fight.TemporaryRecoveryPose, w * w * (3f - 2f * w));
     }
 
     /// <summary>Captures the rig's current local bone transforms as a pose (e.g. a hit-recovery snapshot).</summary>

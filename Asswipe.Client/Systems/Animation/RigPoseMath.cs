@@ -56,18 +56,7 @@ public static class RigPoseMath
 
     /// <summary>Blends only the bones the mask accepts (null = all).</summary>
     public static void BlendMasked(Dictionary<string, BonePoseSample> working, CompiledPose? pose, float weight, Func<string, bool>? mask)
-    {
-        if (pose == null || MathF.Abs(weight) < 1e-4f || !float.IsFinite(weight)) return;
-        if (mask == null) { PoseMath.BlendPoseIntoWorking(working, pose, weight); return; }
-        var names = pose.BoneNames;
-        for (int i = 0; i < names.Length; i++)
-        {
-            if (!mask(names[i]) || !working.TryGetValue(names[i], out var current)) continue;
-            float w = weight * pose.Weights[i];
-            if (MathF.Abs(w) < 1e-4f) continue;
-            working[names[i]] = PoseMath.BlendSample(current, pose.Samples[i], pose.Channels[i], w);
-        }
-    }
+        => PoseMath.BlendPoseIntoWorking(working, pose, weight, mask);
 
     private static Matrix4x4 Local(in BonePoseSample s) =>
         Matrix4x4.CreateScale(s.Scale) * Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(s.Rotation)) * Matrix4x4.CreateTranslation(s.Position);

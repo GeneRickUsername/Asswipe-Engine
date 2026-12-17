@@ -69,18 +69,23 @@ public record struct PoseEvaluationEvent(
     AnimationGraphPrototype? Graph,
     BakedPoseSet? Baked = null)
 {
-    /// <summary>Lerps the working bones toward a baked pose (falls back to the compiled pose without a rig bake).</summary>
-    public readonly bool BlendPose(ProtoId<PosePrototype> id, float weight)
+    /// <summary>
+    /// The one call a layer uses to blend a pose in: lerps the working bones toward pose <paramref name="id"/> by
+    /// <paramref name="weight"/> (times each bone's own weight), only the bones <paramref name="mask"/> accepts (null = every
+    /// bone the pose owns). The pose is the rig's bake (authored effectors solved) when there is one, else the compiled pose.
+    /// Returns false when the pose does not exist.
+    /// </summary>
+    public readonly bool Blend(ProtoId<PosePrototype> id, float weight, Func<string, bool>? mask = null)
     {
-        if (Baked != null && Baked.TryGet(id, out var baked))
-        {
-            PoseBaking.BlendBaked(WorkingBones, Baked.Skeleton, baked, weight);
-            return true;
-        }
-        if (!Poses.TryGet(id, out var pose)) return false;
-        Extensions.PoseMath.BlendPoseIntoWorking(WorkingBones, pose, weight);
+        if (!Lookup.TryGet(id, out var pose)) return false;
+        Extensions.PoseMath.BlendPoseIntoWorking(WorkingBones, pose, weight, mask);
         return true;
     }
+
+    /// <summary>As <see cref="Blend(ProtoId{PosePrototype}, float, Func{string, bool}?)"/> for a pose already in hand (a
+    /// captured snapshot, a carry-over crossfade).</summary>
+    public readonly void Blend(CompiledPose? pose, float weight, Func<string, bool>? mask = null)
+        => Extensions.PoseMath.BlendPoseIntoWorking(WorkingBones, pose, weight, mask);
 
     /// <summary>Poses by id for masked / compiled-pose layers: baked for this rig (chains solved) when it can be, else compiled.</summary>
     public readonly PoseLookup Lookup => new(Poses, Baked);

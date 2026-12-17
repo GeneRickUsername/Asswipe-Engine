@@ -39,7 +39,7 @@ public sealed partial class ManeuverAnimationSystem
     public float LastWallPitch { get; private set; }
     /// <summary>Last frame's wall-run blend weight (tests, debug).</summary>
     public float LastWallWeight { get; private set; }
-    private readonly Dictionary<Entity, (float Angle, float Velocity, Vector3 Normal)> _wallPitch = new();
+    private readonly RigMap<(float Angle, float Velocity, Vector3 Normal)> _wallPitch = new();
     /// <summary>Wall-run feet: how far below the hips they land on the wall, the longest step (it grows with speed up to this, see WallGait), how far a swinging
     /// foot comes off the wall, and how thick the foot is (its centre is held this far out of the face).</summary>
     public float WallFootDrop = 0.55f;
@@ -49,9 +49,9 @@ public sealed partial class ManeuverAnimationSystem
     /// <summary>Closest a hand may come to the wall face while wall running (m); IK pushes it out if the key puts it nearer.</summary>
     public float WallHandClearance = 0.1f;
 
-    private readonly Dictionary<Entity, (float Weight, float Velocity, Vector3 Normal, float Distance)> _wall = new();
+    private readonly RigMap<(float Weight, float Velocity, Vector3 Normal, float Distance)> _wall = new();
     /// <summary>Per rig: distance run on the wall (m), the wall feet's surveyor wheel.</summary>
-    private readonly Dictionary<Entity, float> _wallTravel = new();
+    private readonly RigMap<float> _wallTravel = new();
 
     /// <summary>Last frame's wall-run lean off the wall (degrees, the player) (tests, debug).</summary>
     public float LastWallLean { get; private set; }
@@ -81,7 +81,6 @@ public sealed partial class ManeuverAnimationSystem
         }
         if (!on && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _wall.Remove(rig); _wallTravel.Remove(rig); if (move.PlayerControlled) LastWallLean = 0f; return 0f; }
         _wall[rig] = (w, v, normal, distance);
-        if (_wall.Count > 512) { _wall.Clear(); _wallTravel.Clear(); }
         return w;
     }
 
@@ -146,7 +145,6 @@ public sealed partial class ManeuverAnimationSystem
         pa += !on && !move.Grounded && move.Mode == MovementMode.Airborne ? pv * dt : 0f;
         if (!on && MathF.Abs(pa) < 0.05f && MathF.Abs(pv) < 0.05f) { _wallPitch.Remove(rig); if (move.PlayerControlled && record) LastWallPitch = 0f; return; }
         _wallPitch[rig] = (pa, pv, normal);
-        if (_wallPitch.Count > 512) _wallPitch.Clear();
         if (record) LastWallPitch = pa;
         Vector3 n = Vector3.Transform(normal, Quaternion.Inverse(rigRot));
         n.Y = 0f;
@@ -162,7 +160,7 @@ public sealed partial class ManeuverAnimationSystem
     public float JumpLeanMax = 14f;
     /// <summary>Last frame's jump lean (degrees, + = forward into the travel) (tests, debug).</summary>
     public float LastJumpLean { get; private set; }
-    private readonly Dictionary<Entity, (float Angle, float Velocity)> _jumpLean = new();
+    private readonly RigMap<(float Angle, float Velocity)> _jumpLean = new();
 
     /// <summary>
     /// A jump leans the body forward into the direction of travel while it rises and back while it comes down, by the
@@ -188,7 +186,6 @@ public sealed partial class ManeuverAnimationSystem
         SpringDamper.Step(ref a, ref v, want, 3.5f, 0.85f, MathF.Max(0f, ev.DeltaTime));
         if (!inAir && MathF.Abs(a) < 0.05f && MathF.Abs(v) < 0.05f) { _jumpLean.Remove(rig); if (record) LastJumpLean = 0f; return; }
         _jumpLean[rig] = (a, v);
-        if (_jumpLean.Count > 512) _jumpLean.Clear();
         float angle = a * Math.Clamp(air, 0f, 1f);
         if (record) LastJumpLean = angle;
         if (MathF.Abs(angle) < 0.01f) return;
@@ -311,7 +308,7 @@ public sealed partial class ManeuverAnimationSystem
     public float MaxWallAvoidShift = 0.25f;
 
     /// <summary>Per rig: wall faces near the body this frame (world point, normal), for the pose and the hands.</summary>
-    private readonly Dictionary<Entity, List<(Vector3D<double> Point, Vector3 Normal)>> _nearWalls = new();
+    private readonly RigMap<List<(Vector3D<double> Point, Vector3 Normal)>> _nearWalls = new();
     /// <summary>Last frame's wall correction (the player): lean back (degrees) and shift (m) (tests, debug).</summary>
     public (float Lean, float Shift) LastWallAvoid { get; private set; }
 
@@ -325,7 +322,6 @@ public sealed partial class ManeuverAnimationSystem
     {
         if (!_nearWalls.TryGetValue(rig, out var list)) _nearWalls[rig] = list = new();
         list.Clear();
-        if (_nearWalls.Count > 512) { _nearWalls.Clear(); _nearWalls[rig] = list; }
         if (!rig.Has<TransformComponent>()) return list;
         var t = rig.Get<TransformComponent>();
         Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
@@ -472,11 +468,11 @@ public sealed partial class ManeuverAnimationSystem
         if (!ledge && w <= 1e-3f) { _hang.Remove(rig); return false; }
         _hang[rig] = (w, v);
 
-        if (!ledge) { ev.BlendPose(LedgeHangPose, Math.Clamp(w, 0f, 1f)); return false; } // let go: fading out under the jump pose
+        if (!ledge) { ev.Blend(LedgeHangPose, Math.Clamp(w, 0f, 1f)); return false; } // let go: fading out under the jump pose
         // What was there before (the jump pose) under the catch.
-        if (air > 0.001f) ev.BlendPose(JumpUpPose, air * (1f - Math.Clamp(w, 0f, 1f)));
-        ev.BlendPose(LedgeHangPose, Math.Clamp(w, 0f, 1f));
-        if (over > 0.001f) ev.BlendPose(CrouchPose, over);
+        if (air > 0.001f) ev.Blend(JumpUpPose, air * (1f - Math.Clamp(w, 0f, 1f)));
+        ev.Blend(LedgeHangPose, Math.Clamp(w, 0f, 1f));
+        if (over > 0.001f) ev.Blend(CrouchPose, over);
         if (record) LastLedge = (Math.Clamp(w, 0f, 1f), over);
         return true;
     }
