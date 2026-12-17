@@ -12,11 +12,16 @@ public sealed class FluidContainerDefinition
     /// <summary>Fluid id → litres it starts (and is restored) with.</summary>
     public Dictionary<string, float> Contents { get; set; } = new();
     /// <summary>
-    /// The organ it lives in (<see cref="OrganKind.Other"/>: none). A damaged organ leaks: each second it loses
-    /// <see cref="LeakRate"/> × (1 − the organ's function) of what it holds, and a corrosive fluid that leaks hurts.
+    /// The organ it lives in (<see cref="OrganKind.Other"/>: none). BodySystem attaches the container to that organ's
+    /// entity when it spawns the organs (<see cref="FluidContainer.Attached"/>).
     /// </summary>
     public OrganKind Organ { get; set; } = OrganKind.Other;
+    /// <summary>
+    /// A breached container leaks: each second it loses <see cref="LeakRate"/> × (1 − <see cref="FluidContainer.Integrity"/>)
+    /// of what it holds, into <see cref="LeakInto"/> (as far as there is room) or, with none, out of the body.
+    /// </summary>
     public float LeakRate { get; set; } = 0.05f;
+    public string LeakInto { get; set; } = string.Empty;
     /// <summary>Container its absorbable fluids pass into (the stomach into the bloodstream), and the share per second.</summary>
     public string AbsorbInto { get; set; } = string.Empty;
     public float AbsorbRate { get; set; } = 0.01f;
@@ -30,6 +35,13 @@ public sealed class FluidContainer
     public string Id = string.Empty;
     public float Capacity;
     public FluidContainerDefinition Definition = new();
+    /// <summary>
+    /// The entity the container is part of (an organ), or <see cref="Entity.Null"/>. Each tick FluidSystem asks it how
+    /// whole the container is (<see cref="FluidContainerIntegrityEvent"/>, raised on it), so it never searches for it.
+    /// </summary>
+    public Entity Attached = Entity.Null;
+    /// <summary>How whole it is, 0 (torn open) .. 1 (sealed), as of the last tick.</summary>
+    public float Integrity = 1f;
     /// <summary>Fluid id → litres.</summary>
     public readonly Dictionary<string, float> Contents = new(StringComparer.Ordinal);
 
@@ -112,3 +124,12 @@ public struct FluidContainersComponent : IComponent
 /// (reactions, absorption, leaks, production), for whatever else the entity does with its fluids (BodyFluidSystem).
 /// </summary>
 public record struct FluidTickEvent(float Dt, bool Dead);
+
+/// <summary>
+/// Raised by FluidSystem on a container's <see cref="FluidContainer.Attached"/> entity each tick: handlers lower
+/// <see cref="Integrity"/> by how damaged the thing holding the container is (an organ: its function).
+/// </summary>
+public record struct FluidContainerIntegrityEvent(FluidContainer Container)
+{
+    public float Integrity = 1f;
+}

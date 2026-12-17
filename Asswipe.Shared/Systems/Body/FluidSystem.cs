@@ -12,8 +12,9 @@ namespace Asswipe.Shared.Systems.Body;
 /// hydrochloric acid in the stomach make gastric acid).</item>
 /// <item><b>Absorption</b>: a container with <c>absorbInto</c> passes its absorbable fluids on (the stomach feeds water
 /// and nutrients into the bloodstream).</item>
-/// <item><b>Leaks</b>: a container inside a damaged organ loses its contents by how hurt the organ is; corrosive fluids
-/// that leak hurt (pain).</item>
+/// <item><b>Leaks</b>: a container asks the entity it is attached to how whole it is (<see cref="FluidContainerIntegrityEvent"/>;
+/// an organ answers with its function) and, breached, leaks into its <c>leakInto</c> container (the stomach into the
+/// bloodstream), where the leaked fluids' own effects do the rest (acid hurts and eats at the organs).</item>
 /// <item><b>Production</b>: fluids a container makes by itself (cerebrospinal fluid) refill toward their starting amount.</item>
 /// </list>
 /// That is all it does: it is containers only. After each tick it raises <see cref="FluidTickEvent"/> on the entity, and
@@ -64,7 +65,7 @@ public sealed class FluidSystem : EntitySystem
         foreach (var c in f.Live!)
         {
             React(c, dt);
-            Leak(e, c, dt);
+            Leak(ref f, c, dt);
             if (!dead) Produce(c, dt);
         }
         if (!dead)
@@ -111,19 +112,33 @@ public sealed class FluidSystem : EntitySystem
         }
     }
 
-    private void Leak(Entity e, FluidContainer c, float dt)
+    /// <summary>
+    /// A breached container leaks a share of everything in it into its <c>leakInto</c> container (what doesn't fit, and
+    /// everything when it has none, leaves the body). How breached it is comes from the entity it is attached to.
+    /// </summary>
+    private void Leak(ref FluidContainersComponent f, FluidContainer c, float dt)
     {
+        c.Integrity = 1f;
+        if (c.Attached != Entity.Null && SkeletonHierarchy.IsAlive(c.Attached))
+        {
+            var ev = new FluidContainerIntegrityEvent(c);
+            RaiseLocalEvent(c.Attached, ref ev);
+            c.Integrity = Math.Clamp(ev.Integrity, 0f, 1f);
+        }
         var def = c.Definition;
-        if (def.Organ == OrganKind.Other || def.LeakRate <= 0f) return;
-        float function = OrganFunction(e, def.Organ);
-        if (function >= 0.999f) return;
-        float share = Math.Clamp(def.LeakRate * (1f - function) * dt, 0f, 1f);
-        float pain = 0f;
-        foreach (var (id, litres) in c.Contents)
-            if (Proto.TryIndex<FluidPrototype>(id) is { Corrosive: > 0f } fluid)
-                pain += litres * share * fluid.Corrosive;
-        c.RemoveShare(share);
-        if (pain > 0f && e.Has<NerveComponent>() && !e.Has<DeadComponent>()) e.Get<NerveComponent>().Pain += pain;
+        if (def.LeakRate <= 0f || c.Integrity >= 0.999f) return;
+        float share = Math.Clamp(def.LeakRate * (1f - c.Integrity) * dt, 0f, 1f);
+        var into = string.IsNullOrEmpty(def.LeakInto) ? null : f.Get(def.LeakInto);
+        if (into == c) into = null;
+        _keys.Clear();
+        _keys.AddRange(c.Contents.Keys);
+        foreach (var id in _keys)
+        {
+            float lost = -c.Add(id, -c.Get(id) * share);
+            if (into == null) continue;
+            float room = into.Capacity - into.Volume;
+            if (room > 0f) into.Add(id, MathF.Min(room, lost));
+        }
     }
 
     private static void Produce(FluidContainer c, float dt)
@@ -157,23 +172,6 @@ public sealed class FluidSystem : EntitySystem
     // Helpers
     // =========================================================================================================
 
-    internal static IReadOnlyList<Entity> Organs(Entity e) =>
-        e.Has<BodyComponent>() ? (IReadOnlyList<Entity>?)e.Get<BodyComponent>().OrganEntities ?? Array.Empty<Entity>() : Array.Empty<Entity>();
-
-    /// <summary>Average function of the body's organs of a kind (1 when it has none).</summary>
-    private static float OrganFunction(Entity e, OrganKind kind)
-    {
-        float sum = 0f; int n = 0;
-        foreach (var o in Organs(e))
-        {
-            if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
-            var c = o.Get<OrganComponent>();
-            if (c.Kind != kind) continue;
-            sum += c.Function; n++;
-        }
-        return n == 0 ? 1f : sum / n;
-    }
-
     private static void Init(ref FluidContainersComponent f)
     {
         if (f.Live != null) return;
@@ -184,6 +182,15 @@ public sealed class FluidSystem : EntitySystem
             c.Reset();
             f.Live.Add(c);
         }
+    }
+
+    /// <summary>The entity's live containers (made on first use; empty without a <see cref="FluidContainersComponent"/>).</summary>
+    public IReadOnlyList<FluidContainer> Containers(Entity e)
+    {
+        if (!SkeletonHierarchy.IsAlive(e) || !e.Has<FluidContainersComponent>()) return Array.Empty<FluidContainer>();
+        ref var f = ref e.Get<FluidContainersComponent>();
+        Init(ref f);
+        return f.Live!;
     }
 
     /// <summary>The body's live container called <paramref name="id"/> (made on first use), or null.</summary>

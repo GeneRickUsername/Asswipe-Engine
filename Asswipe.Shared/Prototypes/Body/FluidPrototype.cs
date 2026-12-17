@@ -33,11 +33,6 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>A stomach (or any container with <c>absorbInto</c>) passes this fluid on into the bloodstream.</summary>
     public bool Absorbable;
 
-    /// <summary>
-    /// Pain per litre per second it causes when it leaks out of a ruptured container into the body (acid on tissue).
-    /// </summary>
-    public float Corrosive;
-
     /// <summary>What this fluid does when it shares a container with another.</summary>
     public List<FluidReaction> Reactions = new();
 

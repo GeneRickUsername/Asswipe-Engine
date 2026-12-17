@@ -32,6 +32,7 @@ namespace Asswipe.Client.Systems.Body;
 public sealed class BodySystem : EntitySystem
 {
     [Dependency] private EntityHierarchySystem _hierarchy = default!;
+    [Dependency] private Asswipe.Shared.Systems.Body.FluidSystem _fluids = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -54;
@@ -125,6 +126,14 @@ public sealed class BodySystem : EntitySystem
         ref var body = ref rig.Get<BodyComponent>();
         body.OrganEntities = spawned;
         body.Spawned = true;
+
+        // Each fluid container that lives in an organ is attached to it: the organ tells it how whole it is.
+        foreach (var container in _fluids.Containers(rig))
+        {
+            if (container.Definition.Organ == OrganKind.Other) continue;
+            foreach (var organ in spawned)
+                if (organ.Get<OrganComponent>().Kind == container.Definition.Organ) { container.Attached = organ; break; }
+        }
     }
 
     /// <summary>The character's organ entities (empty until spawned).</summary>

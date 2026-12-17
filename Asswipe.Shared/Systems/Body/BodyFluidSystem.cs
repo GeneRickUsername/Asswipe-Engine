@@ -24,7 +24,12 @@ namespace Asswipe.Shared.Systems.Body;
 /// CirculationComponent's blood) from the fluid and what it requires, while the body is short.</item>
 /// <item><see cref="HealBody"/>, on the <see cref="BodyComponent"/>: heals hurt limbs and organs with the fluid, shared
 /// evenly, as far as the blood's oxygen lets them.</item>
+/// <item><see cref="DamageOrgans"/>, on the <see cref="BodyComponent"/>: the fluid eats at the organs.</item>
+/// <item><see cref="CausePain"/>, on the <see cref="NerveComponent"/>: the fluid hurts.</item>
+/// <item><see cref="Neutralize"/>, on the <see cref="MetabolizerComponent"/>: the body breaks the fluid down.</item>
 /// </list>
+/// An organ also tells the fluid container attached to it how whole it is (<see cref="FluidContainerIntegrityEvent"/>:
+/// its function), so a hurt stomach leaks.
 /// </summary>
 public sealed class BodyFluidSystem : EntitySystem
 {
@@ -125,6 +130,18 @@ public sealed class BodyFluidSystem : EntitySystem
     }
 
     // =========================================================================================================
+    // Organs
+    // =========================================================================================================
+
+    /// <summary>An organ holding a fluid container: the container is as whole as the organ works.</summary>
+    [Event]
+    private void OnOrganIntegrity(Entity<OrganComponent> ent, ref FluidContainerIntegrityEvent ev) =>
+        ev.Integrity = MathF.Min(ev.Integrity, ent.Comp.Function);
+
+    internal static IReadOnlyList<Entity> Organs(Entity e) =>
+        e.Has<BodyComponent>() ? (IReadOnlyList<Entity>?)e.Get<BodyComponent>().OrganEntities ?? Array.Empty<Entity>() : Array.Empty<Entity>();
+
+    // =========================================================================================================
     // Effects
     // =========================================================================================================
 
@@ -178,7 +195,7 @@ public sealed class BodyFluidSystem : EntitySystem
             if (l.LegL > 0f) hurt++;
             if (l.LegR > 0f) hurt++;
         }
-        var organs = FluidSystem.Organs(e);
+        var organs = Organs(e);
         foreach (var o in organs)
         {
             if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
@@ -205,6 +222,48 @@ public sealed class BodyFluidSystem : EntitySystem
 
         if (a.Container != null && a.Fluid != null) a.Container.Add(a.Fluid, -healed * fx.PerPoint);
         if (e.Has<MetabolizerComponent>()) e.Get<MetabolizerComponent>().LastHealed += healed;
+    }
+
+    [Event]
+    private void OnCausePain(Entity<NerveComponent> ent, ref EntityEffectEvent<CausePain> args)
+    {
+        float pain = args.Args.Available * args.Effect.PerLitre * args.Args.Scale;
+        if (pain > 0f) ent.Comp.Pain += pain;
+    }
+
+    [Event]
+    private void OnDamageOrgans(Entity<BodyComponent> ent, ref EntityEffectEvent<DamageOrgans> args)
+    {
+        var fx = args.Effect;
+        float damage = args.Args.Available * fx.PerLitre * args.Args.Scale;
+        if (damage <= 0f) return;
+        var organs = Organs(ent.Owner);
+        int n = 0;
+        foreach (var o in organs)
+            if (Hits(o, fx)) n++;
+        if (n == 0) return;
+        foreach (var o in organs)
+        {
+            if (!Hits(o, fx)) continue;
+            ref var oc = ref o.Get<OrganComponent>();
+            oc.Health = MathF.Max(0f, oc.Health - damage / n);
+        }
+    }
+
+    private static bool Hits(Entity organ, DamageOrgans fx)
+    {
+        if (!SkeletonHierarchy.IsAlive(organ) || !organ.Has<OrganComponent>()) return false;
+        var oc = organ.Get<OrganComponent>();
+        return !oc.Destroyed && (fx.Kinds.Count == 0 || fx.Kinds.Contains(oc.Kind));
+    }
+
+    [Event]
+    private void OnNeutralize(Entity<MetabolizerComponent> ent, ref EntityEffectEvent<Neutralize> args)
+    {
+        var a = args.Args;
+        if (a.Container is not { } c || a.Fluid == null) return;
+        float gone = -c.Add(a.Fluid, -c.Get(a.Fluid) * Math.Clamp(args.Effect.Rate * a.Scale, 0f, 1f));
+        if (gone > 0f && !string.IsNullOrEmpty(args.Effect.Into)) c.Add(args.Effect.Into, gone);
     }
 
     private static float HealLimb(ref float damage, float amount)

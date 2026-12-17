@@ -33,3 +33,36 @@ public sealed class HealBody : EntityEffect<HealBody>
     /// <summary>Scale by the blood's oxygen (CirculationComponent.Oxygen): starved tissue heals slower.</summary>
     public bool NeedsOxygen { get; set; } = true;
 }
+
+/// <summary>
+/// Hurts while the fluid is there (acid in the blood): <see cref="PerLitre"/> pain per litre per second. Handled by
+/// BodyFluidSystem on <see cref="Asswipe.Shared.Components.Body.NerveComponent"/>.
+/// </summary>
+public sealed class CausePain : EntityEffect<CausePain>
+{
+    public float PerLitre { get; set; } = 100f;
+}
+
+/// <summary>
+/// Eats at the organs while the fluid is there (acid in the blood): <see cref="PerLitre"/> damage per litre per second,
+/// shared evenly over the organs that aren't destroyed (only those of <see cref="Kinds"/>, if any are listed). Handled by
+/// BodyFluidSystem on <see cref="Asswipe.Shared.Components.Body.BodyComponent"/>.
+/// </summary>
+public sealed class DamageOrgans : EntityEffect<DamageOrgans>
+{
+    public float PerLitre { get; set; } = 10f;
+    public List<Asswipe.Shared.Components.Body.OrganKind> Kinds { get; set; } = new();
+}
+
+/// <summary>
+/// The body breaks the fluid down: <see cref="Rate"/> of what there is goes each second (and <see cref="Into"/>, if set,
+/// comes back as that fluid). Put it after the effects that should see the fluid first. Handled by BodyFluidSystem on
+/// <see cref="Asswipe.Shared.Components.Body.MetabolizerComponent"/>.
+/// </summary>
+public sealed class Neutralize : EntityEffect<Neutralize>
+{
+    /// <summary>Share (0..1) of the fluid broken down per second.</summary>
+    public float Rate { get; set; } = 0.2f;
+    /// <summary>Fluid id it turns into (same volume), or empty.</summary>
+    public string Into { get; set; } = string.Empty;
+}
