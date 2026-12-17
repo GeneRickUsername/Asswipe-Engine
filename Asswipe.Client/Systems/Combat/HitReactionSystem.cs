@@ -185,15 +185,6 @@ public sealed class HitReactionSystem : EntitySystem
             && CanStumble(target, hit, decision, out float hitStrength, out float hitHips))
         {
             float severity = hitSeverity;
-            // A knockdown-level blow to the head: it steps back to catch itself first, and once on its feet the head rings
-            // (KnockoutSystem waits for the stumble to end, then the woozy stretch and the collapse).
-            if (tier == HitReactionTier.Knockdown && RingHeads && IsHead(hit.Bone)
-                && (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) == 0
-                && decision.EffectiveImpulse < reaction.LaunchThreshold && target.Has<CombatMovementComponent>())
-            {
-                reaction.HeadRung = true;
-                HeadsRung++;
-            }
             float fallMuscle = MathF.Min(decision.Muscle, MathF.Max(reaction.KnockdownMuscle, 0.15f));
             KnockDown(target, fallMuscle);
             StartStumble(target, decision with { Muscle = fallMuscle }, hitStrength, hitHips);
@@ -204,17 +195,6 @@ public sealed class HitReactionSystem : EntitySystem
             HitStumbles++;
             Record(target, decision, HitReactionTier.Knockdown);
             return HitReactionTier.Knockdown;
-        }
-
-        // A knockdown-level blow to the head doesn't drop the body at once: the head rings (KnockoutSystem's woozy stretch:
-        // the body stumbles about for a few seconds losing its legs, then goes out cold). Only a launch-level one drops it.
-        if (tier == HitReactionTier.Knockdown && RingHeads && IsHead(hit.Bone) && !reaction.KnockedDown
-            && (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) == 0
-            && decision.EffectiveImpulse < reaction.LaunchThreshold && target.Has<CombatMovementComponent>())
-        {
-            reaction.HeadRung = true;
-            HeadsRung++;
-            tier = HitReactionTier.Flinch;
         }
 
         switch (tier)
@@ -409,10 +389,6 @@ public sealed class HitReactionSystem : EntitySystem
         if (target.Has<HitReactionComponent>()) target.Get<HitReactionComponent>().StumbleDirection = dir;
     }
 
-    /// <summary>Knockdown-level head blows ring the head (a woozy stumble, then out cold) instead of dropping the body.</summary>
-    public bool RingHeads { get; set; } = true;
-    /// <summary>Head blows rung so far (tests, debug).</summary>
-    public int HeadsRung { get; private set; }
 
     private static bool IsHead(string bone) => bone is "head" or "neck" || bone.StartsWith("jaw", StringComparison.Ordinal);
 
@@ -1138,7 +1114,6 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.SelfRagdoll = false;
         reaction.Struggling = false;
         reaction.StruggleRest = 0f;
-        reaction.HeadRung = false;
         reaction.RightingTime = 0f;
         reaction.Righting = 0f;
         reaction.Poise = 0f;

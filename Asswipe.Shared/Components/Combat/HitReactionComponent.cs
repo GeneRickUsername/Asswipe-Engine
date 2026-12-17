@@ -75,9 +75,6 @@ public struct HitReactionComponent : IComponent
     [YamlIgnore] public float StaggerLeft;
     [YamlIgnore] public System.Numerics.Vector3 StaggerPush;
     [YamlIgnore] public float StaggerFallMuscle;
-    /// <summary>A knockdown-level blow to the head that rang it instead of dropping the body (HitReactionSystem sets it,
-    /// KnockoutSystem takes it with the hit's damage and makes it a woozy stretch that ends out cold).</summary>
-    [YamlIgnore] public bool HeadRung;
     /// <summary>The stumble's push direction (world, across the ground), set by the blow.</summary>
     [YamlIgnore] public System.Numerics.Vector3 StumbleDirection;
     /// <summary>This stumble's length (s; 0 = HitReactionSystem.StumbleSeconds) and the blow's severity (its effective
