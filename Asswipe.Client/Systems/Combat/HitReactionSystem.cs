@@ -124,7 +124,7 @@ public sealed class HitReactionSystem : EntitySystem
 
         ref var reaction = ref target.Get<HitReactionComponent>();
         var decision = HitReactionRules.Classify(reaction, hit.Impulse, hit.Flags);
-        reaction.Poise = HitReactionRules.AccumulatePoise(reaction, hit.Impulse);
+        if ((hit.Flags & HitFlags.Contact) == 0) reaction.Poise = HitReactionRules.AccumulatePoise(reaction, hit.Impulse);
 
         HitReactionTier tier = ApplyBudget(target, decision);
         Vector3 impulse = SafeNormalize(hit.Direction) * hit.Impulse;
@@ -478,7 +478,7 @@ public sealed class HitReactionSystem : EntitySystem
     private bool CanStumble(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision, out float strength, out float hipHeight)
     {
         strength = 0f; hipHeight = 0f;
-        if (!Stumble || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) != 0) { LastStumbleRefusal = "off or a knockdown/launch hit"; return false; }
+        if (!Stumble || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal | HitFlags.Contact)) != 0) { LastStumbleRefusal = "off or a knockdown/launch hit"; return false; }
         if (!target.Has<HitReactionComponent>() || !target.Has<RagdollComponent>()) { LastStumbleRefusal = "no ragdoll"; return false; }
         var rc = target.Get<HitReactionComponent>();
         if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) { LastStumbleRefusal = "already down or stumbling"; return false; }

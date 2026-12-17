@@ -228,6 +228,7 @@ public static class ParryScenarios
         // ------------------------------------------------------------------ in play: a cross, parried by itself
         for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, foeSpot, yaw + MathF.PI); FoeInGuard(); yield return null; }
         int parriesBefore = combat.ParryCount;
+        int stumblesBefore = Sys<HitReactionSystem>().HitStumbles;
         foe.Get<CombatActionComponent>().Intent.Heavy = true;
         var states = new System.Text.StringBuilder();
         var trace = new System.Text.StringBuilder();
@@ -267,6 +268,8 @@ public static class ParryScenarios
             $"foe's weapon knocked {peakOffset:0.00} m (never past {combat.ParryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
         Report.Check("play.recovers", pastLine && offLineFor > 0.05f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
         Report.Check("play.riposte-window", counterOpen, $"the player's counter window opened on the foe's blow: {counterOpen}");
+        Report.Check("play.no-stumble", Sys<HitReactionSystem>().HitStumbles == stumblesBefore && !p.Get<HitReactionComponent>().Stumbling && !foe.Get<HitReactionComponent>().Stumbling,
+            $"fist on fist leaves both on their feet: stumbles {Sys<HitReactionSystem>().HitStumbles - stumblesBefore}");
         Report.Check("play.not-thrown", Vector3.Distance(Pos(p), spotBefore) < 0.6f, $"the defender stayed at their spot ({Vector3.Distance(Pos(p), spotBefore):0.00} m)");
 
         // ------------------------------------------------------------------ strike lock
