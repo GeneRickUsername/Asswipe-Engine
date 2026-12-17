@@ -17,7 +17,7 @@ public sealed partial class AnimationSneakSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay || !ev.RootEntity.Has<AnimationSneakComponent>())
+        if (ev.Stage != PoseEvaluationStage.OverlayPose || !ev.RootEntity.Has<AnimationSneakComponent>())
             return;
 
         ref var sneak = ref ev.RootEntity.Get<AnimationSneakComponent>();

@@ -384,7 +384,7 @@ public sealed class FallSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayPose) return;
         if (!_states.TryGetValue(ev.RootEntity, out var state) || !state.Flailing) return;
         Entity rig = ev.RootEntity;
 

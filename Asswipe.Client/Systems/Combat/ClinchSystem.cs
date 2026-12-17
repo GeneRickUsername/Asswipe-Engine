@@ -384,7 +384,7 @@ public sealed class ClinchSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage is not (PoseEvaluationStage.Overlay or PoseEvaluationStage.IkOverrides)) return;
+        if (ev.Stage is not (PoseEvaluationStage.OverlayPose or PoseEvaluationStage.IkOverrides)) return;
         Entity rig = ev.RootEntity;
         if (!rig.Has<ClinchComponent>() || !rig.Has<CombatActionComponent>()) return;
         var a = rig.Get<CombatActionComponent>();
@@ -419,7 +419,7 @@ public sealed class ClinchSystem : EntitySystem
             var (left, target, weight) = arms[i];
             Vector3 local = frame.ToLocal(target.ToDouble()) / new Vector3(MathF.Max(1e-4f, scale.X), MathF.Max(1e-4f, scale.Y), MathF.Max(1e-4f, scale.Z));
             string[] names = left ? ArmL : ArmR;
-            if (ev.Stage == PoseEvaluationStage.Overlay) ReachArm(rig, bones, names, ev.WorkingBones, local, weight);
+            if (ev.Stage == PoseEvaluationStage.OverlayPose) ReachArm(rig, bones, names, ev.WorkingBones, local, weight);
             else PlaceHandTarget(rig, bones, names[2], ev);
         }
     }

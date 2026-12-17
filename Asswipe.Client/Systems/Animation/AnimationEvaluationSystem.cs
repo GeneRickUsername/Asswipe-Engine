@@ -31,7 +31,7 @@ namespace Asswipe.Client.Systems.Animation;
 /// <item>Base layer: <see cref="AnimationComponent"/>'s current pose crossfading to its target pose (cached
 /// <see cref="PosePrototype"/>s from <see cref="PoseCache"/>, non-linear <see cref="PoseBlendSettings"/>).</item>
 /// <item><see cref="PoseEvaluationEvent"/> per <see cref="PoseEvaluationStage"/>: Locomotion (gait pose sequences),
-/// Overlay (sneak, fight), IkTargets (locomotion places FABRIK targets from the final pose).</item>
+/// OverlayPose (maneuvers, attacks, sneak, fight), OverlayAdditive (look, balance, hit reactions), Priority, IkTargets (locomotion places FABRIK targets from the final pose).</item>
 /// <item>Commit the working bones as local transforms and refresh the rig's world matrices directly.</item>
 /// </list>
 /// Order: Main / -50, i.e. after ProceduralLocomotionSystem advanced phases (PrePhysics) and before
@@ -121,7 +121,11 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 
-        ev = ev with { Stage = PoseEvaluationStage.Overlay };
+        ev = ev with { Stage = PoseEvaluationStage.OverlayPose };
+        EventBus.Send(ref ev);
+        if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
+
+        ev = ev with { Stage = PoseEvaluationStage.OverlayAdditive };
         EventBus.Send(ref ev);
         if (!SkeletonHierarchy.IsAlive(rootEntity)) return false;
 

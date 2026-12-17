@@ -10,7 +10,7 @@ namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
 /// Upper-body aim: the spine, chest and neck turn toward the character's <see cref="AimComponent"/> look on top of
-/// whatever the body is doing (Overlay stage). In free roam (tank mode) this is the twist the body makes before its feet
+/// whatever the body is doing (OverlayAdditive stage). In free roam (tank mode) this is the twist the body makes before its feet
 /// catch up: once the look is past <see cref="CombatMovementComponent.TurnInPlaceThreshold"/> the body turns and the
 /// feet step round (<see cref="TurnStepAnimationSystem"/>). On a lane (side view) the body faces whichever way along the
 /// track the cursor is and this bends the chest and head up or down toward it. Fades out for maneuvers, and over the
@@ -52,7 +52,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayAdditive) return;
         Entity rig = ev.RootEntity;
         if (rig.Has<Asswipe.Shared.Components.AI.AiComponent>() && rig.Has<CombatMovementComponent>()) { PoseAiLook(rig, ev); return; }
         if (!rig.Has<AimComponent>() || !rig.Has<CombatMovementComponent>()) return;

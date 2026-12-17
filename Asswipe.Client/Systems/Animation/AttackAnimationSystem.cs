@@ -19,7 +19,7 @@ namespace Asswipe.Client.Systems.Animation;
 /// <summary>
 /// Attack animation overrides. While <see cref="CombatActionSystem"/> runs a melee attack (windup, active, recovery), the
 /// attack's <see cref="AttackDefinition.Upper"/> and <see cref="AttackDefinition.Lower"/> overrides are layered over
-/// locomotion at the Overlay stage of <see cref="PoseEvaluationEvent"/>:
+/// locomotion at the OverlayPose stage of <see cref="PoseEvaluationEvent"/>:
 ///
 /// <list type="bullet">
 /// <item><b>Upper body</b> (spine, chest, neck, head, arms) and <b>lower body</b> (legs) are masked separately, so a
@@ -70,7 +70,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay) { Evaluate(ref ev); return; }
+        if (ev.Stage != PoseEvaluationStage.OverlayPose) { Evaluate(ref ev); return; }
         Entity rig = ev.RootEntity;
         if (rig.Has<CombatActionComponent>()) WatchTransitions(rig, rig.Get<CombatActionComponent>());
         bool moving = _fade.ContainsKey(rig) || (rig.Has<CombatActionComponent>() && Attacking(rig.Get<CombatActionComponent>().State));
@@ -164,7 +164,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (attack == null) return;
         if (weapon != null && weapon.IsPoseGraph)
         {
-            if (ev.Stage == PoseEvaluationStage.Overlay) ApplyGraph(rig, ev, weapon, action);
+            if (ev.Stage == PoseEvaluationStage.OverlayPose) ApplyGraph(rig, ev, weapon, action);
             else if (ev.Stage == PoseEvaluationStage.IkOverrides) PlaceTargets(rig, attack, ev);
             return;
         }
@@ -172,14 +172,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         if (attack.HasChain)
         {
-            if (ev.Stage == PoseEvaluationStage.Overlay) ApplyChain(rig, ev, attack, action);
+            if (ev.Stage == PoseEvaluationStage.OverlayPose) ApplyChain(rig, ev, attack, action);
             else if (ev.Stage == PoseEvaluationStage.IkOverrides) PlaceTargets(rig, attack, ev);
             return;
         }
 
         switch (ev.Stage)
         {
-            case PoseEvaluationStage.Overlay:
+            case PoseEvaluationStage.OverlayPose:
                 Weights(action, out float windup, out float strike, out float follow);
                 Apply(ev, attack.Upper, windup, strike, follow, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody);
                 Apply(ev, attack.Lower, windup, strike, follow, RigPoseMath.IsLegsLayer);
