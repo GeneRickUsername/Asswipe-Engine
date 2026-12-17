@@ -116,7 +116,7 @@ public sealed class FallSystem : EntitySystem
     private readonly Dictionary<Entity, FallState> _states = new();
     private readonly List<Entity> _scratch = new();
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent, RagdollComponent, TransformComponent>();
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>Speed along the surface normal of the last crash taken as an impact (tests; 0 = too soft to hurt).</summary>
     public float LastCrashImpactSpeed;
@@ -266,7 +266,7 @@ public sealed class FallSystem : EntitySystem
         }
 
         // What is near: anything (protect the head), and in front of the chest (brace).
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         Vector3 chest = p, chestForward = Vector3.UnitZ;
         if (_bones.TryGetValue("chest", out var chestBone))
         {
@@ -316,7 +316,7 @@ public sealed class FallSystem : EntitySystem
         bool self = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().SelfRagdoll;
         if (out_ || self) awake = 0f;
 
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         float head = float.PositiveInfinity, face = float.PositiveInfinity;
         if (_bones.TryGetValue("head", out var headBone))
         {
@@ -410,7 +410,7 @@ public sealed class FallSystem : EntitySystem
             if (state.Writhe <= 0.01f) return;
             // Writhing: uneven twisting and curling of the legs and trunk, the knees drawn up, rolling side to side; the
             // arms flail too unless they are holding the wound.
-            SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+            _bones = SkeletonHierarchy.BoneMap(rig);
             float w = state.Writhe, tt = state.Time;
             Swing(rig, ev, "upper_arm.L", MathF.Sin(tt * 2.9f) * 45f * w * free);
             Swing(rig, ev, "upper_arm.R", MathF.Sin(tt * 2.4f + 2f) * 45f * w * free);
@@ -432,7 +432,7 @@ public sealed class FallSystem : EntitySystem
 
         // Windmill on top of the flail pose: the arms swing round in opposite phase, the legs pedal.
         if (flail <= 0.01f) return;
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         float t = state.Time * 7.5f, swing = flail * FlailSwing;
         if (swing <= 0.001f) return;
         Swing(rig, ev, "upper_arm.L", MathF.Sin(t) * 55f * swing);

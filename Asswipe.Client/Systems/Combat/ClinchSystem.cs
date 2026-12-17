@@ -76,7 +76,6 @@ public sealed class ClinchSystem : EntitySystem
     public readonly List<Grip> Grips = new();
     private readonly Dictionary<Entity, float> _cooldown = new();
     private readonly Dictionary<Entity, (int Combo, int Chain)> _fired = new();
-    private readonly Dictionary<Entity, Dictionary<string, Entity>> _bones = new();
     private readonly List<Entity> _fighters = new();
     private readonly QueryDescription _query = new QueryDescription().WithAll<ClinchComponent, CombatActionComponent, CombatMovementComponent, TransformComponent>();
 
@@ -489,16 +488,10 @@ public sealed class ClinchSystem : EntitySystem
     // Helpers
     // =========================================================================================================
 
-    private Dictionary<string, Entity>? BonesOf(Entity rig)
+    private static Dictionary<string, Entity>? BonesOf(Entity rig)
     {
-        if (!_bones.TryGetValue(rig, out var map) || map.Values.Any(b => !SkeletonHierarchy.IsAlive(b)))
-        {
-            map = new Dictionary<string, Entity>(StringComparer.Ordinal);
-            SkeletonHierarchy.BuildBoneNameMap(rig, map);
-            if (map.Count == 0) return null;
-            _bones[rig] = map;
-        }
-        return map;
+        var map = SkeletonHierarchy.BoneMap(rig);
+        return map.Count == 0 ? null : map;
     }
 
     private static float ArmLength(Dictionary<string, Entity> bones, bool left)
