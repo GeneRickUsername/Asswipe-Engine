@@ -78,7 +78,7 @@ public sealed class ScenarioRun
         return string.Join('\n', lines);
     }
 
-    private static string RepositoryRoot()
+    public static string RepositoryRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             if (dir.GetFiles("*.slnx").Length > 0 && Directory.Exists(Path.Combine(dir.FullName, "Assets"))) return dir.FullName;

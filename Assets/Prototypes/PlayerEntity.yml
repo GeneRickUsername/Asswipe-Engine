@@ -30,6 +30,11 @@
     slots: []
     unarmed: Fists
     start: -1
+  # Every human body wears a sword belt with the sword in its scabbard on the right hip (Inventories/SwordBeltKit.yml):
+  # the kit adds the Sword to the loadout above (number key 1 draws it) and the scabbard as its holster. It still starts
+  # unarmed, with the fists.
+  - type: LoadKit
+    inventory: SwordBeltKit
   # Sockets that aim the held weapon (bone + rig-oriented offset). Hip fire holds the grip at hipGrip from the shoulder
   # (aim frame: +X right, +Y up, +Z along the aim); aiming down sights puts the weapon's Sight socket on the eye's line
   # to the aim point. The weapon turns so its Muzzle (or Sight) points at the aim point; no aim angles live in poses.
@@ -43,8 +48,10 @@
   # Where the weapons not in hand are carried (bone + rig-oriented offset in metres; rotation = the stowed weapon's own
   # frame, Euler degrees [pitch, yaw, roll], its +Z being the blade or barrel). Swapping weapons sends the right hand to
   # the old weapon's slot, then to the new one's, so belt slots sit where the right arm reaches without twisting the body
-  # (grips about 0.6 m from the shoulder). A weapon definition's "holster" picks its slot by name.
+  # (grips about 0.6 m from the shoulder). A weapon definition's "holster" picks its slot by name. Unarmed, the right
+  # hand still takes the guard zones' guard poses (unarmedGuardZones).
   - type: Holster
+    unarmedGuardZones: true
     slots:
     - { name: "Hip.R", bone: "hips", position: [-0.21, 0.05, 0.06], rotation: [127, 0, 0], accepts: [Blade, Blunt] }
     - { name: "Holster.R", bone: "hips", position: [-0.21, 0.04, -0.08], rotation: [90, 0, 0], accepts: [Firearm] }

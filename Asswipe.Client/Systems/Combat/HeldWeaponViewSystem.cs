@@ -14,8 +14,8 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// Shows every loadout weapon that has a <see cref="WeaponDefinitionPrototype"/>, built from its box parts: the one in the
-/// drawing hand at that hand's grip socket (after IK has solved), the offhand shield on the other hand, and the rest in
+/// Shows every loadout weapon that has a <see cref="WeaponDefinitionPrototype"/>, as its model (a mesh file, when the
+/// definition names one) or else built from its box parts: the one in the drawing hand at that hand's grip socket (after IK has solved), the offhand shield on the other hand, and the rest in
 /// their holster slots. A drawn firearm is left to FirearmViewSystem, which animates its slide and magazine; holstered,
 /// it shows here. It also keeps each character's block rails in world space for DamageSystem.
 /// PostPhysics / 40: after FABRIKSolverSystem (0), so the weapon sits where the hand ended up this frame.
@@ -44,6 +44,10 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     private readonly List<(Entity, int)> _stale = new();
 
     public IReadOnlyList<Placement> Placed(Entity rig) => _placed.TryGetValue(rig, out var l) ? l : Array.Empty<Placement>();
+
+    /// <summary>Entities drawing the weapon in loadout slot <paramref name="slot"/> (one per box part, or the one model).</summary>
+    public IReadOnlyList<Entity> Drawn(Entity rig, int slot) =>
+        _models.TryGetValue((rig, slot), out var m) ? m.Parts : Array.Empty<Entity>();
 
     /// <summary>Block rails of the weapons this character is guarding with (hand and offhand), in world space.</summary>
     public List<BlockRailWorld>? Rails(Entity rig) => _rails.TryGetValue(rig, out var l) && l.Count > 0 ? l : null;
@@ -147,6 +151,20 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         Vector3 origin = gripPos - Vector3.Transform(grip?.Position ?? Vector3.Zero, rot);
 
         var parts = EnsureModel(rig, slot, def);
+        if (HasModel(def))
+        {
+            if (parts.Count > 0 && SkeletonHierarchy.IsAlive(parts[0]))
+            {
+                Quaternion modelRot = def.ModelRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(def.ModelRotation) : Quaternion.Identity;
+                ref var t = ref parts[0].Get<TransformComponent>();
+                t.Position = (origin + Vector3.Transform(def.ModelPosition, rot)).ToDouble();
+                t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(modelRot, rot));
+                t.Scale = def.ModelScale;
+                t.WorldMatrix = t.LocalMatrix;
+            }
+            placed.Add(new Placement(slot, def.ID, where, origin, rot));
+            return;
+        }
         for (int i = 0; i < def.Parts.Count && i < parts.Count; i++)
         {
             var part = def.Parts[i];
@@ -178,12 +196,26 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             });
     }
 
+    private static bool HasModel(WeaponDefinitionPrototype def) => !string.IsNullOrWhiteSpace(def.Model);
+
     private List<Entity> EnsureModel(Entity rig, int slot, WeaponDefinitionPrototype def)
     {
-        string key = def.ID + "#" + def.Parts.Count + "#" + string.Join(",", def.Parts.Select(p => p.Color.GetHashCode()));
+        string key = HasModel(def)
+            ? def.ID + "@" + def.Model
+            : def.ID + "#" + def.Parts.Count + "#" + string.Join(",", def.Parts.Select(p => p.Color.GetHashCode()));
         if (_models.TryGetValue((rig, slot), out var model) && model.Def == key) return model.Parts;
         if (model.Parts != null)
             foreach (var p in model.Parts) if (SkeletonHierarchy.IsAlive(p)) DespawnEntity(p);
+        if (HasModel(def))
+        {
+            // The mesh file, loaded by MeshLoadSystem (shared with every other weapon drawing the same file).
+            var ent = SpawnEntity();
+            AddComponent(ent, new TransformComponent { Scale = Vector3.Zero });
+            AddComponent(ent, new LoadMeshComponent { MeshPath = def.Model });
+            var one = new List<Entity> { ent };
+            _models[(rig, slot)] = (key, one);
+            return one;
+        }
         var parts = new List<Entity>(def.Parts.Count);
         foreach (var part in def.Parts)
         {

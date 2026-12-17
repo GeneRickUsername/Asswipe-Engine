@@ -121,37 +121,52 @@ public class VulkanMeshManager : EngineClass, IDisposable
         if (scene == null || (scene->MFlags & (uint)SceneFlags.Incomplete) != 0 || scene->MRootNode == null || scene->MNumMeshes == 0)
             throw new Exception($"[Assimp Error] Failed to parse: {_assimp.GetErrorStringS()}");
 
-        if (scene->MNumMeshes > 1)
-            LogWarning($"'{filePath}' has {scene->MNumMeshes} meshes; only the first is loaded.");
-
         Mesh* mesh = scene->MMeshes[0];
-        var vertices = new Vertex[mesh->MNumVertices];
+        // A static model made of several objects (a sword's blade, guard and grip) comes in as one mesh per object: they
+        // are all loaded, as one. A skinned mesh keeps only the first (its bones index that mesh's vertices).
+        var parts = new List<IntPtr> { (IntPtr)mesh };
+        if (mesh->MNumBones == 0)
+            for (uint m = 1; m < scene->MNumMeshes; m++)
+                if (scene->MMeshes[m]->MNumBones == 0) parts.Add((IntPtr)scene->MMeshes[m]);
+        if (scene->MNumMeshes > parts.Count)
+            LogWarning($"'{filePath}' has {scene->MNumMeshes} meshes; only {parts.Count} {(parts.Count == 1 ? "is" : "are")} loaded.");
+
+        uint vertexCount = 0;
+        foreach (var p in parts) vertexCount += ((Mesh*)p)->MNumVertices;
+        var vertices = new Vertex[vertexCount];
         List<uint> indices = new();
 
-        for (uint i = 0; i < mesh->MNumVertices; i++)
+        uint baseVertex = 0;
+        foreach (var p in parts)
         {
-            vertices[i] = new Vertex
+            Mesh* part = (Mesh*)p;
+            for (uint k = 0; k < part->MNumVertices; k++)
             {
-                Position = new Vector3(mesh->MVertices[i].X, mesh->MVertices[i].Y, mesh->MVertices[i].Z),
-                Normal = mesh->MNormals != null ? new Vector3(mesh->MNormals[i].X, mesh->MNormals[i].Y, mesh->MNormals[i].Z) : Vector3.Zero,
-                UV = mesh->MTextureCoords[0] != null ? new Vector2(mesh->MTextureCoords[0][i].X, mesh->MTextureCoords[0][i].Y) : Vector2.Zero,
-                Color = Vector4.One
-            };
+                uint i = baseVertex + k;
+                vertices[i] = new Vertex
+                {
+                    Position = new Vector3(part->MVertices[k].X, part->MVertices[k].Y, part->MVertices[k].Z),
+                    Normal = part->MNormals != null ? new Vector3(part->MNormals[k].X, part->MNormals[k].Y, part->MNormals[k].Z) : Vector3.Zero,
+                    UV = part->MTextureCoords[0] != null ? new Vector2(part->MTextureCoords[0][k].X, part->MTextureCoords[0][k].Y) : Vector2.Zero,
+                    Color = Vector4.One
+                };
 
-            // UV1 (material slot, extra) and UV2 (detail UVs) come from the file's second and third UV maps when it has them.
-            // FlipUVs flipped V on every channel; UV1 holds data, not a texture position, so undo it there.
-            if (mesh->MTextureCoords[1] != null)
-                vertices[i].UV1 = new Vector2(mesh->MTextureCoords[1][i].X, 1f - mesh->MTextureCoords[1][i].Y);
-            vertices[i].UV2 = mesh->MTextureCoords[2] != null
-                ? new Vector2(mesh->MTextureCoords[2][i].X, mesh->MTextureCoords[2][i].Y)
-                : vertices[i].UV0; // no detail map: tile the overlay over the main UVs
-        }
+                // UV1 (material slot, extra) and UV2 (detail UVs) come from the file's second and third UV maps when it has them.
+                // FlipUVs flipped V on every channel; UV1 holds data, not a texture position, so undo it there.
+                if (part->MTextureCoords[1] != null)
+                    vertices[i].UV1 = new Vector2(part->MTextureCoords[1][k].X, 1f - part->MTextureCoords[1][k].Y);
+                vertices[i].UV2 = part->MTextureCoords[2] != null
+                    ? new Vector2(part->MTextureCoords[2][k].X, part->MTextureCoords[2][k].Y)
+                    : vertices[i].UV0; // no detail map: tile the overlay over the main UVs
+            }
 
-        for (uint i = 0; i < mesh->MNumFaces; i++)
-        {
-            Face face = mesh->MFaces[i];
-            for (uint j = 0; j < face.MNumIndices; j++)
-                indices.Add(face.MIndices[j]);
+            for (uint f = 0; f < part->MNumFaces; f++)
+            {
+                Face face = part->MFaces[f];
+                for (uint j = 0; j < face.MNumIndices; j++)
+                    indices.Add(baseVertex + face.MIndices[j]);
+            }
+            baseVertex += part->MNumVertices;
         }
 
         // Extract skeleton + per-vertex influences before releasing the unmanaged scene pointer.

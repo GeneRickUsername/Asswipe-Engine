@@ -34,6 +34,8 @@
     slots: []
     unarmed: Claws
     start: -1
+  # Not a human: no sword belt (overrides PlayerEntity's LoadKit with no kit).
+  - type: LoadKit
   - type: CombatAction
     staggerTime: 1.0
   # Brain (AiSystem): sweeps its look across the view, remembers any enemy it sees (entity and position), walks or runs to

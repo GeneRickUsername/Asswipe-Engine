@@ -4,9 +4,10 @@
 # actually moves and tilts into its acceleration. Spawned by Single Player at a map's player spawn, and by the dedicated
 # server for every connecting client.
 #
-# No equipment: the firearm and the spawn kit (LoadKit) are switched off below, and HumanBody carries no armor or
-# holsters (those are on PlayerEntity, which the enemies and editors use). The loadout here holds only the fists. The systems are untouched;
-# uncomment the blocks (and parent PlayerEntity) to arm the player again.
+# Equipment: only the sword belt (LoadKit SwordBeltKit below), like every human body; the sword stays sheathed until
+# drawn (number key 1). The firearm and the full PlayerKit are switched off below, and HumanBody carries no armor or
+# holsters (those are on PlayerEntity, which the enemies and editors use). The systems are untouched; uncomment the
+# blocks (and parent PlayerEntity) to arm the player again.
 - type: entity
   id: PlayerCharacter
   parent: HumanBody
@@ -44,8 +45,8 @@
   - type: Aim
   # Unarmed fighting (CombatActionSystem): left mouse strikes with the Fists (Combat/Weapons/Fists.yml), picking by range: the
   # jab-cross-hook combo up close, the kick (its longer reach and lunge) when the opponent is further out. Right mouse
-  # holds the guard (Atk_Guard key), or grabs and climbs a wall the keys push into. No weapon slots: the loadout only
-  # carries the fists, so no weapons, holsters or inventory are involved.
+  # holds the guard (Atk_Guard key), or grabs and climbs a wall the keys push into. No weapon slots of its own: the
+  # sword belt's kit adds the Sword (and its scabbard as the holster) once the body is up.
   - type: Loadout
     slots: []
     unarmed: Fists
@@ -75,3 +76,10 @@
   # enemies that also inherit PlayerEntity stay as they are.
   # - type: LoadKit
   #   inventory: PlayerKit
+  # The sword belt every human body wears (Inventories/SwordBeltKit.yml): the sword hangs in its scabbard on the right
+  # hip. Its armor socket is the waist (same fit as PlayerEntity's).
+  - type: LoadKit
+    inventory: SwordBeltKit
+  - type: ArmorSockets
+    sockets:
+    - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }
