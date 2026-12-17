@@ -6,54 +6,53 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// Block lockout and counters.
+/// The riposte. A parry (CombatActionSystem.Parry) knocks the attacker's weapon off its line and the weapon's second-order
+/// spring (WeaponDynamicsSystem) brings it home; until it is back the attacker can't start another blow, so the opening is as
+/// long as the weapon takes, not a timer. The defender's riposte window is that recovery time plus <see cref="CounterGrace"/>.
 ///
-/// <para><b>Lockout.</b> A blow that is blocked (bound on the guard, knocked back off it, or stopped by a weapon or shield)
-/// costs the attacker its next one: for the bind and then <see cref="BlockLockout"/> seconds it can't start a blow, and
-/// what it had queued is dropped, so it can't cancel the defender's block with another strike.</para>
-///
-/// <para><b>Counter.</b> The defender gets the opening: during the bind, or within <see cref="CounterGrace"/> seconds of a
-/// block, a press throws a strike from the pose graph with the hand that is not holding the guard. Attack (light) goes for
-/// the attacker's limb that threw the blow (the forearm held on the guard, the shin of a checked kick); heavy goes for the
-/// vitals (the strike's own aim: the jaw for a jab, the temple for a hook).</para>
+/// <para><b>Riposte.</b> Within the window a press throws a strike from the pose graph with the hand that parried (a weapon
+/// is its own riposte) or, unarmed, with the hand that did not. Attack (light) goes for the attacker's limb that threw the
+/// blow (the forearm of a parried punch, the shin of a checked kick); heavy goes for the vitals (the strike's own aim: the
+/// jaw for a jab, the temple for a hook).</para>
 /// </summary>
 public sealed partial class CombatActionSystem
 {
-    /// <summary>Seconds after the bind (or the block) in which a blocked attacker can't throw again.</summary>
-    public float BlockLockout = 0.45f;
-    /// <summary>Seconds after the bind (or the block) in which the defender can still counter.</summary>
+    /// <summary>Seconds after the parry's recovery in which the defender can still answer.</summary>
     public float CounterGrace = 0.4f;
 
-    /// <summary>Last block lockout (tests, debug): the attacker and its seconds of lockout.</summary>
-    public (Entity Attacker, float Seconds) LastLockout { get; private set; }
-    /// <summary>Last counter (tests, debug): who, at whom, the hand, the move and what it aimed at.</summary>
+    /// <summary>Last riposte thrown (tests, debug): who, at whom, the hand, the move and what it aimed at.</summary>
     public (Entity From, Entity At, AttackLimb Hand, string Move, string Spot) LastCounter { get; private set; }
     public int CounterCount { get; private set; }
 
     /// <summary>
-    /// <paramref name="attacker"/>'s blow was stopped on <paramref name="defender"/>'s guard (on <paramref name="guardBone"/>),
-    /// held there for <paramref name="hold"/> seconds: locks the attacker out and opens the defender's counter.
+    /// <paramref name="attacker"/>'s blow was stopped on <paramref name="defender"/>'s guard (on <paramref name="guardBone"/>):
+    /// opens the defender's riposte for <paramref name="recovery"/> (how long the attacker's weapon takes to come back) plus
+    /// <see cref="CounterGrace"/>, with the hand that parried (armed) or the free hand (unarmed).
     /// </summary>
-    private void BlockedBy(Entity attacker, Entity defender, string guardBone, float hold)
+    private void BlockedBy(Entity attacker, Entity defender, string guardBone, float recovery)
     {
         if (!SkeletonHierarchy.IsAlive(attacker) || !attacker.Has<CombatActionComponent>()) return;
         var weapon = CurrentWeapon(attacker);
         ref var a = ref attacker.Get<CombatActionComponent>();
         var atk = CurrentAttack(weapon, a);
-        float lockout = MathF.Max(0f, hold) + BlockLockout;
-        a.BlockedLockout = MathF.Max(a.BlockedLockout, lockout);
-        a.ChainQueued = a.QueuedStart = false;
-        LastLockout = (attacker, lockout);
-
         if (!SkeletonHierarchy.IsAlive(defender) || !defender.Has<CombatActionComponent>()) return;
         ref var d = ref defender.Get<CombatActionComponent>();
         d.CounterFrom = attacker;
-        d.CounterWindow = MathF.Max(0f, hold) + CounterGrace;
-        // The hand that is free: the other side from the guarding limb (a weapon or shield guards on the right by default).
+        d.CounterWindow = MathF.Max(0f, recovery) + CounterGrace;
         bool guardLeft = guardBone.EndsWith(".L", StringComparison.Ordinal);
         bool guardRight = guardBone.EndsWith(".R", StringComparison.Ordinal);
-        d.CounterHand = guardLeft ? AttackLimb.HandR : guardRight ? AttackLimb.HandL : AttackLimb.HandL;
+        var dw = CurrentWeapon(defender);
+        bool armed = dw != null && dw.Kind != WeaponKind.Unarmed && dw.Kind != WeaponKind.Shield;
+        d.CounterHand = RiposteHand(guardLeft, guardRight, armed);
         d.CounterLimbBone = atk != null ? ThrowingBone(atk.Limb) : "forearm.R";
+    }
+
+    /// <summary>The hand a riposte is thrown with: the hand that parried when it holds a weapon (it is the weapon's own
+    /// riposte), else the other one (the parrying forearm stays up).</summary>
+    public static AttackLimb RiposteHand(bool guardLeft, bool guardRight, bool armed)
+    {
+        if (armed) return guardLeft ? AttackLimb.HandL : AttackLimb.HandR;
+        return guardLeft ? AttackLimb.HandR : guardRight ? AttackLimb.HandL : AttackLimb.HandL;
     }
 
     /// <summary>The bone of the attacker's limb a counter at that limb goes for.</summary>
@@ -76,16 +75,14 @@ public sealed partial class CombatActionSystem
         if (w == null || w.IsRanged || !w.IsPoseGraph || a.CounterWindow <= 0f) return false;
         Entity from = a.CounterFrom;
         if (from == Entity.Null || !SkeletonHierarchy.IsAlive(from)) return false;
-        bool open = a.State == CombatActionState.Bound ? !a.BindAttacker : a.State is CombatActionState.Idle or CombatActionState.Recovery;
+        bool open = a.State is CombatActionState.Idle or CombatActionState.Recovery;
         if (!open) return false;
         w.ResolveGraph();
         int guard = GuardOf(e, ref a, w);
         int pick = CounterMove(w, guard, a.CounterHand);
         if (pick < 0) return false;
 
-        // Let go of the bind on this side (the attacker's limb stays held on the guard's rail until its own bind runs
-        // out: that is the opening) and throw from the guard.
-        if (a.State == CombatActionState.Bound) a.BindWith = Entity.Null;
+        // Throw from the guard.
         a.State = CombatActionState.Idle;
         a.PoseFrom = a.PoseTo = guard;
         a.Blocking = false;

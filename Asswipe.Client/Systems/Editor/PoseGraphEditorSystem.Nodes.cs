@@ -109,7 +109,7 @@ public sealed partial class PoseGraphEditorSystem
     {
         dst.Input = src.Input; dst.Direction = src.Direction; dst.Limb = src.Limb; dst.Aim = src.Aim; dst.Height = src.Height;
         dst.SpeedScale = src.SpeedScale; dst.DamageScale = src.DamageScale; dst.Lunge = src.Lunge; dst.Power = src.Power;
-        dst.BindTime = src.BindTime; dst.BodyShare = src.BodyShare; dst.MinRange = src.MinRange; dst.MaxRange = src.MaxRange;
+        dst.Zone = src.Zone; dst.BodyShare = src.BodyShare; dst.MinRange = src.MinRange; dst.MaxRange = src.MaxRange;
         dst.Hold = src.Hold;
     }
 

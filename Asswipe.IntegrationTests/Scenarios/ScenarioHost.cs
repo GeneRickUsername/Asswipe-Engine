@@ -71,7 +71,7 @@ public static class Program
             "beatdown" => BeatdownScenarios.Run(),
             "combat-pose" => CombatPoseScenarios.Run(),
             "strike-targeting" => StrikeTargetingScenarios.Run(),
-            "binds" => BindScenarios.Run(),
+            "parry" => ParryScenarios.Run(),
             "fluids" => FluidScenarios.Run(),
             "wounds" => WoundScenarios.Run(),
             "sword-belt" => SwordBeltScenarios.Run(),

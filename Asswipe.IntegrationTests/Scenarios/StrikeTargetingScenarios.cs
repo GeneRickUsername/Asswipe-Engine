@@ -50,7 +50,7 @@ public static class StrikeTargetingScenarios
     {
         Name = name, Stage = PoseStage.Strike, Pose = pose ?? of.Pose.Id!, Legs = of.Legs, Limb = of.Limb, Aim = aim,
         Time = of.Time, Hold = of.Hold, Lunge = of.Lunge, SpeedScale = of.SpeedScale, DamageScale = of.DamageScale,
-        Power = of.Power, BindTime = of.BindTime, BodyShare = of.BodyShare, Next = new List<string>(),
+        Power = of.Power, Zone = of.Zone, BodyShare = of.BodyShare, Next = new List<string>(),
     };
 
     static string V(Vector3 v) => $"({v.X:0.000}, {v.Y:0.000}, {v.Z:0.000})";

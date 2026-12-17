@@ -182,7 +182,7 @@ public sealed class ClinchSystem : EntitySystem
     }
 
     private static bool Between(Entity e) =>
-        e.Get<CombatActionComponent>().State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Bound);
+        e.Get<CombatActionComponent>().State is not (CombatActionState.Windup or CombatActionState.Active);
 
     private bool InPair(Entity e) => _pairs.Any(p => p.A == e || p.B == e);
 

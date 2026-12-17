@@ -141,7 +141,7 @@ public static class PoseGraphAuthoring
             parts.Add($"damageScale: {F(n.DamageScale)}");
             parts.Add($"lunge: {F(n.Lunge)}");
             parts.Add($"power: {F(n.Power)}");
-            parts.Add($"bindTime: {F(n.BindTime)}");
+            if (n.Zone is { } zone) parts.Add($"zone: {zone}");
             if (n.BodyShare >= 0f) parts.Add($"bodyShare: {F(n.BodyShare)}");
         }
         if (n.Stage == PoseStage.Block)

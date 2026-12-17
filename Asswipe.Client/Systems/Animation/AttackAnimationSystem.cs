@@ -121,7 +121,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         _headOffset[rig] = offset;
     }
 
-    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound;
+    private static bool Attacking(CombatActionState s) => s is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
 
     /// <summary>A new attack starting (from rest, mid recovery, or chained), or one cut off before its recovery: hold the
     /// pose the body was in (last frame's final pose) and fade it out over <see cref="TransitionTime"/>.</summary>
@@ -153,8 +153,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         Entity rig = ev.RootEntity;
         if (!rig.Has<CombatActionComponent>()) return;
         ref readonly var action = ref rig.Get<CombatActionComponent>();
-        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery or CombatActionState.Bound)) return;
-        if (action.State == CombatActionState.Bound && !action.BindAttacker) return; // the defender just holds its guard
+        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)) return;
 
         var weapon = _combat.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
@@ -216,11 +215,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 windup = 1f;
                 strike = Smooth(Math.Clamp(t / 0.75f, 0f, 1f));
                 break;
-            case CombatActionState.Bound:
-                // Held where the blow met the guard (the hand's IK target is pinned to the bind rail).
-                windup = 1f;
-                strike = a.BindAttacker ? a.BindStrike : 0f;
-                break;
             case CombatActionState.Recovery:
                 // Follow-through, then out to locomotion: the strike holds (and overshoots along windup -> strike) over the
                 // first FollowHold of the recovery before it eases back. The windup fades with the strike: it sits under it,
@@ -244,7 +238,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             CombatActionState.Windup => a.ChainCount > 1 ? 1f : Smooth(t),
             CombatActionState.Active => 1f,
-            CombatActionState.Bound => a.BindAttacker ? 1f : 0f,
             CombatActionState.Recovery => RecoveryFade(t),
             _ => 0f,
         };
@@ -501,11 +494,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 var lowered = spec.TargetPosition;
                 if (LowerOntoDown(rig, attack, hip, ref lowered)) spec.TargetPosition = lowered;
             }
-            // Bound on a guard: the striking hand (or foot) stays on the bind rail.
-            if (name == striker && _combat.TryBindPoint(rig, out var bindPoint)) spec.TargetPosition = bindPoint;
             // Landed: the fist (or foot) stops on the body it hit, driving a little into it (the follow-through), instead of
             // reaching through it when the bodies are close. The arm bends to suit.
-            else if (name == striker && _combat.TryContact(rig, out var contact, out var along))
+            if (name == striker && _combat.TryContact(rig, out var contact, out var along))
             {
                 var stop = contact + new Vector3D<double>(along.X, along.Y, along.Z) * _combat.FollowThroughDepth;
                 double past = Vector3D.Dot(spec.TargetPosition - stop, new Vector3D<double>(along.X, along.Y, along.Z));
@@ -519,6 +510,12 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 }
                 if (past > 0) spec.TargetPosition -= new Vector3D<double>(along.X, along.Y, along.Z) * past;
                 LastContactClamp = (float)Math.Max(0, past);
+            }
+            // Knocked off its line by a parry: the weapon (or fist) is where the pose puts it plus its second-order offset.
+            if (name == striker)
+            {
+                var knocked = _combat.WeaponOffsetOf(rig, attack.Limb);
+                if (knocked != Vector3.Zero) spec.TargetPosition += new Vector3D<double>(knocked.X, knocked.Y, knocked.Z);
             }
             chains[i] = spec;
         }
@@ -565,11 +562,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (from != null) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f);
                 BlendNode(ev.WorkingBones, ev.Lookup, to, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
                 LastGraph = (from?.Name ?? string.Empty, to.Name, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
-                break;
-            case CombatActionState.Bound:
-                if (!a.BindAttacker) return;
-                if (from != null) BlendNode(ev.WorkingBones, ev.Lookup, from, 1f);
-                BlendNode(ev.WorkingBones, ev.Lookup, to, a.BindStrike);
                 break;
             case CombatActionState.Recovery:
             {
