@@ -41,29 +41,28 @@ public static class QuaternionExtensions
     }
 
     /// <summary>
-    /// Decomposes a Quaternion back into intrinsic ZYX Euler angles (Pitch=X, Yaw=Y, Roll=Z) in radians.
-    /// Inverse of Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll).
+    /// Decomposes a Quaternion back into Euler angles (Pitch=X, Yaw=Y, Roll=Z) in radians: the exact inverse of
+    /// <see cref="Quaternion.CreateFromYawPitchRoll"/> (roll about Z first, then pitch about X, then yaw about Y).
+    /// At pitch = +/-90 deg (gimbal lock) yaw and roll are not separable, so the whole turn goes into yaw (roll = 0);
+    /// the rebuilt rotation is still the same one, so editing through Euler values never snaps or flips there.
     /// </summary>
     public static Vector3 ToEulerZYX(Quaternion q)
     {
         q = Quaternion.Normalize(q);
 
-        // Pitch (X-axis rotation)
+        // Pitch (X-axis rotation): the Y component of the rotated Z axis is -sin(pitch) = 2(wx - yz).
         float sinp = 2f * (q.W * q.X - q.Y * q.Z);
-        float pitch = MathF.Abs(sinp) >= 1f
-            ? MathF.CopySign(MathF.PI / 2f, sinp) // Gimbal lock clamp at +/- 90 deg
-            : MathF.Asin(sinp);
+        if (sinp >= 0.999999f || sinp <= -0.999999f)
+        {
+            float sign = MathF.Sign(sinp);
+            // Locked: yaw and roll turn the same axis, fold them together into yaw.
+            float lockedYaw = 2f * MathF.Atan2(q.Y, q.W);
+            return new Vector3(sign * MathF.PI / 2f, lockedYaw, 0f);
+        }
+        float pitch = MathF.Asin(sinp);
 
-        // Yaw (Y-axis rotation)
-        float siny_cosp = 2f * (q.W * q.Y + q.X * q.Z);
-        float cosy_cosp = 1f - 2f * (q.X * q.X + q.Y * q.Y);
-        float yaw = MathF.Atan2(siny_cosp, cosy_cosp);
-
-        // Roll (Z-axis rotation)
-        float sinr_cosp = 2f * (q.W * q.Z + q.X * q.Y);
-        float cosr_cosp = 1f - 2f * (q.Y * q.Y + q.Z * q.Z);
-        float roll = MathF.Atan2(sinr_cosp, cosr_cosp);
-
+        float yaw = MathF.Atan2(2f * (q.W * q.Y + q.X * q.Z), 1f - 2f * (q.X * q.X + q.Y * q.Y));
+        float roll = MathF.Atan2(2f * (q.W * q.Z + q.X * q.Y), 1f - 2f * (q.X * q.X + q.Z * q.Z));
         return new Vector3(pitch, yaw, roll);
     }
 }
