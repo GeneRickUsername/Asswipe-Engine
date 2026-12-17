@@ -342,6 +342,7 @@ public static class ParryScenarios
         bool bladeOff = false;
         float bladePeak = 0f;
         var bladeStates = new System.Text.StringBuilder();
+        var bladeTrace = new System.Text.StringBuilder();
         var bladeLast = (CombatActionState)255;
         // A heavy blow: the windup is what the defender reads, so the guard goes in to meet the blade.
         foe.Get<CombatActionComponent>().Intent.Heavy = true;
@@ -352,6 +353,7 @@ public static class ParryScenarios
             yield return null;
             var fs = foe.Get<CombatActionComponent>();
             if (fs.State != bladeLast) { bladeStates.Append($"{fs.State}@{t:0.00} "); bladeLast = fs.State; }
+            if (bladeTrace.Length < 1200) bladeTrace.Append($"{t:0.00}:{p.Get<CombatActionComponent>().DefendWeight:0.0}/{fs.StateTime:0.00}/{combat.ParryCount - bladeBefore} ");
             if (combat.ParryCount > bladeBefore)
             {
                 bladePeak = MathF.Max(bladePeak, combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length());
@@ -359,6 +361,7 @@ public static class ParryScenarios
             }
         }
         var bp = combat.LastParry;
+        Report.Info($"sword trace (t:defendWeight/foeStateTime/parries): {bladeTrace}");
         Report.Info($"sword: foe-player gap {Vector3.Distance(Pos(foe), Pos(p)):0.00} m, hits recorded {Sys<DamageSystem>().RecentHits.Count - hitsBefore}, last hit {Sys<DamageSystem>().RecentHits.LastOrDefault().Hit.Bone ?? "none"} ({Sys<DamageSystem>().RecentHits.LastOrDefault().Defense}), sweeps {combat.LastSweeps.Count}; foe states {bladeStates}; player defense {p.Get<CombatActionComponent>().Defense}, last defense rail {Sys<DamageSystem>().LastDefense.Rail ?? "none"}; foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, parries {combat.ParryCount - bladeBefore}, quality {bp.Quality:0.00}, zones {bp.AttackerZone} on {bp.DefenderZone}, knocked {bladePeak:0.00} m, wear {string.Join(", ", combat.WearTally.Select(kv => $"{kv.Key} {kv.Value:0.000}"))}");
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");

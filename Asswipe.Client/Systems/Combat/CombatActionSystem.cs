@@ -54,6 +54,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnim = default!;
     [Dependency] private WeaponDynamicsSystem _dynamics = default!;
+    [Dependency] private HeldWeaponViewSystem _heldWeapons = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -65;
