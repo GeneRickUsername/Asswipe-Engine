@@ -743,21 +743,30 @@ public sealed class MapEditorSystem : EntitySystem
         {
             case MapObjectKind.Brush when _selIndex >= 0 && _selIndex < _doc.Geometry.Count:
                 var b = _doc.Geometry[_selIndex];
-                position = b.Position; rotation = b.Orientation; scale = b.Size;
+                position = b.Position; rotation = KeptRotation(b.Rotation, b.Orientation); scale = b.Size;
                 return true;
             case MapObjectKind.Prop when _selIndex >= 0 && _selIndex < _doc.Props.Count:
                 var p = _doc.Props[_selIndex];
-                position = p.Position; rotation = MapMath.Euler(p.Rotation); scale = p.Scale;
+                position = p.Position; rotation = KeptRotation(p.Rotation, MapMath.Euler(p.Rotation)); scale = p.Scale;
                 return true;
         }
         return false;
     }
+
+    // The gizmo's last rotation and the Euler it was stored as. Euler is lossy (gimbal lock, 3-decimal rounding), so while the
+    // stored Euler still matches, the gizmo keeps working on the exact quaternion instead of rebuilding it from the angles.
+    private Quaternion _keptRotation = Quaternion.Identity;
+    private Vector3 _keptEuler;
+    private bool _hasKept;
+
+    private Quaternion KeptRotation(Vector3 euler, Quaternion rebuilt) => _hasKept && _keptEuler == euler ? _keptRotation : rebuilt;
 
     /// <summary>Writes a gizmo result back into the selected brush or prop.</summary>
     public void ApplyGizmo(Vector3 position, Quaternion rotation, Vector3 scale)
     {
         Vector3 euler = QuaternionExtensions.ToEulerZYX(rotation) * (180f / MathF.PI);
         euler = new Vector3(MathF.Round(euler.X, 3), MathF.Round(euler.Y, 3), MathF.Round(euler.Z, 3));
+        _keptRotation = Quaternion.Normalize(rotation); _keptEuler = euler; _hasKept = true;
         switch (_selKind)
         {
             case MapObjectKind.Brush:
