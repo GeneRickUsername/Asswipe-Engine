@@ -1,0 +1,55 @@
+using System.Collections;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.Editor;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Engine;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>
+/// The Combat Pose Graph editor with the Sword: the posing characters hold the sword (drawn at the hand's grip socket) and
+/// the stage faces a dummy opponent. Fists, which have no model, show no weapon. Every check prints a RESULT line.
+/// </summary>
+public static class PoseGraphWeaponScenarios
+{
+    static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
+
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var screens = Sys<UiScreenSystem>();
+        bool shown = screens.Show(PoseGraphEditorSystem.ScreenId);
+        Report.Check("editor", shown);
+        if (!shown) yield break;
+        for (int i = 0; i < 30; i++) yield return null;
+
+        var ed = Sys<PoseGraphEditorSystem>();
+        Report.Check("sword.loaded", ed.LoadWeapon("Sword") && ed.WeaponId == "Sword" && ed.StageActor != Entity.Null);
+        for (int i = 0; i < 30; i++) yield return null;
+
+        var stage = ed.StageActor;
+        var drawn = Sys<HeldWeaponViewSystem>().Placed(stage);
+        Report.Check("sword.in-hand", drawn.Any(p => p.Weapon == "Sword" && p.Where == HeldWeaponViewSystem.Where.InHand),
+            string.Join(", ", drawn.Select(p => $"{p.Weapon}:{p.Where}")));
+        Report.Check("sword.entity", ed.WeaponParts(stage).Count > 0 && ed.WeaponParts(stage).All(e => e.IsAlive()));
+        Report.Check("sword.on-nodes", ed.Actors.Count > 0 && ed.Actors.All(a => Sys<HeldWeaponViewSystem>().Placed(a).Any(p => p.Where == HeldWeaponViewSystem.Where.InHand)));
+
+        var dummy = ed.DummyActor;
+        Report.Check("dummy.exists", dummy != Entity.Null && dummy.IsAlive());
+        if (dummy != Entity.Null && dummy.IsAlive())
+        {
+            double d = (dummy.Get<TransformComponent>().Position - stage.Get<TransformComponent>().Position).Length;
+            Report.Check("dummy.in-front", d > 0.7 && d < 1.8, $"{d:0.00} m from the stage");
+            Report.Check("dummy.unarmed", !Sys<HeldWeaponViewSystem>().Placed(dummy).Any(p => p.Where == HeldWeaponViewSystem.Where.InHand), string.Join(", ", Sys<HeldWeaponViewSystem>().Placed(dummy).Select(p => $"{p.Weapon}:{p.Where}")));
+        }
+
+        Report.Check("fists.loaded", ed.LoadWeapon("Fists"));
+        for (int i = 0; i < 30; i++) yield return null;
+        Report.Check("fists.no-weapon", !Sys<HeldWeaponViewSystem>().Placed(ed.StageActor).Any(p => p.Where == HeldWeaponViewSystem.Where.InHand), string.Join(", ", Sys<HeldWeaponViewSystem>().Placed(ed.StageActor).Select(p => $"{p.Weapon}:{p.Where}")));
+        Report.Check("fists.dummy", ed.DummyActor != Entity.Null && ed.DummyActor.IsAlive());
+    }
+}

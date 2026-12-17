@@ -266,11 +266,14 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         DespawnActors();
         foreach (var node in _graph.Nodes)
         {
-            Entity e = _view.SpawnStripped(ActorPrototype, World(node.Position), Quaternion.Identity, out _);
+            Entity e = _view.SpawnStripped(ActorPrototype, World(node.Position), Quaternion.Identity, out var chains);
+            Equip(e, _graph.Weapon, chains);
             _actors.Add(e);
             if (e != Entity.Null) _actorNode[e] = node.Index;
         }
-        _stage = _view.SpawnStripped(ActorPrototype, World(StageSpot), Quaternion.Identity, out _);
+        _stage = _view.SpawnStripped(ActorPrototype, World(StageSpot), Quaternion.Identity, out var stageChains);
+        Equip(_stage, _graph.Weapon, stageChains);
+        SpawnDummy();
 
         // The plane itself: a thin, non-colliding brush under the graph and the stage.
         GraphBounds(out Vector2 min, out Vector2 max);
@@ -300,6 +303,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         _actorNode.Clear();
         if (SkeletonHierarchy.IsAlive(_stage)) DespawnEntity(_stage);
         _stage = Entity.Null;
+        DespawnDummy();
         if (_floor.IsAlive()) DespawnEntity(_floor);
         _floor = Entity.Null;
         _carry.Clear();
