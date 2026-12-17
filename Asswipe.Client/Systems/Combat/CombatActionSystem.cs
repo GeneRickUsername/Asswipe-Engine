@@ -77,6 +77,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         float dt = Math.Clamp(deltaTime, 0f, 0.05f);
         _dt = dt;
+        SweepClock += dt;
         _entities.Clear();
         Core.World.Query(in _query, (Entity e) => _entities.Add(e));
         foreach (var e in _entities)
@@ -626,6 +627,19 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// <summary>Last limb sweep segments (tests, debug): from, to.</summary>
     public readonly List<(Vector3D<double> From, Vector3D<double> To)> LastSweeps = new();
 
+    /// <summary>One limb sweep as cast: the segment, its radius, whether it struck anything, and when (<see cref="SweepClock"/>).</summary>
+    public sealed class SweepRecord
+    {
+        public Vector3D<double> From, To;
+        public float Radius, Time;
+        public bool Hit;
+    }
+
+    /// <summary>Recent limb sweeps with their radius and outcome (debug overlay's <c>sweeps</c> layer, tests).</summary>
+    public readonly List<SweepRecord> RecentSweeps = new();
+    /// <summary>Seconds of combat time since start (stamps <see cref="SweepRecord.Time"/>).</summary>
+    public float SweepClock;
+
     private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing, float? radiusOverride = null)
     {
         Vector3 seg = (to - from).ToFloat();
@@ -636,7 +650,11 @@ public sealed partial class CombatActionSystem : EntitySystem
             : atk.Limb is AttackLimb.FootL or AttackLimb.FootR ? UnarmedSweepRadius * 1.75f
             : atk.Limb is AttackLimb.KneeL or AttackLimb.KneeR or AttackLimb.ElbowL or AttackLimb.ElbowR ? UnarmedSweepRadius * 1.4f : UnarmedSweepRadius;
         if (radiusOverride is float ro) radius = ro;
+        var record = new SweepRecord { From = from, To = to, Radius = radius, Time = SweepClock };
+        if (RecentSweeps.Count > 64) RecentSweeps.RemoveAt(0);
+        RecentSweeps.Add(record);
         if (length < 1e-3f || !_damage.Raycast(from, seg / length, length, out var hit, e, radius)) return false;
+        record.Hit = true;
         // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
         // up in the stance (they are in the way at any fighting distance) to the head or body behind them.
         // A counter thrown at a limb goes for the arm itself.

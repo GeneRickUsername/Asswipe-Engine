@@ -241,5 +241,8 @@ public static class StrikeTargetingScenarios
         Report.Check("aim.spot", aimed && spotName == "SolarPlexus", $"aimed {aimed} at {spotName}");
         Report.Check("aim.both-hands", bestL < 0.15f && bestR < 0.15f, $"hand.L {bestL:0.000} m, hand.R {bestR:0.000} m from the spot plus their offsets");
         Report.Check("sweep.both-hands", swept.Contains("hand.L") && swept.Contains("hand.R"), $"swept {string.Join("+", swept)}");
+        // The debug overlay's sweeps layer draws these: every cast is recorded with its radius, stamped with the combat clock.
+        bool recorded = combat.RecentSweeps.Count > 0 && combat.RecentSweeps.TrueForAll(r => r.Radius > 0f && r.Time <= combat.SweepClock);
+        Report.Check("sweep.recorded", recorded, $"{combat.RecentSweeps.Count} sweeps recorded with radius and time");
     }
 }

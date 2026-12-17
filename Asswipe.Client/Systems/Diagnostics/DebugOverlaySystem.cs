@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Overlay;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
@@ -30,7 +31,11 @@ public enum DebugOverlayLayers
     Lanes = 1 << 3,
     /// <summary>Where airborne characters will land (ballistic path from their velocity).</summary>
     Trajectory = 1 << 4,
-    All = Skeleton | Ik | Aim | Lanes | Trajectory,
+    /// <summary>Combat limb sweeps: each cast as a capsule (red when it struck something), fading out over about half a second.</summary>
+    Sweeps = 1 << 5,
+    /// <summary>Second-order dynamics of the soft bones: the pose's tip (dot), the spring's tip (dot), the lag between and a trail.</summary>
+    Springs = 1 << 6,
+    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs,
 }
 
 /// <summary>
@@ -44,6 +49,8 @@ public sealed class DebugOverlaySystem : EntitySystem
 {
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private CombatMovementSystem _movement = default!;
+    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private SecondaryMotionSystem _secondary = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
     public override int Order => -10;
@@ -65,6 +72,18 @@ public sealed class DebugOverlaySystem : EntitySystem
     private static readonly Vector4 LaneArenaEndColor = new(0.4f, 1f, 0.45f, 0.95f);
     private readonly List<(Vector3 Center, Quaternion Rotation, Vector3 HalfExtents)> _laneZones = new();
     private static readonly Vector4 ZoneColor = new(0.6f, 1f, 0.4f, 0.75f);
+    private static readonly Vector4 SweepMissColor = new(1f, 0.9f, 0.3f, 1f);
+    private static readonly Vector4 SweepHitColor = new(1f, 0.2f, 0.2f, 1f);
+    private static readonly Vector4 SpringTargetColor = new(0.4f, 1f, 0.5f, 0.95f);
+    private static readonly Vector4 SpringTipColor = new(1f, 0.45f, 0.9f, 0.95f);
+    /// <summary>Seconds a sweep stays drawn.</summary>
+    public float SweepLife = 0.5f;
+    /// <summary>Points kept in each spring trail.</summary>
+    public int SpringTrailLength = 24;
+    private readonly Dictionary<(Entity Rig, int Index), Queue<Vector3D<double>>> _springTrails = new();
+    private readonly List<(Entity Rig, int Index)> _trailKeys = new();
+    private readonly HashSet<(Entity Rig, int Index)> _trailSeen = new();
+    private Vector3D<double>[] _trailBuffer = new Vector3D<double>[32];
     private static readonly Vector4 TrajectoryColor = new(0.85f, 0.5f, 1f, 0.95f);
 
     private static readonly QueryDescription Rigs = new QueryDescription().WithAll<SkeletonComponent, TransformComponent>();
@@ -81,7 +100,7 @@ public sealed class DebugOverlaySystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|all|off]",
+        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|all|off]",
             "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
@@ -120,6 +139,59 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & (DebugOverlayLayers.Skeleton | DebugOverlayLayers.Ik)) != 0) DrawRigs();
         if ((Layers & DebugOverlayLayers.Aim) != 0) DrawAims();
         if ((Layers & DebugOverlayLayers.Trajectory) != 0) DrawTrajectories();
+        if ((Layers & DebugOverlayLayers.Sweeps) != 0) DrawSweeps();
+        if ((Layers & DebugOverlayLayers.Springs) != 0) DrawSprings(); else _springTrails.Clear();
+    }
+
+    /// <summary>Each recent limb sweep as a capsule: end rings and the four side lines, fading with age; red when it hit.</summary>
+    private void DrawSweeps()
+    {
+        float now = _combat.SweepClock;
+        foreach (var sw in _combat.RecentSweeps)
+        {
+            float age = now - sw.Time;
+            if (age < 0f || age > SweepLife) continue;
+            float fade = 1f - age / SweepLife;
+            var color = (sw.Hit ? SweepHitColor : SweepMissColor) with { W = 0.25f + 0.75f * fade };
+            Vector3 axis = (sw.To - sw.From).ToFloat();
+            float len = axis.Length();
+            Vector3 dir = len > 1e-4f ? axis / len : Vector3.UnitZ;
+            Vector3 u = Vector3.Cross(dir, MathF.Abs(dir.Y) < 0.95f ? Vector3.UnitY : Vector3.UnitX);
+            u = Vector3.Normalize(u);
+            Vector3 v = Vector3.Cross(dir, u);
+            Pen.Circle(sw.From, u, v, sw.Radius, color, 12, 1.5f);
+            Pen.Circle(sw.To, u, v, sw.Radius, color, 12, 1.5f);
+            Pen.Line(sw.From, sw.To, color, 2.5f);
+            foreach (var side in new[] { u, -u, v, -v })
+                Pen.Line(sw.From + (side * sw.Radius).ToDouble(), sw.To + (side * sw.Radius).ToDouble(), color, 1.5f);
+            if (sw.Hit) Pen.Point(sw.To, color, 8f);
+        }
+    }
+
+    /// <summary>Each soft bone's spring: the pose's tip, the spring's tip, a line for the lag and a trail of where the tip has been.</summary>
+    private void DrawSprings()
+    {
+        _trailSeen.Clear();
+        foreach (var (rig, index, head, target, tip, speed) in _secondary.DebugSprings)
+        {
+            var key = (rig, index);
+            _trailSeen.Add(key);
+            if (!_springTrails.TryGetValue(key, out var trail)) _springTrails[key] = trail = new Queue<Vector3D<double>>();
+            trail.Enqueue(tip.ToDouble());
+            while (trail.Count > Math.Max(2, SpringTrailLength)) trail.Dequeue();
+            if (_trailBuffer.Length < trail.Count) _trailBuffer = new Vector3D<double>[trail.Count];
+            int n = 0;
+            foreach (var p in trail) _trailBuffer[n++] = p;
+            Pen.Polyline(_trailBuffer.AsSpan(0, n), SpringTipColor with { W = 0.45f }, 1.5f);
+
+            Pen.Line(head.ToDouble(), tip.ToDouble(), SpringTipColor with { W = 0.6f }, 1.5f);
+            Pen.Line(target.ToDouble(), tip.ToDouble(), Vector4.Lerp(SpringTargetColor, SweepHitColor, Math.Clamp(speed / 3f, 0f, 1f)), 2.5f);
+            Pen.Point(target.ToDouble(), SpringTargetColor, 6f);
+            Pen.Point(tip.ToDouble(), SpringTipColor, 6f);
+        }
+        _trailKeys.Clear();
+        foreach (var k in _springTrails.Keys) if (!_trailSeen.Contains(k)) _trailKeys.Add(k);
+        foreach (var k in _trailKeys) _springTrails.Remove(k);
     }
 
     private void DrawRigs()
