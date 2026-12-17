@@ -27,6 +27,8 @@ public sealed class WeaponDynamicsSystem : EntitySystem
         public WeaponOffset Offset;
         public Vector3 PoseVelocity;
         public float Idle;
+        /// <summary>A parry knocked it off its line and it has not come back yet (its own swing's lag does not count).</summary>
+        public bool Knocked;
     }
 
     private readonly Dictionary<(Entity, bool), Body> _bodies = new();
@@ -43,6 +45,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(key.Item1)) { _dead.Add(key); continue; }
             b.Offset.Step(dt, b.PoseVelocity);
+            if (b.Knocked && b.Offset.OnLine) b.Knocked = false;
             b.PoseVelocity = Vector3.Zero;
             if (b.Offset.Value == Vector3.Zero) { b.Idle += dt; if (b.Idle > 5f) _dead.Add(key); } else b.Idle = 0f;
         }
@@ -64,6 +67,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
     {
         var b = Get(e, left, profile);
         b.Offset.Kick(deltaV);
+        b.Knocked = true;
         b.Idle = 0f;
     }
 
@@ -74,11 +78,10 @@ public sealed class WeaponDynamicsSystem : EntitySystem
     public Vector3 VelocityOf(Entity e, bool left) => _bodies.TryGetValue((e, left), out var b) ? b.Offset.Velocity : Vector3.Zero;
 
     /// <summary>Both hands' weapons are back on their lines.</summary>
-    public bool OnLine(Entity e) =>
-        (!_bodies.TryGetValue((e, true), out var l) || l.Offset.OnLine) && (!_bodies.TryGetValue((e, false), out var r) || r.Offset.OnLine);
+    public bool OnLine(Entity e) => OnLine(e, true) && OnLine(e, false);
 
     /// <summary>The weapon on this side is back on its line.</summary>
-    public bool OnLine(Entity e, bool left) => !_bodies.TryGetValue((e, left), out var b) || b.Offset.OnLine;
+    public bool OnLine(Entity e, bool left) => !_bodies.TryGetValue((e, left), out var b) || !b.Knocked || b.Offset.OnLine;
 
     /// <summary>Seconds the weapon on this side takes to come back on line from its state now.</summary>
     public float TimeToLine(Entity e, bool left) => _bodies.TryGetValue((e, left), out var b) ? WeaponOffsetMath.TimeToLine(b.Offset, Vector3.Zero) : 0f;

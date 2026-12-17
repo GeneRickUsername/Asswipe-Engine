@@ -569,7 +569,13 @@ public sealed partial class CombatActionSystem : EntitySystem
             // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
             // shoulder: a bent arm up close does not count as having landed.
             if (w.Kind == WeaponKind.Unarmed) root = root + (tip - root) * 0.5;
-            if (_lastTip.TryGetValue(e, out var prev) && _dt > 1e-4f) _tipVelocity[e] = ((tipOut - prev) / _dt).ToFloat();
+            if (_lastTip.TryGetValue(e, out var prev) && _dt > 1e-4f)
+            {
+                _tipVelocity[e] = ((tipOut - prev) / _dt).ToFloat();
+                // The attacker's weapon is a second-order system too: its tip's own speed drives the spring (the weapon's response,
+                // r), so a heavy sword trails and whips instead of following the pose rigidly.
+                _dynamics.SetPoseVelocity(e, LeftLimb(atk.Limb), SpringOf(e, w, atk.Limb), _tipVelocity[e]);
+            }
             else _tipVelocity.Remove(e);
             bool hit = Cast(e, ref a, w, atk, root, tipOut, facing);
             if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing);

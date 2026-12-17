@@ -88,6 +88,16 @@ public static class ParryScenarios
             float tLight = WeaponOffsetMath.TimeToLine(Tuned(light), kick), tHeavy = WeaponOffsetMath.TimeToLine(Tuned(heavy), kick);
             Report.Check("spring.heavy-slower", heavy.F < swordProfile.F && swordProfile.F < light.F && tHeavy > tLight,
                 $"same kick: back on line in {tLight:0.00} s (light) vs {tHeavy:0.00} s (heavy)");
+            // The attacker's own swing: a negative response makes the tip trail its pose by about r·ζ/(2πf) times its speed, and the
+            // spring takes it home once the swing is over.
+            var trailing = Tuned(new WeaponSpringProfile(swordProfile.F, swordProfile.Zeta, -0.4f));
+            Vector3 swing = new(10f, 0f, 0f);
+            for (int i = 0; i < 24; i++) trailing.Step(1f / 60f, swing);
+            float trail = trailing.Value.X;
+            float expectedTrail = -0.4f * swordProfile.Zeta / (2f * MathF.PI * swordProfile.F) * swing.X;
+            for (int i = 0; i < 240; i++) trailing.Step(1f / 60f, Vector3.Zero);
+            Report.Check("spring.attacker-trail", trail < -0.03f && MathF.Abs(trail) < MathF.Abs(expectedTrail) * 1.6f && trailing.Value.Length() < 0.01f,
+                $"a 10 m/s swing trails its pose by {-trail:0.000} m (steady state {-expectedTrail:0.000}), home again after: {trailing.Value.Length():0.000} m");
             // Peak displacement of the kick, found by stepping, against the analytic one.
             var probe = Tuned(swordProfile); probe.Kick(kick);
             float peak = 0f;
@@ -103,7 +113,7 @@ public static class ParryScenarios
                 stable &= o.Value.Length() < 0.01f;
             }
             Report.Check("spring.stable", stable, "a 40 m/s kick settles at 50 ms, 200 ms and 1 s steps");
-            var rest = Tuned(swordProfile);
+            var rest = Tuned(new WeaponSpringProfile(swordProfile.F, swordProfile.Zeta, 0f));
             for (int i = 0; i < 60; i++) rest.Step(1f / 60f, new Vector3(3f, 0f, 0f));
             Report.Check("spring.rest", rest.Value == Vector3.Zero && rest.OnLine, "an untouched weapon with a response of 0 stays exactly on its pose");
             var dip = WeaponSpringProfile.Of(new CombatWeaponPrototype { MassKg = 1.5f, SpringResponse = -0.3f });
