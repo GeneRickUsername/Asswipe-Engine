@@ -245,7 +245,7 @@ public static class ParryScenarios
         var trace = new System.Text.StringBuilder();
         var last = (CombatActionState)255;
         bool staggered = false, offLine = false, counterOpen = false, pastLine = false;
-        float peakOffset = 0f, offLineFor = 0f, lockout = 0f, boundFor = 0f; bool defenderHeld = false;
+        float peakOffset = 0f, offLineFor = 0f, lockout = 0f, boundFor = 0f; bool defenderHeld = false, movedApart = false; (Entity Defender, string Node, AttackHeight Want, AttackHeight Used) pickAtParry = default;
         Vector3 spotBefore = Pos(p);
         for (float t = 0; t < 4f; t += ScenarioApp.LastDelta)
         {
@@ -255,6 +255,8 @@ public static class ParryScenarios
             var fa = foe.Get<CombatActionComponent>();
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
             staggered |= fa.State == CombatActionState.Staggered;
+            if (combat.ParryCount > parriesBefore && pickAtParry.Node == null) pickAtParry = combat.LastBlockPick;
+            if (fa.BindTime > 0.4f && !movedApart) { movedApart = true; foeSpot += Vector3.Normalize(foeSpot - spot) * 3f; } // only distance breaks a bind
             if (fa.BindTime > 0f) { lockout = MathF.Max(lockout, fa.BlockedLockout); boundFor += ScenarioApp.LastDelta; defenderHeld |= p.Get<CombatActionComponent>().BindTime > 0f; }
             if (combat.ParryCount > parriesBefore)
             {
@@ -271,8 +273,8 @@ public static class ParryScenarios
         Report.Info($"cross trace: {trace}");
         Report.Info($"cross: foe states {states}; block pick {combat.LastBlockPick.Node} (wanted {combat.LastBlockPick.Want}); parry quality {lp.Quality:0.00}, parried {lp.Parried}, impulse {lp.Impulse:0.0}, " +
             $"tip knocked up to {peakOffset:0.00} m, back on line after {offLineFor:0.00} s (spring said {lp.Recovery:0.00} s), zones {lp.AttackerZone} on {lp.DefenderZone}");
-        Report.Check("play.block-picked", combat.LastBlockPick.Defender == p && combat.LastBlockPick.Node.StartsWith("Block", StringComparison.Ordinal),
-            $"{combat.LastBlockPick.Node} for a {combat.LastBlockPick.Want} blow");
+        Report.Check("play.block-picked", pickAtParry.Defender == p && pickAtParry.Node.StartsWith("Block", StringComparison.Ordinal),
+            $"{pickAtParry.Node} for a {pickAtParry.Want} blow");
         Report.Check("play.parry", combat.ParryCount > parriesBefore && lp.Attacker == foe && lp.Defender == p && lp.Impulse > 0f, $"parries {combat.ParryCount - parriesBefore}, by the player on the foe's blow {lp.Defender == p}");
         Report.Check("play.no-bind", !staggered && !states.ToString().Contains("Bound", StringComparison.Ordinal),
             $"the foe is neither held nor staggered: {states}");
@@ -334,7 +336,7 @@ public static class ParryScenarios
             l.Initialized = true;
         }
         Arm(p); Arm(foe);
-        var swordGap = spot + ahead * 1.25f;
+        var swordGap = spot + ahead * 1.25f;  // moved back once to break the bind
         for (float t = 0; t < 2.5f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
@@ -351,7 +353,7 @@ public static class ParryScenarios
         }
         int bladeBefore = combat.ParryCount;
         int hitsBefore = Sys<DamageSystem>().RecentHits.Count;
-        bool bladeOff = false;
+        bool bladeOff = false, bladeApart = false;
         float bladePeak = 0f;
         var bladeStates = new System.Text.StringBuilder();
         var bladeTrace = new System.Text.StringBuilder();
@@ -366,6 +368,7 @@ public static class ParryScenarios
             var fs = foe.Get<CombatActionComponent>();
             if (fs.State != bladeLast) { bladeStates.Append($"{fs.State}@{t:0.00} "); bladeLast = fs.State; }
             if (bladeTrace.Length < 1200) bladeTrace.Append($"{t:0.00}:{p.Get<CombatActionComponent>().DefendWeight:0.0}/{fs.StateTime:0.00}/{combat.ParryCount - bladeBefore} ");
+            if (fs.BindTime > 0.4f && !bladeApart) { bladeApart = true; swordGap += ahead * 3f; } // only distance breaks a bind
             if (combat.ParryCount > bladeBefore)
             {
                 bladePeak = MathF.Max(bladePeak, combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length());

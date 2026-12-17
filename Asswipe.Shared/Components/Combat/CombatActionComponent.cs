@@ -113,10 +113,13 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public System.Numerics.Vector3 DefendDirection;
     /// <summary>Where a guarding weapon's blade points while it crosses the blow out in front (unit; zero: no weapon crossing).</summary>
     [YamlIgnore] public System.Numerics.Vector3 DefendBlade;
-    /// <summary>Bind lock: seconds left with the two weapons pressed together after a parry. Both fighters hold still (the
-    /// attacker's blow is frozen at the contact, the guard keeps its place); the attacker carries the pending kicks, which are
-    /// let go when it ends.</summary>
+    /// <summary>Bind lock after a parry: seconds the two have been locked (0: not in a bind). Both fighters hold still (the
+    /// attacker's blow is frozen at the contact, the guard keeps its place) until they are too far apart; the attacker carries
+    /// the pending kicks, which are let go when it breaks.</summary>
     [YamlIgnore] public float BindTime;
+    /// <summary>The other fighter of the bind, and where the weapons met (world).</summary>
+    [YamlIgnore] public Entity BindWith;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> BindPoint;
     [YamlIgnore] public Entity BindDefender;
     [YamlIgnore] public bool BindAtkLeft, BindDefLeft;
     [YamlIgnore] public Asswipe.Shared.Combat.WeaponSpringProfile BindAtkSpring, BindDefSpring;
@@ -198,7 +201,7 @@ public struct CombatActionComponent : IComponent
         GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = null; AutoSpot = null;
         Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
-        DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; DefendBlade = default; BindTime = 0f; BindDefender = Entity.Null; QueuedStart = false;
+        DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; DefendBlade = default; BindTime = 0f; BindWith = Entity.Null; BindDefender = Entity.Null; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
         GuardPose = -1; GuardWeapon = null; GuardPoseId = null; GuardLegsId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
         AimLocked = false; AimLockPoint = default; BlockPose = -1; BlockPoseId = null;

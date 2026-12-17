@@ -200,14 +200,17 @@ public sealed partial class CombatActionSystem
         float recovery;
         if (ex.Parried && a.BindTime <= 0f)
         {
-            float bind = BindSeconds * Math.Clamp(0.6f + 0.4f * ex.Quality, 0.6f, 1f);
-            a.BindTime = bind;
+            a.BindTime = 1e-4f;
+            _binds.Add(e);
+            a.BindWith = target;
+            a.BindPoint = hit.Point;
             a.BindDefender = target;
             a.BindAtkLeft = atkLeft; a.BindDefLeft = defLeft;
             a.BindAtkSpring = atkSpring; a.BindDefSpring = defSpring;
             a.BindAtkKick = ex.AttackerKick; a.BindDefKick = ex.DefenderKick;
-            target.Get<CombatActionComponent>().BindTime = bind;
-            recovery = bind + 0.25f;
+            ref var ba = ref target.Get<CombatActionComponent>();
+            ba.BindTime = 1e-4f; ba.BindWith = e; ba.BindPoint = hit.Point;
+            recovery = 0.5f;
         }
         else
         {
@@ -280,24 +283,39 @@ public sealed partial class CombatActionSystem
         return true;
     }
 
-    /// <summary>How long a parried blow stays locked against the guard (s) at full quality.</summary>
-    public const float BindSeconds = 0.5f;
+    /// <summary>The bodies' distance (m) past which a bind breaks. Only moving apart breaks it.</summary>
+    public const float BindBreakDistance = 2.6f;
 
-    /// <summary>Counts a bind down; the attacker's end lets go of the kicks held back at the contact.</summary>
+    private readonly HashSet<Entity> _binds = new();
+    /// <summary>The attackers whose blows are held in a bind right now (their partner is <c>BindWith</c>); for the debug overlay.</summary>
+    public IReadOnlyCollection<Entity> Binds => _binds;
+
+    /// <summary>Whether <paramref name="e"/> is locked in a bind.</summary>
+    public bool InBind(Entity e) => SkeletonHierarchy.IsAlive(e) && e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().BindTime > 0f;
+
+    /// <summary>Times a bind and breaks it when the fighters have moved too far apart (or one went down or died). The
+    /// attacker's end lets go of the kicks held back at the contact.</summary>
     private void StepBind(Entity e, ref CombatActionComponent a, float dt)
     {
-        a.BindTime -= dt;
-        if (a.BindTime > 0f) return;
+        a.BindTime += dt;
+        var other = a.BindWith;
+        bool broken = !SkeletonHierarchy.IsAlive(other) || !other.Has<TransformComponent>() || !other.Has<CombatActionComponent>()
+            || a.State == CombatActionState.Staggered || other.Get<CombatActionComponent>().State == CombatActionState.Staggered
+            || (e.Get<TransformComponent>().Position - other.Get<TransformComponent>().Position).Length > BindBreakDistance;
+        if (!broken) return;
         a.BindTime = 0f;
+        a.BindWith = Entity.Null;
+        _binds.Remove(e);
         var d = a.BindDefender;
         a.BindDefender = Entity.Null;
+        if (SkeletonHierarchy.IsAlive(other) && other.Has<CombatActionComponent>())
+        {
+            ref var oa = ref other.Get<CombatActionComponent>();
+            oa.BindTime = 0f; oa.BindWith = Entity.Null; _binds.Remove(other);
+        }
         if (d == Entity.Null) return;
         _dynamics.Kick(e, a.BindAtkLeft, a.BindAtkSpring, a.BindAtkKick);
-        if (SkeletonHierarchy.IsAlive(d))
-        {
-            _dynamics.Kick(d, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
-            if (d.Has<CombatActionComponent>()) d.Get<CombatActionComponent>().BindTime = 0f;
-        }
+        if (SkeletonHierarchy.IsAlive(d)) _dynamics.Kick(d, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
     }
 
     /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no
