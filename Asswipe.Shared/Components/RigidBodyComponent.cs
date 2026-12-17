@@ -18,4 +18,7 @@ public struct RigidBodyComponent : IComponent
     public Vector3 Dimensions;
     public float Mass;
     public float SpeculativeMargin;
+
+    /// <summary>Compound bodies: centre of mass in the body's local frame (Bepu recentres compounds on it); the transform stays at the origin of the entity.</summary>
+    public Vector3 CenterOfMass;
 }

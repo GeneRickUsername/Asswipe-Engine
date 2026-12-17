@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
@@ -20,7 +20,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
-/// Drives the "ColliderEditor" screen (Editor Selector > Skeleton Collider Editor).
+/// Drives the "ColliderEditor" screen (Editor Selector > Collider Editor).
 ///
 /// <para>Loads an entity prototype with a skeleton into an isolated preview and edits a <see cref="RagdollProfilePrototype"/>
 /// for it: one collider per bone (capsule, sphere, box or cylinder) with offset, rotation, per-axis scale, hit zone, mass
@@ -35,7 +35,7 @@ namespace Asswipe.Client.Systems.Editor;
 ///
 /// Runs at Main / -60 like the Animation Editor.
 /// </summary>
-public sealed class ColliderEditorSystem : EntitySystem
+public sealed partial class ColliderEditorSystem : EntitySystem
 {
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
@@ -117,6 +117,13 @@ public sealed class ColliderEditorSystem : EntitySystem
             Handle(action, widget, text);
         }
 
+        if (_shapeMode)
+        {
+            UpdateShapes();
+            if (_uiDirty) RefreshUi();
+            return;
+        }
+
         if (SkeletonHierarchy.IsAlive(_view.Preview) && !_rigReady) TryInitializeRig();
 
         _view.UpdateCamera();
@@ -148,6 +155,9 @@ public sealed class ColliderEditorSystem : EntitySystem
         _selectedLabel = Proto.FindWidget(root, "SelectedLabel");
         _profileInput = Proto.FindWidget(root, "ProfileIdInput");
         _stepButton = Proto.FindWidget(root, "StepButton");
+        _modeButton = Proto.FindWidget(root, "ModeButton");
+        _spaceButton = Proto.FindWidget(root, "GizmoSpaceButton");
+        _addButton = Proto.FindWidget(root, "AddBodyButton");
         _boneMarkers.Clear();
 
         _protoIds.Clear();
@@ -171,11 +181,15 @@ public sealed class ColliderEditorSystem : EntitySystem
         _root = _overlay = _status = _protoLabel = _profileLabel = _boneLabel = _bodyLabel = _propLabel = _valueLabel = _selectedLabel = _profileInput = _stepButton = Entity.Null;
         _boneMarkers.Clear();
         _rigReady = false;
+        _shapeMode = false;
+        _modeOverride = null;
+        _modeButton = _spaceButton = _addButton = Entity.Null;
     }
 
     private void LoadPrototype(string id)
     {
         StopSimulation();
+        _shapeMode = false;
         if (!_view.LoadPreview(id, out string error)) { SetStatus(error); return; }
         _protoIndex = Math.Max(0, _protoIds.IndexOf(id));
         _rigReady = false;
@@ -183,6 +197,8 @@ public sealed class ColliderEditorSystem : EntitySystem
         _boneLookup.Clear();
         _selected = -1;
         _hovered = -1;
+
+        if (LoadShapesFor(id)) return;
 
         // The prototype's own profile (Ragdoll component), else "<Prototype>Ragdoll".
         string profileId = _view.PrototypeRagdollProfile(id) ?? id + "Ragdoll";
@@ -246,6 +262,7 @@ public sealed class ColliderEditorSystem : EntitySystem
     public void Handle(string action, Entity widget = default, string text = "")
     {
         _uiDirty = true;
+        if (HandleShapes(action, text)) return;
         switch (action)
         {
             case "col:proto-prev":
@@ -462,35 +479,13 @@ public sealed class ColliderEditorSystem : EntitySystem
 
     private void RebuildProps()
     {
+        if (_shapeMode) { RebuildShapeProps(); return; }
         _props.Clear();
         if (_selected >= 0 && _selected < _working.Bodies.Count)
         {
             var b = _working.Bodies[_selected];
             var j = b.Joint;
-            _props.Add(new Prop("Shape", () => b.Shape.ToString(), d => b.Shape = Cycle(b.Shape, d)));
-            _props.Add(new Prop("Hit zone", () => b.Zone.ToString(), d => b.Zone = Cycle(b.Zone, d)));
-            if (b.Shape == ColliderShapeKind.Box)
-            {
-                _props.Add(new Prop("Size X", () => M(b.Size.X), d => b.Size.X = MathF.Max(0.005f, b.Size.X + d * LengthStep)));
-                _props.Add(new Prop("Size Y", () => M(b.Size.Y), d => b.Size.Y = MathF.Max(0.005f, b.Size.Y + d * LengthStep)));
-                _props.Add(new Prop("Size Z", () => M(b.Size.Z), d => b.Size.Z = MathF.Max(0.005f, b.Size.Z + d * LengthStep)));
-            }
-            else
-            {
-                _props.Add(new Prop("Radius", () => M(b.Radius), d => b.Radius = MathF.Max(0.005f, b.Radius + d * LengthStep)));
-                if (b.Shape != ColliderShapeKind.Sphere)
-                    _props.Add(new Prop("Length", () => M(b.Length), d => b.Length = MathF.Max(0f, b.Length + d * LengthStep)));
-            }
-            _props.Add(new Prop("Offset X", () => M(b.Offset.X), d => b.Offset.X += d * LengthStep));
-            _props.Add(new Prop("Offset Y", () => M(b.Offset.Y), d => b.Offset.Y += d * LengthStep));
-            _props.Add(new Prop("Offset Z", () => M(b.Offset.Z), d => b.Offset.Z += d * LengthStep));
-            foreach (var (axisName, axis) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
-            {
-                _props.Add(new Prop($"Rotate {axisName}", () => FormatEuler(b.Rotation),
-                    d => b.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(axis, d * AngleStep * MathF.PI / 180f), b.Rotation))));
-            }
-            _props.Add(new Prop("Scale (all)", () => $"[{b.Scale.X:0.00} {b.Scale.Y:0.00} {b.Scale.Z:0.00}]", d => b.Scale = Vector3.Max(new Vector3(0.05f), b.Scale * (1f + d * (_coarse ? 0.1f : 0.025f)))));
-            _props.Add(new Prop("Scale Y (length)", () => $"{b.Scale.Y:0.00}", d => b.Scale.Y = MathF.Max(0.05f, b.Scale.Y + d * (_coarse ? 0.1f : 0.025f))));
+            AddShapeProps(b, includeZone: true);
             _props.Add(new Prop("Mass share", () => $"{b.MassFraction:0.000} ({b.MassFraction * _working.TotalMass:0.0} kg)", d => b.MassFraction = MathF.Max(0f, b.MassFraction + d * FractionStep)));
             _props.Add(new Prop("Joint", () => j.Kind.ToString(), d => j.Kind = Cycle(j.Kind, d)));
             switch (j.Kind)
@@ -514,6 +509,35 @@ public sealed class ColliderEditorSystem : EntitySystem
         _props.Add(new Prop("Friction", () => $"{_working.Friction:0.00}", d => _working.Friction = Math.Clamp(_working.Friction + d * 0.05f, 0f, 2f)));
         _propIndex = Math.Clamp(_propIndex, 0, _props.Count - 1);
         _uiDirty = true;
+    }
+
+    /// <summary>Shape, size, offset, rotation and scale properties shared by bone colliders and entity shapes.</summary>
+    private void AddShapeProps(BoneColliderDefinition b, bool includeZone)
+    {
+        _props.Add(new Prop("Shape", () => b.Shape.ToString(), d => b.Shape = Cycle(b.Shape, d)));
+        if (includeZone) _props.Add(new Prop("Hit zone", () => b.Zone.ToString(), d => b.Zone = Cycle(b.Zone, d)));
+        if (b.Shape == ColliderShapeKind.Box)
+        {
+            _props.Add(new Prop("Size X", () => M(b.Size.X), d => b.Size.X = MathF.Max(0.005f, b.Size.X + d * LengthStep)));
+            _props.Add(new Prop("Size Y", () => M(b.Size.Y), d => b.Size.Y = MathF.Max(0.005f, b.Size.Y + d * LengthStep)));
+            _props.Add(new Prop("Size Z", () => M(b.Size.Z), d => b.Size.Z = MathF.Max(0.005f, b.Size.Z + d * LengthStep)));
+        }
+        else
+        {
+            _props.Add(new Prop("Radius", () => M(b.Radius), d => b.Radius = MathF.Max(0.005f, b.Radius + d * LengthStep)));
+            if (b.Shape != ColliderShapeKind.Sphere)
+                _props.Add(new Prop("Length", () => M(b.Length), d => b.Length = MathF.Max(0f, b.Length + d * LengthStep)));
+        }
+        _props.Add(new Prop("Offset X", () => M(b.Offset.X), d => b.Offset.X += d * LengthStep));
+        _props.Add(new Prop("Offset Y", () => M(b.Offset.Y), d => b.Offset.Y += d * LengthStep));
+        _props.Add(new Prop("Offset Z", () => M(b.Offset.Z), d => b.Offset.Z += d * LengthStep));
+        foreach (var (axisName, axis) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
+        {
+            _props.Add(new Prop($"Rotate {axisName}", () => FormatEuler(b.Rotation),
+                d => b.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(axis, d * AngleStep * MathF.PI / 180f), b.Rotation))));
+        }
+        _props.Add(new Prop("Scale (all)", () => $"[{b.Scale.X:0.00} {b.Scale.Y:0.00} {b.Scale.Z:0.00}]", d => b.Scale = Vector3.Max(new Vector3(0.05f), b.Scale * (1f + d * (_coarse ? 0.1f : 0.025f)))));
+        _props.Add(new Prop("Scale Y (length)", () => $"{b.Scale.Y:0.00}", d => b.Scale.Y = MathF.Max(0.05f, b.Scale.Y + d * (_coarse ? 0.1f : 0.025f))));
     }
 
     private static readonly Vector3[] Axes = { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ };
@@ -714,6 +738,7 @@ public sealed class ColliderEditorSystem : EntitySystem
     private void RefreshUi()
     {
         _uiDirty = false;
+        if (_shapeMode) { RefreshShapesUi(); return; }
         SetText(_status, _statusText);
         SetText(_protoLabel, _view.PreviewPrototype.Length > 0 ? _view.PreviewPrototype : "(none)");
         SetText(_profileLabel, _working.ID + (_dirty ? " *" : ""));

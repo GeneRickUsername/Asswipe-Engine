@@ -2,6 +2,8 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using BepuPhysics;
@@ -23,6 +25,10 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 
     private readonly QueryDescription _physicsUpdateQueryDesc = new QueryDescription()
         .WithAll<RigidBodyComponent, TransformComponent>();
+
+    private readonly QueryDescription _staticColliderQueryDesc = new QueryDescription()
+        .WithAll<ColliderSetComponent, TransformComponent>()
+        .WithNone<RigidBodyComponent>();
 
     public override ExecutionPhase Phase => ExecutionPhase.Physics;
 
@@ -79,6 +85,17 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
     }
 
     [Event]
+    public void OnColliderSetRemoved(ref ComponentRemovedEvent ev)
+    {
+        if (ev.ComponentType != typeof(ColliderSetComponent) || !ev.Entity.Has<ColliderSetComponent>()) return;
+        var set = ev.Entity.Get<ColliderSetComponent>();
+        if (!set.StaticCreated) return;
+        RemoveStatic(set.StaticHandle);
+        set.StaticCreated = false;
+        SetComponent(ev.Entity, set);
+    }
+
+    [Event]
     public void OnDestroy(ref ComponentRemovedEvent ev)
     {
         if (ev.ComponentType != typeof(RigidBodyComponent) || !ev.Entity.Has<RigidBodyComponent>())
@@ -106,10 +123,30 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             float speculativeMargin = body.SpeculativeMargin > 0f ? body.SpeculativeMargin : 0.05f;
             var pose = new RigidPose(transform.Position.ToFloat(), transform.Rotation);
 
+            if (body.ShapeKind == RigidBodyShapeKind.Compound)
+            {
+                // Several shapes from the entity's collider set in one compound body.
+                var set = entity.Has<ColliderSetComponent>() ? Proto.TryIndex<ColliderSetPrototype>(entity.Get<ColliderSetComponent>().Set) : null;
+                if (set == null || set.Colliders.Count == 0) return;
+                body.Handle = AddCompoundBody(set, pose, transform.Scale, body.MotionKind == RigidBodyMotionKind.Kinematic, speculativeMargin, out body.CenterOfMass);
+                body.IsCreated = true;
+                return;
+            }
+
             BodyDescription bodyDescription = CreateBodyDescription(ref body, pose, mass, speculativeMargin);
 
             body.Handle = _physics.Simulation.Bodies.Add(bodyDescription);
             body.IsCreated = true;
+        });
+
+        // Static meshes: a collider set with no rigid body becomes one static compound collider.
+        Core.World.Query(in _staticColliderQueryDesc, (Entity entity, ref ColliderSetComponent set, ref TransformComponent transform) =>
+        {
+            if (set.StaticCreated) return;
+            var proto = Proto.TryIndex<ColliderSetPrototype>(set.Set);
+            if (proto == null || proto.Colliders.Count == 0) return;
+            set.StaticHandle = AddStaticCollider(proto, transform.Position.ToFloat(), transform.Rotation, transform.Scale);
+            set.StaticCreated = true;
         });
 
         // =========================================================================
@@ -133,7 +170,8 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             if (!bodyRef.Awake && body.MotionKind == RigidBodyMotionKind.Dynamic)
                 return;
 
-            transform.Position = bodyRef.Pose.Position.ToDouble();
+            // Compound bodies sit at their centre of mass; the entity origin is that point moved back.
+            transform.Position = (bodyRef.Pose.Position - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation)).ToDouble();
             transform.Rotation = bodyRef.Pose.Orientation;
 
             if (!entity.Has<TransformDirtyComponent>())
