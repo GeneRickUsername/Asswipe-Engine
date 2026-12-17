@@ -108,10 +108,11 @@ public sealed partial class CombatActionSystem
         if (nearest == Entity.Null) dist = -1f;
 
         _pickPool.Clear();
-        // Someone lying on the floor in front: any press is a kick at them, whichever button (fists don't reach the floor).
+        // Someone lying on the floor in front: any press is a kick at them, whichever button (fists don't reach the floor),
+        // from this pose's pool or else the guard's (a punch's recovery or the alternate guard only lead on to punches).
         if (down)
-            foreach (int i in candidates)
-                if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR }) _pickPool.Add(i);
+            foreach (int i in candidates.Concat(PressPool(w, GuardIndex(w))))
+                if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && !_pickPool.Contains(i)) _pickPool.Add(i);
         if (_pickPool.Count == 0)
             foreach (int i in candidates)
                 if (i >= 0 && i < w.Moves.Count && w.InputOf(w.Moves[i]) == input) _pickPool.Add(i);

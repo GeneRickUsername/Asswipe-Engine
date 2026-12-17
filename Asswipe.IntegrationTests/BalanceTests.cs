@@ -195,7 +195,9 @@ public sealed class BeatdownTests : IClassFixture<BeatdownRun>
 
     [Fact] public void ArenaLoadsWithFoes() { _run.Assert("arena"); _run.Assert("foes"); }
 
-    [Fact] public void FoeBeatsDownThePlayer() { _run.Assert("player.targeted"); _run.Assert("player.closes-in"); _run.Assert("player.kicked"); }
+    [Fact] public void FoeKeepsItsDistance() { _run.Assert("keep.backs-off"); _run.Assert("keep.distance"); _run.Assert("keep.steps-in"); }
+
+    [Fact] public void FoeBeatsDownThePlayer() { _run.Assert("player.targeted"); _run.Assert("player.closes-in"); _run.Assert("player.kicked"); _run.Assert("player.stays-up"); }
 
     [Fact] public void BeatdownKicksLand() => _run.Assert("player.lands");
 

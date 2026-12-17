@@ -359,6 +359,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     {
         Weights(action, out _, out float strike, out _);
         if (!TryStrikeBones(rig, attack, strike, StrikeRootBone(limb.Bone), limb.Bone, out root, out tip)) return false;
+        // A kick at a body on the floor comes down onto it (as the posed leg does): the foot's sweep is lowered the same
+        // way, worked from the hip, and the shin behind it goes down with it.
+        if (limb.Bone == EffectorBone(attack.Limb) && attack.Limb is AttackLimb.FootL or AttackLimb.FootR
+            && TryStrikeBones(rig, attack, strike, RootBone(attack.Limb), limb.Bone, out var hip, out var foot))
+        {
+            var lowered = foot;
+            if (LowerOntoDown(rig, attack, hip, ref lowered)) { var drop = lowered - foot; tip += drop; root += drop; }
+        }
         if (action.PoseAim && CombatActionSystem.Steerable(limb.Bone))
         {
             float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);

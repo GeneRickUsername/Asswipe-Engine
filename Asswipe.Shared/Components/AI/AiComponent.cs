@@ -65,6 +65,14 @@ public struct AiComponent : IComponent
     /// <summary>Distance (m, centre to centre) it closes to before striking; it runs when further than <see cref="RunDistance"/>.</summary>
     public float AttackRange;
     public float RunDistance;
+    /// <summary>The band (m, centre to centre) it keeps from a target on its feet while fighting it: further than
+    /// <see cref="KeepDistanceMax"/> it steps in, closer than <see cref="KeepDistanceMin"/> it steps back, in between it
+    /// holds its ground, so it isn't in the target's face. Both 0 = off (it closes to <see cref="AttackRange"/>).</summary>
+    public float KeepDistanceMin;
+    public float KeepDistanceMax;
+    /// <summary>The same for a body lying on the floor (m, to its pelvis): close enough for a kick to come down on it,
+    /// without standing on it (and tripping over it). 0 = off.</summary>
+    public float BeatdownKeepDistance;
     /// <summary>Seconds between its attacks (randomised between the two).</summary>
     public float AttackIntervalMin;
     public float AttackIntervalMax;
@@ -114,6 +122,9 @@ public struct AiComponent : IComponent
         MemorySeconds = 12f;
         AttackRange = 1.05f;
         RunDistance = 4f;
+        KeepDistanceMin = 0.7f;
+        KeepDistanceMax = 0.8f;
+        BeatdownKeepDistance = 0.6f;
         AttackIntervalMin = 0.5f;
         AttackIntervalMax = 1.2f;
         ReactionTime = 0.12f;
@@ -121,7 +132,7 @@ public struct AiComponent : IComponent
         TurnRate = 360f;
         Aggression = 0.5f;
         Beatdown = true;
-        BeatdownRange = 1.0f;
+        BeatdownRange = 0.95f;
         BeatdownIntervalMin = 0.35f;
         BeatdownIntervalMax = 0.8f;
         BeatdownSeconds = 8f;

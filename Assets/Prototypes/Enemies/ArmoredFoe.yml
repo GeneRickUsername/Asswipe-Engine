@@ -52,6 +52,8 @@
     viewAngle: 55
     scanSweep: 70
     attackRange: 1.05
+    keepDistanceMin: 0.7 # the band (m) it holds from a target on its feet: steps back inside it, in past it
+    keepDistanceMax: 0.8
     reactionTime: 0.12
     guardChance: 0.7
     aggression: 0.8
