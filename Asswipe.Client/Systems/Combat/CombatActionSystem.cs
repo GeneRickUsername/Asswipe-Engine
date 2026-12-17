@@ -272,7 +272,12 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         // A strike that is out is committed to its line: the body doesn't turn after an opponent who slips it.
         if (e.Has<CombatMovementComponent>())
-            e.Get<CombatMovementComponent>().Committed = a.State is CombatActionState.Active or CombatActionState.Recovery;
+        {
+            ref var cm = ref e.Get<CombatMovementComponent>();
+            cm.Committed = a.State is CombatActionState.Active or CombatActionState.Recovery;
+            // The bumper between characters grows with the weapon held (a spear keeps more room than fists).
+            cm.WeaponBumperReach = weapon != null ? MeleeLengthOf(weapon) : 0f;
+        }
 
         // A press just after a parry is a riposte with the hand that parried (or the free hand, unarmed).
         if ((intent.Attack || intent.Heavy) && TryCounter(e, ref a, weapon, intent)) return;

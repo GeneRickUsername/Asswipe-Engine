@@ -317,6 +317,9 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float ClinchYaw;
     /// <summary>Bumper radius multiplier while clinched (tighter: the two stand closer than the stance would).</summary>
     [YamlIgnore] public float BumperScale = 1f;
+    /// <summary>How far the wielded weapon reaches past the hand (m), set by the combat layer; the character's bumper grows
+    /// with it (see <c>CombatMovementSystem.BumperWeaponShare</c>) so a long blade keeps its wielder's neighbours out of its arc.</summary>
+    [YamlIgnore] public float WeaponBumperReach;
     /// <summary>Set by the combat layer while a strike is out (active, recovering, bound): the facing is committed to it
     /// and squaring up doesn't turn the body after an opponent who moves off the line.</summary>
     [YamlIgnore] public bool Committed;
