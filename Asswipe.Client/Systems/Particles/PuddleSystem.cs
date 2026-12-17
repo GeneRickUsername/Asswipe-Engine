@@ -28,8 +28,8 @@ namespace Asswipe.Client.Systems.Particles;
 /// barely changes it, and the other way round.</item>
 /// <item><b>Evaporation</b>: a puddle holding less than <see cref="TinyLitres"/> dries up within
 /// <see cref="TinyDrySeconds"/> unless more lands in it, and a drop smaller than <see cref="MinPuddleLitres"/> that lands
-/// on bare ground just soaks in. Many tiny puddles cost the most (every pair is checked for merging each frame) and are
-/// barely seen.</item>
+/// on bare ground just soaks in. Many tiny puddles cost the most (merging checks them against their neighbours each frame) and are
+/// barely seen; a smaller puddle dries up sooner. Touching puddles are found through a flat grid, not by checking every pair.</item>
 /// </list>
 /// <see cref="PuddleRenderPass"/> draws them (a 256x256 shape texture scaled to the radius, its edge roughed up by noise).
 /// A map loading or unloading clears them. <c>puddles [clear|pour &lt;who&gt; &lt;fluid&gt; [litres]]</c> in the console.
@@ -47,11 +47,11 @@ public sealed class PuddleSystem : EntitySystem
     /// <summary>Most puddles at once: past it, new fluid joins the nearest puddle, and failing that the smallest goes.</summary>
     public int MaxPuddles { get; set; } = 256;
     /// <summary>A puddle holding less than this (litres) evaporates.</summary>
-    public float TinyLitres { get; set; } = 0.015f;
-    /// <summary>Seconds a tiny puddle takes to dry up from <see cref="TinyLitres"/> (a smaller one, less).</summary>
-    public float TinyDrySeconds { get; set; } = 3f;
+    public float TinyLitres { get; set; } = 0.03f;
+    /// <summary>Seconds a puddle takes to dry up from <see cref="TinyLitres"/>; a smaller one dries in proportionally less.</summary>
+    public float TinyDrySeconds { get; set; } = 10f;
     /// <summary>A drop carrying less than this (litres) that lands outside every puddle soaks in instead of starting one.</summary>
-    public float MinPuddleLitres { get; set; } = 0.0004f;
+    public float MinPuddleLitres { get; set; } = 0.001f;
     /// <summary>Seconds for a puddle to spread most of the way (63%) out to the size its volume covers.</summary>
     public float SpreadTime { get; set; } = 1.5f;
     /// <summary>Film thickness (m) of a fluid with no prototype.</summary>
@@ -68,6 +68,11 @@ public sealed class PuddleSystem : EntitySystem
     private readonly List<Entity> _puddles = new();
     private readonly List<Entity> _scratch = new();
     private GpuPuddle[] _gpu = new GpuPuddle[PuddleRenderPass.MaxPuddlesPerFrame];
+    /// <summary>Edge of a cell of the grid that finds touching puddles (m).</summary>
+    private const float CellSize = 0.5f;
+    private readonly Dictionary<long, List<int>> _grid = new();
+    private readonly Stack<List<int>> _cellPool = new();
+    private readonly List<int> _candidates = new();
     private readonly Random _rng = new(4242);
 
     /// <summary>Live puddles (tests, console).</summary>
@@ -205,29 +210,88 @@ public sealed class PuddleSystem : EntitySystem
         }
     }
 
-    /// <summary>Joins every pair of puddles that touch, until none do.</summary>
+    /// <summary>
+    /// Joins every pair of puddles that touch, until none do. Puddles are binned into a flat grid by the cells their
+    /// circle covers, so each one is only tested against its neighbours (not every other puddle).
+    /// </summary>
     private void MergeTouching()
     {
+        if (_puddles.Count < 2) return;
+        var gone = new bool[_puddles.Count];
         bool merged = true;
         int guard = 0;
         while (merged && guard++ < 8)
         {
             merged = false;
+            BuildGrid(gone);
             for (int i = 0; i < _puddles.Count; i++)
             {
-                for (int j = i + 1; j < _puddles.Count; j++)
+                if (gone[i]) continue;
+                CollectNear(i, gone);
+                foreach (int j in _candidates)
                 {
+                    if (gone[j] || gone[i]) continue;
                     ref var a = ref _puddles[i].Get<PuddleComponent>();
                     ref var b = ref _puddles[j].Get<PuddleComponent>();
                     if (MathF.Abs(a.Center.Y - b.Center.Y) > MergeHeight) continue;
                     if (Flat(a.Center - b.Center).Length() >= a.Radius + b.Radius) continue;
-                    Merge(_puddles[i], _puddles[j]);
-                    _puddles.RemoveAt(j);
-                    j--;
+                    // The lower index keeps the merged puddle, as before.
+                    int keep = Math.Min(i, j), drop = Math.Max(i, j);
+                    Merge(_puddles[keep], _puddles[drop]);
+                    gone[drop] = true;
                     merged = true;
                 }
             }
+            if (!merged) break;
+            for (int i = _puddles.Count - 1; i >= 0; i--)
+                if (gone[i]) { _puddles.RemoveAt(i); }
+            gone = new bool[_puddles.Count];
         }
+        // Puddles flagged in a last pass that still had merges pending were removed above; nothing is left flagged.
+    }
+
+    private static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
+
+    private void BuildGrid(bool[] gone)
+    {
+        foreach (var list in _grid.Values) { list.Clear(); _cellPool.Push(list); }
+        _grid.Clear();
+        for (int i = 0; i < _puddles.Count; i++)
+        {
+            if (gone[i]) continue;
+            ref readonly var p = ref _puddles[i].Get<PuddleComponent>();
+            Cells(p, out int x0, out int x1, out int z0, out int z1);
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    long k = Key(x, z);
+                    if (!_grid.TryGetValue(k, out var list))
+                        _grid[k] = list = _cellPool.Count > 0 ? _cellPool.Pop() : new List<int>();
+                    list.Add(i);
+                }
+        }
+    }
+
+    private static void Cells(in PuddleComponent p, out int x0, out int x1, out int z0, out int z1)
+    {
+        float r = MathF.Max(p.Radius, 0.01f);
+        x0 = (int)MathF.Floor((p.Center.X - r) / CellSize);
+        x1 = (int)MathF.Floor((p.Center.X + r) / CellSize);
+        z0 = (int)MathF.Floor((p.Center.Z - r) / CellSize);
+        z1 = (int)MathF.Floor((p.Center.Z + r) / CellSize);
+    }
+
+    /// <summary>Fills <see cref="_candidates"/> with the other puddles that share a cell with puddle <paramref name="i"/>.</summary>
+    private void CollectNear(int i, bool[] gone)
+    {
+        _candidates.Clear();
+        ref readonly var p = ref _puddles[i].Get<PuddleComponent>();
+        Cells(p, out int x0, out int x1, out int z0, out int z1);
+        for (int x = x0; x <= x1; x++)
+            for (int z = z0; z <= z1; z++)
+                if (_grid.TryGetValue(Key(x, z), out var list))
+                    foreach (int j in list)
+                        if (j != i && !gone[j] && !_candidates.Contains(j)) _candidates.Add(j);
     }
 
     /// <summary>Pours <paramref name="from"/> into <paramref name="into"/> and removes it.</summary>
