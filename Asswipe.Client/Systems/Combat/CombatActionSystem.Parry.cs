@@ -71,6 +71,8 @@ public sealed partial class CombatActionSystem
 
     private readonly Dictionary<string, Entity> _clashBones = new(StringComparer.Ordinal);
     private bool _sendingParryEvent;
+    /// <summary>The blow being resolved met the defender's wielded blade (not just the body or arm).</summary>
+    private bool _bladeContact;
 
     /// <summary>The weapon's spring profile for this fighter's arm.</summary>
     public WeaponSpringProfile SpringOf(Entity e, CombatWeaponPrototype w, AttackLimb limb) =>
@@ -112,9 +114,10 @@ public sealed partial class CombatActionSystem
         bool midMove = ta.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         bool limbOut = midMove && DefenseBlocks(ta) && ta.DefendWeight >= BlockMeetRaise && IsLeftBone(hit.Bone) == ta.DefendSide > 0f;
         bool meeting = (ta.Blocking && ta.GuardRaise >= BlockMeetRaise) || limbOut;
+        bool armedBlade = DefenderGuard(target) is { } gw0 && gw0.Kind != WeaponKind.Unarmed;
         bool checkedLeg = ta.Defense == AutoDefense.Check && meeting && IsLeg(hit.Bone);
         bool intercepted = ta.Defense == AutoDefense.Intercept && meeting && onArm && frontal;
-        if (outcome == DefenseOutcome.None && (checkedLeg || intercepted)) outcome = DefenseOutcome.Blocked;
+        if (outcome == DefenseOutcome.None && (checkedLeg || intercepted || (_bladeContact && armedBlade))) outcome = DefenseOutcome.Blocked;
         if (outcome is not (DefenseOutcome.Blocked or DefenseOutcome.Parried or DefenseOutcome.GuardBroken)) return false;
 
         Vector3 dir = input.Direction;
@@ -137,8 +140,8 @@ public sealed partial class CombatActionSystem
         bool armed = guardW != null && guardW.Kind != WeaponKind.Unarmed;
         // A weapon in the guarding hand is out in front of that arm: a blow that meets the arm there has met the weapon first.
         var guardNode = BlockNodeOf(target, ta);
-        bool weaponArmLeft = guardNode != null ? LeftLimb(guardNode.Limb) : false;
-        bool onWeaponArm = armed && onArm && !checkedLeg && IsLeftBone(hit.Bone) == weaponArmLeft && (ta.Defense == AutoDefense.Intercept || ta.Blocking);
+        bool weaponArmLeft = guardNode != null ? LeftLimb(guardNode.Limb) : IsLeftBone(hit.Bone);
+        bool onWeaponArm = armed && onArm && !checkedLeg && IsLeftBone(hit.Bone) == weaponArmLeft && (ta.Defense == AutoDefense.Intercept || ta.Blocking || _bladeContact);
         bool onWeapon = armed && (detail.Rail != null || onWeaponArm) && !checkedLeg;
         bool defenderFlesh = !onWeapon;
         ZoneKind aZone = WeaponZones.StrikeZone(w, atk);
@@ -156,7 +159,9 @@ public sealed partial class CombatActionSystem
         float weight = intercepting ? ta.DefendWeight : ta.GuardRaise;
         float velocity = intercepting ? ta.DefendVelocity : 0f;
         float timing = ParryMath.Timing(weight, velocity, BlockMeetRaise);
-        if (timing <= 0f || (!intercepting && !(ta.Blocking && ta.GuardRaise >= BlockMeetRaise))) return false;
+        // Blades that cross are in contact whatever either was doing: the weapons meet, and who is the faster and stronger decides.
+        if (_bladeContact) timing = MathF.Max(timing, 0.8f);
+        else if (timing <= 0f || (!intercepting && !(ta.Blocking && ta.GuardRaise >= BlockMeetRaise))) return false;
         float placement = detail.Rail != null || (onArm && frontal) || checkedLeg ? 1f : 0.8f;
         float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, LimbOf(atk.Limb)) * (a.HeavyAttack ? HeavyPowerScale : 1f);
         Limb holdLimb = checkedLeg ? (IsLeftBone(hit.Bone) ? Limb.LegL : Limb.LegR) : (guardBone.EndsWith(".L", StringComparison.Ordinal) ? Limb.ArmL : Limb.ArmR);
@@ -256,6 +261,11 @@ public sealed partial class CombatActionSystem
         return true;
     }
 
+    /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no
+    /// melee blade. The guard puts the middle of this on the blow, not the hand.</summary>
+    public float GuardBladeLength(Entity e) =>
+        DefenderGuard(e) is { } g && g.Kind != WeaponKind.Unarmed ? MeleeLengthOf(g) : 0f;
+
     /// <summary>Extra reach (m) around a guarding weapon's blade within which a sweep counts as having met it.</summary>
     public float BladeContactSlack = 0.03f;
 
@@ -274,15 +284,15 @@ public sealed partial class CombatActionSystem
         {
             if (target == e || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) continue;
             ref readonly var ta = ref target.Get<CombatActionComponent>();
-            bool guarding = (ta.Blocking && ta.GuardRaise >= BlockMeetRaise) || (DefenseBlocks(ta) && ta.DefendWeight >= BlockMeetRaise);
-            if (!guarding) continue;
+            // Any wielded blade is solid: a guard's, and one mid-swing or at rest in the hand (two swords meeting phase through
+            // each other otherwise).
             var guardW = DefenderGuard(target);
             if (guardW == null || guardW.Kind == WeaponKind.Unarmed) continue;
             float length = MeleeLengthOf(guardW);
             if (length <= 0.05f) continue;
             var node = BlockNodeOf(target, ta);
-            if (node == null) continue;
-            bool left = LeftLimb(node.Limb);
+            var held = CurrentWeapon(target);
+            bool left = node != null ? LeftLimb(node.Limb) : held != null && CurrentAttack(held, ta) is { } swing ? LeftLimb(swing.Limb) : false;
             SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
             string handName = left ? "hand.L" : "hand.R", armName = left ? "forearm.L" : "forearm.R";
             if (!_clashBones.TryGetValue(handName, out var hand) || !_clashBones.TryGetValue(armName, out var fore)

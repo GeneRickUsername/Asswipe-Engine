@@ -63,6 +63,7 @@ public sealed class ParryTests : IClassFixture<ParryRun>
     [Fact] public void DefenderGetsTheRiposteWindow() => _run.Assert("play.riposte-window");
     [Fact] public void DefenderIsNotThrown() => _run.Assert("play.not-thrown");
     [Fact] public void FistOnFistDoesNotStumble() => _run.Assert("play.no-stumble");
+    [Fact] public void LaunchBlowIsAHardStumble() => _run.Assert("hit.hard-stumble");
     [Fact] public void StrikeLocksItsTargetInTheWorld() => _run.Assert("lock.world");
 
     [Fact] public void ArmedBlockHoldsTheWeaponsGuardPose() => _run.Assert("blade.guard-pose");

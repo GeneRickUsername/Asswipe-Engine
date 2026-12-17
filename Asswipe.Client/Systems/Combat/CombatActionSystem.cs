@@ -691,6 +691,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // A guard's weapon is in the way before the body behind it: the blow meets the blade first.
         bool onBlade = TryBladeContact(e, from, to, radius, bodyHit ? hit.Distance : float.MaxValue, out var bladeHit);
         if (onBlade) { hit = bladeHit; bodyHit = true; }
+        _bladeContact = onBlade;
         if (!bodyHit) return false;
         record.Hit = true;
         // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
