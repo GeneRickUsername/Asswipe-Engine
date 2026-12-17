@@ -528,9 +528,9 @@ public sealed partial class RagdollSystem : EntitySystem
             fight.DecayRate = 1f / recoverySeconds;
         }
 
-        // Rigs without any animation layer are not re-posed by AnimationEvaluationSystem; give them a neutral base layer so
-        // the rest pose is restored next frame instead of leaving the bones where the ragdoll dropped them.
-        if (!rig.Has<AnimationComponent>()) AddComponent(rig, new AnimationComponent());
+        // Rigs without any animation layer are not re-posed by AnimationEvaluationSystem; mark them so the rest pose is
+        // restored next frame instead of leaving the bones where the ragdoll dropped them.
+        if (!rig.Has<AnimatedRigComponent>()) AddComponent(rig, new AnimatedRigComponent());
 
         ref var ragdoll = ref rig.Get<RagdollComponent>();
         ragdoll.Mode = RagdollMode.Animated;

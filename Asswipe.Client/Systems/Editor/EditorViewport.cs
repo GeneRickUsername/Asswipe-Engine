@@ -220,9 +220,9 @@ public sealed class EditorViewport
             if (source.Chains != null) chains.AddRange(source.Chains);
             source.Chains = new List<FabrikChainSpec>();
         }
-        // A base-pose layer makes AnimationEvaluationSystem re-seed the rest pose every frame (ragdoll motor targets,
-        // and the preview stands back up after a physics test).
-        if (!e.Has<AnimationComponent>()) _owner.AddComponent(e, new AnimationComponent());
+        // The marker makes AnimationEvaluationSystem re-seed the rest pose every frame (ragdoll motor targets, and the
+        // preview stands back up after a physics test).
+        if (!e.Has<AnimatedRigComponent>()) _owner.AddComponent(e, new AnimatedRigComponent());
         return e;
     }
 
