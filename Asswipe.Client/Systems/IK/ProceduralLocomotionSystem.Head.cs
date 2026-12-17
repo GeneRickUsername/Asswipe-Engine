@@ -23,11 +23,11 @@ public sealed partial class ProceduralLocomotionSystem
 {
     [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnimation = default!;
 
-    private readonly Dictionary<Entity, Vector3> _look = new();
+    private readonly RigMap<Vector3> _look = new();
 
     /// <summary>Last move offset kept on top of the head look per rig (degrees; tests, debug).</summary>
     public float LastMoveOffset(Entity rig) => _moveOffset.TryGetValue(rig, out var d) ? d : 0f;
-    private readonly Dictionary<Entity, float> _moveOffset = new();
+    private readonly RigMap<float> _moveOffset = new();
 
     /// <summary>Last look direction per rig (world, unit), for tests and debug.</summary>
     public IReadOnlyDictionary<Entity, Vector3> LastLook => _look;
@@ -104,7 +104,6 @@ public sealed partial class ProceduralLocomotionSystem
         Vector3 dir = _look.TryGetValue(rig, out var prev) && FabrikSolver.IsFinite(prev)
             ? Vector3.Normalize(Vector3.Lerp(prev, limited, ease))
             : limited;
-        if (_look.Count > 512) _look.Clear();
         _look[rig] = dir;
 
         // Lean toward the look (none when the pose already faces it), and turn the head to face it.
@@ -131,7 +130,6 @@ public sealed partial class ProceduralLocomotionSystem
             _moveOffset[rig] = 2f * MathF.Acos(Math.Clamp(MathF.Abs(moveOffset.W), 0f, 1f)) * 180f / MathF.PI;
         }
         else _moveOffset.Remove(rig);
-        if (_moveOffset.Count > 512) _moveOffset.Clear();
         Quaternion turn = FromTo(facing, aimAt);
         spec.TargetPosition = headPos + ((aimAt - facing) * settings.Lean).ToDouble();
         spec.TargetRotation = Quaternion.Normalize(Quaternion.Concatenate(headRot, turn));

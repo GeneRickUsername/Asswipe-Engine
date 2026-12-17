@@ -61,8 +61,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// </summary>
     public float TransitionTime = 0.18f;
 
-    private readonly Dictionary<Entity, (CombatActionState State, int Combo, bool Heavy, int Chain)> _seen = new();
-    private readonly Dictionary<Entity, (Asswipe.Shared.Animation.CompiledPose Pose, float Weight)> _fade = new();
+    private readonly RigMap<(CombatActionState State, int Combo, bool Heavy, int Chain)> _seen = new();
+    private readonly RigMap<(Asswipe.Shared.Animation.CompiledPose Pose, float Weight)> _fade = new();
 
     /// <summary>Last frame's crossfade weight for a rig (tests, debug).</summary>
     public float CarryWeight(Entity rig) => _fade.TryGetValue(rig, out var c) ? c.Weight : 0f;
@@ -85,7 +85,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     // Head offset
     // =========================================================================================================
 
-    private readonly Dictionary<Entity, Quaternion> _headOffset = new();
+    private readonly RigMap<Quaternion> _headOffset = new();
 
     /// <summary>
     /// How the running move (and its crossfade) turned the head this frame, in character space: the head's character-space
@@ -118,7 +118,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         Quaternion after = CharRotation(rig, head, working);
         Quaternion offset = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(before), after));
         if (!float.IsFinite(offset.W) || MathF.Abs(offset.W) > 0.99999f) { _headOffset.Remove(rig); return; }
-        if (_headOffset.Count > 512) _headOffset.Clear();
         _headOffset[rig] = offset;
     }
 
@@ -138,7 +137,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (!started && !cut) return;
         if (TransitionTime <= 0f) return;
         _fade[rig] = (_evaluation.CaptureCurrentSnapshot(rig, "attack-carry", TransitionTime), 1f);
-        if (_seen.Count > 512) { _seen.Clear(); _fade.Clear(); }
     }
 
     private void BlendCarry(Entity rig, in PoseEvaluationEvent ev)
@@ -601,8 +599,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>The pose a rig's previous chain was leaving when a new attack took over, faded out under the new chain's first step.</summary>
     private readonly record struct Carry(AttackPoseStep Step, float Weight);
 
-    private readonly Dictionary<Entity, (AttackDefinition Attack, int From, int To, float Weight)> _lastChain = new();
-    private readonly Dictionary<Entity, Carry> _carry = new();
+    private readonly RigMap<(AttackDefinition Attack, int From, int To, float Weight)> _lastChain = new();
+    private readonly RigMap<Carry> _carry = new();
 
     private static Func<string, bool> MaskOf(AttackBody body) => body switch
     {
@@ -637,7 +635,6 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
         BlendChain(ev.WorkingBones, ev.Lookup, attack, from, to, w, carry);
         _lastChain[rig] = (attack, from, to, w);
-        if (_lastChain.Count > 256) { _lastChain.Clear(); _carry.Clear(); }
         LastChain = (from, to, w, time);
         Last = (0f, to >= 0 && attack.Steps[to].Strike ? w : 0f, true, true);
     }

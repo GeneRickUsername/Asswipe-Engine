@@ -39,10 +39,10 @@ public sealed partial class ProceduralLocomotionSystem
     /// <summary>What the surface pass did to one foot last frame (tests, debug overlays).</summary>
     public readonly record struct FootSurfaceInfo(float Ground, bool GroundHit, float WallPush, float TiltDegrees, float PelvisDrop, Vector3D<double> Target);
 
-    private readonly Dictionary<Entity, RigSurface> _surfaces = new();
+    private readonly RigMap<RigSurface> _surfaces = new();
 
     /// <summary>Last frame's surface result per foot bone of each rig (tests, debug).</summary>
-    public readonly Dictionary<(Entity Rig, string Foot), FootSurfaceInfo> LastSurface = new();
+    public readonly RigMap<(Entity Rig, string Foot), FootSurfaceInfo> LastSurface = new(k => k.Rig);
 
     private readonly struct PlacedLimb
     {
@@ -63,7 +63,6 @@ public sealed partial class ProceduralLocomotionSystem
 
         if (!_surfaces.TryGetValue(rig, out var state))
         {
-            if (_surfaces.Count > 512) { _surfaces.Clear(); LastSurface.Clear(); }
             _surfaces[rig] = state = new RigSurface();
         }
 

@@ -183,7 +183,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     public string SideStepPose = "Idle";
 
     /// <summary>How sideways the movement was for a rig last frame, 0..1 (tests, debug).</summary>
-    public readonly Dictionary<Entity, float> SideStepWeight = new();
+    public readonly RigMap<float> SideStepWeight = new();
 
     /// <summary>
     /// Side steps. The gaits are forward strides (and backward, played in reverse), so moving sideways while the body faces
@@ -220,7 +220,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         loco.SideStep = weight < 1e-3f ? 0f : weight;
         if (weight < 1e-3f) { SideStepWeight.Remove(rig); return; }
         SideStepWeight[rig] = weight;
-        if (SideStepWeight.Count > 512) SideStepWeight.Clear();
         ev.Blend(SideStepPose, weight, SideStepMask);
     }
 
@@ -354,7 +353,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     [Dependency] private Asswipe.Client.Systems.Animation.ManeuverAnimationSystem _maneuvers = default!;
 
     /// <summary>Last guard stance shift of the feet per rig (m, largest foot; tests, debug).</summary>
-    public readonly Dictionary<Entity, float> LastStanceShift = new();
+    public readonly RigMap<float> LastStanceShift = new();
 
     /// <summary>
     /// The guard's stance (a guard pose that places the feet, Atk_GuardAlt's bladed side-on stance): each foot target is
@@ -385,7 +384,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             largest = MathF.Max(largest, shift.Length());
         }
         LastStanceShift[rig] = largest;
-        if (LastStanceShift.Count > 512) LastStanceShift.Clear();
     }
 
     /// <summary>The procedural limp: shortest share of the stride a useless leg keeps (it takes this much less), its

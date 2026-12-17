@@ -19,7 +19,7 @@ public sealed class PoseChainSystem : EntitySystem
     private readonly QueryDescription _players = new QueryDescription().WithAll<PoseChainPlayerComponent>();
 
     /// <summary>Last sample per rig (tests, the editor's timeline readout).</summary>
-    public readonly Dictionary<Entity, (int From, int To, float Weight, float Time, float Length)> LastSample = new();
+    public readonly RigMap<(int From, int To, float Weight, float Time, float Length)> LastSample = new();
 
     /// <summary>The chain a player plays: its inline chain, or the registered prototype.</summary>
     public PoseChainPrototype? Resolve(in PoseChainPlayerComponent player) =>
@@ -27,7 +27,6 @@ public sealed class PoseChainSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        if (LastSample.Count > 256) LastSample.Clear();
         Core.World.Query(in _players, (Entity e, ref PoseChainPlayerComponent p) =>
         {
             if (!p.Playing) return;

@@ -53,7 +53,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     private Quaternion[] _worldRotations = new Quaternion[16];
     private FabrikJointLimit[] _limits = new FabrikJointLimit[16];
     private Quaternion[] _restLocals = new Quaternion[16];
-    private readonly Dictionary<Entity, Quaternion> _restLocalCache = new();
+    private readonly RigMap<Quaternion> _restLocalCache = new();
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
@@ -103,7 +103,6 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
 
         foreach (var rigEntity in _rigs) SolveRigChains(rigEntity);
 
-        if (LastLocks.Count > 4096) LastLocks.Clear();
         PurgeDeadRigs();
     }
 
@@ -145,7 +144,7 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
     }
 
     /// <summary>The lock each chain was solved with last frame, by (rig, effector bone) (tests, debug).</summary>
-    public readonly Dictionary<(Entity Rig, string Bone), float> LastLocks = new();
+    public readonly RigMap<(Entity Rig, string Bone), float> LastLocks = new(k => k.Rig);
 
     private Quaternion[] _snapshot = new Quaternion[16];
 
@@ -576,7 +575,6 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
         Quaternion result = Quaternion.Identity;
         if (BindRotation(bone, out var child) && SkeletonHierarchy.TryGetParent(bone, out Entity parent) && BindRotation(parent, out var parentBind))
             result = SafeNormalize(Quaternion.Concatenate(child, Quaternion.Inverse(parentBind)));
-        if (_restLocalCache.Count > 4096) _restLocalCache.Clear();
         _restLocalCache[bone] = result;
         return result;
     }

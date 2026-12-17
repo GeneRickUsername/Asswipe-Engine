@@ -92,7 +92,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
     private static readonly string[] Effectors = { "foot.L", "foot.R", "hand.L", "hand.R" };
     /// <summary>Per rig: how far the jump layer is faded in (eases in at take-off and out on landing).</summary>
-    private readonly Dictionary<Entity, (float Weight, float Velocity)> _air = new();
+    private readonly RigMap<(float Weight, float Velocity)> _air = new();
 
     /// <summary>Jump pose spring: natural frequency (Hz) and damping ratio (below 1 it follows through a little).</summary>
     public float AirFrequency = 2.6f;
@@ -301,7 +301,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     }
 
     /// <summary>Per rig: how much the feet are planted (0 in the air, 1 on the ground) and its rate.</summary>
-    private readonly Dictionary<Entity, (float Weight, float Velocity)> _plant = new();
+    private readonly RigMap<(float Weight, float Velocity)> _plant = new();
     /// <summary>Foot planting spring: natural frequency (Hz), critically damped.</summary>
     public float PlantFrequency = 9f;
 
@@ -314,7 +314,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         SpringDamper.Step(ref w, ref v, grounded ? 1f : 0f, PlantFrequency, 1f, MathF.Max(0f, dt));
         w = Math.Clamp(w, 0f, 1f);
         _plant[rig] = (w, v);
-        if (_plant.Count > 512) _plant.Clear();
         LastPlantWeight = w;
         return w;
     }
@@ -333,12 +332,11 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         w = Math.Clamp(w, 0f, 1.1f);
         if (!inAir && w <= 1e-3f && MathF.Abs(v) < 1e-2f) { _air.Remove(rig); _down.Remove(rig); return 0f; }
         _air[rig] = (w, v);
-        if (_air.Count > 512) _air.Clear();
         return w;
     }
 
     /// <summary>Per rig: the jump layer's Jump_Up .. Jump_Down mix and its rate.</summary>
-    private readonly Dictionary<Entity, (float Value, float Velocity)> _down = new();
+    private readonly RigMap<(float Value, float Velocity)> _down = new();
 
     /// <summary>
     /// The Jump_Up .. Jump_Down mix, followed by a spring while airborne and <em>held</em> once grounded. It used to be read
@@ -353,7 +351,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         else v = 0f;
         d = Math.Clamp(d, 0f, 1f);
         _down[rig] = (d, v);
-        if (_down.Count > 512) _down.Clear();
         return d;
     }
 
@@ -409,7 +406,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float PoseLockTime = 0.22f;
 
     /// <summary>Per rig and effector bone: how far the pose owns the chain (0 = secondary IK, 1 = the baked pose).</summary>
-    private readonly Dictionary<(Entity Rig, string Bone), float> _locks = new();
+    private readonly RigMap<(Entity Rig, string Bone), float> _locks = new(k => k.Rig);
 
     /// <summary>Last frame's pose lock of a chain (tests, debug).</summary>
     public float PoseLock(Entity rig, string bone) => _locks.GetValueOrDefault((rig, bone));
@@ -467,7 +464,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             spec.PoseLock = Smooth(current);
             chains[i] = spec;
         }
-        if (_locks.Count > 4096) _locks.Clear();
 
         if (move.Mode == MovementMode.Climb || (_climb.ContainsKey(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
             ClaimClimbLimbs(rig, in move, chains);
