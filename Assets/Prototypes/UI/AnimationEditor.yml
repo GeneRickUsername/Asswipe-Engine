@@ -9,7 +9,8 @@
 #   anim:rot-toggle (effector drives the bone's rotation too, or position only) / anim:gizmo-space (local / world axes)
 # The selected effector carries a transform gizmo: drag an arrow to move along an axis, a ring to rotate.
 #   anim:pose-prev / anim:pose-next / anim:pose-load / anim:pose-rest / anim:pose-save / anim:effectors-reset / anim:effectors-chains
-#   anim:pose-dropdown (click the pose name: opens the list of every pose) / anim:pose-pick (a row: picks and loads it)
+#   anim:pose-dropdown / anim:proto-dropdown / anim:bone-dropdown / anim:weapon-dropdown (click the name: opens its list)
+#   anim:drop-pick (a row of any open list: picks it; the row's list names which)   anim:weapon-prev / anim:weapon-next
 #   anim:prop-select / anim:prop-set (text) / anim:prop-dec / anim:prop-inc   the selected effector's property table
 # Bone overrides (right-hand panel): the bones the pose sets by hand. Only these and the effector chains are saved.
 #   anim:override-add (the bone picked above, or the bone clicked in the viewport) / anim:override-all (every bone)
@@ -84,9 +85,9 @@
     - type: WidgetRect
       size: [150, 0]
 
-# One row of the pose drop-down (click: pick and load that pose).
+# One row of a drop-down list (pose, entity prototype, bone, weapon): click picks it. The row's list names the drop-down.
 - type: widget
-  id: AnimEditorPoseRow
+  id: AnimEditorDropRow
   components:
   - type: WidgetRect
     size: [0, 22]
@@ -102,15 +103,41 @@
     pressed: [0.08, 0.08, 0.09, 1.0]
   - type: WidgetInteractable
   - type: WidgetClickAction
-    action: anim:pose-pick
+    action: anim:drop-pick
   - type: ListRow
-    list: poses
+    list: dropdown
   children:
   - widget: MonoLabel
-    name: PoseCell
+    name: DropCell
     components:
     - type: WidgetRect
       size: [280, 0]
+
+# The button of a drop-down (a value label that takes clicks) and the list it opens (rows are pooled in by AnimationEditorSystem.Dropdowns).
+- type: widget
+  id: AnimEditorDropButton
+  parent: AnimEditorValue
+  components:
+  - type: WidgetStateColors
+    normal: [0.05, 0.05, 0.06, 1.0]
+    hovered: [0.12, 0.12, 0.14, 1.0]
+    pressed: [0.03, 0.03, 0.04, 1.0]
+  - type: WidgetInteractable
+
+- type: widget
+  id: AnimEditorDropList
+  components:
+  - type: Widget
+    visible: false
+  - type: WidgetRect
+    size: [0, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 1
+    padding: [3, 3, 3, 3]
+  - type: WidgetPanel
+    color: [0.04, 0.04, 0.05, 1.0]
+    cornerRadius: 4
 
 # One bone override: bone name and its local rotation (pitch, yaw, roll).
 - type: widget
@@ -219,14 +246,19 @@
         components:
         - type: WidgetClickAction
           action: anim:proto-prev
-      - widget: AnimEditorValue
-        name: ProtoLabel
+      - widget: AnimEditorDropButton
+        name: ProtoLabel               # a drop-down button: click to list every previewable prototype
+        components:
+        - type: WidgetClickAction
+          action: anim:proto-dropdown
       - widget: AnimEditorArrow
         components:
         - type: WidgetText
           text: ">"
         - type: WidgetClickAction
           action: anim:proto-next
+    - widget: AnimEditorDropList
+      name: ProtoDropdown
     - widget: HRow
       children:
       - widget: TextField
@@ -250,6 +282,31 @@
         - type: WidgetClickAction
           action: anim:proto-load
 
+    # --- Weapon -------------------------------------------------------------------------------------
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: Weapon in hand
+    - widget: HRow
+      children:
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetClickAction
+          action: anim:weapon-prev
+      - widget: AnimEditorDropButton
+        name: WeaponLabel
+        components:
+        - type: WidgetClickAction
+          action: anim:weapon-dropdown
+      - widget: AnimEditorArrow
+        components:
+        - type: WidgetText
+          text: ">"
+        - type: WidgetClickAction
+          action: anim:weapon-next
+    - widget: AnimEditorDropList
+      name: WeaponDropdown
+
     # --- Effectors ----------------------------------------------------------------------------------
     - widget: AnimEditorSection
       components:
@@ -261,14 +318,19 @@
         components:
         - type: WidgetClickAction
           action: anim:bone-prev
-      - widget: AnimEditorValue
-        name: BoneLabel
+      - widget: AnimEditorDropButton
+        name: BoneLabel                # a drop-down button: click to list every bone
+        components:
+        - type: WidgetClickAction
+          action: anim:bone-dropdown
       - widget: AnimEditorArrow
         components:
         - type: WidgetText
           text: ">"
         - type: WidgetClickAction
           action: anim:bone-next
+    - widget: AnimEditorDropList
+      name: BoneDropdown
     - widget: HRow
       children:
       - widget: AnimEditorArrow
@@ -489,14 +551,9 @@
         components:
         - type: WidgetClickAction
           action: anim:pose-prev
-      - widget: AnimEditorValue
+      - widget: AnimEditorDropButton
         name: PoseLabel                # a drop-down button: click to list every pose
         components:
-        - type: WidgetStateColors
-          normal: [0.05, 0.05, 0.06, 1.0]
-          hovered: [0.12, 0.12, 0.14, 1.0]
-          pressed: [0.03, 0.03, 0.04, 1.0]
-        - type: WidgetInteractable
         - type: WidgetClickAction
           action: anim:pose-dropdown
       - widget: AnimEditorArrow
@@ -505,19 +562,8 @@
           text: ">"
         - type: WidgetClickAction
           action: anim:pose-next
-    - name: PoseDropdown              # rows are pooled in here by AnimationEditorSystem.PoseDropdown; hidden until opened
-      components:
-      - type: Widget
-        visible: false
-      - type: WidgetRect
-        size: [0, 0]
-      - type: WidgetLayout
-        direction: Vertical
-        spacing: 1
-        padding: [3, 3, 3, 3]
-      - type: WidgetPanel
-        color: [0.04, 0.04, 0.05, 1.0]
-        cornerRadius: 4
+    - widget: AnimEditorDropList
+      name: PoseDropdown
     - widget: HRow
       children:
       - widget: SmallButton
