@@ -302,6 +302,7 @@ public sealed class AiSystem : EntitySystem
         }
 
         if (!hasAction) return;
+        if (!beatdown) DrawWeapon(e, ref ai);
         if (beatdown) { BeatDown(e, ref ai, dist, dt); return; }
         Fight(e, ref ai, mem.Entity, dist, mem.Visible, reeling, dt);
     }
@@ -325,6 +326,38 @@ public sealed class AiSystem : EntitySystem
         a.Intent.Attack = true;
         a.Intent.Direction = MoveDirection.Neutral;
         ai.AttackTimer = Interval(ai, ai.BeatdownIntervalMin, ai.BeatdownIntervalMax);
+    }
+
+    /// <summary>
+    /// Going for a target on its feet with empty hands (nothing drawn, or the drawn weapon thrown away): draws the best weapon
+    /// it carries, the way the player does with a number key (a swap through the loadout, so the hand travels to the holster).
+    /// Melee weapons first (blades, then blunt), then bows and guns; throwables and shields are not drawn. A beatdown keeps
+    /// the fists (the kick), and nothing is drawn mid-swing.
+    /// </summary>
+    private void DrawWeapon(Entity e, ref AiComponent ai)
+    {
+        if (!ai.DrawWeapons || !e.Has<LoadoutComponent>()) return;
+        ref var a = ref e.Get<CombatActionComponent>();
+        if (a.State is not (CombatActionState.Idle or CombatActionState.Recovery)) return;
+        ref var l = ref e.Get<LoadoutComponent>();
+        if (!l.Initialized || l.Slots.Count == 0) return;
+        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false)) return; // already armed
+        int best = -1, bestRank = int.MaxValue;
+        for (int i = 0; i < l.Slots.Count; i++)
+        {
+            if (l.Thrown?[i] ?? false) continue;
+            if (!l.Slots[i].IsValid || Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) is not { } w) continue;
+            int rank = w.Kind switch
+            {
+                WeaponKind.Blade => 0,
+                WeaponKind.Blunt => 1,
+                WeaponKind.Bow when (l.Counts?[i] ?? 0) > 0 => 2,
+                WeaponKind.Firearm when (l.Counts?[i] ?? 0) > 0 => 3,
+                _ => int.MaxValue,
+            };
+            if (rank < bestRank) { bestRank = rank; best = i; }
+        }
+        if (best >= 0) a.Intent.SwapTo = best;
     }
 
     /// <summary>A gap between blows in [min, max], shortened by up to half by the brain's aggression.</summary>
