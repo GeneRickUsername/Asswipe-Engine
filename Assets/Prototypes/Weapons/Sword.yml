@@ -16,6 +16,13 @@
   - { name: "Guard", role: Frame, position: [0, 0, 0.09], rotation: [0, 0, 0, 1], size: [0.02, 0.16, 0.02], color: [0.2, 0.2, 0.22, 1] }
   - { name: "Hilt", role: Frame, position: [0, 0, -0.02], rotation: [0, 0, 0, 1], size: [0.025, 0.025, 0.18], color: [0.42, 0.27, 0.15, 1] }
   holster: "Hip.R"
+  # Drawn in game from the sword model (blade, guard and grip). Its own axes: +Y along the blade from the guard, the
+  # guard across Z, 0.55 m long; turned onto the weapon frame (+Z blade) and scaled to the parts above, so the guard sits
+  # where the Guard part is (0.09 m ahead of the grip) and the blade reaches the Edge socket and the block rails.
+  model: "Assets/Models/sword.obj"
+  modelPosition: [0, 0, 0.09]
+  modelRotation: [0.7071068, 0, 0, 0.7071068]
+  modelScale: [1.8, 1.8, 1.8]
   blockRails:
   - { name: "Blade", start: [0, 0, 0.12], end: [0, 0, 0.8], radius: 0.03 }
   - { name: "Crossguard", start: [0, -0.08, 0.09], end: [0, 0.08, 0.09], radius: 0.02, absorb: 1.1, canParry: false }

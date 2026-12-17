@@ -1,0 +1,53 @@
+# A sword belt worn on the hips: four leather panels around the waist and a scabbard on the right hip (Container). Piece
+# frame = the hips bone's (+X left, +Y up, +Z forward on this rig). The scabbard slot's rotation is the sword's own frame
+# (its +Z is the blade): tipped 127 deg about X, so the blade hangs down and back with the grip forward, where the right
+# hand draws it from without twisting the body (the same hang as PlayerEntity's "Hip.R" holster).
+- type: entity
+  id: SwordBelt
+  components:
+  - type: ArmorPiece
+    name: "Sword belt"
+    socket: "Waist"
+    bone: "hips"
+    offset: [0.0, 0.0, 0.0]
+    rotation: [0.0, 0.0, 0.0, 1.0]
+    panels:
+    - name: "Front"
+      position: [0.0, 0.05, 0.14]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.28, 0.05]
+      color: [0.3, 0.2, 0.12, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 4
+    - name: "Back"
+      position: [0.0, 0.05, -0.13]
+      rotation: [0.0, 1.0, 0.0, 0.0]
+      size: [0.28, 0.05]
+      color: [0.3, 0.2, 0.12, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 4
+    - name: "Left side"
+      position: [0.17, 0.05, 0.0]
+      rotation: [0.0, 0.7071, 0.0, 0.7071]
+      size: [0.26, 0.05]
+      color: [0.3, 0.2, 0.12, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 4
+    - name: "Right side"
+      position: [-0.17, 0.05, 0.0]
+      rotation: [0.0, -0.7071, 0.0, 0.7071]
+      size: [0.26, 0.05]
+      color: [0.3, 0.2, 0.12, 1.0]
+      order: 3
+      layers:
+      - material: "Leather"
+        thicknessMm: 4
+  - type: Container
+    slots:
+    - { name: "Scabbard", position: [-0.19, 0.0, 0.05], rotation: [0.8949344, 0.0, 0.0, 0.4461978], accepts: [Blade] }

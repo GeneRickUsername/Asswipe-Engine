@@ -13,6 +13,13 @@ public struct HolsterComponent : IComponent
 {
     public List<HolsterSlot> Slots;
 
+    /// <summary>
+    /// Unarmed, the right hand still goes to the active guard zone's guard pose while blocking (the equipped humanoids).
+    /// Off, an unarmed guard is left to the pose graph's Atk_Guard key, as for the player, who carries its sword on a
+    /// belt (a kit adds this component) but guards with its fists.
+    /// </summary>
+    public bool UnarmedGuardZones;
+
     /// <summary>Holster slot index per loadout slot (-1 = carried nowhere visible). Rebuilt when the loadout changes.</summary>
     [YamlIgnore] public int[]? Assigned;
     [YamlIgnore] public int AssignedFor;
@@ -20,6 +27,7 @@ public struct HolsterComponent : IComponent
     public HolsterComponent()
     {
         Slots = new List<HolsterSlot>();
+        UnarmedGuardZones = false;
         Assigned = null;
         AssignedFor = 0;
     }

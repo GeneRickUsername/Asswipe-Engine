@@ -1,0 +1,10 @@
+# Every human body's kit (PlayerCharacter, PlayerEntity and the enemies built on it): a sword belt on the hips with the
+# sword in its scabbard. InventorySystem puts the sword in the Loadout (number key 1 draws it) and carries it at the
+# scabbard; the body still starts unarmed, with the fists.
+- type: inventory
+  id: SwordBeltKit
+  user: PlayerEntity
+  armor:
+  - { socket: "Waist", item: "SwordBelt" }
+  items:
+  - { container: "Waist", slot: "Scabbard", item: "Sword" }

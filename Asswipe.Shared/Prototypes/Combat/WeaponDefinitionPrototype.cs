@@ -95,6 +95,17 @@ public sealed class WeaponDefinitionPrototype : IPrototype
     public List<WeaponBlockRail> BlockRails = new();
     /// <summary>Holster slot (by name) the weapon prefers when stowed; empty = the first slot that takes it.</summary>
     public string Holster = string.Empty;
+    /// <summary>
+    /// Mesh file drawn for the weapon in game (in hand and stowed) in place of its box <see cref="Parts"/>, e.g.
+    /// <c>Assets/Models/sword.obj</c>; empty = the parts are drawn. The parts stay what the Weapon Editor shows and edits.
+    /// </summary>
+    public string Model = string.Empty;
+    /// <summary>Where the model's origin sits in the weapon's frame (m).</summary>
+    public Vector3 ModelPosition;
+    /// <summary>Turns the model's own axes into the weapon's frame (+Z out of the muzzle or along the blade, +Y up).</summary>
+    public Quaternion ModelRotation = Quaternion.Identity;
+    /// <summary>Scale of the model (per axis, applied before <see cref="ModelRotation"/>).</summary>
+    public Vector3 ModelScale = Vector3.One;
 
     public WeaponSocketDefinition? FindSocket(string name) =>
         Sockets.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));

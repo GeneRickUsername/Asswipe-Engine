@@ -109,6 +109,9 @@ public static class WeaponActions
         Sockets = d.Sockets.Select(s => new WeaponSocketDefinition { Name = s.Name, Kind = s.Kind, Position = s.Position, Rotation = s.Rotation }).ToList(),
         Parts = d.Parts.Select(p => new WeaponPartDefinition { Name = p.Name, Role = p.Role, Position = p.Position, Rotation = p.Rotation, Size = p.Size, Color = p.Color }).ToList(),
         Actions = d.Actions.Select(Clone).ToList(),
+        BlockRails = d.BlockRails.ToList(),
+        Holster = d.Holster,
+        Model = d.Model, ModelPosition = d.ModelPosition, ModelRotation = d.ModelRotation, ModelScale = d.ModelScale,
     };
 
     public static WeaponActionDefinition Clone(WeaponActionDefinition a) => new()
@@ -177,6 +180,13 @@ public static class WeaponActions
               .Append(", color: [").Append(F(p.Color.X)).Append(", ").Append(F(p.Color.Y)).Append(", ").Append(F(p.Color.Z)).Append(", ").Append(F(p.Color.W)).Append("] }\n");
 
         if (d.Holster.Length > 0) sb.Append("  holster: ").Append(Quote(d.Holster)).Append('\n');
+        if (d.Model.Length > 0)
+        {
+            sb.Append("  model: ").Append(Quote(d.Model)).Append('\n');
+            sb.Append("  modelPosition: ").Append(V(d.ModelPosition)).Append('\n');
+            sb.Append("  modelRotation: ").Append(Q(Quaternion.Normalize(d.ModelRotation))).Append('\n');
+            sb.Append("  modelScale: ").Append(V(d.ModelScale)).Append('\n');
+        }
         if (d.BlockRails.Count > 0)
         {
             sb.Append("  blockRails:\n");
