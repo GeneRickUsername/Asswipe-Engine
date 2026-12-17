@@ -5,6 +5,8 @@
 # LMB on a socket or part selects it; drag the gizmo arrows/rings to move or turn it.
 # Actions:
 #   wpn:weapon-prev / wpn:weapon-next / wpn:revert / wpn:template      pick a weapon; template = restart from its kind's defaults
+#   wpn:weapon-dropdown / wpn:skel-dropdown / wpn:model-dropdown      click the name: opens its list (shared with the Animation Editor)
+#   wpn:drop-pick (a row of any open list)   wpn:model-prev / wpn:model-next   the weapon's saved .obj model (Assets/Models)
 #   wpn:skel-prev / wpn:skel-next / wpn:hold / wpn:hands               preview skeleton, low ready vs sights, hand IK on/off
 #   wpn:tab:Function|Socket|Part|Action|Key                            which item the property list edits
 #   wpn:sock-prev / wpn:sock-next / wpn:sock-add / wpn:sock-remove
@@ -76,17 +78,21 @@
             text: "<"
           - type: WidgetClickAction
             action: wpn:weapon-prev
-        - widget: AnimEditorValue
+        - widget: AnimEditorDropButton
           name: WeaponLabel
           components:
           - type: WidgetRect
             size: [232, 26]
+          - type: WidgetClickAction
+            action: wpn:weapon-dropdown
         - widget: AnimEditorArrow
           components:
           - type: WidgetText
             text: ">"
           - type: WidgetClickAction
             action: wpn:weapon-next
+      - widget: AnimEditorDropList
+        name: WeaponDropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -375,17 +381,48 @@
             text: "<"
           - type: WidgetClickAction
             action: wpn:skel-prev
-        - widget: AnimEditorValue
+        - widget: AnimEditorDropButton
           name: SkeletonLabel
           components:
           - type: WidgetRect
             size: [232, 26]
+          - type: WidgetClickAction
+            action: wpn:skel-dropdown
         - widget: AnimEditorArrow
           components:
           - type: WidgetText
             text: ">"
           - type: WidgetClickAction
             action: wpn:skel-next
+      - widget: AnimEditorDropList
+        name: SkeletonDropdown
+      - widget: AnimEditorSection
+        components:
+        - type: WidgetText
+          text: "Model (saved .obj)"
+      - widget: HRow
+        children:
+        - widget: AnimEditorArrow
+          components:
+          - type: WidgetText
+            text: "<"
+          - type: WidgetClickAction
+            action: wpn:model-prev
+        - widget: AnimEditorDropButton
+          name: ModelLabel
+          components:
+          - type: WidgetRect
+            size: [232, 26]
+          - type: WidgetClickAction
+            action: wpn:model-dropdown
+        - widget: AnimEditorArrow
+          components:
+          - type: WidgetText
+            text: ">"
+          - type: WidgetClickAction
+            action: wpn:model-next
+      - widget: AnimEditorDropList
+        name: ModelDropdown
       - widget: HRow
         children:
         - widget: SmallButton
@@ -648,3 +685,11 @@
       position: [0, -10]
     - type: WidgetText
       text: "RMB drag: orbit   wheel: zoom   MMB drag: pan   LMB: pick socket/part, drag gizmo   red = muzzle line   cyan = off-hand path   yellow = sockets"
+
+# One row of a drop-down list: the Animation Editor's row, clicking it picks for the Weapon Editor.
+- type: widget
+  id: WeaponEditorDropRow
+  parent: AnimEditorDropRow
+  components:
+  - type: WidgetClickAction
+    action: wpn:drop-pick

@@ -33,6 +33,11 @@
   - { name: "Magazine", role: Magazine, position: [0, -0.04, 0.005], rotation: [0, 0, 0, 1], size: [0.024, 0.11, 0.035], color: [0.3, 0.27, 0.2, 1] }
   - { name: "Hammer", role: Hammer, position: [0, 0.07, -0.035], rotation: [0, 0, 0, 1], size: [0.01, 0.02, 0.012], color: [0.2, 0.2, 0.22, 1] }
   holster: "Holster.R"
+  # Drawn from the saved model (boxes stapled together from the parts above, no UVs yet): replace it with a real one.
+  model: "Assets/Models/pistol.obj"
+  modelPosition: [0, 0, 0]
+  modelRotation: [0, 0, 0, 1]
+  modelScale: [1, 1, 1]
   actions:
   - name: "Fire"
     onFire: true
