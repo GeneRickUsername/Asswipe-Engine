@@ -7,7 +7,7 @@ using Asswipe.Shared.Events.Animation;
 namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
-/// Advances every <see cref="PoseChainPlayerComponent"/> and blends its chain into the rig at the Overlay stage, through
+/// Advances every <see cref="PoseChainPlayerComponent"/> and blends its chain into the rig at the OverlayPose stage, through
 /// <see cref="PoseChainMath"/> (the same per-step timing attack chains and maneuver chains use). Main / -58: after
 /// gameplay set the frame's chains, before AnimationEvaluationSystem (-50) evaluates the rigs.
 /// </summary>
@@ -43,7 +43,7 @@ public sealed class PoseChainSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay || !ev.RootEntity.Has<PoseChainPlayerComponent>()) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayPose || !ev.RootEntity.Has<PoseChainPlayerComponent>()) return;
         var p = ev.RootEntity.Get<PoseChainPlayerComponent>();
         var chain = Resolve(p);
         if (chain == null || chain.Steps.Count == 0 || p.Weight <= 1e-4f) return;

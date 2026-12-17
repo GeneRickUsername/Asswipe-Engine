@@ -24,7 +24,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// Turns <see cref="CharacterHitEvent"/>s into the cheapest reaction that sells them (Overgrowth-style selective physics),
 /// with one rule set for the player and every enemy (<see cref="HitReactionRules"/>):
 /// <list type="number">
-/// <item><b>Flinch</b> (normal hits): a damped spring rotation on the hit bone and two parents, added in the Overlay stage of
+/// <item><b>Flinch</b> (normal hits): a damped spring rotation on the hit bone and two parents, added in the OverlayAdditive stage of
 /// the pose pipeline. No physics bodies; costs a few quaternion multiplies per frame per flinching rig.</item>
 /// <item><b>Partial</b> (heavy hits): the hit limb or spine chain (1-3 bodies on a kinematic anchor) is simulated for
 /// <see cref="PartialSeconds"/> with strong muscles towards the animation, and the impulse lands on the hit body.</item>
@@ -36,7 +36,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <para>Budget: <see cref="MaxDynamicBodies"/>, <see cref="MaxKnockdowns"/> and <see cref="MaxPartials"/> bound the physics
 /// cost. A request that would exceed them is downgraded (knockdown -> partial -> flinch); lethal hits always ragdoll, and
 /// the player's own reactions are only limited by the body cap.</para>
-/// Runs at Main / -55 (before AnimationEvaluationSystem, whose Overlay stage applies the flinch springs).
+/// Runs at Main / -55 (before AnimationEvaluationSystem, whose OverlayAdditive stage applies the flinch springs).
 /// </summary>
 public sealed class HitReactionSystem : EntitySystem
 {
@@ -118,7 +118,7 @@ public sealed class HitReactionSystem : EntitySystem
         // All structural changes before any component ref is taken (adding a component moves the entity's storage).
         if (!target.Has<HitReactionComponent>()) AddComponent(target, new HitReactionComponent());
         if (!target.Has<AnimationComponent>() && !target.Has<Asswipe.Shared.Components.IK.ProceduralLocomotionComponent>())
-            AddComponent(target, new AnimationComponent()); // the flinch Overlay stage needs the rig to be evaluated
+            AddComponent(target, new AnimationComponent()); // the flinch OverlayAdditive stage needs the rig to be evaluated
         if (target.Has<RagdollComponent>() && !target.Has<AnimationFightComponent>())
             AddComponent(target, new AnimationFightComponent()); // ragdoll recovery snapshots blend through it
 
@@ -1200,7 +1200,7 @@ public sealed class HitReactionSystem : EntitySystem
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
         // Self-righting: the muscles' target is the get-up's own starting pose (hands and knees, or sitting up).
-        if (ev.Stage == PoseEvaluationStage.Overlay && ev.RootEntity.Has<HitReactionComponent>())
+        if (ev.Stage == PoseEvaluationStage.OverlayAdditive && ev.RootEntity.Has<HitReactionComponent>())
         {
             var r = ev.RootEntity.Get<HitReactionComponent>();
             if (r.KnockedDown && r.Righting > 0.001f)
@@ -1208,7 +1208,7 @@ public sealed class HitReactionSystem : EntitySystem
             if (r.KnockedDown && r.Stumbling) PoseStumble(ev, r.StumbleTime);
             if (r.KnockedDown && r.Catch > 0.01f) PoseCatch(ev, r);
         }
-        if (ev.Stage != PoseEvaluationStage.Overlay || !_flinches.TryGetValue(ev.RootEntity, out var flinch)) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayAdditive || !_flinches.TryGetValue(ev.RootEntity, out var flinch)) return;
         // Fully ragdolled the flinch has no business in the motors' target (the hit already moved the bodies).
         if (ev.RootEntity.Has<RagdollComponent>() && ev.RootEntity.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return;
 

@@ -17,7 +17,7 @@ namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
 /// Clutching: the hit spot is stored in the hit bone's frame (so the hand follows the wound through animation and ragdoll),
-/// then each clutching arm is bent onto it with a two-bone IK in the Overlay stage, and the chest hunches towards it. The
+/// then each clutching arm is bent onto it with a two-bone IK in the OverlayPose stage, and the chest hunches towards it. The
 /// result is part of the animated pose, so an active ragdoll's motors hold the clutch too; in IkOverrides the hand chains'
 /// FABRIK targets are moved to where the posed hands are, so the effector IK agrees.
 /// </summary>
@@ -192,7 +192,7 @@ public sealed partial class NerveSystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage is not (PoseEvaluationStage.Overlay or PoseEvaluationStage.IkOverrides or PoseEvaluationStage.Priority or PoseEvaluationStage.IkPriority)) return;
+        if (ev.Stage is not (PoseEvaluationStage.OverlayPose or PoseEvaluationStage.IkOverrides or PoseEvaluationStage.Priority or PoseEvaluationStage.IkPriority)) return;
         Entity rig = ev.RootEntity;
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
@@ -203,9 +203,9 @@ public sealed partial class NerveSystem
         }
 
         // A press (chosen, not a flinch from pain) goes last, over strikes, guards and clinches: the hands stay on the
-        // wound and the hurt arm stays tucked in during a fight. A pain clutch stays in the Overlay with the other layers.
+        // wound and the hurt arm stays tucked in during a fight. A pain clutch stays in OverlayPose with the other pose layers.
         bool late = n.ClutchFromPress;
-        var poseStage = late ? PoseEvaluationStage.Priority : PoseEvaluationStage.Overlay;
+        var poseStage = late ? PoseEvaluationStage.Priority : PoseEvaluationStage.OverlayPose;
         var ikStage = late ? PoseEvaluationStage.IkPriority : PoseEvaluationStage.IkOverrides;
         if (ev.Stage != poseStage && ev.Stage != ikStage) return;
 

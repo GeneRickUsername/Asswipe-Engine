@@ -17,7 +17,7 @@ public sealed partial class AnimationFightSystem : EntitySystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay || !ev.RootEntity.Has<AnimationFightComponent>())
+        if (ev.Stage != PoseEvaluationStage.OverlayPose || !ev.RootEntity.Has<AnimationFightComponent>())
             return;
 
         ref var fight = ref ev.RootEntity.Get<AnimationFightComponent>();

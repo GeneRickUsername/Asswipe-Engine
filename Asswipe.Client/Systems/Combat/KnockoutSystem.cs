@@ -290,13 +290,13 @@ public sealed partial class KnockoutSystem : EntitySystem
     }
 
     // =========================================================================================================
-    // The head lolls (Overlay stage, on top of whatever else plays)
+    // The head lolls (OverlayAdditive stage, on top of whatever else plays)
     // =========================================================================================================
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayAdditive) return;
         Entity rig = ev.RootEntity;
         PoseDazedLook(rig, ev);
         if (!rig.Has<KnockoutComponent>()) return;

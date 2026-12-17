@@ -14,11 +14,20 @@ public enum PoseEvaluationStage : byte
     /// <summary>Movement layer on top of the base pose (ProceduralLocomotionSystem gait pose sequences).</summary>
     Locomotion,
 
-    /// <summary>Partial overrides on top of locomotion (sneak crouch, fight strikes, hit recovery).</summary>
-    Overlay,
+    /// <summary>
+    /// Absolute and masked pose layers on top of locomotion: they lerp the working bones toward authored poses (maneuvers,
+    /// guard, attacks, pose chains, sneak crouch, fight strikes and recovery snapshots, clinch reach, falls, pain clutch).
+    /// </summary>
+    OverlayPose,
 
     /// <summary>
-    /// After every Overlay handler, before the pose is committed: layers that must win over all the others whatever order
+    /// After every OverlayPose handler: additive and reactive layers that rotate bones relative to the pose built so far
+    /// (upper-body look, counter-balance, hit reactions, head loll), so no absolute lerp can erase them afterwards.
+    /// </summary>
+    OverlayAdditive,
+
+    /// <summary>
+    /// After every OverlayAdditive handler, before the pose is committed: layers that must win over all the others whatever order
     /// their handlers run in (a wound being pressed owns the arms over strikes, guards and clinches).
     /// </summary>
     Priority,

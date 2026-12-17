@@ -21,7 +21,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <item><b>Dazed</b> (at <see cref="DazedAt"/>): it gets up off the floor but can't fight or steer. The combat layer gets
 /// no intent and no auto-defence, the keys and the AI's steering are ignored, and every so often the wander picks where
 /// its feet go next: a random direction at a shuffle, or standing still. Nothing checks where that leads, a wall or an
-/// edge included. The head looks about (Overlay stage).</item>
+/// edge included. The head looks about (OverlayAdditive stage).</item>
 /// <item><b>A slight stumble</b> under that (a concussion, a knock that built up daze): a small wandering sway the feet
 /// drift after on top of whatever the keys do, so the body is unsteady but still fights.</item>
 /// </list>

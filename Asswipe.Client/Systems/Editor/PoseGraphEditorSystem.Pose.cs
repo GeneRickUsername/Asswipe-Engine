@@ -10,7 +10,7 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
-/// Posing the Pose Graph's characters at the Overlay stage. Every node's character holds the guard and, for a move, its
+/// Posing the Pose Graph's characters at the OverlayPose stage. Every node's character holds the guard and, for a move, its
 /// strike pose; the stage character plays the timeline. Both go through the same weights AttackAnimationSystem uses
 /// (<see cref="AttackAnimationSystem.Weights"/>: windup eases in, the strike lands over the active window, follow-through,
 /// then the ease back), with the upper and lower overrides masked to their halves, so what shows here is what the game shows.
@@ -23,7 +23,7 @@ public sealed partial class PoseGraphEditorSystem
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayPose) return;
         Entity rig = ev.RootEntity;
         if (rig == Entity.Null) return;
 

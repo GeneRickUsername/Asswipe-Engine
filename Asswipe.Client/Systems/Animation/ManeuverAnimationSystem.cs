@@ -110,7 +110,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         switch (ev.Stage)
         {
-            case PoseEvaluationStage.Overlay: Pose(rig, ref move, ev); BlendRecovery(rig, ev); break;
+            case PoseEvaluationStage.OverlayPose: Pose(rig, ref move, ev); BlendRecovery(rig, ev); break;
             case PoseEvaluationStage.IkOverrides: PlaceTargets(rig, in move, ev); break;
         }
     }

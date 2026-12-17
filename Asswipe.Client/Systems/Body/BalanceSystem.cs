@@ -427,13 +427,13 @@ public sealed class BalanceSystem : EntitySystem
     }
 
     /// <summary>
-    /// Counter-balance in the Overlay stage: near the edge of balance the arms swing out and the chest leans back against
+    /// Counter-balance in the OverlayAdditive stage: near the edge of balance the arms swing out and the chest leans back against
     /// the push (the hip strategy), so the body works to stay up before it steps or falls.
     /// </summary>
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
-        if (ev.Stage != PoseEvaluationStage.Overlay) return;
+        if (ev.Stage != PoseEvaluationStage.OverlayAdditive) return;
         Entity rig = ev.RootEntity;
         if (!_states.TryGetValue(rig, out var s) || s.Alarm < 0.02f || !rig.Has<TransformComponent>()) return;
         var bones = BonesOf(rig);
