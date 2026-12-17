@@ -227,7 +227,7 @@ public sealed partial class CombatActionSystem
     {
         if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) return;
         var atk = w.Moves[index];
-        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, w.Reach + 0.25f) + atk.Lunge + a.LungeExtra + a.Shuffle + 0.3f;
+        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, CombatReach(e, w) + 0.25f) + atk.Lunge + a.LungeExtra + a.Shuffle + 0.3f;
         if (distance > reach) return;
         var timing = AttackChain.Timing(atk);
         float eta = (timing.Windup + timing.Active * 0.75f) / MathF.Max(0.1f, a.Speed);

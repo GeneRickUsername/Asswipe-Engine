@@ -110,7 +110,7 @@ public sealed partial class CombatActionSystem
             Vector3 to = (me.Position - ot.Position).ToFloat();
             to -= up * Vector3.Dot(to, up);
             float d = to.Length();
-            float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, w.Reach + 0.25f) + atk.Lunge + 0.3f;
+            float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, CombatReach(o, w) + 0.25f) + atk.Lunge + 0.3f;
             if (d < 1e-3f || d > reach) continue;
             // It must be coming at us: we are in front of the attacker.
             if (Vector3.Dot(to / d, Facing(ot)) < MathF.Cos(70f * MathF.PI / 180f)) continue;

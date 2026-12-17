@@ -230,6 +230,11 @@ public sealed partial class CombatActionSystem
     public static Vector3D<double> PoseAimTarget(Entity rig, in CombatActionComponent a, PoseStrikeEffector limb) =>
         a.AimPoint + Vector3.Transform(limb.Offset, rig.Get<TransformComponent>().Rotation).ToDouble();
 
+    /// <summary>Where the hand of a strike pose's limb goes (world): the weapon's tip lands on the aim target, so the hand
+    /// stands back from it by the hand-to-tip vector (none for fists and feet).</summary>
+    public static Vector3D<double> PoseAimHand(Entity rig, in CombatActionComponent a, PoseStrikeEffector limb) =>
+        PoseAimTarget(rig, a, limb) - Vector3.Transform(limb.Tip, rig.Get<TransformComponent>().Rotation).ToDouble();
+
     /// <summary>The bones IK can move onto a target (the ends of the arm and leg chains).</summary>
     public static bool Steerable(string bone) => bone is "hand.L" or "hand.R" or "foot.L" or "foot.R";
 
@@ -251,8 +256,14 @@ public sealed partial class CombatActionSystem
             if (!_attackAnim.TryStrikeBone(e, atk, a, limb, out var root, out var tip)) continue;
             any = true;
             LastStrikeBones.Add(limb.Bone);
-            // The blow is the fist (foot, elbow...) and the part of the limb just behind it.
-            root = root + (tip - root) * 0.5;
+            // The blow is the fist (foot, elbow...) and the part of the limb just behind it; with a weapon it is the weapon,
+            // from the hand out to its tip.
+            if (limb.Tip != Vector3.Zero)
+            {
+                root = tip;
+                tip += Vector3.Transform(limb.Tip, e.Get<TransformComponent>().Rotation).ToDouble();
+            }
+            else root = root + (tip - root) * 0.5;
             var key = (e, limb.Bone);
             if (_lastBoneTip.TryGetValue(key, out var prev) && _dt > 1e-4f) _tipVelocity[e] = ((tip - prev) / _dt).ToFloat();
             bool hit = Cast(e, ref a, w, atk, root, tip, facing, BoneSweepRadius(limb.Bone));

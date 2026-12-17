@@ -366,7 +366,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (action.PoseAim && CombatActionSystem.Steerable(limb.Bone))
         {
             float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);
-            tip += (CombatActionSystem.PoseAimTarget(rig, action, limb) - tip) * k;
+            tip += (CombatActionSystem.PoseAimHand(rig, action, limb) - tip) * k;
         }
         return IsFinite(root) && IsFinite(tip);
     }
@@ -486,7 +486,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 ref readonly var actP = ref rig.Get<CombatActionComponent>();
                 Weights(actP, out _, out float strikeP, out _);
                 float k = Math.Clamp(actP.AimWeight * Math.Clamp(strikeP, 0f, 1f), 0f, 1f);
-                spec.TargetPosition += (CombatActionSystem.PoseAimTarget(rig, actP, aimed) - spec.TargetPosition) * k;
+                spec.TargetPosition += (CombatActionSystem.PoseAimHand(rig, actP, aimed) - spec.TargetPosition) * k;
             }
             else if (name == striker && !attack.HasChain && rig.Has<CombatActionComponent>())
             {
