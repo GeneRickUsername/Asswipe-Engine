@@ -1,4 +1,5 @@
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.YAML;
@@ -44,7 +45,10 @@ public enum PoseEvaluationStage : byte
     /// </summary>
     IkOverrides,
 
-    /// <summary>After every IkOverrides handler: the IK side of <see cref="Priority"/> (its limbs' targets go last).</summary>
+    /// <summary>
+    /// After every IkOverrides handler: the hand layers, in one handler (HolsterSystem) so their order is fixed: the gun's
+    /// grip, holsters and guard zones, then the IK side of <see cref="Priority"/> (a chosen wound press's hands go last).
+    /// </summary>
     IkPriority
 }
 
@@ -80,6 +84,9 @@ public record struct PoseEvaluationEvent(
 
     /// <summary>Poses by id for masked / compiled-pose layers: baked for this rig (chains solved) when it can be, else compiled.</summary>
     public readonly PoseLookup Lookup => new(Poses, Baked);
+
+    /// <summary>The rig's bones by name (the shared per-rig map, <see cref="SkeletonHierarchy.BoneMap"/>). Read only.</summary>
+    public readonly Dictionary<string, Entity> Bones => SkeletonHierarchy.BoneMap(RootEntity);
 
     /// <summary>The baked pose for this rig, when there is one.</summary>
     public readonly BakedPose? Bake(ProtoId<PosePrototype> id) => Baked != null && Baked.TryGet(id, out var b) ? b : null;

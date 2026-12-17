@@ -90,7 +90,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Last frame's jump weights: how much of the jump layer is on, and Jump_Up (0) .. Jump_Down (1).</summary>
     public (float Air, float Down) LastJump { get; private set; }
 
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private static readonly string[] Effectors = { "foot.L", "foot.R", "hand.L", "hand.R" };
     /// <summary>Per rig: how far the jump layer is faded in (eases in at take-off and out on landing).</summary>
     private readonly Dictionary<Entity, (float Weight, float Velocity)> _air = new();
@@ -498,12 +497,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     // Rig lookups
     // ---------------------------------------------------------------------------------------------------------
 
-    private Dictionary<string, Entity> Bones(Entity rig)
-    {
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
-        return _bones;
-    }
+    private static Dictionary<string, Entity> Bones(Entity rig) => SkeletonHierarchy.BoneMap(rig);
 
     /// <summary>The rig's root bone (the hips' top-most bone parent under the rig).</summary>
     private Entity RootBone(Entity rig)

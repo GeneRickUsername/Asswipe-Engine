@@ -70,6 +70,53 @@ public static class SkeletonHierarchy
         return duplicates;
     }
 
+    private sealed class CachedBoneMap
+    {
+        public Entity SkeletonRoot;
+        public readonly Dictionary<string, Entity> Bones = new(StringComparer.Ordinal);
+    }
+
+    private static readonly Dictionary<Entity, CachedBoneMap> BoneMaps = new();
+
+    /// <summary>
+    /// Bone name -> bone entity for <paramref name="rig"/> (as <see cref="BuildBoneNameMap"/>), cached per rig and shared by
+    /// every caller, so pose layers no longer walk the whole hierarchy (with its allocations) for each lookup. Rebuilt when
+    /// the rig's <see cref="SkeletonComponent.RootBone"/> changes, when any cached bone has died, and while the map is empty
+    /// (a lookup before the mesh has loaded never caches "no bones"). Treat the result as read-only.
+    /// </summary>
+    public static Dictionary<string, Entity> BoneMap(Entity rig)
+    {
+        Entity skeletonRoot = IsAlive(rig) && rig.Has<SkeletonComponent>() ? rig.Get<SkeletonComponent>().RootBone : Entity.Null;
+        if (BoneMaps.TryGetValue(rig, out var cached) && cached.SkeletonRoot == skeletonRoot && cached.Bones.Count > 0 && AllAlive(cached.Bones))
+            return cached.Bones;
+
+        if (cached == null)
+        {
+            if (BoneMaps.Count > 512) PurgeDeadBoneMaps();
+            cached = new CachedBoneMap();
+            BoneMaps[rig] = cached;
+        }
+        cached.SkeletonRoot = skeletonRoot;
+        BuildBoneNameMap(rig, cached.Bones);
+        return cached.Bones;
+    }
+
+    private static bool AllAlive(Dictionary<string, Entity> bones)
+    {
+        foreach (var bone in bones.Values)
+            if (!IsAlive(bone)) return false;
+        return true;
+    }
+
+    private static void PurgeDeadBoneMaps()
+    {
+        var dead = new List<Entity>();
+        foreach (var rig in BoneMaps.Keys)
+            if (!IsAlive(rig)) dead.Add(rig);
+        foreach (var rig in dead) BoneMaps.Remove(rig);
+        if (BoneMaps.Count > 512) BoneMaps.Clear();
+    }
+
     /// <summary>
     /// Rebuilds <see cref="SkeletonComponent.BoneEntities"/> (palette slot -> entity) from the hierarchy under
     /// <see cref="SkeletonComponent.RootBone"/>. Returns the number of slots that have a live bone.

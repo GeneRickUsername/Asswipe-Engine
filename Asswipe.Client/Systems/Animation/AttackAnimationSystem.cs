@@ -53,7 +53,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>Last evaluated weights (tests, debug): windup, strike, and which halves were overridden.</summary>
     public (float Windup, float Strike, bool Upper, bool Lower) Last;
 
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>
     /// Crossfade (s) when one attack takes over from another (a combo step, a cancel) or an attack is cut short: the pose
@@ -104,8 +104,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private Entity HeadBone(Entity rig)
     {
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         return _bones.TryGetValue("head", out var head) && SkeletonHierarchy.IsAlive(head) ? head : Entity.Null;
     }
 
@@ -313,8 +312,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         root = tip = default;
         var rest = _evaluation.GetRestPose(rig);
         if (rest == null || rest.Count == 0) return false;
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         if (!_bones.TryGetValue(RootBone(attack.Limb), out Entity rootBone) || !_bones.TryGetValue(EffectorBone(attack.Limb), out Entity tipBone))
             return false;
         PoseMath.CopyInto(_strikeWorking, rest);
@@ -380,8 +378,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         root = tip = default;
         var rest = _evaluation.GetRestPose(rig);
         if (rest == null || rest.Count == 0) return false;
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         if (!_bones.TryGetValue(rootName, out Entity rootBone) || !_bones.TryGetValue(tipName, out Entity tipBone))
             return false;
 
@@ -463,8 +460,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         var chains = rig.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
 
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         string striker = EffectorBone(attack.Limb);
         // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
         var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _combat.PoseStrikeOf(attack) : null;

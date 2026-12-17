@@ -62,8 +62,9 @@ public struct FirearmViewComponent : IComponent
 /// <para>It reads the replicated <see cref="FirearmComponent"/> and <see cref="AimComponent"/> only, so other players'
 /// guns animate the same way (recoil from their ShotsFired count).</para>
 ///
-/// Main / 20: after AnimationEvaluationSystem (Main / -50) placed the gait's IK targets from the pose, which this
-/// overrides for the hands while the gun is drawn, and before FABRIK solves in PostPhysics.
+/// The view and the hands are placed at the IkPriority stage of the pose evaluation, through
+/// <see cref="HolsterSystem"/>'s handler (gun first, then holsters and guard zones, then a chosen wound press, which takes
+/// its hands back). <see cref="Update"/> only adds the view component.
 /// </summary>
 public sealed class FirearmViewSystem : EntitySystem
 {
@@ -94,8 +95,17 @@ public sealed class FirearmViewSystem : EntitySystem
         {
             if (!e.IsAlive()) continue;
             if (!e.Has<FirearmViewComponent>()) AddComponent(e, new FirearmViewComponent());
-            Pose(e, dt);
         }
+    }
+
+    /// <summary>
+    /// Places the drawn gun and claims the hands for it (or hides it and lets the hands go). Called per rig at the
+    /// IkPriority stage by <see cref="HolsterSystem"/>, which places the holsters and guard zones right after it.
+    /// </summary>
+    public void PoseRig(Entity e, float deltaTime)
+    {
+        if (!e.Has<FirearmComponent>() || !e.Has<FirearmViewComponent>() || !e.Has<TransformComponent>()) return;
+        Pose(e, Math.Clamp(deltaTime, 1e-4f, 0.1f));
     }
 
     [Event]
@@ -339,8 +349,6 @@ public sealed class FirearmViewSystem : EntitySystem
 
     private static void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
     {
-        // A hand pressing a wound (or the hurt arm tucked in under it) stays there: the press owns the arm in a fight.
-        if (Asswipe.Client.Systems.Body.NerveSystem.PressHolds(e, bone == "hand.L")) return;
         if (!e.Has<FabrikChainSourceComponent>()) return;
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;

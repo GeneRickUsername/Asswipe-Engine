@@ -128,7 +128,6 @@ public sealed class BalanceSystem : EntitySystem
     }
 
     private readonly Dictionary<Entity, State> _states = new();
-    private readonly Dictionary<Entity, Dictionary<string, Entity>> _bones = new();
     private readonly List<Entity> _scratch = new();
     private readonly List<(Entity Rig, Vector3 Velocity)> _falls = new();
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent, RagdollComponent>();
@@ -188,7 +187,7 @@ public sealed class BalanceSystem : EntitySystem
         }
         _falls.Clear();
         if (_states.Count > _scratch.Count + 8)
-            foreach (var gone in _states.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList()) { _states.Remove(gone); _bones.Remove(gone); }
+            foreach (var gone in _states.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList()) _states.Remove(gone);
     }
 
     private bool Standing(Entity rig)
@@ -466,13 +465,8 @@ public sealed class BalanceSystem : EntitySystem
 
     private Dictionary<string, Entity>? BonesOf(Entity rig)
     {
-        if (!_bones.TryGetValue(rig, out var map))
-        {
-            map = new Dictionary<string, Entity>(StringComparer.Ordinal);
-            SkeletonHierarchy.BuildBoneNameMap(rig, map);
-            if (map.Count == 0) return null;
-            _bones[rig] = map;
-        }
+        var map = SkeletonHierarchy.BoneMap(rig);
+        if (map.Count == 0) return null;
         return map;
     }
 
@@ -482,7 +476,7 @@ public sealed class BalanceSystem : EntitySystem
         com = footL = footR = default; height = 0f;
         var bones = BonesOf(rig);
         if (bones == null || !bones.TryGetValue("foot.L", out var fl) || !bones.TryGetValue("foot.R", out var fr)) return false;
-        if (!SkeletonHierarchy.IsAlive(fl) || !SkeletonHierarchy.IsAlive(fr)) { _bones.Remove(rig); return false; }
+        if (!SkeletonHierarchy.IsAlive(fl) || !SkeletonHierarchy.IsAlive(fr)) return false;
         footL = fl.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
         footR = fr.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
         // The foot bone is at the ankle: the sole's middle is halfway to the toes.
