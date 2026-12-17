@@ -17,6 +17,7 @@
   guardAbsorb: 0.6
   guardStrength: 30
   parryWindow: 0.18
+  sweepRadius: 0.07
   # Parry dynamics: the sword's second-order spring (frequency Hz, damping ratio, response) brings it back on line after a
   # parry knocks it. Left out they are derived from massKg (about 4.5 Hz for 1.5 kg) and 0.7.
   springFrequency: 4.5
