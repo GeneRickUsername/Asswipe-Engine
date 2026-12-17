@@ -105,6 +105,12 @@ public sealed partial class CombatActionSystem
             if (down && StrikeOf(w, w.Moves[i]) is not { Limb: AttackLimb.FootL or AttackLimb.FootR }) continue;
             _pickPool.Add(i);
         }
+        // Nothing to kick with for this press (the kick loads from a windup, a heavy press; and a punch's recovery or the
+        // alternate guard only lead on to punches): fists don't reach the floor, so any press at a body lying there is a
+        // kick, from this pose's pool or else the guard's.
+        if (_pickPool.Count == 0 && down)
+            foreach (int i in candidates.Concat(PressPool(w, GuardIndex(w))))
+                if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && !_pickPool.Contains(i)) _pickPool.Add(i);
         if (_pickPool.Count == 0 && down)
             foreach (int i in candidates)
                 if (i >= 0 && i < w.Moves.Count && w.InputOf(w.Moves[i]) == input) _pickPool.Add(i);
