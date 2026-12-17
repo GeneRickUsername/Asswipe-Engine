@@ -323,7 +323,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             case CombatActionState.Active:
             {
                 var atk = CurrentAttack(weapon, a);
-                if (weapon != null && atk != null)
+                // Held in a bind: the blow is stopped at the contact, so the body neither steps on nor sweeps again.
+                if (weapon != null && atk != null && a.BindTime <= 0f)
                 {
                     // Over the window at the rate the strike runs (a blocked blow doesn't carry the body on at full speed).
                     Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed * rate);
