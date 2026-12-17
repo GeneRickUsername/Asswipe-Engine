@@ -556,7 +556,9 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (w.Kind == WeaponKind.Unarmed && SweepPoseStrike(e, ref a, w, atk, facing)) return;
 
         if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.Legs.IsValid)
-            && _attackAnim.TryStrikeLimb(e, atk, a, out var root, out var tip))
+            && (TryLiveLimb(e, Asswipe.Client.Systems.Animation.AttackAnimationSystem.RootBone(atk.Limb),
+                    Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(atk.Limb), out var root, out var tip)
+                || _attackAnim.TryStrikeLimb(e, atk, a, out root, out tip)))
         {
             Vector3 limb = (tip - root).ToFloat();
             float limbLength = limb.Length();
@@ -576,6 +578,30 @@ public sealed partial class CombatActionSystem : EntitySystem
         _tipVelocity.Remove(e);
         var origin = t.Position + (Up(t) * HeightOf(atk.Height) - facing * 0.1f).ToDouble();
         Cast(e, ref a, w, atk, origin, origin + (facing * (w.Reach + 0.1f)).ToDouble(), facing);
+    }
+
+    /// <summary>
+    /// The sweep follows the limb where the rig really has it (the final pose of the last frame: the strike pose plus the
+    /// look twist, the lean, the weapon's parry knock and the rest of what is layered on) instead of rebuilding the strike
+    /// from the pose assets. Off: the rebuilt strike pose (a rig with no bones, or for comparing).
+    /// </summary>
+    public bool SweepFollowsBones = true;
+
+    /// <summary>A limb's root joint and effector tip where the rig's bones are now (world), false when it has no such bones
+    /// (or <see cref="SweepFollowsBones"/> is off) and the sweep falls back to the rebuilt pose.</summary>
+    private bool TryLiveLimb(Entity rig, string rootName, string tipName, out Vector3D<double> root, out Vector3D<double> tip)
+    {
+        root = tip = default;
+        if (!SweepFollowsBones || !SkeletonHierarchy.IsAlive(rig)) return false;
+        var bones = SkeletonHierarchy.BoneMap(rig);
+        if (!bones.TryGetValue(rootName, out var rootBone) || !bones.TryGetValue(tipName, out var tipBone)
+            || !SkeletonHierarchy.IsAlive(rootBone) || !SkeletonHierarchy.IsAlive(tipBone)) return false;
+        var rm = SkeletonHierarchy.ComputeWorldMatrix(rootBone);
+        var tm = SkeletonHierarchy.ComputeWorldMatrix(tipBone);
+        if (!SkeletonHierarchy.IsFinite(rm) || !SkeletonHierarchy.IsFinite(tm)) return false;
+        root = rm.GetTranslation();
+        tip = tm.GetTranslation();
+        return true;
     }
 
     /// <summary>How far past the hand a weapon reaches (none for fists and kicks).</summary>
