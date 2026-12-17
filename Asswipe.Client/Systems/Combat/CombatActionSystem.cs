@@ -607,8 +607,22 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// length): the distance at which an attack is signalled to its target and a defender reads a blow. Tunable.</summary>
     public static float CombatRangeBuffer = 1.524f;
 
-    /// <summary>How much farther than bare hands the weapon <paramref name="e"/> holds reaches (m): the AI keeps this much more distance.</summary>
+    /// <summary>How much farther than bare hands the weapon <paramref name="e"/> holds reaches (m).</summary>
     public float WeaponExtension(Entity e) => CurrentWeapon(e) is { } w ? MeleeLengthOf(w) : 0f;
+
+    /// <summary>Arm length a rig counts as having before its arms are measured (m).</summary>
+    public float DefaultArmLength = 0.65f;
+
+    /// <summary>
+    /// The maximum range of what <paramref name="e"/> holds (m): its arm length plus the weapon's length (fists and claws
+    /// are the arm alone), without <see cref="CombatRangeBuffer"/>. The AI spaces itself at this distance.
+    /// </summary>
+    public float WeaponRange(Entity e)
+    {
+        float arm = ArmLengthOf(e);
+        if (arm <= 0f) arm = DefaultArmLength;
+        return arm + WeaponExtension(e);
+    }
 
     /// <summary>Last limb sweep segments (tests, debug): from, to.</summary>
     public readonly List<(Vector3D<double> From, Vector3D<double> To)> LastSweeps = new();

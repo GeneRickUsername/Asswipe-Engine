@@ -65,11 +65,11 @@ public struct AiComponent : IComponent
     /// <summary>Distance (m, centre to centre) it closes to before striking; it runs when further than <see cref="RunDistance"/>.</summary>
     public float AttackRange;
     public float RunDistance;
-    /// <summary>The band (m, centre to centre) it keeps from a target on its feet while fighting it: further than
-    /// <see cref="KeepDistanceMax"/> it steps in, closer than <see cref="KeepDistanceMin"/> it steps back, in between it
-    /// holds its ground, so it isn't in the target's face. Both 0 = off (it closes to <see cref="AttackRange"/>).</summary>
-    public float KeepDistanceMin;
-    public float KeepDistanceMax;
+    /// <summary>Spacing from a target on its feet (m, centre to centre): it holds its weapon's range (arm length plus the
+    /// weapon's length; fists and claws are the arm alone, see CombatActionSystem.WeaponRange) give or take this much.
+    /// Further out it steps in, closer it steps back, in between it holds its ground, so it isn't in the target's face.
+    /// Negative = off (it closes to <see cref="AttackRange"/>).</summary>
+    public float SpacingTolerance;
     /// <summary>The same for a body lying on the floor (m, to its pelvis): close enough for a kick to come down on it,
     /// without standing on it (and tripping over it). 0 = off.</summary>
     public float BeatdownKeepDistance;
@@ -122,8 +122,7 @@ public struct AiComponent : IComponent
         MemorySeconds = 12f;
         AttackRange = 1.05f;
         RunDistance = 4f;
-        KeepDistanceMin = 0.7f;
-        KeepDistanceMax = 0.8f;
+        SpacingTolerance = 0.1f;
         BeatdownKeepDistance = 0.6f;
         AttackIntervalMin = 0.5f;
         AttackIntervalMax = 1.2f;
