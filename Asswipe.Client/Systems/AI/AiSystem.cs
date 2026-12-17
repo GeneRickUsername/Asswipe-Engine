@@ -245,10 +245,11 @@ public sealed class AiSystem : EntitySystem
         Vector3D<double> goal = mem.Position;
         bool beatdown = mem.Visible && mem.Down;
         bool reeling = mem.Visible && !mem.Down && Reeling(mem.Entity);
-        // How close it comes: over a body on the floor its beatdown range; to one on its feet the top of its kept band.
-        // The ranges are tuned for bare hands (the arm); an armed fighter also has its weapon's length.
-        float ext = _combat.WeaponExtension(e);
-        float reach = beatdown ? ai.BeatdownRange : (ai.KeepDistanceMax > 0f ? ai.KeepDistanceMax : ai.AttackRange) + ext;
+        // How close it comes: over a body on the floor its beatdown range; to one on its feet its weapon's range (arm plus
+        // weapon) give or take its spacing tolerance.
+        float range = _combat.WeaponRange(e);
+        bool spacing = ai.SpacingTolerance >= 0f;
+        float reach = beatdown ? ai.BeatdownRange : spacing ? range + ai.SpacingTolerance : ai.AttackRange;
         Vector3 to = (goal - t.Position).ToFloat();
         to -= up * Vector3.Dot(to, up);
         float dist = to.Length();
@@ -280,7 +281,7 @@ public sealed class AiSystem : EntitySystem
             Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up));
             float speed = MathF.Cos(MathF.Min(MathF.Abs(turn), MathF.PI * 0.5f)); // turn first, then go
             // Easing off as it comes to its distance, so it settles there instead of overshooting into the target.
-            float ease = mem.Visible ? Math.Clamp((dist - reach) / 0.4f, 0.3f, 1f) : 1f;
+            float ease = mem.Visible ? Math.Clamp((dist - reach) / 0.4f, 0.5f, 1f) : 1f;
             move.Intent.Move = new Vector2(Vector3.Dot(dir, right), Vector3.Dot(dir, fwd)) * MathF.Max(0.2f, speed) * ease;
             // Aggressive brains rush a target on the floor or reeling, before it can get its feet (or guard) back.
             move.Intent.Run = dist > ai.RunDistance || ((beatdown || reeling) && dist > reach + 0.6f && ai.Aggression >= 0.5f);
@@ -289,7 +290,7 @@ public sealed class AiSystem : EntitySystem
         {
             ai.State = AiState.Fight;
             // Too close: step back to the kept distance (it doesn't stand in the target's face, or on a body on the floor).
-            float keep = beatdown ? ai.BeatdownKeepDistance : ai.KeepDistanceMin > 0f ? ai.KeepDistanceMin + ext : 0f;
+            float keep = beatdown ? ai.BeatdownKeepDistance : spacing ? range - ai.SpacingTolerance : 0f;
             if (keep > 0f && dist < keep)
             {
                 Vector3 fwd = CombatMovementSystem.Forward(up, move.Yaw);
@@ -355,7 +356,7 @@ public sealed class AiSystem : EntitySystem
         if (guard) return;
 
         // Well inside its kept distance (a blow's lunge carried it in): it steps back out before it strikes again.
-        if (ai.KeepDistanceMin > 0f && dist < ai.KeepDistanceMin + _combat.WeaponExtension(e) - 0.1f) { ai.AttackTimer -= dt; return; }
+        if (ai.SpacingTolerance >= 0f && dist < _combat.WeaponRange(e) - ai.SpacingTolerance - 0.1f) { ai.AttackTimer -= dt; return; }
 
         // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:
         // an aggressive brain hits it again almost at once.
