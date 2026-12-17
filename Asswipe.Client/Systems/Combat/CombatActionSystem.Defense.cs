@@ -197,6 +197,7 @@ public sealed partial class CombatActionSystem
 
     private void StepDefense(Entity e, ref CombatActionComponent a, float dt, float speed, bool free, bool manualBlock, int busy = 0)
     {
+        if (a.BindTime > 0f) { a.DefendWeight = 1f; a.DefendVelocity = 0f; return; } // locked in a bind: the guard holds
         a.SignalAge += dt;
         if (a.SignalFrom != Entity.Null && a.SignalAge > a.SignalEta + 0.6f) a.SignalFrom = Entity.Null;
         Entity attacker = Entity.Null;

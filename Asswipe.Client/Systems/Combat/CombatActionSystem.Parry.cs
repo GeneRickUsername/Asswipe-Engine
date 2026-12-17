@@ -195,10 +195,26 @@ public sealed partial class CombatActionSystem
         var ex = ParryMath.Exchange(input.MassKg, defenderMass, closing, quality, kickDir, atkSpring, defSpring, ParryRestitution,
             ParryKickScale, ParryMaxPeak, ParryDefenderShare);
 
-        // The one kick into the attacker's weapon; a small recoil into the defender's.
-        _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
-        _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
-        float recovery = _dynamics.TimeToLine(e, atkLeft);
+        // A parry locks the two in a bind: the blow stops where it met the guard and both hold, and the kicks (the weapon
+        // knocked off its line, a small recoil into the defender's) are let go when the bind breaks. A soft block just kicks.
+        float recovery;
+        if (ex.Parried && a.BindTime <= 0f)
+        {
+            float bind = BindSeconds * Math.Clamp(0.6f + 0.4f * ex.Quality, 0.6f, 1f);
+            a.BindTime = bind;
+            a.BindDefender = target;
+            a.BindAtkLeft = atkLeft; a.BindDefLeft = defLeft;
+            a.BindAtkSpring = atkSpring; a.BindDefSpring = defSpring;
+            a.BindAtkKick = ex.AttackerKick; a.BindDefKick = ex.DefenderKick;
+            target.Get<CombatActionComponent>().BindTime = bind;
+            recovery = bind + 0.25f;
+        }
+        else
+        {
+            _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
+            _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
+            recovery = _dynamics.TimeToLine(e, atkLeft);
+        }
 
         // ---- the clash: what each zone does to the other
         var clash = ClashMath.Resolve(aZone, aMat, WeaponZones.SharpnessOf(w, aZone), dZone, dMat, WeaponZones.SharpnessOf(guardW, dZone), ex.Impulse);
@@ -262,6 +278,26 @@ public sealed partial class CombatActionSystem
         ParryCount++;
         LastBlockSpeeds = (closing, 0f);
         return true;
+    }
+
+    /// <summary>How long a parried blow stays locked against the guard (s) at full quality.</summary>
+    public const float BindSeconds = 0.5f;
+
+    /// <summary>Counts a bind down; the attacker's end lets go of the kicks held back at the contact.</summary>
+    private void StepBind(Entity e, ref CombatActionComponent a, float dt)
+    {
+        a.BindTime -= dt;
+        if (a.BindTime > 0f) return;
+        a.BindTime = 0f;
+        var d = a.BindDefender;
+        a.BindDefender = Entity.Null;
+        if (d == Entity.Null) return;
+        _dynamics.Kick(e, a.BindAtkLeft, a.BindAtkSpring, a.BindAtkKick);
+        if (SkeletonHierarchy.IsAlive(d))
+        {
+            _dynamics.Kick(d, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
+            if (d.Has<CombatActionComponent>()) d.Get<CombatActionComponent>().BindTime = 0f;
+        }
     }
 
     /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no

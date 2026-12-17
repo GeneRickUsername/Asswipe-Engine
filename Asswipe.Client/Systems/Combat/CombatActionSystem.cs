@@ -227,7 +227,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // the weapon is back on it: its second-order spring (WeaponDynamicsSystem) decides how long, not a timer, so a heavy
         // weapon knocked hard stays open longest. BlockedLockout is just that flag.
         bool offLine = !_dynamics.OnLine(e);
-        a.BlockedLockout = offLine ? 0.05f : 0f;
+        a.BlockedLockout = offLine || a.BindTime > 0f ? 0.05f : 0f;
         if (offLine)
         {
             intent.Attack = intent.Heavy = false;
@@ -239,6 +239,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
+        if (a.BindTime > 0f) StepBind(e, ref a, dt);
+        else
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
             ? dt * speed * rate : dt;
         var weapon = CurrentWeapon(e);

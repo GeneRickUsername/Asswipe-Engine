@@ -99,6 +99,9 @@ public struct AiComponent : IComponent
     /// <summary>Draws a weapon it carries (a belted sword, the best melee weapon of its loadout) when it goes for a target
     /// with its hands empty, instead of fighting bare-handed. Off: it fights with whatever it holds.</summary>
     public bool DrawWeapons;
+    /// <summary>A dummy brain: draws its weapon and does nothing else (no looking, moving, targeting or attacking). It still
+    /// defends on its own through the auto parry.</summary>
+    public bool DrawOnly;
 
     [YamlIgnore] public AiState State;
     [YamlIgnore] public List<AiMemory>? Memory;

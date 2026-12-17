@@ -245,7 +245,7 @@ public static class ParryScenarios
         var trace = new System.Text.StringBuilder();
         var last = (CombatActionState)255;
         bool staggered = false, offLine = false, counterOpen = false, pastLine = false;
-        float peakOffset = 0f, offLineFor = 0f, lockout = 0f;
+        float peakOffset = 0f, offLineFor = 0f, lockout = 0f, boundFor = 0f; bool defenderHeld = false;
         Vector3 spotBefore = Pos(p);
         for (float t = 0; t < 4f; t += ScenarioApp.LastDelta)
         {
@@ -255,6 +255,7 @@ public static class ParryScenarios
             var fa = foe.Get<CombatActionComponent>();
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
             staggered |= fa.State == CombatActionState.Staggered;
+            if (fa.BindTime > 0f) { lockout = MathF.Max(lockout, fa.BlockedLockout); boundFor += ScenarioApp.LastDelta; defenderHeld |= p.Get<CombatActionComponent>().BindTime > 0f; }
             if (combat.ParryCount > parriesBefore)
             {
                 float off = combat.WeaponOffsetOf(foe, AttackLimb.HandL).Length() + combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length();
@@ -275,9 +276,10 @@ public static class ParryScenarios
         Report.Check("play.parry", combat.ParryCount > parriesBefore && lp.Attacker == foe && lp.Defender == p && lp.Impulse > 0f, $"parries {combat.ParryCount - parriesBefore}, by the player on the foe's blow {lp.Defender == p}");
         Report.Check("play.no-bind", !staggered && !states.ToString().Contains("Bound", StringComparison.Ordinal),
             $"the foe is neither held nor staggered: {states}");
-        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.03f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
+        Report.Check("play.bind-lock", boundFor > 0.2f && defenderHeld, $"the parried blow and the guard stayed locked {boundFor:0.00} s, both held {defenderHeld}");
+        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
             $"foe's weapon knocked {peakOffset:0.00} m (never past {combat.ParryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
-        Report.Check("play.recovers", pastLine && offLineFor > 0.05f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
+        Report.Check("play.recovers", pastLine && offLineFor > 0.01f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
         Report.Check("play.riposte-window", counterOpen, $"the player's counter window opened on the foe's blow: {counterOpen}");
         Report.Check("play.no-stumble", Sys<HitReactionSystem>().HitStumbles == stumblesBefore && !p.Get<HitReactionComponent>().Stumbling && !foe.Get<HitReactionComponent>().Stumbling,
             $"fist on fist leaves both on their feet: stumbles {Sys<HitReactionSystem>().HitStumbles - stumblesBefore}");

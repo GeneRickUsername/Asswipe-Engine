@@ -177,6 +177,12 @@ public sealed class AiSystem : EntitySystem
             if (hasAction) e.Get<CombatActionComponent>().Intent.Block = false;
             return;
         }
+        if (ai.DrawOnly)
+        {
+            ai.DrawWeapons = true;
+            if (hasAction) DrawWeapon(e, ref ai);
+            return;
+        }
 
         // ---------------------------------------------------------------- look and see
         float phase0 = ai.ScanPhase;
