@@ -68,12 +68,12 @@ public sealed class FluidContainer
 }
 
 /// <summary>
-/// The body's fluids (<c>- type: FluidContainers</c>): the stomach, the bloodstream and the spinal cavity, each a container
-/// of <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype"/> litres. FluidSystem (shared) ticks them once a second:
-/// fluids in one container react, the stomach passes what it can absorb into the bloodstream, a damaged organ leaks, the
-/// bloodstream follows CirculationSystem's blood (bleeding drains every fluid in it, its oxygen splits the blood into
-/// oxygenated and deoxygenated), and each fluid applies its <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype.Effects"/>
-/// to the body (nutrients make blood and heal hurt limbs and organs: see Fluids.yml).
+/// Fluid containers (<c>- type: FluidContainers</c>): the stomach, the bloodstream, the spinal cavity, each holding litres
+/// of <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype"/>s. FluidSystem (shared) ticks them once a second as
+/// containers only: fluids in one container react, a container with <c>absorbInto</c> passes its absorbable fluids on, one
+/// inside a damaged organ leaks, and fluids a container makes refill. What a body does with them is other components:
+/// <see cref="BloodstreamComponent"/> (the blood) and <see cref="MetabolizerComponent"/> (the fluids' effects), handled by
+/// BodyFluidSystem when FluidSystem raises <see cref="FluidTickEvent"/>.
 /// </summary>
 public struct FluidContainersComponent : IComponent
 {
@@ -81,34 +81,21 @@ public struct FluidContainersComponent : IComponent
     public const string Bloodstream = "Bloodstream";
     public const string SpinalCavity = "SpinalCavity";
 
-    public const string OxygenatedBlood = "OxygenatedBlood";
-    public const string DeoxygenatedBlood = "DeoxygenatedBlood";
+    public const string OxygenatedBlood = BloodstreamComponent.OxygenatedBlood;
+    public const string DeoxygenatedBlood = BloodstreamComponent.DeoxygenatedBlood;
     public const string Water = "Water";
     public const string Nutrients = "Nutrients";
 
     public List<FluidContainerDefinition> Containers;
 
-    /// <summary>
-    /// Litres of blood the body makes per second from its own reserves while it is short, fed or not. Fluids add to it
-    /// with a <c>RegenerateBlood</c> effect (nutrients, in Fluids.yml).
-    /// </summary>
-    public float ReserveBloodRegen;
-
     [YamlIgnore] public List<FluidContainer>? Live;
     [YamlIgnore] public float TickTimer;
-    /// <summary>Damage the fluids' effects healed in the last tick (tests, readout).</summary>
-    [YamlIgnore] public float LastHealed;
-    /// <summary>Blood made in the last tick, reserves and fluids together (litres).</summary>
-    [YamlIgnore] public float LastRegen;
 
     public FluidContainersComponent()
     {
         Containers = new List<FluidContainerDefinition>();
-        ReserveBloodRegen = 0.0005f;
         Live = null;
         TickTimer = 0f;
-        LastHealed = 0f;
-        LastRegen = 0f;
     }
 
     /// <summary>The live container called <paramref name="id"/>, or null.</summary>
@@ -119,3 +106,9 @@ public struct FluidContainersComponent : IComponent
         return null;
     }
 }
+
+/// <summary>
+/// Raised on an entity with <see cref="FluidContainersComponent"/> by FluidSystem after each fluid tick's container work
+/// (reactions, absorption, leaks, production), for whatever else the entity does with its fluids (BodyFluidSystem).
+/// </summary>
+public record struct FluidTickEvent(float Dt, bool Dead);

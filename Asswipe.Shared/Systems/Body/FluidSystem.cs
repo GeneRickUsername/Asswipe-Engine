@@ -1,7 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Prototypes.Body;
 
 namespace Asswipe.Shared.Systems.Body;
@@ -16,14 +15,9 @@ namespace Asswipe.Shared.Systems.Body;
 /// <item><b>Leaks</b>: a container inside a damaged organ loses its contents by how hurt the organ is; corrosive fluids
 /// that leak hurt (pain).</item>
 /// <item><b>Production</b>: fluids a container makes by itself (cerebrospinal fluid) refill toward their starting amount.</item>
-/// <item><b>Blood</b>: the bloodstream follows <see cref="CirculationComponent.Blood"/>. Blood lost to bleeding takes the
-/// same share of everything in the bloodstream; the body's reserves bring it back at
-/// <see cref="FluidContainersComponent.ReserveBloodRegen"/>; and its oxygen (<see cref="CirculationComponent.Oxygen"/>)
-/// splits it into oxygenated and deoxygenated blood.</item>
-/// <item><b>Effects</b>: in a living body every fluid applies its <see cref="FluidPrototype.Effects"/> (entity effects) to
-/// the body, once per container it is in. Their handlers live in BodyEffectsSystem: nutrients in the blood make blood from
-/// water (<c>RegenerateBlood</c>, on the fluid containers) and heal hurt limbs and organs (<c>HealBody</c>, on the body).</item>
 /// </list>
+/// That is all it does: it is containers only. After each tick it raises <see cref="FluidTickEvent"/> on the entity, and
+/// BodyFluidSystem does the body's part (the bloodstream, the fluids' effects) on the components the entity has.
 /// Runs at Main / -50 (after CirculationSystem has bled this frame).
 /// </summary>
 public sealed class FluidSystem : EntitySystem
@@ -37,9 +31,6 @@ public sealed class FluidSystem : EntitySystem
     private readonly QueryDescription _query = new QueryDescription().WithAll<FluidContainersComponent>();
     private readonly List<Entity> _scratch = new();
     private readonly List<string> _keys = new();
-    private readonly List<string> _effectKeys = new();
-
-    [Dependency] private EntityEffectSystem _effects = default!;
 
     public override void Update(float deltaTime)
     {
@@ -69,12 +60,6 @@ public sealed class FluidSystem : EntitySystem
         ref var f = ref e.Get<FluidContainersComponent>();
         Init(ref f);
         bool dead = e.Has<DeadComponent>();
-        f.LastHealed = 0f;
-        f.LastRegen = 0f;
-
-        // A bigger body's bloodstream holds more: room for its blood plus the plasma around it.
-        if (f.Get(FluidContainersComponent.Bloodstream) is { } stream && e.Has<CirculationComponent>())
-            stream.Capacity = MathF.Max(stream.Definition.Capacity, e.Get<CirculationComponent>().MaxBlood * 1.4f);
 
         foreach (var c in f.Live!)
         {
@@ -87,33 +72,9 @@ public sealed class FluidSystem : EntitySystem
                 if (!string.IsNullOrEmpty(c.Definition.AbsorbInto) && f.Get(c.Definition.AbsorbInto) is { } into && into != c)
                     Absorb(c, into, dt);
 
-        var blood = f.Get(FluidContainersComponent.Bloodstream);
-        if (blood != null) SyncBlood(e, ref f, blood, dt, dead);
-
-        // The fluids act on the living body (their effects' handlers may write into this component: re-read it after).
-        if (!dead)
-            foreach (var c in f.Live!)
-                Metabolize(e, c, dt);
-
-        if (blood != null) Oxygenate(e, blood, dead);
-    }
-
-    /// <summary>
-    /// Applies the <see cref="FluidPrototype.Effects"/> of every fluid in <paramref name="c"/> to <paramref name="e"/> for
-    /// <paramref name="dt"/> seconds (tests call it directly).
-    /// </summary>
-    public void Metabolize(Entity e, FluidContainer c, float dt)
-    {
-        if (c.Contents.Count == 0) return;
-        _effectKeys.Clear();
-        _effectKeys.AddRange(c.Contents.Keys);
-        foreach (var id in _effectKeys)
-        {
-            if (Proto.TryIndex<FluidPrototype>(id) is not { Effects.Count: > 0 } fluid) continue;
-            float have = c.Get(id);
-            if (have <= 0f) continue;
-            _effects.Apply(fluid.Effects, new EntityEffectArgs(e, dt, c, id, have));
-        }
+        // The rest is up to what else the entity is (a body: BodyFluidSystem).
+        var ev = new FluidTickEvent(dt, dead);
+        RaiseLocalEvent(e, ref ev);
     }
 
     // =========================================================================================================
@@ -190,56 +151,6 @@ public sealed class FluidSystem : EntitySystem
             float moved = -from.Add(id, -MathF.Min(room, from.Get(id) * share));
             into.Add(id, moved);
         }
-    }
-
-    // =========================================================================================================
-    // Blood
-    // =========================================================================================================
-
-    private static void SyncBlood(Entity e, ref FluidContainersComponent f, FluidContainer blood, float dt, bool dead)
-    {
-        float inStream = blood.Get(FluidContainersComponent.OxygenatedBlood) + blood.Get(FluidContainersComponent.DeoxygenatedBlood);
-        if (!e.Has<CirculationComponent>())
-        {
-            // No circulation to follow (a body without a heart model): the blood keeps itself.
-            return;
-        }
-        ref var circ = ref e.Get<CirculationComponent>();
-        if (!circ.Initialized) return;
-
-        if (circ.Blood < inStream - 1e-5f)
-        {
-            // Bleeding: the plasma carries everything in the bloodstream out with it.
-            blood.RemoveShare(1f - circ.Blood / MathF.Max(1e-5f, inStream));
-        }
-        else if (circ.Blood > inStream + 1e-5f)
-        {
-            // Refilled from outside (a heal, a respawn): the new blood comes in oxygenated.
-            blood.Add(FluidContainersComponent.OxygenatedBlood, circ.Blood - inStream);
-        }
-
-        if (!dead && circ.Blood < circ.MaxBlood && f.ReserveBloodRegen > 0f)
-        {
-            // The body's reserves, fed or not; fluids add to it with their RegenerateBlood effects.
-            float made = MathF.Min(f.ReserveBloodRegen * dt, circ.MaxBlood - circ.Blood);
-            blood.Add(FluidContainersComponent.DeoxygenatedBlood, made);
-            circ.Blood += made;
-            f.LastRegen += made;
-        }
-    }
-
-    /// <summary>The lungs load it and the tissues use it: the oxygenated share of the blood follows its oxygen.</summary>
-    private static void Oxygenate(Entity e, FluidContainer blood, bool dead)
-    {
-        if (!e.Has<CirculationComponent>()) return;
-        ref var circ = ref e.Get<CirculationComponent>();
-        if (!circ.Initialized) return;
-        float total = blood.Get(FluidContainersComponent.OxygenatedBlood) + blood.Get(FluidContainersComponent.DeoxygenatedBlood);
-        float oxygen = dead ? 0f : Math.Clamp(circ.Oxygen, 0f, 1f);
-        blood.Contents.Remove(FluidContainersComponent.OxygenatedBlood);
-        blood.Contents.Remove(FluidContainersComponent.DeoxygenatedBlood);
-        blood.Add(FluidContainersComponent.OxygenatedBlood, total * oxygen);
-        blood.Add(FluidContainersComponent.DeoxygenatedBlood, total * (1f - oxygen));
     }
 
     // =========================================================================================================

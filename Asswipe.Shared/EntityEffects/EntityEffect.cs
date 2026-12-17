@@ -5,8 +5,8 @@ namespace Asswipe.Shared.EntityEffects;
 
 /// <summary>
 /// Something that happens to an entity, as data (SS14's entity effects). A fluid lists them
-/// (<see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype.Effects"/>) and FluidSystem applies them to the body that holds
-/// the fluid each tick; anything else can apply one through <see cref="EntityEffectSystem"/>.
+/// (<see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype.Effects"/>) and BodyFluidSystem applies them to the body that
+/// holds the fluid each tick; anything else can apply one through <see cref="EntityEffectSystem"/>.
 /// <para>
 /// An effect does nothing by itself: applying it raises <see cref="EntityEffectEvent{T}"/> on the target, and whichever
 /// systems handle that event for the target's components do the work, with a directed handler:

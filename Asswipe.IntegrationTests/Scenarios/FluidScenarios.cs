@@ -177,15 +177,15 @@ public static class FluidScenarios
         ref var circ = ref foe.Get<CirculationComponent>();
         circ.Blood = circ.MaxBlood - 1f;
         fluids.Tick(foe, 1f); // the bloodstream drops to match
-        float reserve = foe.Get<FluidContainersComponent>().ReserveBloodRegen;
+        float reserve = foe.Get<BloodstreamComponent>().ReserveBloodRegen;
         float food0 = stream.Get(FluidContainersComponent.Nutrients), water0 = stream.Get(FluidContainersComponent.Water);
         float blood0 = foe.Get<CirculationComponent>().Blood;
         fluids.Tick(foe, 1f);
-        var f = foe.Get<FluidContainersComponent>();
+        var bs = foe.Get<BloodstreamComponent>();
         float made = foe.Get<CirculationComponent>().Blood - blood0;
         float food1 = stream.Get(FluidContainersComponent.Nutrients), water1 = stream.Get(FluidContainersComponent.Water);
         Report.Info($"regen: {made * 1000f:0.00} ml blood in 1 s (reserves {reserve * 1000f:0.00} ml), nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml, water {water0 * 1000f:0.00} -> {water1 * 1000f:0.00} ml");
-        Report.Check("effects.regen", made > reserve * 1.5f && food1 < food0 && water1 < water0 && MathF.Abs(f.LastRegen - made) < 1e-5f,
+        Report.Check("effects.regen", made > reserve * 1.5f && food1 < food0 && water1 < water0 && MathF.Abs(bs.LastRegen - made) < 1e-5f,
             $"{made * 1000f:0.00} ml made, reserves {reserve * 1000f:0.00} ml, nutrients used {(food0 - food1) * 1000f:0.000} ml, water used {(water0 - water1) * 1000f:0.00} ml");
         circ = ref foe.Get<CirculationComponent>();
         circ.Blood = circ.MaxBlood;
@@ -198,7 +198,7 @@ public static class FluidScenarios
         food0 = stream.Get(FluidContainersComponent.Nutrients);
         fluids.Tick(foe, 1f);
         float arm = foe.Get<LimbConditionComponent>().ArmL;
-        float healed = foe.Get<FluidContainersComponent>().LastHealed;
+        float healed = foe.Get<MetabolizerComponent>().LastHealed;
         food1 = stream.Get(FluidContainersComponent.Nutrients);
         Report.Info($"heal: arm 10 -> {arm:0.000}, {healed:0.000} points healed, nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml");
         Report.Check("effects.heal", arm < 10f && healed > 0f && food1 < food0, $"arm {arm:0.000}, healed {healed:0.000}");
@@ -216,5 +216,16 @@ public static class FluidScenarios
         if (!hadLimbs) foe.Remove<LimbConditionComponent>();
         ScenarioApp.C.World.Destroy(bare);
         Report.Check("effects.directed", applied && bareArm == 5f && foeArm < 5f, $"bare entity arm {bareArm}, foe arm {foeArm}");
+
+        // A plain fluid container (no Bloodstream, no Metabolizer) only holds: its nutrients do nothing to it.
+        var jug = new FluidContainersComponent();
+        jug.Containers.Add(new FluidContainerDefinition { Id = FluidContainersComponent.Bloodstream, Capacity = 2f,
+            Contents = new() { [FluidContainersComponent.Nutrients] = 0.1f, [FluidContainersComponent.Water] = 0.5f } });
+        var plain = ScenarioApp.C.World.Create(jug, new LimbConditionComponent { ArmL = 5f });
+        fluids.Tick(plain, 1f);
+        float plainFood = fluids.Container(plain, FluidContainersComponent.Bloodstream)?.Get(FluidContainersComponent.Nutrients) ?? -1f;
+        float plainArm = plain.Get<LimbConditionComponent>().ArmL;
+        ScenarioApp.C.World.Destroy(plain);
+        Report.Check("effects.containers-only", MathF.Abs(plainFood - 0.1f) < 1e-6f && plainArm == 5f, $"nutrients {plainFood * 1000f:0.000} ml, arm {plainArm}");
     }
 }

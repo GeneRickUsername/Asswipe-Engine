@@ -84,13 +84,10 @@
   # Blood and oxygen (CirculationSystem).
   - type: Circulation
     maxBlood: 5
-  # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). Fluids in one
-  # container react; the stomach passes water and nutrients into the bloodstream and leaks (acid hurts) when it is hurt;
-  # the bloodstream follows Circulation's blood, splits it by oxygen and makes new blood from the body's reserves at
-  # reserveBloodRegen (L/s); the spinal cavity makes its cerebrospinal fluid back. What the fluids themselves do to the
-  # body (nutrients making blood from water, healing limbs and organs) is their effects list in Fluids.yml.
+  # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). The containers
+  # only hold fluids: fluids in one container react, the stomach passes water and nutrients into the bloodstream and leaks
+  # (acid hurts) when it is hurt, and the spinal cavity makes its cerebrospinal fluid back.
   - type: FluidContainers
-    reserveBloodRegen: 0.0005
     containers:
     - id: Stomach
       capacity: 1.5
@@ -106,6 +103,13 @@
       capacity: 0.16
       contents: { CerebrospinalFluid: 0.15 }
       produce: { CerebrospinalFluid: 0.00001 }
+  # The body's part (BodyFluidSystem). Bloodstream: that container follows Circulation's blood, splits it by oxygen and
+  # makes new blood from the body's reserves at reserveBloodRegen (L/s). Metabolizer: the fluids' effects (Fluids.yml)
+  # act on the living body: nutrients in the blood make blood from water and heal hurt limbs and organs.
+  - type: Bloodstream
+    container: Bloodstream
+    reserveBloodRegen: 0.0005
+  - type: Metabolizer
   # Lane / free-roam / wall-run movement (CombatMovementSystem). Keyboard drives it while the combat camera is active.
   - type: CombatMovement
     playerControlled: true

@@ -151,6 +151,8 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void DirectedEffectSkipsEntityWithoutTheComponent() => _run.Assert("effects.directed");
 
+    [Fact] public void PlainFluidContainerDoesNotMetabolize() => _run.Assert("effects.containers-only");
+
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
 
     [Fact] public void TinyPuddlesEvaporate() { _run.Assert("puddles.tiny-evaporate"); _run.Assert("puddles.big-stay"); }
