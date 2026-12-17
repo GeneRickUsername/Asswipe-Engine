@@ -12,11 +12,16 @@ public sealed class FluidContainerDefinition
     /// <summary>Fluid id → litres it starts (and is restored) with.</summary>
     public Dictionary<string, float> Contents { get; set; } = new();
     /// <summary>
-    /// The organ it lives in (<see cref="OrganKind.Other"/>: none). A damaged organ leaks: each second it loses
-    /// <see cref="LeakRate"/> × (1 − the organ's function) of what it holds, and a corrosive fluid that leaks hurts.
+    /// The organ it lives in (<see cref="OrganKind.Other"/>: none). BodySystem attaches the container to that organ's
+    /// entity when it spawns the organs (<see cref="FluidContainer.Attached"/>).
     /// </summary>
     public OrganKind Organ { get; set; } = OrganKind.Other;
+    /// <summary>
+    /// A breached container leaks: each second it loses <see cref="LeakRate"/> × (1 − <see cref="FluidContainer.Integrity"/>)
+    /// of what it holds, into <see cref="LeakInto"/> (as far as there is room) or, with none, out of the body.
+    /// </summary>
     public float LeakRate { get; set; } = 0.05f;
+    public string LeakInto { get; set; } = string.Empty;
     /// <summary>Container its absorbable fluids pass into (the stomach into the bloodstream), and the share per second.</summary>
     public string AbsorbInto { get; set; } = string.Empty;
     public float AbsorbRate { get; set; } = 0.01f;
@@ -30,6 +35,13 @@ public sealed class FluidContainer
     public string Id = string.Empty;
     public float Capacity;
     public FluidContainerDefinition Definition = new();
+    /// <summary>
+    /// The entity the container is part of (an organ), or <see cref="Entity.Null"/>. Each tick FluidSystem asks it how
+    /// whole the container is (<see cref="FluidContainerIntegrityEvent"/>, raised on it), so it never searches for it.
+    /// </summary>
+    public Entity Attached = Entity.Null;
+    /// <summary>How whole it is, 0 (torn open) .. 1 (sealed), as of the last tick.</summary>
+    public float Integrity = 1f;
     /// <summary>Fluid id → litres.</summary>
     public readonly Dictionary<string, float> Contents = new(StringComparer.Ordinal);
 
@@ -68,11 +80,12 @@ public sealed class FluidContainer
 }
 
 /// <summary>
-/// The body's fluids (<c>- type: FluidContainers</c>): the stomach, the bloodstream and the spinal cavity, each a container
-/// of <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype"/> litres. FluidSystem (shared) ticks them once a second:
-/// fluids in one container react, the stomach passes what it can absorb into the bloodstream, a damaged organ leaks, the
-/// bloodstream follows CirculationSystem's blood (bleeding drains every fluid in it, its oxygen splits the blood into
-/// oxygenated and deoxygenated), blood regenerates from water and nutrients, and nutrients heal hurt limbs and organs.
+/// Fluid containers (<c>- type: FluidContainers</c>): the stomach, the bloodstream, the spinal cavity, each holding litres
+/// of <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype"/>s. FluidSystem (shared) ticks them once a second as
+/// containers only: fluids in one container react, a container with <c>absorbInto</c> passes its absorbable fluids on, one
+/// inside a damaged organ leaks, and fluids a container makes refill. What a body does with them is other components:
+/// <see cref="BloodstreamComponent"/> (the blood) and <see cref="MetabolizerComponent"/> (the fluids' effects), handled by
+/// BodyFluidSystem when FluidSystem raises <see cref="FluidTickEvent"/>.
 /// </summary>
 public struct FluidContainersComponent : IComponent
 {
@@ -80,45 +93,21 @@ public struct FluidContainersComponent : IComponent
     public const string Bloodstream = "Bloodstream";
     public const string SpinalCavity = "SpinalCavity";
 
-    public const string OxygenatedBlood = "OxygenatedBlood";
-    public const string DeoxygenatedBlood = "DeoxygenatedBlood";
+    public const string OxygenatedBlood = BloodstreamComponent.OxygenatedBlood;
+    public const string DeoxygenatedBlood = BloodstreamComponent.DeoxygenatedBlood;
     public const string Water = "Water";
     public const string Nutrients = "Nutrients";
 
     public List<FluidContainerDefinition> Containers;
 
-    /// <summary>Litres of blood the body makes per second while it is short (it needs water and nutrients for it).</summary>
-    public float BloodRegenRate;
-    /// <summary>Litres of water and of nutrients used per litre of blood made.</summary>
-    public float WaterPerBlood;
-    public float NutrientsPerBlood;
-    /// <summary>With no water or nutrients left, blood still comes back at this share of the rate (the body's reserves).</summary>
-    public float ReserveRegenShare;
-    /// <summary>Damage healed per second, shared over hurt limbs and organs, while there are nutrients in the blood...</summary>
-    public float NutrientHealRate;
-    /// <summary>...using this many litres of nutrients per point healed.</summary>
-    public float NutrientsPerHeal;
-
     [YamlIgnore] public List<FluidContainer>? Live;
     [YamlIgnore] public float TickTimer;
-    /// <summary>Damage the nutrients healed in the last tick (tests, readout).</summary>
-    [YamlIgnore] public float LastHealed;
-    /// <summary>Blood made in the last tick (litres).</summary>
-    [YamlIgnore] public float LastRegen;
 
     public FluidContainersComponent()
     {
         Containers = new List<FluidContainerDefinition>();
-        BloodRegenRate = 0.002f;
-        WaterPerBlood = 0.5f;
-        NutrientsPerBlood = 0.05f;
-        ReserveRegenShare = 0.25f;
-        NutrientHealRate = 0.3f;
-        NutrientsPerHeal = 0.0005f;
         Live = null;
         TickTimer = 0f;
-        LastHealed = 0f;
-        LastRegen = 0f;
     }
 
     /// <summary>The live container called <paramref name="id"/>, or null.</summary>
@@ -128,4 +117,19 @@ public struct FluidContainersComponent : IComponent
         foreach (var c in Live) if (string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase)) return c;
         return null;
     }
+}
+
+/// <summary>
+/// Raised on an entity with <see cref="FluidContainersComponent"/> by FluidSystem after each fluid tick's container work
+/// (reactions, absorption, leaks, production), for whatever else the entity does with its fluids (BodyFluidSystem).
+/// </summary>
+public record struct FluidTickEvent(float Dt, bool Dead);
+
+/// <summary>
+/// Raised by FluidSystem on a container's <see cref="FluidContainer.Attached"/> entity each tick: handlers lower
+/// <see cref="Integrity"/> by how damaged the thing holding the container is (an organ: its function).
+/// </summary>
+public record struct FluidContainerIntegrityEvent(FluidContainer Container)
+{
+    public float Integrity = 1f;
 }

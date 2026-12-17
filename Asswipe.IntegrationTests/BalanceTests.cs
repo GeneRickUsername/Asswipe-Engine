@@ -143,6 +143,22 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
 
+    [Fact] public void FluidEffectsLoadFromYaml() => _run.Assert("effects.loaded");
+
+    [Fact] public void NutrientsMakeBloodFromWater() => _run.Assert("effects.regen");
+
+    [Fact] public void NutrientsHealHurtLimbs() => _run.Assert("effects.heal");
+
+    [Fact] public void DirectedEffectSkipsEntityWithoutTheComponent() => _run.Assert("effects.directed");
+
+    [Fact] public void PlainFluidContainerDoesNotMetabolize() => _run.Assert("effects.containers-only");
+
+    [Fact] public void StomachContainerIsAttachedToItsOrgan() => _run.Assert("leak.attached");
+
+    [Fact] public void TornStomachLeaksIntoTheBlood() => _run.Assert("leak.into-blood");
+
+    [Fact] public void AcidInTheBloodHurtsAndDamagesOrgans() => _run.Assert("leak.acid-hurts");
+
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
 
     [Fact] public void TinyPuddlesEvaporate() { _run.Assert("puddles.tiny-evaporate"); _run.Assert("puddles.big-stay"); }

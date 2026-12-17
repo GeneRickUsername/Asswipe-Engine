@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -32,13 +33,16 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>A stomach (or any container with <c>absorbInto</c>) passes this fluid on into the bloodstream.</summary>
     public bool Absorbable;
 
-    /// <summary>
-    /// Pain per litre per second it causes when it leaks out of a ruptured container into the body (acid on tissue).
-    /// </summary>
-    public float Corrosive;
-
     /// <summary>What this fluid does when it shares a container with another.</summary>
     public List<FluidReaction> Reactions = new();
+
+    /// <summary>
+    /// What this fluid does to the living body that holds it (<see cref="EntityEffect"/>): on an entity with a
+    /// <see cref="Asswipe.Shared.Components.Body.MetabolizerComponent"/>, BodyFluidSystem applies each one,
+    /// every fluid tick, for each container the fluid is in, scaled by the tick's seconds. Use an <c>InContainer</c>
+    /// condition to limit one to, say, the bloodstream. The effects use up the fluid themselves.
+    /// </summary>
+    public List<EntityEffect> Effects = new();
 }
 
 /// <summary>

@@ -16,6 +16,10 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.EntityEffects;
+using Asswipe.Shared.EntityEffects.Effects;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Systems.Body;
 using Asswipe.Systems.Physics;
 
 namespace Asswipe.IntegrationTests.Scenarios;
@@ -46,6 +50,9 @@ public static class FluidScenarios
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null) yield break;
         foe.Remove<AiComponent>();
+
+        // ------------------------------------------------------------------ fluid entity effects (nutrients in the blood)
+        foreach (var step in FluidEffects(foe)) yield return step;
         // The engine holds physics off for its first 10 s: no ragdoll bodies before then.
         for (float w = 0; w < 10.5f; w += ScenarioApp.LastDelta) yield return null;
 
@@ -142,5 +149,119 @@ public static class FluidScenarios
         Report.Check("skin.fills-to-capacity", fuller > 0 && over == 0, $"{fuller} took more, {over} bad");
         Report.Check("skin.overflow-drops", spilledUnits > 0 && damage.Spills > spills0 && maxInFlight > inFlight0, $"{spilledUnits} units, {damage.Spills - spills0} spills, {maxInFlight - inFlight0} drops");
         damage.BloodFlow = true;
+    }
+
+    /// <summary>
+    /// The nutrients' entity effects (Fluids.yml): they load from YAML by their <c>type</c>, make blood from water while the
+    /// body is short (on its fluid containers) and heal hurt limbs (on its body), and a directed handler skips an entity
+    /// without its component.
+    /// </summary>
+    static IEnumerable FluidEffects(Entity foe)
+    {
+        var fluids = Sys<FluidSystem>();
+        var proto = ScenarioApp.C.PrototypeManager.TryIndex<FluidPrototype>(FluidContainersComponent.Nutrients);
+        var kinds = proto?.Effects.Select(fx => fx.GetType().Name).ToList() ?? new List<string>();
+        bool conditioned = proto != null && proto.Effects.All(fx => fx.Conditions.Count > 0 && fx.Conditions[0] is Asswipe.Shared.EntityEffects.Conditions.InContainer);
+        Report.Check("effects.loaded", kinds.Contains(nameof(RegenerateBlood)) && kinds.Contains(nameof(HealBody)) && conditioned,
+            $"Nutrients effects: [{string.Join(", ", kinds)}], InContainer conditions {conditioned}");
+
+        for (int i = 0; i < 30 && !foe.Get<CirculationComponent>().Initialized; i++) yield return null;
+        var stream = fluids.Container(foe, FluidContainersComponent.Bloodstream);
+        if (stream == null || !foe.Get<CirculationComponent>().Initialized) { Report.Check("effects.regen", false, "no bloodstream or circulation"); yield break; }
+
+        // Short of a litre of blood: the nutrients and water make it back faster than the reserves alone. The stomach is
+        // emptied meanwhile so it doesn't top the bloodstream's water back up.
+        var stomach = fluids.Container(foe, FluidContainersComponent.Stomach);
+        var stomachHeld = stomach?.Contents.ToList();
+        stomach?.Contents.Clear();
+        ref var circ = ref foe.Get<CirculationComponent>();
+        circ.Blood = circ.MaxBlood - 1f;
+        fluids.Tick(foe, 1f); // the bloodstream drops to match
+        float reserve = foe.Get<BloodstreamComponent>().ReserveBloodRegen;
+        float food0 = stream.Get(FluidContainersComponent.Nutrients), water0 = stream.Get(FluidContainersComponent.Water);
+        float blood0 = foe.Get<CirculationComponent>().Blood;
+        fluids.Tick(foe, 1f);
+        var bs = foe.Get<BloodstreamComponent>();
+        float made = foe.Get<CirculationComponent>().Blood - blood0;
+        float food1 = stream.Get(FluidContainersComponent.Nutrients), water1 = stream.Get(FluidContainersComponent.Water);
+        Report.Info($"regen: {made * 1000f:0.00} ml blood in 1 s (reserves {reserve * 1000f:0.00} ml), nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml, water {water0 * 1000f:0.00} -> {water1 * 1000f:0.00} ml");
+        Report.Check("effects.regen", made > reserve * 1.5f && food1 < food0 && water1 < water0 && MathF.Abs(bs.LastRegen - made) < 1e-5f,
+            $"{made * 1000f:0.00} ml made, reserves {reserve * 1000f:0.00} ml, nutrients used {(food0 - food1) * 1000f:0.000} ml, water used {(water0 - water1) * 1000f:0.00} ml");
+        circ = ref foe.Get<CirculationComponent>();
+        circ.Blood = circ.MaxBlood;
+        if (stomach != null) foreach (var (id, litres) in stomachHeld) stomach.Contents[id] = litres;
+
+        // A hurt arm: the nutrients heal it through the body.
+        bool hadLimbs = foe.Has<LimbConditionComponent>();
+        if (!hadLimbs) foe.Add(new LimbConditionComponent());
+        foe.Get<LimbConditionComponent>().ArmL = 10f;
+        food0 = stream.Get(FluidContainersComponent.Nutrients);
+        fluids.Tick(foe, 1f);
+        float arm = foe.Get<LimbConditionComponent>().ArmL;
+        float healed = foe.Get<MetabolizerComponent>().LastHealed;
+        food1 = stream.Get(FluidContainersComponent.Nutrients);
+        Report.Info($"heal: arm 10 -> {arm:0.000}, {healed:0.000} points healed, nutrients {food0 * 1000f:0.000} -> {food1 * 1000f:0.000} ml");
+        Report.Check("effects.heal", arm < 10f && healed > 0f && food1 < food0, $"arm {arm:0.000}, healed {healed:0.000}");
+        foe.Get<LimbConditionComponent>().ArmL = 0f;
+
+        // Directed: HealBody is handled for Entity<BodyComponent>, so a bare entity with a hurt arm is left alone.
+        var bare = ScenarioApp.C.World.Create(new LimbConditionComponent { ArmL = 5f });
+        bool applied = Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f }, new EntityEffectArgs(bare, 1f, Quantity: 1f));
+        float bareArm = bare.Get<LimbConditionComponent>().ArmL;
+        // ...and the same effect on the foe goes through.
+        foe.Get<LimbConditionComponent>().ArmL = 5f;
+        Sys<EntityEffectSystem>().TryApply(new HealBody { Rate = 10f, PerPoint = 0f, NeedsOxygen = false }, new EntityEffectArgs(foe, 1f, Quantity: 1f));
+        float foeArm = foe.Get<LimbConditionComponent>().ArmL;
+        foe.Get<LimbConditionComponent>().ArmL = 0f;
+        if (!hadLimbs) foe.Remove<LimbConditionComponent>();
+        ScenarioApp.C.World.Destroy(bare);
+        Report.Check("effects.directed", applied && bareArm == 5f && foeArm < 5f, $"bare entity arm {bareArm}, foe arm {foeArm}");
+
+        // A plain fluid container (no Bloodstream, no Metabolizer) only holds: its nutrients do nothing to it.
+        var jug = new FluidContainersComponent();
+        jug.Containers.Add(new FluidContainerDefinition { Id = FluidContainersComponent.Bloodstream, Capacity = 2f,
+            Contents = new() { [FluidContainersComponent.Nutrients] = 0.1f, [FluidContainersComponent.Water] = 0.5f } });
+        var plain = ScenarioApp.C.World.Create(jug, new LimbConditionComponent { ArmL = 5f });
+        fluids.Tick(plain, 1f);
+        float plainFood = fluids.Container(plain, FluidContainersComponent.Bloodstream)?.Get(FluidContainersComponent.Nutrients) ?? -1f;
+        float plainArm = plain.Get<LimbConditionComponent>().ArmL;
+        ScenarioApp.C.World.Destroy(plain);
+        Report.Check("effects.containers-only", MathF.Abs(plainFood - 0.1f) < 1e-6f && plainArm == 5f, $"nutrients {plainFood * 1000f:0.000} ml, arm {plainArm}");
+
+        // A torn stomach: the container is attached to the stomach organ, so it leaks into the bloodstream as the organ
+        // is hurt, and the acid there hurts and eats at the other organs.
+        var stomachBox = fluids.Container(foe, FluidContainersComponent.Stomach);
+        Entity stomachOrgan = Entity.Null;
+        foreach (var o in foe.Get<BodyComponent>().OrganEntities ?? new List<Entity>())
+            if (o.Has<OrganComponent>() && o.Get<OrganComponent>().Kind == OrganKind.Stomach) stomachOrgan = o;
+        Report.Check("leak.attached", stomachBox != null && stomachOrgan != Entity.Null && stomachBox.Attached == stomachOrgan,
+            $"stomach container attached to {(stomachBox?.Attached ?? Entity.Null).Id}, stomach organ {stomachOrgan.Id}");
+        if (stomachBox == null || stomachOrgan == Entity.Null) yield break;
+        ref var so = ref stomachOrgan.Get<OrganComponent>();
+        float soHealth = so.Health;
+        so.Health = so.MaxHealth * 0.3f;
+        Entity other = Entity.Null;
+        foreach (var o in foe.Get<BodyComponent>().OrganEntities)
+            if (o != stomachOrgan && o.Has<OrganComponent>() && o.Get<OrganComponent>().Kind != OrganKind.Brain) { other = o; break; }
+        float otherHealth = other != Entity.Null ? other.Get<OrganComponent>().Health : 0f;
+        string Acids(FluidContainer c) => $"{(c.Get("HydrochloricAcid") + c.Get("GastricAcid")) * 1000f:0.00} ml acid";
+        float stomachVol0 = stomachBox.Volume, acid0 = stream.Get("HydrochloricAcid") + stream.Get("GastricAcid");
+        float pain0 = foe.Get<NerveComponent>().Pain;
+        string before = $"stomach {stomachVol0 * 1000f:0} ml, blood {Acids(stream)}";
+        fluids.Tick(foe, 1f);
+        fluids.Tick(foe, 1f);
+        float stomachVol1 = stomachBox.Volume, acid1 = stream.Get("HydrochloricAcid") + stream.Get("GastricAcid");
+        float pain1 = foe.Get<NerveComponent>().Pain;
+        float otherAfter = other != Entity.Null ? other.Get<OrganComponent>().Health : 0f;
+        Report.Info($"leak: {before} -> stomach {stomachVol1 * 1000f:0} ml, blood {Acids(stream)}, integrity {stomachBox.Integrity:0.00}, pain {pain0:0.0} -> {pain1:0.0}, organ {otherHealth:0.000} -> {otherAfter:0.000}");
+        Report.Check("leak.into-blood", stomachVol1 < stomachVol0 && acid1 > acid0 && stomachBox.Integrity < 0.5f,
+            $"integrity {stomachBox.Integrity:0.00}, stomach {stomachVol0 * 1000f:0} -> {stomachVol1 * 1000f:0} ml, blood acid {acid0 * 1000f:0.00} -> {acid1 * 1000f:0.00} ml");
+        Report.Check("leak.acid-hurts", pain1 > pain0 && otherAfter < otherHealth, $"pain {pain0:0.00} -> {pain1:0.00}, organ {otherHealth:0.000} -> {otherAfter:0.000}");
+        stomachOrgan.Get<OrganComponent>().Health = soHealth;
+        if (other != Entity.Null) other.Get<OrganComponent>().Health = otherHealth;
+        foe.Get<NerveComponent>().Pain = pain0;
+        circ = ref foe.Get<CirculationComponent>();
+        circ.Blood = circ.MaxBlood;
+        fluids.Restore(foe);
     }
 }

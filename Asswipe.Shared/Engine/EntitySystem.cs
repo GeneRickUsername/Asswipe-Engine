@@ -38,6 +38,12 @@ public abstract partial class EntitySystem : EngineClass, IEntitySystem
 
     public virtual void Update(float deltaTime) { }
 
+    /// <summary>Raises <paramref name="ev"/> on <paramref name="target"/> (see <see cref="EventBus.Raise{T}"/>).</summary>
+    public void RaiseLocalEvent<T>(Entity target, ref T ev, bool broadcast = false) where T : struct => EventBus.Raise(target, ref ev, broadcast);
+
+    /// <summary>Broadcasts <paramref name="ev"/> to every <c>(ref T)</c> handler.</summary>
+    public void RaiseLocalEvent<T>(ref T ev) where T : struct => EventBus.Send(ref ev);
+
     public Entity SpawnEntity()
     {
         Entity entity = Core.World.Create();

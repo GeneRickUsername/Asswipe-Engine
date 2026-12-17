@@ -44,7 +44,7 @@ public sealed partial class PrototypeManager : EngineClass
             LogInfo($"Registered YAML Type Converter: {converterType.Name}");
         }
 
-        _deserializer = builder.Build();
+        _deserializer = YamlPolymorphicAttribute.Register(builder).Build();
         _serializer = new SerializerBuilder()
             .WithNamingConvention(CamelCaseNamingConvention.Instance)
             .Build();
