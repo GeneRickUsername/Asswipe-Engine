@@ -47,11 +47,11 @@ public sealed class PuddleSystem : EntitySystem
     /// <summary>Most puddles at once: past it, new fluid joins the nearest puddle, and failing that the smallest goes.</summary>
     public int MaxPuddles { get; set; } = 256;
     /// <summary>A puddle holding less than this (litres) evaporates.</summary>
-    public float TinyLitres { get; set; } = 0.03f;
+    public float TinyLitres { get; set; } = 0.00f;
     /// <summary>Seconds a puddle takes to dry up from <see cref="TinyLitres"/>; a smaller one dries in proportionally less.</summary>
     public float TinyDrySeconds { get; set; } = 10f;
     /// <summary>A drop carrying less than this (litres) that lands outside every puddle soaks in instead of starting one.</summary>
-    public float MinPuddleLitres { get; set; } = 0.001f;
+    public float MinPuddleLitres { get; set; } = 0.0001f;
     /// <summary>Seconds for a puddle to spread most of the way (63%) out to the size its volume covers.</summary>
     public float SpreadTime { get; set; } = 1.5f;
     /// <summary>Film thickness (m) of a fluid with no prototype.</summary>

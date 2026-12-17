@@ -22,17 +22,12 @@
   # Attack slashes straight out; heavy loads the overhead from the guard (forward: the thrust). Slash, backslash and
   # thrust chain into each other.
   poseGraph:
-  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.22, next: [Slash, OverheadWindup, ThrustWindup] }
-  - { name: Slash, stage: Strike, pose: Atk_Slash, time: 0.1, hold: 0.05, aim: None, lunge: 0.2, times: { Guard: 0.17 }, next: [Backslash, BackslashWindup, ThrustWindup] }
-  - { name: BackslashWindup, stage: Windup, pose: Atk_BackslashWindup, time: 0.1, next: [Backslash] }
-  - { name: Backslash, stage: Strike, pose: Atk_Backslash, time: 0.1, hold: 0.05, aim: None, damageScale: 1.05, lunge: 0.2, times: { Guard: 0.19 }, next: [Thrust, ThrustWindup, Slash] }
-  - { name: ThrustWindup, stage: Windup, pose: Atk_ThrustWindup, legs: Atk_LungeReady, time: 0.16, direction: Forward, next: [Thrust] }
-  - { name: Thrust, stage: Strike, pose: Atk_Thrust, legs: Atk_Lunge, time: 0.1, hold: 0.06, aim: None, speedScale: 1.1, damageScale: 1.3, wound: Piercing, lunge: 0.45, times: { Guard: 0.26 }, next: [Slash] }
-  - { name: OverheadWindup, stage: Windup, pose: Atk_OverheadWindup, legs: Atk_LungeReady, time: 0.28, next: [Overhead] }
-  - { name: Overhead, stage: Strike, pose: Atk_Overhead, legs: Atk_Lunge, time: 0.1, hold: 0.06, aim: None, speedScale: 1.15, damageScale: 1.7, height: High, lunge: 0.3, times: { Guard: 0.3 }, next: [] }
   # Blocks (see Fists): the sword hand takes every one, so they differ by height and by how the bound blade is pushed
   # off. A blade bound on this one snaps to a socket on its edge (the Blade rail of its weapon definition) and slides
   # along it while the block winds it away.
   - { name: BlockHigh, stage: Block, height: High, limb: HandR, deflect: Around, next: [] }
   - { name: BlockMid, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
   - { name: BlockLow, stage: Block, height: Low, limb: HandR, deflect: Down, next: [] }
+  - { name: Guard_1SwordN, stage: Guard, pose: Atk_Guard_1SwordN, legs: Atk_Guard_1SwordN, time: 0.2, hold: 0, limb: HandR, times: { Guard_1Sword_LWindup: 0.2 }, next: [Guard_1Sword_LWindup] }
+  - { name: Guard_1Sword_LStrike2, stage: Strike, pose: Atk_Guard_1Sword_LStrike, legs: Atk_Guard_1Sword_LStrike, time: 0.2, hold: 0.06, limb: HandR, speedScale: 1, damageScale: 1, lunge: 0.2, power: 1, bindTime: 0.4, next: [] }
+  - { name: Guard_1Sword_LWindup, stage: Windup, pose: Atk_Guard_1Sword_LWindup, legs: Atk_Guard_1Sword_LWindup, time: 0.2, limb: HandR, next: [Guard_1Sword_LStrike2] }

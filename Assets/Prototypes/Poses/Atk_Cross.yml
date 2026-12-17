@@ -7,7 +7,7 @@
   handR: "Hand_Fist"
   bones:
   - bone: "chest"
-    rotation: [-0.071424, 0.398635, -0.041975, 0.913361]
+    rotation: [-0.071424, 0.398635, -0.041975, 0.91336]
   - bone: "hips"
     rotation: [0.702587, 0.198352, 0.21481, 0.648757]
   effectors:
@@ -27,7 +27,7 @@
     sourceBone: "chest"
     parentHops: 2
     holdSource: true
-    target: [0.559799, 1.58565, 0.700322]
+    target: [0.021992, 1.4019, 0.878236]
     rotation: [0.667658, 0.281585, -0.229091, 0.649969]
   - bone: "foot.L"
     sourceBone: "hips"
@@ -41,3 +41,9 @@
     holdSource: true
     target: [-0.213654, 0.117714, -0.046285]
     rotation: [0.896678, -0.128141, 0.077143, 0.41665]
+  strike:
+    band: High
+    distance: 0.8
+    effectors:
+    - { bone: "hand.R", offset: [0.0219, 0.0019, 0.0778] }
+    - { bone: "forearm.R", offset: [-0.0593, 0.0263, -0.2449] }
