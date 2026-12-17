@@ -149,6 +149,15 @@ public sealed class CombatMovementSystem : EntitySystem
     public float BumperStiffness = 0.6f;
     /// <summary>Vertical reach (m) of a character's bumper: above it (a jump over someone) the two do not touch.</summary>
     public float BumperHeight = 1.6f;
+    /// <summary>Share of the wielded weapon's reach past the hand (m) added to its wielder's bumper radius, so two armed
+    /// fighters keep their blades' length between them instead of standing inside each other's swing.</summary>
+    public float BumperWeaponShare = 0.5f;
+    /// <summary>Most (m) the weapon can add to one character's bumper radius.</summary>
+    public float BumperWeaponMax = 1.2f;
+
+    /// <summary>One character's bumper radius (m): the body's, plus its weapon's reach, both tightened by a clinch.</summary>
+    public float BumperRadiusOf(in CombatMovementComponent m) =>
+        (BumperRadius + Math.Clamp(m.WeaponBumperReach * BumperWeaponShare, 0f, BumperWeaponMax)) * Math.Clamp(m.BumperScale, 0.3f, 1f);
 
     private readonly List<(Entity E, Vector3D<double> Pos, Vector3 Up, float Mass, bool Ours)> _bumpers = new();
 
@@ -172,9 +181,8 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             var a = _bumpers[i]; var b = _bumpers[j];
             if (!a.Ours && !b.Ours) continue;
-            // A clinch draws the two closer than the stance would (each side's bumper tightened).
-            float reach = BumperRadius * (Math.Clamp(a.E.Get<CombatMovementComponent>().BumperScale, 0.3f, 1f)
-                                        + Math.Clamp(b.E.Get<CombatMovementComponent>().BumperScale, 0.3f, 1f));
+            // Each side's bumper is the body plus its weapon's reach, tightened by a clinch.
+            float reach = BumperRadiusOf(a.E.Get<CombatMovementComponent>()) + BumperRadiusOf(b.E.Get<CombatMovementComponent>());
             Vector3 d = (b.Pos - a.Pos).ToFloat();
             Vector3 up = a.Up;
             float vertical = Vector3.Dot(d, up);
