@@ -500,7 +500,7 @@ public sealed class HitReactionSystem : EntitySystem
         // weak to fight at all (legs, pain, shock) goes straight down.
         if (strength * (1f - 0.5f * margin) < 0.3f) { LastStumbleRefusal = "too weak"; return false; }
         // The bodies are only built in the physics step: measure the hips on the skeleton (it is still where the bodies start).
-        SkeletonHierarchy.BuildBoneNameMap(target, _stumbleBones);
+        _stumbleBones = SkeletonHierarchy.BoneMap(target);
         if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) { LastStumbleRefusal = "no hips bone"; return false; }
         Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
         float floor = FloorBelow(hips, out bool found);
@@ -1053,8 +1053,7 @@ public sealed class HitReactionSystem : EntitySystem
     public bool TryLyingFacing(Entity rig, Vector3 up, out GetUpKind kind, out Vector3 heading)
     {
         kind = GetUpKind.None; heading = Vector3.Zero;
-        _boneLookup.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _boneLookup);
+        _boneLookup = SkeletonHierarchy.BoneMap(rig);
         if (!_boneLookup.TryGetValue("hips", out var hips) || !_boneLookup.TryGetValue("thigh.L", out var thighL)
             || !_boneLookup.TryGetValue("thigh.R", out var thighR)) return false;
         Entity upper = _boneLookup.TryGetValue("chest", out var c) ? c : _boneLookup.TryGetValue("spine", out var sp) ? sp : Entity.Null;
@@ -1075,7 +1074,7 @@ public sealed class HitReactionSystem : EntitySystem
         return true;
     }
 
-    private readonly Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _boneLookup = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>
     /// The ragdoll key: goes limp on the spot (an active ragdoll with no muscle that stays down), and a second press gets
@@ -1225,13 +1224,13 @@ public sealed class HitReactionSystem : EntitySystem
         }
     }
 
-    private readonly Dictionary<string, Entity> _stumbleBones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _stumbleBones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>Stumbling: the arms thrown out wide for balance (windmilling a little) and the knees bent to catch the weight.</summary>
     private void PoseStumble(in PoseEvaluationEvent ev, float t)
     {
         Entity rig = ev.RootEntity;
-        SkeletonHierarchy.BuildBoneNameMap(rig, _stumbleBones);
+        _stumbleBones = SkeletonHierarchy.BoneMap(rig);
         float w = Math.Clamp(t / 0.12f, 0f, 1f);
         const float deg = MathF.PI / 180f;
         float wave = MathF.Sin(t * 11f) * 20f;
@@ -1299,7 +1298,7 @@ public sealed class HitReactionSystem : EntitySystem
         float len = MathF.Sqrt(fwd * fwd + left * left);
         if (len < 1e-3f) { fwd = -1f; left = 0f; len = 1f; } // no lean yet: a blow sends it back
         fwd /= len; left /= len;
-        SkeletonHierarchy.BuildBoneNameMap(rig, _stumbleBones);
+        _stumbleBones = SkeletonHierarchy.BoneMap(rig);
         const float deg = MathF.PI / 180f;
         if (fwd > 0f) ev.BlendPose(CatchPose, w * fwd);
         if (fwd < 0f)

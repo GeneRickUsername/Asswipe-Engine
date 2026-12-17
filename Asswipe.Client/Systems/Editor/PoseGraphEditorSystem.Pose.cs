@@ -51,14 +51,13 @@ public sealed partial class PoseGraphEditorSystem
         StandOnLegs(ev);
     }
 
-    private readonly Dictionary<string, Entity> _standBones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _standBones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>The legs set the height, as in game (ManeuverAnimationSystem): a guard or move authored with its feet off
     /// the floor is shown standing on them.</summary>
     private void StandOnLegs(in PoseEvaluationEvent ev)
     {
-        _standBones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(ev.RootEntity, _standBones);
+        _standBones = SkeletonHierarchy.BoneMap(ev.RootEntity);
         RigPoseMath.StandOnLegs(ev.RootEntity, ev.WorkingBones, ev.RestPose, _standBones);
     }
 

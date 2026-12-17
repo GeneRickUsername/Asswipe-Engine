@@ -41,7 +41,7 @@ public sealed partial class KnockoutSystem : EntitySystem
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<KnockoutComponent, CombatMovementComponent, TransformComponent>();
     private readonly List<Entity> _scratch = new();
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>Woozy stretches that ended back on the feet (tests, debug).</summary>
     public int Recovered { get; private set; }
@@ -310,8 +310,7 @@ public sealed partial class KnockoutSystem : EntitySystem
         float roll = (-local.X * 0.9f + 0.3f * MathF.Sin(n * 1.9f + 0.7f)) * ko.HeadLollDegrees * weight;
         const float deg = MathF.PI / 180f;
         var loll = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll * deg));
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         var half = Quaternion.Slerp(Quaternion.Identity, loll, 0.5f);
         if (_bones.TryGetValue("neck", out var neck)) RigPoseMath.RotateBoneInCharSpace(rig, neck, ev.WorkingBones, half);
         if (_bones.TryGetValue("head", out var head)) RigPoseMath.RotateBoneInCharSpace(rig, head, ev.WorkingBones, half);

@@ -45,7 +45,7 @@ public sealed partial class NerveSystem
     /// <summary>Last clutch posed (tests, debug): the hands, the wound in world space, and the clutch weight.</summary>
     public (ClutchHands Hands, Vector3D<double> Wound, float Weight) LastClutch { get; private set; }
 
-    private readonly Dictionary<string, Entity> _clutchBones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _clutchBones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     private static readonly string[] ArmL = { "upper_arm.L", "forearm.L", "hand.L" };
     private static readonly string[] ArmR = { "upper_arm.R", "forearm.R", "hand.R" };
@@ -56,7 +56,7 @@ public sealed partial class NerveSystem
         // less an arm too hurt to work. No hand for it: nothing holds it.
         ClutchHands avail = WoundReach.HandsFor(rig, bone);
         if (avail == ClutchHands.None) return;
-        SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
+        _clutchBones = SkeletonHierarchy.BoneMap(rig);
         if (!_clutchBones.TryGetValue(bone, out var b)) return;
 
         ref var n = ref rig.Get<NerveComponent>();
@@ -124,7 +124,7 @@ public sealed partial class NerveSystem
         if (n.Clutch == WoundReach.HandsFor(rig, bleed.Bone) && n.ClutchBone == bleed.Bone && _pressClutch.TryGetValue(rig, out int on) && on == bleed.Id) return;
 
         // Where the wound is now: it moved with its bone since the hit.
-        SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
+        _clutchBones = SkeletonHierarchy.BoneMap(rig);
         if (!_clutchBones.TryGetValue(bleed.Bone, out var bone)) return;
         Vector3D<double> point = bleed.Point;
         Vector3 outward = -bleed.Direction;
@@ -210,7 +210,7 @@ public sealed partial class NerveSystem
         var ikStage = late ? PoseEvaluationStage.IkPriority : PoseEvaluationStage.IkOverrides;
         if (ev.Stage != poseStage && ev.Stage != ikStage) return;
 
-        SkeletonHierarchy.BuildBoneNameMap(rig, _clutchBones);
+        _clutchBones = SkeletonHierarchy.BoneMap(rig);
         if (!_clutchBones.TryGetValue(n.ClutchBone, out var woundBone)) { if (ev.Stage == ikStage) ClearPoles(rig); return; }
 
         if (ev.Stage == poseStage) PoseClutch(rig, n, woundBone, ev);

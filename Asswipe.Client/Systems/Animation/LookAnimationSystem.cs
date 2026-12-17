@@ -43,7 +43,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
     private static readonly (string Bone, float Yaw, float Pitch)[] Chain = { ("spine", 0.25f, 0.2f), ("chest", 0.4f, 0.35f), ("neck", 0.35f, 0.45f) };
 
     private readonly Dictionary<Entity, (float Yaw, float Pitch, float Weight)> _state = new();
-    private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
+    private Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
 
     /// <summary>Last applied twist for a rig (degrees; tests, debug).</summary>
     public (float Yaw, float Pitch) LastTwist(Entity rig) =>
@@ -97,8 +97,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
         _state[rig] = s;
         if (s.Weight < 0.01f || (MathF.Abs(s.Yaw) < 1e-3f && MathF.Abs(s.Pitch) < 1e-3f)) return;
 
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         foreach (var (name, yawShare, pitchShare) in Chain)
         {
             if (!_bones.TryGetValue(name, out var bone)) continue;
@@ -148,8 +147,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
         s = (s.Yaw + (yaw - s.Yaw) * k, s.Pitch + (pitch - s.Pitch) * k, s.Weight + (weight - s.Weight) * k);
         _state[rig] = s;
         if (s.Weight < 0.01f || (MathF.Abs(s.Yaw) < 1e-3f && MathF.Abs(s.Pitch) < 1e-3f)) return;
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         foreach (var (name, share) in AiChain)
         {
             if (!_bones.TryGetValue(name, out var bone)) continue;
@@ -165,8 +163,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
     private bool TargetDirection(Entity rig, in CombatMovementComponent move, out Vector3 dir)
     {
         dir = default;
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         if (!_bones.TryGetValue("neck", out var neck)) return false;
         var m = SkeletonHierarchy.ComputeWorldMatrix(neck);
         Vector3 d = new((float)(move.LookTarget.X - m.M41), (float)(move.LookTarget.Y - m.M42), (float)(move.LookTarget.Z - m.M43));

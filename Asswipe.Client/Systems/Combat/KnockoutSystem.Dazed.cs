@@ -257,8 +257,7 @@ public sealed partial class KnockoutSystem
         if (!_dazed.TryGetValue(rig, out var s) || !s.Dazed || !s.Driving) return;
         float w = MathF.Min(1f, s.Time / 0.4f);
         if (w <= 0.001f) return;
-        _bones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(rig, _bones);
+        _bones = SkeletonHierarchy.BoneMap(rig);
         // Turn about the body's up axis, then nod: split between the neck and the head. A little droop under it.
         var look = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Look.X * w)
                                         * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (s.Look.Y + 0.12f) * w));

@@ -44,8 +44,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
     private readonly List<Entity> _rigs = new();
     private readonly List<Entity> _invalidRigs = new();
-    private readonly Dictionary<Entity, (Entity SkeletonRoot, Dictionary<string, Entity> Bones)> _boneLookups = new();
-    private readonly List<Entity> _deadLookups = new();
     private readonly GaitSequenceSampler _sampler = new();
 
     public override void Update(float deltaTime)
@@ -65,14 +63,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
         _rigs.Clear();
         Core.World.Query(in _locoQueryDesc, (Entity rig) => _rigs.Add(rig));
-
-        if (_boneLookups.Count > 0)
-        {
-            _deadLookups.Clear();
-            foreach (var rig in _boneLookups.Keys)
-                if (!SkeletonHierarchy.IsAlive(rig) || !rig.Has<ProceduralLocomotionComponent>()) _deadLookups.Add(rig);
-            foreach (var rig in _deadLookups) _boneLookups.Remove(rig);
-        }
 
         foreach (var rootEntity in _rigs)
         {
@@ -316,9 +306,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
                 continue;
 
             if (!boneLookup.TryGetValue(limb.EndEffectorBone, out Entity effector) || !effector.IsAlive())
-                boneLookup = GetBoneLookup(rootEntity, forceRebuild: true);
-
-            if (!boneLookup.TryGetValue(limb.EndEffectorBone, out effector) || !effector.IsAlive())
             {
                 LogError($"Missing bone '{limb.EndEffectorBone}' on entity #{rootEntity.Id}; removing ProceduralLocomotionComponent.");
                 _invalidRigs.Add(rootEntity);
@@ -438,17 +425,8 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             Asswipe.Client.Systems.Animation.RigPoseMath.RotateBoneInCharSpace(rig, fr, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -r * LimpStepAngle * deg));
     }
 
-    private Dictionary<string, Entity> GetBoneLookup(Entity rig, bool forceRebuild = false)
-    {
-        Entity skeletonRoot = rig.Has<SkeletonComponent>() ? rig.Get<SkeletonComponent>().RootBone : Entity.Null;
-        if (!forceRebuild && _boneLookups.TryGetValue(rig, out var cached) && cached.SkeletonRoot == skeletonRoot)
-            return cached.Bones;
-
-        var bones = _boneLookups.TryGetValue(rig, out cached) ? cached.Bones : new Dictionary<string, Entity>(StringComparer.Ordinal);
-        SkeletonHierarchy.BuildBoneNameMap(rig, bones);
-        _boneLookups[rig] = (skeletonRoot, bones);
-        return bones;
-    }
+    /// <summary>Bones by name, through the shared per-rig map (rebuilt when the skeleton changes or a bone dies).</summary>
+    private static Dictionary<string, Entity> GetBoneLookup(Entity rig) => SkeletonHierarchy.BoneMap(rig);
 
     private static Quaternion WorldRotation(Entity entity)
     {
