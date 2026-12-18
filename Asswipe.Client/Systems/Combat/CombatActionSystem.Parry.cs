@@ -320,6 +320,21 @@ public sealed partial class CombatActionSystem
             // The bind moves along the line between the bodies as the contest turns, and stays on the weapon.
             a.BindPoint = BindPointOf(e, d, a.BindAxle, a.BindPoint);
             da.BindPoint = a.BindPoint;
+            // The defender's blade follows the bind too: its guard point moves to where the blades cross.
+            var bindAt = new Vector3((float)a.BindPoint.X, (float)a.BindPoint.Y, (float)a.BindPoint.Z);
+            da.DefendPoint = Vector3.Lerp(da.DefendPoint, bindAt, 1f - MathF.Exp(-DefendPointFollow * dt));
+            // And it keeps lying across the attacker's blade as that turns: its blade line (and so its hand's turn, which the guard
+            // solver overrides from it) is kept perpendicular to the attacker's blade.
+            if (da.DefendBlade.LengthSquared() > 0.5f && TryBladeSegment(e, out var atkGrip, out var atkTip, out _, out _))
+            {
+                Vector3 incoming = atkTip - atkGrip;
+                if (incoming.LengthSquared() > 1e-6f)
+                {
+                    incoming = Vector3.Normalize(incoming);
+                    Vector3 cross = da.DefendBlade - incoming * Vector3.Dot(da.DefendBlade, incoming);
+                    if (cross.LengthSquared() > 1e-6f) da.DefendBlade = Vector3.Normalize(Vector3.Lerp(da.DefendBlade, Vector3.Normalize(cross), 1f - MathF.Exp(-DefendPointFollow * dt)));
+                }
+            }
             bool attackerAhead = a.BindAxle > 0f;
             bool winnerPressing = attackerAhead ? pressA : pressD;
             bool riposte = Math.Abs(a.BindAxle) > 0.02f && (attackerAhead ? a.RiposteAsk : da.RiposteAsk);
@@ -367,15 +382,18 @@ public sealed partial class CombatActionSystem
         var line = to - from;
         double separation = line.Length;
         if (separation < 1e-4) return fallback;
-        var (fromAttacker, _) = BindRules.Location((float)separation, axle);
-        var ideal = from + line / separation * fromAttacker;
-        if (TryBladeSegment(attacker, out var grip, out var tip, out _, out _))
-        {
-            var onBlade = BindRules.ClosestOnSegment(grip, tip, ideal.ToFloat());
-            return new Vector3D<double>(onBlade.X, onBlade.Y, onBlade.Z);
-        }
+        // The contest does not slide the bind along the blade: the bind sits midway between the bodies and is swung to one side,
+        // around the vertical axis through them, toward the loser's side (the blade that is on top pushes the other across).
+        var (fromAttacker, _) = BindRules.Location((float)separation, 0f);
+        var dir = line / separation;
+        var side = Silk.NET.Maths.Vector3D.Cross(Up(attacker.Get<TransformComponent>()).ToDouble(), dir);
+        double swing = Math.Clamp(axle / BindRules.AxleLimit, -1f, 1f) * Math.Min(BindSwingMax, separation * 0.4);
+        var ideal = from + dir * fromAttacker + side * swing;
         return ideal;
     }
+
+    /// <summary>The most the bind swings to either side of the line between the bodies (m).</summary>
+    public const double BindSwingMax = 0.4;
 
     /// <summary>How high above the feet a bind is taken when the fighter's weapon hand cannot be measured (m).</summary>
     public const float BindDefaultHeight = 1.1f;
