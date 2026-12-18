@@ -516,6 +516,8 @@ public static class ParryScenarios
         Sys<DamageSystem>().Restore(p);
         Sys<BodySystem>().Restore(p);
         for (float t = 0; t < 2f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+        // Let any stumble left over from the contest play out first: the check is about this blow.
+        for (float t = 0; t < 4f && p.Get<HitReactionComponent>().Stumbling; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
         var reactions = Sys<HitReactionSystem>();
         int stumblesBeforeHard = reactions.Stumbles;
         var pushDir = new Vector3(0f, 0f, 1f);
