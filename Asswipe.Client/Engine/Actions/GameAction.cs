@@ -29,14 +29,10 @@ public enum GameAction
     Throw,
     Block,
     Reload,
-    /// <summary>Hold to interact: opens the item menu (draw, stow); the slot keys then pick from it.</summary>
+    /// <summary>Hold to interact: while held the mouse interacts with the world (click to grab, or stow what is in hand).</summary>
     Interact,
-    Slot1,
-    Slot2,
-    Slot3,
-    Slot4,
-    Slot5,
-    Unarmed,
+    /// <summary>Switches which hand is active (the one that grabs first).</summary>
+    SwitchHand,
 
     // Firearm handling (only while a firearm is in hand; the trigger is Attack)
     EjectMagazine,

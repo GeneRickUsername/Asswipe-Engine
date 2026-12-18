@@ -15,6 +15,8 @@ public struct HandsComponent : IComponent
     public Entity HeldRight;
     /// <summary>The item the fighter fights with (the weapon in hand), held in the hand or hands it needs.</summary>
     public Entity Wielded;
+    /// <summary>Which hand is active: it takes what is grabbed first.</summary>
+    public bool ActiveLeft;
     public bool Resolved;
 
     public HandsComponent()

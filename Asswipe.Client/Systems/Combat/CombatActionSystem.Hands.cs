@@ -54,7 +54,16 @@ public sealed partial class CombatActionSystem
     private int HandsNeeded(Entity item) =>
         item.Has<WeaponItemComponent>() && Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) is { TwoHanded: true } ? 2 : 1;
 
-    /// <summary>Takes an item in hand (the right first); false when there are not enough free hands.</summary>
+    /// <summary>Switches which hand is active; true when it is now the left.</summary>
+    public bool SwitchHand(Entity e)
+    {
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        h.ActiveLeft = !h.ActiveLeft;
+        return h.ActiveLeft;
+    }
+
+    /// <summary>Takes an item in hand (the active hand first); false when there are not enough free hands.</summary>
     public bool Grab(Entity e, Entity item)
     {
         if (!SkeletonHierarchy.IsAlive(item)) return false;
@@ -64,6 +73,7 @@ public sealed partial class CombatActionSystem
         int need = HandsNeeded(item);
         if (FreeHands(e) < need) return false;
         if (need == 2) { h.HeldLeft = item; h.HeldRight = item; }
+        else if (h.ActiveLeft ? h.HeldLeft == Entity.Null : h.HeldRight != Entity.Null && h.HeldLeft == Entity.Null) h.HeldLeft = item;
         else if (h.HeldRight == Entity.Null) h.HeldRight = item;
         else h.HeldLeft = item;
         return true;
