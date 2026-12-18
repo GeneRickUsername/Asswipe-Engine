@@ -73,17 +73,17 @@ public sealed partial class AnimationEditorSystem
         if (!SkeletonHierarchy.IsAlive(_preview)) return;
         if (!_preview.Has<LoadoutComponent>()) AddComponent(_preview, new LoadoutComponent());
         ref var l = ref _preview.Get<LoadoutComponent>();
-        l.Slots = new List<ProtoId<CombatWeaponPrototype>>();
+        l.Clear();
         l.Offhand = default;
         var weapon = _weaponId.Length > 0 ? Proto.TryIndex<CombatWeaponPrototype>(_weaponId) : null;
         if (weapon != null)
         {
             if (weapon.Kind == WeaponKind.Shield) l.Offhand = weapon.ID;
-            else l.Slots.Add(weapon.ID);
+            else l.Add(weapon.ID);
         }
         l.Items = null; // the combat system makes the items
-        l.Wielded = l.Slots.Count > 0 ? l.Slots[0].Id ?? string.Empty : string.Empty;
-        l.Current = l.Slots.Count > 0 ? 0 : -1;
+        l.Wielded = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
+        l.Current = l.Count > 0 ? 0 : -1;
         l.Initialized = true;
 
         ClearSockets();

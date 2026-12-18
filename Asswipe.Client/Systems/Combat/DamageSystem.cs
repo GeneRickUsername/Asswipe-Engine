@@ -460,8 +460,8 @@ public sealed class DamageSystem : EntitySystem
         {
             ref var loadout = ref target.Get<LoadoutComponent>();
             CombatWeaponPrototype? inHand = null;
-            if (loadout.Current >= 0 && loadout.Current < loadout.Slots.Count && !loadout.ThrownAt(loadout.Current))
-                inHand = Proto.TryIndex<CombatWeaponPrototype>(loadout.Slots[loadout.Current].Id ?? string.Empty);
+            if (loadout.Current >= 0 && loadout.Current < loadout.Count && !loadout.ThrownAt(loadout.Current))
+                inHand = Proto.TryIndex<CombatWeaponPrototype>(loadout.IdAt(loadout.Current) ?? string.Empty);
             if (loadout.Offhand.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(loadout.Offhand.Id!);
             guard ??= inHand;
             if (guard == null && loadout.Unarmed.IsValid) guard = Proto.TryIndex<CombatWeaponPrototype>(loadout.Unarmed.Id!);

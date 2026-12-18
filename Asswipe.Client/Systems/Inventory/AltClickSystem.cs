@@ -102,7 +102,7 @@ public sealed class AltClickSystem : EntitySystem
         ref var l = ref player.Get<LoadoutComponent>();
         var assigned = player.Get<HolsterComponent>().Assigned;
         if (assigned == null) return;
-        for (int i = 0; i < l.Slots.Count && i < assigned.Length; i++)
-            if (assigned[i] == slotIndex && l.Slots[i].Id is { } id) { _combat.RequestDraw(player, id); return; }
+        for (int i = 0; i < l.Count && i < assigned.Length; i++)
+            if (assigned[i] == slotIndex && l.IdAt(i) is { } id) { _combat.RequestDraw(player, id); return; }
     }
 }

@@ -36,17 +36,17 @@ public sealed partial class PoseGraphEditorSystem
         if (!SkeletonHierarchy.IsAlive(rig)) return;
         if (!rig.Has<LoadoutComponent>()) AddComponent(rig, new LoadoutComponent());
         ref var l = ref rig.Get<LoadoutComponent>();
-        l.Slots = new List<ProtoId<CombatWeaponPrototype>>();
+        l.Clear();
         l.Offhand = default;
         var def = weapon != null ? Proto.TryIndex<WeaponDefinitionPrototype>(weapon.ID) : null;
         if (weapon != null && def != null)
         {
             if (weapon.Kind == WeaponKind.Shield) l.Offhand = weapon.ID;
-            else l.Slots.Add(weapon.ID);
+            else l.Add(weapon.ID);
         }
         l.Items = null; // the combat system makes the items
-        l.Wielded = l.Slots.Count > 0 ? l.Slots[0].Id ?? string.Empty : string.Empty;
-        l.Current = l.Slots.Count > 0 ? 0 : -1;
+        l.Wielded = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
+        l.Current = l.Count > 0 ? 0 : -1;
         l.Initialized = true;
 
         // The rig's own chains are cleared for posing; the hands' grip sockets stay available for placing the weapon.

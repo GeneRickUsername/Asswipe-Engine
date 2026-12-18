@@ -43,8 +43,8 @@ public sealed partial class CombatConsoleCommands
             {
                 // Not carried: give it to the fighter (a console convenience), then draw it.
                 ref var l = ref e.Get<LoadoutComponent>();
-                int idx = l.Current >= 0 ? l.Current : l.Slots.Count;
-                if (idx == l.Slots.Count) l.Slots.Add(w.ID); else l.Slots[idx] = w.ID;
+                int idx = l.Current >= 0 ? l.Current : l.Count;
+                if (idx == l.Count) l.Add(w.ID); else l.SetAt(idx, w.ID);
                 l.Initialized = false; // recount ammo and copies
                 l.Wielded = w.ID;
                 a.Intent.SwapTo = idx;

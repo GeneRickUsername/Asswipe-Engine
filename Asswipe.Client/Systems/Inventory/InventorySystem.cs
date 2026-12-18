@@ -206,13 +206,13 @@ public sealed class InventorySystem : EntitySystem
         if (e.Has<LoadoutComponent>())
         {
             ref var l = ref e.Get<LoadoutComponent>();
-            if (!l.Slots.Any(s => s.Id == weapon.ID))
+            if (l.IndexOf(weapon.ID) < 0)
             {
-                l.Slots.Add(weapon.ID);
+                l.Add(weapon.ID);
                 a.AddedWeapons.Add(weapon.ID);
                 int n = weapon.Kind == WeaponKind.Firearm ? weapon.MagazineSize : weapon.Count > 0 ? weapon.Count : weapon.Kind == WeaponKind.Bow ? 20 : 1;
                 l.Items ??= new List<Entity>();
-                while (l.Items.Count < l.Slots.Count - 1) l.Items.Add(Entity.Null);
+                while (l.Items.Count < l.Count - 1) l.Items.Add(Entity.Null);
                 // The weapon is an item entity kept in the container's slot (and behind the loadout slot, for now).
                 var item = SpawnEntity();
                 AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : n });
@@ -278,9 +278,9 @@ public sealed class InventorySystem : EntitySystem
                 ref var l = ref e.Get<LoadoutComponent>();
                 foreach (var w in a.AddedWeapons)
                 {
-                    int i = l.Slots.FindIndex(s => s.Id == w);
+                    int i = l.IndexOf(w);
                     if (i < 0) continue;
-                    l.Slots.RemoveAt(i);
+                    l.RemoveAt(i);
                     if (l.Items != null && i < l.Items.Count) l.Items.RemoveAt(i);
                     if (l.Current == i) l.Current = -1;
                     else if (l.Current > i) l.Current--;

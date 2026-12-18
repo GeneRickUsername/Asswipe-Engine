@@ -20,8 +20,8 @@ public sealed partial class CombatActionSystem
     {
         if (!e.Has<LoadoutComponent>()) return null;
         ref readonly var l = ref e.Get<LoadoutComponent>();
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !l.ThrownAt(l.Current) && l.Slots[l.Current].IsValid)
-            return l.Slots[l.Current].Id;
+        if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
+            return l.IdAt(l.Current);
         return null;
     }
 
@@ -34,10 +34,10 @@ public sealed partial class CombatActionSystem
         var carried = new List<(string, float, int)>();
         if (!e.Has<LoadoutComponent>()) return carried;
         ref readonly var l = ref e.Get<LoadoutComponent>();
-        for (int i = 0; i < l.Slots.Count; i++)
+        for (int i = 0; i < l.Count; i++)
         {
             if (l.ThrownAt(i)) continue;
-            if (!l.Slots[i].IsValid || Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) is not { } w) continue;
+            if (l.IdAt(i) == null || Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(i)!) is not { } w) continue;
             carried.Add((w.ID, w.DrawTime, l.AmmoAt(i)));
         }
         return carried;
@@ -48,9 +48,9 @@ public sealed partial class CombatActionSystem
     {
         if (!e.Has<LoadoutComponent>() || !e.Has<CombatActionComponent>()) return false;
         ref readonly var l = ref e.Get<LoadoutComponent>();
-        for (int i = 0; i < l.Slots.Count; i++)
+        for (int i = 0; i < l.Count; i++)
         {
-            if (l.Slots[i].Id != weaponId) continue;
+            if (l.IdAt(i) != weaponId) continue;
             if (l.ThrownAt(i)) continue;
             e.Get<CombatActionComponent>().Intent.SwapTo = i;
             return true;
@@ -91,7 +91,7 @@ public sealed partial class CombatActionSystem
         if (!e.Has<LoadoutComponent>() || Proto.TryIndex<CombatWeaponPrototype>(weaponId) is not { } w) return;
         ref var l = ref e.Get<LoadoutComponent>();
         EnsureItems(ref l);
-        l.Slots.Add(weaponId);
+        l.Add(weaponId);
         l.Items!.Add(Entity.Null);
         EnsureItems(ref l);
     }

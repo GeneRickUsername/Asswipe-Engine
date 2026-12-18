@@ -85,9 +85,9 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         bool firearmDrawn = e.Has<FirearmComponent>() && e.Get<FirearmComponent>().Drawn;
         CombatWeaponPrototype? heldWeapon = null;
 
-        for (int i = 0; i < loadout.Slots.Count; i++)
+        for (int i = 0; i < loadout.Count; i++)
         {
-            string? id = loadout.Slots[i].Id;
+            string? id = loadout.IdAt(i);
             var weapon = id != null ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
             var def = id != null ? Proto.TryIndex<WeaponDefinitionPrototype>(id) : null;
             if (i == held) heldWeapon = weapon;

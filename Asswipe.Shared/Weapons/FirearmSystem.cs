@@ -143,10 +143,10 @@ public sealed class FirearmSystem : EntitySystem
         if (l.Slots == null) return null;
         for (int pass = 0; pass < 2; pass++)
         {
-            for (int i = 0; i < l.Slots.Count; i++)
+            for (int i = 0; i < l.Count; i++)
             {
                 if (pass == 0 && i != l.Current) continue;
-                var id = l.Slots[i].Id;
+                var id = l.IdAt(i);
                 if (id == null || proto.TryIndex<CombatWeaponPrototype>(id)?.Kind != WeaponKind.Firearm) continue;
                 if (proto.TryIndex<WeaponDefinitionPrototype>(id) is { } def) return def;
             }
