@@ -5,6 +5,7 @@ layout(location = 1) in vec4 inColor;
 layout(location = 2) in vec4 inBorderColor;
 layout(location = 3) in vec4 inShape;
 layout(location = 4) in vec4 inParams;
+layout(location = 5) flat in vec4 inClip;   // clip rect in pixels (replaces the scissor so clipped widgets still batch)
 
 layout(set = 0, binding = 0) uniform sampler2D uiTexture;
 
@@ -17,6 +18,9 @@ float roundedBoxSdf(vec2 p, vec2 halfSize, float radius) {
 }
 
 void main() {
+    // gl_FragCoord.xy is the pixel centre in framebuffer pixels, top-left origin like the vertex positions.
+    if (gl_FragCoord.x < inClip.x || gl_FragCoord.y < inClip.y || gl_FragCoord.x >= inClip.z || gl_FragCoord.y >= inClip.w) discard;
+
     float mode = inParams.z;
 
     if (mode > 0.5) {

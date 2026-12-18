@@ -16,7 +16,7 @@ namespace Asswipe.Client.Graphics.UI;
 /// Per frame: widget systems call <see cref="BeginFrame"/>, <see cref="DrawRect"/> and <see cref="DrawText"/>
 /// (FontStashSharp emits glyph quads through <see cref="IFontStashRenderer2.DrawQuad"/>), then <see cref="Render"/>
 /// uploads dirty atlas pages, copies vertices and records one dynamic-rendering scope with a draw per
-/// (texture, scissor) batch.
+/// texture batch (see <see cref="UiBatchList{TTexture}"/>); clipping is per vertex, flat shapes join any batch.
 /// </summary>
 public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDisposable
 {
@@ -28,21 +28,13 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     public const string DescriptorLayoutId = "uiTexture";
     public const int MaxQuads = 16384;
 
-    private struct Batch
-    {
-        public UiTexture Texture;
-        public Rect2D Scissor;
-        public int FirstQuad;
-        public int QuadCount;
-    }
-
     public VulkanUiTextureManager TextureManager { get; }
     public UiTexture WhiteTexture { get; }
 
     ITexture2DManager IFontStashRenderer2.TextureManager => TextureManager;
 
     private readonly UiVertex[] _vertices = new UiVertex[MaxQuads * 4];
-    private readonly List<Batch> _batches = new();
+    private readonly UiBatchList<UiTexture> _batches = new();
     private int _quadCount;
     private bool _warnedOverflow;
     private bool _warnedMissingPipeline;
@@ -54,7 +46,9 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     private readonly bool _linearizeColors;
 
     private Vector2 _screenSize;
-    private Rect2D _currentScissor;
+    /// <summary>Current clip, pixel-aligned (x0, y0, x1, y1). Written into every vertex; the fragment shader discards outside it.</summary>
+    private Vector4 _clip;
+    private bool _clipEmpty;
     private bool _disposed;
 
     public UiRenderer()
@@ -133,9 +127,9 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         float x1 = Math.Clamp(rect.X + rect.Z, 0f, _screenSize.X);
         float y1 = Math.Clamp(rect.Y + rect.W, 0f, _screenSize.Y);
 
-        _currentScissor = new Rect2D(
-            new Offset2D((int)MathF.Floor(x0), (int)MathF.Floor(y0)),
-            new Extent2D((uint)Math.Max(0f, MathF.Ceiling(x1) - MathF.Floor(x0)), (uint)Math.Max(0f, MathF.Ceiling(y1) - MathF.Floor(y0))));
+        x0 = MathF.Floor(x0); y0 = MathF.Floor(y0); x1 = MathF.Ceiling(x1); y1 = MathF.Ceiling(y1);
+        _clip = new Vector4(x0, y0, x1, y1);
+        _clipEmpty = x1 <= x0 || y1 <= y0;
     }
 
     public void ResetClip() => SetClip(new Vector4(0, 0, _screenSize.X, _screenSize.Y));
@@ -145,7 +139,7 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
     {
         if (size.X <= 0f || size.Y <= 0f) return;
         if (color.W <= 0f && (borderThickness <= 0f || borderColor.W <= 0f)) return;
-        if (!TryAllocateQuad(WhiteTexture, out int baseVertex)) return;
+        if (!TryAllocateQuad(null, out int baseVertex)) return;
 
         Vector2 half = size * 0.5f;
         Vector4 linColor = ToLinear(color);
@@ -176,7 +170,7 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         const float pad = 1f;
         Vector2 ext = new(halfSize.X + pad, halfSize.Y + pad);
         Vector2 center = (a + b) * 0.5f;
-        if (!TryAllocateQuad(WhiteTexture, out int baseVertex)) return;
+        if (!TryAllocateQuad(null, out int baseVertex)) return;
 
         Vector4 lin = ToLinear(color);
         Vector4 shapeParams = new(half, 0f, UiVertex.ModeShape, 0f);
@@ -215,11 +209,11 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         WriteVertex(baseVertex + 3, new Vector2(bottomRight.Position.X, bottomRight.Position.Y), bottomRight.TextureCoordinate, ToLinear(bottomRight.Color), default, default, shapeParams);
     }
 
-    private bool TryAllocateQuad(UiTexture texture, out int baseVertex)
+    private bool TryAllocateQuad(UiTexture? texture, out int baseVertex)
     {
         baseVertex = 0;
 
-        if (_currentScissor.Extent.Width == 0 || _currentScissor.Extent.Height == 0)
+        if (_clipEmpty)
             return false;
 
         if (_quadCount >= MaxQuads)
@@ -232,23 +226,7 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
             return false;
         }
 
-        bool canMerge = _batches.Count > 0
-            && _batches[^1].Texture == texture
-            && _batches[^1].Scissor.Offset.X == _currentScissor.Offset.X
-            && _batches[^1].Scissor.Offset.Y == _currentScissor.Offset.Y
-            && _batches[^1].Scissor.Extent.Width == _currentScissor.Extent.Width
-            && _batches[^1].Scissor.Extent.Height == _currentScissor.Extent.Height;
-
-        if (canMerge)
-        {
-            var last = _batches[^1];
-            last.QuadCount++;
-            _batches[^1] = last;
-        }
-        else
-        {
-            _batches.Add(new Batch { Texture = texture, Scissor = _currentScissor, FirstQuad = _quadCount, QuadCount = 1 });
-        }
+        _batches.Add(texture, _quadCount);
 
         baseVertex = _quadCount * 4;
         _quadCount++;
@@ -264,7 +242,8 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
             Color = color,
             BorderColor = borderColor,
             Shape = shape,
-            Params = shapeParams
+            Params = shapeParams,
+            Clip = _clip
         };
     }
 
@@ -348,16 +327,18 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         vk.CmdBindIndexBuffer(cmd, _indexBuffer.Handle, 0, IndexType.Uint32);
 
         UiTexture? boundTexture = null;
-        foreach (var batch in _batches)
-        {
-            Rect2D scissor = batch.Scissor;
-            vk.CmdSetScissor(cmd, 0, 1, &scissor);
+        // Clipping is per vertex (UiVertex.Clip), so one full-frame scissor serves every batch.
+        Rect2D frameScissor = new() { Extent = swapchain.Extent };
+        vk.CmdSetScissor(cmd, 0, 1, &frameScissor);
 
-            if (batch.Texture != boundTexture)
+        foreach (var batch in _batches.Batches)
+        {
+            var texture = batch.Texture ?? WhiteTexture; // an all-shapes batch samples nothing; any texture will do
+            if (texture != boundTexture)
             {
-                DescriptorSet set = batch.Texture.DescriptorSet;
+                DescriptorSet set = texture.DescriptorSet;
                 vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
-                boundTexture = batch.Texture;
+                boundTexture = texture;
             }
 
             vk.CmdDrawIndexed(cmd, (uint)(batch.QuadCount * 6), 1, (uint)(batch.FirstQuad * 6), 0, 0);
