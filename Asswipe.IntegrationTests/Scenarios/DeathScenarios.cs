@@ -84,6 +84,20 @@ public static class DeathScenarios
         float oxygen = foe.Get<CirculationComponent>().Oxygen;
         Report.Check("death.no-direct-cause", !Dead(foe) && oxygen < 0.8f, $"heart stopped, blood at 30%: dead {Dead(foe)}, oxygen {oxygen:0.00}");
 
+        // ------------------------------------------------------------------ nothing bleeds when the blood is gone
+        BalanceScenarios.Heal(foe);
+        {
+            ref var empty = ref foe.Get<CirculationComponent>();
+            empty.Bleeds = new List<Bleed> { new Bleed { Id = 900, Rate = 0.05f, Bone = "chest", Arterial = true } };
+            empty.Bleeding = 0.05f;
+            empty.InternalBleeding = 0.01f;
+            empty.Blood = 0f;
+        }
+        foreach (var w in Wait(0.5f)) yield return w;
+        var drained = foe.Get<CirculationComponent>();
+        Report.Check("bleeding.stops-with-no-blood", drained.Bleeding == 0f && (drained.Bleeds == null || drained.Bleeds.Count == 0) && drained.InternalBleeding == 0f && drained.Blood == 0f,
+            $"blood {drained.Blood:0.000} L, bleeding {drained.Bleeding * 1000f:0.0} mL/s, {drained.Bleeds?.Count ?? 0} open wounds");
+
         // ------------------------------------------------------------------ organs starve, and the brain's end is the death
         BalanceScenarios.Heal(foe);
         foe.Get<CirculationComponent>().StarveRate = 60f; // a short test: the real rate is ~1 point per second

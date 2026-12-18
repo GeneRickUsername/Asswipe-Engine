@@ -281,6 +281,8 @@ public sealed class DeathTests : IClassFixture<DeathRun>
 
     [Fact] public void NothingElseKillsDirectly() => _run.Assert("death.no-direct-cause");
 
+    [Fact] public void NothingBleedsWhenTheBloodIsGone() => _run.Assert("bleeding.stops-with-no-blood");
+
     [Fact] public void StarvedOrgansEndInTheBrain() => _run.Assert("starvation.kills-through-the-brain");
 
     [Fact] public void DilutedBloodSuffocates() { _run.Assert("oxygen.dilution-suffocates"); _run.Assert("oxygen.recovers"); }

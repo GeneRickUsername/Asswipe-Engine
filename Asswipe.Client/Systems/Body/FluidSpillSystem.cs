@@ -31,8 +31,10 @@ public sealed class FluidSpillSystem : EntitySystem
         SpilledLitres += ev.Litres;
         LastFluid = ev.Fluid;
         if (!SkeletonHierarchy.IsAlive(ev.Organ)) return;
-        var point = _body.OrganWorldCenter(ev.Organ, out _).ToFloat();
-        // It runs out and down from the side, not sprayed: slow drops.
-        _particles.EmitBlood(point, new Vector3(0f, -0.4f, 0.6f), ev.Litres * 40f, 1.0f, ev.Litres, ev.Fluid);
+        // From where the organ is now (it follows its bone through animation and ragdoll), shot out of the body: out through
+        // the front and a little up, in the organ's own frame, so a ragdolled body spills from where its liver has gone.
+        var point = _body.OrganWorldCenter(ev.Organ, out var rotation).ToFloat();
+        var outward = Vector3.Normalize(Vector3.Transform(new Vector3(0.25f, 0.2f, 1f), rotation));
+        _particles.EmitBlood(point, outward, MathF.Max(8f, ev.Litres * 600f), 2.6f, ev.Litres, ev.Fluid);
     }
 }
