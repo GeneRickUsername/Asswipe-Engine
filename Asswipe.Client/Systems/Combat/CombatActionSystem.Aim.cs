@@ -153,11 +153,9 @@ public sealed partial class CombatActionSystem
         }
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t);
-        // The body still steps in before the blow lands (the active lunge, the rest of a kick's shuffle): aim from there.
-        float still = MathF.Max(0f, atk.Lunge + a.LungeExtra) + MathF.Max(0f, a.Shuffle - a.ShuffleDone);
-        Vector3 ahead = facing * still;
-        Vector3 rootAt = (root - t.Position).ToFloat() + ahead;
-        Vector3 tipAt = (tip - t.Position).ToFloat() + ahead;
+        // The body does not step in during a blow (its feet step through combat movement), so aim from where it stands.
+        Vector3 rootAt = (root - t.Position).ToFloat();
+        Vector3 tipAt = (tip - t.Position).ToFloat();
         Vector3 want = (vital - t.Position).ToFloat();
         // Within the limb's reach from its shoulder or hip.
         float length = (tipAt - rootAt).Length() * AimReachSlack;
@@ -166,14 +164,14 @@ public sealed partial class CombatActionSystem
         Vector3 shift = want - tipAt;
         if (shift.Length() > MaxAimShift) shift *= MaxAimShift / shift.Length();
         if (!float.IsFinite(shift.X + shift.Y + shift.Z)) return;
-        // Kept in the attacker's own frame, so it travels with the lunge.
+        // Kept in the attacker's own frame, so it travels with the body.
         a.AimOffset = Vector3.Transform(shift, Quaternion.Inverse(t.Rotation));
         a.AimBone = spot;
         float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
         // A counter already knows where it is going (the opening is right there): fully aimed from the start.
         if (a.Countering) progress = 1f;
         a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
-        LastAim = (e, spot, vital, tip + ahead.ToDouble());
+        LastAim = (e, spot, vital, tip);
     }
 
     /// <summary>

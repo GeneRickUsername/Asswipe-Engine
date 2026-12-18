@@ -415,7 +415,7 @@ public sealed class AiSystem : EntitySystem
         SetBlock(e, guard);
         if (guard) return;
 
-        // Well inside its kept distance (a blow's lunge carried it in): it steps back out before it strikes again.
+        // Well inside its kept distance (a blow carried it in): it steps back out before it strikes again.
         if (ai.SpacingTolerance >= 0f && dist < _combat.WeaponRange(e) - ai.SpacingTolerance - 0.1f) { ai.AttackTimer -= dt; return; }
 
         // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:

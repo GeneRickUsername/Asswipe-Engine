@@ -139,7 +139,6 @@ public static class PoseGraphAuthoring
             if (n.Height != AttackHeight.Mid) parts.Add($"height: {n.Height}");
             parts.Add($"speedScale: {F(n.SpeedScale)}");
             parts.Add($"damageScale: {F(n.DamageScale)}");
-            parts.Add($"lunge: {F(n.Lunge)}");
             parts.Add($"power: {F(n.Power)}");
             if (n.Zone is { } zone) parts.Add($"zone: {zone}");
             if (n.BodyShare >= 0f) parts.Add($"bodyShare: {F(n.BodyShare)}");

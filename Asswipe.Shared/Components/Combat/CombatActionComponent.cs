@@ -132,8 +132,6 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public System.Numerics.Vector3 BindAtkKick, BindDefKick;
     /// <summary>A press waiting for the current move to finish (queued input), and whether it is the heavy button.</summary>
     [YamlIgnore] public bool QueuedStart;
-    /// <summary>Extra lunge (m) for this move: a ranged move (the kick) steps in to close the gap to the opponent.</summary>
-    [YamlIgnore] public float LungeExtra;
     /// <summary>
     /// How fast the strike runs on after meeting a block (1 = as thrown): a blow slowed by the guard carries on at what is
     /// left of its speed. Reset when a move starts.
@@ -154,10 +152,6 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
     [YamlIgnore] public float AimWeight;
     [YamlIgnore] public string? AimBone;
-    /// <summary>The step-in of a kick (m): the shuffle forward made on the standing leg while the kicking leg comes up, and
-    /// how much of it is done.</summary>
-    [YamlIgnore] public float Shuffle;
-    [YamlIgnore] public float ShuffleDone;
     /// <summary>Pose graph: the pose node the fighter is coming from and the one it is moving to (or is at), as indices
     /// into the weapon's graph (-1: the guard).</summary>
     [YamlIgnore] public int PoseFrom;
@@ -208,7 +202,7 @@ public struct CombatActionComponent : IComponent
         Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
         DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; DefendBlade = default; BindTime = 0f; BindAxle = 0f; BindWith = Entity.Null; BindDefender = Entity.Null; QueuedStart = false;
-        StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
+        StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; PoseFrom = -1; PoseTo = -1;
         GuardPose = -1; GuardWeapon = null; GuardPoseId = null; GuardLegsId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
         AimLocked = false; AimLockPoint = default; BlockPose = -1; BlockPoseId = null;
     }
