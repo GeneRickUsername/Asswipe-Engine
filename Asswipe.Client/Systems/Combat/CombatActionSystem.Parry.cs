@@ -339,7 +339,10 @@ public sealed partial class CombatActionSystem
             Vector3 g = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
             grip = p.Position + Vector3.Transform(g, p.Rotation);
             tip = p.Position + Vector3.Transform(end, p.Rotation);
-            if (def.BlockRails.Count > 0) radius = MathF.Max(0.02f, def.BlockRails.Max(r => r.Radius));
+            // The weapon's own hit shape (its cutting edge) sets the radius; without one, the largest block rail.
+            var edge = def.HitShapes.FirstOrDefault(h => !h.IsPoint);
+            if (edge != null) radius = MathF.Max(0.02f, edge.Radius);
+            else if (def.BlockRails.Count > 0) radius = MathF.Max(0.02f, def.BlockRails.Max(r => r.Radius));
             left = string.Equals(def.HandBone, "hand.L", StringComparison.Ordinal);
             return (tip - grip).LengthSquared() > 1e-4f;
         }
