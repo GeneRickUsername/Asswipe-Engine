@@ -198,9 +198,9 @@ public sealed partial class CombatActionSystem
         // A parry locks the two in a bind: the blow stops where it met the guard and both hold, and the kicks (the weapon
         // knocked off its line, a small recoil into the defender's) are let go when the bind breaks. A soft block just kicks.
         float recovery;
-        // Two weapons that meet in a full parry do not always lock: a shared random roll (BindOdds, 50%) decides between the bind
+        // Only two weapons in hand lock (a fist, an arm or a holstered weapon in the way just bounces). Two weapons that meet in a full parry do not always lock: a shared random roll (BindOdds, 50%) decides between the bind
         // and a bounce, where both are just kicked apart.
-        if (ex.Parried && a.BindTime <= 0f && BindRules.Rolls(ref a.Random, BindOdds))
+        if (ex.Parried && a.BindTime <= 0f && onWeapon && w.Kind != WeaponKind.Unarmed && BindRules.Rolls(ref a.Random, BindOdds))
         {
             a.BindTime = 1e-4f;
             _binds.Add(e);
