@@ -69,4 +69,34 @@ public sealed class BindRulesTests
         Assert.True(new WeaponHitShape { From = "Pommel" }.IsPoint);
         Assert.False(new WeaponHitShape { From = "Grip", To = "Edge" }.IsPoint);
     }
+
+    [Fact]
+    public void BindLocationIsTwoDistancesThatAddUpToTheSeparation()
+    {
+        var (a0, d0) = BindRules.Location(2f, 0f);
+        Assert.Equal(1f, a0, 3); Assert.Equal(1f, d0, 3);
+        var (a1, d1) = BindRules.Location(2f, BindRules.AxleLimit);
+        Assert.True(a1 > a0 && d1 < d0 && Math.Abs(a1 + d1 - 2f) < 1e-4f, "the attacker ahead pushes the bind toward the defender");
+        var (a2, d2) = BindRules.Location(2f, -BindRules.AxleLimit);
+        Assert.True(a2 < a0 && d2 > d0 && Math.Abs(a2 + d2 - 2f) < 1e-4f);
+        Assert.True(a1 <= 1.8f + 1e-4f && a2 >= 0.2f - 1e-4f, "never closer than a tenth to either body");
+    }
+
+    [Fact]
+    public void BindPointIsMovedOntoTheBlade()
+    {
+        var on = BindRules.ClosestOnSegment(new(0, 0, 0), new(0, 0, 1), new(0.3f, 0.2f, 0.5f));
+        Assert.Equal(0f, on.X, 4); Assert.Equal(0.5f, on.Z, 4);
+        Assert.Equal(1f, BindRules.ClosestOnSegment(new(0, 0, 0), new(0, 0, 1), new(0f, 0f, 5f)).Z, 4);
+        Assert.Equal(0f, BindRules.ClosestOnSegment(new(0, 0, 0), new(0, 0, 1), new(0f, 0f, -5f)).Z, 4);
+    }
+
+    [Fact]
+    public void FullParryBindsHalfTheTime()
+    {
+        var random = new SharedRandom { Seed = 12345u };
+        int binds = 0;
+        for (int i = 0; i < 4000; i++) if (BindRules.Rolls(ref random)) binds++;
+        Assert.InRange(binds, 1800, 2200);
+    }
 }
