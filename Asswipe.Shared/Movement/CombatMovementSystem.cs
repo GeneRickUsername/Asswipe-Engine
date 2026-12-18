@@ -142,16 +142,15 @@ public sealed class CombatMovementSystem : EntitySystem
     // Bumpers between characters
     // =========================================================================================================
 
-    /// <summary>Characters closer than twice this (m, across the ground) push apart. Wide enough that two fighters keep a
-    /// shoulder's width between their bodies instead of crowding into each other.</summary>
-    public float BumperRadius = 0.42f;
+    /// <summary>Characters closer than twice this (m, across the ground) push apart. Roughly a body's width: fighters may close in tight.</summary>
+    public float BumperRadius = 0.4f;
     /// <summary>Share of the overlap resolved per frame (soft: a crowd settles over a few frames instead of popping).</summary>
     public float BumperStiffness = 0.6f;
     /// <summary>Vertical reach (m) of a character's bumper: above it (a jump over someone) the two do not touch.</summary>
     public float BumperHeight = 1.6f;
     /// <summary>Share of the wielded weapon's reach past the hand (m) added to its wielder's bumper radius, so two armed
-    /// fighters keep their blades' length between them instead of standing inside each other's swing.</summary>
-    public float BumperWeaponShare = 0.5f;
+    /// fighters keep their blades' length between them (0 = weapons do not widen the bumper).</summary>
+    public float BumperWeaponShare = 0f;
     /// <summary>Most (m) the weapon can add to one character's bumper radius.</summary>
     public float BumperWeaponMax = 1.2f;
 
