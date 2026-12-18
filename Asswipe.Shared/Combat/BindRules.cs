@@ -34,6 +34,33 @@ public static class BindRules
     public static bool Binds(ref SharedRandom random, float timing, float strengthRatio, float defenderAlong) =>
         random.Value() < BindChance(timing, strengthRatio, defenderAlong);
 
+    /// <summary>Whether two weapons that meet in a full parry lock in a bind (else they bounce apart): a shared random roll, 50% by default.</summary>
+    public const float BindOdds = 0.5f;
+
+    public static bool Rolls(ref SharedRandom random, float odds = BindOdds) => random.Value() < odds;
+
+    /// <summary>
+    /// Where a bind lies on the line between the two bodies, as two distances that add up to the bodies' separation: from the
+    /// attacker and from the defender. At the middle of the axle it is halfway; as the attacker gains (positive axle) the bind
+    /// moves toward the defender, as the defender gains it moves toward the attacker. Never closer than a tenth to either.
+    /// </summary>
+    public static (float FromAttacker, float FromDefender) Location(float separation, float axle)
+    {
+        float share = Math.Clamp(0.5f + 0.5f * axle / AxleLimit, 0.1f, 0.9f);
+        float fromAttacker = Math.Max(0f, separation) * share;
+        return (fromAttacker, Math.Max(0f, separation) - fromAttacker);
+    }
+
+    /// <summary>The point on the segment <paramref name="a"/> to <paramref name="b"/> closest to <paramref name="p"/>.</summary>
+    public static System.Numerics.Vector3 ClosestOnSegment(System.Numerics.Vector3 a, System.Numerics.Vector3 b, System.Numerics.Vector3 p)
+    {
+        var ab = b - a;
+        float len2 = ab.LengthSquared();
+        if (len2 < 1e-8f) return a;
+        float t = Math.Clamp(System.Numerics.Vector3.Dot(p - a, ab) / len2, 0f, 1f);
+        return a + ab * t;
+    }
+
     /// <summary>How far a weapon is thrown apart on a bounce (m): the blow's energy over the weapon's mass.</summary>
     public static float BounceDistance(float blowEnergy, float weaponMass) =>
         Math.Clamp(blowEnergy / Math.Max(0.2f, weaponMass), 0f, 3f);

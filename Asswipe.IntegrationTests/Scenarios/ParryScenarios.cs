@@ -230,6 +230,7 @@ public static class ParryScenarios
         Entity foe = Entity.Null;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) => { if (foe == Entity.Null) foe = e; });
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
+        combat.BindOdds = 1f; // the scenarios below need their parries to lock; the 50% roll is tested as a rule
         if (foe == Entity.Null || p == Entity.Null) yield break;
         foe.Remove<AiComponent>();
         Sys<WoundCareSystem>().Enabled = false;
@@ -443,6 +444,7 @@ public static class ParryScenarios
         float maxAxle = 0f;
         var contestTrace = new System.Text.StringBuilder();
         bool contestBound = false;
+        float bindOffBlade = 0f; Vector3? firstBind = null; Vector3 lastBind = default;
         for (float t = 0; t < 6f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
@@ -457,12 +459,21 @@ public static class ParryScenarios
                 foe.Get<CombatActionComponent>().Intent.AttackHeld = true;
             }
             yield return null;
+            if (foe.Get<CombatActionComponent>().BindTime > 0f && combat.TryBladeSegment(foe, out var cg, out var ct, out _, out _))
+            {
+                var bindAt = foe.Get<CombatActionComponent>().BindPoint;
+                var bpf = new Vector3((float)bindAt.X, (float)bindAt.Y, (float)bindAt.Z);
+                bindOffBlade = MathF.Max(bindOffBlade, Vector3.Distance(bpf, Asswipe.Shared.Combat.BindRules.ClosestOnSegment(cg, ct, bpf)));
+                firstBind ??= bpf; lastBind = bpf;
+            }
             maxAxle = MathF.Max(maxAxle, foe.Get<CombatActionComponent>().BindAxle);
             if (contestTrace.Length < 600 && contestBound) contestTrace.Append($"{t:0.00}:{foe.Get<CombatActionComponent>().BindTime:0.00}/{foe.Get<CombatActionComponent>().BindAxle:0.00}/{p.Get<CombatActionComponent>().BindTime:0.00} ");
         }
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
         Report.Info($"contest trace (t:foeBind/axle/playerBind) {contestTrace}, strength {AttributesComponent.StrengthOf(foe):0.00} vs {AttributesComponent.StrengthOf(p):0.00}");
         Report.Info($"contest: parries +{combat.ParryCount - contestBefore}, foe state {foe.Get<CombatActionComponent>().State}, foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, player weapon {combat.CurrentWeapon(p)?.ID ?? "none"}, gap {Vector3.Distance(Pos(foe), Pos(p)):0.00}");
+        Report.Check("bind.location", firstBind.HasValue && bindOffBlade < 0.1f && Vector3.Distance(firstBind.Value, lastBind) > 0.02f,
+            $"the bind stays on the blade (within a frame of its motion: {bindOffBlade:0.000} m off) and moves along as the contest turns ({(firstBind.HasValue ? Vector3.Distance(firstBind.Value, lastBind) : 0f):0.00} m)");
         Report.Check("bind.contest-turns", contestBound && maxAxle > 0.05f, $"bound {contestBound}, the stronger pusher turned the bind {maxAxle:0.00} rad");
         Report.Check("bind.disarm", contestBound && combat.Disarms > 0 && foe.Get<CombatActionComponent>().BindTime <= 0f,
             $"disarm [{combat.LastDisarm}], disarms {combat.Disarms}, ripostes {combat.Ripostes}, player #{p.Id}, foe #{foe.Id}, the bind ended ({foe.Get<CombatActionComponent>().BindTime:0.00})");

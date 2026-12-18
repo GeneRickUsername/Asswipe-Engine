@@ -198,18 +198,20 @@ public sealed partial class CombatActionSystem
         // A parry locks the two in a bind: the blow stops where it met the guard and both hold, and the kicks (the weapon
         // knocked off its line, a small recoil into the defender's) are let go when the bind breaks. A soft block just kicks.
         float recovery;
-        if (ex.Parried && a.BindTime <= 0f)
+        // Two weapons that meet in a full parry do not always lock: a shared random roll (BindOdds, 50%) decides between the bind
+        // and a bounce, where both are just kicked apart.
+        if (ex.Parried && a.BindTime <= 0f && BindRules.Rolls(ref a.Random, BindOdds))
         {
             a.BindTime = 1e-4f;
             _binds.Add(e);
             a.BindWith = target;
-            a.BindPoint = hit.Point;
             a.BindDefender = target;
+            a.BindPoint = BindPointOf(e, target, 0f, hit.Point);
             a.BindAtkLeft = atkLeft; a.BindDefLeft = defLeft;
             a.BindAtkSpring = atkSpring; a.BindDefSpring = defSpring;
             a.BindAtkKick = ex.AttackerKick; a.BindDefKick = ex.DefenderKick;
             ref var ba = ref target.Get<CombatActionComponent>();
-            ba.BindTime = 1e-4f; ba.BindWith = e; ba.BindPoint = hit.Point;
+            ba.BindTime = 1e-4f; ba.BindWith = e; ba.BindPoint = a.BindPoint;
             recovery = 0.5f;
         }
         else
@@ -315,6 +317,9 @@ public sealed partial class CombatActionSystem
             float pushA = BindRules.Push(AttributesComponent.StrengthOf(e), BindContactAlong);
             float pushD = BindRules.Push(AttributesComponent.StrengthOf(d), BindContactAlong);
             a.BindAxle = Math.Clamp(a.BindAxle + BindRules.AxleStep(pushA, pressA, pushD, pressD, dt), -BindRules.AxleLimit, BindRules.AxleLimit);
+            // The bind moves along the line between the bodies as the contest turns, and stays on the weapon.
+            a.BindPoint = BindPointOf(e, d, a.BindAxle, a.BindPoint);
+            da.BindPoint = a.BindPoint;
             bool attackerAhead = a.BindAxle > 0f;
             bool winnerPressing = attackerAhead ? pressA : pressD;
             bool riposte = Math.Abs(a.BindAxle) > 0.02f && (attackerAhead ? a.RiposteAsk : da.RiposteAsk);
@@ -343,6 +348,32 @@ public sealed partial class CombatActionSystem
         if (defender == Entity.Null) return;
         _dynamics.Kick(e, a.BindAtkLeft, a.BindAtkSpring, a.BindAtkKick);
         if (SkeletonHierarchy.IsAlive(defender)) _dynamics.Kick(defender, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
+    }
+
+    /// <summary>The odds that a full parry locks in a bind rather than bouncing (see <see cref="BindRules.BindOdds"/>); the tests set it to 1.</summary>
+    public float BindOdds = BindRules.BindOdds;
+
+    /// <summary>
+    /// Where a bind is: two distances along the line from the attacker's body to the defender's (<see cref="BindRules.Location"/>
+    /// of the bodies' separation and the axle), moved onto the attacker's blade (the closest point on it), or onto the hand of
+    /// a bare-handed fighter. <paramref name="fallback"/> is used when neither body can be measured.
+    /// </summary>
+    private Vector3D<double> BindPointOf(Entity attacker, Entity defender, float axle, Vector3D<double> fallback)
+    {
+        if (!attacker.Has<TransformComponent>() || !defender.Has<TransformComponent>()) return fallback;
+        var from = BodyPosition(attacker, attacker.Get<TransformComponent>());
+        var to = BodyPosition(defender, defender.Get<TransformComponent>());
+        var line = to - from;
+        double separation = line.Length;
+        if (separation < 1e-4) return fallback;
+        var (fromAttacker, _) = BindRules.Location((float)separation, axle);
+        var ideal = from + line / separation * fromAttacker;
+        if (TryBladeSegment(attacker, out var grip, out var tip, out _, out _))
+        {
+            var onBlade = BindRules.ClosestOnSegment(grip, tip, ideal.ToFloat());
+            return new Vector3D<double>(onBlade.X, onBlade.Y, onBlade.Z);
+        }
+        return ideal;
     }
 
     /// <summary>How many binds ended in a riposte or a disarm (for the tests and the overlay).</summary>
