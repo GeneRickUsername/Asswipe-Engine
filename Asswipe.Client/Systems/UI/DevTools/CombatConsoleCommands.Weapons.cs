@@ -42,12 +42,8 @@ public sealed partial class CombatConsoleCommands
             if (!_actions.RequestDraw(e, w.ID))
             {
                 // Not carried: give it to the fighter (a console convenience), then draw it.
-                ref var l = ref e.Get<LoadoutComponent>();
-                int idx = l.Current >= 0 ? l.Current : l.Count;
-                if (idx == l.Count) l.Add(w.ID); else l.SetAt(idx, w.ID);
-                l.Initialized = false; // recount ammo and copies
-                l.Wielded = w.ID;
-                a.Intent.SwapTo = idx;
+                _actions.CarryWeapon(e, w.ID);
+                _actions.RequestDraw(e, w.ID);
             }
         }
         ctx.Success($"#{e.Id} swapping.");

@@ -85,15 +85,20 @@ public sealed partial class CombatActionSystem
         return found != Entity.Null;
     }
 
-    /// <summary>Adds a weapon to what the fighter carries (a full magazine / all copies).</summary>
-    public void CarryWeapon(Entity e, string weaponId)
+    /// <summary>Adds a weapon to what the fighter carries (a full magazine / all copies): <paramref name="item"/> if given (a picked-up
+    /// item), else a new item entity.</summary>
+    public void CarryWeapon(Entity e, string weaponId, Entity item = default)
     {
         if (!e.Has<LoadoutComponent>() || Proto.TryIndex<CombatWeaponPrototype>(weaponId) is not { } w) return;
         ref var l = ref e.Get<LoadoutComponent>();
         EnsureItems(ref l);
-        l.Add(weaponId);
-        l.Items!.Add(Entity.Null);
-        EnsureItems(ref l);
+        if (item == Entity.Null || !SkeletonHierarchy.IsAlive(item) || !item.Has<WeaponItemComponent>())
+        {
+            item = SpawnEntity();
+            AddComponent(item, new WeaponItemComponent { Weapon = weaponId });
+        }
+        item.Get<WeaponItemComponent>().Ammo = StartingAmmo(w);
+        l.AddItem(item);
     }
 
     /// <summary>
@@ -110,7 +115,7 @@ public sealed partial class CombatActionSystem
         if (!Grab(e, item)) return false;
         item.Remove<FloorItemComponent>();
         if (id == null) return true;
-        CarryWeapon(e, id);
+        CarryWeapon(e, id, item);
         RequestDraw(e, id);
         return true;
     }

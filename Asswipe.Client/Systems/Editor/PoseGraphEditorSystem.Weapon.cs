@@ -36,6 +36,7 @@ public sealed partial class PoseGraphEditorSystem
         if (!SkeletonHierarchy.IsAlive(rig)) return;
         if (!rig.Has<LoadoutComponent>()) AddComponent(rig, new LoadoutComponent());
         ref var l = ref rig.Get<LoadoutComponent>();
+        if (l.Items != null) foreach (var old in l.Items) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
         l.Clear();
         l.Offhand = default;
         var def = weapon != null ? Proto.TryIndex<WeaponDefinitionPrototype>(weapon.ID) : null;
@@ -44,7 +45,6 @@ public sealed partial class PoseGraphEditorSystem
             if (weapon.Kind == WeaponKind.Shield) l.Offhand = weapon.ID;
             else l.Add(weapon.ID);
         }
-        l.Items = null; // the combat system makes the items
         l.Wielded = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
         l.Current = l.Count > 0 ? 0 : -1;
         l.Initialized = true;

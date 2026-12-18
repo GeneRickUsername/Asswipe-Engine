@@ -49,14 +49,35 @@ public struct LoadoutComponent : IComponent
     public readonly void SetAmmo(int i, int n) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Ammo = n; }
     public readonly void SetThrown(int i, bool thrown) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Thrown = thrown; }
 
-    // The carried weapons by id, behind one small surface (callers never touch the slot list itself).
-    public readonly int Count => Slots.Count;
-    public readonly string? IdAt(int i) => i >= 0 && i < Slots.Count && Slots[i].IsValid ? Slots[i].Id : null;
-    public readonly int IndexOf(string id) => Slots.FindIndex(s => s.Id == id);
-    public readonly IEnumerable<string?> Ids() => Slots.Select(s => s.Id);
+    // The carried weapons are the item entities in Items. Slots is only what a prototype authors (`slots: [Sword]`); the combat
+    // system turns it into items on a fighter's first frame and empties it. Callers use this surface, never the lists.
+    public readonly int Count => Items?.Count ?? Slots.Count;
+
+    /// <summary>The weapon id of what is carried at <paramref name="i"/> (null when there is none).</summary>
+    public readonly string? IdAt(int i)
+    {
+        if (Items == null) return i >= 0 && i < Slots.Count && Slots[i].IsValid ? Slots[i].Id : null;
+        return ItemAt(i) is { } it ? it.Get<WeaponItemComponent>().Weapon : null;
+    }
+
+    public readonly int IndexOf(string id)
+    {
+        for (int i = 0; i < Count; i++) if (IdAt(i) == id) return i;
+        return -1;
+    }
+
+    public readonly IEnumerable<string?> Ids() { for (int i = 0; i < Count; i++) yield return IdAt(i); }
+
+    /// <summary>Carries an item entity (a weapon item).</summary>
+    public void AddItem(Entity item) { Items ??= new List<Entity>(); Items.Add(item); }
+
+    /// <summary>Authors a carried weapon by id (before the combat system has made its items).</summary>
     public void Add(string id) => Slots.Add(id);
-    public void RemoveAt(int i) => Slots.RemoveAt(i);
-    public void SetAt(int i, string id) => Slots[i] = id;
-    public void Clear() => Slots = new List<ProtoId<CombatWeaponPrototype>>();
-    public void SetOnly(string id) => Slots = new List<ProtoId<CombatWeaponPrototype>> { id };
+
+    public void RemoveAt(int i) { if (Items != null) { if (i >= 0 && i < Items.Count) Items.RemoveAt(i); } else Slots.RemoveAt(i); }
+
+    /// <summary>Forgets everything carried (the items are left to whoever made them).</summary>
+    public void Clear() { Slots = new List<ProtoId<CombatWeaponPrototype>>(); Items = null; }
+
+    public void SetOnly(string id) { Clear(); Slots.Add(id); }
 }
