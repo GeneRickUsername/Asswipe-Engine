@@ -35,10 +35,21 @@ public static class RollSystem
     public static int RollPenetrating(ref SharedRandom random, int sides, int extraSides, out bool penetrated, uint fallbackSeed = 0x2D1CEu) =>
         RollPenetrating(ref random, sides, _ => extraSides, out penetrated, fallbackSeed);
 
-    private static int RollPenetrating(ref SharedRandom random, int sides, Func<int, int> extraOf, out bool penetrated, uint fallbackSeed)
+    /// <summary>A penetrating roll that also reports the first die (the raw roll a 1 fumble or a 19 near-critical is judged on).</summary>
+    public static int RollPenetrating(ref SharedRandom random, int sides, out int firstDie, out bool penetrated, uint fallbackSeed = 0x2D1CEu)
+    {
+        int total = RollPenetrating(ref random, sides, ExtraSidesOf, out penetrated, out firstDie, fallbackSeed);
+        return total;
+    }
+
+    private static int RollPenetrating(ref SharedRandom random, int sides, Func<int, int> extraOf, out bool penetrated, uint fallbackSeed) =>
+        RollPenetrating(ref random, sides, extraOf, out penetrated, out _, fallbackSeed);
+
+    private static int RollPenetrating(ref SharedRandom random, int sides, Func<int, int> extraOf, out bool penetrated, out int firstDie, uint fallbackSeed)
     {
         int top = Math.Max(1, sides);
         int total = Roll(ref random, top, fallbackSeed);
+        firstDie = total;
         penetrated = total == top;
         int die = top;
         for (int count = 0; penetrated && count < MaxPenetrations; count++)
