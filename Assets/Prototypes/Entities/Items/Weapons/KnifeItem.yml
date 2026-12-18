@@ -1,0 +1,10 @@
+# The Knife as a carried item: a kit slot holding it adds the combat weapon 'Knife' to the carrier's loadout.
+- type: entity
+  id: KnifeItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Small
+  - type: WeaponItem
+    weapon: Knife

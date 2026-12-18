@@ -1,0 +1,10 @@
+# The Pistol as a carried item: a kit slot holding it adds the combat weapon 'Pistol' to the carrier's loadout.
+- type: entity
+  id: PistolItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Small
+  - type: WeaponItem
+    weapon: Pistol

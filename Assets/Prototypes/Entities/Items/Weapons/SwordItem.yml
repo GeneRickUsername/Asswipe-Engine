@@ -1,0 +1,10 @@
+# The Sword as a carried item: a kit slot holding it adds the combat weapon 'Sword' to the carrier's loadout.
+- type: entity
+  id: SwordItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Medium
+  - type: WeaponItem
+    weapon: Sword
