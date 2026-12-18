@@ -246,6 +246,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
+        if (e.Has<CombatMovementComponent>())
+            e.Get<CombatMovementComponent>().InCombat = a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.BindTime > 0f || a.Blocking;
         if (a.BindTime > 0f) StepBind(e, ref a, dt);
         else
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
