@@ -143,11 +143,9 @@ public sealed class CombatInputSystem : EntitySystem
         (GameAction.CockHammer, FirearmStep.CockHammer),
     };
 
-    private static readonly GameAction[] SlotActions = { GameAction.Slot1, GameAction.Slot2, GameAction.Slot3, GameAction.Slot4, GameAction.Slot5 };
-
     /// <summary>J / left mouse attack (hold to draw a bow), K / right mouse heavy, T throw (during a swing's recovery: cut-to-throw),
     /// F / L block (middle mouse too while the aim camera is off: that button is aim-down-sights otherwise), C duck, R reload,
-    /// 1-5 pick a slot, 0 unarmed, X next weapon. Default keys; all are actions.</summary>
+    /// Alt opens the item menu (draw and stow). Default keys; all are actions.</summary>
     private void ReadCombat(ref CombatActionComponent a)
     {
         var intent = a.Intent;
@@ -166,9 +164,7 @@ public sealed class CombatInputSystem : EntitySystem
         intent.Block = InputActions.IsDown(GameAction.Block) || adsBlocks;
         intent.Duck = InputActions.IsDown(GameAction.Crouch);
         if (InputActions.IsPressed(GameAction.Reload)) intent.Reload = true;
-        for (int i = 0; i < SlotActions.Length; i++) if (InputActions.IsPressed(SlotActions[i])) intent.SwapTo = i;
-        if (InputActions.IsPressed(GameAction.Unarmed)) intent.SwapTo = -1;
-        if (InputActions.IsPressed(GameAction.NextWeapon)) intent.SwapStep = 1;
+        // Weapons are drawn and stowed from the Alt item menu (InteractionMenuSystem), not by hotkeys.
         a.Intent = intent;
     }
 

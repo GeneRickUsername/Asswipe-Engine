@@ -1,0 +1,113 @@
+# The Alt item menu: shown while Interact (Alt) is held; InteractionMenuSystem writes the lines (one per item, then
+# "stow what is in hand") and hides the unused ones. Not a screen, so it never takes the keyboard.
+- type: widget
+  id: InteractionMenu
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 0.5]
+    anchorMax: [0.5, 0.5]
+    pivot: [0.5, 0.5]
+    position: [0, 120]
+    size: [420, 178]
+  - type: WidgetPanel
+    color: [0.02, 0.02, 0.03, 0.78]
+    cornerRadius: 4
+  children:
+  - name: Title
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 4]
+      size: [0, 24]
+    - type: WidgetText
+      text: "Items (press the number)"
+      font: mono
+      fontSize: 13
+      horizontalAlignment: Start
+      color: [0.6, 0.6, 0.64, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Line0
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 30]
+      size: [0, 24]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Line1
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 55]
+      size: [0, 24]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Line2
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 80]
+      size: [0, 24]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Line3
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 105]
+      size: [0, 24]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Line4
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 130]
+      size: [0, 24]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
+  - name: Line5
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [1, 0]
+      position: [0, 155]
+      size: [0, 24]
+    - type: WidgetText
+      text: ""
+      font: mono
+      fontSize: 15
+      horizontalAlignment: Start
+      color: [0.95, 0.92, 0.8, 1.0]
+      padding: [10, 2, 10, 2]
