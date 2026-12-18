@@ -33,7 +33,6 @@
   - type: Loadout
     slots: []
     unarmed: Claws
-    start: -1
   # Not a human: no sword belt (overrides PlayerEntity's LoadKit with no kit).
   - type: LoadKit
   - type: CombatAction

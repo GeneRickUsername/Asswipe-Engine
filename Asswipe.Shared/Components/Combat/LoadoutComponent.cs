@@ -15,8 +15,8 @@ public struct LoadoutComponent : IComponent
     public ProtoId<CombatWeaponPrototype> Offhand;
     /// <summary>Weapon used with an empty hand (fists, claws).</summary>
     public ProtoId<CombatWeaponPrototype> Unarmed;
-    /// <summary>Slot drawn at spawn (-1 = unarmed).</summary>
-    public int Start;
+    /// <summary>The weapon in hand at spawn (a carried weapon's id; empty = bare-handed).</summary>
+    public string Wielded;
 
     [YamlIgnore] public int Current;
     /// <summary>Rounds in the magazine / copies left, per slot.</summary>
@@ -30,7 +30,7 @@ public struct LoadoutComponent : IComponent
         Slots = new List<ProtoId<CombatWeaponPrototype>>();
         Offhand = default;
         Unarmed = "Fists";
-        Start = 0;
+        Wielded = string.Empty;
         Current = -1;
         Counts = null;
         Thrown = null;

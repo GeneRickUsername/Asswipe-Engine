@@ -46,7 +46,7 @@ public sealed partial class CombatConsoleCommands
                 int idx = l.Current >= 0 ? l.Current : l.Slots.Count;
                 if (idx == l.Slots.Count) l.Slots.Add(w.ID); else l.Slots[idx] = w.ID;
                 l.Initialized = false; // recount ammo and copies
-                l.Start = idx;
+                l.Wielded = w.ID;
                 a.Intent.SwapTo = idx;
             }
         }
