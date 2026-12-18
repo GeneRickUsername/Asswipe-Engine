@@ -150,6 +150,30 @@ public sealed partial class PrototypeManager : EngineClass
         foreach (var bp in deferredEntityBlueprints.OrderBy(Depth))
         {
             BuildBlueprint(bp);
+            RegisterWeaponComponent(bp);
+        }
+    }
+
+    /// <summary>
+    /// A weapon authored as an entity: its <c>CombatWeapon</c> component holds the combat data (kind, damage, moves, zones,
+    /// pose graph: every field of a <c>combatWeapon</c> document) and registers as that combat weapon, so the combat systems
+    /// keep reading <see cref="Prototypes.Combat.CombatWeaponPrototype"/> while the data lives on the weapon entity.
+    /// </summary>
+    private void RegisterWeaponComponent(EntityPrototype bp)
+    {
+        var key = bp.Components.Keys.FirstOrDefault(k => string.Equals(k, "CombatWeapon", StringComparison.OrdinalIgnoreCase));
+        if (key == null) return;
+        try
+        {
+            var fields = bp.Components[key].Where(kv => kv.Key != "type").ToDictionary(kv => kv.Key, kv => kv.Value);
+            if (!fields.ContainsKey("id")) fields["id"] = bp.ID;
+            var weapon = _deserializer.Deserialize<Prototypes.Combat.CombatWeaponPrototype>(_serializer.Serialize(fields));
+            _dataPrototypes[typeof(Prototypes.Combat.CombatWeaponPrototype)][weapon.ID] = weapon;
+            LogInfo($"Registered Combat Weapon from entity '{bp.ID}': '{weapon.ID}'");
+        }
+        catch (Exception ex)
+        {
+            LogError($"Weapon component of '{bp.ID}' failed: {ex.Message}");
         }
     }
 
