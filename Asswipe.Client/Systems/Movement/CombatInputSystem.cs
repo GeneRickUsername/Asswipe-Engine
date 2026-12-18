@@ -99,9 +99,9 @@ public sealed class CombatInputSystem : EntitySystem
     {
         if (!e.Has<LoadoutComponent>()) return true; // a firearm without a loadout is always in hand
         var l = e.Get<LoadoutComponent>();
-        if (l.Current < 0 || l.Slots == null || l.Current >= l.Slots.Count) return false;
+        if (l.Current < 0 || l.Current >= l.Count) return false;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Swapping) return false;
-        var id = l.Slots[l.Current].Id;
+        var id = l.IdAt(l.Current);
         return id != null && Proto.TryIndex<CombatWeaponPrototype>(id)?.Kind == WeaponKind.Firearm;
     }
 

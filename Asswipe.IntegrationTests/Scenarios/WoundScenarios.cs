@@ -71,7 +71,7 @@ public static class WoundScenarios
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(); foe.Get<CombatActionComponent>().Intent = default; yield return null; }
 
         var loadout = foe.Has<LoadoutComponent>() ? foe.Get<LoadoutComponent>() : default;
-        string held = loadout.Slots != null && loadout.Current >= 0 && loadout.Current < loadout.Slots.Count ? loadout.Slots[loadout.Current].Id ?? "?" : "fists";
+        string held = loadout.Current >= 0 && loadout.Current < loadout.Count ? loadout.IdAt(loadout.Current) ?? "?" : "fists";
         Report.Info($"foe holds {held}");
 
         // ------------------------------------------------------------------ a cut on the right forearm

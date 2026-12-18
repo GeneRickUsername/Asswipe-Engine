@@ -99,8 +99,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         if (!e.Has<LoadoutComponent>()) return Proto.TryIndex<CombatWeaponPrototype>("Fists");
         ref var l = ref e.Get<LoadoutComponent>();
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !l.ThrownAt(l.Current) && l.Slots[l.Current].IsValid)
-            return Proto.TryIndex<CombatWeaponPrototype>(l.Slots[l.Current].Id!);
+        if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
+            return Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
         return l.Unarmed.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Unarmed.Id!) : null;
     }
 
@@ -112,11 +112,11 @@ public sealed partial class CombatActionSystem : EntitySystem
     public void EnsureItems(ref LoadoutComponent l)
     {
         l.Items ??= new List<Entity>();
-        while (l.Items.Count < l.Slots.Count) l.Items.Add(Entity.Null);
-        for (int i = 0; i < l.Slots.Count; i++)
+        while (l.Items.Count < l.Count) l.Items.Add(Entity.Null);
+        for (int i = 0; i < l.Count; i++)
         {
             if (l.Items[i] != Entity.Null && SkeletonHierarchy.IsAlive(l.Items[i])) continue;
-            string id = l.Slots[i].Id ?? string.Empty;
+            string id = l.IdAt(i) ?? string.Empty;
             var item = SpawnEntity();
             AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(id)) });
             l.Items[i] = item;
@@ -127,7 +127,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         EnsureItems(ref l);
         l.Current = -1;
-        for (int i = 0; i < l.Slots.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.Slots[i].Id == l.Wielded) { l.Current = i; break; }
+        for (int i = 0; i < l.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.IdAt(i) == l.Wielded) { l.Current = i; break; }
         l.Initialized = true;
     }
 
@@ -141,8 +141,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (!e.Has<LoadoutComponent>()) return null;
         ref var l = ref e.Get<LoadoutComponent>();
         CombatWeaponPrototype? inHand = null;
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !l.ThrownAt(l.Current) && l.Slots[l.Current].IsValid)
-            inHand = Proto.TryIndex<CombatWeaponPrototype>(l.Slots[l.Current].Id!);
+        if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
+            inHand = Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
         CombatWeaponPrototype? guard = null;
         if (l.Offhand.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(l.Offhand.Id!);
         guard ??= inHand;
@@ -503,9 +503,9 @@ public sealed partial class CombatActionSystem : EntitySystem
     private void StartSwap(ref CombatActionComponent a, ref LoadoutComponent l, in CombatActionIntent intent)
     {
         int target = intent.SwapTo ?? NextSlot(l, l.Current, intent.SwapStep);
-        if (target >= l.Slots.Count) return;
+        if (target >= l.Count) return;
         if (target == l.Current) return;
-        var w = target >= 0 && l.Slots[target].IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[target].Id!) : null;
+        var w = target >= 0 && l.IdAt(target) != null ? Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(target)!) : null;
         a.SwapTarget = target;
         a.DrawAmount = 0f;
         Enter(ref a, CombatActionState.Swapping, w?.DrawTime ?? 0.15f);
@@ -513,7 +513,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     private static int NextSlot(in LoadoutComponent l, int from, int step)
     {
-        int n = l.Slots.Count;
+        int n = l.Count;
         if (n == 0) return -1;
         int dir = step < 0 ? -1 : 1;
         int pos = from + 1; // cycle positions: 0 = unarmed, 1..n = slots
@@ -833,7 +833,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         });
 
         // The hand is now empty (or one knife fewer).
-        if (l.Current >= 0 && l.Current < l.Slots.Count && l.ItemAt(l.Current) != null)
+        if (l.Current >= 0 && l.Current < l.Count && l.ItemAt(l.Current) != null)
         {
             l.SetAmmo(l.Current, l.AmmoAt(l.Current) - 1);
             if (l.AmmoAt(l.Current) <= 0)
@@ -841,7 +841,7 @@ public sealed partial class CombatActionSystem : EntitySystem
                 l.SetThrown(l.Current, true);
                 int next = NextSlot(l, l.Current, 1);
                 a.SwapTarget = next;
-                var nw = next >= 0 ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[next].Id ?? string.Empty) : null;
+                var nw = next >= 0 ? Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(next) ?? string.Empty) : null;
                 Enter(ref a, CombatActionState.Swapping, nw?.DrawTime ?? 0.15f);
             }
         }

@@ -70,10 +70,10 @@ public static class SwordBeltScenarios
 
             // The sword joined the loadout, but the body still starts with its fists.
             ref var l = ref e.Get<LoadoutComponent>();
-            int slot = l.Slots.FindIndex(s => s.Id == "Sword");
+            int slot = l.IndexOf("Sword");
             var held = combat.CurrentWeapon(e);
             Report.Check($"{who}.sword-carried", slot >= 0 && l.Current < 0 && held?.ID == "Fists",
-                $"slots [{string.Join(", ", l.Slots.Select(s => s.Id))}], current {l.Current}, in hand {held?.ID ?? "none"}");
+                $"slots [{string.Join(", ", l.Ids())}], current {l.Current}, in hand {held?.ID ?? "none"}");
             if (slot < 0) return;
 
             // Sheathed on the right hip: placed in its holster within reach of the hips, on the body's right (-X).
@@ -111,8 +111,8 @@ public static class SwordBeltScenarios
         {
             var applied = inventory.AppliedTo(bug);
             var l = bug.Get<LoadoutComponent>();
-            Report.Check("bug.no-belt", applied == null && !l.Slots.Any(s => s.Id == "Sword"),
-                $"kit {applied?.Inventory ?? "none"}, slots [{string.Join(", ", l.Slots.Select(s => s.Id))}]");
+            Report.Check("bug.no-belt", applied == null && l.IndexOf("Sword") < 0,
+                $"kit {applied?.Inventory ?? "none"}, slots [{string.Join(", ", l.Ids())}]");
         }
     }
 }

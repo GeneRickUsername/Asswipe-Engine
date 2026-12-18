@@ -48,4 +48,15 @@ public struct LoadoutComponent : IComponent
     public readonly bool ThrownAt(int i) => ItemAt(i) is { } it && it.Get<WeaponItemComponent>().Thrown;
     public readonly void SetAmmo(int i, int n) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Ammo = n; }
     public readonly void SetThrown(int i, bool thrown) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Thrown = thrown; }
+
+    // The carried weapons by id, behind one small surface (callers never touch the slot list itself).
+    public readonly int Count => Slots.Count;
+    public readonly string? IdAt(int i) => i >= 0 && i < Slots.Count && Slots[i].IsValid ? Slots[i].Id : null;
+    public readonly int IndexOf(string id) => Slots.FindIndex(s => s.Id == id);
+    public readonly IEnumerable<string?> Ids() => Slots.Select(s => s.Id);
+    public void Add(string id) => Slots.Add(id);
+    public void RemoveAt(int i) => Slots.RemoveAt(i);
+    public void SetAt(int i, string id) => Slots[i] = id;
+    public void Clear() => Slots = new List<ProtoId<CombatWeaponPrototype>>();
+    public void SetOnly(string id) => Slots = new List<ProtoId<CombatWeaponPrototype>> { id };
 }
