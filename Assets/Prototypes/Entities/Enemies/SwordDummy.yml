@@ -22,8 +22,9 @@
     wallRunMaxTime: 0
   - type: Loadout
     slots: [Sword]
-    unarmed: Fists
     wielded: Sword
+  - type: Hands
+    unarmed: Fists
   - type: CombatAction
     staggerTime: 0.6
   - type: Ai

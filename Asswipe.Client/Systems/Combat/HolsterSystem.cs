@@ -162,7 +162,8 @@ public sealed class HolsterSystem : EntitySystem
 
                 // A one-handed weapon with a shield on the other arm: the shield covers the same zone, a hand's width
                 // further out and to the shield side.
-                var shield = loadout.Offhand.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(loadout.Offhand.Id!) : null;
+                var offId = HandsComponent.OffhandOf(e);
+                var shield = offId.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(offId.Id!) : null;
                 if (shield != null && !(weapon?.TwoHanded ?? false))
                 {
                     Vector3 sp = frame.ToWorld(zone.Center with { Z = zone.GuardHand.Z + 0.08f, X = zone.Center.X + 0.12f }).ToFloat();

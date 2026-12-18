@@ -49,6 +49,7 @@
   # sword belt's kit adds the Sword (and its scabbard as the holster) once the body is up.
   - type: Loadout
     slots: []
+  - type: Hands
     unarmed: Fists
   - type: CombatAction
   # Guard zones (rig frame: +X left, +Y up, +Z forward): hits landing in the zone the guard covers are blocked.

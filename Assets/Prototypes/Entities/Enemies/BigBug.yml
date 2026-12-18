@@ -32,6 +32,7 @@
     wallRunMaxTime: 0.6
   - type: Loadout
     slots: []
+  - type: Hands
     unarmed: Claws
   # Not a human: no sword belt (overrides PlayerEntity's LoadKit with no kit).
   - type: LoadKit

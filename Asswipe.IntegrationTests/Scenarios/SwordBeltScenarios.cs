@@ -48,7 +48,7 @@ public static class SwordBeltScenarios
         Entity foe = Entity.Null, bug = Entity.Null;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, LoadoutComponent>(), (Entity e) =>
         {
-            if (e.Get<LoadoutComponent>().Unarmed.Id == "Claws") { if (bug == Entity.Null) bug = e; }
+            if (HandsComponent.UnarmedOf(e).Id == "Claws") { if (bug == Entity.Null) bug = e; }
             else if (foe == Entity.Null) foe = e;
         });
         Report.Check("bodies", player != Entity.Null && foe != Entity.Null && bug != Entity.Null,
