@@ -99,16 +99,19 @@ public sealed partial class CombatActionSystem
     }
 
     /// <summary>
-    /// Interacts with a weapon on the floor: within <see cref="PickupReach"/> it is taken (removed from the world, carried and
-    /// drawn); further away nothing happens and the caller walks closer. True when it was taken.
+    /// Interacts with an item on the floor: within <see cref="PickupReach"/> and with a free hand (two for a two-handed
+    /// weapon) it is taken in hand and leaves the floor; a weapon item is carried and drawn as well. Further away, or with
+    /// the hands full, nothing happens (the caller walks closer or lets something go). True when it was taken.
     /// </summary>
     public bool TryPickUp(Entity e, Entity item)
     {
-        if (!SkeletonHierarchy.IsAlive(item) || !item.Has<FloorItemComponent>() || !item.Has<WeaponItemComponent>()) return false;
+        if (!SkeletonHierarchy.IsAlive(item) || !item.Has<FloorItemComponent>()) return false;
         if ((item.Get<TransformComponent>().Position - BodyPosition(e, e.Get<TransformComponent>())).Length > PickupReach) return false;
-        string id = item.Get<WeaponItemComponent>().Weapon;
-        if (Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
-        Core.World.Destroy(item);
+        string? id = item.Has<WeaponItemComponent>() ? item.Get<WeaponItemComponent>().Weapon : null;
+        if (id != null && Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
+        if (!Grab(e, item)) return false;
+        item.Remove<FloorItemComponent>();
+        if (id == null) return true;
         CarryWeapon(e, id);
         RequestDraw(e, id);
         return true;
