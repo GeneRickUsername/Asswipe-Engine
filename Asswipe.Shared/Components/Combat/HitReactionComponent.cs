@@ -53,6 +53,8 @@ public struct HitReactionComponent : IComponent
     /// with if it loses, and the hips' standing height when it started.</summary>
     [YamlIgnore] public float StumbleTime;
     [YamlIgnore] public bool Stumbling;
+    /// <summary>Seconds the feet have been down and the CoM slow during a stumble (the blend back to the stance starts after a moment).</summary>
+    [YamlIgnore] public float RecoverTime;
     [YamlIgnore] public float StumbleFallMuscle;
     [YamlIgnore] public float StumbleHipHeight;
     /// <summary>The stumble's push direction (world, across the ground), set by the blow.</summary>

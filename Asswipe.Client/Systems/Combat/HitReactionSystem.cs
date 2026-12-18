@@ -261,7 +261,7 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.KnockedDown = true;
         // A flinch spring still running would keep jerking the pose the ragdoll's motors now track.
         _flinches.Remove(target);
-        reaction.Stumbling = false; reaction.StumbleTime = 0f;
+        reaction.Stumbling = false; reaction.StumbleTime = 0f; reaction.RecoverTime = 0f;
         reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
         reaction.Struggling = false; reaction.StruggleRest = 0f;
         reaction.Falling = false; reaction.Tripped = false; reaction.Catch = 0f; reaction.TripTime = 0f;
@@ -400,6 +400,9 @@ public sealed class HitReactionSystem : EntitySystem
     /// long into the stumble.</summary>
     public float StumbleRestSeconds { get; set; } = 0.3f;
     public float StumbleMinSeconds { get; set; } = 0.3f;
+    /// <summary>Recovery to the animated stance: feet on the floor, no pain, and the CoM slower than this (m/s) for this long (s).</summary>
+    public float RecoverSpeed { get; set; } = 0.6f;
+    public float RecoverHoldSeconds { get; set; } = 0.15f;
     /// <summary>The bodies have this long (s) to appear after the blow before the stumble is called off.</summary>
     public float StumbleBodyGrace { get; set; } = 0.3f;
     /// <summary>Blend from the ragdoll back to animation once it has caught itself (s).</summary>
@@ -551,7 +554,13 @@ public sealed class HitReactionSystem : EntitySystem
         }
 
         bool outCold = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().Unconscious;
-        if (!outCold && t >= StumbleMinSeconds && m.RestTime >= StumbleRestSeconds)
+        bool hurt = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().InPain;
+        // Both feet on the floor, not mid-step, not in pain or out, and the centre of mass slow enough: it stops fighting the
+        // push and blends back to its idle/combat stance (ExitRagdoll's animation drive), wherever the CoM is over the feet.
+        float horizontal = new Vector2(m.CoMVelocity.X, m.CoMVelocity.Z).Length();
+        bool settled = m.Left.Contact && m.Right.Contact && m.ActiveSwingFoot == SwingFoot.None && horizontal < RecoverSpeed;
+        reaction.RecoverTime = settled && !hurt && !outCold ? reaction.RecoverTime + dt : 0f;
+        if (!outCold && !hurt && t >= StumbleMinSeconds && (m.RestTime >= StumbleRestSeconds || reaction.RecoverTime >= RecoverHoldSeconds))
         {
             // Caught itself: back on its feet and on animation from where the body is.
             StumblesCaught++;
