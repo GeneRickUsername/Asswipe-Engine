@@ -108,24 +108,23 @@ public sealed partial class CombatActionSystem : EntitySystem
     private static int StartingAmmo(CombatWeaponPrototype? w) =>
         w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
 
-    /// <summary>Makes the item entity behind every slot that has none (filling holes), so each slot carries its own ammunition.</summary>
+    /// <summary>Turns the weapons a prototype authored (<c>slots: [Sword]</c>) into item entities, each carrying its own ammunition.</summary>
     public void EnsureItems(ref LoadoutComponent l)
     {
+        if (l.Slots.Count == 0) { l.Items ??= new List<Entity>(); return; }
         l.Items ??= new List<Entity>();
-        while (l.Items.Count < l.Count) l.Items.Add(Entity.Null);
-        for (int i = 0; i < l.Count; i++)
+        foreach (var slot in l.Slots)
         {
-            if (l.Items[i] != Entity.Null && SkeletonHierarchy.IsAlive(l.Items[i])) continue;
-            string id = l.IdAt(i) ?? string.Empty;
+            string id = slot.Id ?? string.Empty;
             var item = SpawnEntity();
             AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(id)) });
-            l.Items[i] = item;
+            l.Items.Add(item);
         }
+        l.Slots.Clear();
     }
 
     private void InitLoadout(ref LoadoutComponent l)
     {
-        EnsureItems(ref l);
         l.Current = -1;
         for (int i = 0; i < l.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.IdAt(i) == l.Wielded) { l.Current = i; break; }
         l.Initialized = true;
@@ -203,8 +202,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     private void Step(Entity e, float dt)
     {
         ref var loadout = ref e.Get<LoadoutComponent>();
-        if (!loadout.Initialized) InitLoadout(ref loadout);
         EnsureItems(ref loadout);
+        if (!loadout.Initialized) InitLoadout(ref loadout);
         SyncWielded(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;

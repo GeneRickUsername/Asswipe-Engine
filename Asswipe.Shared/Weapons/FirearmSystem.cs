@@ -140,7 +140,6 @@ public sealed class FirearmSystem : EntitySystem
     {
         if (!e.Has<LoadoutComponent>()) return null;
         var l = e.Get<LoadoutComponent>();
-        if (l.Slots == null) return null;
         for (int pass = 0; pass < 2; pass++)
         {
             for (int i = 0; i < l.Count; i++)

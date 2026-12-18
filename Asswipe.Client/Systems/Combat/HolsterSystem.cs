@@ -212,13 +212,13 @@ public sealed class HolsterSystem : EntitySystem
     private int[] EnsureAssigned(Entity e, ref LoadoutComponent loadout)
     {
         ref var h = ref e.Get<HolsterComponent>();
-        int key = loadout.Slots.Count;
-        foreach (var s in loadout.Slots) key = key * 31 + (s.Id?.GetHashCode() ?? 0);
-        if (h.Assigned != null && h.Assigned.Length == loadout.Slots.Count && h.AssignedFor == key) return h.Assigned;
+        int key = loadout.Count;
+        foreach (var s in loadout.Ids()) key = key * 31 + (s?.GetHashCode() ?? 0);
+        if (h.Assigned != null && h.Assigned.Length == loadout.Count && h.AssignedFor == key) return h.Assigned;
 
-        var result = new int[loadout.Slots.Count];
+        var result = new int[loadout.Count];
         var used = new HashSet<int>();
-        for (int i = 0; i < loadout.Slots.Count; i++)
+        for (int i = 0; i < loadout.Count; i++)
         {
             result[i] = -1;
             var weapon = Weapon(loadout, i);
@@ -242,7 +242,7 @@ public sealed class HolsterSystem : EntitySystem
     }
 
     private CombatWeaponPrototype? Weapon(in LoadoutComponent loadout, int slot) =>
-        slot >= 0 && slot < loadout.Slots.Count && loadout.Slots[slot].Id is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
+        slot >= 0 && slot < loadout.Count && loadout.IdAt(slot) is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
 
     /// <summary>World grip transform of the weapon stowed for loadout slot <paramref name="slot"/>.</summary>
     private (Vector3 P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, List<HolsterSlot> slots, int[] assigned, int slot, out bool ok)
