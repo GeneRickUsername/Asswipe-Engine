@@ -125,7 +125,6 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     private void InitLoadout(ref LoadoutComponent l)
     {
-        l.Items = null;
         EnsureItems(ref l);
         l.Current = -1;
         for (int i = 0; i < l.Slots.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.Slots[i].Id == l.Wielded) { l.Current = i; break; }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Arch.Core;
 using Asswipe.Shared.Prototypes.Combat;
 using YamlDotNet.Serialization;
 
@@ -23,6 +24,9 @@ public struct ContainerComponent : IComponent
 public sealed class ContainerSlot
 {
     public string Name = "Slot";
+
+    /// <summary>The item entity stored in the slot now (set when a kit or populate fills it), or Entity.Null.</summary>
+    [YamlIgnore] public Entity Item = Entity.Null;
 
     /// <summary>Socket position in the container's frame (m).</summary>
     public Vector3 Position;

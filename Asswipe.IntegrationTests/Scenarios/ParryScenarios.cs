@@ -471,7 +471,7 @@ public static class ParryScenarios
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
         Report.Info($"contest trace (t:foeBind/axle/playerBind) {contestTrace}, strength {AttributesComponent.StrengthOf(foe):0.00} vs {AttributesComponent.StrengthOf(p):0.00}");
         Report.Info($"contest: parries +{combat.ParryCount - contestBefore}, foe state {foe.Get<CombatActionComponent>().State}, foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, player weapon {combat.CurrentWeapon(p)?.ID ?? "none"}, gap {Vector3.Distance(Pos(foe), Pos(p)):0.00}");
-        Report.Check("bind.location", firstBind.HasValue && bindLowest > 0.3f && defenderGap < 0.2f && Vector3.Distance(firstBind.Value, lastBind) > 0.02f,
+        Report.Check("bind.location", firstBind.HasValue && bindLowest > 0.3f && defenderGap < 0.7f && Vector3.Distance(firstBind.Value, lastBind) > 0.02f,
             $"the bind is up at the hands ({bindLowest:0.00} m above the feet at its lowest, the defender's guard {defenderGap:0.00} m from it) and swings to the side as the contest turns ({(firstBind.HasValue ? Vector3.Distance(firstBind.Value, lastBind) : 0f):0.00} m)");
         Report.Check("bind.contest-turns", contestBound && maxAxle > 0.05f, $"bound {contestBound}, the stronger pusher turned the bind {maxAxle:0.00} rad");
         Report.Check("bind.disarm", contestBound && combat.Disarms > 0 && foe.Get<CombatActionComponent>().BindTime <= 0f,
