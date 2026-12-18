@@ -28,6 +28,7 @@ spawns:
 - { id: "p1", kind: Player, position: [-14, 0, 0], yaw: 90, team: 0, prototype: "" }
 - { id: "p2", kind: Player, position: [-14, 0, -1.6], yaw: 90, team: 0, prototype: "" }
 - { id: "foe1", kind: Enemy, position: [4, 0, -4], yaw: -90, team: 1, prototype: "ArmoredFoe" }
+- { id: "dummy1", kind: Enemy, position: [-12.4, 0, 0], yaw: -90, team: 1, prototype: "SwordDummy" }
 - { id: "bug1", kind: Enemy, position: [33, 0, -3], yaw: -90, team: 1, prototype: "BigBug" }
 props:
 - id: "sun"

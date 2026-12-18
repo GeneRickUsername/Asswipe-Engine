@@ -226,7 +226,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // the weapon is back on it: its second-order spring (WeaponDynamicsSystem) decides how long, not a timer, so a heavy
         // weapon knocked hard stays open longest. BlockedLockout is just that flag.
         bool offLine = !_dynamics.OnLine(e);
-        a.BlockedLockout = offLine ? 0.05f : 0f;
+        a.BlockedLockout = offLine || a.BindTime > 0f ? 0.05f : 0f;
         if (offLine)
         {
             intent.Attack = intent.Heavy = false;
@@ -239,6 +239,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
+        if (a.BindTime > 0f) StepBind(e, ref a, dt);
+        else
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
             ? dt * speed * rate : dt;
         var weapon = CurrentWeapon(e);
@@ -321,7 +323,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             case CombatActionState.Active:
             {
                 var atk = CurrentAttack(weapon, a);
-                if (weapon != null && atk != null)
+                // Held in a bind: the blow is stopped at the contact, so the body neither steps on nor sweeps again.
+                if (weapon != null && atk != null && a.BindTime <= 0f)
                 {
                     // Over the window at the rate the strike runs (a blocked blow doesn't carry the body on at full speed).
                     Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed * rate);
@@ -571,6 +574,14 @@ public sealed partial class CombatActionSystem : EntitySystem
             float limbLength = limb.Length();
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
             var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
+            // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
+            // model), not a guess along the forearm. The arm behind it is not what hits.
+            if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
+                && TryBladeSegment(e, out var bladeGrip, out var bladeTip, out _, out bool bladeLeft) && bladeLeft == LeftLimb(atk.Limb))
+            {
+                root = bladeGrip.ToDouble();
+                tipOut = bladeTip.ToDouble();
+            }
             // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
             // shoulder: a bent arm up close does not count as having landed.
             if (w.Kind == WeaponKind.Unarmed) root = root + (tip - root) * 0.5;

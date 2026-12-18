@@ -1,0 +1,31 @@
+# Sword dummy: a human body holding a sword that does nothing but draw it. No looking, moving or attacking; it only
+# defends on its own through the automatic parry, so blocking can be worked on in isolation.
+- type: entity
+  id: SwordDummy
+  parent: PlayerEntity
+  components:
+  - type: Ragdoll
+    profile: PlayerRagdoll
+    muscle: 0.8
+    balance: 0.7
+  - type: HitReaction
+    stability: 1.5
+    partialThreshold: 10
+    knockdownThreshold: 55
+    launchThreshold: 120
+    getUpDelay: 1.4
+  - type: CombatMovement
+    playerControlled: false
+    walkSpeed: 0
+    runSpeed: 0
+    jumpSpeed: 0
+    wallRunMaxTime: 0
+  - type: Loadout
+    slots: [Sword]
+    unarmed: Fists
+    start: 0
+  - type: CombatAction
+    staggerTime: 0.6
+  - type: Ai
+    team: 1
+    drawOnly: true

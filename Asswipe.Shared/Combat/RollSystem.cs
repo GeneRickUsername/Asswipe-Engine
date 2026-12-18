@@ -14,24 +14,40 @@ public static class RollSystem
         return 1 + random.Range(Math.Max(1, sides));
     }
 
+    /// <summary>The most extra dice one penetrating roll may add: an escape from an endless run of top faces.</summary>
+    public const int MaxPenetrations = 64;
+
+    /// <summary>The die that is rolled for the extra penetration of a die: a d100p uses a d20p's die, a d20p a d6's; any other
+    /// die (the d6 included) rolls itself again.</summary>
+    public static int ExtraSidesOf(int sides) => sides switch { 100 => 20, 20 => 6, _ => sides };
+
     /// <summary>
-    /// A penetrating roll. Roll a die of <paramref name="sides"/>; if it shows its top face it penetrates: roll an extra die
-    /// of <paramref name="extraSides"/> and add its value minus one, and while the extra die shows its top face too, add and
-    /// roll another. <paramref name="penetrated"/> is true when the first die showed its top face (the dice decide that,
-    /// nothing added afterwards does).
+    /// A penetrating roll (a "dXp"). Roll a die of <paramref name="sides"/>; if it shows its top face it penetrates: roll the
+    /// die that penetration uses (<see cref="ExtraSidesOf"/>) and add its value minus one, and while that die shows its top
+    /// face too, roll the die it uses in turn and add that minus one, so a d100p can run on into a d20 and then d6s. Only one
+    /// point is taken off each extra die, however many there are. <paramref name="penetrated"/> is true when the first die
+    /// showed its top face (the dice decide that, nothing added afterwards does).
     /// </summary>
-    public static int RollPenetrating(ref SharedRandom random, int sides, int extraSides, out bool penetrated, uint fallbackSeed = 0x2D1CEu)
+    public static int RollPenetrating(ref SharedRandom random, int sides, out bool penetrated, uint fallbackSeed = 0x2D1CEu) =>
+        RollPenetrating(ref random, sides, ExtraSidesOf, out penetrated, fallbackSeed);
+
+    /// <summary>A penetrating roll whose extra dice are all <paramref name="extraSides"/> sided (a d20 with d6 penetration).</summary>
+    public static int RollPenetrating(ref SharedRandom random, int sides, int extraSides, out bool penetrated, uint fallbackSeed = 0x2D1CEu) =>
+        RollPenetrating(ref random, sides, _ => extraSides, out penetrated, fallbackSeed);
+
+    private static int RollPenetrating(ref SharedRandom random, int sides, Func<int, int> extraOf, out bool penetrated, uint fallbackSeed)
     {
-        int total = Roll(ref random, sides, fallbackSeed);
-        penetrated = total == sides;
-        if (!penetrated) return total;
-        int extra;
-        int guard = 0;
-        do
+        int top = Math.Max(1, sides);
+        int total = Roll(ref random, top, fallbackSeed);
+        penetrated = total == top;
+        int die = top;
+        for (int count = 0; penetrated && count < MaxPenetrations; count++)
         {
-            extra = Roll(ref random, extraSides, fallbackSeed);
+            die = Math.Max(1, extraOf(die));
+            int extra = Roll(ref random, die, fallbackSeed);
             total += extra - 1;
-        } while (extra == extraSides && ++guard < 64);
+            if (extra != die) break;
+        }
         return total;
     }
 }

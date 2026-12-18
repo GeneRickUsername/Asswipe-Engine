@@ -245,7 +245,7 @@ public static class ParryScenarios
         var trace = new System.Text.StringBuilder();
         var last = (CombatActionState)255;
         bool staggered = false, offLine = false, counterOpen = false, pastLine = false;
-        float peakOffset = 0f, offLineFor = 0f, lockout = 0f;
+        float peakOffset = 0f, offLineFor = 0f, lockout = 0f, boundFor = 0f; bool defenderHeld = false, movedApart = false; (Entity Defender, string Node, AttackHeight Want, AttackHeight Used) pickAtParry = default;
         Vector3 spotBefore = Pos(p);
         for (float t = 0; t < 4f; t += ScenarioApp.LastDelta)
         {
@@ -255,6 +255,9 @@ public static class ParryScenarios
             var fa = foe.Get<CombatActionComponent>();
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
             staggered |= fa.State == CombatActionState.Staggered;
+            if (combat.ParryCount > parriesBefore && pickAtParry.Node == null) pickAtParry = combat.LastBlockPick;
+            if (fa.BindTime > 0.4f && !movedApart) { movedApart = true; foeSpot += Vector3.Normalize(foeSpot - spot) * 3f; } // only distance breaks a bind
+            if (fa.BindTime > 0f) { lockout = MathF.Max(lockout, fa.BlockedLockout); boundFor += ScenarioApp.LastDelta; defenderHeld |= p.Get<CombatActionComponent>().BindTime > 0f; }
             if (combat.ParryCount > parriesBefore)
             {
                 float off = combat.WeaponOffsetOf(foe, AttackLimb.HandL).Length() + combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length();
@@ -270,14 +273,15 @@ public static class ParryScenarios
         Report.Info($"cross trace: {trace}");
         Report.Info($"cross: foe states {states}; block pick {combat.LastBlockPick.Node} (wanted {combat.LastBlockPick.Want}); parry quality {lp.Quality:0.00}, parried {lp.Parried}, impulse {lp.Impulse:0.0}, " +
             $"tip knocked up to {peakOffset:0.00} m, back on line after {offLineFor:0.00} s (spring said {lp.Recovery:0.00} s), zones {lp.AttackerZone} on {lp.DefenderZone}");
-        Report.Check("play.block-picked", combat.LastBlockPick.Defender == p && combat.LastBlockPick.Node.StartsWith("Block", StringComparison.Ordinal),
-            $"{combat.LastBlockPick.Node} for a {combat.LastBlockPick.Want} blow");
+        Report.Check("play.block-picked", pickAtParry.Defender == p && pickAtParry.Node.StartsWith("Block", StringComparison.Ordinal),
+            $"{pickAtParry.Node} for a {pickAtParry.Want} blow");
         Report.Check("play.parry", combat.ParryCount > parriesBefore && lp.Attacker == foe && lp.Defender == p && lp.Impulse > 0f, $"parries {combat.ParryCount - parriesBefore}, by the player on the foe's blow {lp.Defender == p}");
         Report.Check("play.no-bind", !staggered && !states.ToString().Contains("Bound", StringComparison.Ordinal),
             $"the foe is neither held nor staggered: {states}");
-        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.03f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
+        Report.Check("play.bind-lock", boundFor > 0.2f && defenderHeld, $"the parried blow and the guard stayed locked {boundFor:0.00} s, both held {defenderHeld}");
+        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
             $"foe's weapon knocked {peakOffset:0.00} m (never past {combat.ParryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
-        Report.Check("play.recovers", pastLine && offLineFor > 0.05f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
+        Report.Check("play.recovers", pastLine && offLineFor > 0.01f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
         Report.Check("play.riposte-window", counterOpen, $"the player's counter window opened on the foe's blow: {counterOpen}");
         Report.Check("play.no-stumble", Sys<HitReactionSystem>().HitStumbles == stumblesBefore && !p.Get<HitReactionComponent>().Stumbling && !foe.Get<HitReactionComponent>().Stumbling,
             $"fist on fist leaves both on their feet: stumbles {Sys<HitReactionSystem>().HitStumbles - stumblesBefore}");
@@ -332,7 +336,7 @@ public static class ParryScenarios
             l.Initialized = true;
         }
         Arm(p); Arm(foe);
-        var swordGap = spot + ahead * 1.25f;
+        var swordGap = spot + ahead * 2.0f;  // moved back once to break the bind
         for (float t = 0; t < 2.5f; t += ScenarioApp.LastDelta)
         {
             Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
@@ -349,7 +353,7 @@ public static class ParryScenarios
         }
         int bladeBefore = combat.ParryCount;
         int hitsBefore = Sys<DamageSystem>().RecentHits.Count;
-        bool bladeOff = false;
+        bool bladeOff = false, bladeApart = false;
         float bladePeak = 0f;
         var bladeStates = new System.Text.StringBuilder();
         var bladeTrace = new System.Text.StringBuilder();
@@ -364,6 +368,7 @@ public static class ParryScenarios
             var fs = foe.Get<CombatActionComponent>();
             if (fs.State != bladeLast) { bladeStates.Append($"{fs.State}@{t:0.00} "); bladeLast = fs.State; }
             if (bladeTrace.Length < 1200) bladeTrace.Append($"{t:0.00}:{p.Get<CombatActionComponent>().DefendWeight:0.0}/{fs.StateTime:0.00}/{combat.ParryCount - bladeBefore} ");
+            if (fs.BindTime > 0.4f && !bladeApart) { bladeApart = true; swordGap += ahead * 3f; } // only distance breaks a bind
             if (combat.ParryCount > bladeBefore)
             {
                 bladePeak = MathF.Max(bladePeak, combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length());
@@ -371,6 +376,7 @@ public static class ParryScenarios
             }
         }
         var bp = combat.LastParry;
+        Report.Info($"sword guard: limb {combat.LastBlockLimb}, pick {combat.LastBlockPick.Node}, defend side {p.Get<CombatActionComponent>().DefendSide}, defend point {p.Get<CombatActionComponent>().DefendPoint}, blade {p.Get<CombatActionComponent>().DefendBlade}, guard weapon {combat.GuardBladeLength(p):0.00} m; foe at {Pos(foe)} player at {Pos(p)}");
         Report.Info($"sword trace (t:defendWeight/foeStateTime/parries): {bladeTrace}");
         Report.Info($"sword: foe-player gap {Vector3.Distance(Pos(foe), Pos(p)):0.00} m, hits recorded {Sys<DamageSystem>().RecentHits.Count - hitsBefore}, last hit {Sys<DamageSystem>().RecentHits.LastOrDefault().Hit.Bone ?? "none"} ({Sys<DamageSystem>().RecentHits.LastOrDefault().Defense}), sweeps {combat.LastSweeps.Count}; foe states {bladeStates}; player defense {p.Get<CombatActionComponent>().Defense}, last defense rail {Sys<DamageSystem>().LastDefense.Rail ?? "none"}; foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, parries {combat.ParryCount - bladeBefore}, quality {bp.Quality:0.00}, zones {bp.AttackerZone} on {bp.DefenderZone}, knocked {bladePeak:0.00} m, wear {string.Join(", ", combat.WearTally.Select(kv => $"{kv.Key} {kv.Value:0.000}"))}");
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,

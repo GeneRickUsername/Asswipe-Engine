@@ -94,6 +94,8 @@ public sealed partial class ManeuverAnimationSystem
                 }
             }
         }
+        // The blade crosses the blow along the direction the guard worked out, not whichever way the forearm happens to point.
+        if (arm && a.DefendBlade.LengthSquared() > 0.5f && bladeLength > 0.05f) { bladeBack = a.DefendBlade * (bladeLength * 0.5f); bladeAim = true; }
         if (bladeAim) target = meet - bladeBack;
         if (!arm)
         {
@@ -111,6 +113,24 @@ public sealed partial class ManeuverAnimationSystem
             var spec = chains[i];
             spec.TargetPosition = from + (to - from) * w;
             spec.HasTargetRotation = false;
+            // Turn the hand so the blade lies along the crossing direction (as drawn, from the weapon's own placement).
+            if (arm && a.DefendBlade.LengthSquared() > 0.5f && _combatSystem.TryBladeSegment(rig, out var drawnGrip, out var drawnTip, out _, out _))
+            {
+                Vector3 now = drawnTip - drawnGrip;
+                if (now.LengthSquared() > 1e-6f)
+                {
+                    now = Vector3.Normalize(now);
+                    Vector3 axis = Vector3.Cross(now, a.DefendBlade);
+                    float sin = axis.Length(), cos = Math.Clamp(Vector3.Dot(now, a.DefendBlade), -1f, 1f);
+                    if (sin > 1e-4f)
+                    {
+                        Quaternion handNow = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(Asswipe.Shared.Engine.SkeletonHierarchy.ComputeWorldMatrix(bone));
+                        Quaternion want = Quaternion.Normalize(Quaternion.Concatenate(handNow, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos))));
+                        spec.TargetRotation = Quaternion.Slerp(handNow, want, w);
+                        spec.HasTargetRotation = true;
+                    }
+                }
+            }
             spec.TargetIsSocket = false;
             spec.Claimed = true;
             chains[i] = spec;

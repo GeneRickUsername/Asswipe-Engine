@@ -72,6 +72,42 @@ public sealed class RollTests
     }
 
     [Fact]
+    public void ADieHundredPenetratesIntoATwentyThenSixes()
+    {
+        // d100p: a 100 rolls a d20 (add it minus one), a 20 on that rolls a d6 (minus one), and 6s roll d6s again.
+        int checkedRuns = 0;
+        for (uint seed = 1; seed <= 400000 && checkedRuns < 3; seed++)
+        {
+            var replay = new SharedRandom(seed);
+            int expected = RollSystem.Roll(ref replay, 100);
+            if (expected != 100) continue;
+            int extra = RollSystem.Roll(ref replay, 20);
+            expected += extra - 1;
+            if (extra == 20)
+            {
+                do { extra = RollSystem.Roll(ref replay, 6); expected += extra - 1; } while (extra == 6);
+            }
+            var random = new SharedRandom(seed);
+            int total = RollSystem.RollPenetrating(ref random, 100, out bool penetrated);
+            Assert.True(penetrated);
+            Assert.Equal(expected, total);
+            Assert.Equal(replay.Draws, random.Draws);
+            checkedRuns++;
+        }
+        Assert.Equal(3, checkedRuns);
+    }
+
+    [Fact]
+    public void AnEndlessRunOfTopFacesStops()
+    {
+        // A one-sided die always shows its top face: the escape clause ends the run.
+        var random = new SharedRandom(5u);
+        int total = RollSystem.RollPenetrating(ref random, 1, out bool penetrated);
+        Assert.True(penetrated);
+        Assert.Equal(1, total);
+    }
+
+    [Fact]
     public void ABlowUnderTheThresholdNeverRolls()
     {
         var random = new SharedRandom(77u);

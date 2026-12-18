@@ -195,10 +195,29 @@ public sealed partial class CombatActionSystem
         var ex = ParryMath.Exchange(input.MassKg, defenderMass, closing, quality, kickDir, atkSpring, defSpring, ParryRestitution,
             ParryKickScale, ParryMaxPeak, ParryDefenderShare);
 
-        // The one kick into the attacker's weapon; a small recoil into the defender's.
-        _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
-        _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
-        float recovery = _dynamics.TimeToLine(e, atkLeft);
+        // A parry locks the two in a bind: the blow stops where it met the guard and both hold, and the kicks (the weapon
+        // knocked off its line, a small recoil into the defender's) are let go when the bind breaks. A soft block just kicks.
+        float recovery;
+        if (ex.Parried && a.BindTime <= 0f)
+        {
+            a.BindTime = 1e-4f;
+            _binds.Add(e);
+            a.BindWith = target;
+            a.BindPoint = hit.Point;
+            a.BindDefender = target;
+            a.BindAtkLeft = atkLeft; a.BindDefLeft = defLeft;
+            a.BindAtkSpring = atkSpring; a.BindDefSpring = defSpring;
+            a.BindAtkKick = ex.AttackerKick; a.BindDefKick = ex.DefenderKick;
+            ref var ba = ref target.Get<CombatActionComponent>();
+            ba.BindTime = 1e-4f; ba.BindWith = e; ba.BindPoint = hit.Point;
+            recovery = 0.5f;
+        }
+        else
+        {
+            _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
+            _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
+            recovery = _dynamics.TimeToLine(e, atkLeft);
+        }
 
         // ---- the clash: what each zone does to the other
         var clash = ClashMath.Resolve(aZone, aMat, WeaponZones.SharpnessOf(w, aZone), dZone, dMat, WeaponZones.SharpnessOf(guardW, dZone), ex.Impulse);
@@ -262,6 +281,41 @@ public sealed partial class CombatActionSystem
         ParryCount++;
         LastBlockSpeeds = (closing, 0f);
         return true;
+    }
+
+    /// <summary>The bodies' distance (m) past which a bind breaks. Only moving apart breaks it.</summary>
+    public const float BindBreakDistance = 2.6f;
+
+    private readonly HashSet<Entity> _binds = new();
+    /// <summary>The attackers whose blows are held in a bind right now (their partner is <c>BindWith</c>); for the debug overlay.</summary>
+    public IReadOnlyCollection<Entity> Binds => _binds;
+
+    /// <summary>Whether <paramref name="e"/> is locked in a bind.</summary>
+    public bool InBind(Entity e) => SkeletonHierarchy.IsAlive(e) && e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().BindTime > 0f;
+
+    /// <summary>Times a bind and breaks it when the fighters have moved too far apart (or one went down or died). The
+    /// attacker's end lets go of the kicks held back at the contact.</summary>
+    private void StepBind(Entity e, ref CombatActionComponent a, float dt)
+    {
+        a.BindTime += dt;
+        var other = a.BindWith;
+        bool broken = !SkeletonHierarchy.IsAlive(other) || !other.Has<TransformComponent>() || !other.Has<CombatActionComponent>()
+            || a.State == CombatActionState.Staggered || other.Get<CombatActionComponent>().State == CombatActionState.Staggered
+            || (e.Get<TransformComponent>().Position - other.Get<TransformComponent>().Position).Length > BindBreakDistance;
+        if (!broken) return;
+        a.BindTime = 0f;
+        a.BindWith = Entity.Null;
+        _binds.Remove(e);
+        var d = a.BindDefender;
+        a.BindDefender = Entity.Null;
+        if (SkeletonHierarchy.IsAlive(other) && other.Has<CombatActionComponent>())
+        {
+            ref var oa = ref other.Get<CombatActionComponent>();
+            oa.BindTime = 0f; oa.BindWith = Entity.Null; _binds.Remove(other);
+        }
+        if (d == Entity.Null) return;
+        _dynamics.Kick(e, a.BindAtkLeft, a.BindAtkSpring, a.BindAtkKick);
+        if (SkeletonHierarchy.IsAlive(d)) _dynamics.Kick(d, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
     }
 
     /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no
