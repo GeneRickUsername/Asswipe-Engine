@@ -182,7 +182,7 @@ public sealed class InventorySystem : EntitySystem
             var slots = container.Get<ContainerComponent>().Slots;
             int slot = slots.FindIndex(s => s.Name == item.Slot);
             if (slot < 0) { a.Problems.Add($"'{item.Item}': container at '{item.Container}' has no slot '{item.Slot}'"); continue; }
-            var weapon = Proto.TryIndex<CombatWeaponPrototype>(item.Item);
+            var weapon = Proto.TryIndex<CombatWeaponPrototype>(item.Item) ?? WeaponOfItemEntity(item.Item);
             if (!slots[slot].Takes(item.Item, weapon)) a.Problems.Add($"slot '{item.Slot}' does not take '{item.Item}' (stored anyway)");
             if (weapon != null) StowWeapon(e, a, weapon, item.Count, container, slot, slots[slot]);
             else AttachItem(e, a, item.Item, container, slot);
@@ -191,6 +191,14 @@ public sealed class InventorySystem : EntitySystem
         Follow(e, a);
         foreach (var p in a.Problems) LogWarning($"Inventory '{inv.ID}' on #{e.Id}: {p}");
         return a;
+    }
+
+    /// <summary>The combat weapon an item entity (<c>WeaponItem</c> component) stands for, or null.</summary>
+    private CombatWeaponPrototype? WeaponOfItemEntity(string entityId)
+    {
+        var proto = Proto.TryGetEntityPrototype(entityId);
+        if (proto == null || !proto.Components.TryGetValue("WeaponItem", out var c)) return null;
+        return c.TryGetValue("weapon", out var w) && w is string id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
     }
 
     private void StowWeapon(Entity e, Applied a, CombatWeaponPrototype weapon, int count, Entity container, int slot, ContainerSlot def)

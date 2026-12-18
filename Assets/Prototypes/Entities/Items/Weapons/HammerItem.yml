@@ -1,0 +1,10 @@
+# The Hammer as a carried item: a kit slot holding it adds the combat weapon 'Hammer' to the carrier's loadout.
+- type: entity
+  id: HammerItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: Hammer

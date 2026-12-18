@@ -1,0 +1,10 @@
+# The ThrowingKnives as a carried item: a kit slot holding it adds the combat weapon 'ThrowingKnives' to the carrier's loadout.
+- type: entity
+  id: ThrowingKnivesItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Small
+  - type: WeaponItem
+    weapon: ThrowingKnives

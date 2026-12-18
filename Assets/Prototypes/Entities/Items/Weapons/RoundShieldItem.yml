@@ -1,0 +1,10 @@
+# The RoundShield as a carried item: a kit slot holding it adds the combat weapon 'RoundShield' to the carrier's loadout.
+- type: entity
+  id: RoundShieldItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+  - type: Item
+    size: Large
+  - type: WeaponItem
+    weapon: RoundShield
