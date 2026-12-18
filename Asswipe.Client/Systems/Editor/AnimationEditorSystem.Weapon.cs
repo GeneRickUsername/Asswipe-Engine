@@ -75,11 +75,12 @@ public sealed partial class AnimationEditorSystem
         ref var l = ref _preview.Get<LoadoutComponent>();
         if (l.Items != null) foreach (var old in l.Items) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
         l.Clear();
-        l.Offhand = default;
+        if (!_preview.Has<HandsComponent>()) AddComponent(_preview, new HandsComponent());
+        _preview.Get<HandsComponent>().Offhand = default;
         var weapon = _weaponId.Length > 0 ? Proto.TryIndex<CombatWeaponPrototype>(_weaponId) : null;
         if (weapon != null)
         {
-            if (weapon.Kind == WeaponKind.Shield) l.Offhand = weapon.ID;
+            if (weapon.Kind == WeaponKind.Shield) _preview.Get<HandsComponent>().Offhand = weapon.ID;
             else l.Add(weapon.ID);
         }
         l.Wielded = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;

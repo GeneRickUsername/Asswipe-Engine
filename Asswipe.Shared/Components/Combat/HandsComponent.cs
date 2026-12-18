@@ -1,4 +1,8 @@
 using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.YAML;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Combat;
 
@@ -9,20 +13,34 @@ namespace Asswipe.Shared.Components.Combat;
 /// </summary>
 public struct HandsComponent : IComponent
 {
-    public Entity LeftHand;
-    public Entity RightHand;
-    public Entity HeldLeft;
-    public Entity HeldRight;
+    [YamlIgnore] public Entity LeftHand;
+    [YamlIgnore] public Entity RightHand;
+    [YamlIgnore] public Entity HeldLeft;
+    [YamlIgnore] public Entity HeldRight;
     /// <summary>The item the fighter fights with (the weapon in hand), held in the hand or hands it needs.</summary>
-    public Entity Wielded;
+    [YamlIgnore] public Entity Wielded;
     /// <summary>Which hand is active: it takes what is grabbed first.</summary>
-    public bool ActiveLeft;
-    public bool Resolved;
+    [YamlIgnore] public bool ActiveLeft;
+    [YamlIgnore] public bool Resolved;
+    /// <summary>Weapon used with an empty hand (fists, claws). Authored on the body (<c>- type: Hands</c>).</summary>
+    public ProtoId<CombatWeaponPrototype> Unarmed;
+    /// <summary>A shield carried on the off arm, guarding alongside one-handed weapons (empty = none).</summary>
+    public ProtoId<CombatWeaponPrototype> Offhand;
+
+    /// <summary>The body's empty-hand weapon (Fists unless its hands say otherwise).</summary>
+    public static ProtoId<CombatWeaponPrototype> UnarmedOf(Entity e) =>
+        e.Has<HandsComponent>() ? e.Get<HandsComponent>().Unarmed : (ProtoId<CombatWeaponPrototype>)"Fists";
+
+    /// <summary>The shield on the body's off arm (invalid when it has none).</summary>
+    public static ProtoId<CombatWeaponPrototype> OffhandOf(Entity e) =>
+        e.Has<HandsComponent>() ? e.Get<HandsComponent>().Offhand : default;
 
     public HandsComponent()
     {
         LeftHand = Entity.Null; RightHand = Entity.Null;
         HeldLeft = Entity.Null; HeldRight = Entity.Null; Wielded = Entity.Null;
         Resolved = false;
+        Unarmed = "Fists";
+        Offhand = default;
     }
 }

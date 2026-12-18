@@ -38,6 +38,7 @@
   #   start: 0
   - type: Loadout
     slots: []
+  - type: Hands
     unarmed: Fists
   - type: CombatAction
     staggerTime: 0.6

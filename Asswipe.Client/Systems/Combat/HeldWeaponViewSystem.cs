@@ -117,7 +117,8 @@ public sealed class HeldWeaponViewSystem : EntitySystem
 
         // Offhand (shield): on the off hand unless the weapon in hand needs both hands, or a drawn firearm has the off
         // hand on its support grip. Then it goes to its holster slot (the back, unless its definition names one).
-        string? off = loadout.Offhand.IsValid ? loadout.Offhand.Id : null;
+        var offId = HandsComponent.OffhandOf(e);
+        string? off = offId.IsValid ? offId.Id : null;
         var offDef = off != null ? Proto.TryIndex<WeaponDefinitionPrototype>(off) : null;
         bool offhandBusy = (heldWeapon?.TwoHanded ?? false) || (heldWeapon?.Kind == WeaponKind.Firearm && firearmDrawn);
         if (offDef == null) Hide(e, OffhandSlot);

@@ -29,8 +29,8 @@ public sealed partial class CombatConsoleCommands
             string held = _actions.WieldedId(e) ?? "-";
             foreach (var (id, draw, ammo) in _actions.CarriedWeapons(e))
                 ctx.Success($"{(id == held ? ">" : " ")} {id} x{ammo} (draw {draw:0.00} s)");
-            ref var l0 = ref e.Get<LoadoutComponent>();
-            ctx.Success($"{(held == "-" ? ">" : " ")} unarmed: {l0.Unarmed.Id}   offhand: {(l0.Offhand.IsValid ? l0.Offhand.Id : "-")}   state: {a.State}");
+            var offId = HandsComponent.OffhandOf(e);
+            ctx.Success($"{(held == "-" ? ">" : " ")} unarmed: {HandsComponent.UnarmedOf(e).Id}   offhand: {(offId.IsValid ? offId.Id : "-")}   state: {a.State}");
             return;
         }
         string arg = ctx.Args[1];

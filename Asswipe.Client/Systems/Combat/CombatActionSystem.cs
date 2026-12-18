@@ -101,7 +101,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         ref var l = ref e.Get<LoadoutComponent>();
         if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
             return Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
-        return l.Unarmed.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Unarmed.Id!) : null;
+        var un = HandsComponent.UnarmedOf(e);
+        return un.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(un.Id!) : null;
     }
 
     /// <summary>Rounds / copies a weapon starts with.</summary>
@@ -143,9 +144,11 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
             inHand = Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
         CombatWeaponPrototype? guard = null;
-        if (l.Offhand.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(l.Offhand.Id!);
+        var off = HandsComponent.OffhandOf(e);
+        if (off.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(off.Id!);
         guard ??= inHand;
-        if (guard == null && l.Unarmed.IsValid) guard = Proto.TryIndex<CombatWeaponPrototype>(l.Unarmed.Id!);
+        var un = HandsComponent.UnarmedOf(e);
+        if (guard == null && un.IsValid) guard = Proto.TryIndex<CombatWeaponPrototype>(un.Id!);
         return guard;
     }
 
