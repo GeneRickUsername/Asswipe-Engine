@@ -210,11 +210,14 @@ public sealed class InventorySystem : EntitySystem
             {
                 l.Slots.Add(weapon.ID);
                 a.AddedWeapons.Add(weapon.ID);
-                if (l.Initialized && l.Counts != null && l.Thrown != null)
+                if (l.Initialized)
                 {
                     int n = weapon.Kind == WeaponKind.Firearm ? weapon.MagazineSize : weapon.Count > 0 ? weapon.Count : weapon.Kind == WeaponKind.Bow ? 20 : 1;
-                    l.Counts = l.Counts.Append(count > 0 ? count : n).ToArray();
-                    l.Thrown = l.Thrown.Append(false).ToArray();
+                    l.Items ??= new List<Entity>();
+                    while (l.Items.Count < l.Slots.Count - 1) l.Items.Add(Entity.Null);
+                    var item = SpawnEntity();
+                    AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : n });
+                    l.Items.Add(item);
                 }
             }
         }
@@ -274,8 +277,7 @@ public sealed class InventorySystem : EntitySystem
                     int i = l.Slots.FindIndex(s => s.Id == w);
                     if (i < 0) continue;
                     l.Slots.RemoveAt(i);
-                    if (l.Counts != null && i < l.Counts.Length) l.Counts = l.Counts.Where((_, k) => k != i).ToArray();
-                    if (l.Thrown != null && i < l.Thrown.Length) l.Thrown = l.Thrown.Where((_, k) => k != i).ToArray();
+                    if (l.Items != null && i < l.Items.Count) l.Items.RemoveAt(i);
                     if (l.Current == i) l.Current = -1;
                     else if (l.Current > i) l.Current--;
                 }

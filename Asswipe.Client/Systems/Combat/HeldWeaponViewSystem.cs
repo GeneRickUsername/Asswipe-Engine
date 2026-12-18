@@ -93,8 +93,8 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (i == held) heldWeapon = weapon;
             if (def == null || weapon == null) { Hide(e, i); continue; }
 
-            bool thrown = loadout.Thrown != null && i < loadout.Thrown.Length && loadout.Thrown[i];
-            bool emptyStack = weapon.Count > 0 && loadout.Counts != null && i < loadout.Counts.Length && loadout.Counts[i] <= 0;
+            bool thrown = loadout.ThrownAt(i);
+            bool emptyStack = weapon.Count > 0 && loadout.ItemAt(i) != null && loadout.AmmoAt(i) <= 0;
             if (thrown || emptyStack) { Hide(e, i); continue; }
 
             if (i == held)
