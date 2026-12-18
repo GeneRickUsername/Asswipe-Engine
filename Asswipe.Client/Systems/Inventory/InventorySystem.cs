@@ -210,15 +210,14 @@ public sealed class InventorySystem : EntitySystem
             {
                 l.Slots.Add(weapon.ID);
                 a.AddedWeapons.Add(weapon.ID);
-                if (l.Initialized)
-                {
-                    int n = weapon.Kind == WeaponKind.Firearm ? weapon.MagazineSize : weapon.Count > 0 ? weapon.Count : weapon.Kind == WeaponKind.Bow ? 20 : 1;
-                    l.Items ??= new List<Entity>();
-                    while (l.Items.Count < l.Slots.Count - 1) l.Items.Add(Entity.Null);
-                    var item = SpawnEntity();
-                    AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : n });
-                    l.Items.Add(item);
-                }
+                int n = weapon.Kind == WeaponKind.Firearm ? weapon.MagazineSize : weapon.Count > 0 ? weapon.Count : weapon.Kind == WeaponKind.Bow ? 20 : 1;
+                l.Items ??= new List<Entity>();
+                while (l.Items.Count < l.Slots.Count - 1) l.Items.Add(Entity.Null);
+                // The weapon is an item entity kept in the container's slot (and behind the loadout slot, for now).
+                var item = SpawnEntity();
+                AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : n });
+                l.Items.Add(item);
+                def.Item = item;
             }
         }
         else a.Problems.Add($"weapon '{weapon.ID}' needs a Loadout on the entity to be drawn (shown in its slot only)");
@@ -266,7 +265,12 @@ public sealed class InventorySystem : EntitySystem
             if (e.Has<HolsterComponent>() && a.Holsters.Count > 0)
             {
                 ref var h = ref e.Get<HolsterComponent>();
-                foreach (var (holster, _, _) in a.Holsters) h.Slots.Remove(holster);
+                foreach (var (holster, cont, slotIndex) in a.Holsters)
+                {
+                    h.Slots.Remove(holster);
+                    if (SkeletonHierarchy.IsAlive(cont) && cont.Has<ContainerComponent>() && slotIndex < cont.Get<ContainerComponent>().Slots.Count)
+                        cont.Get<ContainerComponent>().Slots[slotIndex].Item = Entity.Null;
+                }
                 h.Assigned = null;
             }
             if (e.Has<LoadoutComponent>() && a.AddedWeapons.Count > 0)
