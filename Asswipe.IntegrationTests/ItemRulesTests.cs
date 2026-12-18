@@ -78,4 +78,16 @@ public sealed class InteractionMenuTests
         Assert.Null(Asswipe.Shared.Items.InteractionMenu.Pick(menu, 5));
         Assert.Null(Asswipe.Shared.Items.InteractionMenu.Pick(menu, 0));
     }
+
+    [Fact]
+    public void FloorItemsAreOfferedAfterWhatIsCarried()
+    {
+        var menu = Asswipe.Shared.Items.InteractionMenu.Build(Carried, 0, new[] { "WarHammer" });
+        var pick = menu.Find(e => e.Text.StartsWith("Pick up"));
+        Assert.Equal("Pick up WarHammer", pick.Text);
+        int target = Asswipe.Shared.Items.InteractionMenu.Pick(menu, pick.Key)!.Value;
+        Assert.Equal(0, Asswipe.Shared.Items.InteractionMenu.FloorIndex(target));
+        Assert.Equal(-1, Asswipe.Shared.Items.InteractionMenu.FloorIndex(-1));
+        Assert.Equal(-1, Asswipe.Shared.Items.InteractionMenu.FloorIndex(2));
+    }
 }

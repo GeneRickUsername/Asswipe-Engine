@@ -46,8 +46,7 @@ public sealed partial class ManeuverAnimationSystem
 
     private void PoseGuard(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev, bool record)
     {
-        bool hasLoadout = rig.Has<Asswipe.Shared.Components.Combat.LoadoutComponent>();
-        bool unarmed = !hasLoadout || rig.Get<Asswipe.Shared.Components.Combat.LoadoutComponent>().Current < 0;
+        bool unarmed = !_combatSystem.IsArmed(rig);
         // Armed: the weapon graph's own guard (its pose and legs, set by the combat action) is held while blocking or squared
         // up, so the body takes the weapon's stance instead of standing slack with only the grip hand moved.
         bool armedGuard = !unarmed && rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()

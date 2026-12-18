@@ -1,0 +1,11 @@
+# The pose graph every two-handed hammer fights from (guard, swing, backswing, overhead slam). A weapon names it with
+# graph: HammerGraph in its CombatWeapon component and sets its own stats.
+- type: combatGraph
+  id: HammerGraph
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.3, next: [Swing, SlamWindup, UpswingWindup] }
+  - { name: Swing, stage: Strike, pose: Atk_Slash, time: 0.12, hold: 0.08, aim: None, lunge: 0.2, times: { Guard: 0.32 }, next: [Upswing, UpswingWindup] }
+  - { name: UpswingWindup, stage: Windup, pose: Atk_BackslashWindup, time: 0.28, direction: Side, next: [Upswing] }
+  - { name: Upswing, stage: Strike, pose: Atk_Backslash, time: 0.12, hold: 0.08, aim: None, damageScale: 1.1, lunge: 0.2, times: { Guard: 0.37 }, next: [Swing] }
+  - { name: SlamWindup, stage: Windup, pose: Atk_OverheadWindup, legs: Atk_LungeReady, time: 0.55, next: [Slam] }
+  - { name: Slam, stage: Strike, pose: Atk_Overhead, legs: Atk_Lunge, time: 0.15, hold: 0.1, aim: None, speedScale: 1.2, damageScale: 1.6, height: High, lunge: 0.35, times: { Guard: 0.6 }, next: [] }

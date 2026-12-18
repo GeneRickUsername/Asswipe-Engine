@@ -135,6 +135,8 @@ public sealed class CombatWeaponPrototype : IPrototype
     /// <see cref="IsHeavyStart"/>); a windup thrown on from a strike in a chain is not.</para>
     /// </summary>
     public List<AttackDefinition> PoseGraph = new();
+    /// <summary>The shared <see cref="CombatGraphPrototype"/> this weapon's graph came from (empty when it lists its own).</summary>
+    public string Graph = string.Empty;
 
     public bool IsPoseGraph => PoseGraph is { Count: > 0 };
 

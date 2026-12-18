@@ -167,6 +167,13 @@ public sealed partial class PrototypeManager : EngineClass
         {
             var fields = bp.Components[key].Where(kv => kv.Key != "type").ToDictionary(kv => kv.Key, kv => kv.Value);
             if (!fields.ContainsKey("id")) fields["id"] = bp.ID;
+            // A weapon names the shared pose graph it fights from; each weapon gets its own copy of the nodes.
+            if (fields.TryGetValue("graph", out var graphId) && graphId is string gid && !fields.ContainsKey("poseGraph"))
+            {
+                if (_dataPrototypes[typeof(Prototypes.Combat.CombatGraphPrototype)].TryGetValue(gid, out var g) && g is Prototypes.Combat.CombatGraphPrototype graph)
+                    fields["poseGraph"] = graph.PoseGraph;
+                else LogWarning($"Weapon '{bp.ID}' names unknown combat graph '{gid}'.");
+            }
             var weapon = _deserializer.Deserialize<Prototypes.Combat.CombatWeaponPrototype>(_serializer.Serialize(fields));
             _dataPrototypes[typeof(Prototypes.Combat.CombatWeaponPrototype)][weapon.ID] = weapon;
             LogInfo($"Registered Combat Weapon from entity '{bp.ID}': '{weapon.ID}'");

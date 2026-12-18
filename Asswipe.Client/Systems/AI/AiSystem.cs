@@ -240,6 +240,7 @@ public sealed class AiSystem : EntitySystem
             }
             SetBlock(e, false);
             LastView[e] = (ai.Look, false);
+            if (hasAction) SeekWeapon(e, ref ai, ref move, t, up, dt);
             return;
         }
 
@@ -345,25 +346,45 @@ public sealed class AiSystem : EntitySystem
         if (!ai.DrawWeapons || !e.Has<LoadoutComponent>()) return;
         ref var a = ref e.Get<CombatActionComponent>();
         if (a.State is not (CombatActionState.Idle or CombatActionState.Recovery)) return;
-        ref var l = ref e.Get<LoadoutComponent>();
-        if (!l.Initialized || l.Slots.Count == 0) return;
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false)) return; // already armed
-        int best = -1, bestRank = int.MaxValue;
-        for (int i = 0; i < l.Slots.Count; i++)
+        if (!e.Get<LoadoutComponent>().Initialized) return;
+        if (_combat.IsArmed(e)) return; // already armed
+        string? best = null;
+        int bestRank = int.MaxValue;
+        foreach (var (id, _, ammo) in _combat.CarriedWeapons(e))
         {
-            if (l.Thrown?[i] ?? false) continue;
-            if (!l.Slots[i].IsValid || Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) is not { } w) continue;
+            if (Proto.TryIndex<CombatWeaponPrototype>(id) is not { } w) continue;
             int rank = w.Kind switch
             {
                 WeaponKind.Blade => 0,
                 WeaponKind.Blunt => 1,
-                WeaponKind.Bow when (l.Counts?[i] ?? 0) > 0 => 2,
-                WeaponKind.Firearm when (l.Counts?[i] ?? 0) > 0 => 3,
+                WeaponKind.Bow when ammo > 0 => 2,
+                WeaponKind.Firearm when ammo > 0 => 3,
                 _ => int.MaxValue,
             };
-            if (rank < bestRank) { bestRank = rank; best = i; }
+            if (rank < bestRank) { bestRank = rank; best = id; }
         }
-        if (best >= 0) a.Intent.SwapTo = best;
+        if (best != null) _combat.RequestDraw(e, best);
+    }
+
+    /// <summary>
+    /// Wants a weapon (bare-handed, nothing carried): looks over a weapon lying on the floor in view, and if it is within
+    /// reach takes it, else turns and walks closer to it.
+    /// </summary>
+    private void SeekWeapon(Entity e, ref AiComponent ai, ref CombatMovementComponent move, in TransformComponent t, Vector3 up, float dt)
+    {
+        if (!ai.DrawWeapons || !e.Has<LoadoutComponent>() || _combat.IsArmed(e) || _combat.CarriedWeapons(e).Count > 0) return;
+        if (!_combat.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
+        if (_combat.TryPickUp(e, item)) return;
+        Vector3 to = (item.Get<TransformComponent>().Position - t.Position).ToFloat();
+        to -= up * Vector3.Dot(to, up);
+        float dist = to.Length();
+        if (dist < 1e-3f) return;
+        Vector3 dir = to / dist;
+        float turn = LaneMath.WrapAngle(CombatMovementSystem.YawOf(up, dir) - move.Yaw);
+        move.Yaw = LaneMath.WrapAngle(move.Yaw + Math.Clamp(turn, -ai.TurnRate * MathF.PI / 180f * dt, ai.TurnRate * MathF.PI / 180f * dt));
+        Vector3 fwd = CombatMovementSystem.Forward(up, move.Yaw);
+        Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up));
+        move.Intent.Move = new Vector2(Vector3.Dot(dir, right), Vector3.Dot(dir, fwd)) * MathF.Cos(MathF.Min(MathF.Abs(turn), MathF.PI * 0.5f));
     }
 
     /// <summary>A gap between blows in [min, max], shortened by up to half by the brain's aggression.</summary>

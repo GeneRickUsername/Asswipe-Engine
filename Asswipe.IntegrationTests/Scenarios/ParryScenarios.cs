@@ -13,6 +13,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
@@ -209,8 +210,12 @@ public static class ParryScenarios
                 // The Hammer's data lives on its item entity (a CombatWeapon component) and registers as the combat weapon.
                 var hammer = ScenarioApp.C.PrototypeManager.TryIndex<CombatWeaponPrototype>("Hammer");
                 bool onEntity = ScenarioApp.C.PrototypeManager.TryGetEntityPrototype("HammerItem")?.Components.ContainsKey("CombatWeapon") == true;
-                Report.Check("weapon.entity-data", onEntity && hammer != null && hammer.TwoHanded && hammer.Kind == WeaponKind.Blunt && hammer.PoseGraph.Count == 6 && Math.Abs(hammer.MassKg - 5f) < 1e-3f,
-                    $"hammer from its entity: {(hammer == null ? "missing" : $"{hammer.Kind}, two-handed {hammer.TwoHanded}, {hammer.PoseGraph.Count} graph nodes, {hammer.MassKg} kg")}, on entity {onEntity}");
+                var war = ScenarioApp.C.PrototypeManager.TryIndex<CombatWeaponPrototype>("WarHammer");
+                bool shared = hammer != null && war != null && hammer.Graph == "HammerGraph" && war.Graph == "HammerGraph"
+                    && hammer.PoseGraph.Count == 6 && war.PoseGraph.Count == 6 && !ReferenceEquals(hammer.PoseGraph[0], war.PoseGraph[0])
+                    && war.MassKg > hammer.MassKg && war.PoseGraph[1].Pose == hammer.PoseGraph[1].Pose;
+                Report.Check("weapon.entity-data", onEntity && hammer != null && hammer.TwoHanded && hammer.Kind == WeaponKind.Blunt && Math.Abs(hammer.MassKg - 5f) < 1e-3f && shared,
+                    $"hammer from its entity: {(hammer == null ? "missing" : $"{hammer.Kind}, two-handed {hammer.TwoHanded}, {hammer.PoseGraph.Count} graph nodes, {hammer.MassKg} kg")}, on entity {onEntity}; war hammer {(war == null ? "missing" : $"{war.MassKg} kg")} shares the graph with its own copy of the nodes: {shared}");
             }
             Report.Check("clash.hammer-on-hand", hammerOnHand.DefenderBlunt > 5f && hammerOnHand.AttackerWear > 0f, $"a hammer on a hand: {hammerOnHand.DefenderBlunt:0.0} bludgeon damage to the hand");
         }
@@ -461,6 +466,24 @@ public static class ParryScenarios
         Report.Check("bind.contest-turns", contestBound && maxAxle > 0.05f, $"bound {contestBound}, the stronger pusher turned the bind {maxAxle:0.00} rad");
         Report.Check("bind.disarm", contestBound && combat.Disarms > 0 && foe.Get<CombatActionComponent>().BindTime <= 0f,
             $"disarm [{combat.LastDisarm}], disarms {combat.Disarms}, ripostes {combat.Ripostes}, player #{p.Id}, foe #{foe.Id}, the bind ended ({foe.Get<CombatActionComponent>().BindTime:0.00})");
+
+        // ------------------------------------------------------------------ world interaction: a weapon on the floor is taken within reach
+        {
+            var at = combat.Proto.SpawnFromPrototype("WarHammerItem");
+            var far = combat.Proto.SpawnFromPrototype("WarHammerItem");
+            at.Add(new FloorItemComponent()); far.Add(new FloorItemComponent());
+            var here = p.Get<TransformComponent>().Position;
+            at.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.5, 0, 0);
+            far.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(8, 0, 0);
+            bool seen = combat.NearestFloorWeapon(p, 3.0, out var nearest, out _) && nearest == at;
+            bool farTaken = combat.TryPickUp(p, far);
+            int carriedBefore = combat.CarriedWeapons(p).Count;
+            bool taken = combat.TryPickUp(p, at);
+            bool carried = combat.CarriedWeapons(p).Count == carriedBefore + 1 && combat.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
+            Report.Check("world.pickup", seen && !farTaken && taken && carried && !SkeletonHierarchy.IsAlive(at) && SkeletonHierarchy.IsAlive(far),
+                $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}");
+            if (SkeletonHierarchy.IsAlive(far)) ScenarioApp.C.World.Destroy(far);
+        }
 
         // ------------------------------------------------------------------ no knockdown: a floor-level blow is a hard stumble
         Sys<DamageSystem>().Restore(p);
