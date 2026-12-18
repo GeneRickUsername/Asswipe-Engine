@@ -574,13 +574,16 @@ public sealed partial class CombatActionSystem : EntitySystem
             float limbLength = limb.Length();
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
             var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
+            float? bladeSweepRadius = null;
             // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
             // model), not a guess along the forearm. The arm behind it is not what hits.
             if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
-                && TryBladeSegment(e, out var bladeGrip, out var bladeTip, out _, out bool bladeLeft) && bladeLeft == LeftLimb(atk.Limb))
+                && TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == LeftLimb(atk.Limb))
             {
                 root = bladeGrip.ToDouble();
                 tipOut = bladeTip.ToDouble();
+                // The sweep is as thick as the blade's own edge shape, not the default fist-sized capsule.
+                if (Proto.TryIndex<WeaponDefinitionPrototype>(w.ID)?.HitShapes.Any(h => !h.IsPoint) == true) bladeSweepRadius = MathF.Max(0.06f, bladeRadius);
             }
             // Bare-handed, the blow is the fist (or foot) and the forearm (or shin) behind it, not the whole arm from the
             // shoulder: a bent arm up close does not count as having landed.
@@ -593,8 +596,8 @@ public sealed partial class CombatActionSystem : EntitySystem
                 _dynamics.SetPoseVelocity(e, LeftLimb(atk.Limb), SpringOf(e, w, atk.Limb), _tipVelocity[e]);
             }
             else _tipVelocity.Remove(e);
-            bool hit = Cast(e, ref a, w, atk, root, tipOut, facing);
-            if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing);
+            bool hit = Cast(e, ref a, w, atk, root, tipOut, facing, bladeSweepRadius);
+            if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing, bladeSweepRadius);
             _lastTip[e] = tipOut;
             return;
         }
