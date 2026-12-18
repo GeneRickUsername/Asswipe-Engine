@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+using Arch.Core.Extensions;
+using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Body;
@@ -8,35 +9,43 @@ namespace Asswipe.Shared.Components.Body;
 public enum ClutchHands : byte { None = 0, Left = 1, Right = 2, Both = Left | Right }
 
 /// <summary>
-/// Pain and consciousness (<c>- type: Nerve</c>). NerveSystem turns damage into pain, pain and blood oxygen into
-/// consciousness (which scales ragdoll muscle), and drives the reactions: clutching the wound, dropping into a ragdoll when
-/// the pain passes <see cref="RagdollPain"/>, collapsing and curling up past <see cref="MassivePain"/>, and getting back up
-/// once it eases.
+/// Pain and consciousness (<c>- type: Nerve</c>). A hit whose damage is over Constitution × 0.02 rolls
+/// (<see cref="Asswipe.Shared.Combat.PainRule"/>): the body is then in pain for a while, or knocked out. Low blood oxygen
+/// rolls too (every 10 s). There is no pain scale, only the three states: no pain, in pain (<see cref="PainLeft"/> seconds
+/// left), unconscious (<see cref="UnconsciousLeft"/> seconds left). NerveSystem keeps the timers and drives the reactions:
+/// the hands hold the hurt place while in pain, the muscle fades out while unconscious, and a body that falls stays down
+/// until both are over.
 /// </summary>
 public struct NerveComponent : IComponent
 {
-    /// <summary>Pain per point of body damage (before the zone's sensitivity).</summary>
-    public float Sensitivity;
-    /// <summary>Pain lost per second (plus <see cref="PainFade"/> of the current pain).</summary>
-    public float PainDecay;
-    public float PainFade;
-    /// <summary>Pain that starts a one-handed clutch.</summary>
-    public float ClutchPain;
-    /// <summary>Body damage in one hit (or pain) that makes it a two-handed clutch.</summary>
+    /// <summary>Body damage in one hit that makes it a two-handed clutch.</summary>
     public float TwoHandDamage;
-    /// <summary>Pain above which the character drops into a ragdoll.</summary>
-    public float RagdollPain;
-    /// <summary>Pain above which it collapses and curls up clutching with both hands.</summary>
-    public float MassivePain;
-    /// <summary>A downed character stays down until the pain is below this.</summary>
-    public float RecoverPain;
-    /// <summary>Pain at which consciousness starts to fade, and where it blacks out.</summary>
-    public float FaintPain;
-    public float BlackoutPain;
 
-    [YamlIgnore] public float Pain;
+    /// <summary>Seconds of pain left (0 = no pain). A new result only lengthens it.</summary>
+    [YamlIgnore] public float PainLeft;
+    /// <summary>Seconds of being knocked out left, and how long this knockout is in all (the muscle ramps down over the
+    /// Constitution × 0.01 seconds after it starts, see <see cref="UnconsciousElapsed"/>).</summary>
+    [YamlIgnore] public float UnconsciousLeft;
+    [YamlIgnore] public float UnconsciousElapsed;
+    /// <summary>Damage worth of pain from sources that are not hits (a fluid that hurts); NerveSystem rolls it as one blow.</summary>
+    [YamlIgnore] public float PendingPain;
+    /// <summary>Seconds to the next oxygen roll while the oxygen is under its line.</summary>
+    [YamlIgnore] public float OxygenTimer;
+    /// <summary>This body's dice (every machine rolls the same numbers once the server sets the seed).</summary>
+    [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
+
+    /// <summary>Movement and limb speed multipliers (1 = unhurt): in pain 0.8 and 0.5, times the brain's integrity (no
+    /// minimum). They multiply with each other and with every other speed factor. Set by NerveSystem.</summary>
+    [YamlIgnore] public float MoveScale;
+    [YamlIgnore] public float LimbSpeedScale;
+
+    public static float MoveScaleOf(Entity e) => e.IsAlive() && e.Has<NerveComponent>() ? e.Get<NerveComponent>().MoveScale : 1f;
+    public static float LimbSpeedScaleOf(Entity e) => e.IsAlive() && e.Has<NerveComponent>() ? e.Get<NerveComponent>().LimbSpeedScale : 1f;
+
+    [YamlIgnore] public readonly bool InPain => PainLeft > 0f;
+    [YamlIgnore] public readonly bool Unconscious => UnconsciousLeft > 0f;
+    /// <summary>1 awake, 0 knocked out (readers that only want to know whether it is awake).</summary>
     [YamlIgnore] public float Consciousness;
-    /// <summary>Concussion from brain damage and head impacts, 0..1 (decays).</summary>
     [YamlIgnore] public float Daze;
     /// <summary>
     /// How dazed or fading the character is on its feet, 0..1 (DazedSystem: concussion, a knockout it is coming round
@@ -47,7 +56,6 @@ public struct NerveComponent : IComponent
     /// <summary>Seconds left of coming round after being knocked out cold (DazedSystem).</summary>
     [YamlIgnore] public float Groggy;
     [YamlIgnore] public bool Down;
-    [YamlIgnore] public bool Collapsed;
     /// <summary>Seconds left of a requested ragdoll (on demand).</summary>
     [YamlIgnore] public float ForcedDown;
 
@@ -71,21 +79,12 @@ public struct NerveComponent : IComponent
 
     public NerveComponent()
     {
-        Sensitivity = 1f;
-        PainDecay = 2f;
-        PainFade = 0.12f;
-        ClutchPain = 6f;
         TwoHandDamage = 22f;
-        RagdollPain = 60f;
-        MassivePain = 105f;
-        RecoverPain = 35f;
-        FaintPain = 90f;
-        BlackoutPain = 170f;
-        Pain = 0f;
         Consciousness = 1f;
+        MoveScale = 1f;
+        LimbSpeedScale = 1f;
         Daze = 0f;
         Down = false;
-        Collapsed = false;
         ForcedDown = 0f;
         Clutch = ClutchHands.None;
         ClutchBone = string.Empty;

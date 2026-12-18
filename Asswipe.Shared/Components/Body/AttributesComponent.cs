@@ -45,5 +45,9 @@ public struct AttributesComponent : IComponent
     /// <summary>Factors for any entity (1 when it has no attributes).</summary>
     public static float StrengthOf(Entity e) => e.IsAlive() && e.Has<AttributesComponent>() ? e.Get<AttributesComponent>().StrengthScale : 1f;
     public static float AgilityOf(Entity e) => e.IsAlive() && e.Has<AttributesComponent>() ? e.Get<AttributesComponent>().AgilityScale : 1f;
+    /// <summary>The raw Constitution score (1001 when the entity has no attributes): what the pain and oxygen rolls compare to.</summary>
+    public static float ConstitutionScoreOf(Entity e) => e.IsAlive() && e.Has<AttributesComponent>() ? e.Get<AttributesComponent>().Constitution : Baseline;
+    /// <summary>Strength score over the baseline (1 at 1001, linear): what bracing and muscular damping scale with.</summary>
+    public static float StrengthLinearOf(Entity e) => (e.IsAlive() && e.Has<AttributesComponent>() ? e.Get<AttributesComponent>().Strength : Baseline) / (float)Baseline;
     public static float ConstitutionOf(Entity e) => e.IsAlive() && e.Has<AttributesComponent>() ? e.Get<AttributesComponent>().ConstitutionScale : 1f;
 }

@@ -289,7 +289,7 @@ public static class ParryScenarios
         // The parry bruised both fists: wait for the foe to stop flinching and its weapon to be back on line before it strikes.
         Sys<DamageSystem>().Restore(foe);
         Sys<BodySystem>().Restore(foe);
-        for (float t = 0; t < 1.2f || (t < 8f && (!combat.CanStrike(foe) || foe.Get<HitReactionComponent>().Staggering || !combat.WeaponOnLine(foe, true) || !combat.WeaponOnLine(foe, false)
+        for (float t = 0; t < 1.2f || (t < 8f && (!combat.CanStrike(foe) || !combat.WeaponOnLine(foe, true) || !combat.WeaponOnLine(foe, false)
                  || foe.Get<CombatActionComponent>().State != CombatActionState.Idle)); t += ScenarioApp.LastDelta)
         { Hold(p, spot, yaw); Hold(foe, foeSpot, yaw + MathF.PI); FoeInGuard(); yield return null; }
         p.Get<CombatActionComponent>().AutoDefend = false;
@@ -341,7 +341,7 @@ public static class ParryScenarios
         }
         {
             var ph = p.Get<HitReactionComponent>();
-            Report.Info($"before the sword: player state {p.Get<CombatActionComponent>().State}, staggering {ph.Staggering}, knocked down {ph.KnockedDown}, stumbling {ph.Stumbling}; foe state {foe.Get<CombatActionComponent>().State}");
+            Report.Info($"before the sword: player state {p.Get<CombatActionComponent>().State}, knocked down {ph.KnockedDown}, stumbling {ph.Stumbling}; foe state {foe.Get<CombatActionComponent>().State}");
             // An armed fighter blocking holds the sword graph's own guard (it used to move only the grip hand).
             var pa = p.Get<CombatActionComponent>();
             float armedGuard = Sys<Asswipe.Client.Systems.Animation.ManeuverAnimationSystem>().GuardWeight(p);

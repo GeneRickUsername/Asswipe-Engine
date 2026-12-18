@@ -120,6 +120,10 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
             else if (!string.IsNullOrEmpty(p.ClutchingPart)) { wound = p.WorldHitPoint; hasWound = true; }
         }
         var clutch = e.Has<NerveComponent>() ? e.Get<NerveComponent>().Clutch : ClutchHands.None;
+        // Pain states: a conscious body with no pain grabs and braces; in pain the arms hold the hurt place instead of
+        // reaching; unconscious they do nothing at all.
+        bool unconscious = e.Has<NerveComponent>() && e.Get<NerveComponent>().Unconscious;
+        bool inPain = e.Has<NerveComponent>() && e.Get<NerveComponent>().InPain;
         var chains = e.Has<FabrikChainSourceComponent>() ? e.Get<FabrikChainSourceComponent>().Chains : null;
 
         bool steady = m.Strategy == BalanceStrategy.Posture && velG.Length() < SteadySpeed;
@@ -142,12 +146,27 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
 
             // ---------------------------------------------------------- 1: the wound press keeps its hand
             bool pressing = (clutch & (left ? ClutchHands.Left : ClutchHands.Right)) != 0 && chain >= 0 && chains![chain].Claimed;
-            if (pressing && pain > WoundPain)
+            if (unconscious)
+            {
+                Release(ref arm);
+                arm.Task = ArmTask.None;
+                arm.Weight = 0f;
+                continue;
+            }
+            if (pressing && (pain > WoundPain || inPain))
             {
                 Release(ref arm);
                 arm.Task = ArmTask.Wound;
                 arm.Weight = 0f;
                 arms.Curl = MathF.Max(arms.Curl, CurlRadians * Math.Clamp(pain, 0f, 1f));
+                continue;
+            }
+
+            if (inPain)
+            {
+                // In pain: no grabbing or bracing, the arm stays with the hurt place (the clutch above) or hangs.
+                Release(ref arm);
+                arm.Task = ArmTask.None;
                 continue;
             }
 

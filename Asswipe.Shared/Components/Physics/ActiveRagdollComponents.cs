@@ -185,6 +185,19 @@ public struct BalanceMetricsComponent : IComponent
     [YamlIgnore] public int Steps;
     /// <summary>Share of the leg chains the balance owns (0..1), blended over the base pose.</summary>
     [YamlIgnore] public float LegWeight;
+    /// <summary>The support prism (BracingSystem): the grounded feet's footprint pushed along the opposite of the net force
+    /// (gravity alone: straight up). The centre of mass is inside it or not; only inside does the body brace and damp.</summary>
+    [YamlIgnore] public bool InSupport;
+    /// <summary>The prism's axis (unit, pointing up and away from the push) and the CoM's smoothed horizontal acceleration.</summary>
+    [YamlIgnore] public Vector3 SupportAxis;
+    [YamlIgnore] public Vector3 CoMAcceleration;
+    [YamlIgnore] public Vector3 PrevCoMVelocity;
+    /// <summary>Where the CoM falls on the floor along the prism axis (XZ), and how far outside the footprint (m).</summary>
+    [YamlIgnore] public Vector3 SupportProjection;
+    [YamlIgnore] public float SupportOutside;
+    /// <summary>Speed (m/s) bracing along the thighs and muscular damping took out of the CoM over the last second, and in all.</summary>
+    [YamlIgnore] public float BracedSpeed;
+    [YamlIgnore] public float DampedSpeed;
 }
 
 /// <summary>Where a character was last hit and how much it still hurts (ImpactComplianceSystem). Added at runtime.</summary>

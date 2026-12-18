@@ -42,8 +42,11 @@ public sealed class BodyConsoleCommands : EntitySystem
                 return;
             case "pain":
                 if (!rig.Has<NerveComponent>()) { ctx.Error("No Nerve component."); return; }
-                rig.Get<NerveComponent>().Pain += CombatConsoleCommands.ParseFloat(ctx, 2, 30f);
-                ctx.Success($"Pain {rig.Get<NerveComponent>().Pain:0}.");
+                {
+                    float damage = CombatConsoleCommands.ParseFloat(ctx, 2, 30f);
+                    var result = _nerves.RollPain(rig, damage, null);
+                    ctx.Success($"{damage:0.#} damage: {result.Outcome}{(result.Outcome == Asswipe.Shared.Combat.PainOutcome.None ? "" : $" for {result.Seconds:0.#} s")} (roll {result.Roll:0.#} against {result.Line:0.#}{(result.Penetrated ? ", penetrated" : "")}).");
+                }
                 return;
             case "organ":
                 if (ctx.Args.Length < 3) { ctx.Error("body <who> organ <id> <damage>"); return; }
@@ -83,7 +86,7 @@ public sealed class BodyConsoleCommands : EntitySystem
         if (rig.Has<NerveComponent>())
         {
             var n = rig.Get<NerveComponent>();
-            sb.Append($"pain {n.Pain:0}  conscious {n.Consciousness:0.00}  daze {n.Daze:0.00}  {(n.Down ? n.Collapsed ? "collapsed" : "down" : "up")}  clutch {n.Clutch} {n.ClutchWeight:0.00}\n");
+            sb.Append($"pain {n.PainLeft:0.#} s  out {n.UnconsciousLeft:0.#} s  daze {n.Daze:0.00}  {(n.Down ? "held down" : "up")}  clutch {n.Clutch} {n.ClutchWeight:0.00}\n");
         }
         if (rig.Has<CirculationComponent>())
         {

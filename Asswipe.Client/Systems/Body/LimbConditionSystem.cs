@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Body;
 
 /// <summary>
 /// Keeps each character's <see cref="LimbConditionComponent"/>: body damage that lands on an arm or a leg adds to that
-/// limb and heals slowly; pain and fading consciousness set the motor gain every muscle is scaled by. Characters that fight
+/// limb and heals slowly. Characters that fight
 /// (they have a <see cref="NerveComponent"/> and move) get the component on their first limb hit. What the condition does is
 /// read elsewhere: BalanceSystem (limp, buckle, sag, collapse, step reach), CombatActionSystem (strike and guard power per
 /// arm), RagdollSystem (muscle per body).
@@ -18,11 +18,6 @@ public sealed class LimbConditionSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
-
-    /// <summary>Share of the muscle pain takes at <see cref="NerveComponent.RagdollPain"/> (it starts at a third of it).</summary>
-    public float PainMuscleLoss { get; set; } = 0.6f;
-    /// <summary>Share of the muscle a fading consciousness takes (at none).</summary>
-    public float ShockMuscleLoss { get; set; } = 0.5f;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<LimbConditionComponent>();
     private readonly List<Entity> _scratch = new();
@@ -68,13 +63,6 @@ public sealed class LimbConditionSystem : EntitySystem
             c.LegR = MathF.Max(0f, c.LegR - heal);
 
             float gain = 1f;
-            if (rig.Has<NerveComponent>())
-            {
-                var n = rig.Get<NerveComponent>();
-                float limit = MathF.Max(1f, n.RagdollPain);
-                gain *= 1f - PainMuscleLoss * SmoothStep(limit * 0.33f, limit, n.Pain);
-                gain *= 1f - ShockMuscleLoss * (1f - Math.Clamp(n.Consciousness, 0f, 1f));
-            }
             if (rig.Has<DeadComponent>()) gain = 0f;
             c.MotorGain = Math.Clamp(gain, 0f, 1f);
         }

@@ -114,6 +114,7 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 
     [Fact] public void SolidBlowComesToRestOnItsFeet() { _run.Assert("solid.caught"); _run.Assert("solid.legs-hold"); }
 
+    [Fact] public void MusclesDampTheBlowWhileTheCoMIsInTheSupportPrism() => _run.Assert("solid.damped-in-support");
     [Fact] public void BalanceHandsTheLimbsBackToAnimation() => _run.Assert("solid.chains-released");
 
     [Fact] public void StruckLimbGoesCompliant() => _run.Assert("kick.compliance");
@@ -222,6 +223,35 @@ public sealed class BeatdownTests : IClassFixture<BeatdownRun>
     [Fact] public void FoeLeavesAnAllyBeOnceItIsUp() => _run.Assert("ally.spared-when-up");
 
     [Fact] public void AllyThatStrikesBecomesATarget() => _run.Assert("grudge.turns");
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}
+
+/// <summary>Runs the pain scenario once for all the pain tests.</summary>
+public sealed class PainRun
+{
+    public readonly ScenarioRun Run = new("pain", ScenarioRun.Timeout(12));
+}
+
+/// <summary>Pain, knockouts and low oxygen in the real game: the rolls set the states, the states change the body.</summary>
+[Trait("Category", "Integration")]
+[Collection("Game")] // one game at a time: two at once on a software renderer starve each other (and the balance timing)
+public sealed class PainTests : IClassFixture<PainRun>
+{
+    private readonly ScenarioRun _run;
+    public PainTests(PainRun fixture) => _run = fixture.Run;
+
+    [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
+
+    [Fact] public void SmallBlowNeverRolls() => _run.Assert("small.no-roll");
+
+    [Fact] public void PainSlowsTheBodyButItStaysUp() { _run.Assert("pain.rolled"); _run.Assert("pain.slower"); _run.Assert("pain.stays-up"); _run.Assert("pain.ends"); }
+
+    [Fact] public void KnockoutBalancesOnFadingMuscleThenFallsAndStaysDown() { _run.Assert("ko.rolled"); _run.Assert("ko.balances"); _run.Assert("ko.arms-do-nothing"); _run.Assert("ko.muscle-fades"); _run.Assert("ko.falls-and-stays"); _run.Assert("ko.stays-down"); }
+
+    [Fact] public void WakingBodyGetsUp() => _run.Assert("ko.wakes-and-gets-up");
+
+    [Fact] public void LowOxygenRollsEveryTenSeconds() => _run.Assert("oxygen.rolls-every-10s");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }

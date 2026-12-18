@@ -29,8 +29,6 @@ public enum HitReactionTier : byte
     None = 0,
     /// <summary>Procedural spring rotation on the hit bone and a couple of parents. No physics.</summary>
     Flinch = 1,
-    /// <summary>The hit limb/spine chain becomes a few dynamic bodies for a moment.</summary>
-    Partial = 2,
     /// <summary>Whole-body active ragdoll, then get up.</summary>
     Knockdown = 3,
     /// <summary>Whole-body ragdoll with no muscle (death).</summary>
@@ -51,7 +49,7 @@ public static class HitReactionRules
             return new HitReactionDecision(HitReactionTier.Limp, impulse, 0, 0f);
 
         float stability = MathF.Max(0.05f, target.Stability);
-        float effective = MathF.Max(0f, impulse) / stability + MathF.Max(0f, target.Poise);
+        float effective = MathF.Max(0f, impulse) / stability;
         if ((flags & HitFlags.Glancing) != 0) effective *= 0.35f;
 
         if ((flags & (HitFlags.FlinchOnly | HitFlags.Contact)) != 0)
@@ -63,26 +61,13 @@ public static class HitReactionRules
         if ((flags & HitFlags.Knockdown) != 0 || effective >= target.KnockdownThreshold)
             return new HitReactionDecision(HitReactionTier.Knockdown, effective, 0, target.KnockdownMuscle);
 
-        // A blocked hit never ragdolls the body: the guard arm takes it as a partial reaction at most.
-        if (effective >= target.PartialThreshold)
-        {
-            float t = (effective - target.PartialThreshold) / MathF.Max(1f, target.KnockdownThreshold - target.PartialThreshold);
-            int depth = (flags & HitFlags.Blocked) != 0 ? 1 : 1 + (int)MathF.Round(Math.Clamp(t, 0f, 1f) * 2f);
-            return new HitReactionDecision(HitReactionTier.Partial, effective, depth, 1f);
-        }
-
         return new HitReactionDecision(effective > 0.01f ? HitReactionTier.Flinch : HitReactionTier.None, effective, 0, 1f);
     }
-
-    /// <summary>Stagger after a hit of <paramref name="impulse"/> (adds to <see cref="HitReactionComponent.Poise"/>).</summary>
-    public static float AccumulatePoise(in HitReactionComponent target, float impulse) =>
-        target.Poise + MathF.Max(0f, impulse) / MathF.Max(0.05f, target.Stability) * Math.Clamp(target.PoiseBuildUp, 0f, 1f);
 
     /// <summary>Downgrades a tier that would exceed the physics budget (Knockdown -> Partial -> Flinch). Limp is kept.</summary>
     public static HitReactionTier Downgrade(HitReactionTier tier) => tier switch
     {
-        HitReactionTier.Knockdown => HitReactionTier.Partial,
-        HitReactionTier.Partial => HitReactionTier.Flinch,
+        HitReactionTier.Knockdown => HitReactionTier.Flinch,
         _ => tier
     };
 }

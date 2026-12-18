@@ -124,12 +124,11 @@ public sealed class HitReactionSystem : EntitySystem
 
         ref var reaction = ref target.Get<HitReactionComponent>();
         var decision = HitReactionRules.Classify(reaction, hit.Impulse, hit.Flags);
-        if ((hit.Flags & HitFlags.Contact) == 0) reaction.Poise = HitReactionRules.AccumulatePoise(reaction, hit.Impulse);
 
         HitReactionTier tier = ApplyBudget(target, decision);
         Vector3 impulse = SafeNormalize(hit.Direction) * hit.Impulse;
         bool hasRagdoll = target.Has<RagdollComponent>();
-        if (!hasRagdoll && tier >= HitReactionTier.Partial) tier = HitReactionTier.Flinch;
+        if (!hasRagdoll && tier >= HitReactionTier.Knockdown) tier = HitReactionTier.Flinch;
 
         var mode = hasRagdoll ? target.Get<RagdollComponent>().Mode : RagdollMode.Animated;
         if (reaction.Dying)
@@ -178,22 +177,13 @@ public sealed class HitReactionSystem : EntitySystem
         // Every blow to the body below the launch line goes to the ragdoll stumble: the legs step after the push
         // (SIMBICON) instead of the animated lean. How hard it was sets the push and how long the stumble may last.
         float hitSeverity = decision.EffectiveImpulse / MathF.Max(1f, reaction.KnockdownThreshold);
-        if (tier is HitReactionTier.Flinch or HitReactionTier.Partial or HitReactionTier.Knockdown && HitStumble
+        if (tier is HitReactionTier.Flinch or HitReactionTier.Knockdown && HitStumble
             && (!IsHead(hit.Bone) || hitSeverity >= HeadStumbleSeverity)
             && !reaction.KnockedDown && decision.EffectiveImpulse >= StumbleMinImpulse && StumbleBudget(target)
             && (IsHead(hit.Bone) || tier == HitReactionTier.Knockdown || NeedsStep(target, hit.Impulse))
             && CanStumble(target, hit, decision, out float hitStrength, out float hitHips))
         {
             float severity = hitSeverity;
-            // A knockdown-level blow to the head: it steps back to catch itself first, and once on its feet the head rings
-            // (KnockoutSystem waits for the stumble to end, then the woozy stretch and the collapse).
-            if (tier == HitReactionTier.Knockdown && RingHeads && IsHead(hit.Bone)
-                && (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) == 0
-                && decision.EffectiveImpulse < reaction.LaunchThreshold && target.Has<CombatMovementComponent>())
-            {
-                reaction.HeadRung = true;
-                HeadsRung++;
-            }
             float fallMuscle = MathF.Min(decision.Muscle, MathF.Max(reaction.KnockdownMuscle, 0.15f));
             KnockDown(target, fallMuscle);
             StartStumble(target, decision with { Muscle = fallMuscle }, hitStrength, hitHips);
@@ -206,31 +196,10 @@ public sealed class HitReactionSystem : EntitySystem
             return HitReactionTier.Knockdown;
         }
 
-        // A knockdown-level blow to the head doesn't drop the body at once: the head rings (KnockoutSystem's woozy stretch:
-        // the body stumbles about for a few seconds losing its legs, then goes out cold). Only a launch-level one drops it.
-        if (tier == HitReactionTier.Knockdown && RingHeads && IsHead(hit.Bone) && !reaction.KnockedDown
-            && (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) == 0
-            && decision.EffectiveImpulse < reaction.LaunchThreshold && target.Has<CombatMovementComponent>())
-        {
-            reaction.HeadRung = true;
-            HeadsRung++;
-            tier = HitReactionTier.Flinch;
-        }
-
         switch (tier)
         {
             case HitReactionTier.Flinch:
                 StartFlinch(target, hit, reaction);
-                break;
-
-            case HitReactionTier.Partial:
-                if (_ragdolls.EnterPartial(target, hit.Bone, decision.ChainDepth, PartialSeconds) > 0)
-                    _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
-                else
-                {
-                    tier = HitReactionTier.Flinch;
-                    StartFlinch(target, hit, reaction);
-                }
                 break;
 
             case HitReactionTier.Knockdown:
@@ -246,7 +215,6 @@ public sealed class HitReactionSystem : EntitySystem
                     if (StumbleLimbImpactShare > 0f) _ragdolls.QueueLimbImpact(target, impulse * StumbleLimbImpactShare);
                     break;
                 }
-                if (TryStartStagger(target, hit, decision, impulse)) { tier = HitReactionTier.Flinch; StartFlinch(target, hit, reaction); break; }
                 // From a partial reaction straight into the full ragdoll: the bodies already simulated keep their state (the
                 // old exit with no recovery snapped the hit limb back to the animation for one frame first).
                 KnockDown(target, decision.Muscle);
@@ -293,14 +261,36 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.KnockedDown = true;
         // A flinch spring still running would keep jerking the pose the ragdoll's motors now track.
         _flinches.Remove(target);
-        reaction.Stumbling = false; reaction.StumbleTime = 0f;
-        reaction.Staggering = false; reaction.StaggerLeft = 0f; reaction.StaggerPush = Vector3.Zero;
+        reaction.Stumbling = false; reaction.StumbleTime = 0f; reaction.RecoverTime = 0f;
         reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
         reaction.Struggling = false; reaction.StruggleRest = 0f;
         reaction.Falling = false; reaction.Tripped = false; reaction.Catch = 0f; reaction.TripTime = 0f;
         reaction.StillTime = 0f;
         reaction.DownTime = 0f;
-        reaction.Poise = 0f;
+        return true;
+    }
+
+    /// <summary>
+    /// An upright body that goes out cold does not drop limp: it goes straight into balancing (the ragdoll stumble with no
+    /// push), on whatever muscle it has left, and falls when that runs out (<see cref="StepStumble"/> never calls an
+    /// unconscious body caught). Returns false when it cannot (no ragdoll, already down, in the air).
+    /// </summary>
+    public bool BeginBalancing(Entity target)
+    {
+        if (!SkeletonHierarchy.IsAlive(target) || !target.Has<RagdollComponent>()) return false;
+        if (target.Has<HitReactionComponent>())
+        {
+            var rc = target.Get<HitReactionComponent>();
+            if (rc.KnockedDown || rc.Stumbling || rc.Dead || rc.Dying) return false;
+        }
+        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
+        _stumbleBones = SkeletonHierarchy.BoneMap(target);
+        if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) return false;
+        Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
+        float floor = FloorBelow(hips, out bool found);
+        if (!found) return false;
+        if (!KnockDown(target, StumbleMuscle)) return false;
+        StartStumble(target, new HitReactionDecision(HitReactionTier.Knockdown, 0f, 0, StumbleMuscle), 1f, hips.Y - floor);
         return true;
     }
 
@@ -374,6 +364,9 @@ public sealed class HitReactionSystem : EntitySystem
     /// </summary>
     private bool NeedsStep(Entity target, float impulse) => KnockbackSpeed(target, impulse) * MathF.Sqrt(1f / 9.81f) > FootingReach;
 
+    /// <summary>The last stumble push (carried velocity, knockback speed, impulse) for tests and debugging.</summary>
+    public (Vector3 Carried, float Speed, float Impulse) LastPush { get; private set; }
+
     private void PushStumble(Entity target, in CharacterHitEvent hit, float severity)
     {
         Vector3 dir = hit.Direction; dir.Y = 0f;
@@ -381,69 +374,16 @@ public sealed class HitReactionSystem : EntitySystem
         dir = Vector3.Normalize(dir);
         float speed = KnockbackSpeed(target, hit.Impulse);
         Vector3 carried = target.Has<CombatMovementComponent>() ? target.Get<CombatMovementComponent>().Velocity : Vector3.Zero;
+        LastPush = (carried, speed, hit.Impulse);
         _ragdolls.QueueVelocity(target, carried + dir * speed);
         if (target.Has<HitReactionComponent>()) target.Get<HitReactionComponent>().StumbleDirection = dir;
     }
 
-    /// <summary>Knockdown-level head blows ring the head (a woozy stumble, then out cold) instead of dropping the body.</summary>
-    public bool RingHeads { get; set; } = true;
-    /// <summary>Head blows rung so far (tests, debug).</summary>
-    public int HeadsRung { get; private set; }
 
     private static bool IsHead(string bone) => bone is "head" or "neck" || bone.StartsWith("jaw", StringComparison.Ordinal);
 
     /// <summary>Muscle a downed body relaxes to while it lies there and nothing else asks for more.</summary>
     public float DownRestingMuscle { get; set; } = 0.22f;
-
-    // =========================================================================================================
-    // The stagger: on its feet, stepping after the push (BalanceSystem), until it rights itself or falls
-    // =========================================================================================================
-
-    /// <summary>
-    /// A blow hard enough to floor a conscious body first staggers it on its feet (animated, the balance's recovery steps
-    /// chasing the centre of mass, arms out) for up to <see cref="StaggerSeconds"/>. It rights itself or falls; only then
-    /// does the ragdoll take over. Off: it ragdolls at once (or does the ragdoll stumble, <see cref="Stumble"/>).
-    /// </summary>
-    public bool Stagger { get; set; } = true;
-    public float StaggerSeconds { get; set; } = 2.4f;
-    /// <summary>Velocity (m/s) the stagger gives the centre of mass per N·s of the blow's impulse over the body's mass
-    /// (on top of the balance's own share of the hit), and the least and most it gives.</summary>
-    public float StaggerPushShare { get; set; } = 1.5f;
-    public float StaggerMinPush { get; set; } = 1.5f;
-    public float StaggerMaxPush { get; set; } = 3f;
-    /// <summary>Staggers started (tests, debug).</summary>
-    public int Staggers { get; private set; }
-
-    private bool TryStartStagger(Entity target, in CharacterHitEvent hit, in HitReactionDecision decision, Vector3 impulse)
-    {
-        if (!Stagger || (hit.Flags & (HitFlags.Knockdown | HitFlags.Launch | HitFlags.Lethal)) != 0) return false;
-        if (!target.Has<CombatMovementComponent>() || !target.Has<RagdollComponent>()) return false;
-        ref var rc = ref target.Get<HitReactionComponent>();
-        // Hit hard again while already staggering: down it goes.
-        if (rc.Staggering || rc.KnockedDown) return false;
-        if (decision.EffectiveImpulse >= rc.LaunchThreshold) return false;
-        var move = target.Get<CombatMovementComponent>();
-        if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) return false;
-        if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
-        if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) return false;
-        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) return false;
-        float strength = LimbConditionComponent.GainOf(target);
-        if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
-        strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
-        if (strength < 0.3f) return false;
-        float mass = MathF.Max(20f, move.Mass);
-        Vector3 push = impulse * (StaggerPushShare / mass);
-        push.Y = 0f;
-        float pushLen = push.Length();
-        if (pushLen > 1e-4f) push *= Math.Clamp(pushLen, StaggerMinPush, StaggerMaxPush) / pushLen;
-        rc.Staggering = true;
-        rc.StaggerLeft = StaggerSeconds;
-        rc.StaggerPush += push;
-        rc.StaggerFallMuscle = decision.Muscle;
-        rc.Poise *= 0.5f;
-        Staggers++;
-        return true;
-    }
 
     /// <summary>
     /// The ragdoll stumble: a knockdown-level blow turns the body into an active ragdoll that balances on its own legs
@@ -460,6 +400,9 @@ public sealed class HitReactionSystem : EntitySystem
     /// long into the stumble.</summary>
     public float StumbleRestSeconds { get; set; } = 0.3f;
     public float StumbleMinSeconds { get; set; } = 0.3f;
+    /// <summary>Recovery to the animated stance: feet on the floor, no pain, and the CoM slower than this (m/s) for this long (s).</summary>
+    public float RecoverSpeed { get; set; } = 0.6f;
+    public float RecoverHoldSeconds { get; set; } = 0.15f;
     /// <summary>The bodies have this long (s) to appear after the blow before the stumble is called off.</summary>
     public float StumbleBodyGrace { get; set; } = 0.3f;
     /// <summary>Blend from the ragdoll back to animation once it has caught itself (s).</summary>
@@ -492,7 +435,6 @@ public sealed class HitReactionSystem : EntitySystem
             if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) { LastStumbleRefusal = "not on its feet"; return false; }
         }
         if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) { LastStumbleRefusal = "knocked out"; return false; }
-        if (target.Has<Asswipe.Shared.Components.Body.NerveComponent>() && target.Get<Asswipe.Shared.Components.Body.NerveComponent>().Collapsed) { LastStumbleRefusal = "collapsed"; return false; }
         strength = LimbConditionComponent.GainOf(target);
         if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
         strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
@@ -611,7 +553,14 @@ public sealed class HitReactionSystem : EntitySystem
             return false;
         }
 
-        if (t >= StumbleMinSeconds && m.RestTime >= StumbleRestSeconds)
+        bool outCold = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().Unconscious;
+        bool hurt = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().InPain;
+        // Both feet on the floor, not mid-step, not in pain or out, and the centre of mass slow enough: it stops fighting the
+        // push and blends back to its idle/combat stance (ExitRagdoll's animation drive), wherever the CoM is over the feet.
+        float horizontal = new Vector2(m.CoMVelocity.X, m.CoMVelocity.Z).Length();
+        bool settled = m.Left.Contact && m.Right.Contact && m.ActiveSwingFoot == SwingFoot.None && horizontal < RecoverSpeed;
+        reaction.RecoverTime = settled && !hurt && !outCold ? reaction.RecoverTime + dt : 0f;
+        if (!outCold && !hurt && t >= StumbleMinSeconds && (m.RestTime >= StumbleRestSeconds || reaction.RecoverTime >= RecoverHoldSeconds))
         {
             // Caught itself: back on its feet and on animation from where the body is.
             StumblesCaught++;
@@ -738,13 +687,11 @@ public sealed class HitReactionSystem : EntitySystem
             int needed = tier switch
             {
                 HitReactionTier.Knockdown => _ragdolls.BodiesFor(target),
-                HitReactionTier.Partial => _ragdolls.BodiesFor(target, decision.ChainDepth),
                 _ => 0
             };
             bool overBodies = needed > 0 && _ragdolls.TotalDynamicBodies + needed > MaxDynamicBodies;
             bool overCount = !player && (
-                (tier == HitReactionTier.Knockdown && _ragdolls.CountInMode(RagdollMode.Active) >= MaxKnockdowns) ||
-                (tier == HitReactionTier.Partial && _ragdolls.CountInMode(RagdollMode.Partial) >= MaxPartials));
+                (tier == HitReactionTier.Knockdown && _ragdolls.CountInMode(RagdollMode.Active) >= MaxKnockdowns));
             if (!overBodies && !overCount) break;
             tier = HitReactionRules.Downgrade(tier);
         }
@@ -764,7 +711,6 @@ public sealed class HitReactionSystem : EntitySystem
         foreach (var entity in _scratch)
         {
             ref var reaction = ref entity.Get<HitReactionComponent>();
-            reaction.Poise = MathF.Max(0f, reaction.Poise - reaction.PoiseRecovery * deltaTime);
             if (reaction.Dying) { UpdateDying(entity, ref reaction, deltaTime); continue; }
             if (reaction.KnockedDown) UpdateKnockdown(entity, ref reaction, deltaTime);
         }
@@ -1004,7 +950,6 @@ public sealed class HitReactionSystem : EntitySystem
         _rightingBase.Remove(entity);
         reaction.SelfRagdoll = false;
         reaction.StillTime = 0f;
-        reaction.Poise = 0f;
 
         if (_ragdolls.TryGetRootBodyPose(entity, out var pelvis, out _) &&
             _ragdolls.Instances.TryGetValue(entity, out var instance) && instance.RootSlot >= 0 && entity.Has<TransformComponent>())
@@ -1115,10 +1060,8 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.SelfRagdoll = false;
         reaction.Struggling = false;
         reaction.StruggleRest = 0f;
-        reaction.HeadRung = false;
         reaction.RightingTime = 0f;
         reaction.Righting = 0f;
-        reaction.Poise = 0f;
         _ragdolls.ExitRagdoll(entity, 0.4f);
     }
 

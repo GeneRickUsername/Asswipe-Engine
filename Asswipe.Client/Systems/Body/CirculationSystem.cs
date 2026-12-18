@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
@@ -53,7 +53,7 @@ public sealed class CirculationSystem : EntitySystem
         bool dead = rig.Has<DeadComponent>();
         float heart = dead ? 0f : _body.Function(rig, OrganKind.Heart);
         float lungs = _body.Function(rig, OrganKind.Lung);
-        float pain = rig.Has<NerveComponent>() ? rig.Get<NerveComponent>().Pain : 0f;
+        float pain = rig.Has<NerveComponent>() && rig.Get<NerveComponent>().InPain ? 1f : 0f;
 
         ref var c = ref rig.Get<CirculationComponent>();
         Init(ref c);
@@ -155,9 +155,8 @@ public sealed class CirculationSystem : EntitySystem
         if (rig.Has<NerveComponent>())
         {
             ref readonly var n = ref rig.Get<NerveComponent>();
-            if (n.Consciousness < PressMinConsciousness) return "unconscious";
+            if (n.Unconscious) return "unconscious";
             if (n.Daze >= PressMaxConcussion || n.Dazed >= PressMaxDazed) return "dazed";
-            if (n.Pain >= n.RagdollPain * PressMaxPainShare) return "in too much pain";
         }
         return null;
     }

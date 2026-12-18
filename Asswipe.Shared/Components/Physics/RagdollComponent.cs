@@ -79,12 +79,9 @@ public struct RagdollComponent : IComponent
     public readonly float EffectiveMuscle(bool dead) =>
         dead || Mode == RagdollMode.Limp ? 0f : Math.Clamp(Muscle, 0f, 1f) * ConsciousFactor(Consciousness);
 
-    /// <summary>Smooth falloff: full strength above 0.6 consciousness, none below 0.15.</summary>
-    public static float ConsciousFactor(float consciousness)
-    {
-        float t = Math.Clamp((consciousness - 0.15f) / 0.45f, 0f, 1f);
-        return t * t * (3f - 2f * t);
-    }
+    /// <summary>The share of its muscle a body can use: 1 awake, the unconscious ramp (80% fading to 0%) while out cold.
+    /// <see cref="Consciousness"/> holds this share (NerveSystem sets it).</summary>
+    public static float ConsciousFactor(float consciousness) => Math.Clamp(consciousness, 0f, 1f);
 
     public RagdollComponent()
     {

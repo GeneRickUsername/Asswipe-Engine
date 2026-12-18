@@ -181,7 +181,9 @@ public sealed class CapturePointStepSystem : EntitySystem
 
         // ------------------------------------------------------------------ Section III: posture, one step, or keep stepping
         if (!m.IsRecoverable) m.Strategy = BalanceStrategy.Collapsed;
-        else if (m.CaptureError <= SupportMargin) m.Strategy = BalanceStrategy.Posture;
+        // The support prism (BracingSystem) decides: while the CoM is inside the prism of the grounded feet the body holds
+        // its posture and damps the push; once it is pushed out, the feet step to bring the prism back under it.
+        else if (m.InSupport || (m.ActiveSwingFoot == SwingFoot.None && m.CaptureError <= SupportMargin)) m.Strategy = BalanceStrategy.Posture;
         else if (Vector3.Distance(cp, stanceAt) <= m.StepReach) m.Strategy = BalanceStrategy.CatchStep;
         else m.Strategy = BalanceStrategy.Stepping;
 
