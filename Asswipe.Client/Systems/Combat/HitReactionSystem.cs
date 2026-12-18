@@ -376,6 +376,9 @@ public sealed class HitReactionSystem : EntitySystem
     /// </summary>
     private bool NeedsStep(Entity target, float impulse) => KnockbackSpeed(target, impulse) * MathF.Sqrt(1f / 9.81f) > FootingReach;
 
+    /// <summary>The last stumble push (carried velocity, knockback speed, impulse) for tests and debugging.</summary>
+    public (Vector3 Carried, float Speed, float Impulse) LastPush { get; private set; }
+
     private void PushStumble(Entity target, in CharacterHitEvent hit, float severity)
     {
         Vector3 dir = hit.Direction; dir.Y = 0f;
@@ -383,6 +386,7 @@ public sealed class HitReactionSystem : EntitySystem
         dir = Vector3.Normalize(dir);
         float speed = KnockbackSpeed(target, hit.Impulse);
         Vector3 carried = target.Has<CombatMovementComponent>() ? target.Get<CombatMovementComponent>().Velocity : Vector3.Zero;
+        LastPush = (carried, speed, hit.Impulse);
         _ragdolls.QueueVelocity(target, carried + dir * speed);
         if (target.Has<HitReactionComponent>()) target.Get<HitReactionComponent>().StumbleDirection = dir;
     }

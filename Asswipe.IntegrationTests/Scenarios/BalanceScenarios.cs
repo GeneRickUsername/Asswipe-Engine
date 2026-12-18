@@ -144,6 +144,7 @@ public static class BalanceScenarios
         IEnumerator Watch(float seconds)
         {
             int steps0 = cps.Steps, caught0 = reactions.StumblesCaught, lost0 = reactions.StumblesLost;
+            Report.Info($"push: carried {reactions.LastPush.Carried}, speed {reactions.LastPush.Speed:0.00}, impulse {reactions.LastPush.Impulse:0.0}");
             var start = Bone(foe, "hips");
             standingHips = start.Y;
             outcome = default;
@@ -161,6 +162,11 @@ public static class BalanceScenarios
                     var bm = foe.Get<BalanceMetricsComponent>();
                     if (bm.InSupport) { support.SawSupport = true; support.Braced += bm.BracedSpeed; support.Damped += bm.DampedSpeed; }
                     else if (bm.SupportOutside > 0.06f && bm.SupportOutside < 100f) support.SawOutside = true;
+                }
+                if (Environment.GetEnvironmentVariable("BALANCE_TRACE") != null && (t < 0.4f || (int)(t * 4) != (int)((t - ScenarioApp.LastDelta) * 4)) && foe.Has<BalanceMetricsComponent>())
+                {
+                    var tm = foe.Get<BalanceMetricsComponent>();
+                    Report.Info($"t {t:0.00} hipsY {Bone(foe, "hips").Y:0.00} tilt {tm.PelvisTiltAngle:0} {tm.Strategy} inSupport {tm.InSupport} out {tm.SupportOutside:0.00} capErr {tm.CaptureError:0.00} comV {tm.CoMVelocity.Length():0.00} horiz {new Vector2(tm.CoMVelocity.X, tm.CoMVelocity.Z).Length():0.00} muscle {foe.Get<RagdollComponent>().Consciousness:0.00} swing {tm.ActiveSwingFoot} L{(tm.Left.Contact ? 1 : 0)}R{(tm.Right.Contact ? 1 : 0)}");
                 }
                 var hips = Bone(foe, "hips");
                 outcome.MinHips = MathF.Min(outcome.MinHips, hips.Y);
