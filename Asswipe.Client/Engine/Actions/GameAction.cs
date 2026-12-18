@@ -29,7 +29,8 @@ public enum GameAction
     Throw,
     Block,
     Reload,
-    NextWeapon,
+    /// <summary>Hold to interact: opens the item menu (draw, stow); the slot keys then pick from it.</summary>
+    Interact,
     Slot1,
     Slot2,
     Slot3,
