@@ -217,6 +217,7 @@ public sealed partial class CombatActionSystem
         }
         a.AimPoint = vital;
         a.AimBone = spot;
+        a.AimVital = vital;
         a.PoseAim = true;
         float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
         if (a.Countering || (a.State != CombatActionState.Windup && !direct)) progress = 1f;

@@ -152,6 +152,8 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
     [YamlIgnore] public float AimWeight;
     [YamlIgnore] public string? AimBone;
+    /// <summary>The spot (world) the current blow is aiming at, valid while <see cref="AimBone"/> is set (debug overlay).</summary>
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> AimVital;
     /// <summary>Pose graph: the pose node the fighter is coming from and the one it is moving to (or is at), as indices
     /// into the weapon's graph (-1: the guard).</summary>
     [YamlIgnore] public int PoseFrom;
