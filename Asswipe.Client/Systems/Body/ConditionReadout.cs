@@ -113,8 +113,6 @@ public static class ConditionReadout
 
         if (!hasReaction || reaction.Dead || reaction.Dying) return;
 
-        if (reaction.Staggering)
-            lines.Add(new("stagger", $"Staggered · {Secs(reaction.StaggerLeft)}", ConditionSeverity.Mild));
 
         if (!reaction.KnockedDown) return;
         if (reaction.Stumbling)

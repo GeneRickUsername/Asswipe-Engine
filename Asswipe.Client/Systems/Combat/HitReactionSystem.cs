@@ -128,7 +128,7 @@ public sealed class HitReactionSystem : EntitySystem
         HitReactionTier tier = ApplyBudget(target, decision);
         Vector3 impulse = SafeNormalize(hit.Direction) * hit.Impulse;
         bool hasRagdoll = target.Has<RagdollComponent>();
-        if (!hasRagdoll && tier >= HitReactionTier.Partial) tier = HitReactionTier.Flinch;
+        if (!hasRagdoll && tier >= HitReactionTier.Knockdown) tier = HitReactionTier.Flinch;
 
         var mode = hasRagdoll ? target.Get<RagdollComponent>().Mode : RagdollMode.Animated;
         if (reaction.Dying)
@@ -177,7 +177,7 @@ public sealed class HitReactionSystem : EntitySystem
         // Every blow to the body below the launch line goes to the ragdoll stumble: the legs step after the push
         // (SIMBICON) instead of the animated lean. How hard it was sets the push and how long the stumble may last.
         float hitSeverity = decision.EffectiveImpulse / MathF.Max(1f, reaction.KnockdownThreshold);
-        if (tier is HitReactionTier.Flinch or HitReactionTier.Partial or HitReactionTier.Knockdown && HitStumble
+        if (tier is HitReactionTier.Flinch or HitReactionTier.Knockdown && HitStumble
             && (!IsHead(hit.Bone) || hitSeverity >= HeadStumbleSeverity)
             && !reaction.KnockedDown && decision.EffectiveImpulse >= StumbleMinImpulse && StumbleBudget(target)
             && (IsHead(hit.Bone) || tier == HitReactionTier.Knockdown || NeedsStep(target, hit.Impulse))
@@ -200,16 +200,6 @@ public sealed class HitReactionSystem : EntitySystem
         {
             case HitReactionTier.Flinch:
                 StartFlinch(target, hit, reaction);
-                break;
-
-            case HitReactionTier.Partial:
-                if (_ragdolls.EnterPartial(target, hit.Bone, decision.ChainDepth, PartialSeconds) > 0)
-                    _ragdolls.QueueImpulse(target, hit.Bone, impulse, hit.Point);
-                else
-                {
-                    tier = HitReactionTier.Flinch;
-                    StartFlinch(target, hit, reaction);
-                }
                 break;
 
             case HitReactionTier.Knockdown:
@@ -272,13 +262,11 @@ public sealed class HitReactionSystem : EntitySystem
         // A flinch spring still running would keep jerking the pose the ragdoll's motors now track.
         _flinches.Remove(target);
         reaction.Stumbling = false; reaction.StumbleTime = 0f;
-        reaction.Staggering = false; reaction.StaggerLeft = 0f; reaction.StaggerPush = Vector3.Zero;
         reaction.RightingTime = 0f; reaction.Righting = 0f; reaction.RightingRoll = false;
         reaction.Struggling = false; reaction.StruggleRest = 0f;
         reaction.Falling = false; reaction.Tripped = false; reaction.Catch = 0f; reaction.TripTime = 0f;
         reaction.StillTime = 0f;
         reaction.DownTime = 0f;
-        reaction.Poise = 0f;
         return true;
     }
 
@@ -690,13 +678,11 @@ public sealed class HitReactionSystem : EntitySystem
             int needed = tier switch
             {
                 HitReactionTier.Knockdown => _ragdolls.BodiesFor(target),
-                HitReactionTier.Partial => _ragdolls.BodiesFor(target, decision.ChainDepth),
                 _ => 0
             };
             bool overBodies = needed > 0 && _ragdolls.TotalDynamicBodies + needed > MaxDynamicBodies;
             bool overCount = !player && (
-                (tier == HitReactionTier.Knockdown && _ragdolls.CountInMode(RagdollMode.Active) >= MaxKnockdowns) ||
-                (tier == HitReactionTier.Partial && _ragdolls.CountInMode(RagdollMode.Partial) >= MaxPartials));
+                (tier == HitReactionTier.Knockdown && _ragdolls.CountInMode(RagdollMode.Active) >= MaxKnockdowns));
             if (!overBodies && !overCount) break;
             tier = HitReactionRules.Downgrade(tier);
         }
@@ -955,7 +941,6 @@ public sealed class HitReactionSystem : EntitySystem
         _rightingBase.Remove(entity);
         reaction.SelfRagdoll = false;
         reaction.StillTime = 0f;
-        reaction.Poise = 0f;
 
         if (_ragdolls.TryGetRootBodyPose(entity, out var pelvis, out _) &&
             _ragdolls.Instances.TryGetValue(entity, out var instance) && instance.RootSlot >= 0 && entity.Has<TransformComponent>())
@@ -1068,7 +1053,6 @@ public sealed class HitReactionSystem : EntitySystem
         reaction.StruggleRest = 0f;
         reaction.RightingTime = 0f;
         reaction.Righting = 0f;
-        reaction.Poise = 0f;
         _ragdolls.ExitRagdoll(entity, 0.4f);
     }
 

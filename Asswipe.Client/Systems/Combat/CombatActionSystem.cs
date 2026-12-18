@@ -137,8 +137,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     }
 
     private static bool Disabled(Entity e) =>
-        (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().Staggering)
-        || (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
+        (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
         || (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead))
         || e.Has<DeadComponent>();
 
@@ -164,7 +163,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (e.Has<HitReactionComponent>())
         {
             ref readonly var hr = ref e.Get<HitReactionComponent>();
-            if (hr.KnockedDown || hr.Stumbling || hr.Staggering || hr.RightingTime > 0f || hr.Dying) return false;
+            if (hr.KnockedDown || hr.Stumbling || hr.RightingTime > 0f || hr.Dying) return false;
         }
         if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>() is { } r && (r.Mode is RagdollMode.Active or RagdollMode.Limp || (r.Mode == RagdollMode.Animated && r.PhysicsWeight > 0.3f)))
             return false;

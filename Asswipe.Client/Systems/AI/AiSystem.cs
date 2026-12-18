@@ -135,10 +135,10 @@ public sealed class AiSystem : EntitySystem
     private static bool OnFloor(Entity e) =>
         !IsDown(e) && (TargetAwarenessSystem.IsDown(e) || (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().KnockedDown));
 
-    /// <summary>Reeling: staggering, stumbling, woozy or getting up, so not able to fight back right now.</summary>
+    /// <summary>Reeling: stumbling, woozy or getting up, so not able to fight back right now.</summary>
     private static bool Reeling(Entity e)
     {
-        if (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { } hr && (hr.Staggering || hr.Stumbling || hr.Dying)) return true;
+        if (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { } hr && (hr.Stumbling || hr.Dying)) return true;
         if (e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>() is { } m && (m.GettingUp || m.Woozy > 0.25f)) return true;
         return e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Staggered;
     }
