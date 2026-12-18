@@ -121,7 +121,6 @@ public sealed partial class CombatActionSystem
 
             case CombatActionState.Windup:
             {
-                StepShuffle(e, ref a);
                 if (a.StateTime < a.StateLength) return true;
                 // Loaded: on into the strike it leads to.
                 var from = Node(w, a.PoseTo);
@@ -195,8 +194,6 @@ public sealed partial class CombatActionSystem
         else
         {
             StartMove(e, ref a, w, index, chained);
-            // Straight out of the pose it is at: no windup, so a kick's step-in goes with the blow.
-            a.LungeExtra += a.Shuffle; a.Shuffle = a.ShuffleDone = 0f;
             Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
             (a.HitThisSwing ??= new List<Entity>()).Clear();
             ForgetTips(e);

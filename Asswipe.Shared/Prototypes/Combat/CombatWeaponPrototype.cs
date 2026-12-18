@@ -336,8 +336,6 @@ public sealed class AttackDefinition
     /// plexus, Low the liver for a hand and the thigh for a foot). "None" keeps the pose's own line.
     /// </summary>
     public string? Aim;
-    /// <summary>Lunge distance during the active window (m).</summary>
-    public float Lunge = 0.2f;
 
     /// <summary>
     /// The limb that lands the blow. During the active window the hit sweep follows this limb (from its shoulder or hip

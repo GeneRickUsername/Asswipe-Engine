@@ -320,7 +320,6 @@ public sealed partial class CombatActionSystem : EntitySystem
                 return;
 
             case CombatActionState.Windup:
-                StepShuffle(e, ref a);
                 if (a.StateTime >= a.StateLength)
                 {
                     var atk = CurrentAttack(weapon, a);
@@ -333,11 +332,9 @@ public sealed partial class CombatActionSystem : EntitySystem
             case CombatActionState.Active:
             {
                 var atk = CurrentAttack(weapon, a);
-                // Held in a bind: the blow is stopped at the contact, so the body neither steps on nor sweeps again.
+                // Held in a bind: the blow is stopped at the contact, so the blow does not sweep again.
                 if (weapon != null && atk != null && a.BindTime <= 0f)
                 {
-                    // Over the window at the rate the strike runs (a blocked blow doesn't carry the body on at full speed).
-                    Lunge(e, (atk.Lunge + (weapon.HasMoves ? a.LungeExtra : 0f)) / MathF.Max(0.01f, AttackChain.Timing(atk).Active) * dt * speed * rate);
                     // Grips, shoves and trips (ClinchSystem) are not blows: nothing is swept for a hit.
                     if (atk.Kind == MoveKind.Strike) Sweep(e, ref a, weapon, atk);
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
@@ -514,13 +511,6 @@ public sealed partial class CombatActionSystem : EntitySystem
     private static Vector3 Facing(in TransformComponent t) => Vector3.Transform(Vector3.UnitZ, t.Rotation);
 
     private static float HeightOf(AttackHeight h) => h switch { AttackHeight.High => 1.5f, AttackHeight.Low => 0.45f, _ => 1.1f };
-
-    private void Lunge(Entity e, float distance)
-    {
-        if (distance <= 0f) return;
-        ref var t = ref e.Get<TransformComponent>();
-        t.Position += (Facing(t) * distance).ToDouble();
-    }
 
     /// <summary>Where the last limb sweep's tip was (per attacker), so the next frame sweeps the arc between.</summary>
     private readonly Dictionary<Entity, Vector3D<double>> _lastTip = new();

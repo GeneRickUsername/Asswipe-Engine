@@ -49,7 +49,7 @@ public static class StrikeTargetingScenarios
     static AttackDefinition Variant(AttackDefinition of, string name, string? aim, string? pose = null) => new()
     {
         Name = name, Stage = PoseStage.Strike, Pose = pose ?? of.Pose.Id!, Legs = of.Legs, Limb = of.Limb, Aim = aim,
-        Time = of.Time, Hold = of.Hold, Lunge = of.Lunge, SpeedScale = of.SpeedScale, DamageScale = of.DamageScale,
+        Time = of.Time, Hold = of.Hold, SpeedScale = of.SpeedScale, DamageScale = of.DamageScale,
         Power = of.Power, Zone = of.Zone, BodyShare = of.BodyShare, Next = new List<string>(),
     };
 

@@ -154,18 +154,7 @@ public sealed partial class CombatActionSystem
         LastMove = (atk.Name, chained);
         float d = NearestOpponent(e, out var target);
         a.StrikeTarget = target;
-        // A move for range (the kick) steps in over its strike to land at the distance its limb reaches (at a body lying on
-        // the floor, a little closer: the kick comes down onto it).
-        float contact = target != Entity.Null && IsDown(target) ? DownContactDistance : RangedContactDistance;
-        a.LungeExtra = atk.HasRange && target != Entity.Null ? Math.Clamp(d - contact - atk.Lunge, 0f, 0.8f) : 0f;
-        // A kick closes the gap with a shuffle: a hop forward on the standing leg while the kicking leg comes up (over the
-        // windup), not a dash during the strike. Most of the lunge moves into it; what is left goes with the strike.
-        a.Shuffle = a.ShuffleDone = 0f;
-        if (atk.Limb is AttackLimb.FootL or AttackLimb.FootR && atk.Kind == MoveKind.Strike)
-        {
-            a.Shuffle = MathF.Min(KickMaxShuffle, a.LungeExtra + atk.Lunge * KickShuffleShare);
-            a.LungeExtra = -atk.Lunge * KickShuffleShare;
-        }
+        // The body does not step in for a blow: a move reaches what it reaches, and the feet step through combat movement.
         LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
         SquareUp(e, target);
         Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
@@ -184,7 +173,7 @@ public sealed partial class CombatActionSystem
     {
         if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) return;
         var atk = w.Moves[index];
-        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, CombatReach(e, w) + 0.25f) + atk.Lunge + a.LungeExtra + a.Shuffle + 0.3f;
+        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, CombatReach(e, w) + 0.25f) + 0.3f;
         if (distance > reach) return;
         var timing = AttackChain.Timing(atk);
         float eta = (timing.Windup + timing.Active * 0.75f) / MathF.Max(0.1f, a.Speed);
@@ -196,40 +185,6 @@ public sealed partial class CombatActionSystem
         LastSignal = (e, target, atk.Name, eta);
     }
 
-    /// <summary>Longest kick shuffle (m), and the share of the kick's own lunge that goes into it.</summary>
-    public float KickMaxShuffle = 0.6f;
-    public float KickShuffleShare = 0.6f;
-    /// <summary>How high (m) the hips rise in the kick's shuffle-hop.</summary>
-    public float KickHopHeight = 0.045f;
-
-    /// <summary>
-    /// The kick's shuffle, one frame of the windup: the body steps in along the facing by the share of
-    /// <see cref="CombatActionComponent.Shuffle"/> the windup has eased through (slow out, quick through the middle, slow
-    /// in), so it hops in as the leg chambers instead of dashing in during the strike.
-    /// </summary>
-    private void StepShuffle(Entity e, ref CombatActionComponent a)
-    {
-        if (a.Shuffle <= 0f || a.State != CombatActionState.Windup) return;
-        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
-        float want = a.Shuffle * t * t * (3f - 2f * t);
-        float step = want - a.ShuffleDone;
-        if (step <= 0f) return;
-        a.ShuffleDone = want;
-        Lunge(e, step);
-    }
-
-    /// <summary>Hip lift (m) of a kick's shuffle-hop now: a single arc over the windup.</summary>
-    public float HopLift(in CombatActionComponent a)
-    {
-        if (a.Shuffle <= 0.02f || a.State != CombatActionState.Windup) return 0f;
-        float t = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
-        return KickHopHeight * MathF.Min(1f, a.Shuffle / 0.3f) * MathF.Sin(MathF.PI * t);
-    }
-
-    /// <summary>Centre-to-centre distance (m) at which a kick lands with the leg out (its lunge makes up the rest).</summary>
-    public float RangedContactDistance = 1.1f;
-    /// <summary>The same for a kick down at a body lying on the floor (to its pelvis).</summary>
-    public float DownContactDistance = 0.65f;
     /// <summary>A body lying this close (m) in front turns any press into a kick at it.</summary>
     public float DownKickRange = 2.4f;
 

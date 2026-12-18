@@ -108,7 +108,7 @@ public sealed partial class PoseGraphEditorSystem
     private static void CopyStrike(AttackDefinition src, AttackDefinition dst)
     {
         dst.Input = src.Input; dst.Direction = src.Direction; dst.Limb = src.Limb; dst.Aim = src.Aim; dst.Height = src.Height;
-        dst.SpeedScale = src.SpeedScale; dst.DamageScale = src.DamageScale; dst.Lunge = src.Lunge; dst.Power = src.Power;
+        dst.SpeedScale = src.SpeedScale; dst.DamageScale = src.DamageScale; dst.Power = src.Power;
         dst.Zone = src.Zone; dst.BodyShare = src.BodyShare; dst.MinRange = src.MinRange; dst.MaxRange = src.MaxRange;
         dst.Hold = src.Hold;
     }
