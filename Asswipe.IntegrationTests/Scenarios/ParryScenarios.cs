@@ -479,6 +479,9 @@ public static class ParryScenarios
             $"disarm [{combat.LastDisarm}], disarms {combat.Disarms}, ripostes {combat.Ripostes}, player #{p.Id}, foe #{foe.Id}, the bind ended ({foe.Get<CombatActionComponent>().BindTime:0.00})");
 
         // ------------------------------------------------------------------ world interaction: a weapon on the floor is taken within reach
+        // The wielded weapon fills a hand: put it away first so the hands are free.
+        combat.RequestStow(p);
+        for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
         {
             var at = combat.Proto.SpawnFromPrototype("WarHammerItem");
             var far = combat.Proto.SpawnFromPrototype("WarHammerItem");

@@ -13,12 +13,14 @@ public struct HandsComponent : IComponent
     public Entity RightHand;
     public Entity HeldLeft;
     public Entity HeldRight;
+    /// <summary>The item the fighter fights with (the weapon in hand), held in the hand or hands it needs.</summary>
+    public Entity Wielded;
     public bool Resolved;
 
     public HandsComponent()
     {
         LeftHand = Entity.Null; RightHand = Entity.Null;
-        HeldLeft = Entity.Null; HeldRight = Entity.Null;
+        HeldLeft = Entity.Null; HeldRight = Entity.Null; Wielded = Entity.Null;
         Resolved = false;
     }
 }
