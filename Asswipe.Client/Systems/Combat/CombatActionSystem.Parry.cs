@@ -361,8 +361,9 @@ public sealed partial class CombatActionSystem
     private Vector3D<double> BindPointOf(Entity attacker, Entity defender, float axle, Vector3D<double> fallback)
     {
         if (!attacker.Has<TransformComponent>() || !defender.Has<TransformComponent>()) return fallback;
-        var from = BodyPosition(attacker, attacker.Get<TransformComponent>());
-        var to = BodyPosition(defender, defender.Get<TransformComponent>());
+        // A body's position is at its feet: the line between the two is taken at each one's weapon-hand height instead.
+        var from = BodyPosition(attacker, attacker.Get<TransformComponent>()) + HandLift(attacker);
+        var to = BodyPosition(defender, defender.Get<TransformComponent>()) + HandLift(defender);
         var line = to - from;
         double separation = line.Length;
         if (separation < 1e-4) return fallback;
@@ -374,6 +375,20 @@ public sealed partial class CombatActionSystem
             return new Vector3D<double>(onBlade.X, onBlade.Y, onBlade.Z);
         }
         return ideal;
+    }
+
+    /// <summary>How high above the feet a bind is taken when the fighter's weapon hand cannot be measured (m).</summary>
+    public const float BindDefaultHeight = 1.1f;
+
+    /// <summary>Up from the feet to where the fighter holds its weapon (its grip, else <see cref="BindDefaultHeight"/>).</summary>
+    private Vector3D<double> HandLift(Entity e)
+    {
+        var t = e.Get<TransformComponent>();
+        Vector3 up = Up(t);
+        float h = BindDefaultHeight;
+        if (TryBladeSegment(e, out var grip, out _, out _, out _))
+            h = Math.Clamp(Vector3.Dot((grip.ToDouble() - t.Position).ToFloat(), up), 0.4f, 1.8f);
+        return (up * h).ToDouble();
     }
 
     /// <summary>How many binds ended in a riposte or a disarm (for the tests and the overlay).</summary>
