@@ -480,8 +480,21 @@ public static class ParryScenarios
             int carriedBefore = combat.CarriedWeapons(p).Count;
             bool taken = combat.TryPickUp(p, at);
             bool carried = combat.CarriedWeapons(p).Count == carriedBefore + 1 && combat.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
-            Report.Check("world.pickup", seen && !farTaken && taken && carried && !SkeletonHierarchy.IsAlive(at) && SkeletonHierarchy.IsAlive(far),
+            Report.Check("world.pickup", seen && !farTaken && taken && carried && !at.Has<FloorItemComponent>() && far.Has<FloorItemComponent>(),
                 $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}");
+            // Hands: the two-handed hammer fills both, so a knife on the floor cannot be taken until it is let go.
+            var knife = combat.Proto.SpawnFromPrototype("KnifeItem");
+            var plank = combat.Proto.SpawnFromPrototype("SwordItem");
+            knife.Add(new FloorItemComponent()); plank.Add(new FloorItemComponent());
+            knife.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.4, 0, 0);
+            plank.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.4, 0, 0.2);
+            bool bothHeld = combat.FreeHands(p) == 0 && combat.HeldIn(p, true) == at && combat.HeldIn(p, false) == at;
+            bool full = !combat.TryPickUp(p, knife);
+            combat.LetGo(p, at);
+            bool grabbed = combat.TryPickUp(p, knife) && combat.TryPickUp(p, plank) && combat.FreeHands(p) == 0;
+            bool plain = CombatActionSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
+            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !CombatActionSystem.IsImprovised(knife),
+                $"two-handed fills both {bothHeld}, hands full refuses {full}, let go then two one-handers {grabbed}, a bare item is improvised {plain}");
             if (SkeletonHierarchy.IsAlive(far)) ScenarioApp.C.World.Destroy(far);
         }
 

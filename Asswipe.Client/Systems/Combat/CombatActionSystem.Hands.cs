@@ -1,0 +1,82 @@
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Combat;
+
+namespace Asswipe.Client.Systems.Combat;
+
+/// <summary>
+/// The hands: what each hand of a body holds. A hand holds any item entity; one with a weapon component (<c>WeaponItem</c>)
+/// fights with that weapon's data, anything else is an improvised weapon. A two-handed weapon takes both hands.
+/// </summary>
+public sealed partial class CombatActionSystem
+{
+    private readonly Dictionary<string, Entity> _handBones = new(StringComparer.Ordinal);
+
+    /// <summary>Adds the body's hands and links them to the hand bones on first use; clears hands whose item is gone.</summary>
+    private void EnsureHands(Entity e)
+    {
+        if (!e.Has<HandsComponent>()) AddComponent(e, new HandsComponent());
+        ref var h = ref e.Get<HandsComponent>();
+        if (!h.Resolved)
+        {
+            SkeletonHierarchy.BuildBoneNameMap(e, _handBones);
+            if (_handBones.TryGetValue("hand.L", out var l)) h.LeftHand = l;
+            if (_handBones.TryGetValue("hand.R", out var r)) h.RightHand = r;
+            h.Resolved = true;
+        }
+        // Whatever was held and has since been destroyed leaves the hand empty.
+        if (h.HeldLeft != Entity.Null && !SkeletonHierarchy.IsAlive(h.HeldLeft)) h.HeldLeft = Entity.Null;
+        if (h.HeldRight != Entity.Null && !SkeletonHierarchy.IsAlive(h.HeldRight)) h.HeldRight = Entity.Null;
+    }
+
+    /// <summary>How many hands hold nothing (0 to 2).</summary>
+    public int FreeHands(Entity e)
+    {
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        return (h.HeldLeft == Entity.Null ? 1 : 0) + (h.HeldRight == Entity.Null ? 1 : 0);
+    }
+
+    /// <summary>The item a hand holds (left or right), or Entity.Null.</summary>
+    public Entity HeldIn(Entity e, bool left)
+    {
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        return left ? h.HeldLeft : h.HeldRight;
+    }
+
+    /// <summary>Whether an item fights as an improvised weapon: it has no weapon component of its own.</summary>
+    public static bool IsImprovised(Entity item) => SkeletonHierarchy.IsAlive(item) && !item.Has<WeaponItemComponent>();
+
+    /// <summary>Hands an item needs: two for a two-handed weapon, one for anything else.</summary>
+    private int HandsNeeded(Entity item) =>
+        item.Has<WeaponItemComponent>() && Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) is { TwoHanded: true } ? 2 : 1;
+
+    /// <summary>Takes an item in hand (the right first); false when there are not enough free hands.</summary>
+    public bool Grab(Entity e, Entity item)
+    {
+        if (!SkeletonHierarchy.IsAlive(item)) return false;
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        if (h.HeldLeft == item || h.HeldRight == item) return true;
+        int need = HandsNeeded(item);
+        if (FreeHands(e) < need) return false;
+        if (need == 2) { h.HeldLeft = item; h.HeldRight = item; }
+        else if (h.HeldRight == Entity.Null) h.HeldRight = item;
+        else h.HeldLeft = item;
+        return true;
+    }
+
+    /// <summary>Lets go of an item (it stays where it is held until the caller moves it); false when it was not in hand.</summary>
+    public bool LetGo(Entity e, Entity item)
+    {
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        bool had = false;
+        if (h.HeldLeft == item) { h.HeldLeft = Entity.Null; had = true; }
+        if (h.HeldRight == item) { h.HeldRight = Entity.Null; had = true; }
+        return had;
+    }
+}
