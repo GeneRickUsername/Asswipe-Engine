@@ -17,6 +17,7 @@ public struct UiVertex
     public Vector4 BorderColor;  // Location 3: linear RGBA
     public Vector4 Shape;        // Location 4: xy = pixel offset from rect centre, zw = rect half-size
     public Vector4 Params;       // Location 5: x = corner radius, y = border thickness, z = mode (0 shape, 1 textured/glyph)
+    public Vector4 Clip;         // Location 6: pixel clip rect (x0, y0, x1, y1); fragments outside are discarded
 
     public const float ModeShape = 0f;
     public const float ModeTextured = 1f;
@@ -41,6 +42,7 @@ public struct UiVertex
             new() { Binding = 0, Location = 3, Format = Format.R32G32B32A32Sfloat, Offset = (uint)Marshal.OffsetOf<UiVertex>(nameof(BorderColor)) },
             new() { Binding = 0, Location = 4, Format = Format.R32G32B32A32Sfloat, Offset = (uint)Marshal.OffsetOf<UiVertex>(nameof(Shape)) },
             new() { Binding = 0, Location = 5, Format = Format.R32G32B32A32Sfloat, Offset = (uint)Marshal.OffsetOf<UiVertex>(nameof(Params)) },
+            new() { Binding = 0, Location = 6, Format = Format.R32G32B32A32Sfloat, Offset = (uint)Marshal.OffsetOf<UiVertex>(nameof(Clip)) },
         };
     }
 }
