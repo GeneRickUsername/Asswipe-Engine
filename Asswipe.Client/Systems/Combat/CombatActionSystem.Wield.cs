@@ -1,6 +1,9 @@
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.Combat;
@@ -59,5 +62,55 @@ public sealed partial class CombatActionSystem
     public void RequestStow(Entity e)
     {
         if (e.Has<CombatActionComponent>()) e.Get<CombatActionComponent>().Intent.SwapTo = -1;
+    }
+
+    /// <summary>How close a character must be to a floor item to take it (metres).</summary>
+    public const float PickupReach = 1.2f;
+
+    private static readonly QueryDescription FloorWeapons = new QueryDescription().WithAll<FloorItemComponent, WeaponItemComponent, TransformComponent>();
+
+    /// <summary>The nearest weapon lying on the floor within <paramref name="maxDistance"/> of the fighter, and how far it is.</summary>
+    public bool NearestFloorWeapon(Entity e, double maxDistance, out Entity item, out double distance)
+    {
+        var at = BodyPosition(e, e.Get<TransformComponent>());
+        Entity found = Entity.Null;
+        double best = maxDistance;
+        Core.World.Query(in FloorWeapons, (Entity it, ref TransformComponent t) =>
+        {
+            double d = (t.Position - at).Length;
+            if (d < best) { best = d; found = it; }
+        });
+        item = found;
+        distance = best;
+        return found != Entity.Null;
+    }
+
+    /// <summary>Adds a weapon to what the fighter carries (a full magazine / all copies).</summary>
+    public void CarryWeapon(Entity e, string weaponId)
+    {
+        if (!e.Has<LoadoutComponent>() || Proto.TryIndex<CombatWeaponPrototype>(weaponId) is not { } w) return;
+        ref var l = ref e.Get<LoadoutComponent>();
+        l.Slots.Add(weaponId);
+        if (!l.Initialized) return;
+        int n = w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
+        Array.Resize(ref l.Counts, l.Slots.Count);
+        Array.Resize(ref l.Thrown, l.Slots.Count);
+        l.Counts![^1] = n;
+    }
+
+    /// <summary>
+    /// Interacts with a weapon on the floor: within <see cref="PickupReach"/> it is taken (removed from the world, carried and
+    /// drawn); further away nothing happens and the caller walks closer. True when it was taken.
+    /// </summary>
+    public bool TryPickUp(Entity e, Entity item)
+    {
+        if (!SkeletonHierarchy.IsAlive(item) || !item.Has<FloorItemComponent>() || !item.Has<WeaponItemComponent>()) return false;
+        if ((item.Get<TransformComponent>().Position - BodyPosition(e, e.Get<TransformComponent>())).Length > PickupReach) return false;
+        string id = item.Get<WeaponItemComponent>().Weapon;
+        if (Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
+        Core.World.Destroy(item);
+        CarryWeapon(e, id);
+        RequestDraw(e, id);
+        return true;
     }
 }

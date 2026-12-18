@@ -53,6 +53,7 @@ public sealed class ParryTests : IClassFixture<ParryRun>
     [Fact] public void FistOnBladeIsCut() => _run.Assert("clash.fist-on-edge");
     [Fact] public void FistsBruiseEachOther() => _run.Assert("clash.fist-on-fist");
     [Fact] public void WeaponDataLivesOnItsEntity() => _run.Assert("weapon.entity-data");
+    [Fact] public void FloorWeaponIsTakenWithinReach() => _run.Assert("world.pickup");
     [Fact] public void HammerBreaksAHand() => _run.Assert("clash.hammer-on-hand");
 
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }

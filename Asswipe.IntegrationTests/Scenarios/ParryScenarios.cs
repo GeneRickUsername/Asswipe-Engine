@@ -13,6 +13,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
@@ -465,6 +466,24 @@ public static class ParryScenarios
         Report.Check("bind.contest-turns", contestBound && maxAxle > 0.05f, $"bound {contestBound}, the stronger pusher turned the bind {maxAxle:0.00} rad");
         Report.Check("bind.disarm", contestBound && combat.Disarms > 0 && foe.Get<CombatActionComponent>().BindTime <= 0f,
             $"disarm [{combat.LastDisarm}], disarms {combat.Disarms}, ripostes {combat.Ripostes}, player #{p.Id}, foe #{foe.Id}, the bind ended ({foe.Get<CombatActionComponent>().BindTime:0.00})");
+
+        // ------------------------------------------------------------------ world interaction: a weapon on the floor is taken within reach
+        {
+            var at = combat.Proto.SpawnFromPrototype("WarHammerItem");
+            var far = combat.Proto.SpawnFromPrototype("WarHammerItem");
+            at.Add(new FloorItemComponent()); far.Add(new FloorItemComponent());
+            var here = p.Get<TransformComponent>().Position;
+            at.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.5, 0, 0);
+            far.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(8, 0, 0);
+            bool seen = combat.NearestFloorWeapon(p, 3.0, out var nearest, out _) && nearest == at;
+            bool farTaken = combat.TryPickUp(p, far);
+            int carriedBefore = combat.CarriedWeapons(p).Count;
+            bool taken = combat.TryPickUp(p, at);
+            bool carried = combat.CarriedWeapons(p).Count == carriedBefore + 1 && combat.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
+            Report.Check("world.pickup", seen && !farTaken && taken && carried && !SkeletonHierarchy.IsAlive(at) && SkeletonHierarchy.IsAlive(far),
+                $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}");
+            if (SkeletonHierarchy.IsAlive(far)) ScenarioApp.C.World.Destroy(far);
+        }
 
         // ------------------------------------------------------------------ no knockdown: a floor-level blow is a hard stumble
         Sys<DamageSystem>().Restore(p);

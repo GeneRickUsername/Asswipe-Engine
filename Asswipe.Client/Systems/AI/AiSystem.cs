@@ -240,6 +240,7 @@ public sealed class AiSystem : EntitySystem
             }
             SetBlock(e, false);
             LastView[e] = (ai.Look, false);
+            if (hasAction) SeekWeapon(e, ref ai, ref move, t, up, dt);
             return;
         }
 
@@ -363,6 +364,27 @@ public sealed class AiSystem : EntitySystem
             if (rank < bestRank) { bestRank = rank; best = id; }
         }
         if (best != null) _combat.RequestDraw(e, best);
+    }
+
+    /// <summary>
+    /// Wants a weapon (bare-handed, nothing carried): looks over a weapon lying on the floor in view, and if it is within
+    /// reach takes it, else turns and walks closer to it.
+    /// </summary>
+    private void SeekWeapon(Entity e, ref AiComponent ai, ref CombatMovementComponent move, in TransformComponent t, Vector3 up, float dt)
+    {
+        if (!ai.DrawWeapons || !e.Has<LoadoutComponent>() || _combat.IsArmed(e) || _combat.CarriedWeapons(e).Count > 0) return;
+        if (!_combat.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
+        if (_combat.TryPickUp(e, item)) return;
+        Vector3 to = (item.Get<TransformComponent>().Position - t.Position).ToFloat();
+        to -= up * Vector3.Dot(to, up);
+        float dist = to.Length();
+        if (dist < 1e-3f) return;
+        Vector3 dir = to / dist;
+        float turn = LaneMath.WrapAngle(CombatMovementSystem.YawOf(up, dir) - move.Yaw);
+        move.Yaw = LaneMath.WrapAngle(move.Yaw + Math.Clamp(turn, -ai.TurnRate * MathF.PI / 180f * dt, ai.TurnRate * MathF.PI / 180f * dt));
+        Vector3 fwd = CombatMovementSystem.Forward(up, move.Yaw);
+        Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up));
+        move.Intent.Move = new Vector2(Vector3.Dot(dir, right), Vector3.Dot(dir, fwd)) * MathF.Cos(MathF.Min(MathF.Abs(turn), MathF.PI * 0.5f));
     }
 
     /// <summary>A gap between blows in [min, max], shortened by up to half by the brain's aggression.</summary>

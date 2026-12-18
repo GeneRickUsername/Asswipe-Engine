@@ -28,6 +28,7 @@ public sealed class InteractionMenuSystem : EntitySystem
 
     [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
 
+    private readonly List<Entity> _floor = new();
     private Entity _menu = Entity.Null;
     private readonly Entity[] _lines = new Entity[6];
 
@@ -60,8 +61,16 @@ public sealed class InteractionMenuSystem : EntitySystem
         var carried = _combat.CarriedWeapons(player);
         string? held = _combat.WieldedId(player);
         int inHand = carried.FindIndex(c => c.Id == held);
+        // A weapon lying within reach is offered too.
+        _floor.Clear();
+        var floorNames = new List<string>();
+        if (_combat.NearestFloorWeapon(player, Asswipe.Client.Systems.Combat.CombatActionSystem.PickupReach, out var near, out _))
+        {
+            _floor.Add(near);
+            floorNames.Add(near.Get<WeaponItemComponent>().Weapon);
+        }
         Entries.Clear();
-        Entries.AddRange(InteractionMenu.Build(carried.Select(c => (c.Id, c.DrawSeconds)).ToList(), inHand));
+        Entries.AddRange(InteractionMenu.Build(carried.Select(c => (c.Id, c.DrawSeconds)).ToList(), inHand, floorNames));
 
         for (int i = 0; i < _lines.Length; i++)
         {
@@ -73,6 +82,8 @@ public sealed class InteractionMenuSystem : EntitySystem
         {
             if (!InputActions.IsPressed(KeyActions[key])) continue;
             if (InteractionMenu.Pick(Entries, key) is not int target) continue;
+            int floorIndex = InteractionMenu.FloorIndex(target);
+            if (floorIndex >= 0) { if (floorIndex < _floor.Count) _combat.TryPickUp(player, _floor[floorIndex]); continue; }
             if (target < 0) _combat.RequestStow(player);
             else _combat.RequestDraw(player, carried[target].Id);
         }
