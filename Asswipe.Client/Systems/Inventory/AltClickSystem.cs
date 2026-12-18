@@ -9,19 +9,23 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Inventory;
 
 /// <summary>
 /// Alt takes the mouse: while it is held a click is an interaction, not an attack. Clicking a thing on the floor within
-/// arm's reach takes it in the active hand (a free hand is needed); clicking nothing puts away what is in hand, or draws
-/// the first weapon carried when the hands are empty. X switches the active hand. The same operations the AI uses
+/// arm's reach takes it in the active hand (a free hand is needed); a worn container (belt, holster) puts the weapon in hand away, or draws what it holds when the hand is empty; clicking
+/// nothing does nothing. X switches the active hand. The same operations the AI uses
 /// (<see cref="Asswipe.Client.Systems.Combat.CombatActionSystem.TryPickUp"/>, draw and stow), with no menu.
 /// </summary>
 public sealed class AltClickSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -59;
+
+    /// <summary>How near (m) the cursor's line must pass to a worn slot to pick it.</summary>
+    public const float WornRadius = 0.3f;
 
     /// <summary>How near (m) the cursor's line must pass to an item to pick it.</summary>
     public const float ClickRadius = 0.6f;
@@ -52,7 +56,8 @@ public sealed class AltClickSystem : EntitySystem
         if (!click) return;
 
         Entity target = Entity.Null;
-        if (EditorViewport.TryMouseRay(out var origin, out var dir))
+        bool haveRay = EditorViewport.TryMouseRay(out var origin, out var dir);
+        if (haveRay)
         {
             float best = ClickRadius;
             Core.World.Query(in FloorItems, (Entity it, ref TransformComponent t) =>
@@ -65,8 +70,39 @@ public sealed class AltClickSystem : EntitySystem
             });
         }
         if (target != Entity.Null) { _combat.TryPickUp(player, target); return; }
+        // A worn container (a belt slot, a holster): click it with a weapon in hand to put the weapon away, or with an empty
+        // hand to draw what it holds. Clicking nothing does nothing.
+        if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) UseWornSlot(player, slot);
+    }
+
+    private bool WornSlotUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out int slotIndex)
+    {
+        slotIndex = -1;
+        if (!player.Has<HolsterComponent>() || !player.Has<TransformComponent>()) return false;
+        var rot = player.Get<TransformComponent>().Rotation;
+        var slots = player.Get<HolsterComponent>().Slots;
+        float best = WornRadius;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i];
+            if (!Asswipe.Client.Systems.Combat.HolsterSystem.TryBone(player, string.IsNullOrWhiteSpace(slot.Bone) ? "hips" : slot.Bone, out var bone)) continue;
+            var at = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation() + Vector3.Transform(slot.Position, rot).ToDouble();
+            Vector3 rel = (at - origin).ToFloat();
+            if (Vector3.Dot(rel, dir) < 0f) continue;
+            float miss = Vector3.Cross(dir, rel).Length();
+            if (miss < best) { best = miss; slotIndex = i; }
+        }
+        return slotIndex >= 0;
+    }
+
+    private void UseWornSlot(Entity player, int slotIndex)
+    {
         if (_combat.IsArmed(player)) { _combat.RequestStow(player); return; }
-        var carried = _combat.CarriedWeapons(player);
-        if (carried.Count > 0) _combat.RequestDraw(player, carried[0].Id);
+        // Empty hand: draw the weapon this slot holds.
+        ref var l = ref player.Get<LoadoutComponent>();
+        var assigned = player.Get<HolsterComponent>().Assigned;
+        if (assigned == null) return;
+        for (int i = 0; i < l.Slots.Count && i < assigned.Length; i++)
+            if (assigned[i] == slotIndex && l.Slots[i].Id is { } id) { _combat.RequestDraw(player, id); return; }
     }
 }
