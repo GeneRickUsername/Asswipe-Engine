@@ -209,8 +209,12 @@ public static class ParryScenarios
                 // The Hammer's data lives on its item entity (a CombatWeapon component) and registers as the combat weapon.
                 var hammer = ScenarioApp.C.PrototypeManager.TryIndex<CombatWeaponPrototype>("Hammer");
                 bool onEntity = ScenarioApp.C.PrototypeManager.TryGetEntityPrototype("HammerItem")?.Components.ContainsKey("CombatWeapon") == true;
-                Report.Check("weapon.entity-data", onEntity && hammer != null && hammer.TwoHanded && hammer.Kind == WeaponKind.Blunt && hammer.PoseGraph.Count == 6 && Math.Abs(hammer.MassKg - 5f) < 1e-3f,
-                    $"hammer from its entity: {(hammer == null ? "missing" : $"{hammer.Kind}, two-handed {hammer.TwoHanded}, {hammer.PoseGraph.Count} graph nodes, {hammer.MassKg} kg")}, on entity {onEntity}");
+                var war = ScenarioApp.C.PrototypeManager.TryIndex<CombatWeaponPrototype>("WarHammer");
+                bool shared = hammer != null && war != null && hammer.Graph == "HammerGraph" && war.Graph == "HammerGraph"
+                    && hammer.PoseGraph.Count == 6 && war.PoseGraph.Count == 6 && !ReferenceEquals(hammer.PoseGraph[0], war.PoseGraph[0])
+                    && war.MassKg > hammer.MassKg && war.PoseGraph[1].Pose == hammer.PoseGraph[1].Pose;
+                Report.Check("weapon.entity-data", onEntity && hammer != null && hammer.TwoHanded && hammer.Kind == WeaponKind.Blunt && Math.Abs(hammer.MassKg - 5f) < 1e-3f && shared,
+                    $"hammer from its entity: {(hammer == null ? "missing" : $"{hammer.Kind}, two-handed {hammer.TwoHanded}, {hammer.PoseGraph.Count} graph nodes, {hammer.MassKg} kg")}, on entity {onEntity}; war hammer {(war == null ? "missing" : $"{war.MassKg} kg")} shares the graph with its own copy of the nodes: {shared}");
             }
             Report.Check("clash.hammer-on-hand", hammerOnHand.DefenderBlunt > 5f && hammerOnHand.AttackerWear > 0f, $"a hammer on a hand: {hammerOnHand.DefenderBlunt:0.0} bludgeon damage to the hand");
         }
