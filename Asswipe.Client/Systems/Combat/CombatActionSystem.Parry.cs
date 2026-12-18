@@ -376,20 +376,29 @@ public sealed partial class CombatActionSystem
     private Vector3D<double> BindPointOf(Entity attacker, Entity defender, float axle, Vector3D<double> fallback)
     {
         if (!attacker.Has<TransformComponent>() || !defender.Has<TransformComponent>()) return fallback;
-        // A body's position is at its feet: the line between the two is taken at each one's weapon-hand height instead.
-        var from = BodyPosition(attacker, attacker.Get<TransformComponent>()) + HandLift(attacker);
-        var to = BodyPosition(defender, defender.Get<TransformComponent>()) + HandLift(defender);
+        // The axis is the line between the two fighters' grips (a bare hand's own height when nothing is held).
+        var from = GripOf(attacker);
+        var to = GripOf(defender);
         var line = to - from;
         double separation = line.Length;
         if (separation < 1e-4) return fallback;
-        // The contest does not slide the bind along the blade: the bind sits midway between the bodies and is swung to one side,
-        // around the vertical axis through them, toward the loser's side (the blade that is on top pushes the other across).
+        // The contest does not slide the bind along a blade: it sits midway between the grips and is turned to one side,
+        // around the vertical through that point, toward the loser's side (the blade that is on top pushes the other across).
         var (fromAttacker, _) = BindRules.Location((float)separation, 0f);
         var dir = line / separation;
         var side = Silk.NET.Maths.Vector3D.Cross(Up(attacker.Get<TransformComponent>()).ToDouble(), dir);
+        if (side.LengthSquared < 1e-9) side = Silk.NET.Maths.Vector3D.Cross(new Vector3D<double>(0, 1, 0), dir);
+        if (side.LengthSquared > 1e-9) side = side / side.Length;
         double swing = Math.Clamp(axle / BindRules.AxleLimit, -1f, 1f) * Math.Min(BindSwingMax, separation * 0.4);
         var ideal = from + dir * fromAttacker + side * swing;
         return ideal;
+    }
+
+    /// <summary>Where a fighter holds its weapon (world): the grip, else its body's position at hand height.</summary>
+    private Vector3D<double> GripOf(Entity e)
+    {
+        if (TryBladeSegment(e, out var grip, out _, out _, out _)) return grip.ToDouble();
+        return BodyPosition(e, e.Get<TransformComponent>()) + HandLift(e);
     }
 
     /// <summary>The most the bind swings to either side of the line between the bodies (m).</summary>
