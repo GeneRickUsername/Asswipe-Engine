@@ -8,3 +8,18 @@
     size: Small
   - type: WeaponItem
     weapon: ThrowingKnives
+  - type: CombatWeapon
+    id: ThrowingKnives
+    kind: Throwable
+    damageType: Blade
+    massKg: 0.25
+    swingSpeed: 13
+    baseDamage: 25
+    sharpness: 0.9
+    reach: 0.9
+    drawTime: 0.1
+    throwSpeed: 18
+    count: 6
+    throwable: true
+    guardStrength: 8
+    graph: ThrowingKnivesGraph

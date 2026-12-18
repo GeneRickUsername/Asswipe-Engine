@@ -1,0 +1,7 @@
+# The pose graph the RoundShield fights from. A weapon names it with graph: RoundShieldGraph in its CombatWeapon component.
+- type: combatGraph
+  id: RoundShieldGraph
+  poseGraph:
+  - { name: Guard, stage: Guard, pose: Atk_Guard, time: 0.2, next: [Bash, BashWindup] }
+  - { name: BashWindup, stage: Windup, pose: Atk_BashWindup, time: 0.12, next: [Bash] }
+  - { name: Bash, stage: Strike, pose: Atk_Bash, time: 0.1, hold: 0.06, aim: None, lunge: 0.35, limb: HandL, times: { Guard: 0.24 }, next: [] }

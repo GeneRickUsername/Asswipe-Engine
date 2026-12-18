@@ -8,3 +8,20 @@
     size: Large
   - type: WeaponItem
     weapon: RoundShield
+  - type: CombatWeapon
+    id: RoundShield
+    kind: Shield
+    damageType: Blunt
+    massKg: 4
+    swingSpeed: 5
+    baseDamage: 8
+    reach: 0.9
+    drawTime: 0.3
+    guardArcDegrees: 140
+    guardAbsorb: 0.85
+    guardStrength: 60
+    parryWindow: 0.15
+    shieldLayers:
+    - { material: MildSteel, thicknessMm: 2.5 }
+    - { material: Wood, thicknessMm: 18 }
+    graph: RoundShieldGraph
