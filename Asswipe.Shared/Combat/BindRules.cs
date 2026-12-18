@@ -40,13 +40,13 @@ public static class BindRules
 
     /// <summary>
     /// One step of the contest: the bind turns about the axle toward the weaker fighter by the push difference, in radians
-    /// per second scaled by <paramref name="dt"/>. Positive favours the first fighter. A fighter not pressing (M1 up)
+    /// per second (one radian per second per unit of push difference) scaled by <paramref name="dt"/>. Positive favours the first fighter. A fighter not pressing (M1 up)
     /// puts in no push.
     /// </summary>
     public static float AxleStep(float pushA, bool pressingA, float pushB, bool pressingB, float dt)
     {
         float a = pressingA ? pushA : 0f, b = pressingB ? pushB : 0f;
-        return (a - b) * 0.05f * dt;
+        return (a - b) * dt;
     }
 
     /// <summary>The bind may turn this far (radians) either way before it reaches its limit.</summary>

@@ -383,6 +383,70 @@ public static class ParryScenarios
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");
 
+        // ------------------------------------------------------------------ riposte: the one ahead in the bind presses heavy and ends it
+        swordGap = spot + ahead * 2.0f;
+        for (float t = 0; t < 2f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+        Sys<DamageSystem>().Restore(p);
+        foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
+        bool ripBound = false, ripAsked = false, ripEnded = false;
+        float ripAxle = 0f;
+        for (float t = 0; t < 6f && !ripEnded; t += ScenarioApp.LastDelta)
+        {
+            Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
+            p.Get<CombatActionComponent>().Intent.Block = true;
+            ref var fr = ref foe.Get<CombatActionComponent>();
+            if (!ripBound && fr.BindTime <= 0f && fr.State == CombatActionState.Idle) fr.Intent.Heavy = true;
+            if (fr.BindTime > 0f)
+            {
+                ripBound = true;
+                foe.Get<AttributesComponent>().Strength = 2001;
+                fr.Intent.AttackHeld = true;
+                if (fr.BindAxle > 0.1f && !ripAsked) { ripAsked = true; ripAxle = fr.BindAxle; fr.Intent.Heavy = true; }
+            }
+            yield return null;
+            ripEnded = ripAsked && foe.Get<CombatActionComponent>().BindTime <= 0f;
+        }
+        Report.Check("bind.riposte", ripBound && ripAsked && ripEnded && p.Get<LoadoutComponent>().Current == 0,
+            $"bound {ripBound}, the leader asked for a riposte at {ripAxle:0.00} rad, the bind ended {ripEnded}, the loser kept its sword (slot {p.Get<LoadoutComponent>().Current})");
+        foe.Get<CombatActionComponent>().Intent.AttackHeld = false;
+        foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
+
+        // ------------------------------------------------------------------ bind contest: a stronger pusher turns the bind and disarms
+        // Settle: let any leftover bind or swing finish with the fighters held well apart, then close in again.
+        foe.Get<CombatActionComponent>().Intent.AttackHeld = false;
+        foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
+        for (float t = 0; t < 3f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, spot + ahead * 5f, yaw + MathF.PI); yield return null; }
+        swordGap = spot + ahead * 2.0f;
+        for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+        Sys<DamageSystem>().Restore(p);
+                int contestBefore = combat.ParryCount;
+        float maxAxle = 0f;
+        var contestTrace = new System.Text.StringBuilder();
+        bool contestBound = false;
+        for (float t = 0; t < 6f; t += ScenarioApp.LastDelta)
+        {
+            Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
+            p.Get<CombatActionComponent>().Intent.Block = true;
+            // Swing only when idle and unbound (a heavy press inside a bind is a riposte request).
+            if (!contestBound && foe.Get<CombatActionComponent>().BindTime <= 0f && foe.Get<CombatActionComponent>().State == CombatActionState.Idle) foe.Get<CombatActionComponent>().Intent.Heavy = true;
+            if (foe.Get<CombatActionComponent>().BindTime > 0f)
+            {
+                // The parry holds as it is; then the foe, now far the stronger, pushes (the player's own input would override held buttons).
+                contestBound = true;
+                foe.Get<AttributesComponent>().Strength = 2001;
+                foe.Get<CombatActionComponent>().Intent.AttackHeld = true;
+            }
+            yield return null;
+            maxAxle = MathF.Max(maxAxle, foe.Get<CombatActionComponent>().BindAxle);
+            if (contestTrace.Length < 600 && contestBound) contestTrace.Append($"{t:0.00}:{foe.Get<CombatActionComponent>().BindTime:0.00}/{foe.Get<CombatActionComponent>().BindAxle:0.00}/{p.Get<CombatActionComponent>().BindTime:0.00} ");
+        }
+        for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+        Report.Info($"contest trace (t:foeBind/axle/playerBind) {contestTrace}, strength {AttributesComponent.StrengthOf(foe):0.00} vs {AttributesComponent.StrengthOf(p):0.00}");
+        Report.Info($"contest: parries +{combat.ParryCount - contestBefore}, foe state {foe.Get<CombatActionComponent>().State}, foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, player weapon {combat.CurrentWeapon(p)?.ID ?? "none"}, gap {Vector3.Distance(Pos(foe), Pos(p)):0.00}");
+        Report.Check("bind.contest-turns", contestBound && maxAxle > 0.05f, $"bound {contestBound}, the stronger pusher turned the bind {maxAxle:0.00} rad");
+        Report.Check("bind.disarm", contestBound && combat.Disarms > 0 && foe.Get<CombatActionComponent>().BindTime <= 0f,
+            $"disarm [{combat.LastDisarm}], disarms {combat.Disarms}, ripostes {combat.Ripostes}, player #{p.Id}, foe #{foe.Id}, the bind ended ({foe.Get<CombatActionComponent>().BindTime:0.00})");
+
         // ------------------------------------------------------------------ no knockdown: a floor-level blow is a hard stumble
         Sys<DamageSystem>().Restore(p);
         Sys<BodySystem>().Restore(p);
