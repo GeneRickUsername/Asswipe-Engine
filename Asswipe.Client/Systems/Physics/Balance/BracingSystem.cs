@@ -107,7 +107,8 @@ public sealed class BracingSystem : EntitySystem
         if (!m.InSupport) return;
 
         // ---- bracing along each grounded thigh, then muscular damping on what is left across them
-        float strength = AttributesComponent.StrengthLinearOf(e);
+        // Tired legs (little oxygen in the blood) brace less, so a winded body is easier to push over.
+        float strength = AttributesComponent.StrengthLinearOf(e) * (e.Has<LimbConditionComponent>() ? e.Get<LimbConditionComponent>().Availability : 1f);
         float perStep = dt / mass;
         Vector3 dv = Vector3.Zero;
         Vector3 v = vel;

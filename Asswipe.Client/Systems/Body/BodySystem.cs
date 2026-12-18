@@ -22,9 +22,10 @@ namespace Asswipe.Client.Systems.Body;
 /// <item>Routes damage: a penetrating hit (bullet, arrow, blade that got through) damages every organ its path crosses
 /// within <see cref="PenetrationDepth"/>; a blunt hit or an impact bruises organs near the hit point, and any head blow
 /// shakes the brain.</item>
-/// <item>Vital organs: a destroyed brain kills at once (the heart is CirculationSystem's).</item>
-/// <item>Death: characters have no hit points. <see cref="Kill"/> adds <see cref="DeadComponent"/> when the body fails
-/// (here, or from CirculationSystem for blood loss and a stopped heart) and sends a lethal hit so the body goes limp.</item>
+/// <item>Death: characters have no hit points; the one rule is "the brain is at 0%". Whatever takes it there (a blow, oxygen
+/// starvation in CirculationSystem, overpressure or a toxin in BodyFluidSystem) kills: <see cref="Kill"/> adds
+/// <see cref="DeadComponent"/> and sends a lethal hit so the body goes limp. The organ remembers what last hurt it, which
+/// is the death's cause.</item>
 /// </list>
 /// Query a character's organs with <see cref="Organs"/>, <see cref="TryGetOrgan"/> and <see cref="OrganWorldCenter"/>.
 /// Runs at Main / -54 (after DamageSystem and HitReactionSystem).
@@ -55,6 +56,7 @@ public sealed class BodySystem : EntitySystem
 
     private readonly Dictionary<Entity, HitRay> _lastHit = new();
     private readonly List<Entity> _toSpawn = new();
+    private readonly List<Entity> _bodies = new();
     private readonly List<(Entity Rig, string Cause)> _pendingDeaths = new();
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private readonly QueryDescription _bodyQuery = new QueryDescription().WithAll<BodyComponent, TransformComponent>();
@@ -69,6 +71,14 @@ public sealed class BodySystem : EntitySystem
             if (!body.Spawned) _toSpawn.Add(rig);
         });
         foreach (var rig in _toSpawn) SpawnOrgans(rig);
+
+        // The one death rule: a character is dead when its brain is at 0%, whatever took it there (a blow, oxygen
+        // starvation, overpressure, a toxin). The organ remembers what last hurt it.
+        _bodies.Clear();
+        Core.World.Query(in _bodyQuery, (Entity rig, ref BodyComponent body) => { if (body.Spawned) _bodies.Add(rig); });
+        foreach (var rig in _bodies)
+            if (!rig.Has<DeadComponent>() && TryGetOrgan(rig, OrganKind.Brain, out var brain) && brain.Get<OrganComponent>().Destroyed)
+                RequestDeath(rig, brain.Get<OrganComponent>().LastCause ?? "brain destroyed");
 
         foreach (var (rig, cause) in _pendingDeaths) Kill(rig, cause);
         _pendingDeaths.Clear();
@@ -117,7 +127,10 @@ public sealed class BodySystem : EntitySystem
                 Health = def.MaxHealth,
                 MaxHealth = def.MaxHealth,
                 PainScale = def.Pain,
-                BleedScale = def.Bleed
+                BleedScale = def.Bleed,
+                OxygenDemand = def.OxygenDemand >= 0f ? def.OxygenDemand : OrganDefaults.Demand(def.Kind),
+                ShockSensitivity = def.ShockSensitivity >= 0f ? def.ShockSensitivity : OrganDefaults.Shock(def.Kind),
+                PressureSensitivity = def.PressureSensitivity >= 0f ? def.PressureSensitivity : OrganDefaults.Pressure(def.Kind)
             });
             _hierarchy.AttachChild(bone, organ);
             spawned.Add(organ);
@@ -162,6 +175,24 @@ public sealed class BodySystem : EntitySystem
             ref var c = ref o.Get<OrganComponent>();
             if (c.Kind != kind) continue;
             sum += c.Function; n++;
+        }
+        return n == 0 ? 1f : sum / n;
+    }
+
+    /// <summary>
+    /// How well the character's organs of <paramref name="kind"/> work (0..1, average): integrity less pain shock
+    /// (<see cref="OrganComponent.Efficiency"/>); 1 when it has none.
+    /// </summary>
+    public float Efficiency(Entity rig, OrganKind kind)
+    {
+        float shock = rig.Has<NerveComponent>() ? rig.Get<NerveComponent>().Shock : 0f;
+        float sum = 0f; int n = 0;
+        foreach (var o in Organs(rig))
+        {
+            if (!SkeletonHierarchy.IsAlive(o)) continue;
+            var c = o.Get<OrganComponent>();
+            if (c.Kind != kind) continue;
+            sum += c.Efficiency(shock); n++;
         }
         return n == 0 ? 1f : sum / n;
     }
@@ -290,10 +321,17 @@ public sealed class BodySystem : EntitySystem
         var ev = new OrganDamagedEvent(rig, organ, c.Kind, dealt, c.Health, destroyed);
         RecentOrganHits.Add(ev);
         if (RecentOrganHits.Count > 32) RecentOrganHits.RemoveAt(0);
+        c.LastCause = "trauma";
         if (destroyed && c.Kind == OrganKind.Brain) _pendingDeaths.Add((rig, "brain destroyed"));
         EventBus.Send(ref ev);
         return dealt;
     }
+
+    /// <summary>
+    /// Takes health from an organ without a blow (oxygen starvation, overpressure, a toxin): no hit, no constitution, just
+    /// <paramref name="damage"/> points, remembered as <paramref name="cause"/>. A brain at 0 kills at the next update.
+    /// </summary>
+    public static float Wear(Entity organ, float damage, string cause) => Asswipe.Shared.Systems.Body.OrganWork.Wear(organ, damage, cause);
 
     /// <summary>
     /// Kills the character: adds <see cref="DeadComponent"/> and sends a lethal hit so the body goes limp. Structural, so
@@ -316,6 +354,7 @@ public sealed class BodySystem : EntitySystem
     public bool IsDeadOrDying(Entity rig)
     {
         if (IsDead(rig)) return true;
+        if (TryGetOrgan(rig, OrganKind.Brain, out var brain) && brain.Get<OrganComponent>().Destroyed) return true;
         foreach (var p in _pendingDeaths) if (p.Rig == rig) return true;
         return false;
     }

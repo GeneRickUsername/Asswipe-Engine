@@ -23,6 +23,18 @@ public struct BloodstreamComponent : IComponent
     /// <summary>The bloodstream grows to hold the circulation's blood times this (room for the plasma around it).</summary>
     public float CapacityPerBlood;
 
+    /// <summary>
+    /// Overpressure: litres over the bloodstream's capacity that are still harmless, and from which they do their worst. In
+    /// between the damage ramps up smoothly, so a little is fine and a litre or two is not.
+    /// </summary>
+    public float PressureTolerance;
+    public float PressureSevere;
+    /// <summary>Organ health and limb damage (points per second) lost at the worst, times each organ's pressure sensitivity.</summary>
+    public float PressureRate;
+
+    /// <summary>Litres over capacity as of the last tick (tests, readout).</summary>
+    [YamlIgnore] public float Overfill;
+
     /// <summary>Blood made in the last tick, reserves and fluids together (litres; tests, readout).</summary>
     [YamlIgnore] public float LastRegen;
 
@@ -31,6 +43,9 @@ public struct BloodstreamComponent : IComponent
         Container = FluidContainersComponent.Bloodstream;
         ReserveBloodRegen = 0.0005f;
         CapacityPerBlood = 1.4f;
+        PressureTolerance = 0.3f;
+        PressureSevere = 1.5f;
+        PressureRate = 2f;
         LastRegen = 0f;
     }
 }

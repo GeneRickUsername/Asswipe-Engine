@@ -152,6 +152,9 @@ public sealed class ParticleSystem : EntitySystem
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
         float ground = GroundBelow(point, point.Y - 3f, out bool onGround);
         float each = litres < 0f ? SprayDropLitres : litres / count;
+        // Blood is the default look; any other fluid sprays in its own colour (a toxin the liver spills).
+        Vector4 baseColor = fluid is VenousBlood or ArterialBlood ? DefaultBloodColor
+            : Proto.TryIndex<Asswipe.Shared.Prototypes.Body.FluidPrototype>(fluid) is { } fp ? fp.Color : DefaultBloodColor;
 
         for (int i = 0; i < count; i++)
         {
@@ -164,7 +167,7 @@ public sealed class ParticleSystem : EntitySystem
                 Kind = Kind.Blood,
                 Position = point + RandomInSphere() * 0.03f,
                 Velocity = d * s,
-                Color = DefaultBloodColor * new Vector4(0.8f + _rng.NextSingle() * 0.4f, 1f, 1f, 1f),
+                Color = baseColor * new Vector4(0.8f + _rng.NextSingle() * 0.4f, 1f, 1f, 1f),
                 Size = 0.012f + _rng.NextSingle() * 0.022f,
                 Lifetime = 2.5f,
                 GroundY = ground,

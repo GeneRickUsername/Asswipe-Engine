@@ -75,6 +75,7 @@ public static class Program
             "fluids" => FluidScenarios.Run(),
             "wounds" => WoundScenarios.Run(),
             "pain" => PainScenarios.Run(),
+            "death" => DeathScenarios.Run(),
             "sword-belt" => SwordBeltScenarios.Run(),
             "pose-graph-weapon" => PoseGraphWeaponScenarios.Run(),
             "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),

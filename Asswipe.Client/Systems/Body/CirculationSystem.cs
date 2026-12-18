@@ -20,11 +20,13 @@ namespace Asswipe.Client.Systems.Body;
 /// <item>Pressing a wound (<see cref="PressWound"/>, every frame it lasts; WoundCareSystem does it for every character out of combat): a hand on the worst wound holds back part of its
 /// flow and speeds its clot. An artery only slows: while the heart beats it never clots below
 /// <see cref="CirculationComponent.ArterialFloorRate"/>, pressed or not.</item>
-/// <item>The heart pumps with its function (<see cref="BodySystem.Function"/>). A stopped heart bleeds less (no pressure)
-/// but no oxygen reaches the brain.</item>
-/// <item>Oxygen follows the pump, the lungs and the blood left. NerveSystem fades consciousness as it drops.</item>
-/// <item>Death: blood below <see cref="CirculationComponent.DeathBlood"/>, or <see cref="CirculationComponent.HypoxiaDeath"/>
-/// seconds with almost no oxygen.</item>
+/// <item>The heart pumps with its efficiency (<see cref="BodySystem.Efficiency"/>: its integrity less pain shock). A stopped
+/// heart bleeds less (no pressure) but no oxygen reaches the tissues.</item>
+/// <item>Oxygen: the lungs (by their efficiency) load the blood, the limbs draw on it (<see cref="CirculationComponent.LimbDraw"/>,
+/// organs first), and what reaches the tissues is that saturation times how undiluted the blood is (oxygenated blood against
+/// everything in the bloodstream) and the pump. NerveSystem rolls knockouts on it.</item>
+/// <item>Starvation, not death: under the oxygen line each organ loses health by its oxygen demand
+/// (<see cref="CirculationComponent.StarveRate"/>). The brain at 0% is the one death (BodySystem).</item>
 /// </list>
 /// Runs at Main / -52.
 /// </summary>
@@ -51,8 +53,8 @@ public sealed class CirculationSystem : EntitySystem
     private void Step(Entity rig, float dt)
     {
         bool dead = rig.Has<DeadComponent>();
-        float heart = dead ? 0f : _body.Function(rig, OrganKind.Heart);
-        float lungs = _body.Function(rig, OrganKind.Lung);
+        float heart = dead ? 0f : _body.Efficiency(rig, OrganKind.Heart);
+        float lungs = _body.Efficiency(rig, OrganKind.Lung);
         float pain = rig.Has<NerveComponent>() && rig.Get<NerveComponent>().InPain ? 1f : 0f;
 
         ref var c = ref rig.Get<CirculationComponent>();
@@ -64,7 +66,7 @@ public sealed class CirculationSystem : EntitySystem
         if (c.HeartRate > 1f) c.PulsePhase = (c.PulsePhase + dt * c.HeartRate / 60f) % 1f;
         float beat = MathF.Max(0f, MathF.Sin(c.PulsePhase * MathF.Tau));
         float spurt = c.HeartRate > 1f ? beat * beat * 4f : 1f; // mean 1 over a beat
-        c.Pressure = heart * SmoothStep(c.DeathBlood, 1f, c.BloodFraction);
+        c.Pressure = heart * SmoothStep(c.NoPerfusionBlood, 1f, c.BloodFraction);
         // Clotting factors run out with the blood: full strength at full blood, half at ClotFactorBlood.
         float factors = Math.Clamp(0.5f + 0.5f * (c.BloodFraction - c.ClotFactorBlood) / MathF.Max(1e-3f, 1f - c.ClotFactorBlood), 0.1f, 1f);
         UpdatePress(rig, ref c, dt, dead);
@@ -104,15 +106,67 @@ public sealed class CirculationSystem : EntitySystem
         float pump = Pump(heart);
         c.HeartRate = pump <= 0f ? 0f : (70f + pain * 0.5f + (1f - bloodFraction) * 140f) * MathF.Sqrt(pump);
 
-        float perfusion = SmoothStep(c.DeathBlood, c.FaintBlood, bloodFraction);
+        float perfusion = SmoothStep(c.NoPerfusionBlood, c.FaintBlood, bloodFraction);
         float target = MathF.Min(1f, pump * 1.15f) * (0.35f + 0.65f * lungs) * perfusion;
-        float tau = target < c.Oxygen ? 3f : 2f;
-        c.Oxygen += (target - c.Oxygen) * (1f - MathF.Exp(-dt / tau));
+        // The lungs load the blood; the limbs draw on it, but organs come first: they never take it under the reserve.
+        float tau = target < c.Saturation ? 3f : 2f;
+        c.Saturation += (target - c.Saturation) * (1f - MathF.Exp(-dt / tau));
+        if (c.LimbDraw > 0f)
+        {
+            c.Saturation = MathF.Max(MathF.Min(c.Saturation, LimbReserve), c.Saturation - c.LimbDraw * dt);
+            c.LimbDraw = 0f;
+        }
+        c.Saturation = Math.Clamp(c.Saturation, 0f, 1f);
+        // What the tissues get: the saturation, diluted by everything else in the bloodstream (oxygenated blood against
+        // all of its fluids; the body's own mix is 1).
+        c.Oxygen = dead ? 0f : c.Saturation * Purity(rig);
+        if (!dead) Starve(rig, c, dt);
+    }
 
-        c.Hypoxia = c.Oxygen < 0.12f ? c.Hypoxia + dt : MathF.Max(0f, c.Hypoxia - dt * 2f);
-        if (dead) return;
-        if (bloodFraction <= c.DeathBlood) _body.RequestDeath(rig, "blood loss");
-        else if (c.Hypoxia >= c.HypoxiaDeath) _body.RequestDeath(rig, pump <= 0f ? "heart stopped" : "no oxygen");
+    /// <summary>Saturation the limbs cannot draw the blood under: the organs are served before the limbs.</summary>
+    public static float LimbReserve { get; set; } = 0.3f;
+
+    /// <summary>
+    /// How undiluted the blood is (0..1): blood (oxygenated and deoxygenated) against all the fluids in the bloodstream
+    /// container, relative to how the body starts. A body pumped full of chemicals has a lower share, so less of the
+    /// bloodstream carries oxygen. 1 when it has no bloodstream container.
+    /// </summary>
+    public float Purity(Entity rig)
+    {
+        if (!rig.Has<BloodstreamComponent>()) return 1f;
+        string containerId = rig.Get<BloodstreamComponent>().Container;
+        FluidContainer? container = null;
+        foreach (var x in _fluids.Containers(rig))
+            if (string.Equals(x.Id, containerId, StringComparison.OrdinalIgnoreCase)) { container = x; break; }
+        if (container == null) return 1f;
+        float total = container.Volume;
+        if (total <= 1e-5f) return 1f;
+        float blood = container.Get(BloodstreamComponent.OxygenatedBlood) + container.Get(BloodstreamComponent.DeoxygenatedBlood);
+        var def = container.Definition.Contents;
+        float defTotal = 0f, defBlood = 0f;
+        foreach (var (id, litres) in def)
+        {
+            defTotal += litres;
+            if (id is BloodstreamComponent.OxygenatedBlood or BloodstreamComponent.DeoxygenatedBlood) defBlood += litres;
+        }
+        float normal = defTotal > 1e-5f && defBlood > 1e-5f ? defBlood / defTotal : 1f;
+        return Math.Clamp(blood / total / normal, 0f, 1f);
+    }
+
+    /// <summary>
+    /// Under the oxygen line (20%, divided by Constitution / 1001: a tougher body holds out lower) every organ loses health by
+    /// its oxygen demand, more the less oxygen there is. The brain, the most demanding, ends the character when it is gone.
+    /// </summary>
+    private void Starve(Entity rig, in CirculationComponent c, float dt)
+    {
+        float line = c.OxygenLine / MathF.Max(0.05f, AttributesComponent.ConstitutionScoreOf(rig) / AttributesComponent.Baseline);
+        if (c.Oxygen >= line) return;
+        float deficit = Math.Clamp((line - c.Oxygen) / MathF.Max(1e-3f, line), 0f, 1f);
+        foreach (var organ in _body.Organs(rig))
+        {
+            if (!SkeletonHierarchy.IsAlive(organ)) continue;
+            BodySystem.Wear(organ, deficit * organ.Get<OrganComponent>().OxygenDemand * c.StarveRate * dt, "oxygen starvation");
+        }
     }
 
     private static float Pump(float heart) => heart <= 0.05f ? 0f : heart;
@@ -255,6 +309,7 @@ public sealed class CirculationSystem : EntitySystem
         if (c.Initialized) return;
         c.Blood = c.MaxBlood;
         c.Oxygen = 1f;
+        c.Saturation = 1f;
         c.Initialized = true;
     }
 
@@ -360,7 +415,8 @@ public sealed class CirculationSystem : EntitySystem
         c.PressWanted = 0f;
         c.PressedBleedId = -1;
         c.Oxygen = 1f;
-        c.Hypoxia = 0f;
+        c.Saturation = 1f;
+        c.LimbDraw = 0f;
         c.Initialized = true;
     }
 

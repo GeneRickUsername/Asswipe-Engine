@@ -212,7 +212,7 @@ public static class ConditionReadout
 
         float heart = body?.Function(rig, OrganKind.Heart) ?? 1f;
         if (heart <= 0.05f)
-            lines.Add(new("heart", $"Heart stopped · death in {Secs(c.HypoxiaDeath - c.Hypoxia)}", ConditionSeverity.Critical));
+            lines.Add(new("heart", "Heart stopped", ConditionSeverity.Critical));
         else if (c.Oxygen < 0.6f)
             lines.Add(new("oxygen", $"Low oxygen {Pct(c.Oxygen)}", c.Oxygen < 0.3f ? ConditionSeverity.Critical : ConditionSeverity.Serious));
 
@@ -227,9 +227,9 @@ public static class ConditionReadout
             if (c.InternalBleeding >= MinBleed && external < MinBleed) sb.Append(" (internal)");
             else if (c.InternalBleeding >= MinBleed) sb.Append(" (").Append((c.InternalBleeding * 1000f).ToString("0", Inv)).Append(" internal)");
             // At this rate (clotting slows it, so it is the soonest it could happen).
-            float faintAt = c.FaintBlood * c.MaxBlood, deathAt = c.DeathBlood * c.MaxBlood;
+            float faintAt = c.FaintBlood * c.MaxBlood, deathAt = c.NoPerfusionBlood * c.MaxBlood;
             if (c.Blood > faintAt) sb.Append(" · faint in ").Append(Secs((c.Blood - faintAt) / c.Bleeding));
-            else sb.Append(" · death in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
+            else sb.Append(" · no blood to the organs in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
             if (c.Press > 0.1f) sb.Append(" · pressed");
             var sev = arterial || c.Bleeding >= 0.05f ? ConditionSeverity.Critical : c.Bleeding >= 0.01f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
             lines.Add(new("bleed", sb.ToString(), sev));

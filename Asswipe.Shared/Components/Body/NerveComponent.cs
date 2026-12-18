@@ -37,6 +37,9 @@ public struct NerveComponent : IComponent
     /// <summary>Movement and limb speed multipliers (1 = unhurt): in pain 0.8 and 0.5, times the brain's integrity (no
     /// minimum). They multiply with each other and with every other speed factor. Set by NerveSystem.</summary>
     [YamlIgnore] public float MoveScale;
+    /// <summary>Pain shock (0..1): the share the organs' efficiency drops by while in pain (NerveSystem sets it; each organ
+    /// is hit by its own sensitivity). Not a pain scale: it is on while the body is in pain and off otherwise.</summary>
+    [YamlIgnore] public float Shock;
     [YamlIgnore] public float LimbSpeedScale;
 
     public static float MoveScaleOf(Entity e) => e.IsAlive() && e.Has<NerveComponent>() ? e.Get<NerveComponent>().MoveScale : 1f;
