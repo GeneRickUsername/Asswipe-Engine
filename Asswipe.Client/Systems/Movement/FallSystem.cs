@@ -338,9 +338,7 @@ public sealed class FallSystem : EntitySystem
         if (rig.Has<NerveComponent>())
         {
             var n = rig.Get<NerveComponent>();
-            float t = Math.Clamp((n.Pain / MathF.Max(1f, n.RagdollPain) - WritheFromPain) / MathF.Max(0.05f, 1f - WritheFromPain), 0f, 1f);
-            pain = t * t * (3f - 2f * t);
-            collapsed = n.Collapsed;
+            pain = n.InPain && !n.Unconscious ? 1f : 0f;
         }
         // Curled up in massive pain it still kicks, a little less wildly.
         float writheTarget = pain * (collapsed ? 0.7f : 1f) * (1f - MathF.Max(faceTarget, headTarget));

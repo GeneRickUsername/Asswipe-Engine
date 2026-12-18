@@ -1,4 +1,4 @@
-﻿using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -137,8 +137,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     }
 
     private static bool Disabled(Entity e) =>
-        (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().Staggering)
-        || (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
+        (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
         || (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead))
         || e.Has<DeadComponent>();
 
@@ -164,7 +163,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (e.Has<HitReactionComponent>())
         {
             ref readonly var hr = ref e.Get<HitReactionComponent>();
-            if (hr.KnockedDown || hr.Stumbling || hr.Staggering || hr.RightingTime > 0f || hr.Dying) return false;
+            if (hr.KnockedDown || hr.Stumbling || hr.RightingTime > 0f || hr.Dying) return false;
         }
         if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>() is { } r && (r.Mode is RagdollMode.Active or RagdollMode.Limp || (r.Mode == RagdollMode.Animated && r.PhysicsWeight > 0.3f)))
             return false;
@@ -235,7 +234,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         }
         a.CounterWindow = MathF.Max(0f, a.CounterWindow - dt);
         // Agility: the moves and the guard run at the character's speed.
-        float speed = AttributesComponent.AgilityOf(e);
+        // Pain and brain damage slow the limbs (NerveSystem), multiplying with it.
+        float speed = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
@@ -731,7 +731,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not
         // like a truck).
         massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e)) * MathF.Max(0f, w.StrikeMassScale);
-        float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e));
+        float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
         var input = DamageInput.Melee(w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
         input.Wound = atk.Wound ?? w.Wound;

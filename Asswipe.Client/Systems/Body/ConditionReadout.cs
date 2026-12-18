@@ -78,15 +78,11 @@ public static class ConditionReadout
     {
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
-        float faint = nerves?.FaintConsciousness ?? 0.35f;
-        float wake = nerves?.WakeConsciousness ?? 0.45f;
         // A knockout writes its own line (with the time it stays out).
         bool knockedOut = rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out;
         if (knockedOut) return;
-        if (n.Consciousness < faint)
-            lines.Add(new("conscious", $"Unconscious · {Pct(n.Consciousness)} aware", ConditionSeverity.Critical));
-        else if (n.Consciousness < MathF.Max(wake, FadingLine))
-            lines.Add(new("conscious", $"Fading · {Pct(n.Consciousness)} aware", ConditionSeverity.Serious));
+        if (n.Unconscious)
+            lines.Add(new("conscious", $"Unconscious · wakes in {Secs(n.UnconsciousLeft)}", ConditionSeverity.Critical));
         // On its feet but not all there (KnockoutSystem's dazed wander): it can't fight or steer.
         bool down = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         if (n.Dazed >= 0.5f && !down && !(rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State != KnockoutState.None))
@@ -117,8 +113,6 @@ public static class ConditionReadout
 
         if (!hasReaction || reaction.Dead || reaction.Dying) return;
 
-        if (reaction.Staggering)
-            lines.Add(new("stagger", $"Staggered · {Secs(reaction.StaggerLeft)}", ConditionSeverity.Mild));
 
         if (!reaction.KnockedDown) return;
         if (reaction.Stumbling)
@@ -168,8 +162,8 @@ public static class ConditionReadout
         if (!rig.Has<NerveComponent>()) return string.Empty;
         var n = rig.Get<NerveComponent>();
         if (n.ForcedDown > 0f) return $"ragdoll {Secs(n.ForcedDown)}";
-        if (n.Consciousness < (nerves?.WakeConsciousness ?? 0.45f)) return "too dazed to rise";
-        if (n.Pain > n.RecoverPain) return n.Collapsed ? "curled up in pain" : "in too much pain to rise";
+        if (n.Unconscious) return $"out cold {Secs(n.UnconsciousLeft)}";
+        if (n.InPain) return $"in too much pain to rise {Secs(n.PainLeft)}";
         return string.Empty;
     }
 
@@ -206,19 +200,8 @@ public static class ConditionReadout
     {
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
-        if (n.Pain < MinPain) return;
-
-        // NerveSystem: dP/dt = -(decay + fade·P), so P reaches 0 after ln(1 + fade·P/decay) / fade.
-        float rate = n.PainDecay + n.PainFade * n.Pain;
-        float clears = n.PainFade > 1e-4f && n.PainDecay > 1e-4f
-            ? MathF.Log(1f + n.PainFade * n.Pain / n.PainDecay) / n.PainFade
-            : n.PainDecay > 1e-4f ? n.Pain / n.PainDecay : float.PositiveInfinity;
-
-        (string word, ConditionSeverity sev) = n.Pain >= n.MassivePain ? ("Agony", ConditionSeverity.Critical)
-            : n.Pain >= n.RagdollPain ? ("Severe pain", ConditionSeverity.Serious)
-            : n.Pain >= n.ClutchPain ? ("Pain", ConditionSeverity.Mild)
-            : ("Sore", ConditionSeverity.Info);
-        lines.Add(new("pain", $"{word} {n.Pain.ToString("0", Inv)} · -{rate.ToString("0.0", Inv)}/s · {Secs(clears)}", sev));
+        if (!n.InPain) return;
+        lines.Add(new("pain", $"In pain · {Secs(n.PainLeft)}", ConditionSeverity.Serious));
     }
 
     private static void AddCirculation(Entity rig, BodySystem? body, List<ConditionLine> lines)
@@ -229,7 +212,7 @@ public static class ConditionReadout
 
         float heart = body?.Function(rig, OrganKind.Heart) ?? 1f;
         if (heart <= 0.05f)
-            lines.Add(new("heart", $"Heart stopped · death in {Secs(c.HypoxiaDeath - c.Hypoxia)}", ConditionSeverity.Critical));
+            lines.Add(new("heart", "Heart stopped", ConditionSeverity.Critical));
         else if (c.Oxygen < 0.6f)
             lines.Add(new("oxygen", $"Low oxygen {Pct(c.Oxygen)}", c.Oxygen < 0.3f ? ConditionSeverity.Critical : ConditionSeverity.Serious));
 
@@ -244,9 +227,9 @@ public static class ConditionReadout
             if (c.InternalBleeding >= MinBleed && external < MinBleed) sb.Append(" (internal)");
             else if (c.InternalBleeding >= MinBleed) sb.Append(" (").Append((c.InternalBleeding * 1000f).ToString("0", Inv)).Append(" internal)");
             // At this rate (clotting slows it, so it is the soonest it could happen).
-            float faintAt = c.FaintBlood * c.MaxBlood, deathAt = c.DeathBlood * c.MaxBlood;
+            float faintAt = c.FaintBlood * c.MaxBlood, deathAt = c.NoPerfusionBlood * c.MaxBlood;
             if (c.Blood > faintAt) sb.Append(" · faint in ").Append(Secs((c.Blood - faintAt) / c.Bleeding));
-            else sb.Append(" · death in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
+            else sb.Append(" · no blood to the organs in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
             if (c.Press > 0.1f) sb.Append(" · pressed");
             var sev = arterial || c.Bleeding >= 0.05f ? ConditionSeverity.Critical : c.Bleeding >= 0.01f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
             lines.Add(new("bleed", sb.ToString(), sev));

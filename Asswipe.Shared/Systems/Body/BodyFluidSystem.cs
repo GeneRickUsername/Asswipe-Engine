@@ -16,7 +16,7 @@ namespace Asswipe.Shared.Systems.Body;
 /// <item><see cref="MetabolizerComponent"/>, while alive: every fluid applies its
 /// <see cref="Asswipe.Shared.Prototypes.Body.FluidPrototype.Effects"/> to the entity, once per container it is in.</item>
 /// <item><see cref="BloodstreamComponent"/>: the blood splits into oxygenated and deoxygenated by
-/// <see cref="CirculationComponent.Oxygen"/>.</item>
+/// <see cref="CirculationComponent.Saturation"/> (the lungs load the blood; the body and the limbs use it).</item>
 /// </list>
 /// And the effects a body handles:
 /// <list type="bullet">
@@ -50,6 +50,7 @@ public sealed class BodyFluidSystem : EntitySystem
             bs.LastRegen = 0f;
             blood = ent.Comp.Get(bs.Container);
             if (blood != null) SyncBlood(e, ref bs, blood, ev.Dt, ev.Dead);
+            if (blood != null) Overpressure(e, ref bs, blood, ev.Dt, ev.Dead);
         }
 
         if (e.Has<MetabolizerComponent>())
@@ -115,6 +116,29 @@ public sealed class BodyFluidSystem : EntitySystem
         }
     }
 
+    /// <summary>
+    /// A bloodstream filled past its capacity (pumped full of fluid) presses on everything: each organ loses health and each
+    /// limb takes damage, by how far over it is (a little is harmless, a litre or two is not) and by the organ's own
+    /// sensitivity. Nothing is clamped or refused: the fluid stays, and the hurt body is the consequence. A brain worn to
+    /// nothing this way is the death ("overpressure").
+    /// </summary>
+    private static void Overpressure(Entity e, ref BloodstreamComponent bs, FluidContainer blood, float dt, bool dead)
+    {
+        bs.Overfill = MathF.Max(0f, blood.Volume - blood.Capacity);
+        if (dead || bs.Overfill <= bs.PressureTolerance || bs.PressureRate <= 0f) return;
+        float t = Math.Clamp((bs.Overfill - bs.PressureTolerance) / MathF.Max(1e-3f, bs.PressureSevere - bs.PressureTolerance), 0f, 1f);
+        float rate = bs.PressureRate * t * t * (3f - 2f * t) * dt;
+        if (e.Has<BodyComponent>() && e.Get<BodyComponent>().OrganEntities is { } organs)
+            foreach (var o in organs)
+                if (SkeletonHierarchy.IsAlive(o) && o.Has<OrganComponent>())
+                    OrganWork.Wear(o, rate * o.Get<OrganComponent>().PressureSensitivity, "overpressure");
+        if (e.Has<LimbConditionComponent>())
+        {
+            ref var l = ref e.Get<LimbConditionComponent>();
+            l.ArmL += rate; l.ArmR += rate; l.LegL += rate; l.LegR += rate;
+        }
+    }
+
     /// <summary>The lungs load it and the tissues use it: the oxygenated share of the blood follows its oxygen.</summary>
     private static void Oxygenate(Entity e, FluidContainer blood, bool dead)
     {
@@ -122,7 +146,7 @@ public sealed class BodyFluidSystem : EntitySystem
         ref var circ = ref e.Get<CirculationComponent>();
         if (!circ.Initialized) return;
         float total = blood.Get(BloodstreamComponent.OxygenatedBlood) + blood.Get(BloodstreamComponent.DeoxygenatedBlood);
-        float oxygen = dead ? 0f : Math.Clamp(circ.Oxygen, 0f, 1f);
+        float oxygen = dead ? 0f : Math.Clamp(circ.Saturation, 0f, 1f);
         blood.Contents.Remove(BloodstreamComponent.OxygenatedBlood);
         blood.Contents.Remove(BloodstreamComponent.DeoxygenatedBlood);
         blood.Add(BloodstreamComponent.OxygenatedBlood, total * oxygen);
@@ -228,7 +252,7 @@ public sealed class BodyFluidSystem : EntitySystem
     private void OnCausePain(Entity<NerveComponent> ent, ref EntityEffectEvent<CausePain> args)
     {
         float pain = args.Args.Available * args.Effect.PerLitre * args.Args.Scale;
-        if (pain > 0f) ent.Comp.Pain += pain;
+        if (pain > 0f) ent.Comp.PendingPain += pain;
     }
 
     [Event]

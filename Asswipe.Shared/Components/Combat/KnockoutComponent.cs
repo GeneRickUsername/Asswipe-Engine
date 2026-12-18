@@ -72,9 +72,6 @@ public struct KnockoutComponent : IComponent
     [YamlIgnore] public float StartPoseMatch;
     [YamlIgnore] public float StartBalance;
     [YamlIgnore] public float StartMuscle;
-    /// <summary>Rung by a knockdown-level head blow (KnockoutSystem): the daze doesn't wear off while it stumbles, and the
-    /// woozy stretch always ends in the fall.</summary>
-    [YamlIgnore] public bool Rung;
     /// <summary>Knockouts so far (tests).</summary>
     [YamlIgnore] public int Count;
 

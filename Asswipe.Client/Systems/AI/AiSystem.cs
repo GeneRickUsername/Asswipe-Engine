@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
@@ -135,10 +135,10 @@ public sealed class AiSystem : EntitySystem
     private static bool OnFloor(Entity e) =>
         !IsDown(e) && (TargetAwarenessSystem.IsDown(e) || (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().KnockedDown));
 
-    /// <summary>Reeling: staggering, stumbling, woozy or getting up, so not able to fight back right now.</summary>
+    /// <summary>Reeling: stumbling, woozy or getting up, so not able to fight back right now.</summary>
     private static bool Reeling(Entity e)
     {
-        if (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { } hr && (hr.Staggering || hr.Stumbling || hr.Dying)) return true;
+        if (e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { } hr && (hr.Stumbling || hr.Dying)) return true;
         if (e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>() is { } m && (m.GettingUp || m.Woozy > 0.25f)) return true;
         return e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Staggered;
     }
@@ -373,7 +373,7 @@ public sealed class AiSystem : EntitySystem
     private void Fight(Entity e, ref AiComponent ai, Entity enemy, float dist, bool visible, bool reeling, float dt)
     {
         ref var a = ref e.Get<CombatActionComponent>();
-        float agility = AttributesComponent.AgilityOf(e);
+        float agility = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
 
         // Guard: the enemy winding up (or throwing) a blow within reach is the cue; after the reaction time the guard goes up.
         bool threat = visible && dist < 2.6f && enemy.Has<CombatActionComponent>()

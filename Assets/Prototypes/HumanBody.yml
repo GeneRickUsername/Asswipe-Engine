@@ -74,13 +74,9 @@
     - { id: LungR, kind: Lung, bone: chest, offset: [-0.09, 0.14, 0.0], halfExtents: [0.06, 0.09, 0.07], maxHealth: 45, pain: 0.5, bleed: 0.004 }
     - { id: Liver, kind: Liver, bone: spine, offset: [-0.06, 0.1, 0.02], halfExtents: [0.08, 0.05, 0.06], maxHealth: 50, pain: 0.7, bleed: 0.008 }
     - { id: Stomach, kind: Stomach, bone: spine, offset: [0.06, 0.07, 0.05], halfExtents: [0.07, 0.05, 0.05], maxHealth: 40, pain: 0.9, bleed: 0.004 }
-  # Pain and consciousness (NerveSystem): clutching the wound, dropping into a ragdoll past ragdollPain, collapsing past
-  # massivePain, getting up once the pain is under recoverPain.
+  # Pain and consciousness (NerveSystem): a hit over Constitution x 0.02 damage rolls for pain or a knockout, and low
+  # oxygen rolls for a knockout; the hands hold the wound while in pain.
   - type: Nerve
-    sensitivity: 1.0
-    ragdollPain: 60
-    massivePain: 105
-    recoverPain: 35
   # Blood and oxygen (CirculationSystem).
   - type: Circulation
     maxBlood: 5
@@ -96,8 +92,6 @@
       organ: Stomach
       leakRate: 0.05
       leakInto: Bloodstream
-      absorbInto: Bloodstream
-      absorbRate: 0.004
       contents: { Water: 0.4, HydrochloricAcid: 0.05 }
     - id: Bloodstream
       capacity: 7
@@ -113,6 +107,14 @@
     container: Bloodstream
     reserveBloodRegen: 0.0005
   - type: Metabolizer
+  # The organs' jobs. Stomach (StomachSystem): breaks chemicals down into nutrients and pumps what the body takes up into the
+  # bloodstream, as fast as the Stomach organ works; the acid stays inside. Liver (LiverSystem): filters toxins out of the
+  # blood (spilled out of the body until there is a urinary system). Both slow with the organ's damage and pain shock.
+  - type: Stomach
+    digestRate: 0.02
+    pumpRate: 0.004
+  - type: Liver
+    filterRate: 0.05
   # Lane / free-roam / wall-run movement (CombatMovementSystem). Keyboard drives it while the combat camera is active.
   - type: CombatMovement
     playerControlled: true

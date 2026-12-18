@@ -137,7 +137,7 @@ public sealed partial class KnockoutSystem
         ref var move = ref e.Get<CombatMovementComponent>();
         bool standing = !dead && !knockout && !IsDown(e) && move.Mode != MovementMode.Disabled && !move.GettingUp
                         && !(e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp)
-                        && !(e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { Staggering: true } or { Dying: true });
+                        && !(e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>() is { Dying: true });
 
         bool wasDazed = s.Dazed;
         s.Dazed = dazedNow >= (wasDazed ? DazedUntil : DazedAt) && !dead;

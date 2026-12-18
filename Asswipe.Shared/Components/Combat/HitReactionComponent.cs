@@ -5,16 +5,12 @@ namespace Asswipe.Shared.Components.Combat;
 
 /// <summary>
 /// How a character (player or enemy alike) reacts physically to hits. Thresholds are impulses in N·s after dividing by
-/// <see cref="Stability"/>, plus the stagger (<see cref="Poise"/>) built up by recent hits, so a flurry of light blows can
-/// still knock a character down. See <see cref="Asswipe.Shared.Combat.HitReactionRules"/> for the tiers.
+/// <see cref="Stability"/>; a hit under the knockdown threshold is only a flinch. See <see cref="Asswipe.Shared.Combat.HitReactionRules"/> for the tiers.
 /// </summary>
 public struct HitReactionComponent : IComponent
 {
     /// <summary>Divides incoming impulse (big squishy bugs ~0.6, armored brutes ~2).</summary>
     public float Stability;
-
-    /// <summary>At or above: the hit limb/spine chain is simulated (partial ragdoll). Below: procedural flinch only.</summary>
-    public float PartialThreshold;
 
     /// <summary>At or above: full active ragdoll (knockdown), then get up.</summary>
     public float KnockdownThreshold;
@@ -37,17 +33,10 @@ public struct HitReactionComponent : IComponent
     /// <summary>
     /// Delayed ragdoll (Overgrowth, <i>Animation Bootcamp</i> 15:31): a lethal hit that is not a big blow leaves the body
     /// on its feet this long (s, +-40% at random), clutching the wound and buckling at the knees, before it goes limp. A
-    /// second hit in that time drops it at once. 0 = limp at once.
+    /// second hit in that time drops it at once. 0 (the default) = limp at once; sudden brain kills have no on-your-feet delay.
     /// </summary>
     public float DeathDelay;
 
-    /// <summary>Stagger lost per second.</summary>
-    public float PoiseRecovery;
-
-    /// <summary>Share of each hit's impulse that stays as stagger.</summary>
-    public float PoiseBuildUp;
-
-    [YamlIgnore] public float Poise;
     [YamlIgnore] public bool Dead;
     [YamlIgnore] public bool KnockedDown;
     /// <summary>Self-righting before the get-up (HitReactionSystem): seconds into it, its pose weight (0..1), the get-up
@@ -64,20 +53,10 @@ public struct HitReactionComponent : IComponent
     /// with if it loses, and the hips' standing height when it started.</summary>
     [YamlIgnore] public float StumbleTime;
     [YamlIgnore] public bool Stumbling;
+    /// <summary>Seconds the feet have been down and the CoM slow during a stumble (the blend back to the stance starts after a moment).</summary>
+    [YamlIgnore] public float RecoverTime;
     [YamlIgnore] public float StumbleFallMuscle;
     [YamlIgnore] public float StumbleHipHeight;
-    /// <summary>
-    /// Staggering on its feet (BalanceSystem): a blow hard enough to floor the body first sends it stumbling, stepping after
-    /// its centre of mass, for up to <see cref="StaggerLeft"/> more seconds. It rights itself or falls; it can't fight
-    /// meanwhile. <see cref="StaggerPush"/> is the push (m/s, world) still to be given to the balance.
-    /// </summary>
-    [YamlIgnore] public bool Staggering;
-    [YamlIgnore] public float StaggerLeft;
-    [YamlIgnore] public System.Numerics.Vector3 StaggerPush;
-    [YamlIgnore] public float StaggerFallMuscle;
-    /// <summary>A knockdown-level blow to the head that rang it instead of dropping the body (HitReactionSystem sets it,
-    /// KnockoutSystem takes it with the hit's damage and makes it a woozy stretch that ends out cold).</summary>
-    [YamlIgnore] public bool HeadRung;
     /// <summary>The stumble's push direction (world, across the ground), set by the blow.</summary>
     [YamlIgnore] public System.Numerics.Vector3 StumbleDirection;
     /// <summary>This stumble's length (s; 0 = HitReactionSystem.StumbleSeconds) and the blow's severity (its effective
@@ -108,17 +87,13 @@ public struct HitReactionComponent : IComponent
     public HitReactionComponent()
     {
         Stability = 1f;
-        PartialThreshold = 10f;
         KnockdownThreshold = 55f;
         LaunchThreshold = 120f;
         FlinchStrength = 1f;
         MaxFlinchDegrees = 28f;
         KnockdownMuscle = 0.15f;
         GetUpDelay = 1.0f;
-        DeathDelay = 0.9f;
-        PoiseRecovery = 25f;
-        PoiseBuildUp = 0.5f;
-        Poise = 0f;
+        DeathDelay = 0f; // a kill goes limp at once: the body is long down before the brain is gone
         Dead = false;
         KnockedDown = false;
         StillTime = 0f;

@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -321,6 +321,8 @@ public sealed class CombatMovementSystem : EntitySystem
         speed *= ActionSpeedScale(entity, ref intent, move.Crouch);
         // Agility: footwork speed (the square root, so a fast fighter is quicker on its feet without sprinting like a car).
         speed *= MathF.Sqrt(Asswipe.Shared.Components.Body.AttributesComponent.AgilityOf(entity));
+        // Pain and brain damage slow the feet (NerveSystem; multiplies with the rest).
+        speed *= Asswipe.Shared.Components.Body.NerveComponent.MoveScaleOf(entity);
 
         // The direction the keys push this frame (unit, ground plane; zero with nothing held). Overgrowth movement reads them
         // relative to the camera; everything else relative to the body (tank) or the track.

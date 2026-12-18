@@ -26,6 +26,22 @@ public struct LimbConditionComponent : IComponent
     [YamlIgnore] public float ArmL, ArmR, LegL, LegR;
     /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
     [YamlIgnore] public float MotorGain = 1f;
+    /// <summary>
+    /// How much oxygen the blood can give the limbs now (<see cref="MinAvailability"/> .. 1): limbs draw their oxygen straight
+    /// from the bloodstream, so thin blood means tired limbs. One more multiplier on movement and limb speed (NerveSystem),
+    /// and on how hard the legs brace. LimbConditionSystem sets it.
+    /// </summary>
+    [YamlIgnore] public float Availability = 1f;
+    /// <summary>The least they work however winded (so a body never locks up).</summary>
+    public float MinAvailability = 0.15f;
+    /// <summary>Oxygen (blood saturation) one attack takes from the blood, shared by the arms and legs doing it.</summary>
+    public float AttackOxygen = 0.2f;
+    /// <summary>Oxygen per second at full effort: running (legs), guarding (arms), walking (legs, per share of the run speed).</summary>
+    public float SprintOxygen = 0.25f;
+    public float GuardOxygen = 0.1f;
+    public float WalkOxygen = 0.03f;
+    /// <summary>Last frame's powered action, for edge detection (an attack is charged when it starts).</summary>
+    [YamlIgnore] public byte PrevAction;
     /// <summary>Buckle pulse of each leg (0..1, decays): the knee giving way under weight.</summary>
     [YamlIgnore] public float BuckleL, BuckleR;
     [YamlIgnore] public float BuckleTimer;
@@ -40,6 +56,9 @@ public struct LimbConditionComponent : IComponent
         float share = Math.Clamp(Damage(limb) / MathF.Max(1f, MaxDamage), 0f, 1f);
         return MathF.Max(MinFunction, 1f - MathF.Sqrt(share) * (1f - MinFunction));
     }
+
+    /// <summary>What a limb can do: how whole it is times how much oxygen the blood gives it.</summary>
+    public readonly float Effort(Limb limb) => Function(limb) * Availability;
 
     /// <summary>The weaker leg's function (the body stands on both).</summary>
     public readonly float Legs => MathF.Min(Function(Limb.LegL), Function(Limb.LegR));

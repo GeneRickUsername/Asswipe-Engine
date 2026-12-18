@@ -33,6 +33,12 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>A stomach (or any container with <c>absorbInto</c>) passes this fluid on into the bloodstream.</summary>
     public bool Absorbable;
 
+    /// <summary>The liver filters this fluid out of the bloodstream (and, until there is a urinary system, spills it out of the body).</summary>
+    public bool Toxin;
+
+    /// <summary>The stomach breaks this fluid down into this one (nutrients), at the stomach's DigestRate. Empty: it doesn't.</summary>
+    public string DigestsInto = string.Empty;
+
     /// <summary>What this fluid does when it shares a container with another.</summary>
     public List<FluidReaction> Reactions = new();
 
