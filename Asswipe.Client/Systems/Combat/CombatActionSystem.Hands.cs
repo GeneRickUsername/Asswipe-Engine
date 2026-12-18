@@ -79,4 +79,38 @@ public sealed partial class CombatActionSystem
         if (h.HeldRight == item) { h.HeldRight = Entity.Null; had = true; }
         return had;
     }
+
+    /// <summary>
+    /// Keeps the hands in step with what the fighter wields: the weapon in hand is an item held in the hand (both for a
+    /// two-handed weapon). An item already in hand for that weapon (one just picked up) is adopted; otherwise one is made.
+    /// What was wielded before is let go (an item made here is removed; a picked-up one stays with the fighter).
+    /// </summary>
+    private void SyncWielded(Entity e)
+    {
+        string? id = WieldedId(e);
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        if (h.Wielded != Entity.Null && SkeletonHierarchy.IsAlive(h.Wielded)
+            && h.Wielded.Has<WeaponItemComponent>() && h.Wielded.Get<WeaponItemComponent>().Weapon == id) return;
+        if (h.Wielded != Entity.Null && SkeletonHierarchy.IsAlive(h.Wielded))
+        {
+            LetGo(e, h.Wielded);
+            if (_madeWielded.Remove(h.Wielded)) DespawnEntity(h.Wielded);
+        }
+        h.Wielded = Entity.Null;
+        if (id == null) return;
+        Entity held = Entity.Null;
+        if (h.HeldRight != Entity.Null && h.HeldRight.Has<WeaponItemComponent>() && h.HeldRight.Get<WeaponItemComponent>().Weapon == id) held = h.HeldRight;
+        else if (h.HeldLeft != Entity.Null && h.HeldLeft.Has<WeaponItemComponent>() && h.HeldLeft.Get<WeaponItemComponent>().Weapon == id) held = h.HeldLeft;
+        if (held == Entity.Null)
+        {
+            held = SpawnEntity();
+            AddComponent(held, new WeaponItemComponent { Weapon = id });
+            if (!Grab(e, held)) { DespawnEntity(held); return; }
+            _madeWielded.Add(held);
+        }
+        e.Get<HandsComponent>().Wielded = held;
+    }
+
+    private readonly HashSet<Entity> _madeWielded = new();
 }

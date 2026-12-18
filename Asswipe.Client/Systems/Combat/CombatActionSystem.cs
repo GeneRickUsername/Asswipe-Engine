@@ -191,6 +191,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         ref var loadout = ref e.Get<LoadoutComponent>();
         if (!loadout.Initialized) InitLoadout(ref loadout);
+        SyncWielded(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
         if (intent.Heavy && a.BindTime > 0f) a.RiposteAsk = true;
