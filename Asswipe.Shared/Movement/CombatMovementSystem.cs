@@ -401,6 +401,16 @@ public sealed class CombatMovementSystem : EntitySystem
             }
         }
 
+        // Space with a side key in a fight: the leap, a quick hop to that side (the player's own move, any time).
+        if (canAct && move.Grounded && move.InCombat && intent.Jump && MathF.Abs(intent.Move.X) > 0.5f)
+        {
+            Vector3 side = free ? right : frame.Across;
+            StartManeuver(ref move, Maneuver.Leap, side * MathF.Sign(intent.Move.X), move.LeapDistance, move.LeapTime);
+            move.EvadeTime = MathF.Max(move.EvadeTime, move.LeapTime * 0.8f);
+            intent.Jump = false;
+            move.Intent.Jump = false;
+        }
+
         // Ctrl in the air: a flip (forward the way we fly, or to the side), with extra air control to adjust the landing.
         // Overgrowth: the flip goes the way the keys push (forward, back, sideways or between), else the way we fly.
         if (rollPressed && !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver == Maneuver.None)
@@ -440,6 +450,10 @@ public sealed class CombatMovementSystem : EntitySystem
                 dir = MathF.Abs(a) > 0.2f ? frame.Along * MathF.Sign(a) : Vector3.Zero;
             }
             hVel = dir * rollSpeed + (free ? Vector3.Zero : frame.Across * Vector3.Dot(hVel, frame.Across));
+        }
+        else if (move.Maneuver == Maneuver.Leap)
+        {
+            hVel = move.ManeuverDirection * LeapSpeed(move.LeapDistance, move.LeapTime, move.ManeuverTime);
         }
         else if (move.Mode == MovementMode.WallRun)
         {
@@ -1069,12 +1083,25 @@ public sealed class CombatMovementSystem : EntitySystem
         move.DashCooldownLeft = move.DashCooldown;
     }
 
+    /// <summary>Ground speed (m/s) of a leap <paramref name="time"/> seconds in: fast at the start, easing to a stop, covering <paramref name="distance"/> over <paramref name="length"/>.</summary>
+    public static float LeapSpeed(float distance, float length, float time)
+    {
+        if (length <= 1e-3f || time >= length) return 0f;
+        return 2f * distance / length * (1f - Math.Clamp(time / length, 0f, 1f));
+    }
+
     private static void StepManeuver(ref CombatMovementComponent move, float dt)
     {
         if (move.Maneuver == Maneuver.None) return;
         move.ManeuverTime += dt;
         // A roll is open-ended (StepRoll ends it); rolling off an edge drops out of it into a fall.
         if (move.Maneuver == Maneuver.Roll) { if (!move.Grounded) RollOffLedge(ref move); return; }
+        if (move.Maneuver == Maneuver.Leap)
+        {
+            // A leap lasts its time, then a short recovery before the next move.
+            if (move.ManeuverTime >= move.ManeuverLength) { EndManeuver(ref move); move.DashCooldownLeft = move.LeapRecover; }
+            return;
+        }
         // The air flip ends after its turn, or becomes a roll on touch-down.
     }
 
@@ -1841,7 +1868,8 @@ public sealed class CombatMovementSystem : EntitySystem
         Vector3 forward = Forward(up, move.Yaw);
         Vector3 left = -Vector3.Normalize(Vector3.Cross(forward, up)); // +X of the body is its left
         Vector2 want = Vector2.Zero;
-        if (free && move.Grounded)
+        // In a fight the body does not lean into its moves: the fighters spend their energy on the fight, and a lean would upset the leap.
+        if (free && move.Grounded && !move.InCombat)
         {
             want = new Vector2(Vector3.Dot(accel, forward), Vector3.Dot(accel, left)) * move.TiltPerAcceleration;
             float len = want.Length();
