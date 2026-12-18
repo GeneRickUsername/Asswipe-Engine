@@ -400,6 +400,39 @@ public sealed partial class CombatActionSystem
         return false;
     }
 
+    /// <summary>One hit shape of the drawn weapon in the world: a sphere (A == B) or a capsule from A to B.</summary>
+    public readonly record struct WorldHitShape(string Name, Vector3 A, Vector3 B, float Radius, DamageType Damage, bool Left);
+
+    /// <summary>
+    /// The wielded weapon's hit shapes (<see cref="WeaponDefinitionPrototype.HitShapes"/>) where the weapon is drawn this
+    /// frame. Empty for bare hands, holstered weapons and weapons without hit shapes.
+    /// </summary>
+    public List<WorldHitShape> HitShapesOf(Entity e)
+    {
+        var shapes = new List<WorldHitShape>();
+        foreach (var p in _heldWeapons.Placed(e))
+        {
+            if (p.Where != HeldWeaponViewSystem.Where.InHand) continue;
+            var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
+            if (def == null || def.HitShapes.Count == 0) continue;
+            bool left = string.Equals(def.HandBone, "hand.L", StringComparison.Ordinal);
+            foreach (var h in def.HitShapes)
+            {
+                if (def.FindSocket(h.From) is not { } from) continue;
+                var a = p.Position + Vector3.Transform(from.Position, p.Rotation);
+                var b = a;
+                if (!h.IsPoint)
+                {
+                    if (def.FindSocket(h.To) is not { } to) continue;
+                    b = p.Position + Vector3.Transform(to.Position, p.Rotation);
+                }
+                shapes.Add(new WorldHitShape(h.Name, a, b, h.Radius, h.Damage, left));
+            }
+            break;
+        }
+        return shapes;
+    }
+
     /// <summary>Extra reach (m) around a guarding weapon's blade within which a sweep counts as having met it.</summary>
     public float BladeContactSlack = 0.03f;
 
