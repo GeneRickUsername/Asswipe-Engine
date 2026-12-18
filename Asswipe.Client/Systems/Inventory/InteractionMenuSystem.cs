@@ -26,6 +26,8 @@ public sealed class InteractionMenuSystem : EntitySystem
 
     private static readonly QueryDescription Players = new QueryDescription().WithAll<LoadoutComponent, CombatActionComponent, CombatMovementComponent>();
 
+    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
+
     private Entity _menu = Entity.Null;
     private readonly Entity[] _lines = new Entity[6];
 
@@ -55,16 +57,11 @@ public sealed class InteractionMenuSystem : EntitySystem
         if (SkeletonHierarchy.IsAlive(_menu)) _menu.Get<WidgetComponent>().Visible = show;
         if (!show) { Entries.Clear(); return; }
 
-        ref var loadout = ref player.Get<LoadoutComponent>();
-        var carried = new List<(string, float)>();
-        for (int i = 0; i < loadout.Slots.Count; i++)
-        {
-            var w = loadout.Slots[i].IsValid ? Proto.TryIndex<CombatWeaponPrototype>(loadout.Slots[i].Id!) : null;
-            bool gone = loadout.Thrown != null && i < loadout.Thrown.Length && loadout.Thrown[i];
-            carried.Add((gone ? "(gone)" : w?.ID ?? "?", w?.DrawTime ?? 0.15f));
-        }
+        var carried = _combat.CarriedWeapons(player);
+        string? held = _combat.WieldedId(player);
+        int inHand = carried.FindIndex(c => c.Id == held);
         Entries.Clear();
-        Entries.AddRange(InteractionMenu.Build(carried, loadout.Current));
+        Entries.AddRange(InteractionMenu.Build(carried.Select(c => (c.Id, c.DrawSeconds)).ToList(), inHand));
 
         for (int i = 0; i < _lines.Length; i++)
         {
@@ -76,8 +73,8 @@ public sealed class InteractionMenuSystem : EntitySystem
         {
             if (!InputActions.IsPressed(KeyActions[key])) continue;
             if (InteractionMenu.Pick(Entries, key) is not int target) continue;
-            if (target >= 0 && loadout.Thrown != null && target < loadout.Thrown.Length && loadout.Thrown[target]) continue;
-            player.Get<CombatActionComponent>().Intent.SwapTo = target;
+            if (target < 0) _combat.RequestStow(player);
+            else _combat.RequestDraw(player, carried[target].Id);
         }
     }
 }

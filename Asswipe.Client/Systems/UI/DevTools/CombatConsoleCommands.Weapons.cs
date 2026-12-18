@@ -23,32 +23,32 @@ public sealed partial class CombatConsoleCommands
     {
         if (!TryGetTarget(ctx, 0, out var e)) return;
         if (!e.Has<LoadoutComponent>() || !e.Has<CombatActionComponent>()) { ctx.Error($"#{e.Id} has no Loadout/CombatAction."); return; }
-        ref var l = ref e.Get<LoadoutComponent>();
         ref var a = ref e.Get<CombatActionComponent>();
         if (ctx.Args.Length < 2)
         {
-            for (int i = 0; i < l.Slots.Count; i++)
-                ctx.Success($"{(i == l.Current ? ">" : " ")} {i}: {l.Slots[i].Id} x{l.Counts?[i] ?? 0}{((l.Thrown?[i] ?? false) ? " (thrown)" : "")}");
-            ctx.Success($"{(l.Current < 0 ? ">" : " ")} unarmed: {l.Unarmed.Id}   offhand: {(l.Offhand.IsValid ? l.Offhand.Id : "-")}   state: {a.State}");
+            string held = _actions.WieldedId(e) ?? "-";
+            foreach (var (id, draw, ammo) in _actions.CarriedWeapons(e))
+                ctx.Success($"{(id == held ? ">" : " ")} {id} x{ammo} (draw {draw:0.00} s)");
+            ref var l0 = ref e.Get<LoadoutComponent>();
+            ctx.Success($"{(held == "-" ? ">" : " ")} unarmed: {l0.Unarmed.Id}   offhand: {(l0.Offhand.IsValid ? l0.Offhand.Id : "-")}   state: {a.State}");
             return;
         }
         string arg = ctx.Args[1];
-        if (arg.Equals("next", StringComparison.OrdinalIgnoreCase)) a.Intent.SwapStep = 1;
-        else if (arg.Equals("unarmed", StringComparison.OrdinalIgnoreCase)) a.Intent.SwapTo = -1;
-        else if (int.TryParse(arg, out int slot)) a.Intent.SwapTo = slot;
+        if (arg.Equals("unarmed", StringComparison.OrdinalIgnoreCase) || arg.Equals("stow", StringComparison.OrdinalIgnoreCase)) _actions.RequestStow(e);
         else
         {
             var w = Proto.TryIndex<CombatWeaponPrototype>(arg);
             if (w == null) { ctx.Error($"Unknown weapon '{arg}'. Known: {string.Join(", ", Proto.EnumeratePrototypes<CombatWeaponPrototype>().Select(p => p.ID))}"); return; }
-            int idx = l.Slots.FindIndex(s => s.Id == w.ID);
-            if (idx < 0)
+            if (!_actions.RequestDraw(e, w.ID))
             {
-                idx = l.Current >= 0 ? l.Current : l.Slots.Count;
+                // Not carried: give it to the fighter (a console convenience), then draw it.
+                ref var l = ref e.Get<LoadoutComponent>();
+                int idx = l.Current >= 0 ? l.Current : l.Slots.Count;
                 if (idx == l.Slots.Count) l.Slots.Add(w.ID); else l.Slots[idx] = w.ID;
                 l.Initialized = false; // recount ammo and copies
                 l.Start = idx;
+                a.Intent.SwapTo = idx;
             }
-            a.Intent.SwapTo = idx;
         }
         ctx.Success($"#{e.Id} swapping.");
     }

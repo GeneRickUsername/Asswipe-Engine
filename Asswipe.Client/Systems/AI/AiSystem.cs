@@ -345,25 +345,24 @@ public sealed class AiSystem : EntitySystem
         if (!ai.DrawWeapons || !e.Has<LoadoutComponent>()) return;
         ref var a = ref e.Get<CombatActionComponent>();
         if (a.State is not (CombatActionState.Idle or CombatActionState.Recovery)) return;
-        ref var l = ref e.Get<LoadoutComponent>();
-        if (!l.Initialized || l.Slots.Count == 0) return;
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false)) return; // already armed
-        int best = -1, bestRank = int.MaxValue;
-        for (int i = 0; i < l.Slots.Count; i++)
+        if (!e.Get<LoadoutComponent>().Initialized) return;
+        if (_combat.IsArmed(e)) return; // already armed
+        string? best = null;
+        int bestRank = int.MaxValue;
+        foreach (var (id, _, ammo) in _combat.CarriedWeapons(e))
         {
-            if (l.Thrown?[i] ?? false) continue;
-            if (!l.Slots[i].IsValid || Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) is not { } w) continue;
+            if (Proto.TryIndex<CombatWeaponPrototype>(id) is not { } w) continue;
             int rank = w.Kind switch
             {
                 WeaponKind.Blade => 0,
                 WeaponKind.Blunt => 1,
-                WeaponKind.Bow when (l.Counts?[i] ?? 0) > 0 => 2,
-                WeaponKind.Firearm when (l.Counts?[i] ?? 0) > 0 => 3,
+                WeaponKind.Bow when ammo > 0 => 2,
+                WeaponKind.Firearm when ammo > 0 => 3,
                 _ => int.MaxValue,
             };
-            if (rank < bestRank) { bestRank = rank; best = i; }
+            if (rank < bestRank) { bestRank = rank; best = id; }
         }
-        if (best >= 0) a.Intent.SwapTo = best;
+        if (best != null) _combat.RequestDraw(e, best);
     }
 
     /// <summary>A gap between blows in [min, max], shortened by up to half by the brain's aggression.</summary>
