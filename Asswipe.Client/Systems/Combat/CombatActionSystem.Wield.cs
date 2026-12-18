@@ -20,7 +20,7 @@ public sealed partial class CombatActionSystem
     {
         if (!e.Has<LoadoutComponent>()) return null;
         ref readonly var l = ref e.Get<LoadoutComponent>();
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false) && l.Slots[l.Current].IsValid)
+        if (l.Current >= 0 && l.Current < l.Slots.Count && !l.ThrownAt(l.Current) && l.Slots[l.Current].IsValid)
             return l.Slots[l.Current].Id;
         return null;
     }
@@ -36,9 +36,9 @@ public sealed partial class CombatActionSystem
         ref readonly var l = ref e.Get<LoadoutComponent>();
         for (int i = 0; i < l.Slots.Count; i++)
         {
-            if (l.Thrown != null && i < l.Thrown.Length && l.Thrown[i]) continue;
+            if (l.ThrownAt(i)) continue;
             if (!l.Slots[i].IsValid || Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) is not { } w) continue;
-            carried.Add((w.ID, w.DrawTime, l.Counts != null && i < l.Counts.Length ? l.Counts[i] : 0));
+            carried.Add((w.ID, w.DrawTime, l.AmmoAt(i)));
         }
         return carried;
     }
@@ -51,7 +51,7 @@ public sealed partial class CombatActionSystem
         for (int i = 0; i < l.Slots.Count; i++)
         {
             if (l.Slots[i].Id != weaponId) continue;
-            if (l.Thrown != null && i < l.Thrown.Length && l.Thrown[i]) continue;
+            if (l.ThrownAt(i)) continue;
             e.Get<CombatActionComponent>().Intent.SwapTo = i;
             return true;
         }
@@ -90,12 +90,10 @@ public sealed partial class CombatActionSystem
     {
         if (!e.Has<LoadoutComponent>() || Proto.TryIndex<CombatWeaponPrototype>(weaponId) is not { } w) return;
         ref var l = ref e.Get<LoadoutComponent>();
+        EnsureItems(ref l);
         l.Slots.Add(weaponId);
-        if (!l.Initialized) return;
-        int n = w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
-        Array.Resize(ref l.Counts, l.Slots.Count);
-        Array.Resize(ref l.Thrown, l.Slots.Count);
-        l.Counts![^1] = n;
+        l.Items!.Add(Entity.Null);
+        EnsureItems(ref l);
     }
 
     /// <summary>
