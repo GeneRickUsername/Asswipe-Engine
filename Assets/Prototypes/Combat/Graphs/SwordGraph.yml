@@ -1,38 +1,6 @@
-# Combat weapon (CombatWeaponPrototype). Field and pose-graph reference: Fists.yml in this folder.
-
-- type: combatWeapon
-  id: Sword
-  kind: Blade
-  damageType: Blade
-  massKg: 1.5
-  swingSpeed: 12
-  baseDamage: 40
-  # Mass behind its blows (force: knockback is that momentum over the struck body's mass) and damage, each on its own.
-  strikeMassScale: 1
-  damageMultiplier: 0.75
-  sharpness: 0.9
-  reach: 1.5
-  drawTime: 0.3
-  guardArcDegrees: 110
-  guardAbsorb: 0.6
-  guardStrength: 30
-  parryWindow: 0.18
-  sweepRadius: 0.07
-  # Parry dynamics: the sword's second-order spring (frequency Hz, damping ratio, response) brings it back on line after a
-  # parry knocks it. Left out they are derived from massKg (about 4.5 Hz for 1.5 kg) and 0.7.
-  springFrequency: 4.5
-  springDamping: 0.7
-  # Response r: how the tip reacts to its own speed. Negative trails behind a swing (the weight of it), positive leads.
-  springResponse: -0.4
-  # What the blade does on contact: the edges cut, the point (a thrust) pierces, the flat bludgeons. It parries with its edge.
-  zones:
-  - { name: EdgeL, kind: Edge, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
-  - { name: EdgeR, kind: Edge, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
-  - { name: Point, kind: Point, material: Steel, from: [0, 0, 1.15], to: [0, 0, 1.15] }
-  - { name: Flat, kind: Flat, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
-  parryZone: Edge
-  throwable: true
-  throwSpeed: 13
+# The pose graph the Sword fights from. A weapon names it with graph: SwordGraph in its CombatWeapon component.
+- type: combatGraph
+  id: SwordGraph
   # Attack slashes straight out; heavy loads the overhead from the guard (forward: the thrust). Slash, backslash and
   # thrust chain into each other.
   poseGraph:
