@@ -122,14 +122,17 @@ public class VulkanMeshManager : EngineClass, IDisposable
             throw new Exception($"[Assimp Error] Failed to parse: {_assimp.GetErrorStringS()}");
 
         Mesh* mesh = scene->MMeshes[0];
-        // A static model made of several objects (a sword's blade, guard and grip) comes in as one mesh per object: they
-        // are all loaded, as one. A skinned mesh keeps only the first (its bones index that mesh's vertices).
-        var parts = new List<IntPtr> { (IntPtr)mesh };
-        if (mesh->MNumBones == 0)
-            for (uint m = 1; m < scene->MNumMeshes; m++)
-                if (scene->MMeshes[m]->MNumBones == 0) parts.Add((IntPtr)scene->MMeshes[m]);
-        if (scene->MNumMeshes > parts.Count)
-            LogWarning($"'{filePath}' has {scene->MNumMeshes} meshes; only {parts.Count} {(parts.Count == 1 ? "is" : "are")} loaded.");
+        // A model made of several objects (a sword's blade, guard and grip; a character's body and eyes) comes in as one
+        // mesh per object: they are all loaded, as one. In a skinned model each mesh lists its own bones, which are
+        // merged by name into one palette (see ReadSkeleton).
+        bool skinned = false;
+        for (uint m = 0; m < scene->MNumMeshes; m++)
+            if (scene->MMeshes[m]->MNumBones > 0) { skinned = true; break; }
+
+        var parts = new List<IntPtr>();
+        for (uint m = 0; m < scene->MNumMeshes; m++)
+            if (scene->MMeshes[m]->MNumVertices > 0) parts.Add((IntPtr)scene->MMeshes[m]);
+        if (parts.Count == 0) parts.Add((IntPtr)mesh);
 
         uint vertexCount = 0;
         foreach (var p in parts) vertexCount += ((Mesh*)p)->MNumVertices;
@@ -171,9 +174,9 @@ public class VulkanMeshManager : EngineClass, IDisposable
 
         // Extract skeleton + per-vertex influences before releasing the unmanaged scene pointer.
         AssimpSkeletonData? skeletonData = null;
-        if (mesh->MNumBones > 0)
+        if (skinned)
         {
-            skeletonData = ReadSkeleton(scene, mesh, vertices, filePath); // converts to metres itself
+            skeletonData = ReadSkeleton(scene, parts, vertices, filePath); // converts to metres itself
         }
         else
         {
@@ -205,38 +208,67 @@ public class VulkanMeshManager : EngineClass, IDisposable
     /// Reads bone names, inverse bind matrices and the node tree, and writes the strongest four normalised influences
     /// into each vertex. Palette slot = Assimp bone index (the order <c>mesh->MBones</c> lists them in).
     /// </summary>
-    private unsafe AssimpSkeletonData ReadSkeleton(Scene* scene, Mesh* mesh, Vertex[] vertices, string filePath)
+    private unsafe AssimpSkeletonData ReadSkeleton(Scene* scene, List<IntPtr> parts, Vertex[] vertices, string filePath)
     {
-        uint boneCount = mesh->MNumBones;
+        // Bones are merged by name across the meshes: a bone used by several meshes gets one palette slot.
+        var boneNames = new List<string>();
+        var slotByName = new Dictionary<string, uint>();
+        var slotOffsets = new List<Matrix4x4>();
+        foreach (var p in parts)
+        {
+            Mesh* m = (Mesh*)p;
+            for (uint i = 0; i < m->MNumBones; i++)
+            {
+                Bone* bone = m->MBones[i];
+                string name = bone->MName.AsString;
+                if (slotByName.ContainsKey(name)) continue;
+                slotByName[name] = (uint)boneNames.Count;
+                boneNames.Add(name);
+                // Assimp matrices are row-major with column vectors; System.Numerics uses row vectors, hence the transpose.
+                slotOffsets.Add(Matrix4x4.Transpose(bone->MOffsetMatrix));
+            }
+        }
+
+        uint boneCount = (uint)boneNames.Count;
         var skeletonData = new AssimpSkeletonData
         {
             BoneCount = boneCount,
-            BoneNames = new string[boneCount],
+            BoneNames = boneNames.ToArray(),
             RootNode = ReadNodeHierarchy(scene->MRootNode)
         };
+        for (int i = 0; i < boneCount; i++)
+            skeletonData.BoneInfo[boneNames[i]] = ((uint)i, slotOffsets[i]);
 
         var weights = new SkinWeights(vertices.Length, boneCount);
 
-        for (uint i = 0; i < boneCount; i++)
+        uint baseVertex = 0;
+        uint meshIndexInScene = 0;
+        foreach (var p in parts)
         {
-            Bone* bone = mesh->MBones[i];
-            string boneName = bone->MName.AsString;
-
-            // Assimp matrices are row-major with column vectors; System.Numerics uses row vectors, hence the transpose.
-            Matrix4x4 invBindPose = Matrix4x4.Transpose(bone->MOffsetMatrix);
-
-            if (skeletonData.BoneInfo.ContainsKey(boneName))
-                LogWarning($"'{filePath}': duplicate bone name '{boneName}'; slot {i} will not be driven.");
-            else
-                skeletonData.BoneInfo[boneName] = (i, invBindPose);
-
-            skeletonData.BoneNames[i] = boneName;
-
-            for (uint w = 0; w < bone->MNumWeights; w++)
+            Mesh* m = (Mesh*)p;
+            for (uint i = 0; i < m->MNumBones; i++)
             {
-                VertexWeight vw = bone->MWeights[w];
-                weights.Add(vw.MVertexId, i, vw.MWeight);
+                Bone* bone = m->MBones[i];
+                uint slot = slotByName[bone->MName.AsString];
+                for (uint w = 0; w < bone->MNumWeights; w++)
+                {
+                    VertexWeight vw = bone->MWeights[w];
+                    if (vw.MVertexId >= m->MNumVertices) { weights.Add(uint.MaxValue, slot, vw.MWeight); continue; }
+                    weights.Add(baseVertex + vw.MVertexId, slot, vw.MWeight);
+                }
             }
+
+            // A part with no bones of its own (eyes, a visor) is rigid: it follows the nearest bone above the node that holds it.
+            if (m->MNumBones == 0)
+            {
+                for (uint k = 0; k < scene->MNumMeshes; k++)
+                    if (scene->MMeshes[k] == m) { meshIndexInScene = k; break; }
+                string? bound = FindRigidBone(scene->MRootNode, meshIndexInScene, slotByName);
+                if (bound != null)
+                    for (uint v = 0; v < m->MNumVertices; v++)
+                        weights.Add(baseVertex + v, slotByName[bound], 1f);
+            }
+            baseVertex += m->MNumVertices;
         }
 
         int unweighted = weights.WriteTo(vertices);
@@ -268,6 +300,25 @@ public class VulkanMeshManager : EngineClass, IDisposable
         SceneUnits.ScaleSkeleton(skeletonData, metresPerUnit);
 
         return skeletonData;
+    }
+
+    /// <summary>Name of the closest ancestor (or the node itself) of the node holding <paramref name="meshIndex"/> that is a bone.</summary>
+    private static unsafe string? FindRigidBone(Node* node, uint meshIndex, Dictionary<string, uint> bones)
+    {
+        string? Walk(Node* n, string? nearest)
+        {
+            string name = n->MName.AsString;
+            if (bones.ContainsKey(name)) nearest = name;
+            for (uint i = 0; i < n->MNumMeshes; i++)
+                if (n->MMeshes[i] == meshIndex) return nearest;
+            for (uint i = 0; i < n->MNumChildren; i++)
+            {
+                var r = Walk(n->MChildren[i], nearest);
+                if (r != null) return r;
+            }
+            return null;
+        }
+        return Walk(node, null);
     }
 
     /// <summary>Global (scene root to node, row-vector) transform of the first node that references <paramref name="meshIndex"/>.</summary>
