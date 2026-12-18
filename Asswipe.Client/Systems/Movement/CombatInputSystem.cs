@@ -97,8 +97,8 @@ public sealed class CombatInputSystem : EntitySystem
     /// <summary>The character's current loadout slot is a firearm and it is not mid-swap.</summary>
     public bool FirearmInHand(Entity e)
     {
-        if (!e.Has<LoadoutComponent>()) return true; // a firearm without a loadout is always in hand
-        var l = e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>()) return true; // a firearm without a loadout is always in hand
+        var l = e.Get<HandsComponent>();
         if (l.Current < 0 || l.Current >= l.Count) return false;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Swapping) return false;
         var id = l.IdAt(l.Current);

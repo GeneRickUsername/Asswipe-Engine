@@ -70,7 +70,7 @@ public static class WoundScenarios
         if (foe.Get<RagdollComponent>().Mode != RagdollMode.Animated) Sys<RagdollSystem>().ExitRagdoll(foe, 0.01f);
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(); foe.Get<CombatActionComponent>().Intent = default; yield return null; }
 
-        var loadout = foe.Has<LoadoutComponent>() ? foe.Get<LoadoutComponent>() : default;
+        var loadout = foe.Has<HandsComponent>() ? foe.Get<HandsComponent>() : default;
         string held = loadout.Current >= 0 && loadout.Current < loadout.Count ? loadout.IdAt(loadout.Current) ?? "?" : "fists";
         Report.Info($"foe holds {held}");
 

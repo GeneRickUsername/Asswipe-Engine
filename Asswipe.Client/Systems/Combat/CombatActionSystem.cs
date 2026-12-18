@@ -85,7 +85,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         foreach (var e in _entities)
         {
             if (!SkeletonHierarchy.IsAlive(e)) continue;
-            if (!e.Has<LoadoutComponent>()) AddComponent(e, new LoadoutComponent());
+            if (!e.Has<HandsComponent>()) AddComponent(e, new HandsComponent());
             Step(e, dt);
         }
         StepProjectiles(dt);
@@ -97,8 +97,8 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     public CombatWeaponPrototype? CurrentWeapon(Entity e)
     {
-        if (!e.Has<LoadoutComponent>()) return Proto.TryIndex<CombatWeaponPrototype>("Fists");
-        ref var l = ref e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>()) return Proto.TryIndex<CombatWeaponPrototype>("Fists");
+        ref var l = ref e.Get<HandsComponent>();
         if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
             return Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
         var un = HandsComponent.UnarmedOf(e);
@@ -110,24 +110,24 @@ public sealed partial class CombatActionSystem : EntitySystem
         w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
 
     /// <summary>Turns the weapons a prototype authored (<c>slots: [Sword]</c>) into item entities, each carrying its own ammunition.</summary>
-    public void EnsureItems(ref LoadoutComponent l)
+    public void EnsureItems(ref HandsComponent l)
     {
-        if (l.Slots.Count == 0) { l.Items ??= new List<Entity>(); return; }
-        l.Items ??= new List<Entity>();
-        foreach (var slot in l.Slots)
+        if (l.Carry.Count == 0) { l.Carried ??= new List<Entity>(); return; }
+        l.Carried ??= new List<Entity>();
+        foreach (var slot in l.Carry)
         {
             string id = slot.Id ?? string.Empty;
             var item = SpawnEntity();
             AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(id)) });
-            l.Items.Add(item);
+            l.Carried.Add(item);
         }
-        l.Slots.Clear();
+        l.Carry.Clear();
     }
 
-    private void InitLoadout(ref LoadoutComponent l)
+    private void InitLoadout(ref HandsComponent l)
     {
         l.Current = -1;
-        for (int i = 0; i < l.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.IdAt(i) == l.Wielded) { l.Current = i; break; }
+        for (int i = 0; i < l.Count && !string.IsNullOrEmpty(l.Wield); i++) if (l.IdAt(i) == l.Wield) { l.Current = i; break; }
         l.Initialized = true;
     }
 
@@ -138,8 +138,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// <summary>The weapon (or shield, or fists) a character guards with.</summary>
     private CombatWeaponPrototype? DefenderGuard(Entity e)
     {
-        if (!e.Has<LoadoutComponent>()) return null;
-        ref var l = ref e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>()) return null;
+        ref var l = ref e.Get<HandsComponent>();
         CombatWeaponPrototype? inHand = null;
         if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
             inHand = Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
@@ -204,7 +204,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     private void Step(Entity e, float dt)
     {
-        ref var loadout = ref e.Get<LoadoutComponent>();
+        ref var loadout = ref e.Get<HandsComponent>();
         EnsureItems(ref loadout);
         if (!loadout.Initialized) InitLoadout(ref loadout);
         SyncWielded(e);
@@ -502,7 +502,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         Enter(ref a, CombatActionState.Throwing, chained ? ChainedThrowWindup : ThrowWindup);
     }
 
-    private void StartSwap(ref CombatActionComponent a, ref LoadoutComponent l, in CombatActionIntent intent)
+    private void StartSwap(ref CombatActionComponent a, ref HandsComponent l, in CombatActionIntent intent)
     {
         int target = intent.SwapTo ?? NextSlot(l, l.Current, intent.SwapStep);
         if (target >= l.Count) return;
@@ -513,7 +513,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         Enter(ref a, CombatActionState.Swapping, w?.DrawTime ?? 0.15f);
     }
 
-    private static int NextSlot(in LoadoutComponent l, int from, int step)
+    private static int NextSlot(in HandsComponent l, int from, int step)
     {
         int n = l.Count;
         if (n == 0) return -1;
@@ -812,7 +812,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     // Throws and projectiles
     // =========================================================================================================
 
-    private void Release(Entity e, ref CombatActionComponent a, ref LoadoutComponent l)
+    private void Release(Entity e, ref CombatActionComponent a, ref HandsComponent l)
     {
         var w = CurrentWeapon(e);
         bool chained = a.HeavyAttack;
@@ -897,7 +897,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     // Ranged
     // =========================================================================================================
 
-    private void FireRanged(Entity e, ref CombatActionComponent a, ref LoadoutComponent l, CombatWeaponPrototype w, float speedScale)
+    private void FireRanged(Entity e, ref CombatActionComponent a, ref HandsComponent l, CombatWeaponPrototype w, float speedScale)
     {
         var ammo = w.Ammo.IsValid ? Proto.TryIndex<AmmoPrototype>(w.Ammo.Id!) : null;
         if (ammo == null || l.Current < 0 || l.AmmoAt(l.Current) <= 0) return;
@@ -950,7 +950,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         Enter(ref a, CombatActionState.Staggered, a.StaggerTime * scale);
         // Bare fists recoil in the animation (AttackAnimationSystem's crossfade out of the cut-off punch), not by throwing
         // the forearm into a partial ragdoll, which made the arms flail between keys.
-        bool unarmed = e.Has<LoadoutComponent>() && e.Get<LoadoutComponent>().Current < 0;
+        bool unarmed = e.Has<HandsComponent>() && e.Get<HandsComponent>().Current < 0;
         if (recoilImpulse > 0f && !unarmed && e.Has<TransformComponent>())
         {
             var t = e.Get<TransformComponent>();

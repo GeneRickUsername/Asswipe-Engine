@@ -20,11 +20,10 @@
     runSpeed: 0
     jumpSpeed: 0
     wallRunMaxTime: 0
-  - type: Loadout
-    slots: [Sword]
-    wielded: Sword
   - type: Hands
     unarmed: Fists
+    carry: [Sword]
+    wield: Sword
   - type: CombatAction
     staggerTime: 0.6
   - type: Ai

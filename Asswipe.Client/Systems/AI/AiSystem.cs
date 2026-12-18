@@ -343,10 +343,10 @@ public sealed class AiSystem : EntitySystem
     /// </summary>
     private void DrawWeapon(Entity e, ref AiComponent ai)
     {
-        if (!ai.DrawWeapons || !e.Has<LoadoutComponent>()) return;
+        if (!ai.DrawWeapons || !e.Has<HandsComponent>()) return;
         ref var a = ref e.Get<CombatActionComponent>();
         if (a.State is not (CombatActionState.Idle or CombatActionState.Recovery)) return;
-        if (!e.Get<LoadoutComponent>().Initialized) return;
+        if (!e.Get<HandsComponent>().Initialized) return;
         if (_combat.IsArmed(e)) return; // already armed
         string? best = null;
         int bestRank = int.MaxValue;
@@ -372,7 +372,7 @@ public sealed class AiSystem : EntitySystem
     /// </summary>
     private void SeekWeapon(Entity e, ref AiComponent ai, ref CombatMovementComponent move, in TransformComponent t, Vector3 up, float dt)
     {
-        if (!ai.DrawWeapons || !e.Has<LoadoutComponent>() || _combat.IsArmed(e) || _combat.CarriedWeapons(e).Count > 0) return;
+        if (!ai.DrawWeapons || !e.Has<HandsComponent>() || _combat.IsArmed(e) || _combat.CarriedWeapons(e).Count > 0) return;
         if (!_combat.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
         if (_combat.TryPickUp(e, item)) return;
         Vector3 to = (item.Get<TransformComponent>().Position - t.Position).ToFloat();

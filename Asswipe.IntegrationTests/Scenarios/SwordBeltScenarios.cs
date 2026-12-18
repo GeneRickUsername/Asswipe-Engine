@@ -46,7 +46,7 @@ public static class SwordBeltScenarios
 
         var player = sp.PlayerEntity;
         Entity foe = Entity.Null, bug = Entity.Null;
-        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, LoadoutComponent>(), (Entity e) =>
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, HandsComponent>(), (Entity e) =>
         {
             if (HandsComponent.UnarmedOf(e).Id == "Claws") { if (bug == Entity.Null) bug = e; }
             else if (foe == Entity.Null) foe = e;
@@ -69,7 +69,7 @@ public static class SwordBeltScenarios
             Report.Check($"{who}.belt", worn, applied == null ? "no kit applied" : $"kit {applied.Inventory}, pieces [{string.Join(", ", applied.PiecesBySocket.Keys)}], problems [{string.Join("; ", applied.Problems)}]");
 
             // The sword joined the loadout, but the body still starts with its fists.
-            ref var l = ref e.Get<LoadoutComponent>();
+            ref var l = ref e.Get<HandsComponent>();
             int slot = l.IndexOf("Sword");
             var held = combat.CurrentWeapon(e);
             Report.Check($"{who}.sword-carried", slot >= 0 && l.Current < 0 && held?.ID == "Fists",
@@ -110,7 +110,7 @@ public static class SwordBeltScenarios
         if (bug != Entity.Null)
         {
             var applied = inventory.AppliedTo(bug);
-            var l = bug.Get<LoadoutComponent>();
+            var l = bug.Get<HandsComponent>();
             Report.Check("bug.no-belt", applied == null && l.IndexOf("Sword") < 0,
                 $"kit {applied?.Inventory ?? "none"}, slots [{string.Join(", ", l.Ids())}]");
         }

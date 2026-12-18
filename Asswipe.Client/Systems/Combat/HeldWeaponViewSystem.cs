@@ -36,7 +36,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     /// <summary>Where each shown weapon is this frame.</summary>
     public readonly record struct Placement(int Slot, string Weapon, Where Where, Vector3 Position, Quaternion Rotation);
 
-    private readonly QueryDescription _query = new QueryDescription().WithAll<LoadoutComponent, TransformComponent>();
+    private readonly QueryDescription _query = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
     private readonly List<Entity> _entities = new();
     private readonly Dictionary<(Entity Rig, int Slot), (string Def, List<Entity> Parts)> _models = new();
     private readonly Dictionary<Entity, List<BlockRailWorld>> _rails = new();
@@ -73,7 +73,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
 
     private void Show(Entity e)
     {
-        ref var loadout = ref e.Get<LoadoutComponent>();
+        ref var loadout = ref e.Get<HandsComponent>();
         if (!_rails.TryGetValue(e, out var rails)) _rails[e] = rails = new List<BlockRailWorld>();
         if (!_placed.TryGetValue(e, out var placed)) _placed[e] = placed = new List<Placement>();
         rails.Clear();

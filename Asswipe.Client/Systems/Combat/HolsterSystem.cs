@@ -50,7 +50,7 @@ public sealed class HolsterSystem : EntitySystem
     /// <summary>How quickly the guard moves between zones (1/s).</summary>
     public float GuardSharpness = 22f;
 
-    private readonly QueryDescription _query = new QueryDescription().WithAll<LoadoutComponent, CombatActionComponent, TransformComponent>();
+    private readonly QueryDescription _query = new QueryDescription().WithAll<HandsComponent, CombatActionComponent, TransformComponent>();
     private readonly List<Entity> _entities = new();
 
     private sealed class State
@@ -72,7 +72,7 @@ public sealed class HolsterSystem : EntitySystem
     public int HeldSlot(Entity e)
     {
         if (_states.TryGetValue(e, out var s)) return s.HeldSlot;
-        return e.Has<LoadoutComponent>() ? e.Get<LoadoutComponent>().Current : -1;
+        return e.Has<HandsComponent>() ? e.Get<HandsComponent>().Current : -1;
     }
 
     public override void Update(float deltaTime)
@@ -91,7 +91,7 @@ public sealed class HolsterSystem : EntitySystem
         Entity e = ev.RootEntity;
         if (!SkeletonHierarchy.IsAlive(e)) return;
         _firearm.PoseRig(e, ev.DeltaTime);
-        if (e.Has<LoadoutComponent>() && e.Has<CombatActionComponent>() && e.Has<TransformComponent>())
+        if (e.Has<HandsComponent>() && e.Has<CombatActionComponent>() && e.Has<TransformComponent>())
         {
             if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
             Drive(e, st, Math.Clamp(ev.DeltaTime, 0f, 0.05f));
@@ -101,7 +101,7 @@ public sealed class HolsterSystem : EntitySystem
 
     private void Drive(Entity e, State st, float dt)
     {
-        ref var loadout = ref e.Get<LoadoutComponent>();
+        ref var loadout = ref e.Get<HandsComponent>();
         ref var a = ref e.Get<CombatActionComponent>();
         var frame = PoseAuthoring.GetRigFrame(e);
         _drivenNow.Clear();
@@ -210,7 +210,7 @@ public sealed class HolsterSystem : EntitySystem
     }
 
     /// <summary>Holster slot per loadout slot: the weapon's preferred slot, else the first free slot that takes it.</summary>
-    private int[] EnsureAssigned(Entity e, ref LoadoutComponent loadout)
+    private int[] EnsureAssigned(Entity e, ref HandsComponent loadout)
     {
         ref var h = ref e.Get<HolsterComponent>();
         int key = loadout.Count;
@@ -242,7 +242,7 @@ public sealed class HolsterSystem : EntitySystem
         return result;
     }
 
-    private CombatWeaponPrototype? Weapon(in LoadoutComponent loadout, int slot) =>
+    private CombatWeaponPrototype? Weapon(in HandsComponent loadout, int slot) =>
         slot >= 0 && slot < loadout.Count && loadout.IdAt(slot) is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
 
     /// <summary>World grip transform of the weapon stowed for loadout slot <paramref name="slot"/>.</summary>
