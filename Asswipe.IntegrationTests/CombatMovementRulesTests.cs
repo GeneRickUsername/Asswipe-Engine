@@ -44,4 +44,14 @@ public sealed class CombatMovementRulesTests
         Assert.True(TiltAfterBraking(false) > 1f);
         Assert.True(TiltAfterBraking(true) < 0.01f);
     }
+
+    [Fact]
+    public void SweepForgetsTargetsItLeavesSoItCanHitThemAgain()
+    {
+        var hit = new List<int> { 1, 2, 3 };
+        Asswipe.Client.Systems.Combat.CombatActionSystem.ForgetUntouched(hit, new HashSet<int> { 2 });
+        Assert.Equal(new[] { 2 }, hit);
+        Asswipe.Client.Systems.Combat.CombatActionSystem.ForgetUntouched(hit, new HashSet<int>());
+        Assert.Empty(hit);
+    }
 }

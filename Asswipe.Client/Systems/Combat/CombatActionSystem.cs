@@ -336,7 +336,14 @@ public sealed partial class CombatActionSystem : EntitySystem
                 if (weapon != null && atk != null && a.BindTime <= 0f)
                 {
                     // Grips, shoves and trips (ClinchSystem) are not blows: nothing is swept for a hit.
-                    if (atk.Kind == MoveKind.Strike) Sweep(e, ref a, weapon, atk);
+                    if (atk.Kind == MoveKind.Strike)
+                    {
+                        // A sweep that leaves a target can hit it again when it comes back: whoever this frame's sweep did not touch is
+                        // forgotten from the swing's hit list.
+                        _touched.Clear();
+                        Sweep(e, ref a, weapon, atk);
+                        if (a.HitThisSwing != null) ForgetUntouched(a.HitThisSwing, _touched);
+                    }
                     a = ref e.Get<CombatActionComponent>(); // ApplyHit may add components to the target only, but stay safe
                 }
                 if (a.State == CombatActionState.Active && a.StateTime >= a.StateLength) Enter(ref a, CombatActionState.Recovery, atk != null ? AttackChain.Timing(atk).Recovery : 0.2f);
@@ -703,6 +710,12 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     private readonly Dictionary<(Entity, string), Vector3D<double>> _lastShapePos = new();
 
+    /// <summary>The targets this frame's sweep touched (cleared before each sweep).</summary>
+    private readonly HashSet<Entity> _touched = new();
+
+    /// <summary>Drops from a swing's hit list everything the latest sweep did not touch, so a target can be hit again after the sweep leaves it.</summary>
+    public static void ForgetUntouched<T>(List<T> hitThisSwing, HashSet<T> touched) => hitThisSwing.RemoveAll(t => !touched.Contains(t));
+
     private void SweepExtraShapes(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing)
     {
         var shapes = HitShapesOf(e);
@@ -746,6 +759,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // A counter thrown at a limb goes for the arm itself.
         if (!onBlade && w.Kind == WeaponKind.Unarmed && IsArm(hit.Bone) && !Guarding(hit.Target) && !(a.Countering && a.AimOverride != null)
             && !_damage.Raycast(from, seg / length, length, out hit, e, radius, IsBody)) return false;
+        _touched.Add(hit.Target);
         a.HitThisSwing ??= new List<Entity>();
         if (a.HitThisSwing.Contains(hit.Target)) return true;
         a.HitThisSwing.Add(hit.Target);
