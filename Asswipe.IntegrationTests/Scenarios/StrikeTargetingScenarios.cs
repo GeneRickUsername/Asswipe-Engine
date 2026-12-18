@@ -187,7 +187,8 @@ public static class StrikeTargetingScenarios
         var standing = Auto();
         for (float t = 0; t < 0.1f; t += ScenarioApp.LastDelta) { Place(p, spot, yaw); Place(foe, foeSpot + Vector3.UnitY, yaw + MathF.PI); yield return null; }
         var raised = Auto();
-        for (float t = 0; t < 0.1f; t += ScenarioApp.LastDelta) { Place(p, spot, yaw); Place(foe, foeSpot - Vector3.UnitY, yaw + MathF.PI); yield return null; }
+        // The foe cannot be sunk into the ground (it is pushed back up), so the fighter is raised a metre instead: same relative height.
+        for (float t = 0; t < 0.1f; t += ScenarioApp.LastDelta) { Place(p, spot + Vector3.UnitY, yaw); Place(foe, foeSpot, yaw + MathF.PI); yield return null; }
         var sunk = Auto();
         for (float t = 0; t < 0.3f; t += ScenarioApp.LastDelta) { Hold(); yield return null; }
         Report.Info($"closest vital: standing {standing.Spot} ({standing.Band}) drew {S(standing.Drawn)}; raised {raised.Spot} ({raised.Band}); sunk {sunk.Spot} ({sunk.Band})");
