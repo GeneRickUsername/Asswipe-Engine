@@ -97,9 +97,25 @@ public sealed class CirculationSystem : EntitySystem
         }
         c.InternalBleeding *= MathF.Exp(-dt * ClotRate(c, c.InternalBleeding) * factors);
         if (c.InternalBleeding < 2e-5f) c.InternalBleeding = 0f;
-        lost += c.InternalBleeding * dt * pressure;
+        float internalLost = c.InternalBleeding * dt * pressure;
+        lost += internalLost;
+        // Nothing bleeds that is not there: a wound loses at most the blood the body has left, and with none left
+        // there is nothing to bleed (no drips, no spurts, no readout).
+        if (lost > c.Blood)
+        {
+            float share = c.Blood <= 1e-6f ? 0f : c.Blood / lost;
+            if (c.Bleeds != null) foreach (var b in c.Bleeds) b.LostLastStep *= share;
+            internalLost *= share;
+            lost = c.Blood;
+        }
+        if (c.Blood - lost <= 1e-6f)
+        {
+            c.Bleeds?.Clear();
+            c.InternalBleeding = 0f;
+            external = 0f;
+        }
         c.Bleeding = external + c.InternalBleeding;
-        LastExternalLoss = lost - c.InternalBleeding * dt * pressure;
+        LastExternalLoss = lost - internalLost;
         c.Blood = MathF.Max(0f, c.Blood - lost);
 
         float bloodFraction = c.BloodFraction;

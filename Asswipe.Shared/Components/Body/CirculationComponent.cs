@@ -130,7 +130,7 @@ public struct CirculationComponent : IComponent
         ClutchPress = 0.6f;
         FaintBlood = 0.72f;
         NoPerfusionBlood = 0.45f;
-        StarveRate = 0.75f;
+        StarveRate = 4f;
         OxygenLine = 0.2f;
         Blood = 5f;
         Bleeding = 0f;
