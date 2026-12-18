@@ -113,7 +113,8 @@ public sealed partial class CombatActionSystem : EntitySystem
             var w = l.Slots[i].IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) : null;
             l.Counts[i] = w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
         }
-        l.Current = l.Start >= 0 && l.Start < l.Slots.Count ? l.Start : -1;
+        l.Current = -1;
+        for (int i = 0; i < l.Slots.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.Slots[i].Id == l.Wielded) { l.Current = i; break; }
         l.Initialized = true;
     }
 

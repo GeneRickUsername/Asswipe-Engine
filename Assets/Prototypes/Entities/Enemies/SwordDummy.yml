@@ -23,7 +23,7 @@
   - type: Loadout
     slots: [Sword]
     unarmed: Fists
-    start: 0
+    wielded: Sword
   - type: CombatAction
     staggerTime: 0.6
   - type: Ai

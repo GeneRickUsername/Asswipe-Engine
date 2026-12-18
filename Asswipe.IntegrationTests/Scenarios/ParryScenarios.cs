@@ -343,7 +343,7 @@ public static class ParryScenarios
             l.Slots = new List<ProtoId<CombatWeaponPrototype>> { "Sword" };
             l.Counts = new[] { 1 };
             l.Thrown = new[] { false };
-            l.Start = 0;
+            l.Wielded = "Sword";
             l.Current = 0;
             l.Initialized = true;
         }

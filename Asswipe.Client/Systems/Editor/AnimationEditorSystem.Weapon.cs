@@ -84,8 +84,8 @@ public sealed partial class AnimationEditorSystem
         l.Counts = new int[l.Slots.Count];
         l.Thrown = new bool[l.Slots.Count];
         for (int i = 0; i < l.Counts.Length; i++) l.Counts[i] = Math.Max(1, weapon?.Count ?? 1);
-        l.Start = l.Slots.Count > 0 ? 0 : -1;
-        l.Current = l.Start;
+        l.Wielded = l.Slots.Count > 0 ? l.Slots[0].Id ?? string.Empty : string.Empty;
+        l.Current = l.Slots.Count > 0 ? 0 : -1;
         l.Initialized = true;
 
         ClearSockets();

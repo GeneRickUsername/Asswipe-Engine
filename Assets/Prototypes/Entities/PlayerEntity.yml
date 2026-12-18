@@ -29,7 +29,6 @@
   - type: Loadout
     slots: []
     unarmed: Fists
-    start: -1
   # Every human body wears a sword belt with the sword in its scabbard on the right hip (Inventories/SwordBeltKit.yml):
   # the kit adds the Sword to the loadout above (number key 1 draws it) and the scabbard as its holster. It still starts
   # unarmed, with the fists.

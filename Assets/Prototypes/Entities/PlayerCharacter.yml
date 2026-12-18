@@ -50,7 +50,6 @@
   - type: Loadout
     slots: []
     unarmed: Fists
-    start: -1
   - type: CombatAction
   # Guard zones (rig frame: +X left, +Y up, +Z forward): hits landing in the zone the guard covers are blocked.
   - type: BlockZones
