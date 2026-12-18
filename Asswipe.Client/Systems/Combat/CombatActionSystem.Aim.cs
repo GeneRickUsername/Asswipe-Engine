@@ -167,6 +167,7 @@ public sealed partial class CombatActionSystem
         // Kept in the attacker's own frame, so it travels with the body.
         a.AimOffset = Vector3.Transform(shift, Quaternion.Inverse(t.Rotation));
         a.AimBone = spot;
+        a.AimVital = vital;
         float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
         // A counter already knows where it is going (the opening is right there): fully aimed from the start.
         if (a.Countering) progress = 1f;

@@ -40,7 +40,9 @@ public enum DebugOverlayLayers
     Springs = 1 << 6,
     /// <summary>Bind locks: each fighter's gripping hand, the weapons' blades and the point where they are locked.</summary>
     Binds = 1 << 7,
-    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Binds,
+    /// <summary>Strike targets: a point where each fighter's current blow is aiming (the vital spot), joined to the striking hand or foot.</summary>
+    Strikes = 1 << 8,
+    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Binds | Strikes,
 }
 
 /// <summary>
@@ -110,7 +112,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     public override void RegisterSystem()
     {
         RegisterSweepRadius();
-        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|all|off]",
+        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|binds|strikes|all|off]",
             "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
@@ -168,6 +170,32 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & DebugOverlayLayers.Sweeps) != 0) DrawSweeps();
         if ((Layers & DebugOverlayLayers.Springs) != 0) DrawSprings(); else _springTrails.Clear();
         if ((Layers & DebugOverlayLayers.Binds) != 0) DrawBinds();
+        if ((Layers & DebugOverlayLayers.Strikes) != 0) DrawStrikeTargets();
+    }
+
+    private static readonly QueryDescription Fighters = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
+    private static readonly Vector4 StrikeTargetColor = new(1f, 0.1f, 0.6f, 1f);
+
+    /// <summary>Where each fighter is trying to hit: a dot and cross at the aimed spot (brighter as the aim settles), with a
+    /// line back to the attacker's chest height origin.</summary>
+    private void DrawStrikeTargets()
+    {
+        _entities.Clear();
+        Core.World.Query(in Fighters, (Entity e) => _entities.Add(e));
+        foreach (var e in _entities)
+        {
+            if (!SkeletonHierarchy.IsAlive(e)) continue;
+            var a = e.Get<CombatActionComponent>();
+            if (a.AimBone == null || a.AimWeight <= 0f) continue;
+            var point = a.AimVital;
+            var color = StrikeTargetColor with { W = 0.35f + 0.65f * Math.Clamp(a.AimWeight, 0f, 1f) };
+            const double r = 0.06;
+            Pen.Line(point - new Vector3D<double>(r, 0, 0), point + new Vector3D<double>(r, 0, 0), color, 2f);
+            Pen.Line(point - new Vector3D<double>(0, r, 0), point + new Vector3D<double>(0, r, 0), color, 2f);
+            Pen.Line(point - new Vector3D<double>(0, 0, r), point + new Vector3D<double>(0, 0, r), color, 2f);
+            Pen.Point(point, color, 10f);
+            Pen.Line(e.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.2, 0), point, color with { W = color.W * 0.4f }, 1f);
+        }
     }
 
     private static readonly Vector4 BindColor = new(1f, 0.55f, 0.1f, 1f);
