@@ -606,6 +606,9 @@ public sealed partial class CombatActionSystem : EntitySystem
             bool hit = Cast(e, ref a, w, atk, root, tipOut, facing, bladeSweepRadius);
             if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing, bladeSweepRadius);
             _lastTip[e] = tipOut;
+            // The weapon's other hitting parts (pommel, a second edge) sweep too, each at its own radius and damage type; the
+            // main edge is the first capsule shape and was swept above.
+            if (bladeSweepRadius != null) SweepExtraShapes(e, ref a, w, atk, facing);
             return;
         }
 
@@ -705,7 +708,25 @@ public sealed partial class CombatActionSystem : EntitySystem
     public float BaseSweepRadius(CombatWeaponPrototype w) =>
         w.SweepRadius > 0f ? w.SweepRadius : w.Kind != WeaponKind.Unarmed ? SweepRadius : UnarmedSweepRadius;
 
-    private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing, float? radiusOverride = null)
+    private readonly Dictionary<(Entity, string), Vector3D<double>> _lastShapePos = new();
+
+    private void SweepExtraShapes(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing)
+    {
+        var shapes = HitShapesOf(e);
+        bool mainSkipped = false;
+        foreach (var sh in shapes)
+        {
+            bool capsule = (sh.B - sh.A).LengthSquared() > 1e-6f;
+            if (capsule && !mainSkipped) { mainSkipped = true; continue; }
+            var tip = sh.B.ToDouble();
+            var key = (e, sh.Name);
+            if (capsule) Cast(e, ref a, w, atk, sh.A.ToDouble(), tip, facing, MathF.Max(0.03f, sh.Radius), sh.Damage);
+            else if (_lastShapePos.TryGetValue(key, out var prev)) Cast(e, ref a, w, atk, prev, tip, facing, MathF.Max(0.03f, sh.Radius), sh.Damage);
+            _lastShapePos[key] = tip;
+        }
+    }
+
+    private bool Cast(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3D<double> from, Vector3D<double> to, Vector3 facing, float? radiusOverride = null, DamageType? damageOverride = null)
     {
         Vector3 seg = (to - from).ToFloat();
         float length = seg.Length();
@@ -742,7 +763,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // like a truck).
         massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e)) * MathF.Max(0f, w.StrikeMassScale);
         float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
-        var input = DamageInput.Melee(w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
+        var input = DamageInput.Melee(damageOverride ?? w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
         input.Wound = atk.Wound ?? w.Wound;
         if (_tipVelocity.TryGetValue(e, out var motion)) input.Motion = motion;

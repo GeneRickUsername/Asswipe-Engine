@@ -381,6 +381,14 @@ public static class ParryScenarios
         Report.Info($"sword: foe-player gap {Vector3.Distance(Pos(foe), Pos(p)):0.00} m, hits recorded {Sys<DamageSystem>().RecentHits.Count - hitsBefore}, last hit {Sys<DamageSystem>().RecentHits.LastOrDefault().Hit.Bone ?? "none"} ({Sys<DamageSystem>().RecentHits.LastOrDefault().Defense}), sweeps {combat.LastSweeps.Count}; foe states {bladeStates}; player defense {p.Get<CombatActionComponent>().Defense}, last defense rail {Sys<DamageSystem>().LastDefense.Rail ?? "none"}; foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, parries {combat.ParryCount - bladeBefore}, quality {bp.Quality:0.00}, zones {bp.AttackerZone} on {bp.DefenderZone}, knocked {bladePeak:0.00} m, wear {string.Join(", ", combat.WearTally.Select(kv => $"{kv.Key} {kv.Value:0.000}"))}");
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");
+        {
+            var hs = combat.HitShapesOf(foe);
+            var edge = hs.FirstOrDefault(h => h.Name == "Edge");
+            var pommel = hs.FirstOrDefault(h => h.Name == "Pommel");
+            Report.Check("shapes.world", hs.Count == 2 && edge.Damage == DamageType.Blade && pommel.Damage == DamageType.Blunt
+                && Vector3.Distance(edge.A, edge.B) > 0.5f && pommel.A == pommel.B,
+                $"the drawn sword's hit shapes: {hs.Count} (edge {Vector3.Distance(edge.A, edge.B):0.00} m {edge.Damage} r {edge.Radius:0.00}, pommel {pommel.Damage} r {pommel.Radius:0.00} at a point)");
+        }
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");
 
         // ------------------------------------------------------------------ riposte: the one ahead in the bind presses heavy and ends it
