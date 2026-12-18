@@ -197,7 +197,8 @@ public sealed partial class CombatActionSystem
 
     private void StepDefense(Entity e, ref CombatActionComponent a, float dt, float speed, bool free, bool manualBlock, int busy = 0)
     {
-        if (a.BindTime > 0f) { a.DefendWeight = 1f; a.DefendVelocity = 0f; return; } // locked in a bind: the guard holds
+        // Locked in a bind: the guard holds, coming up to full over a moment (not snapping to it), its point following the bind.
+        if (a.BindTime > 0f) { a.DefendWeight = MathF.Min(1f, a.DefendWeight + BindGuardRate * dt); a.DefendVelocity = 0f; return; }
         a.SignalAge += dt;
         if (a.SignalFrom != Entity.Null && a.SignalAge > a.SignalEta + 0.6f) a.SignalFrom = Entity.Null;
         Entity attacker = Entity.Null;
@@ -338,7 +339,8 @@ public sealed partial class CombatActionSystem
             Vector3 seg = r1 - r0;
             Vector3 guardSpot = me.Position.ToFloat() + up * height + ahead * BlockReach;
             float len2 = seg.LengthSquared();
-            float u = len2 > 1e-6f ? Math.Clamp(Vector3.Dot(guardSpot - r0, seg) / len2, 0.3f, 1f) : 1f;
+            // The blade meets it on the attacker's blade's outer part (the extreme end of the weapon), not near the hand.
+            float u = len2 > 1e-6f ? Math.Clamp(Vector3.Dot(guardSpot - r0, seg) / len2, MeetOnBladeMin, 1f) : 1f;
             a.DefendPoint = r0 + seg * u;
             // Never past our own body or further out than a limb reaches.
             Vector3 rel = a.DefendPoint - me.Position.ToFloat();
@@ -363,21 +365,11 @@ public sealed partial class CombatActionSystem
             float h = Vector3.Dot(rel, up);
             if (low && h < 0.35f) a.DefendPoint += up * (0.35f - h);
         }
-        // The guarding weapon is a second-order system too (WeaponDynamicsSystem): a parry's recoil moves the point it meets the
-        // blow at, and the motion of that point is what the weapon's response (r, a dip against it) reacts to.
         // The meeting point is a smoothed target, not read fresh each frame: the attacker's aim and the pose it is predicted from
-        // wobble as it winds up, and a limb chasing that wobble jumps.
+        // wobble as it winds up, and a limb chasing that wobble jumps. (No spring on it: the guard goes where the solver says.)
         if (_defendPrev.TryGetValue(e, out var smoothFrom) && a.DefendWeight > 0.02f && Vector3.DistanceSquared(smoothFrom, a.DefendPoint) < 1f)
             a.DefendPoint = Vector3.Lerp(smoothFrom, a.DefendPoint, 1f - MathF.Exp(-DefendPointFollow * dt));
-        var guardProto = DefenderGuard(e);
-        if (guardProto != null)
-        {
-            var prof = WeaponSpringProfile.Of(guardProto, LimbConditionComponent.StrengthOf(e, side >= 0f ? Limb.ArmL : Limb.ArmR));
-            Vector3 pointVelocity = _defendPrev.TryGetValue(e, out var prev) && dt > 1e-4f ? (a.DefendPoint - prev) / dt : Vector3.Zero;
-            _dynamics.SetPoseVelocity(e, side >= 0f, prof, pointVelocity);
-            _defendPrev[e] = a.DefendPoint;
-            a.DefendPoint += _dynamics.OffsetOf(e, side >= 0f);
-        }
+        _defendPrev[e] = a.DefendPoint;
         a.DefendDirection = toward;
         a.DefendSide = side;
         // A parry is an intercept: the guarding limb or weapon goes in so it meets the blow on its way, not before. It holds
@@ -412,10 +404,14 @@ public sealed partial class CombatActionSystem
     public float InterceptLead = 0.09f;
     /// <summary>How fast (1/s) the guard's meeting point follows the blow's predicted line once the guard is coming up.</summary>
     public float DefendPointFollow = 18f;
+    /// <summary>How fast a guard comes up to full when a bind takes hold (per second).</summary>
+    public float BindGuardRate = 6f;
     /// <summary>How far in front of the body (m) a weapon crosses the blow: the middle of the blade, so the arm is out and the hand nearer.</summary>
     public float BladeCrossNear = 0.7f, BladeCrossFar = 1.0f;
     /// <summary>How far along the swing (0 where the weapon is now, 1 where it ends) the guard goes to meet it.</summary>
-    public float InterceptMid = 0.5f;
+    public float InterceptMid = 0.25f;
+    /// <summary>The guard meets the attacker's blade no nearer its hand than this share of the blade (0 = hand, 1 = tip).</summary>
+    public float MeetOnBladeMin = 0.6f;
     /// <summary>How far through the strike's active window the blade reaches the guard's meeting point (it is on the way, not at the end).</summary>
     public float ActiveContactShare = 0.4f;
     /// <summary>The same for a blade: it reaches the guard early in the strike, as the sweep now follows the sword itself.</summary>
