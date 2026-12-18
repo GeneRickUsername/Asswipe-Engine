@@ -7,7 +7,7 @@ namespace Asswipe.Shared.Components.Body;
 /// <summary>
 /// Blood and oxygen (<c>- type: Circulation</c>). CirculationSystem bleeds the character from its wounds, pumps with the
 /// heart's function, and works out blood oxygen from the pump, the lungs and the blood left. Low oxygen fades
-/// consciousness (NerveSystem); too little blood, or too long without oxygen, kills.
+/// consciousness (NerveSystem); starved organs lose health, and the brain at 0% is the one death.
 /// </summary>
 public struct CirculationComponent : IComponent
 {
@@ -56,11 +56,17 @@ public struct CirculationComponent : IComponent
     public float PressRampTime;
     /// <summary>A hand clutching a bleeding wound from pain (NerveSystem) presses it this hard without being asked.</summary>
     public float ClutchPress;
-    /// <summary>Blood fraction below which oxygen starts to fall, and at which the character dies.</summary>
+    /// <summary>Blood fraction below which oxygen delivery starts to fall, and at which no blood reaches the organs. Nothing
+    /// dies of it directly: the organs starve (<see cref="StarveRate"/>) and the brain is what ends the character.</summary>
     public float FaintBlood;
-    public float DeathBlood;
-    /// <summary>Seconds with almost no oxygen (heart stopped) before death.</summary>
-    public float HypoxiaDeath;
+    public float NoPerfusionBlood;
+    /// <summary>
+    /// Organ health (points per second) lost per unit of the organ's oxygen demand at a total lack of oxygen (delivery 0),
+    /// scaling up from nothing at the oxygen line (20%, divided by Constitution / 1001).
+    /// </summary>
+    public float StarveRate;
+    /// <summary>The oxygen below which organs begin to starve (before Constitution).</summary>
+    public float OxygenLine;
 
     [YamlIgnore] public float Blood;
     /// <summary>Total bleeding (litres/s), outside and inside, as of the last update.</summary>
@@ -83,9 +89,18 @@ public struct CirculationComponent : IComponent
     [YamlIgnore] public float Press;
     /// <summary><see cref="Bleed.Id"/> of the wound being pressed, -1 when none (the hand's target for animation).</summary>
     [YamlIgnore] public int PressedBleedId;
+    /// <summary>
+    /// Oxygen delivered to the tissues (0..1): the blood's saturation times how undiluted it is (oxygenated blood against
+    /// everything in the bloodstream, so a body pumped full of chemicals suffocates) and what the heart moves. Everything
+    /// else reads this one value: the oxygen knockout roll, organ starvation, healing, limb effort.
+    /// </summary>
     [YamlIgnore] public float Oxygen;
+    /// <summary>How loaded the blood is with oxygen (0..1): the lungs fill it, the limbs and the body use it.</summary>
+    [YamlIgnore] public float Saturation;
+    /// <summary>Oxygen the limbs asked of the blood this frame (saturation per second; LimbConditionSystem adds, the
+    /// circulation takes it and clears it).</summary>
+    [YamlIgnore] public float LimbDraw;
     [YamlIgnore] public float HeartRate;
-    [YamlIgnore] public float Hypoxia;
     [YamlIgnore] public bool Initialized;
 
     public const int MaxBleeds = 16;
@@ -114,8 +129,9 @@ public struct CirculationComponent : IComponent
         PressRampTime = 0.4f;
         ClutchPress = 0.6f;
         FaintBlood = 0.72f;
-        DeathBlood = 0.45f;
-        HypoxiaDeath = 20f;
+        NoPerfusionBlood = 0.45f;
+        StarveRate = 0.75f;
+        OxygenLine = 0.2f;
         Blood = 5f;
         Bleeding = 0f;
         InternalBleeding = 0f;
@@ -125,8 +141,9 @@ public struct CirculationComponent : IComponent
         Press = 0f;
         PressedBleedId = -1;
         Oxygen = 1f;
+        Saturation = 1f;
+        LimbDraw = 0f;
         HeartRate = 70f;
-        Hypoxia = 0f;
         Initialized = false;
     }
 }

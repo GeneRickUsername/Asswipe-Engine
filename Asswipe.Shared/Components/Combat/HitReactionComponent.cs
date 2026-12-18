@@ -33,7 +33,7 @@ public struct HitReactionComponent : IComponent
     /// <summary>
     /// Delayed ragdoll (Overgrowth, <i>Animation Bootcamp</i> 15:31): a lethal hit that is not a big blow leaves the body
     /// on its feet this long (s, +-40% at random), clutching the wound and buckling at the knees, before it goes limp. A
-    /// second hit in that time drops it at once. 0 = limp at once.
+    /// second hit in that time drops it at once. 0 (the default) = limp at once; sudden brain kills have no on-your-feet delay.
     /// </summary>
     public float DeathDelay;
 
@@ -93,7 +93,7 @@ public struct HitReactionComponent : IComponent
         MaxFlinchDegrees = 28f;
         KnockdownMuscle = 0.15f;
         GetUpDelay = 1.0f;
-        DeathDelay = 0.9f;
+        DeathDelay = 0f; // a kill goes limp at once: the body is long down before the brain is gone
         Dead = false;
         KnockedDown = false;
         StillTime = 0f;
