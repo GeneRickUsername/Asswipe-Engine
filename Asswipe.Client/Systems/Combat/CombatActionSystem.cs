@@ -99,20 +99,34 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         if (!e.Has<LoadoutComponent>()) return Proto.TryIndex<CombatWeaponPrototype>("Fists");
         ref var l = ref e.Get<LoadoutComponent>();
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false) && l.Slots[l.Current].IsValid)
+        if (l.Current >= 0 && l.Current < l.Slots.Count && !l.ThrownAt(l.Current) && l.Slots[l.Current].IsValid)
             return Proto.TryIndex<CombatWeaponPrototype>(l.Slots[l.Current].Id!);
         return l.Unarmed.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Unarmed.Id!) : null;
     }
 
-    private void InitLoadout(ref LoadoutComponent l)
+    /// <summary>Rounds / copies a weapon starts with.</summary>
+    private static int StartingAmmo(CombatWeaponPrototype? w) =>
+        w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
+
+    /// <summary>Makes the item entity behind every slot that has none (filling holes), so each slot carries its own ammunition.</summary>
+    public void EnsureItems(ref LoadoutComponent l)
     {
-        l.Counts = new int[l.Slots.Count];
-        l.Thrown = new bool[l.Slots.Count];
+        l.Items ??= new List<Entity>();
+        while (l.Items.Count < l.Slots.Count) l.Items.Add(Entity.Null);
         for (int i = 0; i < l.Slots.Count; i++)
         {
-            var w = l.Slots[i].IsValid ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[i].Id!) : null;
-            l.Counts[i] = w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
+            if (l.Items[i] != Entity.Null && SkeletonHierarchy.IsAlive(l.Items[i])) continue;
+            string id = l.Slots[i].Id ?? string.Empty;
+            var item = SpawnEntity();
+            AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(id)) });
+            l.Items[i] = item;
         }
+    }
+
+    private void InitLoadout(ref LoadoutComponent l)
+    {
+        l.Items = null;
+        EnsureItems(ref l);
         l.Current = -1;
         for (int i = 0; i < l.Slots.Count && !string.IsNullOrEmpty(l.Wielded); i++) if (l.Slots[i].Id == l.Wielded) { l.Current = i; break; }
         l.Initialized = true;
@@ -128,7 +142,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (!e.Has<LoadoutComponent>()) return null;
         ref var l = ref e.Get<LoadoutComponent>();
         CombatWeaponPrototype? inHand = null;
-        if (l.Current >= 0 && l.Current < l.Slots.Count && !(l.Thrown?[l.Current] ?? false) && l.Slots[l.Current].IsValid)
+        if (l.Current >= 0 && l.Current < l.Slots.Count && !l.ThrownAt(l.Current) && l.Slots[l.Current].IsValid)
             inHand = Proto.TryIndex<CombatWeaponPrototype>(l.Slots[l.Current].Id!);
         CombatWeaponPrototype? guard = null;
         if (l.Offhand.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(l.Offhand.Id!);
@@ -191,6 +205,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         ref var loadout = ref e.Get<LoadoutComponent>();
         if (!loadout.Initialized) InitLoadout(ref loadout);
+        EnsureItems(ref loadout);
         SyncWielded(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
@@ -311,7 +326,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             case CombatActionState.Reloading:
                 if (a.StateTime >= a.StateLength)
                 {
-                    if (weapon != null && loadout.Current >= 0 && loadout.Counts != null) loadout.Counts[loadout.Current] = weapon.MagazineSize;
+                    if (weapon != null && loadout.Current >= 0) loadout.SetAmmo(loadout.Current, weapon.MagazineSize);
                     a.State = CombatActionState.Idle;
                 }
                 return;
@@ -378,7 +393,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 
         if (weapon.IsRanged)
         {
-            int count = loadout.Current >= 0 && loadout.Counts != null ? loadout.Counts[loadout.Current] : 0;
+            int count = loadout.Current >= 0 ? loadout.AmmoAt(loadout.Current) : 0;
             if (weapon.Kind == WeaponKind.Firearm && (intent.Reload || (intent.Attack && count <= 0)))
             {
                 Enter(ref a, CombatActionState.Reloading, weapon.ReloadTime);
@@ -506,7 +521,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         for (int k = 1; k <= n + 1; k++)
         {
             int i = ((pos + dir * k) % (n + 1) + (n + 1)) % (n + 1) - 1;
-            if (i < 0 || !(l.Thrown?[i] ?? false)) return i;
+            if (i < 0 || !l.ThrownAt(i)) return i;
         }
         return -1;
     }
@@ -822,12 +837,12 @@ public sealed partial class CombatActionSystem : EntitySystem
         });
 
         // The hand is now empty (or one knife fewer).
-        if (l.Current >= 0 && l.Current < l.Slots.Count && l.Counts != null && l.Thrown != null)
+        if (l.Current >= 0 && l.Current < l.Slots.Count && l.ItemAt(l.Current) != null)
         {
-            l.Counts[l.Current]--;
-            if (l.Counts[l.Current] <= 0)
+            l.SetAmmo(l.Current, l.AmmoAt(l.Current) - 1);
+            if (l.AmmoAt(l.Current) <= 0)
             {
-                l.Thrown[l.Current] = true;
+                l.SetThrown(l.Current, true);
                 int next = NextSlot(l, l.Current, 1);
                 a.SwapTarget = next;
                 var nw = next >= 0 ? Proto.TryIndex<CombatWeaponPrototype>(l.Slots[next].Id ?? string.Empty) : null;
@@ -887,8 +902,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     private void FireRanged(Entity e, ref CombatActionComponent a, ref LoadoutComponent l, CombatWeaponPrototype w, float speedScale)
     {
         var ammo = w.Ammo.IsValid ? Proto.TryIndex<AmmoPrototype>(w.Ammo.Id!) : null;
-        if (ammo == null || l.Current < 0 || l.Counts == null || l.Counts[l.Current] <= 0) return;
-        l.Counts[l.Current]--;
+        if (ammo == null || l.Current < 0 || l.AmmoAt(l.Current) <= 0) return;
+        l.SetAmmo(l.Current, l.AmmoAt(l.Current) - 1);
         a.FireCooldown = w.FireInterval;
         var t = e.Get<TransformComponent>();
         Vector3 facing = Facing(t), up = Up(t);

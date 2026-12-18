@@ -342,8 +342,7 @@ public static class ParryScenarios
         {
             ref var l = ref e.Get<LoadoutComponent>();
             l.Slots = new List<ProtoId<CombatWeaponPrototype>> { "Sword" };
-            l.Counts = new[] { 1 };
-            l.Thrown = new[] { false };
+            l.Items = null;
             l.Wielded = "Sword";
             l.Current = 0;
             l.Initialized = true;

@@ -104,10 +104,11 @@ public sealed partial class CombatActionSystem
         else if (h.HeldLeft != Entity.Null && h.HeldLeft.Has<WeaponItemComponent>() && h.HeldLeft.Get<WeaponItemComponent>().Weapon == id) held = h.HeldLeft;
         if (held == Entity.Null)
         {
-            held = SpawnEntity();
-            AddComponent(held, new WeaponItemComponent { Weapon = id });
-            if (!Grab(e, held)) { DespawnEntity(held); return; }
-            _madeWielded.Add(held);
+            // The slot's own item goes in hand (its ammunition stays with it); a fighter without a slot item gets a plain one.
+            ref readonly var l = ref e.Get<LoadoutComponent>();
+            if (l.ItemAt(l.Current) is { } slotItem) held = slotItem;
+            else { held = SpawnEntity(); AddComponent(held, new WeaponItemComponent { Weapon = id }); _madeWielded.Add(held); }
+            if (!Grab(e, held)) { if (_madeWielded.Remove(held)) DespawnEntity(held); return; }
         }
         e.Get<HandsComponent>().Wielded = held;
     }

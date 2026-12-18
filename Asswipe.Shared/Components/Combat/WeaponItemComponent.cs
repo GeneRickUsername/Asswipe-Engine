@@ -7,6 +7,10 @@ namespace Asswipe.Shared.Components.Combat;
 public struct WeaponItemComponent : IComponent
 {
     public string Weapon;
+    /// <summary>Rounds in the magazine / copies left (while carried).</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public int Ammo;
+    /// <summary>Whether it was thrown away.</summary>
+    [YamlDotNet.Serialization.YamlIgnore] public bool Thrown;
 
     public WeaponItemComponent() { Weapon = string.Empty; }
 }

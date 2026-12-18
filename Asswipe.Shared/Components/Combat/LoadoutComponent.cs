@@ -1,3 +1,6 @@
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
@@ -19,10 +22,9 @@ public struct LoadoutComponent : IComponent
     public string Wielded;
 
     [YamlIgnore] public int Current;
-    /// <summary>Rounds in the magazine / copies left, per slot.</summary>
-    [YamlIgnore] public int[]? Counts;
-    /// <summary>Slots whose weapon was thrown away.</summary>
-    [YamlIgnore] public bool[]? Thrown;
+    /// <summary>The item entity behind each slot (made as needed, kept in step with <see cref="Slots"/>). Ammunition left and
+    /// whether the weapon was thrown away live on the item (<see cref="WeaponItemComponent"/>).</summary>
+    [YamlIgnore] public List<Entity>? Items;
     [YamlIgnore] public bool Initialized;
 
     public LoadoutComponent()
@@ -32,8 +34,18 @@ public struct LoadoutComponent : IComponent
         Unarmed = "Fists";
         Wielded = string.Empty;
         Current = -1;
-        Counts = null;
-        Thrown = null;
+        Items = null;
         Initialized = false;
     }
+
+    /// <summary>The item behind a slot, or null when it has none yet.</summary>
+    public readonly Entity? ItemAt(int i) =>
+        Items != null && i >= 0 && i < Items.Count && SkeletonHierarchy.IsAlive(Items[i]) && Items[i].Has<WeaponItemComponent>() ? Items[i] : null;
+
+    /// <summary>Rounds in the magazine / copies left in a slot.</summary>
+    public readonly int AmmoAt(int i) => ItemAt(i) is { } it ? it.Get<WeaponItemComponent>().Ammo : 0;
+    /// <summary>Whether the slot's weapon was thrown away.</summary>
+    public readonly bool ThrownAt(int i) => ItemAt(i) is { } it && it.Get<WeaponItemComponent>().Thrown;
+    public readonly void SetAmmo(int i, int n) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Ammo = n; }
+    public readonly void SetThrown(int i, bool thrown) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Thrown = thrown; }
 }
