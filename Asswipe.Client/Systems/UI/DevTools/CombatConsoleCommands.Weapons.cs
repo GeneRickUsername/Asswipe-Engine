@@ -22,7 +22,7 @@ public sealed partial class CombatConsoleCommands
     private void Weapon(ConsoleContext ctx)
     {
         if (!TryGetTarget(ctx, 0, out var e)) return;
-        if (!e.Has<LoadoutComponent>() || !e.Has<CombatActionComponent>()) { ctx.Error($"#{e.Id} has no Loadout/CombatAction."); return; }
+        if (!e.Has<HandsComponent>() || !e.Has<CombatActionComponent>()) { ctx.Error($"#{e.Id} has no Loadout/CombatAction."); return; }
         ref var a = ref e.Get<CombatActionComponent>();
         if (ctx.Args.Length < 2)
         {

@@ -30,7 +30,7 @@ public sealed class AltClickSystem : EntitySystem
     /// <summary>How near (m) the cursor's line must pass to an item to pick it.</summary>
     public const float ClickRadius = 0.6f;
 
-    private static readonly QueryDescription Players = new QueryDescription().WithAll<LoadoutComponent, CombatActionComponent, CombatMovementComponent>();
+    private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatActionComponent, CombatMovementComponent>();
     private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<FloorItemComponent, TransformComponent>();
 
     [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
@@ -99,7 +99,7 @@ public sealed class AltClickSystem : EntitySystem
     {
         if (_combat.IsArmed(player)) { _combat.RequestStow(player); return; }
         // Empty hand: draw the weapon this slot holds.
-        ref var l = ref player.Get<LoadoutComponent>();
+        ref var l = ref player.Get<HandsComponent>();
         var assigned = player.Get<HolsterComponent>().Assigned;
         if (assigned == null) return;
         for (int i = 0; i < l.Count && i < assigned.Length; i++)

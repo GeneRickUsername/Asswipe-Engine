@@ -340,10 +340,10 @@ public static class ParryScenarios
         // ------------------------------------------------------------------ blades: a slash parried by the guarding sword
         static void Arm(Entity e)
         {
-            ref var l = ref e.Get<LoadoutComponent>();
+            ref var l = ref e.Get<HandsComponent>();
             l.SetOnly("Sword");
-            l.Items = null;
-            l.Wielded = "Sword";
+            l.Carried = null;
+            l.Wield = "Sword";
             l.Current = 0;
             l.Initialized = true;
         }
@@ -426,8 +426,8 @@ public static class ParryScenarios
             yield return null;
             ripEnded = ripAsked && foe.Get<CombatActionComponent>().BindTime <= 0f;
         }
-        Report.Check("bind.riposte", ripBound && ripAsked && ripEnded && p.Get<LoadoutComponent>().Current == 0,
-            $"bound {ripBound}, the leader asked for a riposte at {ripAxle:0.00} rad, the bind ended {ripEnded}, the loser kept its sword (slot {p.Get<LoadoutComponent>().Current})");
+        Report.Check("bind.riposte", ripBound && ripAsked && ripEnded && p.Get<HandsComponent>().Current == 0,
+            $"bound {ripBound}, the leader asked for a riposte at {ripAxle:0.00} rad, the bind ended {ripEnded}, the loser kept its sword (slot {p.Get<HandsComponent>().Current})");
         foe.Get<CombatActionComponent>().Intent.AttackHeld = false;
         foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
 

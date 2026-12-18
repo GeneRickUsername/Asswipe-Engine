@@ -1,5 +1,6 @@
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
@@ -35,6 +36,18 @@ public struct HandsComponent : IComponent
     public static ProtoId<CombatWeaponPrototype> OffhandOf(Entity e) =>
         e.Has<HandsComponent>() ? e.Get<HandsComponent>().Offhand : default;
 
+
+    // What the body carries (weapons on the belt, back, in hand): item entities, with the weapon ids authored in a prototype.
+    /// <summary>Weapons the prototype authors the body as carrying (<c>carry: [Sword]</c>); turned into items on the first frame.</summary>
+    public List<ProtoId<CombatWeaponPrototype>> Carry;
+    /// <summary>The carried weapon in hand at spawn (an id; empty = bare-handed).</summary>
+    public string Wield;
+    /// <summary>Which carried weapon is wielded (-1 = bare-handed).</summary>
+    [YamlIgnore] public int Current;
+    /// <summary>The item entity behind each carried weapon. Ammunition left and whether it was thrown live on the item.</summary>
+    [YamlIgnore] public List<Entity>? Carried;
+    [YamlIgnore] public bool Initialized;
+
     public HandsComponent()
     {
         LeftHand = Entity.Null; RightHand = Entity.Null;
@@ -42,5 +55,54 @@ public struct HandsComponent : IComponent
         Resolved = false;
         Unarmed = "Fists";
         Offhand = default;
+        Carry = new List<ProtoId<CombatWeaponPrototype>>();
+        Wield = string.Empty;
+        Current = -1;
+        Carried = null;
+        Initialized = false;
     }
+
+    /// <summary>The item behind a slot, or null when it has none yet.</summary>
+    public readonly Entity? ItemAt(int i) =>
+        Carried != null && i >= 0 && i < Carried.Count && SkeletonHierarchy.IsAlive(Carried[i]) && Carried[i].Has<WeaponItemComponent>() ? Carried[i] : null;
+
+    /// <summary>Rounds in the magazine / copies left in a slot.</summary>
+    public readonly int AmmoAt(int i) => ItemAt(i) is { } it ? it.Get<WeaponItemComponent>().Ammo : 0;
+    /// <summary>Whether the slot's weapon was thrown away.</summary>
+    public readonly bool ThrownAt(int i) => ItemAt(i) is { } it && it.Get<WeaponItemComponent>().Thrown;
+    public readonly void SetAmmo(int i, int n) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Ammo = n; }
+    public readonly void SetThrown(int i, bool thrown) { if (ItemAt(i) is { } it) it.Get<WeaponItemComponent>().Thrown = thrown; }
+
+    // The carried weapons are the item entities in Carried. Carry is only what a prototype authors (`slots: [Sword]`); the combat
+    // system turns it into items on a fighter's first frame and empties it. Callers use this surface, never the lists.
+    public readonly int Count => Carried?.Count ?? Carry.Count;
+
+    /// <summary>The weapon id of what is carried at <paramref name="i"/> (null when there is none).</summary>
+    public readonly string? IdAt(int i)
+    {
+        if (Carried == null) return i >= 0 && i < Carry.Count && Carry[i].IsValid ? Carry[i].Id : null;
+        return ItemAt(i) is { } it ? it.Get<WeaponItemComponent>().Weapon : null;
+    }
+
+    public readonly int IndexOf(string id)
+    {
+        for (int i = 0; i < Count; i++) if (IdAt(i) == id) return i;
+        return -1;
+    }
+
+    public readonly IEnumerable<string?> Ids() { for (int i = 0; i < Count; i++) yield return IdAt(i); }
+
+    /// <summary>Carries an item entity (a weapon item).</summary>
+    public void AddItem(Entity item) { Carried ??= new List<Entity>(); Carried.Add(item); }
+
+    /// <summary>Authors a carried weapon by id (before the combat system has made its items).</summary>
+    public void Add(string id) => Carry.Add(id);
+
+    public void RemoveAt(int i) { if (Carried != null) { if (i >= 0 && i < Carried.Count) Carried.RemoveAt(i); } else Carry.RemoveAt(i); }
+
+    /// <summary>Forgets everything carried (the items are left to whoever made them).</summary>
+    public void Clear() { Carry = new List<ProtoId<CombatWeaponPrototype>>(); Carried = null; }
+
+    public void SetOnly(string id) { Clear(); Carry.Add(id); }
+
 }

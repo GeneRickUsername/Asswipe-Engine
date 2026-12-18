@@ -203,9 +203,9 @@ public sealed class InventorySystem : EntitySystem
 
     private void StowWeapon(Entity e, Applied a, CombatWeaponPrototype weapon, int count, Entity container, int slot, ContainerSlot def)
     {
-        if (e.Has<LoadoutComponent>())
+        if (e.Has<HandsComponent>())
         {
-            ref var l = ref e.Get<LoadoutComponent>();
+            ref var l = ref e.Get<HandsComponent>();
             if (l.IndexOf(weapon.ID) < 0)
             {
                 a.AddedWeapons.Add(weapon.ID);
@@ -270,15 +270,15 @@ public sealed class InventorySystem : EntitySystem
                 }
                 h.Assigned = null;
             }
-            if (e.Has<LoadoutComponent>() && a.AddedWeapons.Count > 0)
+            if (e.Has<HandsComponent>() && a.AddedWeapons.Count > 0)
             {
-                ref var l = ref e.Get<LoadoutComponent>();
+                ref var l = ref e.Get<HandsComponent>();
                 foreach (var w in a.AddedWeapons)
                 {
                     int i = l.IndexOf(w);
                     if (i < 0) continue;
                     l.RemoveAt(i);
-                    if (l.Items != null && i < l.Items.Count) l.Items.RemoveAt(i);
+                    if (l.Carried != null && i < l.Carried.Count) l.Carried.RemoveAt(i);
                     if (l.Current == i) l.Current = -1;
                     else if (l.Current > i) l.Current--;
                 }

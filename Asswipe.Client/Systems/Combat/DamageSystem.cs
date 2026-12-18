@@ -456,9 +456,9 @@ public sealed class DamageSystem : EntitySystem
             state.Blocking = action.Blocking && !action.Staggered && action.GuardRaise >= 0.999f;
             state.BlockTime = action.BlockTime;
         }
-        if (target.Has<LoadoutComponent>())
+        if (target.Has<HandsComponent>())
         {
-            ref var loadout = ref target.Get<LoadoutComponent>();
+            ref var loadout = ref target.Get<HandsComponent>();
             CombatWeaponPrototype? inHand = null;
             if (loadout.Current >= 0 && loadout.Current < loadout.Count && !loadout.ThrownAt(loadout.Current))
                 inHand = Proto.TryIndex<CombatWeaponPrototype>(loadout.IdAt(loadout.Current) ?? string.Empty);

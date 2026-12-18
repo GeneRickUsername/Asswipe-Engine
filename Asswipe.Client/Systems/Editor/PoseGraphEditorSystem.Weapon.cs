@@ -34,9 +34,9 @@ public sealed partial class PoseGraphEditorSystem
     private void Equip(Entity rig, CombatWeaponPrototype? weapon, List<FabrikChainSpec> chains)
     {
         if (!SkeletonHierarchy.IsAlive(rig)) return;
-        if (!rig.Has<LoadoutComponent>()) AddComponent(rig, new LoadoutComponent());
-        ref var l = ref rig.Get<LoadoutComponent>();
-        if (l.Items != null) foreach (var old in l.Items) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
+        if (!rig.Has<HandsComponent>()) AddComponent(rig, new HandsComponent());
+        ref var l = ref rig.Get<HandsComponent>();
+        if (l.Carried != null) foreach (var old in l.Carried) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
         l.Clear();
         if (!rig.Has<HandsComponent>()) AddComponent(rig, new HandsComponent());
         rig.Get<HandsComponent>().Offhand = default;
@@ -46,7 +46,7 @@ public sealed partial class PoseGraphEditorSystem
             if (weapon.Kind == WeaponKind.Shield) rig.Get<HandsComponent>().Offhand = weapon.ID;
             else l.Add(weapon.ID);
         }
-        l.Wielded = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
+        l.Wield = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
         l.Current = l.Count > 0 ? 0 : -1;
         l.Initialized = true;
 

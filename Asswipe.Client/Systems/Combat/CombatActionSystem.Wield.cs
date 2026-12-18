@@ -18,8 +18,8 @@ public sealed partial class CombatActionSystem
     /// <summary>The weapon in hand (its combat weapon id), or null when bare-handed.</summary>
     public string? WieldedId(Entity e)
     {
-        if (!e.Has<LoadoutComponent>()) return null;
-        ref readonly var l = ref e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>()) return null;
+        ref readonly var l = ref e.Get<HandsComponent>();
         if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
             return l.IdAt(l.Current);
         return null;
@@ -32,8 +32,8 @@ public sealed partial class CombatActionSystem
     public List<(string Id, float DrawSeconds, int Ammo)> CarriedWeapons(Entity e)
     {
         var carried = new List<(string, float, int)>();
-        if (!e.Has<LoadoutComponent>()) return carried;
-        ref readonly var l = ref e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>()) return carried;
+        ref readonly var l = ref e.Get<HandsComponent>();
         for (int i = 0; i < l.Count; i++)
         {
             if (l.ThrownAt(i)) continue;
@@ -46,8 +46,8 @@ public sealed partial class CombatActionSystem
     /// <summary>Asks the fighter to draw the carried weapon <paramref name="weaponId"/> (the swap runs when it can). False if not carried.</summary>
     public bool RequestDraw(Entity e, string weaponId)
     {
-        if (!e.Has<LoadoutComponent>() || !e.Has<CombatActionComponent>()) return false;
-        ref readonly var l = ref e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>() || !e.Has<CombatActionComponent>()) return false;
+        ref readonly var l = ref e.Get<HandsComponent>();
         for (int i = 0; i < l.Count; i++)
         {
             if (l.IdAt(i) != weaponId) continue;
@@ -89,8 +89,8 @@ public sealed partial class CombatActionSystem
     /// item), else a new item entity.</summary>
     public void CarryWeapon(Entity e, string weaponId, Entity item = default)
     {
-        if (!e.Has<LoadoutComponent>() || Proto.TryIndex<CombatWeaponPrototype>(weaponId) is not { } w) return;
-        ref var l = ref e.Get<LoadoutComponent>();
+        if (!e.Has<HandsComponent>() || Proto.TryIndex<CombatWeaponPrototype>(weaponId) is not { } w) return;
+        ref var l = ref e.Get<HandsComponent>();
         EnsureItems(ref l);
         if (item == Entity.Null || !SkeletonHierarchy.IsAlive(item) || !item.Has<WeaponItemComponent>())
         {

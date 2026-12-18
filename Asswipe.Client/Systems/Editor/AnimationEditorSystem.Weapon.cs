@@ -71,9 +71,9 @@ public sealed partial class AnimationEditorSystem
     private void EquipPreview()
     {
         if (!SkeletonHierarchy.IsAlive(_preview)) return;
-        if (!_preview.Has<LoadoutComponent>()) AddComponent(_preview, new LoadoutComponent());
-        ref var l = ref _preview.Get<LoadoutComponent>();
-        if (l.Items != null) foreach (var old in l.Items) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
+        if (!_preview.Has<HandsComponent>()) AddComponent(_preview, new HandsComponent());
+        ref var l = ref _preview.Get<HandsComponent>();
+        if (l.Carried != null) foreach (var old in l.Carried) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
         l.Clear();
         if (!_preview.Has<HandsComponent>()) AddComponent(_preview, new HandsComponent());
         _preview.Get<HandsComponent>().Offhand = default;
@@ -83,7 +83,7 @@ public sealed partial class AnimationEditorSystem
             if (weapon.Kind == WeaponKind.Shield) _preview.Get<HandsComponent>().Offhand = weapon.ID;
             else l.Add(weapon.ID);
         }
-        l.Wielded = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
+        l.Wield = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
         l.Current = l.Count > 0 ? 0 : -1;
         l.Initialized = true;
 
