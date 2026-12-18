@@ -8,7 +8,7 @@ namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
 /// Writes the Pose Graph editor's connection edits back into the weapon's <c>poseGraph:</c> in its prototype file
-/// (one file per weapon: Assets/Prototypes/Combat/Weapons/<id>.yml). Each existing node's <c>next:</c> pool, <c>times:</c> map and
+/// (a <c>combatWeapon</c> document, or the <c>combatGraph</c> document in Assets/Prototypes/Combat/Graphs when the weapon names one). Each existing node's <c>next:</c> pool, <c>times:</c> map and
 /// <c>returnTo:</c> are rewritten in place on the node's own line, so comments, ordering and every other field stay as
 /// written; poses added in the editor are written as new lines after the last one, and removed poses' lines are dropped. Nodes must be one-line
 /// flow maps (<c>- { name: Jab, ..., next: [..] }</c>), the way the file authors them. The source tree is patched, and the
@@ -19,16 +19,19 @@ public static class PoseGraphAuthoring
     public static string Save(CombatWeaponPrototype weapon, out int nodesWritten)
     {
         string sourceRoot = PoseAuthoring.ResolveSourcePrototypesDirectory();
-        string? path = FindWeaponFile(sourceRoot, weapon.ID) ?? throw new InvalidOperationException($"No prototype file under {sourceRoot} defines combat weapon '{weapon.ID}'.");
+        // A weapon that names a pose graph (graph: HammerGraph) keeps its nodes in that combatGraph document, shared by every
+        // weapon using it; any other keeps them in its own combatWeapon document.
+        string target = string.IsNullOrEmpty(weapon.Graph) ? weapon.ID : weapon.Graph;
+        string? path = FindWeaponFile(sourceRoot, target) ?? throw new InvalidOperationException($"No prototype file under {sourceRoot} defines combat weapon or graph '{target}'.");
         string text = File.ReadAllText(path);
-        string patched = Patch(text, weapon, out nodesWritten, out string error) ?? throw new InvalidOperationException(error);
+        string patched = Patch(text, weapon, out nodesWritten, out string error, target) ?? throw new InvalidOperationException(error);
         File.WriteAllText(path, patched);
 
         string runtimeRoot = Path.GetFullPath(Path.Combine("Assets", "Prototypes"));
         if (Directory.Exists(runtimeRoot) && !string.Equals(Path.GetFullPath(sourceRoot), runtimeRoot, StringComparison.Ordinal))
         {
             string runtimePath = Path.Combine(runtimeRoot, Path.GetRelativePath(sourceRoot, path));
-            if (File.Exists(runtimePath) && Patch(File.ReadAllText(runtimePath), weapon, out _, out _) is { } rt)
+            if (File.Exists(runtimePath) && Patch(File.ReadAllText(runtimePath), weapon, out _, out _, target) is { } rt)
                 File.WriteAllText(runtimePath, rt);
         }
         return path;
@@ -45,13 +48,13 @@ public static class PoseGraphAuthoring
         return null;
     }
 
-    /// <summary>Lines [start, end) of the <c>- type: combatWeapon</c> item whose id is <paramref name="id"/>.</summary>
+    /// <summary>Lines [start, end) of the <c>- type: combatWeapon</c> or <c>combatGraph</c> item whose id is <paramref name="id"/>.</summary>
     private static bool WeaponBlock(IReadOnlyList<string> lines, string id, out int start, out int end)
     {
         start = end = -1;
         for (int i = 0; i < lines.Count; i++)
         {
-            if (!Regex.IsMatch(lines[i], @"^-\s+type:\s*combatWeapon\s*$")) continue;
+            if (!Regex.IsMatch(lines[i], @"^-\s+type:\s*(combatWeapon|combatGraph)\s*$")) continue;
             int j = i + 1;
             while (j < lines.Count && !lines[j].StartsWith("- ", StringComparison.Ordinal)) j++;
             for (int k = i + 1; k < j; k++)
@@ -65,13 +68,14 @@ public static class PoseGraphAuthoring
     }
 
     /// <summary>The text with every node's pool and times rewritten from <paramref name="weapon"/>, or null (and why).</summary>
-    public static string? Patch(string text, CombatWeaponPrototype weapon, out int nodesWritten, out string error)
+    public static string? Patch(string text, CombatWeaponPrototype weapon, out int nodesWritten, out string error, string? blockId = null)
     {
         nodesWritten = 0;
         error = string.Empty;
         string newline = text.Contains("\r\n") ? "\r\n" : "\n";
         var lines = text.Replace("\r\n", "\n").Split('\n').ToList();
-        if (!WeaponBlock(lines, weapon.ID, out int start, out int end)) { error = $"Combat weapon '{weapon.ID}' not found."; return null; }
+        blockId ??= weapon.ID;
+        if (!WeaponBlock(lines, blockId, out int start, out int end)) { error = $"Combat weapon or graph '{blockId}' not found."; return null; }
 
         int graph = -1, graphIndent = 0;
         for (int i = start; i < end; i++)
