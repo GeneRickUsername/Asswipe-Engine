@@ -192,6 +192,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (!loadout.Initialized) InitLoadout(ref loadout);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
+        if (intent.Heavy && a.BindTime > 0f) a.RiposteAsk = true;
         a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
         a.Intent.SwapTo = null;
         a.Intent.SwapStep = 0;
@@ -229,6 +230,12 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.BlockedLockout = offLine || a.BindTime > 0f ? 0.05f : 0f;
         if (offLine)
         {
+            intent.Attack = intent.Heavy = false;
+            a.ChainQueued = a.QueuedStart = false;
+        }
+        if (a.DisarmedTime > 0f)
+        {
+            a.DisarmedTime = MathF.Max(0f, a.DisarmedTime - dt);
             intent.Attack = intent.Heavy = false;
             a.ChainQueued = a.QueuedStart = false;
         }

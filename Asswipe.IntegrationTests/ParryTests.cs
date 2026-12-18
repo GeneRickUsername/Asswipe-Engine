@@ -67,6 +67,10 @@ public sealed class ParryTests : IClassFixture<ParryRun>
     [Fact] public void LaunchBlowIsAHardStumble() => _run.Assert("hit.hard-stumble");
     [Fact] public void StrikeLocksItsTargetInTheWorld() => _run.Assert("lock.world");
 
+    [Fact] public void LeaderRipostesOutOfTheBind() => _run.Assert("bind.riposte");
+    [Fact] public void StrongerPusherTurnsTheBind() => _run.Assert("bind.contest-turns");
+    [Fact] public void BindAtItsLimitDisarmsTheLoser() => _run.Assert("bind.disarm");
+
     [Fact] public void ArmedBlockHoldsTheWeaponsGuardPose() => _run.Assert("blade.guard-pose");
     [Fact] public void SwordsParryEdgeOnEdge() => _run.Assert("blade.parry");
     [Fact] public void ClashWearIsTalliedNotApplied() => _run.Assert("blade.wear");

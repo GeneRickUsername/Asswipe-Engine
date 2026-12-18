@@ -117,6 +117,12 @@ public struct CombatActionComponent : IComponent
     /// attacker's blow is frozen at the contact, the guard keeps its place) until they are too far apart; the attacker carries
     /// the pending kicks, which are let go when it breaks.</summary>
     [YamlIgnore] public float BindTime;
+    /// <summary>How far the bind has turned about its axle (rad, set on the attacker's end): positive favours the attacker.</summary>
+    [YamlIgnore] public float BindAxle;
+    /// <summary>Heavy was pressed since the bind was last stepped (the intent itself is cleared each frame): a riposte request.</summary>
+    [YamlIgnore] public bool RiposteAsk;
+    /// <summary>Seconds left in which a fighter who lost the grip of their weapon in a bind cannot strike.</summary>
+    [YamlIgnore] public float DisarmedTime;
     /// <summary>The other fighter of the bind, and where the weapons met (world).</summary>
     [YamlIgnore] public Entity BindWith;
     [YamlIgnore] public Silk.NET.Maths.Vector3D<double> BindPoint;
@@ -201,7 +207,7 @@ public struct CombatActionComponent : IComponent
         GuardRaise = 0f; QueuedInput = default; QueuedDirection = default; QueuedHeight = null; AutoSpot = null;
         Speed = 1f;
         AutoDefend = true; DefendReaction = 0.06f; Defense = AutoDefense.None; DefendFrom = Entity.Null; DefendSide = 0f;
-        DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; DefendBlade = default; BindTime = 0f; BindWith = Entity.Null; BindDefender = Entity.Null; QueuedStart = false;
+        DefendWeight = 0f; DefendVelocity = 0f; DefendTimer = -1f; DefendPoint = default; DefendDirection = default; DefendBlade = default; BindTime = 0f; BindAxle = 0f; BindWith = Entity.Null; BindDefender = Entity.Null; QueuedStart = false;
         StrikeRate = 1f; AimOffset = default; AimWeight = 0f; AimBone = null; Shuffle = 0f; ShuffleDone = 0f; PoseFrom = -1; PoseTo = -1;
         GuardPose = -1; GuardWeapon = null; GuardPoseId = null; GuardLegsId = null; BlockedLockout = 0f; CounterWindow = 0f; CounterFrom = Entity.Null; CounterHand = default; CounterLimbBone = null; AimOverride = null; Countering = false;
         AimLocked = false; AimLockPoint = default; BlockPose = -1; BlockPoseId = null;

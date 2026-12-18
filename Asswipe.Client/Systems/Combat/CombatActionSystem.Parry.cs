@@ -293,8 +293,13 @@ public sealed partial class CombatActionSystem
     /// <summary>Whether <paramref name="e"/> is locked in a bind.</summary>
     public bool InBind(Entity e) => SkeletonHierarchy.IsAlive(e) && e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().BindTime > 0f;
 
-    /// <summary>Times a bind and breaks it when the fighters have moved too far apart (or one went down or died). The
-    /// attacker's end lets go of the kicks held back at the contact.</summary>
+    /// <summary>
+    /// Times a bind, runs its contest and breaks it. The contest runs once, from the attacker's end: whoever holds attack
+    /// (M1) pushes with their strength, and the bind turns about the axle toward the weaker (<see cref="BindRules.AxleStep"/>).
+    /// The one who is ahead can riposte with heavy (M2): the bind ends and the loser's weapon is knocked hard off its line.
+    /// At the axle's limit with the winner still pushing, the loser is disarmed. It also breaks when the fighters have moved
+    /// too far apart, or one went down or died; the attacker's end then lets go of the kicks held back at the contact.
+    /// </summary>
     private void StepBind(Entity e, ref CombatActionComponent a, float dt)
     {
         a.BindTime += dt;
@@ -302,20 +307,66 @@ public sealed partial class CombatActionSystem
         bool broken = !SkeletonHierarchy.IsAlive(other) || !other.Has<TransformComponent>() || !other.Has<CombatActionComponent>()
             || a.State == CombatActionState.Staggered || other.Get<CombatActionComponent>().State == CombatActionState.Staggered
             || (e.Get<TransformComponent>().Position - other.Get<TransformComponent>().Position).Length > BindBreakDistance;
+        if (!broken && a.BindDefender != Entity.Null && SkeletonHierarchy.IsAlive(a.BindDefender) && a.BindDefender.Has<CombatActionComponent>())
+        {
+            var d = a.BindDefender;
+            ref var da = ref d.Get<CombatActionComponent>();
+            bool pressA = a.Intent.AttackHeld, pressD = da.Intent.AttackHeld;
+            float pushA = BindRules.Push(AttributesComponent.StrengthOf(e), BindContactAlong);
+            float pushD = BindRules.Push(AttributesComponent.StrengthOf(d), BindContactAlong);
+            a.BindAxle = Math.Clamp(a.BindAxle + BindRules.AxleStep(pushA, pressA, pushD, pressD, dt), -BindRules.AxleLimit, BindRules.AxleLimit);
+            bool attackerAhead = a.BindAxle > 0f;
+            bool winnerPressing = attackerAhead ? pressA : pressD;
+            bool riposte = Math.Abs(a.BindAxle) > 0.02f && (attackerAhead ? a.RiposteAsk : da.RiposteAsk);
+            a.RiposteAsk = false; da.RiposteAsk = false;
+            if (riposte || BindRules.EndOf(a.BindAxle, winnerPressing) == BindEnd.Disarm)
+            {
+                var loser = attackerAhead ? d : e;
+                if (riposte) Ripostes++; else Disarms++;
+                bool loserLeft = attackerAhead ? a.BindDefLeft : a.BindAtkLeft;
+                var loserSpring = attackerAhead ? a.BindDefSpring : a.BindAtkSpring;
+                EndBind(e, ref a, other);
+                // The loser's weapon is thrown far off its line (a riposte), or out of the hand altogether (a disarm).
+                _dynamics.Kick(loser, loserLeft, loserSpring, (attackerAhead ? a.BindDefKick : a.BindAtkKick) * 3f);
+                if (!riposte && loser.Has<CombatActionComponent>())
+                {
+                    // Knocked out of the grip: no blows for a while. (The weapon item itself is handled once weapons are items.)
+                    loser.Get<CombatActionComponent>().DisarmedTime = DisarmLockSeconds;
+                    LastDisarm = $"loser #{loser.Id} (attackerAhead {attackerAhead})";
+                }
+                return;
+            }
+        }
         if (!broken) return;
+        EndBind(e, ref a, other);
+        var defender = a.BindDefender;
+        if (defender == Entity.Null) return;
+        _dynamics.Kick(e, a.BindAtkLeft, a.BindAtkSpring, a.BindAtkKick);
+        if (SkeletonHierarchy.IsAlive(defender)) _dynamics.Kick(defender, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
+    }
+
+    /// <summary>How many binds ended in a riposte or a disarm (for the tests and the overlay).</summary>
+    public int Ripostes, Disarms;
+    /// <summary>How long a disarmed fighter cannot strike (s).</summary>
+    public const float DisarmLockSeconds = 2f;
+    /// <summary>What the last disarm did (debugging and tests).</summary>
+    public string LastDisarm = string.Empty;
+
+    /// <summary>Where along both weapons the contact sits for the contest (0 hand, 1 tip): the middle until fighters can slide it.</summary>
+    public float BindContactAlong = 0.5f;
+
+    /// <summary>Clears the bind on both fighters (the attacker's held kicks and defender pointer stay for the caller).</summary>
+    private void EndBind(Entity e, ref CombatActionComponent a, Entity other)
+    {
         a.BindTime = 0f;
+        a.BindAxle = 0f;
         a.BindWith = Entity.Null;
         _binds.Remove(e);
-        var d = a.BindDefender;
-        a.BindDefender = Entity.Null;
         if (SkeletonHierarchy.IsAlive(other) && other.Has<CombatActionComponent>())
         {
             ref var oa = ref other.Get<CombatActionComponent>();
-            oa.BindTime = 0f; oa.BindWith = Entity.Null; _binds.Remove(other);
+            oa.BindTime = 0f; oa.BindAxle = 0f; oa.BindWith = Entity.Null; _binds.Remove(other);
         }
-        if (d == Entity.Null) return;
-        _dynamics.Kick(e, a.BindAtkLeft, a.BindAtkSpring, a.BindAtkKick);
-        if (SkeletonHierarchy.IsAlive(d)) _dynamics.Kick(d, a.BindDefLeft, a.BindDefSpring, a.BindDefKick);
     }
 
     /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no
