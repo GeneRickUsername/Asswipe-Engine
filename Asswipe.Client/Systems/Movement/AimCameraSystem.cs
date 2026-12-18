@@ -141,7 +141,14 @@ public sealed class AimCameraSystem : EntitySystem
             return;
         }
 
-        // Mouse look, only while the game has the mouse.
+        // Mouse look, only while the game has the mouse. Holding Alt hands the mouse to the player as a pointer
+        // (AltClickSystem): the cursor is freed and the view stops turning until Alt is let go.
+        bool altFree = inGame && InputActions.IsDown(GameAction.Interact);
+        if (altFree)
+        {
+            if (Input.CursorMode == EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Normal);
+            return;
+        }
         if (inGame && Input.CursorMode != EngineCursorMode.Raw) Input.SetCursorMode(EngineCursorMode.Raw);
         if (inGame && Input.CursorMode == EngineCursorMode.Raw) look += Input.MouseDelta;
         float sens = rig.LookSensitivity * (aim.Aiming ? 0.6f : 1f);
