@@ -55,6 +55,8 @@ public sealed partial class ManeuverAnimationSystem
         ref readonly var a = ref rig.Get<CombatActionComponent>();
         // The attacker in a bind turns its weapon hand so the blade runs from its grip through the bind point.
         if (a.Defense is not (AutoDefense.Intercept or AutoDefense.Check) || a.DefendWeight <= 1e-3f) return;
+        // A fighter in the middle of its own move keeps the move's animation: the guard never claims a limb from it.
+        if (a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery) return;
         float w = Math.Clamp(a.DefendWeight, 0f, 1f);
         bool arm = a.Defense == AutoDefense.Intercept;
         string limb = arm ? (a.DefendSide > 0f ? "hand.L" : "hand.R") : (a.DefendSide > 0f ? "foot.L" : "foot.R");
