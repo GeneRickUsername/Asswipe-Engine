@@ -354,31 +354,37 @@ public sealed partial class CombatActionSystem
             bool crossing = bladeReachLength > 0.05f;
             float clamped = crossing ? Math.Clamp(fwd, BladeCrossNear, BladeCrossFar) : Math.Clamp(fwd, 0.22f, 0.6f);
             a.DefendPoint += ahead * (clamped - fwd);
+            Vector3 prevBlade = a.DefendBlade;
             a.DefendBlade = default;
             if (crossing)
             {
                 // The blade lies across the attacker's: the guard's own forward-and-up line, made perpendicular to the incoming
                 // blade (a crossing at the middle, point toward the opponent, as the fencing plates show).
                 Vector3 incoming = seg.LengthSquared() > 1e-6f ? Vector3.Normalize(seg) : ahead;
-                Vector3 crossDir = ahead * 0.8f + up * 0.4f;
-                crossDir -= incoming * Vector3.Dot(crossDir, incoming);
-                if (Vector3.Dot(crossDir, ahead) < 0.15f) crossDir = ahead * 0.8f + up * 0.4f;
-                // Across the swing, not along it: the blade must stand in the plane the attacker's blade sweeps through (its
-                // axis and its travel span that plane), so it takes the plane's normal, leaned 45 degrees toward the blade's own axis
-                // to cross it as an X. A blade parallel or square to the travel stops nothing.
+                // The blade stands up and out toward the opponent (tip toward them, never the other way), leaned sideways to the
+                // side the blow comes from by the normal of the plane the attacker's blade sweeps through, so the two cross as an X
+                // and the attacker's blade cannot slide past. The side comes from the blow (stable), not from the geometry, so the
+                // blade never flips between frames.
+                Vector3 crossDir = ahead * 0.7f + up * 0.55f;
+                Vector3 lean = myLeft * side;
                 if (travelDir.LengthSquared() > 0.5f)
                 {
                     Vector3 planeNormal = Vector3.Cross(travelDir, incoming);
                     if (planeNormal.LengthSquared() > 1e-4f)
                     {
                         planeNormal = Vector3.Normalize(planeNormal);
-                        Vector3 x = planeNormal + incoming * 0.7f * (Vector3.Dot(crossDir, incoming) >= 0f ? 1f : -1f);
-                        // Point it toward the opponent (a blade the other way crosses just as well, but the hand turns less).
-                        if (Vector3.Dot(x, ahead + up * 0.3f) < 0f) x = -x;
-                        crossDir = x;
+                        lean = planeNormal * (Vector3.Dot(planeNormal, myLeft * side) >= 0f ? 1f : -1f);
                     }
                 }
-                if (crossDir.LengthSquared() > 1e-6f) a.DefendBlade = Vector3.Normalize(crossDir);
+                crossDir += lean * 0.6f;
+                if (crossDir.LengthSquared() > 1e-6f)
+                {
+                    crossDir = Vector3.Normalize(crossDir);
+                    // Smoothed, so a wobble in the prediction does not whip the blade about.
+                    if (prevBlade.LengthSquared() > 0.5f && Vector3.Dot(prevBlade, crossDir) > 0f)
+                        crossDir = Vector3.Normalize(Vector3.Lerp(prevBlade, crossDir, 1f - MathF.Exp(-12f * dt)));
+                    a.DefendBlade = crossDir;
+                }
             }
             float h = Vector3.Dot(rel, up);
             if (low && h < 0.35f) a.DefendPoint += up * (0.35f - h);

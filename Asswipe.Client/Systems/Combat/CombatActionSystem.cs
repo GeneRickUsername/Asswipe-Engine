@@ -284,8 +284,9 @@ public sealed partial class CombatActionSystem : EntitySystem
         // Auto-defence: from the guard, and mid-move with whatever limbs the move leaves free (a high blow with a free hand,
         // a low one with a free foot). A press of attack from the guard goes ahead as a counter.
         bool pressing = intent.Attack || intent.Heavy;
-        bool defendState = a.State == CombatActionState.Idle ? !pressing
-            : a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
+        // Only from neutral: every pose of the graph is full body, so a guard that claimed a limb mid-move would override the
+        // strike's own animation.
+        bool defendState = a.State == CombatActionState.Idle && !pressing;
         StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, BusyLimbs(a, weapon));
         bool wasBlocking = a.Blocking;
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && DefenseBlocks(a));
