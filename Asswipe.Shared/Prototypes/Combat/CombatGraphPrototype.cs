@@ -15,4 +15,7 @@ public sealed class CombatGraphPrototype : IPrototype
 
     /// <summary>The graph's nodes exactly as a weapon's <c>poseGraph</c> lists them.</summary>
     public List<object> PoseGraph = new();
+
+    /// <summary>The flat penalty (zero or negative) on attack, defense and speed until a fighter is proficient in this moveset.</summary>
+    public int MovesetPenalty;
 }

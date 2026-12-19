@@ -72,6 +72,8 @@ public sealed class DamageNumberSystem : EntitySystem
         public ContestKind? Contest;
         public Entity Other = Entity.Null;
         public float FirstValue, SecondValue;
+        /// <summary>The second value shows as "??" (a pickpocket against an unseen observer).</summary>
+        public bool HideSecond;
         public Entity Widget = Entity.Null;
         public string Text = string.Empty;
     }
@@ -126,11 +128,11 @@ public sealed class DamageNumberSystem : EntitySystem
     }
 
     [Event]
-    public void OnContestRoll(ref ContestRollEvent ev) => PopContest(ev.Kind, ev.First, ev.Second, ev.FirstValue, ev.SecondValue);
+    public void OnContestRoll(ref ContestRollEvent ev) => PopContest(ev.Kind, ev.First, ev.Second, ev.FirstValue, ev.SecondValue, ev.HideSecond);
 
     /// <summary>Shows a contest roll as "first vs second": between the two bodies, or over <paramref name="first"/> when
     /// <paramref name="second"/> is null.</summary>
-    public void PopContest(ContestKind kind, Entity first, Entity second, float firstValue, float secondValue)
+    public void PopContest(ContestKind kind, Entity first, Entity second, float firstValue, float secondValue, bool hideSecond = false)
     {
         if (!Enabled || !SkeletonHierarchy.IsAlive(first)) return;
         if (!ContestPoint(first, second, out var point)) return;
@@ -141,7 +143,7 @@ public sealed class DamageNumberSystem : EntitySystem
         _active.Add(new Number
         {
             Target = first, Other = second, Point = point, Contest = kind, Jitter = jitter,
-            FirstValue = firstValue, SecondValue = secondValue,
+            FirstValue = firstValue, SecondValue = secondValue, HideSecond = hideSecond,
         });
         Popped++;
     }
@@ -253,7 +255,7 @@ public sealed class DamageNumberSystem : EntitySystem
     }
 
     private static string ContestText(Number n) =>
-        MathF.Round(n.FirstValue).ToString("0", Inv) + " vs " + MathF.Round(n.SecondValue).ToString("0", Inv);
+        MathF.Round(n.FirstValue).ToString("0", Inv) + " vs " + (n.HideSecond ? "??" : MathF.Round(n.SecondValue).ToString("0", Inv));
 
     /// <summary>Dark green for an attribute contest, dark blue for a skill contest.</summary>
     public static (Vector4 Badge, Vector4 Ink) ContestColors(ContestKind kind) => kind == ContestKind.Skill

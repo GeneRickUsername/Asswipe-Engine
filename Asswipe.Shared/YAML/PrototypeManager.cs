@@ -180,7 +180,10 @@ public sealed partial class PrototypeManager : EngineClass
             if (fields.TryGetValue("graph", out var graphId) && graphId is string gid && !fields.ContainsKey("poseGraph"))
             {
                 if (_dataPrototypes[typeof(Prototypes.Combat.CombatGraphPrototype)].TryGetValue(gid, out var g) && g is Prototypes.Combat.CombatGraphPrototype graph)
+                {
                     fields["poseGraph"] = graph.PoseGraph;
+                    if (!fields.ContainsKey("movesetPenalty")) fields["movesetPenalty"] = graph.MovesetPenalty;
+                }
                 else LogWarning($"Weapon '{bp.ID}' names unknown combat graph '{gid}'.");
             }
             var weapon = _deserializer.Deserialize<Prototypes.Combat.CombatWeaponPrototype>(_serializer.Serialize(fields));

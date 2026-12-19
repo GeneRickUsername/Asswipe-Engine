@@ -21,4 +21,6 @@ public struct ContestRollEvent
     public Entity Second;
     public float FirstValue;
     public float SecondValue;
+    /// <summary>The second value is hidden from whoever sees the popup (it shows "??"): a pickpocket's roll against the owner's unseen observation.</summary>
+    public bool HideSecond;
 }

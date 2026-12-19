@@ -50,6 +50,7 @@ public sealed class ThrownProjectile
 public sealed partial class CombatActionSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
+    [Dependency] private Asswipe.Shared.EntityEffects.EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnim = default!;
@@ -110,6 +111,13 @@ public sealed partial class CombatActionSystem : EntitySystem
     {
         var ev = new CombatModifierEvent(e);
         RaiseLocalEvent(ref ev);
+        // The moveset's flat penalty, until the fighter is proficient in it.
+        var mw = CurrentWeapon(e);
+        if (mw is { MovesetPenalty: not 0 } w
+            && !(e.Has<Asswipe.Shared.Components.Skills.ProficienciesComponent>() && e.Get<Asswipe.Shared.Components.Skills.ProficienciesComponent>().IsProficient(w.MovesetId)))
+        {
+            ev.AttackRoll += w.MovesetPenalty; ev.DefenseRoll += w.MovesetPenalty; ev.Speed += w.MovesetPenalty;
+        }
         return ev;
     }
 

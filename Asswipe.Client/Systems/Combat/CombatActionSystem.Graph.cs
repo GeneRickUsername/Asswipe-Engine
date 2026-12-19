@@ -185,8 +185,22 @@ public sealed partial class CombatActionSystem
         if (target == Entity.Null || dist > MathF.Max(w.Reach, 1.2f) + 0.8f) return;
         var roll = RollAttack(ref a.Random, e, target);
         a.StrikeRolled = true; a.StrikeLands = roll.Lands; a.StrikeDefender = target;
+        ApplyFumble(roll, e, target);
         var shown = new ContestRollEvent { Kind = ContestKind.Skill, First = e, Second = target, FirstValue = roll.AttackRoll, SecondValue = roll.DefenseRoll };
         EventBus.Send(ref shown);
+    }
+
+    /// <summary>A fumble happens to whoever fumbled: the entry its score picks from that side's fumble table, as entity effects.</summary>
+    private void ApplyFumble(CombatRollResult roll, Entity attacker, Entity defender)
+    {
+        var (who, tableId) = roll.Outcome switch
+        {
+            RollOutcome.AttackerFumble => (attacker, FumbleTablePrototype.AttackerId),
+            RollOutcome.DefenderFumble => (defender, FumbleTablePrototype.DefenderId),
+            _ => (Entity.Null, string.Empty),
+        };
+        if (who == Entity.Null || Proto.TryIndex<FumbleTablePrototype>(tableId) is not { } table) return;
+        if (table.Pick(roll.FumbleScore) is { } entry) _effects.Apply(entry.Effects, new Asswipe.Shared.EntityEffects.EntityEffectArgs(who));
     }
 
     /// <summary>Starts the move from the pose the fighter is at to pose <paramref name="index"/>.</summary>
