@@ -16,7 +16,7 @@ namespace Asswipe.Client.Systems.Inventory;
 /// <summary>
 /// Alt takes the mouse: while it is held a click is an interaction, not an attack. Clicking a thing on the floor within
 /// arm's reach takes it in the active hand (a free hand is needed); a worn container (belt, holster) puts the weapon in hand away, or draws what it holds when the hand is empty; clicking
-/// nothing does nothing. X switches the active hand. The same operations the AI uses
+/// the floor with something in hand drops it there; clicking nothing else does nothing. X switches the active hand. The same operations the AI uses
 /// (<see cref="Asswipe.Client.Systems.Combat.CombatActionSystem.TryPickUp"/>, draw and stow), with no menu.
 /// </summary>
 public sealed class AltClickSystem : EntitySystem
@@ -72,7 +72,21 @@ public sealed class AltClickSystem : EntitySystem
         if (target != Entity.Null) { _combat.TryPickUp(player, target); return; }
         // A worn container (a belt slot, a holster): click it with a weapon in hand to put the weapon away, or with an empty
         // hand to draw what it holds. Clicking nothing does nothing.
-        if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) UseWornSlot(player, slot);
+        if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) { UseWornSlot(player, slot); return; }
+        // The floor: with something in hand, clicking the ground within reach drops it there.
+        if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _combat.DropHeld(player, ground);
+    }
+
+    /// <summary>Where the cursor's line meets the ground (the plane at the feet), within arm's reach of the player.</summary>
+    private static bool GroundUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Vector3D<double> point)
+    {
+        point = default;
+        if (!player.Has<TransformComponent>() || dir.Y > -1e-3f) return false;
+        var feet = player.Get<TransformComponent>().Position;
+        double t = (feet.Y - origin.Y) / dir.Y;
+        if (t <= 0) return false;
+        point = new Vector3D<double>(origin.X + dir.X * t, feet.Y, origin.Z + dir.Z * t);
+        return (point - feet).Length <= Asswipe.Client.Systems.Combat.CombatActionSystem.PickupReach;
     }
 
     private bool WornSlotUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out int slotIndex)
@@ -97,7 +111,15 @@ public sealed class AltClickSystem : EntitySystem
 
     private void UseWornSlot(Entity player, int slotIndex)
     {
-        if (_combat.IsArmed(player)) { _combat.RequestStow(player); return; }
+        if (_combat.IsArmed(player))
+        {
+            // A full container refuses: with no slot for the weapon in hand it stays in the hand.
+            var held = player.Get<HandsComponent>();
+            var slotOf = player.Get<HolsterComponent>().Assigned;
+            if (slotOf != null && held.Current >= 0 && held.Current < slotOf.Length && slotOf[held.Current] < 0) return;
+            _combat.RequestStow(player);
+            return;
+        }
         // Empty hand: draw the weapon this slot holds.
         ref var l = ref player.Get<HandsComponent>();
         var assigned = player.Get<HolsterComponent>().Assigned;
