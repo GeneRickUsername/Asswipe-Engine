@@ -47,6 +47,7 @@ public sealed class AiSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private WieldSystem _wield = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -73;
@@ -347,10 +348,10 @@ public sealed class AiSystem : EntitySystem
         ref var a = ref e.Get<CombatActionComponent>();
         if (a.State is not (CombatActionState.Idle or CombatActionState.Recovery)) return;
         if (!e.Get<HandsComponent>().Initialized) return;
-        if (_combat.IsArmed(e)) return; // already armed
+        if (_wield.IsArmed(e)) return; // already armed
         string? best = null;
         int bestRank = int.MaxValue;
-        foreach (var (id, _, ammo) in _combat.CarriedWeapons(e))
+        foreach (var (id, _, ammo) in _wield.CarriedWeapons(e))
         {
             if (Proto.TryIndex<CombatWeaponPrototype>(id) is not { } w) continue;
             int rank = w.Kind switch
@@ -363,7 +364,7 @@ public sealed class AiSystem : EntitySystem
             };
             if (rank < bestRank) { bestRank = rank; best = id; }
         }
-        if (best != null) _combat.RequestDraw(e, best);
+        if (best != null) _wield.RequestDraw(e, best);
     }
 
     /// <summary>
@@ -372,9 +373,9 @@ public sealed class AiSystem : EntitySystem
     /// </summary>
     private void SeekWeapon(Entity e, ref AiComponent ai, ref CombatMovementComponent move, in TransformComponent t, Vector3 up, float dt)
     {
-        if (!ai.DrawWeapons || !e.Has<HandsComponent>() || _combat.IsArmed(e) || _combat.CarriedWeapons(e).Count > 0) return;
-        if (!_combat.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
-        if (_combat.TryPickUp(e, item)) return;
+        if (!ai.DrawWeapons || !e.Has<HandsComponent>() || _wield.IsArmed(e) || _wield.CarriedWeapons(e).Count > 0) return;
+        if (!_wield.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
+        if (_wield.TryPickUp(e, item)) return;
         Vector3 to = (item.Get<TransformComponent>().Position - t.Position).ToFloat();
         to -= up * Vector3.Dot(to, up);
         float dist = to.Length();

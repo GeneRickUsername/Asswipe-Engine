@@ -40,6 +40,7 @@ public sealed class AltClickSystem : EntitySystem
     private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<FloorItemComponent, TransformComponent>();
 
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
 
     private Entity LocalPlayer()
@@ -103,7 +104,7 @@ public sealed class AltClickSystem : EntitySystem
                 if (miss < best) { best = miss; target = it; }
             });
         }
-        if (target != Entity.Null) { _combat.TryPickUp(player, target); return; }
+        if (target != Entity.Null) { _wield.TryPickUp(player, target); return; }
         // A worn container (a belt slot, a holster): click it with a weapon in hand to put the weapon away, or with an empty
         // hand to draw what it holds. Clicking nothing does nothing.
         if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) { UseWornSlot(player, slot); return; }
@@ -235,12 +236,12 @@ public sealed class AltClickSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(p.Item) || _hands.StealableOf(p.Owner) != p.Item) return;
             if (_hands.FreeHands(player) == 0) return;
             _hands.Release(p.Owner, p.Item);
-            _combat.TakeIntoHand(player, p.Item);
+            _wield.TakeIntoHand(player, p.Item);
             return;
         }
         if (p.Opening) { _open.Add(p.Bag); return; }
         if (!SkeletonHierarchy.IsAlive(p.Item) || !bagHas(p.Bag, p.Item)) return;
-        if (!_combat.TakeIntoHand(player, p.Item)) return;
+        if (!_wield.TakeIntoHand(player, p.Item)) return;
         ref var grid = ref p.Bag.Get<InventoryGridComponent>();
         grid.Entries?.RemoveAll(x => x.Item == p.Item);
         grid.Grid = null;
@@ -261,7 +262,7 @@ public sealed class AltClickSystem : EntitySystem
         double t = (feet.Y - origin.Y) / dir.Y;
         if (t <= 0) return false;
         point = new Vector3D<double>(origin.X + dir.X * t, feet.Y, origin.Z + dir.Z * t);
-        return (point - feet).Length <= Asswipe.Client.Systems.Combat.CombatActionSystem.PickupReach;
+        return (point - feet).Length <= Asswipe.Client.Systems.Combat.WieldSystem.PickupReach;
     }
 
     private bool WornSlotUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out int slotIndex)
@@ -286,13 +287,13 @@ public sealed class AltClickSystem : EntitySystem
 
     private void UseWornSlot(Entity player, int slotIndex)
     {
-        if (_combat.IsArmed(player))
+        if (_wield.IsArmed(player))
         {
             // A full container refuses: with no slot for the weapon in hand it stays in the hand.
             var held = player.Get<HandsComponent>();
             var slotOf = player.Get<HolsterComponent>().Assigned;
             if (slotOf != null && held.Current >= 0 && held.Current < slotOf.Length && slotOf[held.Current] < 0) return;
-            _combat.RequestStow(player);
+            _wield.RequestStow(player);
             return;
         }
         // Empty hand: draw the weapon this slot holds.
@@ -300,6 +301,6 @@ public sealed class AltClickSystem : EntitySystem
         var assigned = player.Get<HolsterComponent>().Assigned;
         if (assigned == null) return;
         for (int i = 0; i < l.Count && i < assigned.Length; i++)
-            if (assigned[i] == slotIndex && l.IdAt(i) is { } id) { _combat.RequestDraw(player, id); return; }
+            if (assigned[i] == slotIndex && l.IdAt(i) is { } id) { _wield.RequestDraw(player, id); return; }
     }
 }
