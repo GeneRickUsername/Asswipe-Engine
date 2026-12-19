@@ -1,0 +1,70 @@
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Components.Machines;
+
+public enum ControlKind : byte { Button, Switch, Lever, Rotary, Slider }
+
+/// <summary>
+/// One 1-DOF input of a machine (<c>- type: MachineControl</c>): a button, switch, lever, rotary or slider. It is a damped
+/// spring integrated analytically (<see cref="Asswipe.Shared.Machines.MachineJoint"/>), not a physics joint, so the same
+/// code runs on the server (which has no Bepu) and the client. Units: degrees for levers and rotaries, meters for
+/// buttons and sliders. See machine-interaction/DESIGN.md sections 4 and 9.
+/// </summary>
+public struct MachineControlComponent : IComponent
+{
+    /// <summary>Stable name inside its machine ("coin_lever", "key_A").</summary>
+    public string Id;
+    public ControlKind Kind;
+
+    /// <summary>Travel limits. A multiturn rotary ignores them.</summary>
+    public float Min, Max;
+    /// <summary>The value it springs back to (and starts at).</summary>
+    public float Rest;
+    /// <summary>Return spring (1/s^2 per unit of travel). 0 = it stays where it is left.</summary>
+    public float Spring;
+    /// <summary>Friction (1/s): gives wheels and levers weight.</summary>
+    public float Damping;
+    /// <summary>Mass of the control: higher is slower to move and keeps moving longer (flywheels).</summary>
+    public float Inertia;
+    /// <summary>Values it clicks into when let go near them (selectors, gear levers).</summary>
+    public float[] Detents;
+    /// <summary>Pull toward a detent (same units as <see cref="Spring"/>); the pull acts within <see cref="DetentBand"/>.</summary>
+    public float DetentStrength;
+    /// <summary>Half width of a detent's catch, in value units. 0 = a twentieth of the travel.</summary>
+    public float DetentBand;
+    /// <summary>Button or switch: stays pressed until pressed again.</summary>
+    public bool Latching;
+    /// <summary>Rotary or slider: quantised to this many steps over Min..Max (0 = continuous).</summary>
+    public int Steps;
+    /// <summary>Rotary: not clamped, wheels and cranks turn forever.</summary>
+    public bool Multiturn;
+    /// <summary>How hard a grabbing hand pulls the control to its target (same units as <see cref="Spring"/>).</summary>
+    public float GrabStiffness;
+
+    // Runtime state
+    [YamlIgnore] public float Value, Velocity;
+    /// <summary>Where the operator's hand wants it while grabbed.</summary>
+    [YamlIgnore] public float Target;
+    [YamlIgnore] public bool Grabbed;
+    /// <summary>Button or switch is considered pressed (hysteresis applied).</summary>
+    [YamlIgnore] public bool Pressed;
+    /// <summary>Latching button or switch: its cap is currently down (so one push toggles once).</summary>
+    [YamlIgnore] public bool CapDown;
+    /// <summary>Last reported step (<see cref="Steps"/> or detent index), so changes raise one event.</summary>
+    [YamlIgnore] public int StepIndex;
+    [YamlIgnore] public bool Initialized;
+
+    public MachineControlComponent()
+    {
+        Id = string.Empty;
+        Kind = ControlKind.Lever;
+        Min = 0f; Max = 1f; Rest = 0f;
+        Spring = 0f; Damping = 4f; Inertia = 1f;
+        Detents = Array.Empty<float>();
+        DetentStrength = 60f; DetentBand = 0f;
+        Latching = false; Steps = 0; Multiturn = false;
+        GrabStiffness = 400f;
+        Value = 0f; Velocity = 0f; Target = 0f;
+        Grabbed = false; Pressed = false; CapDown = false; StepIndex = 0; Initialized = false;
+    }
+}
