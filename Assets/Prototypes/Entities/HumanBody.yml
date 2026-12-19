@@ -228,6 +228,12 @@
     cooldown: 0.25
     jumpWindow: 0.7
     reachPastBody: 0.9
+  # Every value is the default.
+  - type: ThrowConfig
+    windup: 0.16
+    chainedWindup: 0.06
+    chainedSpeedBonus: 1.25
+    gravity: 9.81
   #- type: ChildSpawner
   #  children:
   #  - childProto
