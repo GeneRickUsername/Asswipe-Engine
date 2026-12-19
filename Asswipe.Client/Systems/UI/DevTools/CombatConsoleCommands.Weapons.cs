@@ -8,6 +8,7 @@ namespace Asswipe.Client.Systems.UI.DevTools;
 public sealed partial class CombatConsoleCommands
 {
     [Dependency] private CombatActionSystem _actions = default!;
+    [Dependency] private WieldSystem _wield = default!;
 
     partial void RegisterWeaponCommands()
     {
@@ -25,24 +26,24 @@ public sealed partial class CombatConsoleCommands
         ref var a = ref e.Get<CombatActionComponent>();
         if (ctx.Args.Length < 2)
         {
-            string held = _actions.WieldedId(e) ?? "-";
-            foreach (var (id, draw, ammo) in _actions.CarriedWeapons(e))
+            string held = _wield.WieldedId(e) ?? "-";
+            foreach (var (id, draw, ammo) in _wield.CarriedWeapons(e))
                 ctx.Success($"{(id == held ? ">" : " ")} {id} x{ammo} (draw {draw:0.00} s)");
             var offId = HandsComponent.OffhandOf(e);
             ctx.Success($"{(held == "-" ? ">" : " ")} unarmed: {HandsComponent.UnarmedOf(e).Id}   offhand: {(offId.IsValid ? offId.Id : "-")}   state: {a.State}");
             return;
         }
         string arg = ctx.Args[1];
-        if (arg.Equals("unarmed", StringComparison.OrdinalIgnoreCase) || arg.Equals("stow", StringComparison.OrdinalIgnoreCase)) _actions.RequestStow(e);
+        if (arg.Equals("unarmed", StringComparison.OrdinalIgnoreCase) || arg.Equals("stow", StringComparison.OrdinalIgnoreCase)) _wield.RequestStow(e);
         else
         {
             var w = Proto.TryIndex<CombatWeaponPrototype>(arg);
             if (w == null) { ctx.Error($"Unknown weapon '{arg}'. Known: {string.Join(", ", Proto.EnumeratePrototypes<CombatWeaponPrototype>().Select(p => p.ID))}"); return; }
-            if (!_actions.RequestDraw(e, w.ID))
+            if (!_wield.RequestDraw(e, w.ID))
             {
                 // Not carried: give it to the fighter (a console convenience), then draw it.
-                _actions.CarryWeapon(e, w.ID);
-                _actions.RequestDraw(e, w.ID);
+                _wield.CarryWeapon(e, w.ID);
+                _wield.RequestDraw(e, w.ID);
             }
         }
         ctx.Success($"#{e.Id} swapping.");

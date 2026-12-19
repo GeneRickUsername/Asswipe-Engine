@@ -49,6 +49,7 @@ public static class ParryScenarios
         for (int i = 0; i < 5; i++) yield return null;
         var combat = Sys<CombatActionSystem>();
         var hands = Sys<HandsSystem>();
+        var wield = Sys<WieldSystem>();
 
         // ------------------------------------------------------------------ block poses in the graphs
         var fists = combat.Proto.TryIndex<CombatWeaponPrototype>("Fists");
@@ -412,7 +413,7 @@ public static class ParryScenarios
 
         // ------------------------------------------------------------------ world interaction: a weapon on the floor is taken within reach
         // The wielded weapon fills a hand: put it away first so the hands are free.
-        combat.RequestStow(p);
+        wield.RequestStow(p);
         for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
         {
             var at = combat.Proto.SpawnFromPrototype("WarHammerItem");
@@ -421,11 +422,11 @@ public static class ParryScenarios
             var here = p.Get<TransformComponent>().Position;
             at.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.5, 0, 0);
             far.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(8, 0, 0);
-            bool seen = combat.NearestFloorWeapon(p, 3.0, out var nearest, out _) && nearest == at;
-            bool farTaken = combat.TryPickUp(p, far);
-            int carriedBefore = combat.CarriedWeapons(p).Count;
-            bool taken = combat.TryPickUp(p, at);
-            bool carried = combat.CarriedWeapons(p).Count == carriedBefore + 1 && combat.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
+            bool seen = wield.NearestFloorWeapon(p, 3.0, out var nearest, out _) && nearest == at;
+            bool farTaken = wield.TryPickUp(p, far);
+            int carriedBefore = wield.CarriedWeapons(p).Count;
+            bool taken = wield.TryPickUp(p, at);
+            bool carried = wield.CarriedWeapons(p).Count == carriedBefore + 1 && wield.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
             Report.Check("world.pickup", seen && !farTaken && taken && carried && !at.Has<FloorItemComponent>() && far.Has<FloorItemComponent>(),
                 $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}");
             // Hands: the two-handed hammer fills both, so a knife on the floor cannot be taken until it is let go.
@@ -435,9 +436,9 @@ public static class ParryScenarios
             knife.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.4, 0, 0);
             plank.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.4, 0, 0.2);
             bool bothHeld = hands.FreeHands(p) == 0 && hands.HeldIn(p, true) == at && hands.HeldIn(p, false) == at;
-            bool full = !combat.TryPickUp(p, knife);
+            bool full = !wield.TryPickUp(p, knife);
             hands.LetGo(p, at);
-            bool grabbed = combat.TryPickUp(p, knife) && combat.TryPickUp(p, plank) && hands.FreeHands(p) == 0;
+            bool grabbed = wield.TryPickUp(p, knife) && wield.TryPickUp(p, plank) && hands.FreeHands(p) == 0;
             bool plain = HandsSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
             Report.Check("hands.hold", bothHeld && full && grabbed && plain && !HandsSystem.IsImprovised(knife),
                 $"two-handed fills both {bothHeld}, hands full refuses {full}, let go then two one-handers {grabbed}, a bare item is improvised {plain}");

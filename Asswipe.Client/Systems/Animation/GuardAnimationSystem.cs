@@ -19,7 +19,7 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed class GuardAnimationSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combatSystem = default!;
+    [Dependency] private WieldSystem _wield = default!;
     [Dependency] private RigGroundingSystem _grounding = default!;
 
     /// <summary>Last frame's guard key weight (the player) (tests, debug).</summary>
@@ -37,7 +37,7 @@ public sealed class GuardAnimationSystem : EntitySystem
         ref readonly var cfg = ref rig.Get<GuardPoseConfigComponent>();
         ref var st = ref rig.Get<GuardPoseStateComponent>();
 
-        bool unarmed = !_combatSystem.IsArmed(rig);
+        bool unarmed = !_wield.IsArmed(rig);
         // Armed: the weapon graph's own guard (its pose and legs, set by the combat action) is held while blocking or squared
         // up, so the body takes the weapon's stance instead of standing slack with only the grip hand moved.
         bool armedGuard = !unarmed && rig.Has<CombatActionComponent>()

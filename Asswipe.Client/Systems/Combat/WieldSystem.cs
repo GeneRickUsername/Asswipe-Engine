@@ -12,8 +12,10 @@ namespace Asswipe.Client.Systems.Combat;
 /// this (the AI, the item menu, the console, the animation), never through the loadout's slot numbers, which are an internal
 /// detail on their way out: weapons are drawn by naming them, and stowed by dropping what is in hand.
 /// </summary>
-public sealed partial class CombatActionSystem
+public sealed class WieldSystem : EntitySystem
 {
+    [Dependency] private HandsSystem _hands = default!;
+
     /// <summary>The weapon in hand (its combat weapon id), or null when bare-handed.</summary>
     public string? WieldedId(Entity e)
     {
@@ -71,7 +73,7 @@ public sealed partial class CombatActionSystem
     /// <summary>The nearest weapon lying on the floor within <paramref name="maxDistance"/> of the fighter, and how far it is.</summary>
     public bool NearestFloorWeapon(Entity e, double maxDistance, out Entity item, out double distance)
     {
-        var at = BodyPosition(e, e.Get<TransformComponent>());
+        var at = CombatActionSystem.BodyPosition(e, e.Get<TransformComponent>());
         Entity found = Entity.Null;
         double best = maxDistance;
         Core.World.Query(in FloorWeapons, (Entity it, ref TransformComponent t) =>
@@ -108,7 +110,7 @@ public sealed partial class CombatActionSystem
     public bool TryPickUp(Entity e, Entity item)
     {
         if (!SkeletonHierarchy.IsAlive(item) || !item.Has<FloorItemComponent>()) return false;
-        if ((item.Get<TransformComponent>().Position - BodyPosition(e, e.Get<TransformComponent>())).Length > PickupReach) return false;
+        if ((item.Get<TransformComponent>().Position - CombatActionSystem.BodyPosition(e, e.Get<TransformComponent>())).Length > PickupReach) return false;
         string? id = item.Has<WeaponItemComponent>() ? item.Get<WeaponItemComponent>().Weapon : null;
         if (id != null && Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
         if (!TakeIntoHand(e, item)) return false;
@@ -126,5 +128,26 @@ public sealed partial class CombatActionSystem
         CarryWeapon(e, id, item);
         RequestDraw(e, id);
         return true;
+    }
+
+    /// <summary>Rounds / copies a weapon starts with.</summary>
+    /// <summary>Magazine / bow quiver size fallbacks when the weapon prototype names no count.</summary>
+    public const int DefaultBowAmmo = 20, DefaultAmmo = 1;
+    public static int StartingAmmo(CombatWeaponPrototype? w) =>
+        w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? DefaultBowAmmo : DefaultAmmo;
+
+    /// <summary>Turns the weapons a prototype authored (<c>slots: [Sword]</c>) into item entities, each carrying its own ammunition.</summary>
+    public void EnsureItems(ref HandsComponent l)
+    {
+        if (l.Carry.Count == 0) { l.Carried ??= new List<Entity>(); return; }
+        l.Carried ??= new List<Entity>();
+        foreach (var slot in l.Carry)
+        {
+            string id = slot.Id ?? string.Empty;
+            var item = SpawnEntity();
+            AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(id)) });
+            l.Carried.Add(item);
+        }
+        l.Carry.Clear();
     }
 }

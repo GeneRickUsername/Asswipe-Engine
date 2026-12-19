@@ -43,6 +43,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private WieldSystem _wield = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -119,25 +120,6 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// </summary>
     public CombatRollResult RollAttack(ref SharedRandom random, Entity attacker, Entity defender) =>
         CombatRoll.Resolve(ref random, ModifiersOf(attacker).AttackRoll, ModifiersOf(defender).DefenseRoll);
-
-    /// <summary>Rounds / copies a weapon starts with.</summary>
-    private static int StartingAmmo(CombatWeaponPrototype? w) =>
-        w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
-
-    /// <summary>Turns the weapons a prototype authored (<c>slots: [Sword]</c>) into item entities, each carrying its own ammunition.</summary>
-    public void EnsureItems(ref HandsComponent l)
-    {
-        if (l.Carry.Count == 0) { l.Carried ??= new List<Entity>(); return; }
-        l.Carried ??= new List<Entity>();
-        foreach (var slot in l.Carry)
-        {
-            string id = slot.Id ?? string.Empty;
-            var item = SpawnEntity();
-            AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(id)) });
-            l.Carried.Add(item);
-        }
-        l.Carry.Clear();
-    }
 
     private void InitLoadout(ref HandsComponent l)
     {
@@ -220,9 +202,9 @@ public sealed partial class CombatActionSystem : EntitySystem
     private void Step(Entity e, float dt)
     {
         ref var loadout = ref e.Get<HandsComponent>();
-        EnsureItems(ref loadout);
+        _wield.EnsureItems(ref loadout);
         if (!loadout.Initialized) InitLoadout(ref loadout);
-        _hands.SyncWielded(e, WieldedId(e));
+        _hands.SyncWielded(e, _wield.WieldedId(e));
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
         a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
