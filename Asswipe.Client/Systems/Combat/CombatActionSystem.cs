@@ -105,11 +105,13 @@ public sealed partial class CombatActionSystem : EntitySystem
         return un.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(un.Id!) : null;
     }
 
-    /// <summary>What a weapon in the off (left) hand costs: the -2 handedness penalty to attack, defense and speed, as a
-    /// multiplier on the fighter's speed (swings, guard raises and reactions all run at it). Tune here.</summary>
-    public float OffHandScale = 0.9f;
-
-    private float HandednessScale(Entity e) => HandsComponent.WieldsLeft(e) ? OffHandScale : 1f;
+    /// <summary>The fighter's attack, defense and speed scales: what the subscribers of <see cref="CombatModifierEvent"/> make of them.</summary>
+    private CombatModifierEvent ModifiersOf(Entity e)
+    {
+        var ev = new CombatModifierEvent(e);
+        RaiseLocalEvent(ref ev);
+        return ev;
+    }
 
     /// <summary>Rounds / copies a weapon starts with.</summary>
     private static int StartingAmmo(CombatWeaponPrototype? w) =>
@@ -266,7 +268,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.CounterWindow = MathF.Max(0f, a.CounterWindow - dt);
         // Agility: the moves and the guard run at the character's speed.
         // Pain and brain damage slow the limbs (NerveSystem), multiplying with it.
-        float speed = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e)) * HandednessScale(e);
+        var mods = ModifiersOf(e);
+        float speed = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e)) * mods.Speed;
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
@@ -291,8 +294,8 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.
         float raise = DefenderGuard(e)?.GuardRaiseTime ?? 0f;
-        if (a.Blocking) a.GuardRaise = raise <= 0f ? 1f : MathF.Min(1f, a.GuardRaise + dt * speed / raise);
-        else a.GuardRaise = raise <= 0f ? 0f : MathF.Max(0f, a.GuardRaise - dt * speed / (raise * 1.5f));
+        if (a.Blocking) a.GuardRaise = raise <= 0f ? 1f : MathF.Min(1f, a.GuardRaise + dt * speed * mods.Defense / raise);
+        else a.GuardRaise = raise <= 0f ? 0f : MathF.Max(0f, a.GuardRaise - dt * speed * mods.Defense / (raise * 1.5f));
         // An auto-defence block counts once the limb is in the blow's path (its own spring, at agility), whatever the timer.
         if (a.Blocking && !intent.Block && DefenseBlocks(a) && a.DefendWeight >= 0.85f) a.GuardRaise = 1f;
         a.BlockTime = a.Blocking ? (wasBlocking ? a.BlockTime + dt : 0f) : 0f;
@@ -789,7 +792,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not
         // like a truck).
         massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e)) * MathF.Max(0f, w.StrikeMassScale);
-        float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e)) * HandednessScale(e);
+        float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e)) * ModifiersOf(e).Attack;
         var input = DamageInput.Melee(damageOverride ?? w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
         input.Wound = atk.Wound ?? w.Wound;
