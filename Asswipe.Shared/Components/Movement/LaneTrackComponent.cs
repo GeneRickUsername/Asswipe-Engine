@@ -18,7 +18,16 @@ public struct LaneTrackComponent : IComponent
     /// <summary>The end at +X (only with a <see cref="HalfLength"/>).</summary>
     public LaneEndMode EndMax;
 
-    public LaneTrackComponent() { LaneCount = 5; LaneWidth = 1.6f; HalfLength = 0f; EndMin = EndMax = LaneEndMode.Auto; }
+    /// <summary>A character is on the track only within this margin (m) beyond its outer lanes (and inside its length); everywhere else is free (arena) movement.</summary>
+    public float CaptureMargin;
+    /// <summary>Within this distance (m) outside the capture zone, a free character is drawn onto the track ...</summary>
+    public float PullRange;
+    /// <summary>... at up to this speed (m/s), unless it is moving away.</summary>
+    public float PullSpeed;
+    /// <summary>How far (m) past an Arena end the track still captures a character, how far above or below it (m), and how high a free character is still pulled.</summary>
+    public float EndRunOff, HeightLimit, PullHeightLimit;
+
+    public LaneTrackComponent() { LaneCount = 5; LaneWidth = 1.6f; HalfLength = 0f; EndMin = EndMax = LaneEndMode.Auto; CaptureMargin = 0.6f; PullRange = 2.5f; PullSpeed = 1.8f; EndRunOff = 2f; HeightLimit = 6f; PullHeightLimit = 2f; }
 
     public readonly LaneEndMode End(int side) => side < 0 ? EndMin : EndMax;
 }

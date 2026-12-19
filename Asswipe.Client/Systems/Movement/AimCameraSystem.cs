@@ -39,6 +39,7 @@ public sealed class AimCameraSystem : EntitySystem
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private CombatCameraSystem _combatCamera = default!;
     [Dependency] private CombatMovementSystem _movement = default!;
+    [Dependency] private LaneTrackSystem _lanes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -77;
@@ -170,7 +171,7 @@ public sealed class AimCameraSystem : EntitySystem
     private void CursorAim(Entity player, in CharacterRigComponent rig, ref AimComponent aim)
     {
         var body = player.Get<TransformComponent>();
-        if (!_movement.TryGetTrackFrame(body.Position, out var frame, out _)) return;
+        if (!_lanes.TryGetTrackFrame(body.Position, out var frame, out _)) return;
         if (!SkeletonHierarchy.IsAlive(rig.Camera) || !rig.Camera.Has<CameraComponent>()) return;
         var ct = rig.Camera.Get<TransformComponent>();
         float fov = rig.Camera.Get<CameraComponent>().FieldOfView * MathF.PI / 180f;
