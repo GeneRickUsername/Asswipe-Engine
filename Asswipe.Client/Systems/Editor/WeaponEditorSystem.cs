@@ -1057,26 +1057,6 @@ public sealed class WeaponEditorSystem : EntitySystem
     private static string Mm(float m) => $"{m * 1000f:0} mm";
     private static string Deg(float d) => $"{d:0} deg";
 
-    // A sweep lands one of three kinds of blow: crushing (blunt), piercing (the penetrating arrow model) or hacking (the cutting blade model).
-    private static readonly Asswipe.Shared.Combat.DamageType[] SweepDamages =
-    {
-        Asswipe.Shared.Combat.DamageType.Blunt, Asswipe.Shared.Combat.DamageType.Arrow, Asswipe.Shared.Combat.DamageType.Blade,
-    };
-
-    private static string SweepDamageName(Asswipe.Shared.Combat.DamageType t) => t switch
-    {
-        Asswipe.Shared.Combat.DamageType.Arrow or Asswipe.Shared.Combat.DamageType.Ballistic => "Piercing",
-        Asswipe.Shared.Combat.DamageType.Blade => "Hacking",
-        _ => "Crushing",
-    };
-
-    private static Asswipe.Shared.Combat.DamageType CycleSweepDamage(Asswipe.Shared.Combat.DamageType t, int dir)
-    {
-        int i = Array.IndexOf(SweepDamages, t);
-        if (i < 0) i = t == Asswipe.Shared.Combat.DamageType.Ballistic ? 1 : 0;
-        return SweepDamages[((i + dir) % SweepDamages.Length + SweepDamages.Length) % SweepDamages.Length];
-    }
-
     private static T Cycle<T>(T value, int dir) where T : struct, Enum
     {
         var values = Enum.GetValues<T>();
@@ -1140,7 +1120,12 @@ public sealed class WeaponEditorSystem : EntitySystem
         _props.Add(new Prop("From socket", () => string.IsNullOrEmpty(h.From) ? "(none)" : h.From, d => h.From = Next(h.From, d, false)));
         _props.Add(new Prop("To socket", () => string.IsNullOrEmpty(h.To) ? "(point)" : h.To, d => h.To = Next(h.To, d, true)));
         _props.Add(new Prop("Radius", () => Mm(h.Radius), d => h.Radius = MathF.Max(0.002f, h.Radius + d * S(0.002f, 0.01f)), v => h.Radius = MathF.Max(0.002f, v)));
-        _props.Add(new Prop("Shape damage", () => SweepDamageName(h.Damage), d => h.Damage = CycleSweepDamage(h.Damage, d)));
+        _props.Add(new Prop("Shape damage", () => h.WoundOrDefault.ToString(), d =>
+        {
+            var wound = Cycle(h.WoundOrDefault, d);
+            h.Wound = wound;
+            h.Damage = WeaponHitShape.DamageOf(wound);
+        }));
         _props.Add(new Prop("Remove shape", () => "removes the selected shape", _ => { shapes.RemoveAt(_shape); _shape = Math.Min(_shape, shapes.Count - 1); RebuildProps(); }));
     }
 

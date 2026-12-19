@@ -343,7 +343,7 @@ public sealed class CirculationSystem : EntitySystem
         float damage = (ev.Flags & HitFlags.Glancing) != 0 ? ev.Damage * 0.5f : ev.Damage;
         float rate = ev.Wound switch
         {
-            WoundKind.Slashing => damage * c.BleedPerDamage * c.SlashBleedScale,
+            WoundKind.Hacking => damage * c.BleedPerDamage * c.SlashBleedScale,
             WoundKind.Piercing => damage * c.BleedPerDamage * c.PierceBleedScale,
             _ => damage * c.BluntBleedPerDamage
         };
@@ -356,8 +356,8 @@ public sealed class CirculationSystem : EntitySystem
             Bone = ev.Bone,
             Point = ev.Point,
             Direction = ev.Direction,
-            CutAxis = ev.Wound == WoundKind.Slashing ? ev.CutAxis : Vector3.Zero,
-            CutLength = ev.Wound == WoundKind.Slashing ? CutLength(damage) : 0f,
+            CutAxis = ev.Wound == WoundKind.Hacking ? ev.CutAxis : Vector3.Zero,
+            CutLength = ev.Wound == WoundKind.Hacking ? CutLength(damage) : 0f,
             Arterial = WoundRules.IsOpen(ev.Wound) && (damage >= c.ArterialDamage || rate >= c.ArterialRate),
         };
         AddBleed(ref c, bleed);

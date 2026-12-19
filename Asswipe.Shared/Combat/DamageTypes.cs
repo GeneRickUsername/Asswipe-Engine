@@ -32,7 +32,7 @@ public enum WoundKind : byte
     /// <summary>Bullets, arrows, points: a small hole. Bleeds a little.</summary>
     Piercing,
     /// <summary>Edges drawn across the body: an open cut along the swing. Bleeds a lot, from the whole length of the cut.</summary>
-    Slashing
+    Hacking
 }
 
 /// <summary>How each <see cref="WoundKind"/> bleeds and reaches into the body.</summary>
@@ -49,7 +49,7 @@ public static class WoundRules
         return type switch
         {
             DamageType.Ballistic or DamageType.Arrow => WoundKind.Piercing,
-            DamageType.Blade => WoundKind.Slashing,
+            DamageType.Blade => WoundKind.Hacking,
             DamageType.Throwable => sharpness >= 0.5f ? WoundKind.Piercing : WoundKind.Crushing,
             _ => WoundKind.Crushing
         };
