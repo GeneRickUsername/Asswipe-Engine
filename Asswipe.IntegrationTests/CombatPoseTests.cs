@@ -14,6 +14,8 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); _run.Assert("rig"); }
 
+    [Fact] public void ClimbPoseIsTunedByThePrototype() => _run.Assert("climb.config");
+
     [Fact] public void JabMakesAFist() => _run.Assert("jab.fist");
 
     [Fact] public void CrossMakesAFist() => _run.Assert("cross.fist");

@@ -1,4 +1,3 @@
-﻿using var app = new ScenarioApp();
 
 namespace Asswipe.IntegrationTests.Scenarios;
 

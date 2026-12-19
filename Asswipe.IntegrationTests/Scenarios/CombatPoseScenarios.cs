@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
@@ -10,6 +10,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
+using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
@@ -90,6 +91,11 @@ public static class CombatPoseScenarios
         Report.Check("rig", rest != null && fist != null && bones.ContainsKey("head") && bones.ContainsKey("f_index.02.L") && bones.ContainsKey("f_index.02.R"),
             $"rest {rest != null}, Hand_Fist {fist != null}, head {bones.ContainsKey("head")}, fingers {bones.ContainsKey("f_index.02.L")}");
         if (rest == null || fist == null || !bones.ContainsKey("head")) yield break;
+        // The climb pose's tuning comes from the entity prototype (ClimbPoseConfig), not from the system.
+        bool climbCfg = p.Has<ClimbPoseConfigComponent>() && p.Has<ClimbPoseStateComponent>();
+        var cc = climbCfg ? p.Get<ClimbPoseConfigComponent>() : default;
+        Report.Check("climb.config", climbCfg && cc.HangWeight > 0f && cc.Step > 0f && Sys<PoseCache>().Get(cc.HangPose) != null,
+            $"components {climbCfg}, hang {cc.HangPose} x{cc.HangWeight}, step {cc.Step}");
         Entity head = bones["head"];
 
         // The player faces +X with the foe 2.3 m in front: squared up to it (the combat stance, inside 2.5 m), out of reach of
