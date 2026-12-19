@@ -97,7 +97,7 @@ public sealed partial class BodyDamageSystem : EntitySystem
 
         switch (ev.Wound)
         {
-            case WoundKind.Slashing:
+            case WoundKind.Hacking:
             {
                 // An open cut along the edge's travel, bruised at its lips, bloodied around it.
                 float length = CirculationSystem.CutLength(ev.Damage) * ((ev.Flags & HitFlags.Glancing) != 0 ? 0.5f : 1f);

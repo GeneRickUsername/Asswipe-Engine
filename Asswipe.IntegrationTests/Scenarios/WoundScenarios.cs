@@ -83,7 +83,7 @@ public static class WoundScenarios
             var bleed = new Bleed
             {
                 Id = c.NextBleedId++,
-                Kind = WoundKind.Slashing,
+                Kind = WoundKind.Hacking,
                 Rate = 0.03f,
                 Bone = "forearm.R",
                 Point = new Vector3D<double>(0.5 * (forearm.X + hand.X), 0.5 * (forearm.Y + hand.Y), 0.5 * (forearm.Z + hand.Z)),

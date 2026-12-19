@@ -270,7 +270,7 @@ public sealed class DamageNumberSystem : EntitySystem
         return n.Wound switch
         {
             WoundKind.Piercing => (new Vector4(0.36f, 0.03f, 0.04f, 0.9f), new Vector4(1f, 0.92f, 0.92f, 1f)),
-            WoundKind.Slashing => (new Vector4(0.9f, 0.12f, 0.1f, 0.9f), new Vector4(1f, 1f, 1f, 1f)),
+            WoundKind.Hacking => (new Vector4(0.9f, 0.12f, 0.1f, 0.9f), new Vector4(1f, 1f, 1f, 1f)),
             _ => (new Vector4(0.55f, 0.36f, 0.06f, 0.9f), new Vector4(1f, 0.97f, 0.88f, 1f)),
         };
     }

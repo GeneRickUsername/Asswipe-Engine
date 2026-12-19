@@ -104,8 +104,8 @@ public sealed class WoundBleedSystem : EntitySystem
         if (ev.Target.Has<CirculationComponent>()) return; // opened from its bleed instead
         float amount = (ev.Flags & HitFlags.Glancing) != 0 ? ev.Damage * 0.3f : ev.Damage;
         if (ev.Wound == WoundKind.Crushing) amount *= 0.1f;
-        var w = Open(ev.Target, ev.Bone, ev.Point, ev.Direction, ev.Wound == WoundKind.Slashing ? ev.CutAxis : Vector3.Zero,
-            ev.Wound == WoundKind.Slashing ? CirculationSystem.CutLength(amount) : 0f);
+        var w = Open(ev.Target, ev.Bone, ev.Point, ev.Direction, ev.Wound == WoundKind.Hacking ? ev.CutAxis : Vector3.Zero,
+            ev.Wound == WoundKind.Hacking ? CirculationSystem.CutLength(amount) : 0f);
         if (w == null) return;
         w.Rate = MathF.Min(MaxDripRate, amount * DripsPerDamage);
         _wounds.Add(w);

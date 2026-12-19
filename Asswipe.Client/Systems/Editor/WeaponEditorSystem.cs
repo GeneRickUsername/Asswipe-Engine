@@ -1120,7 +1120,12 @@ public sealed class WeaponEditorSystem : EntitySystem
         _props.Add(new Prop("From socket", () => string.IsNullOrEmpty(h.From) ? "(none)" : h.From, d => h.From = Next(h.From, d, false)));
         _props.Add(new Prop("To socket", () => string.IsNullOrEmpty(h.To) ? "(point)" : h.To, d => h.To = Next(h.To, d, true)));
         _props.Add(new Prop("Radius", () => Mm(h.Radius), d => h.Radius = MathF.Max(0.002f, h.Radius + d * S(0.002f, 0.01f)), v => h.Radius = MathF.Max(0.002f, v)));
-        _props.Add(new Prop("Shape damage", () => h.Damage.ToString(), d => h.Damage = Cycle(h.Damage, d)));
+        _props.Add(new Prop("Shape damage", () => h.WoundOrDefault.ToString(), d =>
+        {
+            var wound = Cycle(h.WoundOrDefault, d);
+            h.Wound = wound;
+            h.Damage = WeaponHitShape.DamageOf(wound);
+        }));
         _props.Add(new Prop("Remove shape", () => "removes the selected shape", _ => { shapes.RemoveAt(_shape); _shape = Math.Min(_shape, shapes.Count - 1); RebuildProps(); }));
     }
 
