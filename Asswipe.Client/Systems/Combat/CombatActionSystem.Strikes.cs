@@ -115,8 +115,8 @@ public sealed partial class CombatActionSystem
                 if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && !_pickPool.Contains(i)) _pickPool.Add(i);
         if (_pickPool.Count == 0)
             foreach (int i in candidates)
-                // A press picks a strike straight out of the pool: windups are never picked (no button loads a heavy blow).
-                if (i >= 0 && i < w.Moves.Count && w.Moves[i].Stage != PoseStage.Windup) _pickPool.Add(i);
+                // One attack button: every node in the pool (windups included) is a candidate, whatever the button.
+                if (i >= 0 && i < w.Moves.Count) _pickPool.Add(i);
         if (_pickPool.Count == 0) return -1;
 
         // Distance first: the moves made for where the opponent is (in their range window, and near their strike
