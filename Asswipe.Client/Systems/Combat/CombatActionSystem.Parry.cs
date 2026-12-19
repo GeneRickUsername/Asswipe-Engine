@@ -284,6 +284,13 @@ public sealed partial class CombatActionSystem
     /// socket), with the radius of its block rails (a capsule). False for bare hands, holstered weapons and anything with no
     /// melee tip.
     /// </summary>
+    /// <summary>Gives the drawn blade its physics body (every tick): the knock and the bounce are the engine's.</summary>
+    private void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
+    {
+        if (w == null || w.Kind == WeaponKind.Unarmed || !TryBladeSegment(e, out _, out var tip, out float radius, out bool left)) return;
+        _dynamics.SetTip(e, left, WeaponSpringProfile.Of(w, 1f), tip, w.MassKg, radius);
+    }
+
     public bool TryBladeSegment(Entity e, out Vector3 grip, out Vector3 tip, out float radius, out bool left)
     {
         grip = tip = default; radius = 0.04f; left = false;
@@ -293,8 +300,8 @@ public sealed partial class CombatActionSystem
             var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
             if (def?.MeleeTip() is not { } end) continue;
             Vector3 g = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
-            grip = p.Position + Vector3.Transform(g, p.Rotation);
-            tip = p.Position + Vector3.Transform(end, p.Rotation);
+            grip = p.ToWorld(g);
+            tip = p.ToWorld(end);
             // The weapon's own hit shape (its cutting edge) sets the radius; without one, the largest block rail.
             var edge = def.HitShapes.FirstOrDefault(h => !h.IsPoint);
             if (edge != null) radius = MathF.Max(0.02f, edge.Radius);
@@ -324,12 +331,12 @@ public sealed partial class CombatActionSystem
             foreach (var h in def.HitShapes)
             {
                 if (def.FindSocket(h.From) is not { } from) continue;
-                var a = p.Position + Vector3.Transform(from.Position, p.Rotation);
+                var a = p.ToWorld(from.Position);
                 var b = a;
                 if (!h.IsPoint)
                 {
                     if (def.FindSocket(h.To) is not { } to) continue;
-                    b = p.Position + Vector3.Transform(to.Position, p.Rotation);
+                    b = p.ToWorld(to.Position);
                 }
                 shapes.Add(new WorldHitShape(h.Name, a, b, h.Radius, h.Damage, left));
             }

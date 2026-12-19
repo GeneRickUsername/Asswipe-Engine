@@ -150,7 +150,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private void Evaluate(ref PoseEvaluationEvent ev)
     {
         // A weapon held in the left hand plays its right-handed animations mirrored.
-        ev.MirrorPoses = HandsComponent.WieldsLeft(ev.RootEntity);
+        ev.MirrorPoses = HandsComponent.LeadsLeft(ev.RootEntity);
         try { EvaluateCore(ref ev); }
         finally { ev.MirrorPoses = false; }
     }
@@ -263,8 +263,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     public static AttackLimb LimbOf(Entity rig, AttackDefinition attack) =>
         attack.Limb switch
         {
-            AttackLimb.HandR when HandsComponent.WieldsLeft(rig) => AttackLimb.HandL,
-            AttackLimb.ElbowR when HandsComponent.WieldsLeft(rig) => AttackLimb.ElbowL,
+            AttackLimb.HandR when HandsComponent.LeadsLeft(rig) => AttackLimb.HandL,
+            AttackLimb.ElbowR when HandsComponent.LeadsLeft(rig) => AttackLimb.ElbowL,
             _ => attack.Limb,
         };
 
@@ -317,7 +317,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         PoseMath.CopyInto(_strikeWorking, rest);
         float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
         AttackChain.Sample(attack, time, out int from, out int to, out float w);
-        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig)), attack, from, to, w, default);
+        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, from, to, w, default);
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
         LowerOntoDown(rig, attack, root, ref tip);
@@ -394,14 +394,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
                 from ??= CombatActionSystem.GuardNodeOf(w, act);
             }
-            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig)), from, 1f);
-            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig)), attack, strike);
+            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), from, 1f);
+            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, strike);
         }
         else
         foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
         {
             if (half == null) continue;
-            var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig));
+            var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig));
             if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
             if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
         }
