@@ -13,6 +13,8 @@
     graph: HammerGraph
     twoHanded: true
     kind: Blunt
+    drawTime: 0.6
+  - type: MeleeWeapon
     damageType: Blunt
     massKg: 8
     swingSpeed: 7.5
@@ -20,7 +22,6 @@
     strikeMassScale: 1
     damageMultiplier: 0.8
     reach: 1.5
-    drawTime: 0.6
     guardArcDegrees: 90
     guardAbsorb: 0.5
     guardStrength: 55

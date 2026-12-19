@@ -165,7 +165,16 @@ public sealed partial class PrototypeManager : EngineClass
         if (key == null) return;
         try
         {
-            var fields = bp.Components[key].Where(kv => kv.Key != "type").ToDictionary(kv => kv.Key, kv => kv.Value);
+            // The weapon's data is split by function: CombatWeapon (identity, kind, hands), MeleeWeapon (swings, guard, zones, pose
+            // graph) and RangedWeapon (ammo, magazine, draw). One weapon can carry both. The combat systems read them as one record.
+            var fields = new Dictionary<string, object>();
+            foreach (var part in new[] { "CombatWeapon", "MeleeWeapon", "RangedWeapon" })
+            {
+                var k = bp.Components.Keys.FirstOrDefault(c => string.Equals(c, part, StringComparison.OrdinalIgnoreCase));
+                if (k == null) continue;
+                foreach (var kv in bp.Components[k])
+                    if (kv.Key != "type") fields[kv.Key] = kv.Value;
+            }
             if (!fields.ContainsKey("id")) fields["id"] = bp.ID;
             // A weapon names the shared pose graph it fights from; each weapon gets its own copy of the nodes.
             if (fields.TryGetValue("graph", out var graphId) && graphId is string gid && !fields.ContainsKey("poseGraph"))

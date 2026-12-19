@@ -14,6 +14,9 @@
     id: Hammer
     twoHanded: true
     kind: Blunt
+    drawTime: 0.45
+    graph: HammerGraph
+  - type: MeleeWeapon
     damageType: Blunt
     massKg: 5
     swingSpeed: 9
@@ -22,11 +25,9 @@
     strikeMassScale: 1
     damageMultiplier: 0.75
     reach: 1.4
-    drawTime: 0.45
     guardArcDegrees: 90
     guardAbsorb: 0.5
     guardStrength: 45
     parryWindow: 0.1
     throwable: true
     throwSpeed: 9
-    graph: HammerGraph
