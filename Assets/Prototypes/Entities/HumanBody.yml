@@ -234,6 +234,14 @@
     chainedWindup: 0.06
     chainedSpeedBonus: 1.25
     gravity: 9.81
+  # Flinch spring (FlinchSystem). Every value is the default.
+  - type: FlinchConfig
+    frequency: 4.5
+    damping: 0.45
+    gain: 0.7
+    rampTime: 0.08
+    chainDepth: 3
+    parentFalloff: 0.5
   #- type: ChildSpawner
   #  children:
   #  - childProto
