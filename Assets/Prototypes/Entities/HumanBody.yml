@@ -186,6 +186,10 @@
     footMergeTolerance: 0.1
     hipFloor: 0.2
     hipFallback: 0.9
+  # Riposte (RiposteSystem): how long a counter stays open after a parry, and the bone a counter at each limb aims at. Every value is the default.
+  - type: RiposteConfig
+    counterGrace: 0.4
+    fallbackBone: forearm.R
   #- type: ChildSpawner
   #  children:
   #  - childProto

@@ -267,7 +267,7 @@ public sealed partial class CombatActionSystem
         _balance.Push(target, dir * (input.Momentum * 0.12f * ex.Quality / MathF.Max(20f, MassOf(target))));
 
         // The riposte, and AI and the rest of the game hearing about it.
-        BlockedBy(e, target, guardBone, recovery);
+        _riposte.BlockedBy(e, target, guardBone, recovery);
         _sendingParryEvent = true;
         var ev = new HitDefendedEvent(target, e, hit.Bone, ex.Parried ? DefenseOutcome.Parried : DefenseOutcome.Blocked, input.Type, ex.Impulse);
         EventBus.Send(ref ev);

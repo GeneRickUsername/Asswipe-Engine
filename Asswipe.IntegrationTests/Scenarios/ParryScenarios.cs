@@ -143,8 +143,8 @@ public static class ParryScenarios
             var down = ParryMath.KickDirection(ParryDeflect.Down, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY);
             Report.Check("parry.directions", up.Y > 0.8f && asideKick.X > 0.8f && down.Y < -0.8f && up.Z < 0f, $"up {V(up)}, aside {V(asideKick)}, down {V(down)}");
             Report.Check("parry.strength", ParryMath.StrengthFactor(1f, 1f) == 1f && ParryMath.StrengthFactor(4f, 1f) < 0.5f && ParryMath.StrengthFactor(0.5f, 1f) == 1f, "a much stronger attacker carries through");
-            Report.Check("riposte.hand", CombatActionSystem.RiposteHand(false, true, true) == AttackLimb.HandR && CombatActionSystem.RiposteHand(false, true, false) == AttackLimb.HandL
-                && CombatActionSystem.RiposteHand(true, false, true) == AttackLimb.HandL, "a weapon hand ripostes with itself, a bare forearm with the other hand");
+            Report.Check("riposte.hand", RiposteSystem.RiposteHand(false, true, true) == AttackLimb.HandR && RiposteSystem.RiposteHand(false, true, false) == AttackLimb.HandL
+                && RiposteSystem.RiposteHand(true, false, true) == AttackLimb.HandL, "a weapon hand ripostes with itself, a bare forearm with the other hand");
         }
 
         // ------------------------------------------------------------------ the server's check of reported contacts
