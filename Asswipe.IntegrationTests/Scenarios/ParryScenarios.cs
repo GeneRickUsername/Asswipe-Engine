@@ -452,10 +452,10 @@ public static class ParryScenarios
         // Let any stumble left over from the contest play out first: the check is about this blow.
         for (float t = 0; t < 4f && p.Get<HitReactionComponent>().Stumbling; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
         var reactions = Sys<HitReactionSystem>();
-        int stumblesBeforeHard = reactions.Stumbles;
+        int stumblesBeforeHard = Sys<StumbleSystem>().Stumbles;
         var pushDir = new Vector3(0f, 0f, 1f);
         reactions.React(new CharacterHitEvent(p, "chest", Pos(p).ToDouble() + new Silk.NET.Maths.Vector3D<double>(0, 1.2, 0), pushDir, 200f, 5f, HitFlags.Knockdown | HitFlags.Launch));
-        Report.Check("hit.hard-stumble", reactions.Stumbles > stumblesBeforeHard && p.Get<HitReactionComponent>().Stumbling,
-            $"a launch-level blow is a stumble, not a drop: stumbles +{reactions.Stumbles - stumblesBeforeHard}, stumbling {p.Get<HitReactionComponent>().Stumbling} ({reactions.LastStumbleRefusal})");
+        Report.Check("hit.hard-stumble", Sys<StumbleSystem>().Stumbles > stumblesBeforeHard && p.Get<HitReactionComponent>().Stumbling,
+            $"a launch-level blow is a stumble, not a drop: stumbles +{Sys<StumbleSystem>().Stumbles - stumblesBeforeHard}, stumbling {p.Get<HitReactionComponent>().Stumbling} ({Sys<StumbleSystem>().LastStumbleRefusal})");
     }
 }
