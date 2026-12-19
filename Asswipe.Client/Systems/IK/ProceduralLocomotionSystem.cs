@@ -352,7 +352,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         ApplyHeadLook(rootEntity, ref loco, ref chainSource, boneLookup, working, rest, rootRot, dt);
     }
 
-    [Dependency] private ManeuverAnimationSystem _maneuvers = default!;
+    [Dependency] private GuardAnimationSystem _guards = default!;
 
     /// <summary>Last guard stance shift of the feet per rig (m, largest foot; tests, debug).</summary>
     public readonly RigMap<float> LastStanceShift = new();
@@ -366,7 +366,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
     private void ApplyGuardStance(Entity rig, ref FabrikChainSourceComponent source, Dictionary<string, Entity> bones,
         Dictionary<string, BonePoseSample> working, IReadOnlyDictionary<string, BonePoseSample>? rest, Quaternion rootRot)
     {
-        if (rest == null || _maneuvers.GuardWeight(rig) <= 0.001f) { LastStanceShift.Remove(rig); return; }
+        if (rest == null || _guards.GuardWeight(rig) <= 0.001f) { LastStanceShift.Remove(rig); return; }
         if (!rig.Has<CombatMovementComponent>() || !rig.Get<CombatMovementComponent>().SquaredUp)
         { LastStanceShift.Remove(rig); return; }
         var restPose = rest as Dictionary<string, BonePoseSample> ?? new Dictionary<string, BonePoseSample>(rest);

@@ -365,7 +365,7 @@ public static class ParryScenarios
             Report.Info($"before the sword: player state {p.Get<CombatActionComponent>().State}, knocked down {ph.KnockedDown}, stumbling {ph.Stumbling}; foe state {foe.Get<CombatActionComponent>().State}");
             // An armed fighter blocking holds the sword graph's own guard (it used to move only the grip hand).
             var pa = p.Get<CombatActionComponent>();
-            float armedGuard = Sys<ManeuverAnimationSystem>().GuardWeight(p);
+            float armedGuard = Sys<GuardAnimationSystem>().GuardWeight(p);
             Report.Check("blade.guard-pose", pa.GuardPoseId is { Length: > 0 } && armedGuard > 0.9f, $"blocking {pa.Blocking}, guard {pa.GuardPoseId ?? "none"}, weight {armedGuard:0.00}");
         }
         int bladeBefore = combat.ParryCount;

@@ -103,6 +103,10 @@ public static class CombatPoseScenarios
         var gc = groundCfg ? p.Get<RigGroundingConfigComponent>() : default;
         Report.Check("grounding.config", groundCfg && gc.FootMergeTolerance > 0f && gc.FootBones is { Length: 2 } && gc.RollContacts is { Length: > 0 },
             $"component {groundCfg}, merge {gc.FootMergeTolerance}, feet {gc.FootBones?.Length}, contacts {gc.RollContacts?.Length}");
+        bool guardCfg = p.Has<GuardPoseConfigComponent>() && p.Has<GuardPoseStateComponent>();
+        var guc = guardCfg ? p.Get<GuardPoseConfigComponent>() : default;
+        Report.Check("guard.config", guardCfg && guc.Frequency > 0f && Sys<PoseCache>().Get(guc.Pose) != null,
+            $"components {guardCfg}, pose {guc.Pose.Id}, frequency {guc.Frequency}");
         // The climb pose's tuning comes from the entity prototype (ClimbPoseConfig), not from the system.
         bool climbCfg = p.Has<ClimbPoseConfigComponent>() && p.Has<ClimbPoseStateComponent>();
         var cc = climbCfg ? p.Get<ClimbPoseConfigComponent>() : default;
@@ -207,7 +211,7 @@ public static class CombatPoseScenarios
             Quaternion restHips = rest.TryGetValue("hips", out var rh) ? rh.Rotation : Quaternion.Identity;
             Quaternion nowHips = bones.TryGetValue("hips", out var hb) ? hb.Get<TransformComponent>().Rotation : Quaternion.Identity;
             float keyed = Angle(altHips, restHips), off = Angle(nowHips, altHips), turned = Angle(nowHips, restHips);
-            float guardW = Sys<ManeuverAnimationSystem>().GuardWeight(p);
+            float guardW = Sys<GuardAnimationSystem>().GuardWeight(p);
             float stance = loco.LastStanceShift.GetValueOrDefault(p);
             Report.Info($"guard {act.GuardPoseId} (weight {guardW:0.00}, squared up {p.Get<CombatMovementComponent>().SquaredUp}): hips {turned:0.0} deg off rest, {off:0.0} deg off the key (keyed {keyed:0.0} deg), feet moved {stance:0.000} m into the stance");
             Report.Check("guardalt.active", act.GuardPoseId == "Atk_GuardAlt" && guardW > 0.9f && hasHips, $"guard {act.GuardPoseId}, weight {guardW:0.00}");
@@ -222,7 +226,7 @@ public static class CombatPoseScenarios
                 maxL = MathF.Max(maxL, FootHeight("foot.L") - standL);
                 maxR = MathF.Max(maxR, FootHeight("foot.R") - standR);
             }
-            float hipsDrop = Sys<ManeuverAnimationSystem>().GuardHeight(p);
+            float hipsDrop = Sys<GuardAnimationSystem>().GuardHeight(p);
             Report.Info($"guardalt feet above their standing height: L {maxL:0.000} m, R {maxR:0.000} m (standing L {standL:0.000}, R {standR:0.000}); guard lowers the body {hipsDrop:0.000} m");
             Report.Check("guardalt.feet-grounded", maxL < 0.03f && maxR < 0.03f, $"feet L {maxL:0.000} m, R {maxR:0.000} m above standing");
         }

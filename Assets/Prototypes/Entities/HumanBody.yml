@@ -157,6 +157,12 @@
     shinFootForward: 0.06
     shinFootMinHeight: 0.12
   # How the posed body stands on the floor (RigGroundingSystem): foot planting, the guard's height, rolls. Roll contacts use the defaults.
+  # Guard (GuardAnimationSystem): the unarmed guard key and the spring that brings it in. Every value is the default.
+  - type: GuardPoseConfig
+    pose: Atk_Guard
+    frequency: 7
+    damping: 0.8
+  - type: GuardPoseState
   - type: RigGroundingConfig
     footMergeTolerance: 0.1
     hipFloor: 0.2
