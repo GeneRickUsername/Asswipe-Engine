@@ -105,6 +105,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     [Dependency] private DefenseAnimationSystem _defense = default!;
     [Dependency] private RigGroundingSystem _grounding = default!;
     [Dependency] private GuardAnimationSystem _guards = default!;
+    [Dependency] private LedgeAnimationSystem _ledges = default!;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -140,9 +141,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             if (_climbs.PoseClimb(rig, in move, ev, record)) return;
         }
-        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _hang.ContainsKey(rig))
+        if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _ledges.IsActive(rig))
         {
-            if (PoseLedge(rig, in move, ev, air, record)) return;
+            if (_ledges.PoseLedge(rig, in move, ev, air, record)) return;
         }
         float wallLean = _walls.StepLean(rig, in move, ev.DeltaTime);
         _guards.PoseGuard(rig, in move, ev, record);
@@ -473,7 +474,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         if (move.Mode == MovementMode.Climb || (_climbs.IsActive(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
             _climbs.ClaimLimbs(rig, in move, chains);
-        else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
+        else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) _ledges.ClaimLimbs(rig, in move, chains);
         else if (_walls.IsLeaning(rig)) _walls.ClaimLimbs(rig, in move, chains);
         else _defense.ClaimLimbs(rig, chains, ev);
         if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))

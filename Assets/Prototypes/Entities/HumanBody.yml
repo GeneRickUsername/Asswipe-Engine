@@ -163,6 +163,14 @@
     frequency: 7
     damping: 0.8
   - type: GuardPoseState
+  # Ledge hang and pull-up (LedgeAnimationSystem). Every value is the default.
+  - type: LedgePoseConfig
+    hangPose: Ledge_Hang
+    hangFrequency: 4
+    hangDamping: 0.6
+    gripHalfWidth: 0.24
+    shimmyStep: 0.3
+  - type: LedgePoseState
   - type: RigGroundingConfig
     footMergeTolerance: 0.1
     hipFloor: 0.2
