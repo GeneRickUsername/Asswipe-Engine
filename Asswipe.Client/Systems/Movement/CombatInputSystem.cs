@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Prototypes.Combat;
@@ -116,8 +117,10 @@ public sealed class CombatInputSystem : EntitySystem
         ref var f = ref e.Get<FirearmComponent>();
         var intent = f.Intent;
         intent.Drawn = FirearmInHand(e);
-        intent.Trigger = intent.Drawn && InputActions.IsDown(GameAction.Attack);
-        if (intent.Drawn && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
+        // A firearm only fires zoomed in: right mouse (aim down sights) held, then the attack button pulls the trigger.
+        bool zoomed = e.Has<AimComponent>() && e.Get<AimComponent>().Aiming;
+        intent.Trigger = intent.Drawn && zoomed && InputActions.IsDown(GameAction.Attack);
+        if (intent.Drawn && zoomed && InputActions.IsPressed(GameAction.Attack)) intent.Pull = true;
         if (intent.Drawn)
         {
             foreach (var (action, step) in HandlingActions)
