@@ -45,6 +45,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private VitalPointSystem _vitals = default!;
+    [Dependency] private RiposteSystem _riposte = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -924,7 +925,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         {
             case DefenseOutcome.Parried:
                 Stagger(ev.Attacker, 1f, ev.Force);
-                BlockedBy(ev.Attacker, ev.Target, ev.Bone, 0f);
+                _riposte.BlockedBy(ev.Attacker, ev.Target, ev.Bone, 0f);
                 break;
             case DefenseOutcome.GuardBroken:
                 Stagger(ev.Target, 1f, 0f);
@@ -932,7 +933,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             case DefenseOutcome.Blocked:
                 // A weapon or shield took it on the guard: the attacker can't strike again straight away, and the
                 // defender can answer with the free hand.
-                BlockedBy(ev.Attacker, ev.Target, ev.Bone, 0f);
+                _riposte.BlockedBy(ev.Attacker, ev.Target, ev.Bone, 0f);
                 break;
             case DefenseOutcome.None when ev.Force > 0f:
                 Stagger(ev.Attacker, 0.5f, ev.Force); // blade bounced off hard armor
