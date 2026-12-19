@@ -606,6 +606,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
             var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
             float? bladeSweepRadius = null;
+            bool drawnBlade = false;
             // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
             // model), not a guess along the forearm. The arm behind it is not what hits.
             if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
@@ -613,6 +614,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             {
                 root = bladeGrip.ToDouble();
                 tipOut = bladeTip.ToDouble();
+                drawnBlade = true;
                 // The sweep is as thick as the blade's own edge shape, not the default fist-sized capsule.
                 if (Proto.TryIndex<WeaponDefinitionPrototype>(w.ID)?.HitShapes.Any(h => !h.IsPoint) == true) bladeSweepRadius = MathF.Max(0.06f, bladeRadius);
             }
@@ -624,12 +626,21 @@ public sealed partial class CombatActionSystem : EntitySystem
                 _tipVelocity[e] = ((tipOut - prev) / _dt).ToFloat();
             }
             else _tipVelocity.Remove(e);
+            // A weapon with hit shapes lands blows with those and only those: no makeshift grip-to-tip capsule beside them.
+            if (drawnBlade && HitShapesOf(e).Count > 0)
+            {
+                _lastTip[e] = tipOut;
+                SweepExtraShapes(e, ref a, w, atk, facing, skipMain: false);
+                return;
+            }
             bool hit = Cast(e, ref a, w, atk, root, tipOut, facing, bladeSweepRadius);
-            if (!hit && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing, bladeSweepRadius);
+            // The backup sweep (last tip to this tip) is for fists and limbs; a drawn blade's own sweep already covers its length,
+            // and a line across the whole arc of the swing is far bigger than the weapon.
+            if (!hit && !drawnBlade && _lastTip.TryGetValue(e, out var last)) Cast(e, ref a, w, atk, last, tipOut, facing, bladeSweepRadius);
             _lastTip[e] = tipOut;
             // The weapon's other hitting parts (pommel, a second edge) sweep too, each at its own radius and damage type; the
             // main edge is the first capsule shape and was swept above.
-            if (bladeSweepRadius != null) SweepExtraShapes(e, ref a, w, atk, facing);
+            if (drawnBlade) SweepExtraShapes(e, ref a, w, atk, facing);
             return;
         }
 
@@ -737,14 +748,14 @@ public sealed partial class CombatActionSystem : EntitySystem
     /// <summary>Drops from a swing's hit list everything the latest sweep did not touch, so a target can be hit again after the sweep leaves it.</summary>
     public static void ForgetUntouched<T>(List<T> hitThisSwing, HashSet<T> touched) => hitThisSwing.RemoveAll(t => !touched.Contains(t));
 
-    private void SweepExtraShapes(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing)
+    private void SweepExtraShapes(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing, bool skipMain = true)
     {
         var shapes = HitShapesOf(e);
         bool mainSkipped = false;
         foreach (var sh in shapes)
         {
             bool capsule = (sh.B - sh.A).LengthSquared() > 1e-6f;
-            if (capsule && !mainSkipped) { mainSkipped = true; continue; }
+            if (skipMain && capsule && !mainSkipped) { mainSkipped = true; continue; }
             var tip = sh.B.ToDouble();
             var key = (e, sh.Name);
             if (capsule) Cast(e, ref a, w, atk, sh.A.ToDouble(), tip, facing, MathF.Max(0.03f, sh.Radius), sh.Damage);
