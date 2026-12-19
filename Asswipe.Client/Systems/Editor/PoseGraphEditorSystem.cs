@@ -56,7 +56,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     public const string ScreenId = "PoseGraphEditor";
     public const string ActorPrototype = "PlayerEntity";
     public const string DefaultWeapon = "Fists";
-    public const string GuardPose = ManeuverAnimationSystem.GuardPose;
+    public const string GuardPose = Asswipe.Shared.Components.Animation.GuardPoseConfigComponent.DefaultPose;
     public static readonly Vector3D<double> PreviewOrigin = new(0.0, 5600.0, 0.0);
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;

@@ -104,7 +104,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     [Dependency] private WallRunAnimationSystem _walls = default!;
     [Dependency] private DefenseAnimationSystem _defense = default!;
     [Dependency] private RigGroundingSystem _grounding = default!;
-    [Dependency] private CombatActionSystem _combatSystem = default!;
+    [Dependency] private GuardAnimationSystem _guards = default!;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -145,7 +145,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             if (PoseLedge(rig, in move, ev, air, record)) return;
         }
         float wallLean = _walls.StepLean(rig, in move, ev.DeltaTime);
-        PoseGuard(rig, in move, ev, record);
+        _guards.PoseGuard(rig, in move, ev, record);
         _defense.PoseDefense(rig, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
