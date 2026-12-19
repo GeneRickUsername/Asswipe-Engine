@@ -131,17 +131,14 @@ public sealed partial class CombatActionSystem
     /// Drops what the active hand holds (else the other hand) on the floor at <paramref name="at"/>: the item leaves the
     /// hand, stops being carried and lies there as a floor item to be taken again. False when both hands are empty.
     /// </summary>
-    public bool DropHeld(Entity e, Silk.NET.Maths.Vector3D<double> at)
+    /// <summary>Takes an item away from a fighter: out of the hands, no longer wielded or carried (the wielded weapon becomes bare hands).</summary>
+    public void Release(Entity e, Entity item)
     {
         EnsureHands(e);
         ref var h = ref e.Get<HandsComponent>();
-        Entity item = h.ActiveLeft ? h.HeldLeft : h.HeldRight;
-        if (item == Entity.Null) item = h.ActiveLeft ? h.HeldRight : h.HeldLeft;
-        if (item == Entity.Null || !SkeletonHierarchy.IsAlive(item)) return false;
         LetGo(e, item);
         if (h.Wielded == item) h.Wielded = Entity.Null;
         _madeWielded.Remove(item);
-        // No longer carried: the wielded weapon becomes bare hands.
         if (h.Carried != null)
         {
             int index = h.Carried.IndexOf(item);
@@ -152,6 +149,27 @@ public sealed partial class CombatActionSystem
                 else if (h.Current > index) h.Current--;
             }
         }
+    }
+
+    /// <summary>The item to take off a fighter: what they wield, else the first thing they carry (invalid: nothing).</summary>
+    public Entity StealableOf(Entity e)
+    {
+        if (!e.Has<HandsComponent>()) return Entity.Null;
+        ref var h = ref e.Get<HandsComponent>();
+        if (h.Wielded != Entity.Null && SkeletonHierarchy.IsAlive(h.Wielded)) return h.Wielded;
+        if (h.Carried != null)
+            foreach (var it in h.Carried) if (SkeletonHierarchy.IsAlive(it)) return it;
+        return Entity.Null;
+    }
+
+    public bool DropHeld(Entity e, Silk.NET.Maths.Vector3D<double> at)
+    {
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        Entity item = h.ActiveLeft ? h.HeldLeft : h.HeldRight;
+        if (item == Entity.Null) item = h.ActiveLeft ? h.HeldRight : h.HeldLeft;
+        if (item == Entity.Null || !SkeletonHierarchy.IsAlive(item)) return false;
+        Release(e, item);
         if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent());
         item.Get<TransformComponent>().Position = at;
         if (!item.Has<FloorItemComponent>()) AddComponent(item, new FloorItemComponent());

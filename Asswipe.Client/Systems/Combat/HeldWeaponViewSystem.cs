@@ -6,6 +6,7 @@ using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
@@ -42,6 +43,9 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     private readonly Dictionary<Entity, List<BlockRailWorld>> _rails = new();
     private readonly Dictionary<Entity, List<Placement>> _placed = new();
     private readonly List<(Entity, int)> _stale = new();
+    private readonly QueryDescription _floorQuery = new QueryDescription().WithAll<FloorItemComponent, WeaponItemComponent, TransformComponent>();
+    private readonly List<Entity> _floor = new();
+    private readonly List<Placement> _floorPlaced = new();
 
     public IReadOnlyList<Placement> Placed(Entity rig) => _placed.TryGetValue(rig, out var l) ? l : Array.Empty<Placement>();
 
@@ -59,15 +63,39 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         foreach (var e in _entities)
             if (SkeletonHierarchy.IsAlive(e)) Show(e);
 
+        // Weapons lying on the floor are drawn where they lie (the item entity is the model's owner, slot 0).
+        _floor.Clear();
+        Core.World.Query(in _floorQuery, (Entity it) => _floor.Add(it));
+        var floorSet = new HashSet<Entity>(_floor);
+        foreach (var it in _floor)
+        {
+            if (!SkeletonHierarchy.IsAlive(it)) continue;
+            var id = it.Get<WeaponItemComponent>().Weapon;
+            var def = string.IsNullOrEmpty(id) ? null : Proto.TryIndex<WeaponDefinitionPrototype>(id);
+            if (def == null) continue;
+            var grip = def.FindSocket(WeaponSocketKind.Grip);
+            Quaternion gripRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
+            Vector3 at = it.Get<TransformComponent>().Position.ToFloat() + Vector3.UnitY * 0.03f + Vector3.Transform(grip?.Position ?? Vector3.Zero, Quaternion.Identity);
+            Place(it, 0, def, at, gripRot, Where.Holstered, _floorPlaced);
+        }
+        _floorPlaced.Clear();
+
         _stale.Clear();
         foreach (var key in _models.Keys)
-            if (!SkeletonHierarchy.IsAlive(key.Rig)) _stale.Add(key);
+        {
+            if (!SkeletonHierarchy.IsAlive(key.Rig)) { _stale.Add(key); continue; }
+            // A weapon that left the loadout (dropped, stolen) or a floor item that was picked up has no model any more.
+            if (key.Rig.Has<HandsComponent>())
+            {
+                if (key.Slot != OffhandSlot && key.Slot >= key.Rig.Get<HandsComponent>().Count) _stale.Add(key);
+            }
+            else if (!floorSet.Contains(key.Rig)) _stale.Add(key);
+        }
         foreach (var key in _stale)
         {
             foreach (var part in _models[key].Parts) if (SkeletonHierarchy.IsAlive(part)) DespawnEntity(part);
             _models.Remove(key);
-            _rails.Remove(key.Item1);
-            _placed.Remove(key.Item1);
+            if (!SkeletonHierarchy.IsAlive(key.Item1)) { _rails.Remove(key.Item1); _placed.Remove(key.Item1); }
         }
     }
 
