@@ -51,6 +51,8 @@ public sealed class AltClickSystem : EntitySystem
 
     /// <summary>How near (m) a bag must be to a body to count as worn by it.</summary>
     public const float WornBagReach = 1.5f;
+    /// <summary>How close (m) the cursor must pass to a body's centre line to pick it.</summary>
+    public const float BodyClickRadius = 0.5f;
     /// <summary>Pickpocketing takes this many times as long as taking from your own bag.</summary>
     public const float PickpocketTimeScale = 2f;
 
@@ -60,7 +62,7 @@ public sealed class AltClickSystem : EntitySystem
     private readonly HashSet<Entity> _open = new();
 
     /// <summary>What the player is in the middle of: opening a bag, or taking an item out (the hands are busy until it is done).</summary>
-    private struct Pending { public Entity Bag, Item, Owner; public float Left; public bool Opening; }
+    private struct Pending { public Entity Bag, Item, Owner; public float Left; public bool Opening, FromBody; }
     private Pending _pending;
 
     public override void Update(float deltaTime)
@@ -99,6 +101,8 @@ public sealed class AltClickSystem : EntitySystem
         if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) { UseWornSlot(player, slot); return; }
         // A worn bag: open it (a free hand and a short wait), then take its items out one at a time.
         if (haveRay && BagUnderCursor(origin, dir, out var bag)) { UseBag(player, bag); return; }
+        // Another body: take what they carry (their wielded weapon first), as a pickpocket.
+        if (haveRay && BodyUnderCursor(player, origin, dir, out var body)) { UseBody(player, body); return; }
         // The floor: with something in hand, clicking the ground within reach drops it there.
         if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _combat.DropHeld(player, ground);
     }
@@ -132,6 +136,33 @@ public sealed class AltClickSystem : EntitySystem
         return owner;
     }
 
+    /// <summary>The nearest other body the cursor's line passes close to, within arm's reach of the player.</summary>
+    private bool BodyUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Entity body)
+    {
+        Entity found = Entity.Null;
+        float best = BodyClickRadius;
+        var self = player.Get<TransformComponent>().Position;
+        Core.World.Query(in Bodies, (Entity b, ref TransformComponent t) =>
+        {
+            if (b == player || (t.Position - self).Length > WornBagReach) return;
+            Vector3 rel = (t.Position + new Vector3D<double>(0, 0.9, 0) - origin).ToFloat();
+            if (Vector3.Dot(rel, dir) < 0f) return;
+            float miss = Vector3.Cross(dir, rel).Length();
+            if (miss < best) { best = miss; found = b; }
+        });
+        body = found;
+        return found != Entity.Null;
+    }
+
+    private void UseBody(Entity player, Entity body)
+    {
+        if (_combat.FreeHands(player) == 0) return;
+        var item = _combat.StealableOf(body);
+        if (item == Entity.Null) return;
+        var size = item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Medium;
+        _pending = new Pending { Item = item, Owner = body, FromBody = true, Left = ItemRules.HandlingSeconds(size) * PickpocketTimeScale };
+    }
+
     private void UseBag(Entity player, Entity bag)
     {
         // Hands must be free: nothing is opened or taken with a full hand (stow the weapon first).
@@ -160,13 +191,22 @@ public sealed class AltClickSystem : EntitySystem
         var p = _pending;
         _pending = default;
         var player = LocalPlayer();
-        if (player == Entity.Null || !SkeletonHierarchy.IsAlive(p.Bag)) return;
+        if (player == Entity.Null || (!p.FromBody && !SkeletonHierarchy.IsAlive(p.Bag))) return;
         // Taking from someone else is pickpocketing: a hidden agility contest against the owner's observation, unless the owner
         // is down (knocked out or dead), when nothing is noticed. A failed contest ends the attempt.
         if (p.Owner != Entity.Null && p.Owner != player && !OwnerIsDown(p.Owner))
         {
             ref var random = ref player.Get<CombatActionComponent>().Random;
             if (!AbilityContest.Roll(ref random, player, p.Owner, Ability.Agility).ActorWins) return;
+        }
+        if (p.FromBody)
+        {
+            // The pickpocket landed: the item leaves the owner's hands and belt and is taken into the thief's.
+            if (!SkeletonHierarchy.IsAlive(p.Item) || _combat.StealableOf(p.Owner) != p.Item) return;
+            if (_combat.FreeHands(player) == 0) return;
+            _combat.Release(p.Owner, p.Item);
+            _combat.TakeIntoHand(player, p.Item);
+            return;
         }
         if (p.Opening) { _open.Add(p.Bag); return; }
         if (!SkeletonHierarchy.IsAlive(p.Item) || !bagHas(p.Bag, p.Item)) return;
