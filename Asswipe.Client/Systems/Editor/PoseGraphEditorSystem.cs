@@ -558,6 +558,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         SetText(_returnsButton, _showReturns ? "Returns: on" : "Returns: off");
         SetText(_info, InfoText());
         SetText(_edgeLabel, EdgeText());
+        SetText(_penaltyLabel, _graph.Weapon is { } pw ? $"Moveset penalty: {pw.MovesetPenalty} (until proficient)" : "");
         RefreshNodesUi();
         SetText(_saveButton, _dirty ? "Save to YAML *" : "Save to YAML");
         SetText(_help, (_graph.PoseMode

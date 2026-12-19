@@ -222,7 +222,11 @@ public sealed class AltClickSystem : EntitySystem
         if (p.Owner != Entity.Null && p.Owner != player && !OwnerIsDown(p.Owner))
         {
             ref var random = ref player.Get<CombatActionComponent>().Random;
-            if (!AbilityContest.Roll(ref random, player, p.Owner, Ability.Agility).ActorWins) return;
+            var contest = AbilityContest.Roll(ref random, player, p.Owner, Ability.Agility);
+            // The pickpocket sees their own roll against "??": the owner's observation stays hidden.
+            var shown = new ContestRollEvent { Kind = ContestKind.Skill, First = player, Second = p.Owner, FirstValue = contest.ActorRoll, SecondValue = contest.DefenderRoll, HideSecond = true };
+            EventBus.Send(ref shown);
+            if (!contest.ActorWins) return;
         }
         if (p.FromBody)
         {

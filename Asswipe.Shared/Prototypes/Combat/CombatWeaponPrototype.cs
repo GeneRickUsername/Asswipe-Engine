@@ -139,6 +139,11 @@ public sealed class CombatWeaponPrototype : IPrototype
     public List<AttackDefinition> PoseGraph = new();
     /// <summary>The shared <see cref="CombatGraphPrototype"/> this weapon's graph came from (empty when it lists its own).</summary>
     public string Graph = string.Empty;
+    /// <summary>The flat penalty (zero or negative) a fighter takes on attack, defense and speed with this moveset until they are
+    /// proficient in it. Set per moveset in the pose editor; a weapon that names a shared graph takes the graph's.</summary>
+    public int MovesetPenalty;
+    /// <summary>The moveset's name for proficiencies: its shared graph, else the weapon itself.</summary>
+    public string MovesetId => string.IsNullOrEmpty(Graph) ? ID : Graph;
 
     public bool IsPoseGraph => PoseGraph is { Count: > 0 };
 

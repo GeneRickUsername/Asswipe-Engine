@@ -77,6 +77,8 @@ public static class PoseGraphAuthoring
         blockId ??= weapon.ID;
         if (!WeaponBlock(lines, blockId, out int start, out int end)) { error = $"Combat weapon or graph '{blockId}' not found."; return null; }
 
+        PatchPenalty(lines, start, ref end, weapon.MovesetPenalty);
+
         int graph = -1, graphIndent = 0;
         for (int i = start; i < end; i++)
         {
@@ -123,6 +125,28 @@ public static class PoseGraphAuthoring
             nodesWritten++;
         }
         return string.Join(newline, lines);
+    }
+
+    /// <summary>Writes the moveset penalty as a <c>movesetPenalty:</c> line in the block (replacing one, else after its id line; a zero with no line writes nothing).</summary>
+    private static void PatchPenalty(List<string> lines, int start, ref int end, int penalty)
+    {
+        int idLine = -1, own = -1;
+        for (int i = start + 1; i < end; i++)
+        {
+            if (idLine < 0 && Regex.IsMatch(lines[i], @"^\s+id:\s")) idLine = i;
+            if (Regex.IsMatch(lines[i], @"^\s+movesetPenalty:\s")) { own = i; break; }
+        }
+        if (own >= 0)
+        {
+            string indent = lines[own].Substring(0, lines[own].Length - lines[own].TrimStart().Length);
+            lines[own] = $"{indent}movesetPenalty: {penalty}";
+        }
+        else if (penalty != 0 && idLine >= 0)
+        {
+            string indent = lines[idLine].Substring(0, lines[idLine].Length - lines[idLine].TrimStart().Length);
+            lines.Insert(idLine + 1, $"{indent}movesetPenalty: {penalty}");
+            end++;
+        }
     }
 
     /// <summary>A whole new node as a one-line flow map, with the fields a pose-graph node uses (defaults left out).</summary>

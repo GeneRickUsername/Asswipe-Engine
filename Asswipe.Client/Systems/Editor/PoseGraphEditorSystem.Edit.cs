@@ -27,7 +27,8 @@ public sealed partial class PoseGraphEditorSystem
     private bool _dirty;
     private string _snapshotWeapon = string.Empty;
     private readonly Dictionary<string, (List<string> Next, Dictionary<string, float>? Times, string ReturnTo)> _snapshot = new(StringComparer.Ordinal);
-    private Entity _edgeLabel, _timeInput, _saveButton;
+    private Entity _edgeLabel, _timeInput, _saveButton, _penaltyLabel;
+    private int _snapshotPenalty;
 
     /// <summary>Connection edits not yet saved (tests, the panel).</summary>
     public bool Dirty => _dirty;
@@ -39,12 +40,13 @@ public sealed partial class PoseGraphEditorSystem
         _edgeLabel = Proto.FindWidget(root, "EdgeLabel");
         _timeInput = Proto.FindWidget(root, "TimeInput");
         _saveButton = Proto.FindWidget(root, "SaveButton");
+        _penaltyLabel = Proto.FindWidget(root, "MovesetPenaltyLabel");
     }
 
     private void DetachEditing()
     {
         DetachNodes();
-        _edgeLabel = _timeInput = _saveButton = Entity.Null;
+        _edgeLabel = _timeInput = _saveButton = _penaltyLabel = Entity.Null;
     }
 
     /// <summary>Remembers the weapon's pools and times as loaded (or saved), for Revert.</summary>
@@ -54,6 +56,7 @@ public sealed partial class PoseGraphEditorSystem
         _snapshotNodes.Clear();
         _snapshotNodes.AddRange(w.PoseGraph);
         _snapshotWeapon = w.ID;
+        _snapshotPenalty = w.MovesetPenalty;
         foreach (var n in w.PoseGraph)
             _snapshot[n.Name] = (new List<string>(n.Next), n.Times != null ? new Dictionary<string, float>(n.Times) : null, n.ReturnTo);
         _dirty = false;
@@ -173,6 +176,17 @@ public sealed partial class PoseGraphEditorSystem
         SetConnectionTime(CombatWeaponPrototype.EdgeTime(from, to) + delta);
     }
 
+    /// <summary>Steps the moveset's flat penalty (zero or negative) on attack, defense and speed until a fighter is proficient.</summary>
+    private void NudgePenalty(int delta)
+    {
+        var w = EditableWeapon(out string why);
+        if (w == null) { SetStatus(why); return; }
+        w.MovesetPenalty = Math.Clamp(w.MovesetPenalty + delta, -20, 0);
+        _dirty = true;
+        _uiDirty = true;
+        SetStatus($"Moveset penalty {w.MovesetPenalty}. Unsaved.");
+    }
+
     private void Edited(string status)
     {
         _dirty = true;
@@ -251,6 +265,7 @@ public sealed partial class PoseGraphEditorSystem
             n.Times = s.Times != null ? new Dictionary<string, float>(s.Times) : null;
             n.ReturnTo = s.ReturnTo;
         }
+        w.MovesetPenalty = _snapshotPenalty;
         _dirty = false;
         w.InvalidateGraph();
         RebuildInPlace();
@@ -274,6 +289,8 @@ public sealed partial class PoseGraphEditorSystem
                 if (float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float t) && t > 0f) SetConnectionTime(t);
                 else SetStatus($"'{s}' isn't a time in seconds.");
                 return true;
+            case "pg:penalty-dec": NudgePenalty(-1); return true;
+            case "pg:penalty-inc": NudgePenalty(1); return true;
             case "pg:save": Save(); return true;
             case "pg:revert": Revert(); return true;
         }

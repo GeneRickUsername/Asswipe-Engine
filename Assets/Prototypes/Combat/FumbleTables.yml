@@ -1,0 +1,10 @@
+# What a fumble does, as lists of entity effects. A fumble's score picks the entry with the highest `from` not above it
+# (the first entry when the score is below all of them). AttackerFumbles apply to the attacker, DefenderFumbles to the defender.
+# Add entries of the form:
+#   - { name: Stumble, from: 0, effects: [ { type: <EntityEffect class>, ... } ] }
+- type: fumbleTable
+  id: AttackerFumbles
+  entries: []
+- type: fumbleTable
+  id: DefenderFumbles
+  entries: []

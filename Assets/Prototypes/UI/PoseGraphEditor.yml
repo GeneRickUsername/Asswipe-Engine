@@ -15,6 +15,7 @@
 #   pg:time-dec / pg:time-inc / pg:time-dec5 / pg:time-inc5 / pg:time-set (text) / pg:time-default   the connection's time
 #   pg:add-pose-prev/next, pg:add-stage, pg:add-name (text), pg:add, pg:remove-pose   add a saved pose
 #     as a new node (linked from the start pose) / remove the end pose and its connections
+#   pg:penalty-dec / pg:penalty-inc   the moveset's flat penalty until proficient
 #   pg:save / pg:revert   write the pools and times into the weapon's poseGraph YAML / put back what was loaded
 #   pg:labels (edge labels: selection / all / none) / pg:returns (show the dim return edges) / pg:frame (frame the graph)
 
@@ -339,6 +340,36 @@
       borderColor: [0.28, 0.28, 0.30, 1.0]
     - type: WidgetInteractable
     children:
+    - widget: AnimEditorSection
+      components:
+      - type: WidgetText
+        text: "Moveset penalty"
+    - widget: MonoLabel
+      name: MovesetPenaltyLabel
+      components:
+      - type: WidgetRect
+        size: [276, 20]
+        clipChildren: true
+      - type: WidgetText
+        text: ""
+    - widget: HRow
+      children:
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "- Harsher"
+        - type: WidgetClickAction
+          action: pg:penalty-dec
+      - widget: SmallButton
+        components:
+        - type: WidgetRect
+          size: [134, 26]
+        - type: WidgetText
+          text: "+ Milder"
+        - type: WidgetClickAction
+          action: pg:penalty-inc
     - widget: AnimEditorSection
       components:
       - type: WidgetText
