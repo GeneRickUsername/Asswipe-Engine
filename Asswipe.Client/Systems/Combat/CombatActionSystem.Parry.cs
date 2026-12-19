@@ -467,7 +467,7 @@ public sealed partial class CombatActionSystem
             var edge = def.HitShapes.FirstOrDefault(h => !h.IsPoint);
             if (edge != null) radius = MathF.Max(0.02f, edge.Radius);
             else if (def.BlockRails.Count > 0) radius = MathF.Max(0.02f, def.BlockRails.Max(r => r.Radius));
-            left = string.Equals(def.HandBone, "hand.L", StringComparison.Ordinal);
+            left = string.Equals(HandsComponent.HandBoneOf(e, def.HandBone), "hand.L", StringComparison.Ordinal);
             return (tip - grip).LengthSquared() > 1e-4f;
         }
         return false;
@@ -488,7 +488,7 @@ public sealed partial class CombatActionSystem
             if (p.Where != HeldWeaponViewSystem.Where.InHand) continue;
             var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
             if (def == null || def.HitShapes.Count == 0) continue;
-            bool left = string.Equals(def.HandBone, "hand.L", StringComparison.Ordinal);
+            bool left = string.Equals(HandsComponent.HandBoneOf(e, def.HandBone), "hand.L", StringComparison.Ordinal);
             foreach (var h in def.HitShapes)
             {
                 if (def.FindSocket(h.From) is not { } from) continue;

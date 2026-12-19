@@ -64,6 +64,10 @@ public sealed class PoseCache : EngineClass
     /// </summary>
     public const string MirrorSuffix = "_Mirror";
 
+    /// <summary>The id of the reflected twin of a pose (and back: a mirrored id names its source).</summary>
+    public static string MirroredId(string id) =>
+        id.EndsWith(MirrorSuffix, StringComparison.Ordinal) ? id[..^MirrorSuffix.Length] : id + MirrorSuffix;
+
     /// <summary>
     /// Builds and registers the mirror of a loaded pose when <paramref name="key"/> names one (see <see cref="MirrorSuffix"/>),
     /// so it is an ordinary prototype from then on: the editor lists it, and rig bakes find its mirrored effectors.

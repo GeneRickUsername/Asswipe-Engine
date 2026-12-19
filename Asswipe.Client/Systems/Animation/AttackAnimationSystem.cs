@@ -149,6 +149,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private void Evaluate(ref PoseEvaluationEvent ev)
     {
+        // A weapon held in the left hand plays its right-handed animations mirrored.
+        ev.MirrorPoses = HandsComponent.WieldsLeft(ev.RootEntity);
+        try { EvaluateCore(ref ev); }
+        finally { ev.MirrorPoses = false; }
+    }
+
+    private void EvaluateCore(ref PoseEvaluationEvent ev)
+    {
         Entity rig = ev.RootEntity;
         if (!rig.Has<CombatActionComponent>()) return;
         ref readonly var action = ref rig.Get<CombatActionComponent>();
@@ -251,6 +259,15 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private static float RecoveryFade(float t) => 1f - Smooth(Math.Clamp((t - FollowHold) / (1f - FollowHold), 0f, 1f));
 
     /// <summary>Effector bone of a limb.</summary>
+    /// <summary>The limb an attack strikes with on this body: a left-handed weapon swings from the left arm.</summary>
+    public static AttackLimb LimbOf(Entity rig, AttackDefinition attack) =>
+        attack.Limb switch
+        {
+            AttackLimb.HandR when HandsComponent.WieldsLeft(rig) => AttackLimb.HandL,
+            AttackLimb.ElbowR when HandsComponent.WieldsLeft(rig) => AttackLimb.ElbowL,
+            _ => attack.Limb,
+        };
+
     public static string EffectorBone(AttackLimb limb) => limb switch
     {
         AttackLimb.HandL => "hand.L",
@@ -295,12 +312,12 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         var rest = _evaluation.GetRestPose(rig);
         if (rest == null || rest.Count == 0) return false;
         _bones = SkeletonHierarchy.BoneMap(rig);
-        if (!_bones.TryGetValue(RootBone(attack.Limb), out Entity rootBone) || !_bones.TryGetValue(EffectorBone(attack.Limb), out Entity tipBone))
+        if (!_bones.TryGetValue(RootBone(LimbOf(rig, attack)), out Entity rootBone) || !_bones.TryGetValue(EffectorBone(LimbOf(rig, attack)), out Entity tipBone))
             return false;
         PoseMath.CopyInto(_strikeWorking, rest);
         float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
         AttackChain.Sample(attack, time, out int from, out int to, out float w);
-        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), attack, from, to, w, default);
+        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig)), attack, from, to, w, default);
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
         LowerOntoDown(rig, attack, root, ref tip);
@@ -309,7 +326,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     public bool TryStrikeLimb(Entity rig, AttackDefinition attack, float strike, out Vector3D<double> root, out Vector3D<double> tip)
     {
-        if (!TryStrikeBones(rig, attack, strike, RootBone(attack.Limb), EffectorBone(attack.Limb), out root, out tip)) return false;
+        if (!TryStrikeBones(rig, attack, strike, RootBone(LimbOf(rig, attack)), EffectorBone(LimbOf(rig, attack)), out root, out tip)) return false;
         LowerOntoDown(rig, attack, root, ref tip);
         return IsFinite(root) && IsFinite(tip);
     }
@@ -341,8 +358,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (!TryStrikeBones(rig, attack, strike, StrikeRootBone(limb.Bone), limb.Bone, out root, out tip)) return false;
         // A kick at a body on the floor comes down onto it (as the posed leg does): the foot's sweep is lowered the same
         // way, worked from the hip, and the shin behind it goes down with it.
-        if (limb.Bone == EffectorBone(attack.Limb) && attack.Limb is AttackLimb.FootL or AttackLimb.FootR
-            && TryStrikeBones(rig, attack, strike, RootBone(attack.Limb), limb.Bone, out var hip, out var foot))
+        if (limb.Bone == EffectorBone(LimbOf(rig, attack)) && LimbOf(rig, attack) is AttackLimb.FootL or AttackLimb.FootR
+            && TryStrikeBones(rig, attack, strike, RootBone(LimbOf(rig, attack)), limb.Bone, out var hip, out var foot))
         {
             var lowered = foot;
             if (LowerOntoDown(rig, attack, hip, ref lowered)) { var drop = lowered - foot; tip += drop; root += drop; }
@@ -377,14 +394,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
                 from ??= CombatActionSystem.GuardNodeOf(w, act);
             }
-            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), from, 1f);
-            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig)), attack, strike);
+            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig)), from, 1f);
+            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig)), attack, strike);
         }
         else
         foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
         {
             if (half == null) continue;
-            var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig));
+            var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.WieldsLeft(rig));
             if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
             if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
         }
@@ -443,7 +460,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (chains == null) return;
 
         _bones = SkeletonHierarchy.BoneMap(rig);
-        string striker = EffectorBone(attack.Limb);
+        string striker = EffectorBone(LimbOf(rig, attack));
         // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
         var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _combat.PoseStrikeOf(attack) : null;
         for (int i = 0; i < chains.Count; i++)
@@ -479,7 +496,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 spec.TargetPosition += CombatActionSystem.AimShift(rig, act0, strikeW).ToDouble();
             }
             // Kicking down at a body on the floor: the foot comes down onto it.
-            if (name == striker && _bones.TryGetValue(RootBone(attack.Limb), out var hipBone))
+            if (name == striker && _bones.TryGetValue(RootBone(LimbOf(rig, attack)), out var hipBone))
             {
                 var hip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, hipBone, ev.WorkingBones));
                 var lowered = spec.TargetPosition;
@@ -505,7 +522,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             // Knocked off its line by a parry: the weapon (or fist) is where the pose puts it plus its second-order offset.
             if (name == striker)
             {
-                var knocked = _combat.WeaponOffsetOf(rig, attack.Limb);
+                var knocked = _combat.WeaponOffsetOf(rig, LimbOf(rig, attack));
                 if (knocked != Vector3.Zero) spec.TargetPosition += new Vector3D<double>(knocked.X, knocked.Y, knocked.Z);
             }
             chains[i] = spec;

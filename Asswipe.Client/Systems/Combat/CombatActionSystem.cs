@@ -105,6 +105,12 @@ public sealed partial class CombatActionSystem : EntitySystem
         return un.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(un.Id!) : null;
     }
 
+    /// <summary>What a weapon in the off (left) hand costs: the -2 handedness penalty to attack, defense and speed, as a
+    /// multiplier on the fighter's speed (swings, guard raises and reactions all run at it). Tune here.</summary>
+    public float OffHandScale = 0.9f;
+
+    private float HandednessScale(Entity e) => HandsComponent.WieldsLeft(e) ? OffHandScale : 1f;
+
     /// <summary>Rounds / copies a weapon starts with.</summary>
     private static int StartingAmmo(CombatWeaponPrototype? w) =>
         w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;
@@ -260,7 +266,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.CounterWindow = MathF.Max(0f, a.CounterWindow - dt);
         // Agility: the moves and the guard run at the character's speed.
         // Pain and brain damage slow the limbs (NerveSystem), multiplying with it.
-        float speed = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
+        float speed = AttributesComponent.AgilityOf(e) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e)) * HandednessScale(e);
         a.Speed = speed;
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
@@ -783,7 +789,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not
         // like a truck).
         massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e)) * MathF.Max(0f, w.StrikeMassScale);
-        float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
+        float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e)) * HandednessScale(e);
         var input = DamageInput.Melee(damageOverride ?? w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
         input.Wound = atk.Wound ?? w.Wound;

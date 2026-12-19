@@ -88,7 +88,10 @@ public record struct PoseEvaluationEvent(
         => Extensions.PoseMath.BlendPoseIntoWorking(WorkingBones, pose, weight, mask);
 
     /// <summary>Poses by id for masked / compiled-pose layers: baked for this rig (chains solved) when it can be, else compiled.</summary>
-    public readonly PoseLookup Lookup => new(Poses, Baked);
+    /// <summary>Whether poses are fetched mirrored (a left-handed weapon plays its right-handed animations reflected).</summary>
+    public bool MirrorPoses;
+
+    public readonly PoseLookup Lookup => new(Poses, Baked, MirrorPoses);
 
     /// <summary>The rig's bones by name (the shared per-rig map, <see cref="SkeletonHierarchy.BoneMap"/>). Read only.</summary>
     public readonly Dictionary<string, Entity> Bones => SkeletonHierarchy.BoneMap(RootEntity);
