@@ -305,7 +305,7 @@ public sealed partial class CombatActionSystem
     /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no
     /// melee blade. The guard puts the middle of this on the blow, not the hand.</summary>
     public float GuardBladeLength(Entity e) =>
-        DefenderGuard(e) is { } g && g.Kind != WeaponKind.Unarmed ? MeleeLengthOf(g) : 0f;
+        DefenderGuard(e) is { } g && g.Kind != WeaponKind.Unarmed ? _reach.MeleeLengthOf(g) : 0f;
 
     /// <summary>Gives the drawn blade its physics body (every tick): the knock and the bounce are the engine's.</summary>
     private void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
@@ -336,7 +336,7 @@ public sealed partial class CombatActionSystem
             // each other otherwise).
             var guardW = DefenderGuard(target);
             if (guardW == null || guardW.Kind == WeaponKind.Unarmed) continue;
-            float length = MeleeLengthOf(guardW);
+            float length = _reach.MeleeLengthOf(guardW);
             if (length <= 0.05f) continue;
             string handName;
             Vector3 q0, q1;

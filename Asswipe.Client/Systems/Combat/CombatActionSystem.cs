@@ -50,6 +50,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private BlockSystem _blocks = default!;
     [Dependency] private BladeGeometrySystem _blades = default!;
     [Dependency] private ThrowSystem _throws = default!;
+    [Dependency] private WeaponReachSystem _reach = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -294,7 +295,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             ref var cm = ref e.Get<CombatMovementComponent>();
             cm.Committed = a.State is CombatActionState.Active or CombatActionState.Recovery;
             // The bumper between characters grows with the weapon held (a spear keeps more room than fists).
-            cm.WeaponBumperReach = weapon != null ? MeleeLengthOf(weapon) : 0f;
+            cm.WeaponBumperReach = weapon != null ? _reach.MeleeLengthOf(weapon) : 0f;
         }
 
         // A press just after a parry is a riposte with the hand that parried (or the free hand, unarmed).
@@ -586,7 +587,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             Vector3 limb = (tip - root).ToFloat();
             float limbLength = limb.Length();
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
-            var tipOut = tip + (dir * WeaponLength(w, atk.Limb)).ToDouble();
+            var tipOut = tip + (dir * _reach.WeaponLength(e, w, atk.Limb)).ToDouble();
             float? bladeSweepRadius = null;
             bool drawnBlade = false;
             // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
@@ -653,52 +654,6 @@ public sealed partial class CombatActionSystem : EntitySystem
         root = rm.GetTranslation();
         tip = tm.GetTranslation();
         return true;
-    }
-
-    /// <summary>How far past the hand a weapon reaches (none for fists and kicks).</summary>
-    public float WeaponLength(CombatWeaponPrototype w, AttackLimb limb) =>
-        limb is AttackLimb.FootL or AttackLimb.FootR || w.Kind == WeaponKind.Unarmed ? 0.08f
-        : MeleeLengthOf(w) is var len and > 0f ? len : MathF.Max(0.1f, w.Reach - 0.7f);
-
-    /// <summary>How far the weapon's tip is past the hand (m), from its definition (its Edge socket or block rails); 0 for
-    /// fists, claws, kicks and anything without a melee tip.</summary>
-    public float MeleeLengthOf(CombatWeaponPrototype w) =>
-        w.Kind == WeaponKind.Unarmed ? 0f : Proto.TryIndex<WeaponDefinitionPrototype>(w.ID)?.MeleeLength() ?? 0f;
-
-    /// <summary>Arm length of <paramref name="e"/> (shoulder to hand, m), as measured from its rig; 0 when not measured.</summary>
-    public static float ArmLengthOf(Entity e) =>
-        e.Has<ActiveRagdollRigComponent>() ? e.Get<ActiveRagdollRigComponent>().ArmLength : 0f;
-
-    /// <summary>
-    /// How far <paramref name="e"/> can hit with <paramref name="w"/> (m from the shoulder): its arm length plus the
-    /// weapon's length, plus <see cref="CombatRangeBuffer"/>. Fists and claws are just the arm. Falls back to the weapon's authored reach when the rig has no
-    /// measured arm yet.
-    /// </summary>
-    public float CombatReach(Entity e, CombatWeaponPrototype w)
-    {
-        float arm = ArmLengthOf(e);
-        return (arm > 0f ? arm + MeleeLengthOf(w) : w.Reach) + CombatRangeBuffer;
-    }
-
-    /// <summary>Five feet (m; the engine is in metres) added to every fighter's combat range on top of arm length (+ weapon
-    /// length): the distance at which an attack is signalled to its target and a defender reads a blow. Tunable.</summary>
-    public static float CombatRangeBuffer = 1.524f;
-
-    /// <summary>How much farther than bare hands the weapon <paramref name="e"/> holds reaches (m).</summary>
-    public float WeaponExtension(Entity e) => CurrentWeapon(e) is { } w ? MeleeLengthOf(w) : 0f;
-
-    /// <summary>Arm length a rig counts as having before its arms are measured (m).</summary>
-    public float DefaultArmLength = 0.65f;
-
-    /// <summary>
-    /// The maximum range of what <paramref name="e"/> holds (m): its arm length plus the weapon's length (fists and claws
-    /// are the arm alone), without <see cref="CombatRangeBuffer"/>. The AI spaces itself at this distance.
-    /// </summary>
-    public float WeaponRange(Entity e)
-    {
-        float arm = ArmLengthOf(e);
-        if (arm <= 0f) arm = DefaultArmLength;
-        return arm + WeaponExtension(e);
     }
 
     /// <summary>Last limb sweep segments (tests, debug): from, to.</summary>

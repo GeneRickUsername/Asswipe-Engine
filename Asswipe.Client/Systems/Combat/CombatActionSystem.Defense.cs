@@ -60,7 +60,7 @@ public sealed partial class CombatActionSystem
             Vector3 to = (me.Position - ot.Position).ToFloat();
             to -= up * Vector3.Dot(to, up);
             float d = to.Length();
-            float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, CombatReach(o, w) + 0.25f) + 0.3f;
+            float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, _reach.CombatReach(o, w) + 0.25f) + 0.3f;
             if (d < 1e-3f || d > reach) continue;
             // It must be coming at us: we are in front of the attacker.
             if (Vector3.Dot(to / d, Facing(ot)) < MathF.Cos(70f * MathF.PI / 180f)) continue;
@@ -153,7 +153,7 @@ public sealed partial class CombatActionSystem
                             if (sin > 1e-4f) bladeDir = Vector3.Transform(limbDir, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos)));
                         }
                     }
-                    tip += (bladeDir * WeaponLength(attackerWeapon, atk!.Limb)).ToDouble();
+                    tip += (bladeDir * _reach.WeaponLength(attacker, attackerWeapon, atk!.Limb)).ToDouble();
                 }
             }
             // Meet it on an intercept course, not at the end of the swing: the blow sweeps from where the weapon is now to where

@@ -47,6 +47,7 @@ public sealed class AiSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private WeaponReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -255,7 +256,7 @@ public sealed class AiSystem : EntitySystem
         bool reeling = mem.Visible && !mem.Down && Reeling(mem.Entity);
         // How close it comes: over a body on the floor its beatdown range; to one on its feet its weapon's range (arm plus
         // weapon) give or take its spacing tolerance.
-        float range = _combat.WeaponRange(e);
+        float range = _reach.WeaponRange(e);
         bool spacing = ai.SpacingTolerance >= 0f;
         float reach = beatdown ? ai.BeatdownRange : spacing ? range + ai.SpacingTolerance : ai.AttackRange;
         Vector3 to = (goal - t.Position).ToFloat();
@@ -417,7 +418,7 @@ public sealed class AiSystem : EntitySystem
         if (guard) return;
 
         // Well inside its kept distance (a blow carried it in): it steps back out before it strikes again.
-        if (ai.SpacingTolerance >= 0f && dist < _combat.WeaponRange(e) - ai.SpacingTolerance - 0.1f) { ai.AttackTimer -= dt; return; }
+        if (ai.SpacingTolerance >= 0f && dist < _reach.WeaponRange(e) - ai.SpacingTolerance - 0.1f) { ai.AttackTimer -= dt; return; }
 
         // Strike on a rhythm when in reach (the move map picks the kick by range on its own). A reeling target is pressed:
         // an aggressive brain hits it again almost at once.
