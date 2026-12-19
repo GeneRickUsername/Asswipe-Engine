@@ -190,6 +190,9 @@
   - type: RiposteConfig
     counterGrace: 0.4
     fallbackBone: forearm.R
+  # Strike contact (StrikeContactSystem): how far a landed strike drives past the contact point and the cast that finds it. Every value is the default.
+  - type: StrikeContactConfig
+    followThroughDepth: 0.07
   #- type: ChildSpawner
   #  children:
   #  - childProto

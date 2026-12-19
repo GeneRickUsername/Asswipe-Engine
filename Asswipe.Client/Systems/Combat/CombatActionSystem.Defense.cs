@@ -12,7 +12,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// Automatic defence and strike contact.
+/// Automatic defence (strike contact lives in StrikeContactSystem).
 ///
 /// <para><b>Procedural block</b> (<see cref="CombatActionComponent.AutoDefend"/>, and always while block is held). A character
 /// that is not attacking and sees a blow coming (an opponent in front, within that move's reach, winding up or striking at
@@ -21,67 +21,17 @@ namespace Asswipe.Client.Systems.Combat;
 /// (<see cref="AutoDefense.Intercept"/>) and the shin against a low one (<see cref="AutoDefense.Check"/>). The guard comes
 /// up with it and counts once it is up; the limbs meet forearm on forearm, shin on shin, shin on forearm. There is no
 /// dodging: what happens next is strength against strength (see TryClash). A press of attack cancels it into a counter.</para>
-///
-/// <para><b>Contact.</b> When a fist or foot lands, where it met the target is kept (in the target's frame, so it moves with
-/// it) until the move ends. AttackAnimationSystem stops the limb there plus <see cref="FollowThroughDepth"/>, so at close
-/// range the strike lands on the body and drives a little into it instead of reaching through it.</para>
 /// </summary>
 public sealed partial class CombatActionSystem
 {
-    /// <summary>How far past the point of contact a strike drives (m).</summary>
-    public float FollowThroughDepth = 0.07f;
     /// <summary>Auto-defence spring (Hz at agility 1001) and damping.</summary>
     public float DefendFrequency = 7f;
     public float DefendDamping = 0.9f;
 
     private readonly Dictionary<Entity, Vector3> _defendPrev = new();
 
-    private readonly record struct Contact(Entity Target, Vector3 Local, Vector3 Direction);
-    private readonly Dictionary<Entity, Contact> _contacts = new();
-
     /// <summary>Last auto-defence picked (tests, debug): what, and against whom.</summary>
     public (AutoDefense Defense, Entity From) LastDefense { get; private set; }
-
-    /// <summary>Where the current strike met its target (world), and the strike's direction; false when it has not landed.</summary>
-    public bool TryContact(Entity attacker, out Vector3D<double> point, out Vector3 direction)
-    {
-        point = default; direction = default;
-        if (!_contacts.TryGetValue(attacker, out var c) || !SkeletonHierarchy.IsAlive(c.Target) || !c.Target.Has<TransformComponent>()) return false;
-        if (!attacker.Has<CombatActionComponent>() || attacker.Get<CombatActionComponent>().State is not (CombatActionState.Active or CombatActionState.Recovery))
-            return false;
-        var t = c.Target.Get<TransformComponent>();
-        point = t.Position + Vector3.Transform(c.Local, t.Rotation).ToDouble();
-        direction = c.Direction;
-        return true;
-    }
-
-    private static bool Guarding(Entity target) =>
-        target.Has<CombatActionComponent>() && target.Get<CombatActionComponent>().Blocking;
-
-    /// <summary>
-    /// Keeps where a strike met its target: the front of what it hit on the line the fist (or foot) travels, found by a
-    /// thin cast along the strike from behind the tip (the sweep's own hit point can be anywhere along the forearm).
-    /// </summary>
-    private void RecordContact(Entity attacker, in CharacterRayHit hit, Vector3D<double> tip, Vector3 direction)
-    {
-        Entity target = hit.Target;
-        Vector3D<double> point = hit.Point;
-        var origin = tip - (direction * 0.5f).ToDouble();
-        if (_damage.Raycast(origin, direction, 1.0f, out var surface, attacker, 0.04f, Guarding(target) ? null : IsBody) && surface.Target == target)
-            point = surface.Point;
-        RecordContact(attacker, target, point, direction);
-    }
-
-    private void RecordContact(Entity attacker, Entity target, Vector3D<double> point, Vector3 direction)
-    {
-        if (!target.Has<TransformComponent>()) return;
-        var t = target.Get<TransformComponent>();
-        Vector3 local = Vector3.Transform((point - t.Position).ToFloat(), Quaternion.Inverse(t.Rotation));
-        _contacts[attacker] = new Contact(target, local, direction);
-        if (_contacts.Count > 256) _contacts.Clear();
-    }
-
-    private void ClearContact(Entity e) => _contacts.Remove(e);
 
     // =========================================================================================================
     // Auto-defence

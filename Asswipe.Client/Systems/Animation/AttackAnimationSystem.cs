@@ -41,6 +41,7 @@ namespace Asswipe.Client.Systems.Animation;
 public sealed partial class AttackAnimationSystem : EntitySystem
 {
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private StrikeContactSystem _contacts = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private PoseCache _poses = default!;
 
@@ -549,9 +550,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             }
             // Landed: the fist (or foot) stops on the body it hit, driving a little into it (the follow-through), instead of
             // reaching through it when the bodies are close. The arm bends to suit.
-            if (name == striker && _combat.TryContact(rig, out var contact, out var along))
+            if (name == striker && _contacts.TryContact(rig, out var contact, out var along))
             {
-                var stop = contact + new Vector3D<double>(along.X, along.Y, along.Z) * _combat.FollowThroughDepth;
+                var stop = contact + new Vector3D<double>(along.X, along.Y, along.Z) * _contacts.FollowThroughDepth(rig);
                 double past = Vector3D.Dot(spec.TargetPosition - stop, new Vector3D<double>(along.X, along.Y, along.Z));
                 // The hold lets go with the move's own fade over the recovery, so the limb doesn't jump back to the stance
                 // when the move ends (up close the stance itself overlaps the opponent).

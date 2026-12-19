@@ -134,7 +134,7 @@ public sealed partial class CombatActionSystem
 
     private void StartMove(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
     {
-        ClearContact(e);
+        _contact.Clear(e);
         a.QueuedStart = false;
         a.Blocking = false;
         a.ComboIndex = index;
@@ -264,7 +264,7 @@ public sealed partial class CombatActionSystem
         || bone.StartsWith("finger", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal);
     private static bool IsLeg(string bone) => bone.StartsWith("shin", StringComparison.Ordinal) || bone.StartsWith("thigh", StringComparison.Ordinal)
         || bone.StartsWith("foot", StringComparison.Ordinal);
-    private static bool IsBody(string bone) => !IsArm(bone) && !bone.StartsWith("shoulder", StringComparison.Ordinal);
+    internal static bool IsBody(string bone) => !IsArm(bone) && !bone.StartsWith("shoulder", StringComparison.Ordinal);
 
     private static void Weights(in CombatActionComponent a, out float strike)
     {
