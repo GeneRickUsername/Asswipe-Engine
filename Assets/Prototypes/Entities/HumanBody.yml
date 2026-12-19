@@ -223,6 +223,11 @@
     cooldown: 0.35
     grabReach: 0.45
     accel: 6
+  # Wall run start (WallRunMovementSystem): timings and probe values around a run. Every value is the default.
+  - type: WallRunMoveConfig
+    cooldown: 0.25
+    jumpWindow: 0.7
+    reachPastBody: 0.9
   #- type: ChildSpawner
   #  children:
   #  - childProto
