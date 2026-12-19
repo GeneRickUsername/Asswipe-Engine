@@ -11,6 +11,9 @@
   - type: CombatWeapon
     id: Sword
     kind: Blade
+    drawTime: 0.3
+    graph: SwordGraph
+  - type: MeleeWeapon
     damageType: Blade
     massKg: 1.5
     swingSpeed: 12
@@ -20,7 +23,6 @@
     damageMultiplier: 0.75
     sharpness: 0.9
     reach: 1.5
-    drawTime: 0.3
     guardArcDegrees: 110
     guardAbsorb: 0.6
     guardStrength: 30
@@ -41,4 +43,3 @@
     parryZone: Edge
     throwable: true
     throwSpeed: 13
-    graph: SwordGraph

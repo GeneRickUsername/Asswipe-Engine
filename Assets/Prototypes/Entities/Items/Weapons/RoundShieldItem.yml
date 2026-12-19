@@ -11,12 +11,14 @@
   - type: CombatWeapon
     id: RoundShield
     kind: Shield
+    drawTime: 0.3
+    graph: RoundShieldGraph
+  - type: MeleeWeapon
     damageType: Blunt
     massKg: 4
     swingSpeed: 5
     baseDamage: 8
     reach: 0.9
-    drawTime: 0.3
     guardArcDegrees: 140
     guardAbsorb: 0.85
     guardStrength: 60
@@ -24,4 +26,3 @@
     shieldLayers:
     - { material: MildSteel, thicknessMm: 2.5 }
     - { material: Wood, thicknessMm: 18 }
-    graph: RoundShieldGraph
