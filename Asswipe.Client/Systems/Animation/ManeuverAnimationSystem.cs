@@ -100,6 +100,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     public float AirOutFrequency = 1.4f;
 
     [Dependency] private ClimbAnimationSystem _climbs = default!;
+    [Dependency] private WallRunAnimationSystem _walls = default!;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -139,12 +140,12 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             if (PoseLedge(rig, in move, ev, air, record)) return;
         }
-        float wallLean = StepWallLean(rig, in move, ev.DeltaTime);
+        float wallLean = _walls.StepLean(rig, in move, ev.DeltaTime);
         PoseGuard(rig, in move, ev, record);
         PoseDefense(rig, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
-            && !_wallPitch.ContainsKey(rig) && !_jumpLean.ContainsKey(rig))
+            && !_walls.IsPitched(rig) && !_jumpLean.ContainsKey(rig))
         {
             if (RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
             return;
@@ -266,8 +267,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             }
         }
 
-        PitchAlongWall(rig, rootBone, in move, ev, record);
-        if (wallLean > 0.001f) LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
+        _walls.PitchAlongWall(rig, rootBone, in move, ev, record);
+        if (wallLean > 0.001f) _walls.LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
         LeanIntoJump(rig, rootBone, in move, ev, air, record);
 
         if (tilted)
@@ -469,7 +470,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (move.Mode == MovementMode.Climb || (_climbs.IsActive(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
             _climbs.ClaimLimbs(rig, in move, chains);
         else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
-        else if (_wall.ContainsKey(rig)) ClaimWallLimbs(rig, in move, chains);
+        else if (_walls.IsLeaning(rig)) _walls.ClaimLimbs(rig, in move, chains);
         else ClaimDefenseLimbs(rig, chains, ev);
         if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
             PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);

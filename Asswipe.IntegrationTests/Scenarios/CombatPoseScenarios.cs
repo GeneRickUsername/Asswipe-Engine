@@ -91,6 +91,10 @@ public static class CombatPoseScenarios
         Report.Check("rig", rest != null && fist != null && bones.ContainsKey("head") && bones.ContainsKey("f_index.02.L") && bones.ContainsKey("f_index.02.R"),
             $"rest {rest != null}, Hand_Fist {fist != null}, head {bones.ContainsKey("head")}, fingers {bones.ContainsKey("f_index.02.L")}");
         if (rest == null || fist == null || !bones.ContainsKey("head")) yield break;
+        bool wallCfg = p.Has<WallRunPoseConfigComponent>() && p.Has<WallRunPoseStateComponent>();
+        var wc = wallCfg ? p.Get<WallRunPoseConfigComponent>() : default;
+        Report.Check("wallrun.config", wallCfg && wc.SideLean > 0f && wc.Stride > 0f && wc.FootDrop > 0f,
+            $"components {wallCfg}, side lean {wc.SideLean}, stride {wc.Stride}, foot drop {wc.FootDrop}");
         // The climb pose's tuning comes from the entity prototype (ClimbPoseConfig), not from the system.
         bool climbCfg = p.Has<ClimbPoseConfigComponent>() && p.Has<ClimbPoseStateComponent>();
         var cc = climbCfg ? p.Get<ClimbPoseConfigComponent>() : default;

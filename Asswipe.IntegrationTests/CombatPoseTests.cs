@@ -16,6 +16,8 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void ClimbPoseIsTunedByThePrototype() => _run.Assert("climb.config");
 
+    [Fact] public void WallRunPoseIsTunedByThePrototype() => _run.Assert("wallrun.config");
+
     [Fact] public void JabMakesAFist() => _run.Assert("jab.fist");
 
     [Fact] public void CrossMakesAFist() => _run.Assert("cross.fist");
