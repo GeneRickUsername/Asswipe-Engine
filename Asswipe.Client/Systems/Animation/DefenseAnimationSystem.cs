@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Combat;
@@ -23,6 +23,7 @@ namespace Asswipe.Client.Systems.Animation;
 public sealed class DefenseAnimationSystem : EntitySystem
 {
     [Dependency] private CombatActionSystem _combatSystem = default!;
+    [Dependency] private BladeGeometrySystem _blades = default!;
 
     /// <summary>Last block pose applied to the player (tests, debug): what and its weight.</summary>
     public (AutoDefense Defense, float Weight) LastDefensePose { get; private set; }
@@ -75,7 +76,7 @@ public sealed class DefenseAnimationSystem : EntitySystem
         float bladeLength = arm ? _combatSystem.GuardBladeLength(rig) : 0f;
         bool bladeAim = false;
         Vector3 bladeBack = Vector3.Zero;
-        if (bladeLength > cfg.MinBladeLength && _combatSystem.TryBladeSegment(rig, out var bladeGrip, out var bladeTip, out _, out _))
+        if (bladeLength > cfg.MinBladeLength && _blades.TryBladeSegment(rig, out var bladeGrip, out var bladeTip, out _, out _))
         {
             // Where the weapon was drawn last frame: its middle goes on the blow, whatever the hand's turn.
             bladeBack = (bladeTip - bladeGrip) * cfg.BladeMidpoint;
@@ -117,7 +118,7 @@ public sealed class DefenseAnimationSystem : EntitySystem
             spec.TargetPosition = from + (to - from) * w;
             spec.HasTargetRotation = false;
             // Turn the hand so the blade lies along the crossing direction (as drawn, from the weapon's own placement).
-            if (arm && a.DefendBlade.LengthSquared() > 0.5f && _combatSystem.TryBladeSegment(rig, out var drawnGrip, out var drawnTip, out _, out _))
+            if (arm && a.DefendBlade.LengthSquared() > 0.5f && _blades.TryBladeSegment(rig, out var drawnGrip, out var drawnTip, out _, out _))
             {
                 Vector3 now = drawnTip - drawnGrip;
                 if (now.LengthSquared() > 1e-6f)

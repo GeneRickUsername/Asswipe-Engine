@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -48,6 +48,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private RiposteSystem _riposte = default!;
     [Dependency] private StrikeContactSystem _contact = default!;
     [Dependency] private BlockSystem _blocks = default!;
+    [Dependency] private BladeGeometrySystem _blades = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -597,7 +598,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
             // model), not a guess along the forearm. The arm behind it is not what hits.
             if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
-                && TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == LeftLimb(atk.Limb))
+                && _blades.TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == LeftLimb(atk.Limb))
             {
                 root = bladeGrip.ToDouble();
                 tipOut = bladeTip.ToDouble();
@@ -614,7 +615,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             }
             else _tipVelocity.Remove(e);
             // A weapon with hit shapes lands blows with those and only those: no makeshift grip-to-tip capsule beside them.
-            if (drawnBlade && HitShapesOf(e).Count > 0)
+            if (drawnBlade && _blades.HitShapesOf(e).Count > 0)
             {
                 _lastTip[e] = tipOut;
                 SweepExtraShapes(e, ref a, w, atk, facing, skipMain: false);
@@ -737,7 +738,7 @@ public sealed partial class CombatActionSystem : EntitySystem
 
     private void SweepExtraShapes(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing, bool skipMain = true)
     {
-        var shapes = HitShapesOf(e);
+        var shapes = _blades.HitShapesOf(e);
         bool mainSkipped = false;
         foreach (var sh in shapes)
         {

@@ -222,8 +222,8 @@ public sealed partial class CombatActionSystem
         }
         // A good parry on the defender's weapon sends the attacker's weapon back along the normal of the blade at the hit.
         Vector3 atkKick = ex.AttackerKick;
-        if (ex.Parried && onWeapon && TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
-            atkKick = BladeNormal(bladeA, bladeB, dir) * atkKick.Length();
+        if (ex.Parried && onWeapon && _blades.TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
+            atkKick = BladeGeometrySystem.BladeNormal(bladeA, bladeB, dir) * atkKick.Length();
         _dynamics.Kick(e, atkLeft, atkSpring, atkKick);
         _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
         float recovery = _dynamics.TimeToLine(e, atkLeft);
@@ -307,81 +307,11 @@ public sealed partial class CombatActionSystem
     public float GuardBladeLength(Entity e) =>
         DefenderGuard(e) is { } g && g.Kind != WeaponKind.Unarmed ? MeleeLengthOf(g) : 0f;
 
-    /// <summary>
-    /// The wielded weapon's blade in the world, where it was drawn this frame: from the grip socket to the tip (the Edge
-    /// socket), with the radius of its block rails (a capsule). False for bare hands, holstered weapons and anything with no
-    /// melee tip.
-    /// </summary>
-    /// <summary>The normal of a blade (grip to tip) at a hit by a blow travelling along <paramref name="blow"/>: the part of the
-    /// way back the blow came that is square to the blade, so the weapon that struck it is thrown off its flat.</summary>
-    public static Vector3 BladeNormal(Vector3 grip, Vector3 tip, Vector3 blow)
-    {
-        Vector3 axis = tip - grip;
-        axis = axis.LengthSquared() > 1e-8f ? Vector3.Normalize(axis) : Vector3.UnitY;
-        Vector3 back = -blow;
-        Vector3 n = back - axis * Vector3.Dot(back, axis);
-        return n.LengthSquared() > 1e-6f ? Vector3.Normalize(n) : (back.LengthSquared() > 1e-8f ? Vector3.Normalize(back) : Vector3.UnitZ);
-    }
-
     /// <summary>Gives the drawn blade its physics body (every tick): the knock and the bounce are the engine's.</summary>
     private void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
     {
-        if (w == null || w.Kind == WeaponKind.Unarmed || !TryBladeSegment(e, out _, out var tip, out float radius, out bool left)) return;
+        if (w == null || w.Kind == WeaponKind.Unarmed || !_blades.TryBladeSegment(e, out _, out var tip, out float radius, out bool left)) return;
         _dynamics.SetTip(e, left, WeaponSpringProfile.Of(w, 1f), tip, w.MassKg, radius);
-    }
-
-    public bool TryBladeSegment(Entity e, out Vector3 grip, out Vector3 tip, out float radius, out bool left)
-    {
-        grip = tip = default; radius = 0.04f; left = false;
-        foreach (var p in _heldWeapons.Placed(e))
-        {
-            if (p.Where != HeldWeaponViewSystem.Where.InHand) continue;
-            var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
-            if (def?.MeleeTip() is not { } end) continue;
-            Vector3 g = def.FindSocket(WeaponSocketKind.Grip)?.Position ?? Vector3.Zero;
-            grip = p.ToWorld(g);
-            tip = p.ToWorld(end);
-            // The weapon's own hit shape (its cutting edge) sets the radius; without one, the largest block rail.
-            var edge = def.HitShapes.FirstOrDefault(h => !h.IsPoint);
-            if (edge != null) radius = MathF.Max(0.02f, edge.Radius);
-            else if (def.BlockRails.Count > 0) radius = MathF.Max(0.02f, def.BlockRails.Max(r => r.Radius));
-            left = string.Equals(HandsComponent.HandBoneOf(e, def.HandBone), "hand.L", StringComparison.Ordinal);
-            return (tip - grip).LengthSquared() > 1e-4f;
-        }
-        return false;
-    }
-
-    /// <summary>One hit shape of the drawn weapon in the world: a sphere (A == B) or a capsule from A to B.</summary>
-    public readonly record struct WorldHitShape(string Name, Vector3 A, Vector3 B, float Radius, DamageType Damage, bool Left);
-
-    /// <summary>
-    /// The wielded weapon's hit shapes (<see cref="WeaponDefinitionPrototype.HitShapes"/>) where the weapon is drawn this
-    /// frame. Empty for bare hands, holstered weapons and weapons without hit shapes.
-    /// </summary>
-    public List<WorldHitShape> HitShapesOf(Entity e)
-    {
-        var shapes = new List<WorldHitShape>();
-        foreach (var p in _heldWeapons.Placed(e))
-        {
-            if (p.Where != HeldWeaponViewSystem.Where.InHand) continue;
-            var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
-            if (def == null || def.HitShapes.Count == 0) continue;
-            bool left = string.Equals(HandsComponent.HandBoneOf(e, def.HandBone), "hand.L", StringComparison.Ordinal);
-            foreach (var h in def.HitShapes)
-            {
-                if (def.FindSocket(h.From) is not { } from) continue;
-                var a = p.ToWorld(from.Position);
-                var b = a;
-                if (!h.IsPoint)
-                {
-                    if (def.FindSocket(h.To) is not { } to) continue;
-                    b = p.ToWorld(to.Position);
-                }
-                shapes.Add(new WorldHitShape(h.Name, a, b, h.Radius, h.Damage, left));
-            }
-            break;
-        }
-        return shapes;
     }
 
     /// <summary>Extra reach (m) around a guarding weapon's blade within which a sweep counts as having met it.</summary>
@@ -411,7 +341,7 @@ public sealed partial class CombatActionSystem
             string handName;
             Vector3 q0, q1;
             float reach = radius;
-            if (TryBladeSegment(target, out var gripAt, out var tipAt, out var bladeRadius, out bool bladeLeft))
+            if (_blades.TryBladeSegment(target, out var gripAt, out var tipAt, out var bladeRadius, out bool bladeLeft))
             {
                 q0 = gripAt; q1 = tipAt; reach = MathF.Max(radius, bladeRadius);
                 handName = bladeLeft ? "hand.L" : "hand.R";
@@ -438,7 +368,7 @@ public sealed partial class CombatActionSystem
             float distance = (onSweep - p0).Length();
             bool crossed = (onSweep - onBlade).Length() <= reach + radius + BladeContactSlack;
             // The whole attacker's blade counts, not just its tip's path: two blades cross anywhere along their length.
-            if (!crossed && TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
+            if (!crossed && _blades.TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
             {
                 BlockMath.ClosestPoints(ownGrip, ownTip, q0, q1, out var onOwn, out var onOther);
                 if ((onOwn - onOther).Length() <= reach + ownRadius + BladeContactSlack) { crossed = true; onBlade = onOther; distance = 0f; }

@@ -139,7 +139,7 @@ public sealed partial class CombatActionSystem
                     Vector3 bladeDir = limbDir;
                     // The blade sits at an angle to the forearm in the hand: take that from how the sword is drawn now and carry it
                     // to the limb's direction at the end of the swing.
-                    if (TryBladeSegment(attacker, out var drawnGrip, out var drawnTip, out _, out _)
+                    if (_blades.TryBladeSegment(attacker, out var drawnGrip, out var drawnTip, out _, out _)
                         && TryLiveLimb(attacker, Asswipe.Client.Systems.Animation.AttackAnimationSystem.RootBone(atk!.Limb),
                             Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(atk.Limb), out var liveRoot, out var liveHandAt))
                     {
@@ -159,7 +159,7 @@ public sealed partial class CombatActionSystem
             // Meet it on an intercept course, not at the end of the swing: the blow sweeps from where the weapon is now to where
             // it ends, and the guard goes to a point along the way (part way between the two, InterceptMid), so the blade is
             // there when the guard arrives instead of the guard waiting where the swing finishes.
-            if (TryBladeSegment(attacker, out var liveGrip, out var liveTip, out _, out _))
+            if (_blades.TryBladeSegment(attacker, out var liveGrip, out var liveTip, out _, out _))
             {
                 float k = Math.Clamp(InterceptMid, 0f, 1f);
                 Vector3 travel0 = (finalHand - liveGrip.ToDouble()).ToFloat();
