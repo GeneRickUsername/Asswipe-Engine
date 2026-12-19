@@ -18,9 +18,11 @@ namespace Asswipe.Client.Systems.UI;
 /// <summary>
 /// Floating damage numbers: every blow that reaches a body (<see cref="DamageDealtEvent"/>: strikes, shots, cuts, and a
 /// ragdoll smashing into the floor or a wall) pops a small badge with the body damage where it landed, which floats up and
-/// fades. Red for wounds that open the skin (cuts, holes), amber for blunt force, slate for a blow the armor stopped.
+/// fades. Bright red for cuts, dark red for holes, amber for blunt force, slate for a blow the armor stopped.
 /// Rapid small hits on the same spot (a tumbling body scraping along the floor) add up in one badge instead of a spray of
-/// them. Console: <c>damagenumbers [on|off]</c>.
+/// them. Contest rolls (<see cref="ContestRollEvent"/>) float the same way as "a vs b": dark green for attribute rolls, dark
+/// blue for skill rolls, between the two fighters when opposed and over the person when rolled on them alone.
+/// Console: <c>damagenumbers [on|off]</c>.
 ///
 /// <para>The badges are a pool of DamageNumber widgets under one full-screen DamageNumberLayer. They are placed and
 /// sized here in the Overlay phase (before WidgetRenderSystem) with this frame's camera, so they never trail.</para>
@@ -66,6 +68,10 @@ public sealed class DamageNumberSystem : EntitySystem
         public float Age;
         /// <summary>Screen-space nudge so numbers landing together do not sit on top of each other (px).</summary>
         public float Jitter;
+        /// <summary>Set for a contest roll: its kind, the fighters (Other is null for a roll on one person) and the two values.</summary>
+        public ContestKind? Contest;
+        public Entity Other = Entity.Null;
+        public float FirstValue, SecondValue;
         public Entity Widget = Entity.Null;
         public string Text = string.Empty;
     }
@@ -119,6 +125,39 @@ public sealed class DamageNumberSystem : EntitySystem
         Pop(ev.Target, point, damage, ev.Result.Wound, stopped);
     }
 
+    [Event]
+    public void OnContestRoll(ref ContestRollEvent ev) => PopContest(ev.Kind, ev.First, ev.Second, ev.FirstValue, ev.SecondValue);
+
+    /// <summary>Shows a contest roll as "first vs second": between the two bodies, or over <paramref name="first"/> when
+    /// <paramref name="second"/> is null.</summary>
+    public void PopContest(ContestKind kind, Entity first, Entity second, float firstValue, float secondValue)
+    {
+        if (!Enabled || !SkeletonHierarchy.IsAlive(first)) return;
+        if (!ContestPoint(first, second, out var point)) return;
+        if (_active.Count >= MaxNumbers) Release(0);
+        if (_active.Count == 0) _spread = 0;
+        int step = _spread++ % 6;
+        float jitter = (step % 2 == 0 ? -1f : 1f) * ((step / 2) + (step == 0 ? 0f : 0.5f)) * 14f;
+        _active.Add(new Number
+        {
+            Target = first, Other = second, Point = point, Contest = kind, Jitter = jitter,
+            FirstValue = firstValue, SecondValue = secondValue,
+        });
+        Popped++;
+    }
+
+    /// <summary>Over the head, or halfway between the two heads.</summary>
+    private static bool ContestPoint(Entity first, Entity second, out Vector3D<double> point)
+    {
+        point = default;
+        if (!first.Has<TransformComponent>()) return false;
+        var head = new Vector3D<double>(0, 2.1, 0);
+        point = first.Get<TransformComponent>().Position + head;
+        if (second != Entity.Null && SkeletonHierarchy.IsAlive(second) && second.Has<TransformComponent>())
+            point = (point + second.Get<TransformComponent>().Position + head) * 0.5;
+        return true;
+    }
+
     /// <summary>Shows a number at a world point (merging into a fresh one on the same spot of the same body).</summary>
     public void Pop(Entity target, Vector3D<double> point, float damage, WoundKind wound, bool stopped = false)
     {
@@ -166,6 +205,8 @@ public sealed class DamageNumberSystem : EntitySystem
 
     private void Place(Number n)
     {
+        if (n.Contest != null && SkeletonHierarchy.IsAlive(n.Target) && ContestPoint(n.Target, n.Other, out var follow))
+            n.Point = follow; // follows the fighters while it floats
         if (!n.Widget.IsAlive())
         {
             n.Widget = _free.Count > 0 ? _free.Pop() : Proto.SpawnWidget(NumberWidget, parent: _layer);
@@ -181,10 +222,10 @@ public sealed class DamageNumberSystem : EntitySystem
         }
         node.Visible = true;
 
-        string text = n.Stopped ? "0" : Format(n.Damage);
+        string text = n.Contest != null ? ContestText(n) : n.Stopped ? "0" : Format(n.Damage);
         ref var label = ref n.Widget.Get<WidgetTextComponent>();
         if (!ReferenceEquals(text, n.Text) && text != n.Text) { label.Text = text; n.Text = text; }
-        label.FontSize = n.Damage >= BigHit ? 28f : 22f;
+        label.FontSize = n.Contest == null && n.Damage >= BigHit ? 28f : 22f;
 
         float life = Math.Clamp(n.Age / MathF.Max(0.01f, Lifetime), 0f, 1f);
         float alpha = Math.Clamp((Lifetime - n.Age) / MathF.Max(0.01f, FadeTime), 0f, 1f);
@@ -211,15 +252,25 @@ public sealed class DamageNumberSystem : EntitySystem
         WorldLabels.MoveTo(n.Widget, topLeft, topLeft);
     }
 
+    private static string ContestText(Number n) =>
+        MathF.Round(n.FirstValue).ToString("0", Inv) + " vs " + MathF.Round(n.SecondValue).ToString("0", Inv);
+
+    /// <summary>Dark green for an attribute contest, dark blue for a skill contest.</summary>
+    public static (Vector4 Badge, Vector4 Ink) ContestColors(ContestKind kind) => kind == ContestKind.Skill
+        ? (new Vector4(0.05f, 0.14f, 0.45f, 0.92f), new Vector4(0.86f, 0.92f, 1f, 1f))
+        : (new Vector4(0.04f, 0.32f, 0.1f, 0.92f), new Vector4(0.88f, 1f, 0.9f, 1f));
+
     private static string Format(float damage) =>
         damage >= 9.5f ? damage.ToString("0", Inv) : damage >= 0.95f ? damage.ToString("0", Inv) : damage.ToString("0.0", Inv);
 
     private static (Vector4 Badge, Vector4 Ink) Colors(Number n)
     {
+        if (n.Contest is { } kind) return ContestColors(kind);
         if (n.Stopped) return (new Vector4(0.22f, 0.3f, 0.42f, 0.88f), new Vector4(0.85f, 0.92f, 1f, 1f));
         return n.Wound switch
         {
-            WoundKind.Slashing or WoundKind.Piercing => (new Vector4(0.62f, 0.07f, 0.06f, 0.9f), new Vector4(1f, 1f, 1f, 1f)),
+            WoundKind.Piercing => (new Vector4(0.36f, 0.03f, 0.04f, 0.9f), new Vector4(1f, 0.92f, 0.92f, 1f)),
+            WoundKind.Slashing => (new Vector4(0.9f, 0.12f, 0.1f, 0.9f), new Vector4(1f, 1f, 1f, 1f)),
             _ => (new Vector4(0.55f, 0.36f, 0.06f, 0.9f), new Vector4(1f, 0.97f, 0.88f, 1f)),
         };
     }

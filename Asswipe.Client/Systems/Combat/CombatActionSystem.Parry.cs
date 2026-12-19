@@ -212,6 +212,14 @@ public sealed partial class CombatActionSystem
             a.BindAtkKick = ex.AttackerKick; a.BindDefKick = ex.DefenderKick;
             ref var ba = ref target.Get<CombatActionComponent>();
             ba.BindTime = 1e-4f; ba.BindWith = e; ba.BindPoint = a.BindPoint;
+            // The bind is a contest of strength between the two: shown between them as attacker against defender.
+            var contest = new ContestRollEvent
+            {
+                Kind = ContestKind.Attribute, First = e, Second = target,
+                FirstValue = BindRules.Push(AttributesComponent.StrengthOf(e), BindContactAlong),
+                SecondValue = BindRules.Push(AttributesComponent.StrengthOf(target), BindContactAlong),
+            };
+            EventBus.Send(ref contest);
             recovery = 0.5f;
         }
         else

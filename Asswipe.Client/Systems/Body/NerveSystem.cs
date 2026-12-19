@@ -159,6 +159,8 @@ public sealed partial class NerveSystem : EntitySystem
         float roll = RollSystem.RollPenetrating(ref random, 20, 6, out bool penetrated, SeedOf(rig));
         n.Random = random;
         float difference = roll - lineEvent.Line;
+        var oxygenContest = new ContestRollEvent { Kind = ContestKind.Attribute, First = rig, FirstValue = roll, SecondValue = lineEvent.Line };
+        EventBus.Send(ref oxygenContest);
         LastOxygenRoll = new PainResult(difference > 0f ? PainOutcome.Unconscious : PainOutcome.None, difference > 0f ? OxygenKnockoutPerPoint * difference : 0f, roll, lineEvent.Line, penetrated);
         if (difference > 0f) Knockout(ref n, OxygenKnockoutPerPoint * difference);
     }
@@ -191,6 +193,8 @@ public sealed partial class NerveSystem : EntitySystem
         n.Random = random;
         PainRolls++;
         LastPain = result;
+        var painContest = new ContestRollEvent { Kind = ContestKind.Attribute, First = rig, FirstValue = result.Roll, SecondValue = result.Line };
+        EventBus.Send(ref painContest);
         if (result.Outcome == PainOutcome.InPain) n.PainLeft = MathF.Max(n.PainLeft, result.Seconds);
         else if (result.Outcome == PainOutcome.Unconscious) Knockout(ref n, result.Seconds);
         if (result.Outcome != PainOutcome.None && hit is { } h && !_body.IsDeadOrDying(rig) && h.Direction != Vector3.Zero)
