@@ -191,6 +191,7 @@ public sealed partial class CombatActionSystem
     private static void EndMoves(ref CombatActionComponent a)
     {
         a.QueuedStart = false;
+        a.StrikeRolled = false;
         a.AutoSpot = null;
         a.State = CombatActionState.Idle;
         a.ComboIndex = 0;
