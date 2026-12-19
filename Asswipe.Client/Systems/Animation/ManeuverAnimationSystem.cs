@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Client.Systems.Combat;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -101,6 +102,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
     [Dependency] private ClimbAnimationSystem _climbs = default!;
     [Dependency] private WallRunAnimationSystem _walls = default!;
+    [Dependency] private DefenseAnimationSystem _defense = default!;
+    [Dependency] private CombatActionSystem _combatSystem = default!;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -142,7 +145,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         }
         float wallLean = _walls.StepLean(rig, in move, ev.DeltaTime);
         PoseGuard(rig, in move, ev, record);
-        PoseDefense(rig, ev, record);
+        _defense.PoseDefense(rig, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
             && !_walls.IsPitched(rig) && !_jumpLean.ContainsKey(rig))
@@ -471,7 +474,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             _climbs.ClaimLimbs(rig, in move, chains);
         else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
         else if (_walls.IsLeaning(rig)) _walls.ClaimLimbs(rig, in move, chains);
-        else ClaimDefenseLimbs(rig, chains, ev);
+        else _defense.ClaimLimbs(rig, chains, ev);
         if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
             PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);
     }

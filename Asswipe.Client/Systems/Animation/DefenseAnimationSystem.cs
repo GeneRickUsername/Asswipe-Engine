@@ -7,6 +7,10 @@ using Asswipe.Shared.Events.Animation;
 using Silk.NET.Maths;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Animation;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -16,34 +20,26 @@ namespace Asswipe.Client.Systems.Animation;
 /// goes a little above and in front of it (the forearm upright across a high blow), the foot below it (the shin raised
 /// and pushed forward against a low one). There are no evasion poses: dodging was removed.
 /// </summary>
-public sealed partial class ManeuverAnimationSystem
+public sealed class DefenseAnimationSystem : EntitySystem
 {
     [Dependency] private CombatActionSystem _combatSystem = default!;
-
-    /// <summary>How far (m) the hand sits above the meeting point (so the forearm's middle is on the blow), and in front.</summary>
-    public float ForearmHandRise = 0.13f;
-    public float ForearmHandForward = 0.04f;
-    /// <summary>How far (m) the foot sits below the meeting point (so the shin's middle is on the blow), and in front.</summary>
-    public float ShinFootDrop = 0.2f;
-    public float ShinFootForward = 0.06f;
-    /// <summary>Lowest the blocking foot goes (m above the root).</summary>
-    public float ShinFootMinHeight = 0.12f;
 
     /// <summary>Last block pose applied to the player (tests, debug): what and its weight.</summary>
     public (AutoDefense Defense, float Weight) LastDefensePose { get; private set; }
     /// <summary>Last blocking limb target (tests, debug): the effector bone and its world target.</summary>
     public (string Bone, Vector3D<double> Target) LastBlockTarget { get; private set; }
 
-    private void PoseDefense(Entity rig, in PoseEvaluationEvent ev, bool record)
+    public void PoseDefense(Entity rig, in PoseEvaluationEvent ev, bool record)
     {
-        if (!rig.Has<CombatActionComponent>()) return;
+        if (!rig.Has<CombatActionComponent>() || !rig.Has<DefensePoseConfigComponent>()) return;
+        ref readonly var cfg = ref rig.Get<DefensePoseConfigComponent>();
         ref readonly var a = ref rig.Get<CombatActionComponent>();
         if (record) LastDefensePose = (a.Defense, a.DefendWeight);
         // The block pose picked from the combat graph (when it has an authored pose) comes in with the block; the IK then
         // puts its limb on the blow.
         if (a.Defense == AutoDefense.None || a.BlockPoseId is not { Length: > 0 } id || a.DefendWeight <= 1e-3f) return;
         float w = Math.Clamp(a.DefendWeight, 0f, 1f);
-        if (!ev.Blend(id, w * w * (3f - 2f * w), RigPoseMath.IsFullBody)) return;
+        if (!ev.Blend(id, w * w * (3f - 2f * w) * cfg.PoseBlendScale, RigPoseMath.IsFullBody)) return;
         if (record) LastBlockPoseBlend = (id, w);
     }
 
@@ -51,9 +47,10 @@ public sealed partial class ManeuverAnimationSystem
     public (string Pose, float Weight) LastBlockPoseBlend { get; private set; }
 
     /// <summary>The block's hand or foot goes where its forearm or shin meets the blow (claimed, so the solver takes it there).</summary>
-    private void ClaimDefenseLimbs(Entity rig, List<FabrikChainSpec> chains, in PoseEvaluationEvent ev)
+    public void ClaimLimbs(Entity rig, List<FabrikChainSpec> chains, in PoseEvaluationEvent ev)
     {
-        if (!rig.Has<CombatActionComponent>() || !rig.Has<TransformComponent>()) return;
+        if (!rig.Has<CombatActionComponent>() || !rig.Has<TransformComponent>() || !rig.Has<DefensePoseConfigComponent>()) return;
+        ref readonly var cfg = ref rig.Get<DefensePoseConfigComponent>();
         ref readonly var a = ref rig.Get<CombatActionComponent>();
         // The attacker in a bind turns its weapon hand so the blade runs from its grip through the bind point.
         if (a.Defense is not (AutoDefense.Intercept or AutoDefense.Check) || a.DefendWeight <= 1e-3f) return;
@@ -61,7 +58,8 @@ public sealed partial class ManeuverAnimationSystem
         if (a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery) return;
         float w = Math.Clamp(a.DefendWeight, 0f, 1f);
         bool arm = a.Defense == AutoDefense.Intercept;
-        string limb = arm ? (a.DefendSide > 0f ? "hand.L" : "hand.R") : (a.DefendSide > 0f ? "foot.L" : "foot.R");
+        bool left = a.DefendSide > 0f;
+        string limb = arm ? (left ? cfg.HandLeftBone : cfg.HandRightBone) : (left ? cfg.FootLeftBone : cfg.FootRightBone);
         var t = rig.Get<TransformComponent>();
         Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, t.Rotation));
         Vector3 ahead = -a.DefendDirection;
@@ -69,24 +67,24 @@ public sealed partial class ManeuverAnimationSystem
         ahead = ahead.LengthSquared() > 1e-6f ? Vector3.Normalize(ahead) : Vector3.Transform(Vector3.UnitZ, t.Rotation);
         Vector3 meet = a.DefendPoint;
         Vector3 target = arm
-            ? meet + up * ForearmHandRise + ahead * ForearmHandForward
-            : meet - up * ShinFootDrop + ahead * ShinFootForward;
+            ? meet + up * cfg.ForearmHandRise + ahead * cfg.ForearmHandForward
+            : meet - up * cfg.ShinFootDrop + ahead * cfg.ShinFootForward;
         // A weapon in the hand parries with its blade, not the hand: the hand goes back along the blade so the middle of it
         // lies across the blow's line at the meeting point (the blade's direction is the posed forearm's, as the contact
         // test takes it).
         float bladeLength = arm ? _combatSystem.GuardBladeLength(rig) : 0f;
         bool bladeAim = false;
         Vector3 bladeBack = Vector3.Zero;
-        if (bladeLength > 0.05f && _combatSystem.TryBladeSegment(rig, out var bladeGrip, out var bladeTip, out _, out _))
+        if (bladeLength > cfg.MinBladeLength && _combatSystem.TryBladeSegment(rig, out var bladeGrip, out var bladeTip, out _, out _))
         {
             // Where the weapon was drawn last frame: its middle goes on the blow, whatever the hand's turn.
-            bladeBack = (bladeTip - bladeGrip) * 0.5f;
+            bladeBack = (bladeTip - bladeGrip) * cfg.BladeMidpoint;
             bladeAim = true;
         }
-        else if (bladeLength > 0.05f)
+        else if (bladeLength > cfg.MinBladeLength)
         {
-            var allBones = Bones(rig);
-            string forearm = a.DefendSide > 0f ? "forearm.L" : "forearm.R";
+            var allBones = SkeletonHierarchy.BoneMap(rig);
+            string forearm = left ? cfg.ForearmLeftBone : cfg.ForearmRightBone;
             if (allBones.TryGetValue(limb, out var handBone) && allBones.TryGetValue(forearm, out var foreBone))
             {
                 var h = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, handBone, ev.WorkingBones));
@@ -94,20 +92,20 @@ public sealed partial class ManeuverAnimationSystem
                 Vector3 along = (h - f).ToFloat();
                 if (along.LengthSquared() > 1e-6f && float.IsFinite(along.X + along.Y + along.Z))
                 {
-                    bladeBack = Vector3.Normalize(along) * (bladeLength * 0.5f);
+                    bladeBack = Vector3.Normalize(along) * (bladeLength * cfg.BladeMidpoint);
                     bladeAim = true;
                 }
             }
         }
         // The blade crosses the blow along the direction the guard worked out, not whichever way the forearm happens to point.
-        if (arm && a.DefendBlade.LengthSquared() > 0.5f && bladeLength > 0.05f) { bladeBack = a.DefendBlade * (bladeLength * 0.5f); bladeAim = true; }
+        if (arm && a.DefendBlade.LengthSquared() > 0.5f && bladeLength > cfg.MinBladeLength) { bladeBack = a.DefendBlade * (bladeLength * cfg.BladeMidpoint); bladeAim = true; }
         if (bladeAim) target = meet - bladeBack;
         if (!arm)
         {
             float h = Vector3.Dot(target - t.Position.ToFloat(), up);
-            if (h < ShinFootMinHeight) target += up * (ShinFootMinHeight - h);
+            if (h < cfg.ShinFootMinHeight) target += up * (cfg.ShinFootMinHeight - h);
         }
-        var bones = Bones(rig);
+        var bones = SkeletonHierarchy.BoneMap(rig);
         for (int i = 0; i < chains.Count; i++)
         {
             if (chains[i].EndEffectorBone != limb || !bones.TryGetValue(limb, out var bone)) continue;
@@ -129,7 +127,7 @@ public sealed partial class ManeuverAnimationSystem
                     float sin = axis.Length(), cos = Math.Clamp(Vector3.Dot(now, a.DefendBlade), -1f, 1f);
                     if (sin > 1e-4f)
                     {
-                        Quaternion handNow = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(Asswipe.Shared.Engine.SkeletonHierarchy.ComputeWorldMatrix(bone));
+                        Quaternion handNow = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(SkeletonHierarchy.ComputeWorldMatrix(bone));
                         Quaternion want = Quaternion.Normalize(Quaternion.Concatenate(handNow, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos))));
                         spec.TargetRotation = Quaternion.Slerp(handNow, want, w);
                         spec.HasTargetRotation = true;
