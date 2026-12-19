@@ -160,7 +160,12 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         Entity rig = ev.RootEntity;
         if (!rig.Has<CombatActionComponent>()) return;
         ref readonly var action = ref rig.Get<CombatActionComponent>();
-        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)) return;
+        if (action.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery))
+        {
+            // The move is over: the legs' knees go back to the solver's own bend.
+            if (ev.Stage == PoseEvaluationStage.IkOverrides && _poledRigs.Remove(rig)) ClearLegPoles(rig);
+            return;
+        }
 
         var weapon = _combat.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
@@ -452,6 +457,34 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>How far (m) the last landed strike's limb target was pulled back to the contact (tests, debug).</summary>
     public float LastContactClamp;
 
+    private readonly HashSet<Entity> _poledRigs = new();
+
+    /// <summary>The pole vector the move's pose authors for a foot's chain (its knee bends toward it), in the world; mirrored with the pose.</summary>
+    private bool LegPole(Entity rig, AttackDefinition node, string foot, out Vector3D<double> pole)
+    {
+        pole = default;
+        if (!node.Pose.IsValid || node.Pose.Id is not { Length: > 0 } id) return false;
+        if (HandsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
+        _poses.TryGet(id, out _); // loads (and registers a mirror)
+        var proto = Proto.TryIndex<Asswipe.Shared.Prototypes.Animation.PosePrototype>(id);
+        var effector = proto?.Effectors.FirstOrDefault(x => x != null && x.Bone == foot && x.Pole.HasValue);
+        if (effector == null) return false;
+        pole = RigPoseMath.ToWorld(rig, effector.Pole!.Value);
+        return IsFinite(pole);
+    }
+
+    private void ClearLegPoles(Entity rig)
+    {
+        if (!rig.Has<FabrikChainSourceComponent>() || rig.Get<FabrikChainSourceComponent>().Chains is not { } chains) return;
+        for (int i = 0; i < chains.Count; i++)
+        {
+            if (chains[i].EndEffectorBone is not ("foot.L" or "foot.R") || !chains[i].HasPole) continue;
+            var spec = chains[i];
+            spec.HasPole = false;
+            chains[i] = spec;
+        }
+    }
+
     /// <summary>Moves the FABRIK targets of the limbs the override poses onto the posed effectors.</summary>
     private void PlaceTargets(Entity rig, AttackDefinition attack, in PoseEvaluationEvent ev)
     {
@@ -478,6 +511,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             // A foot is only claimed when it strikes (a kick) or is aimed: the other foot stays on the gait's target, planted on the
             // ground (TurnStepAnimationSystem), instead of being pinned to the body by the pose, which slid it over the floor.
             bool posed = name == striker || (arm && upper) || (leg && lower && attack.HasChain) || aimed != null;
+            // The legs take their knees' direction from the pose (its effector's pole), whether or not the foot itself is posed.
+            if (leg && LegPole(rig, attack, name, out var legPole))
+            {
+                var poled = chains[i];
+                poled.HasPole = true; poled.PolePosition = legPole;
+                chains[i] = poled;
+                _poledRigs.Add(rig);
+            }
             if (!posed || !_bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
