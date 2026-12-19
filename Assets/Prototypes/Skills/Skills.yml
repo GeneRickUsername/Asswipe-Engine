@@ -1,0 +1,14 @@
+# Skills a character can have (SkillsComponent stores mastery and experience by id).
+- type: skill
+  id: Pickpocket
+  name: "Pickpocket"
+  abilities: [Agility]
+  universal: false
+  experienceCost: 100
+# Noticing what is going on around you; rolled against a pickpocket's hand.
+- type: skill
+  id: Observation
+  name: "Observation"
+  abilities: [Agility]
+  universal: true
+  experienceCost: 100
