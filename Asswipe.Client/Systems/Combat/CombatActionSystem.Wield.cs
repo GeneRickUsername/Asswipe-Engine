@@ -121,7 +121,7 @@ public sealed partial class CombatActionSystem
     {
         string? id = item.Has<WeaponItemComponent>() ? item.Get<WeaponItemComponent>().Weapon : null;
         if (id != null && Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
-        if (!Grab(e, item)) return false;
+        if (!_hands.Grab(e, item)) return false;
         if (id == null) return true;
         CarryWeapon(e, id, item);
         RequestDraw(e, id);

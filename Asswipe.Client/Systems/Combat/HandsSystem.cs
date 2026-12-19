@@ -11,20 +11,20 @@ namespace Asswipe.Client.Systems.Combat;
 /// The hands: what each hand of a body holds. A hand holds any item entity; one with a weapon component (<c>WeaponItem</c>)
 /// fights with that weapon's data, anything else is an improvised weapon. A two-handed weapon takes both hands.
 /// </summary>
-public sealed partial class CombatActionSystem
+public sealed class HandsSystem : EntitySystem
 {
     private readonly Dictionary<string, Entity> _handBones = new(StringComparer.Ordinal);
 
     /// <summary>Adds the body's hands and links them to the hand bones on first use; clears hands whose item is gone.</summary>
-    private void EnsureHands(Entity e)
+    public void EnsureHands(Entity e)
     {
         if (!e.Has<HandsComponent>()) AddComponent(e, new HandsComponent());
         ref var h = ref e.Get<HandsComponent>();
         if (!h.Resolved)
         {
             SkeletonHierarchy.BuildBoneNameMap(e, _handBones);
-            if (_handBones.TryGetValue("hand.L", out var l)) h.LeftHand = l;
-            if (_handBones.TryGetValue("hand.R", out var r)) h.RightHand = r;
+            if (_handBones.TryGetValue(h.LeftHandBone ?? HandsComponent.DefaultLeftBone, out var l)) h.LeftHand = l;
+            if (_handBones.TryGetValue(h.RightHandBone ?? HandsComponent.DefaultRightBone, out var r)) h.RightHand = r;
             h.Resolved = true;
         }
         // Whatever was held and has since been destroyed leaves the hand empty.
@@ -96,9 +96,8 @@ public sealed partial class CombatActionSystem
     /// two-handed weapon). An item already in hand for that weapon (one just picked up) is adopted; otherwise one is made.
     /// What was wielded before is let go (an item made here is removed; a picked-up one stays with the fighter).
     /// </summary>
-    private void SyncWielded(Entity e)
+    public void SyncWielded(Entity e, string? id)
     {
-        string? id = WieldedId(e);
         EnsureHands(e);
         ref var h = ref e.Get<HandsComponent>();
         if (h.Wielded != Entity.Null && SkeletonHierarchy.IsAlive(h.Wielded)
@@ -126,10 +125,6 @@ public sealed partial class CombatActionSystem
 
     private readonly HashSet<Entity> _madeWielded = new();
 
-    /// <summary>
-    /// Drops what the active hand holds (else the other hand) on the floor at <paramref name="at"/>: the item leaves the
-    /// hand, stops being carried and lies there as a floor item to be taken again. False when both hands are empty.
-    /// </summary>
     /// <summary>Takes an item away from a fighter: out of the hands, no longer wielded or carried (the wielded weapon becomes bare hands).</summary>
     public void Release(Entity e, Entity item)
     {
@@ -161,6 +156,10 @@ public sealed partial class CombatActionSystem
         return Entity.Null;
     }
 
+    /// <summary>
+    /// Drops what the active hand holds (else the other hand) on the floor at <paramref name="at"/>: the item leaves the
+    /// hand, stops being carried and lies there as a floor item to be taken again. False when both hands are empty.
+    /// </summary>
     public bool DropHeld(Entity e, Silk.NET.Maths.Vector3D<double> at)
     {
         EnsureHands(e);
