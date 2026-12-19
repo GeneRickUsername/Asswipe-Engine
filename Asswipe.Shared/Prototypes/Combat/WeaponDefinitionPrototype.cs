@@ -85,6 +85,13 @@ public sealed class WeaponDefinitionPrototype : IPrototype
     public string SupportBone = "hand.L";
 
     public WeaponFunction Function = new();
+    /// <summary>
+    /// The melee function (authored in the Weapon Editor's Melee tab): when set it is laid over the weapon's
+    /// <c>MeleeWeapon</c> component data at load. A ranged weapon can have one too (a pistol whip, a bow bash).
+    /// </summary>
+    public WeaponMelee? Melee;
+    /// <summary>Skeletal mesh of the weapon (a ranged weapon's moving parts are bones of it); empty = box parts and <see cref="Model"/>.</summary>
+    public string Skeleton = string.Empty;
     public List<WeaponSocketDefinition> Sockets = new();
     /// <summary>
     /// What the weapon hits and parries with: points and edges/shafts between two sockets, each with its own radius and
@@ -183,8 +190,24 @@ public sealed class WeaponFunction
     public float GuardArcDegrees = 100f;
 }
 
+/// <summary>The melee data a weapon definition authors: what its hits are made of and how they swing.</summary>
+public sealed class WeaponMelee
+{
+    /// <summary>Damage type of its hits when a hit shape names none.</summary>
+    public Asswipe.Shared.Combat.DamageType DamageType = Asswipe.Shared.Combat.DamageType.Blade;
+    public float MassKg = 1.5f;
+    public float SwingSpeed = 12f;
+    public float DamageMultiplier = 1f;
+    public float Sharpness;
+    public float Reach = 1.3f;
+    /// <summary>The socket pair: which kind of socket its blows make contact with, and which its thrusts do.</summary>
+    public List<ZoneKind> SocketPair = new();
+}
+
 public sealed class WeaponSocketDefinition
 {
+    /// <summary>Bone of the weapon's skeletal mesh the socket is attached to (empty: the weapon's root).</summary>
+    public string Bone = string.Empty;
     public string Name = "Socket";
     public WeaponSocketKind Kind = WeaponSocketKind.Custom;
     /// <summary>In the weapon's frame (m).</summary>
@@ -195,6 +218,8 @@ public sealed class WeaponSocketDefinition
 
 public sealed class WeaponPartDefinition
 {
+    /// <summary>Bone of the weapon's skeletal mesh the part follows (empty: driven by its role).</summary>
+    public string Bone = string.Empty;
     public string Name = "Part";
     public WeaponPartRole Role = WeaponPartRole.Frame;
     /// <summary>Box centre in the weapon's frame (m).</summary>

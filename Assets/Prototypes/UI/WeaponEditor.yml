@@ -121,18 +121,40 @@
           name: TabFunction
           components:
           - type: WidgetRect
-            size: [52, 26]
+            size: [48, 26]
           - type: WidgetText
-            text: "Function"
+            text: "Weapon"
             fontSize: 12
             padding: [2, 4, 2, 4]
           - type: WidgetClickAction
             action: wpn:tab:Function
         - widget: SmallButton
+          name: TabMelee
+          components:
+          - type: WidgetRect
+            size: [48, 26]
+          - type: WidgetText
+            text: "Melee"
+            fontSize: 12
+            padding: [2, 4, 2, 4]
+          - type: WidgetClickAction
+            action: wpn:tab:Melee
+        - widget: SmallButton
+          name: TabRanged
+          components:
+          - type: WidgetRect
+            size: [48, 26]
+          - type: WidgetText
+            text: "Ranged"
+            fontSize: 12
+            padding: [2, 4, 2, 4]
+          - type: WidgetClickAction
+            action: wpn:tab:Ranged
+        - widget: SmallButton
           name: TabSocket
           components:
           - type: WidgetRect
-            size: [52, 26]
+            size: [48, 26]
           - type: WidgetText
             text: "Socket"
             fontSize: 12
@@ -143,7 +165,7 @@
           name: TabPart
           components:
           - type: WidgetRect
-            size: [52, 26]
+            size: [48, 26]
           - type: WidgetText
             text: "Part"
             fontSize: 12
@@ -154,7 +176,7 @@
           name: TabAction
           components:
           - type: WidgetRect
-            size: [52, 26]
+            size: [48, 26]
           - type: WidgetText
             text: "Action"
             fontSize: 12
@@ -165,7 +187,7 @@
           name: TabKey
           components:
           - type: WidgetRect
-            size: [52, 26]
+            size: [48, 26]
           - type: WidgetText
             text: "Key"
             fontSize: 12

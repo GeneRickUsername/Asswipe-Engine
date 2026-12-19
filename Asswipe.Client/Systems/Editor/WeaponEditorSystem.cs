@@ -54,7 +54,7 @@ public sealed class WeaponEditorSystem : EntitySystem
     public const string ScreenId = "WeaponEditor";
     public static readonly Vector3D<double> PreviewOrigin = new(0.0, 5400.0, 0.0);
 
-    public enum Tab { Function, Socket, Part, Action, Key }
+    public enum Tab { Function, Melee, Ranged, Socket, Part, Action, Key }
 
 
     private static readonly Vector4 SocketColor = new(0.95f, 0.85f, 0.3f, 1f);
@@ -86,6 +86,7 @@ public sealed class WeaponEditorSystem : EntitySystem
     private string _modelLoaded = string.Empty;
     private WeaponDefinitionPrototype _def = new();
     private bool _dirty;
+    private int _shape = -1;
     private bool _rigReady;
     private readonly Dictionary<string, Entity> _bones = new(StringComparer.Ordinal);
     private readonly List<(Entity Entity, Vector4 Color)> _partEntities = new();
@@ -1040,6 +1041,58 @@ public sealed class WeaponEditorSystem : EntitySystem
                 }));
     }
 
+    /// <summary>The Melee tab: how the weapon swings, the socket pair, and its hit shapes (points and edges between sockets).</summary>
+    private void BuildMelee()
+    {
+        var m = _def.Melee ??= new WeaponMelee { Reach = _def.Function.Reach };
+        _props.Add(new Prop("Damage type", () => m.DamageType.ToString(), d => m.DamageType = Cycle(m.DamageType, d)));
+        _props.Add(new Prop("Mass", () => $"{m.MassKg:0.0#} kg", d => m.MassKg = MathF.Max(0.05f, m.MassKg + d * S(0.1f, 0.5f)), v => m.MassKg = MathF.Max(0.05f, v)));
+        _props.Add(new Prop("Swing speed", () => $"{m.SwingSpeed:0.0} m/s", d => m.SwingSpeed = MathF.Max(1f, m.SwingSpeed + d * S(0.5f, 2f)), v => m.SwingSpeed = MathF.Max(1f, v)));
+        _props.Add(new Prop("Damage x", () => $"{m.DamageMultiplier:0.00}", d => m.DamageMultiplier = MathF.Max(0f, m.DamageMultiplier + d * S(0.05f, 0.25f)), v => m.DamageMultiplier = MathF.Max(0f, v)));
+        _props.Add(new Prop("Sharpness", () => $"{m.Sharpness:0.00}", d => m.Sharpness = Math.Clamp(m.Sharpness + d * S(0.05f, 0.2f), 0f, 1f), v => m.Sharpness = Math.Clamp(v, 0f, 1f)));
+        _props.Add(new Prop("Reach", () => $"{m.Reach:0.00} m", d => m.Reach = MathF.Max(0.2f, m.Reach + d * S(0.05f, 0.2f)), v => m.Reach = MathF.Max(0.2f, v)));
+        _props.Add(new Prop("Guard arc", () => Deg(_def.Function.GuardArcDegrees), d => _def.Function.GuardArcDegrees = Math.Clamp(_def.Function.GuardArcDegrees + d * S(5f, 20f), 10f, 360f), v => _def.Function.GuardArcDegrees = Math.Clamp(v, 10f, 360f)));
+        ZoneKind Pair(int i) => i < m.SocketPair.Count ? m.SocketPair[i] : ZoneKind.Edge;
+        void SetPair(int i, ZoneKind k) { while (m.SocketPair.Count <= i) m.SocketPair.Add(ZoneKind.Edge); m.SocketPair[i] = k; }
+        _props.Add(new Prop("Blow socket", () => m.SocketPair.Count > 0 ? Pair(0).ToString() : "(by kind)", d => SetPair(0, Cycle(Pair(0), d))));
+        _props.Add(new Prop("Thrust socket", () => m.SocketPair.Count > 1 ? Pair(1).ToString() : "(none)", d => SetPair(1, Cycle(Pair(1), d))));
+        _props.Add(new Prop("Add point", () => "adds a point shape", _ => AddShape(false)));
+        _props.Add(new Prop("Add edge", () => "adds an edge between sockets", _ => AddShape(true)));
+        var shapes = _def.HitShapes;
+        if (shapes.Count == 0) return;
+        _shape = Math.Clamp(_shape, 0, shapes.Count - 1);
+        _props.Add(new Prop("Hit shape", () => $"{shapes[_shape].Name} ({_shape + 1}/{shapes.Count})", d => { _shape = Wrap(_shape + d, shapes.Count); RebuildProps(); }));
+        var h = shapes[_shape];
+        string[] names = _def.Sockets.Select(x => x.Name).ToArray();
+        string Next(string cur, int d, bool allowNone)
+        {
+            if (names.Length == 0) return string.Empty;
+            int i = Array.FindIndex(names, n => string.Equals(n, cur, StringComparison.OrdinalIgnoreCase));
+            int span = names.Length + (allowNone ? 1 : 0);
+            int j = Wrap((allowNone ? i + 1 : i) + d, span);
+            return allowNone ? (j == 0 ? string.Empty : names[j - 1]) : names[j];
+        }
+        _props.Add(new Prop("From socket", () => string.IsNullOrEmpty(h.From) ? "(none)" : h.From, d => h.From = Next(h.From, d, false)));
+        _props.Add(new Prop("To socket", () => string.IsNullOrEmpty(h.To) ? "(point)" : h.To, d => h.To = Next(h.To, d, true)));
+        _props.Add(new Prop("Radius", () => Mm(h.Radius), d => h.Radius = MathF.Max(0.002f, h.Radius + d * S(0.002f, 0.01f)), v => h.Radius = MathF.Max(0.002f, v)));
+        _props.Add(new Prop("Shape damage", () => h.Damage.ToString(), d => h.Damage = Cycle(h.Damage, d)));
+        _props.Add(new Prop("Remove shape", () => "removes the selected shape", _ => { shapes.RemoveAt(_shape); _shape = Math.Min(_shape, shapes.Count - 1); RebuildProps(); }));
+    }
+
+    private void AddShape(bool edge)
+    {
+        string first = _def.Sockets.Count > 0 ? _def.Sockets[Math.Max(0, _socket)].Name : string.Empty;
+        string last = _def.Sockets.Count > 1 ? _def.Sockets[^1].Name : string.Empty;
+        _def.HitShapes.Add(new WeaponHitShape
+        {
+            Name = UniqueName(edge ? "Edge" : "Point", _def.HitShapes.Select(x => x.Name)),
+            From = first, To = edge ? last : string.Empty,
+            Damage = _def.Melee?.DamageType ?? Asswipe.Shared.Combat.DamageType.Blade,
+        });
+        _shape = _def.HitShapes.Count - 1;
+        RebuildProps();
+    }
+
     private void RebuildProps()
     {
         _props.Clear();
@@ -1049,6 +1102,18 @@ public sealed class WeaponEditorSystem : EntitySystem
             {
                 var f = _def.Function;
                 _props.Add(new Prop("Kind", () => f.Kind.ToString(), d => f.Kind = Cycle(f.Kind, d)));
+                _props.Add(new Prop("Skeleton", () => string.IsNullOrEmpty(_def.Skeleton) ? "(box parts / model)" : _def.Skeleton, _ => { }));
+                AddVector("Model position", () => _def.ModelPosition, v => _def.ModelPosition = v, 0.002f, 0.01f, Mm);
+                AddTurns("Model rotation", () => _def.ModelRotation, q => _def.ModelRotation = q);
+                AddVector("Model scale", () => _def.ModelScale, v => _def.ModelScale = Vector3.Max(v, new Vector3(0.01f)), 0.02f, 0.1f, x => $"{x:0.00}x");
+                break;
+            }
+            case Tab.Melee:
+                BuildMelee();
+                break;
+            case Tab.Ranged:
+            {
+                var f = _def.Function;
                 if (f.Kind == WeaponKind.Firearm)
                 {
                     _props.Add(new Prop("Action", () => f.Action.ToString(), d => f.Action = Cycle(f.Action, d)));
@@ -1065,20 +1130,19 @@ public sealed class WeaponEditorSystem : EntitySystem
                     AddVector("Kick", () => f.Kick, v => f.Kick = v, 0.05f, 0.25f, x => $"{x:0.00} m/s");
                     _props.Add(new Prop("Muzzle rise", () => $"{f.Rise:0.0}", d => f.Rise = MathF.Max(0f, f.Rise + d * S(0.5f, 2f)), v => f.Rise = MathF.Max(0f, v)));
                 }
-                if (f.Kind == WeaponKind.Bow)
+                else if (f.Kind == WeaponKind.Bow)
                 {
                     _props.Add(new Prop("Draw time", () => $"{f.DrawSeconds:0.00} s", d => f.DrawSeconds = MathF.Max(0.05f, f.DrawSeconds + d * S(0.05f, 0.2f)), v => f.DrawSeconds = MathF.Max(0.05f, v)));
                     _props.Add(new Prop("Draw length", () => Mm(f.DrawLength), d => f.DrawLength = MathF.Max(0.1f, f.DrawLength + d * S(0.01f, 0.05f)), v => f.DrawLength = MathF.Max(0.1f, v)));
                 }
-                if (f.Kind == WeaponKind.Throwable)
+                else if (f.Kind == WeaponKind.Throwable)
                     _props.Add(new Prop("Throw speed", () => $"{f.ThrowSpeed:0.0} m/s", d => f.ThrowSpeed = MathF.Max(1f, f.ThrowSpeed + d * S(0.5f, 2f)), v => f.ThrowSpeed = MathF.Max(1f, v)));
-                if (f.Kind is not (WeaponKind.Firearm or WeaponKind.Bow))
-                    _props.Add(new Prop("Reach", () => $"{f.Reach:0.00} m", d => f.Reach = MathF.Max(0.2f, f.Reach + d * S(0.05f, 0.2f)), v => f.Reach = MathF.Max(0.2f, v)));
-                AddVector("Model position", () => _def.ModelPosition, v => _def.ModelPosition = v, 0.002f, 0.01f, Mm);
-                AddTurns("Model rotation", () => _def.ModelRotation, q => _def.ModelRotation = q);
-                AddVector("Model scale", () => _def.ModelScale, v => _def.ModelScale = Vector3.Max(v, new Vector3(0.01f)), 0.02f, 0.1f, x => $"{x:0.00}x");
-                if (f.Kind == WeaponKind.Shield)
-                    _props.Add(new Prop("Guard arc", () => Deg(f.GuardArcDegrees), d => f.GuardArcDegrees = Math.Clamp(f.GuardArcDegrees + d * S(5f, 20f), 10f, 360f), v => f.GuardArcDegrees = Math.Clamp(v, 10f, 360f)));
+                else _props.Add(new Prop("(not a ranged weapon)", () => "set the Kind on the Weapon tab", _ => { }));
+                // Skeletal ranged weapons: the moving parts (slide, hammer, magazine) and the sockets follow bones of the mesh.
+                foreach (var part in _def.Parts)
+                    _props.Add(new Prop($"Bone: {part.Name}", () => string.IsNullOrEmpty(part.Bone) ? "(by role)" : part.Bone, _ => { }));
+                foreach (var sk in _def.Sockets)
+                    _props.Add(new Prop($"Bone: {sk.Name}", () => string.IsNullOrEmpty(sk.Bone) ? "(root)" : sk.Bone, _ => { }));
                 break;
             }
             case Tab.Socket when _socket >= 0 && _socket < _def.Sockets.Count:
