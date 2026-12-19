@@ -1101,8 +1101,8 @@ public sealed class WeaponEditorSystem : EntitySystem
         void SetPair(int i, ZoneKind k) { while (m.SocketPair.Count <= i) m.SocketPair.Add(ZoneKind.Edge); m.SocketPair[i] = k; }
         _props.Add(new Prop("Blow socket", () => m.SocketPair.Count > 0 ? Pair(0).ToString() : "(by kind)", d => SetPair(0, Cycle(Pair(0), d))));
         _props.Add(new Prop("Thrust socket", () => m.SocketPair.Count > 1 ? Pair(1).ToString() : "(none)", d => SetPair(1, Cycle(Pair(1), d))));
-        _props.Add(new Prop("Add point", () => "adds a point shape", _ => AddShape(false)));
-        _props.Add(new Prop("Add edge", () => "adds an edge between sockets", _ => AddShape(true)));
+        _props.Add(new Prop("Point count", () => _def.HitShapes.Count(x => x.IsPoint).ToString(), d => StepShapes(false, d)));
+        _props.Add(new Prop("Edge count", () => _def.HitShapes.Count(x => !x.IsPoint).ToString(), d => StepShapes(true, d)));
         var shapes = _def.HitShapes;
         if (shapes.Count == 0) return;
         _shape = Math.Clamp(_shape, 0, shapes.Count - 1);
@@ -1122,6 +1122,17 @@ public sealed class WeaponEditorSystem : EntitySystem
         _props.Add(new Prop("Radius", () => Mm(h.Radius), d => h.Radius = MathF.Max(0.002f, h.Radius + d * S(0.002f, 0.01f)), v => h.Radius = MathF.Max(0.002f, v)));
         _props.Add(new Prop("Shape damage", () => h.Damage.ToString(), d => h.Damage = Cycle(h.Damage, d)));
         _props.Add(new Prop("Remove shape", () => "removes the selected shape", _ => { shapes.RemoveAt(_shape); _shape = Math.Min(_shape, shapes.Count - 1); RebuildProps(); }));
+    }
+
+    /// <summary>Plus adds a point or an edge shape; minus removes the last one of that kind.</summary>
+    private void StepShapes(bool edge, int d)
+    {
+        if (d > 0) { AddShape(edge); return; }
+        int at = _def.HitShapes.FindLastIndex(x => x.IsPoint != edge);
+        if (at < 0) return;
+        _def.HitShapes.RemoveAt(at);
+        _shape = Math.Clamp(_shape, 0, Math.Max(0, _def.HitShapes.Count - 1));
+        RebuildProps();
     }
 
     private void AddShape(bool edge)
