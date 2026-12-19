@@ -130,6 +130,7 @@ public static class PoseGraphAuthoring
     {
         string F(float v) => PrototypeFileWriter.F(v);
         var parts = new List<string> { $"name: {n.Name}", $"stage: {n.Stage}", $"pose: {n.Pose.Id}" };
+        if (n.FullBody) parts.Add("fullBody: true");
         if (n.Legs.IsValid) parts.Add($"legs: {n.Legs.Id}");
         parts.Add($"time: {F(n.Time)}");
         if (n.Stage != PoseStage.Windup) parts.Add($"hold: {F(n.Hold)}");

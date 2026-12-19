@@ -603,7 +603,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // A strike pose: every limb it stores lands the blow.
         if (w.Kind == WeaponKind.Unarmed && SweepPoseStrike(e, ref a, w, atk, facing)) return;
 
-        if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.Legs.IsValid)
+        if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.HasLegs)
             && (TryLiveLimb(e, Asswipe.Client.Systems.Animation.AttackAnimationSystem.RootBone(atk.Limb),
                     Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(atk.Limb), out var root, out var tip)
                 || _attackAnim.TryStrikeLimb(e, atk, a, out root, out tip)))

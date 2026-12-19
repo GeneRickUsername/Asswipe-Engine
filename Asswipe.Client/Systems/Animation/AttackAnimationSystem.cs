@@ -382,7 +382,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             return false;
 
         PoseMath.CopyInto(_strikeWorking, rest);
-        if (attack.Pose.IsValid || attack.Legs.IsValid)
+        if (attack.Pose.IsValid || attack.HasLegs)
         {
             // Pose graph: from the pose it comes from (the windup, or wherever it was), out to the strike's pose.
             var w = _combat.CurrentWeapon(rig);
@@ -467,7 +467,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         {
             string name = chains[i].EndEffectorBone;
             bool arm = name is "hand.L" or "hand.R", leg = name is "foot.L" or "foot.R";
-            bool upper = attack.Upper != null || attack.Pose.IsValid, lower = attack.Lower != null || attack.Legs.IsValid;
+            bool upper = attack.Upper != null || attack.Pose.IsValid, lower = attack.Lower != null || attack.HasLegs;
             if (attack.HasChain)
                 foreach (var step in attack.Steps)
                 {
@@ -542,8 +542,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private static void BlendNode(Dictionary<string, BonePoseSample> working, PoseLookup poses, AttackDefinition node, float weight)
     {
         if (weight <= 0f) return;
-        if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, node.Legs.IsValid ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
-        if (node.Legs.IsValid && poses.TryGet(node.Legs, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLegsLayer);
+        if (node.Pose.IsValid && poses.TryGet(node.Pose, out var top)) RigPoseMath.BlendMasked(working, top, weight, node.HasLegs ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
+        if (node.HasLegs && poses.TryGet(node.LegsPose, out var legs)) RigPoseMath.BlendMasked(working, legs, weight, RigPoseMath.IsLegsLayer);
     }
 
     /// <summary>
@@ -595,7 +595,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 break;
             }
         }
-        Last = (a.State == CombatActionState.Windup ? Smooth(t) : 1f, a.State == CombatActionState.Active ? Smooth(Math.Clamp(t / 0.75f, 0f, 1f)) : 0f, to.Pose.IsValid, to.Legs.IsValid);
+        Last = (a.State == CombatActionState.Windup ? Smooth(t) : 1f, a.State == CombatActionState.Active ? Smooth(Math.Clamp(t / 0.75f, 0f, 1f)) : 0f, to.Pose.IsValid, to.HasLegs);
     }
 
     // =========================================================================================================

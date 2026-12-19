@@ -414,6 +414,12 @@ public sealed class AttackDefinition
     /// <summary>Pose graph: the pose this node is (upper body), and the legs' pose (unset: the legs keep the locomotion).</summary>
     public ProtoId<PosePrototype> Pose = default;
     public ProtoId<PosePrototype> Legs = default;
+    /// <summary>Pose graph: the one <see cref="Pose"/> drives the whole body, legs and hips too (no separate legs pose).</summary>
+    public bool FullBody;
+    /// <summary>Whether the node's pose takes the legs (a separate legs pose, or a full-body pose).</summary>
+    [YamlIgnore] public bool HasLegs => FullBody || Legs.IsValid;
+    /// <summary>The pose that drives the legs: the legs pose, or the node's own pose when it is full-body.</summary>
+    [YamlIgnore] public ProtoId<PosePrototype> LegsPose => Legs.IsValid ? Legs : FullBody ? Pose : default;
     /// <summary>Pose graph: what the pose is (Guard, Windup, Strike or Recovery). A graph can have several guards: each has
     /// its own pool, and a fighter starts in one at random.</summary>
     public PoseStage Stage = PoseStage.Strike;

@@ -63,7 +63,7 @@ public sealed partial class CombatActionSystem
             var strike = Proto.TryIndex<PosePrototype>(id.Id!)?.Strike;
             return strike is { Effectors.Count: > 0 } ? strike : null;
         }
-        return Of(atk.Pose) ?? Of(atk.Legs);
+        return Of(atk.Pose) ?? Of(atk.LegsPose);
     }
 
     /// <summary>The band (high, middle, low) a strike goes to: its pose's, else its aim's, else its height.</summary>
