@@ -197,6 +197,14 @@
   - type: BlockConfig
     legBlockHeight: 0.9
     highBlockHeight: 1.4
+  # Stumble (StumbleSystem): what it takes to step a struck body, when it counts as caught, how it trips. Every value is the default.
+  - type: StumbleConfig
+    hitStumble: true
+    stumbleMinImpulse: 2
+    footingReach: 0.12
+    stumbleMuscle: 0.9
+    stumbleRestSeconds: 0.3
+    tripReach: 0.3
   #- type: ChildSpawner
   #  children:
   #  - childProto

@@ -143,8 +143,8 @@ public static class BalanceScenarios
         (bool SawSupport, bool SawOutside, float Braced, float Damped) support = default;
         IEnumerator Watch(float seconds)
         {
-            int steps0 = cps.Steps, caught0 = reactions.StumblesCaught, lost0 = reactions.StumblesLost;
-            Report.Info($"push: carried {reactions.LastPush.Carried}, speed {reactions.LastPush.Speed:0.00}, impulse {reactions.LastPush.Impulse:0.0}");
+            int steps0 = cps.Steps, caught0 = Sys<StumbleSystem>().StumblesCaught, lost0 = Sys<StumbleSystem>().StumblesLost;
+            Report.Info($"push: carried {Sys<StumbleSystem>().LastPush.Carried}, speed {Sys<StumbleSystem>().LastPush.Speed:0.00}, impulse {Sys<StumbleSystem>().LastPush.Impulse:0.0}");
             var start = Bone(foe, "hips");
             standingHips = start.Y;
             outcome = default;
@@ -171,12 +171,12 @@ public static class BalanceScenarios
                 var hips = Bone(foe, "hips");
                 outcome.MinHips = MathF.Min(outcome.MinHips, hips.Y);
                 outcome.Travel = MathF.Max(outcome.Travel, new Vector2(hips.X - start.X, hips.Z - start.Z).Length());
-                if (reactions.StumblesCaught > caught0 || reactions.StumblesLost > lost0) break;
+                if (Sys<StumbleSystem>().StumblesCaught > caught0 || Sys<StumbleSystem>().StumblesLost > lost0) break;
             }
-            outcome.Caught = reactions.StumblesCaught > caught0;
+            outcome.Caught = Sys<StumbleSystem>().StumblesCaught > caught0;
             outcome.Steps = cps.Steps - steps0;
             outcome.Seconds = t;
-            Report.Info($"{(outcome.Caught ? "caught" : "down: " + reactions.LastStumbleLoss)} after {t:0.00} s, {outcome.Steps} steps, carried {outcome.Travel:0.00} m, hips {standingHips:0.00} -> min {outcome.MinHips:0.00}");
+            Report.Info($"{(outcome.Caught ? "caught" : "down: " + Sys<StumbleSystem>().LastStumbleLoss)} after {t:0.00} s, {outcome.Steps} steps, carried {outcome.Travel:0.00} m, hips {standingHips:0.00} -> min {outcome.MinHips:0.00}");
         }
 
         void Chest(float share)
@@ -209,7 +209,7 @@ public static class BalanceScenarios
             Report.Check("solid.stumbles", outcome.Stumbled);
             Report.Check("solid.damped-in-support", support.SawSupport && support.Damped > 0f, $"braced {support.Braced:0.000} m/s, damped {support.Damped:0.000} m/s, left the prism: {support.SawOutside}");
             Report.Check("solid.steps", outcome.Steps >= 1, $"{outcome.Steps} steps");
-            Report.Check("solid.caught", outcome.Caught, outcome.Caught ? $"{outcome.Seconds:0.00} s" : reactions.LastStumbleLoss);
+            Report.Check("solid.caught", outcome.Caught, outcome.Caught ? $"{outcome.Seconds:0.00} s" : Sys<StumbleSystem>().LastStumbleLoss);
             Report.Check("solid.legs-hold", outcome.MinHips > standingHips * 0.6f, $"hips min {outcome.MinHips:0.00} of {standingHips:0.00}");
             // Once it is back on animation, the balance has handed the leg and arm IK chains back: no sole angle or lock
             // left over from the stumble (that left the feet pointed).
@@ -238,7 +238,7 @@ public static class BalanceScenarios
                 $"spine {spineNow:0.0} Hz, hip.L {hipNow:0.0} Hz (base {compliance.BaseFrequency:0.0})");
             var w = Watch(6f); while (w.MoveNext()) yield return null;
             Report.Check("kick.steps", outcome.Steps >= 1, $"{outcome.Steps} steps");
-            Report.Check("kick.stays-up", outcome.Caught || outcome.Seconds >= 5.9f, outcome.Caught ? $"caught after {outcome.Seconds:0.00} s" : reactions.LastStumbleLoss);
+            Report.Check("kick.stays-up", outcome.Caught || outcome.Seconds >= 5.9f, outcome.Caught ? $"caught after {outcome.Seconds:0.00} s" : Sys<StumbleSystem>().LastStumbleLoss);
         }
 
         // ------------------------------------------------------------------ a knockdown-level blow: keeps stepping, then
