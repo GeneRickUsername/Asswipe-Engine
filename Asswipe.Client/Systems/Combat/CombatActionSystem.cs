@@ -47,6 +47,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private VitalPointSystem _vitals = default!;
     [Dependency] private RiposteSystem _riposte = default!;
     [Dependency] private StrikeContactSystem _contact = default!;
+    [Dependency] private BlockSystem _blocks = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -273,7 +274,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // Only from neutral: every pose of the graph is full body, so a guard that claimed a limb mid-move would override the
         // strike's own animation.
         bool defendState = a.State == CombatActionState.Idle && !pressing;
-        StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, BusyLimbs(a, weapon));
+        StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, _blocks.BusyLimbs(a, weapon));
         bool wasBlocking = a.Blocking;
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.

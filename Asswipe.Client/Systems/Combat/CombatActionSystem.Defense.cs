@@ -79,10 +79,6 @@ public sealed partial class CombatActionSystem
     /// <summary>Last block decision (tests, debug): could it block, (unused: no evasions), seconds left, seconds the block needs.</summary>
     public (bool CanBlock, bool CanEvade, float Remaining, float BlockTime) LastBlockDecision { get; private set; }
 
-    /// <summary>
-    /// Height (m, above the feet) under which a blow is met with the leg (the shin out across it) rather than the forearm.
-    /// </summary>
-    public float LegBlockHeight = 0.9f;
     /// <summary>How far (m) in front of the body the blocking forearm or shin meets the blow.</summary>
     public float BlockReach = 0.36f;
     /// <summary>Reaction time share when the block button is held: the guard is already up, so it answers quicker.</summary>
@@ -90,7 +86,7 @@ public sealed partial class CombatActionSystem
 
     /// <summary>
     /// The procedural block. A fighter that sees a blow coming (or that holds the block button) asks where it will land: a
-    /// blow above <see cref="LegBlockHeight"/> is met with the forearm on that side (<see cref="AutoDefense.Intercept"/>),
+    /// blow above BlockConfig.LegBlockHeight is met with the forearm on that side (<see cref="AutoDefense.Intercept"/>),
     /// a lower one with the shin (<see cref="AutoDefense.Check"/>). The limb goes forward into the blow's line, about
     /// <see cref="BlockReach"/> in front, so the two limbs meet forearm on forearm (or shin on shin, shin on forearm). It
     /// only counts if the limb can get there before the blow lands. No evasions: the body stays where it is.
@@ -98,47 +94,6 @@ public sealed partial class CombatActionSystem
     // ---------------------------------------------------------------------------------------------------------
     // Busy limbs
     // ---------------------------------------------------------------------------------------------------------
-
-    /// <summary>Limbs as bits: the left and right arm, the left and right leg.</summary>
-    public const int BusyArmL = 1, BusyArmR = 2, BusyLegL = 4, BusyLegR = 8;
-
-    /// <summary>
-    /// The limbs a fighter can't block with right now: the arm throwing a punch (or holding a weapon through its swing, both
-    /// for a two-handed one), both legs through a kick or knee (one kicks, the other is stood on), a hand holding a grip,
-    /// and the arm held in a bind on its guard. The rest are free: a free foot still checks a low blow while the hands are
-    /// busy, a free hand still takes a high one while a leg is.
-    /// </summary>
-    public int BusyLimbs(in CombatActionComponent a, CombatWeaponPrototype? w)
-    {
-        int busy = 0;
-        if ((a.GripHands & 1) != 0) busy |= BusyArmL;
-        if ((a.GripHands & 2) != 0) busy |= BusyArmR;
-        bool moving = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
-        if (moving && CurrentAttack(w, a) is { } atk)
-        {
-            busy |= atk.Limb switch
-            {
-                AttackLimb.HandL or AttackLimb.ElbowL => BusyArmL,
-                AttackLimb.HandR or AttackLimb.ElbowR => BusyArmR,
-                _ => BusyLegL | BusyLegR,
-            };
-            if (w != null && w.Kind != WeaponKind.Unarmed && w.Kind != WeaponKind.Shield)
-                busy |= w.TwoHanded ? BusyArmL | BusyArmR : BusyArmR; // the weapon goes with its hand through the swing
-        }
-        return busy;
-    }
-
-    /// <summary>The limb that blocks a blow (<paramref name="low"/>: a leg, else an arm), on the side it comes in on
-    /// (+1 left) or else the other side; false when both are busy.</summary>
-    public static bool PickBlockLimb(bool low, float side, int busy, out float limbSide)
-    {
-        int left = low ? BusyLegL : BusyArmL, right = low ? BusyLegR : BusyArmR;
-        bool leftFree = (busy & left) == 0, rightFree = (busy & right) == 0;
-        limbSide = side;
-        if (side >= 0f ? leftFree : rightFree) return true;
-        if (side >= 0f ? rightFree : leftFree) { limbSide = -side; return true; }
-        return false;
-    }
 
     /// <summary>Last blocking limb picked (tests, debug): low (a leg) or high (an arm), its side (+1 left), and the busy limbs then.</summary>
     public (bool Low, float Side, int Busy) LastBlockLimb { get; private set; }
@@ -228,7 +183,7 @@ public sealed partial class CombatActionSystem
             }
         }
         float tipHeight = havePath ? Vector3.Dot((tip - me.Position).ToFloat(), up) : (IsKick(atk!) ? 0.6f : HeightOf(atk!.Height));
-        bool low = tipHeight < LegBlockHeight;
+        bool low = tipHeight < BlockSystem.Config(e).LegBlockHeight;
 
         if (a.Defense == AutoDefense.None || a.DefendFrom != attacker)
         {
@@ -245,7 +200,7 @@ public sealed partial class CombatActionSystem
             float sideNow = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip);
             // The block for where it lands: the weapon's block pose for that height (its limb and side), else a hand for a
             // high blow and a foot for a low one, whichever on that side is free, else the other side's.
-            bool limbFree = ChooseBlock(e, ref a, tipHeight, sideNow, busy, out low, out sideNow);
+            bool limbFree = _blocks.ChooseBlock(e, ref a, tipHeight, sideNow, busy, out low, out sideNow);
             LastBlockLimb = (low, sideNow, busy);
             Limb blockLimb = low ? (sideNow >= 0f ? Limb.LegL : Limb.LegR) : (sideNow >= 0f ? Limb.ArmL : Limb.ArmR);
             float limb = MathF.Max(0.25f, LimbConditionComponent.StrengthOf(e, blockLimb));
@@ -263,9 +218,9 @@ public sealed partial class CombatActionSystem
             }
         }
         // The height can change as the blow comes (a kick that rises): pick again while it is still early, if a limb is free.
-        else if (a.DefendWeight < 0.5f && BlockNeedsRepick(e, a, tipHeight, low))
+        else if (a.DefendWeight < 0.5f && _blocks.BlockNeedsRepick(e, a, tipHeight, low))
         {
-            if (!ChooseBlock(e, ref a, tipHeight, BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip), busy, out bool leg, out _))
+            if (!_blocks.ChooseBlock(e, ref a, tipHeight, BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip), busy, out bool leg, out _))
             { ReleaseDefense(ref a, dt, speed); return; }
             a.Defense = leg ? AutoDefense.Check : AutoDefense.Intercept;
         }
@@ -273,12 +228,12 @@ public sealed partial class CombatActionSystem
         float side = BlowSide(attacker, atk!, me, at, up, myLeft, havePath, tip);
         // The limb that blocks may be the other side's when this side's is busy; and one that has become busy lets go. A
         // block pose keeps its own limb.
-        if (BlockNodeOf(e, a) is { } blockNode)
+        if (_blocks.BlockNodeOf(e, a) is { } blockNode)
         {
-            if (!BlockLimbFree(e, a, busy)) { ReleaseDefense(ref a, dt, speed); return; }
+            if (!_blocks.BlockLimbFree(e, a, busy)) { ReleaseDefense(ref a, dt, speed); return; }
             side = LeftLimb(blockNode.Limb) ? 1f : -1f;
         }
-        else if (!PickBlockLimb(a.Defense == AutoDefense.Check, side, busy, out side)) { ReleaseDefense(ref a, dt, speed); return; }
+        else if (!BlockSystem.PickBlockLimb(a.Defense == AutoDefense.Check, side, busy, out side)) { ReleaseDefense(ref a, dt, speed); return; }
         low = a.Defense == AutoDefense.Check;
         // The meeting point: on the blow's line where it passes BlockReach in front of us (its limb from the shoulder or hip
         // out to the aimed fist or foot); without the line, in front of us at the blow's height on its side.

@@ -145,7 +145,7 @@ public sealed partial class CombatActionSystem
         var guardW = DefenderGuard(target);
         bool armed = guardW != null && guardW.Kind != WeaponKind.Unarmed;
         // A weapon in the guarding hand is out in front of that arm: a blow that meets the arm there has met the weapon first.
-        var guardNode = BlockNodeOf(target, ta);
+        var guardNode = _blocks.BlockNodeOf(target, ta);
         bool weaponArmLeft = guardNode != null ? LeftLimb(guardNode.Limb) : IsLeftBone(hit.Bone);
         bool onWeaponArm = armed && onArm && !checkedLeg && IsLeftBone(hit.Bone) == weaponArmLeft && (ta.Defense == AutoDefense.Intercept || ta.Blocking || _bladeContact);
         bool onWeapon = armed && (detail.Rail != null || onWeaponArm) && !checkedLeg;
@@ -181,9 +181,9 @@ public sealed partial class CombatActionSystem
         float defenderMass = onWeapon ? guardW!.MassKg + 1.5f : MathF.Max(1.5f, MassOf(target) * 0.04f);
         float across = Vector3.Dot((hit.Point - tt.Position).ToFloat(), left);
         float sideSign = MathF.Abs(across) > 0.05f ? MathF.Sign(across) : ta.DefendSide != 0f ? MathF.Sign(ta.DefendSide) : 1f;
-        var node = BlockNodeOf(target, ta);
+        var node = _blocks.BlockNodeOf(target, ta);
         float height = Vector3.Dot((hit.Point - tt.Position).ToFloat(), up);
-        var hint = node?.Deflect ?? BlockMath.BandOf(height, LegBlockHeight, HighBlockHeight) switch
+        var hint = node?.Deflect ?? BlockMath.BandOf(height, BlockSystem.Config(target).LegBlockHeight, BlockSystem.Config(target).HighBlockHeight) switch
         {
             AttackHeight.High => ParryDeflect.Up,
             AttackHeight.Low => ParryDeflect.Down,
@@ -420,7 +420,7 @@ public sealed partial class CombatActionSystem
             else
             {
                 // No drawn model yet: the blade is taken along the forearm from the hand.
-                var node = BlockNodeOf(target, ta);
+                var node = _blocks.BlockNodeOf(target, ta);
                 var held = CurrentWeapon(target);
                 bool left = node != null ? LeftLimb(node.Limb) : held != null && CurrentAttack(held, ta) is { } swing ? LeftLimb(swing.Limb) : false;
                 SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
