@@ -203,6 +203,12 @@ public sealed partial class CombatActionSystem
             ParryKickScale, ParryMaxPeak, ParryDefenderShare);
 
         // A parry meets in a bounce (there is no bind and no contest): the masses and closing speed decide the kicks.
+        // Blocked (on a weapon or an arm): the blow is cut short at once and the attacker goes to recovery (until its blade is back).
+        if (a.State == CombatActionState.Active)
+        {
+            a.ChainQueued = a.QueuedStart = false;
+            Enter(ref a, CombatActionState.Recovery, MathF.Max(AttackChain.Timing(atk).Recovery, 0.3f));
+        }
         // A good parry on the defender's weapon sends the attacker's weapon back along the normal of the blade at the hit.
         Vector3 atkKick = ex.AttackerKick;
         if (ex.Parried && onWeapon && TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
@@ -411,8 +417,15 @@ public sealed partial class CombatActionSystem
                 q0 = h; q1 = h + Vector3.Normalize(along) * length;
             }
             BlockMath.ClosestPoints(p0, p1, q0, q1, out var onSweep, out var onBlade);
-            if ((onSweep - onBlade).Length() > reach + radius + BladeContactSlack) continue;
             float distance = (onSweep - p0).Length();
+            bool crossed = (onSweep - onBlade).Length() <= reach + radius + BladeContactSlack;
+            // The whole attacker's blade counts, not just its tip's path: two blades cross anywhere along their length.
+            if (!crossed && TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
+            {
+                BlockMath.ClosestPoints(ownGrip, ownTip, q0, q1, out var onOwn, out var onOther);
+                if ((onOwn - onOther).Length() <= reach + ownRadius + BladeContactSlack) { crossed = true; onBlade = onOther; distance = 0f; }
+            }
+            if (!crossed) continue;
             if (distance >= bestAlong) continue;
             var def = _damage.ProfileOf(target)?.Find(handName);
             if (def == null) continue;
