@@ -81,7 +81,7 @@ public sealed partial class CombatActionSystem
 
     /// <summary>The seed a fighter draws from: the replicated one, or one made from the entity when nothing has seeded it
     /// yet (single player).</summary>
-    private static void EnsureSeed(Entity e, ref CombatActionComponent a)
+    internal static void EnsureSeed(Entity e, ref CombatActionComponent a)
     {
         if (a.Random.Seed != 0) return;
         a.Random.Seed = SharedRandom.Hash(0x5EEDu, (uint)e.Id) | 1u;

@@ -61,16 +61,16 @@ public static class ParryScenarios
         string Pick(CombatWeaponPrototype w, AttackHeight want, float side, int busy)
         {
             var random = new SharedRandom { Seed = 12345u };
-            int i = combat.SelectBlock(w, want, side, busy, ref random, out var used);
+            int i = Sys<BlockSystem>().SelectBlock(w, want, side, busy, ref random, out var used);
             return i < 0 ? "none" : $"{w.PoseGraph[i].Name}/{used}";
         }
         string highL = Pick(fists, AttackHeight.High, 1f, 0), midR = Pick(fists, AttackHeight.Mid, -1f, 0), lowL = Pick(fists, AttackHeight.Low, 1f, 0);
         Report.Info($"fists: high on the left {highL}, mid on the right {midR}, low on the left {lowL}");
         Report.Check("blocks.by-height", highL == "BlockHighL/High" && midR == "BlockMidR/Mid" && lowL == "BlockLowL/Low", $"{highL}, {midR}, {lowL}");
-        string busyArm = Pick(fists, AttackHeight.High, 1f, CombatActionSystem.BusyArmL);
+        string busyArm = Pick(fists, AttackHeight.High, 1f, BlockSystem.BusyArmL);
         Report.Check("blocks.busy-side", busyArm == "BlockHighR/High", $"left arm busy, a high blow on the left: {busyArm}");
-        string legsBusy = Pick(fists, AttackHeight.Low, 1f, CombatActionSystem.BusyLegL | CombatActionSystem.BusyLegR);
-        string armsBusy = Pick(fists, AttackHeight.High, 1f, CombatActionSystem.BusyArmL | CombatActionSystem.BusyArmR);
+        string legsBusy = Pick(fists, AttackHeight.Low, 1f, BlockSystem.BusyLegL | BlockSystem.BusyLegR);
+        string armsBusy = Pick(fists, AttackHeight.High, 1f, BlockSystem.BusyArmL | BlockSystem.BusyArmR);
         Report.Info($"legs busy, low blow: {legsBusy}; arms busy, high blow: {armsBusy}");
         Report.Check("blocks.fallback", legsBusy == "BlockMidL/Mid" && armsBusy == "none", $"low with the legs busy {legsBusy}, high with the arms busy {armsBusy}");
         string swordHigh = Pick(sword, AttackHeight.High, -1f, 0), swordLow = Pick(sword, AttackHeight.Low, 1f, 0);
@@ -278,7 +278,7 @@ public static class ParryScenarios
             var fa = foe.Get<CombatActionComponent>();
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
             staggered |= fa.State == CombatActionState.Staggered;
-            if (combat.ParryCount > parriesBefore && pickAtParry.Node == null) pickAtParry = combat.LastBlockPick;
+            if (combat.ParryCount > parriesBefore && pickAtParry.Node == null) pickAtParry = Sys<BlockSystem>().LastBlockPick;
             if (combat.ParryCount > parriesBefore)
             {
                 float off = combat.WeaponOffsetOf(foe, AttackLimb.HandL).Length() + combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length();
@@ -292,7 +292,7 @@ public static class ParryScenarios
         }
         var lp = combat.LastParry;
         Report.Info($"cross trace: {trace}");
-        Report.Info($"cross: foe states {states}; block pick {combat.LastBlockPick.Node} (wanted {combat.LastBlockPick.Want}); parry quality {lp.Quality:0.00}, parried {lp.Parried}, impulse {lp.Impulse:0.0}, " +
+        Report.Info($"cross: foe states {states}; block pick {Sys<BlockSystem>().LastBlockPick.Node} (wanted {Sys<BlockSystem>().LastBlockPick.Want}); parry quality {lp.Quality:0.00}, parried {lp.Parried}, impulse {lp.Impulse:0.0}, " +
             $"tip knocked up to {peakOffset:0.00} m, back on line after {offLineFor:0.00} s (spring said {lp.Recovery:0.00} s), zones {lp.AttackerZone} on {lp.DefenderZone}");
         Report.Check("play.block-picked", pickAtParry.Defender == p && pickAtParry.Node.StartsWith("Block", StringComparison.Ordinal),
             $"{pickAtParry.Node} for a {pickAtParry.Want} blow");
@@ -394,7 +394,7 @@ public static class ParryScenarios
             }
         }
         var bp = combat.LastParry;
-        Report.Info($"sword guard: limb {combat.LastBlockLimb}, pick {combat.LastBlockPick.Node}, defend side {p.Get<CombatActionComponent>().DefendSide}, defend point {p.Get<CombatActionComponent>().DefendPoint}, blade {p.Get<CombatActionComponent>().DefendBlade}, guard weapon {combat.GuardBladeLength(p):0.00} m; foe at {Pos(foe)} player at {Pos(p)}");
+        Report.Info($"sword guard: limb {combat.LastBlockLimb}, pick {Sys<BlockSystem>().LastBlockPick.Node}, defend side {p.Get<CombatActionComponent>().DefendSide}, defend point {p.Get<CombatActionComponent>().DefendPoint}, blade {p.Get<CombatActionComponent>().DefendBlade}, guard weapon {combat.GuardBladeLength(p):0.00} m; foe at {Pos(foe)} player at {Pos(p)}");
         Report.Info($"sword trace (t:defendWeight/foeStateTime/parries): {bladeTrace}");
         Report.Info($"sword: foe-player gap {Vector3.Distance(Pos(foe), Pos(p)):0.00} m, hits recorded {Sys<DamageSystem>().RecentHits.Count - hitsBefore}, last hit {Sys<DamageSystem>().RecentHits.LastOrDefault().Hit.Bone ?? "none"} ({Sys<DamageSystem>().RecentHits.LastOrDefault().Defense}), sweeps {combat.LastSweeps.Count}; foe states {bladeStates}; player defense {p.Get<CombatActionComponent>().Defense}, last defense rail {Sys<DamageSystem>().LastDefense.Rail ?? "none"}; foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, parries {combat.ParryCount - bladeBefore}, quality {bp.Quality:0.00}, zones {bp.AttackerZone} on {bp.DefenderZone}, knocked {bladePeak:0.00} m, wear {string.Join(", ", combat.WearTally.Select(kv => $"{kv.Key} {kv.Value:0.000}"))}");
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,
