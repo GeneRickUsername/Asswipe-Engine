@@ -427,7 +427,7 @@ public sealed class AiSystem : EntitySystem
         if (a.CounterWindow > 0f && a.CounterFrom != Entity.Null && a.State is CombatActionState.Idle or CombatActionState.Recovery
             && _random.NextSingle() < dt * 4f)
         {
-            if (_random.Next(2) == 0) a.Intent.Attack = true; else a.Intent.Heavy = true;
+            a.Intent.Attack = true;
             a.Intent.Direction = MoveDirection.Neutral;
             return;
         }
@@ -435,8 +435,8 @@ public sealed class AiSystem : EntitySystem
         // Attack throws a strike straight out; heavy loads a windup from the guard first (a heavy blow), sideways the hook.
         float roll = _random.NextSingle();
         if (roll < 0.55f) { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }
-        else if (roll < 0.8f) { a.Intent.Heavy = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
-        else { a.Intent.Heavy = true; a.Intent.Direction = MoveDirection.Neutral; }
+        else if (roll < 0.8f) { a.Intent.Attack = true; a.Intent.Direction = _random.Next(2) == 0 ? MoveDirection.Left : MoveDirection.Right; }
+        else { a.Intent.Attack = true; a.Intent.Direction = MoveDirection.Neutral; }
         ai.AttackTimer = Interval(ai, ai.AttackIntervalMin, ai.AttackIntervalMax);
     }
 

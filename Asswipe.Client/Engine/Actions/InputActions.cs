@@ -324,7 +324,7 @@ public static class InputActions
             // (unarmed movement rework: no side/back leaps, duck or prone) new(GameAction.StanceDown, "Go prone through crouch and duck (Jump: get up)", Mv, G, new[] { K(Key.Tab) }),
 
             new(GameAction.Attack, "Attack / fire (hold: draw bow)", Cb, G, new[] { M(MouseButton.Left), K(Key.J) }),
-            new(GameAction.HeavyAttack, "Heavy attack (at a wall: grab it and climb)", Cb, G, new[] { M(MouseButton.Right), K(Key.K) }),
+            new(GameAction.HeavyAttack, "Heavy attack (at a wall: grab it and climb)", Cb, G, new[] { K(Key.K) }),
             new(GameAction.Throw, "Throw (during a swing: cut to throw)", Cb, G, new[] { K(Key.T) }),
             new(GameAction.Block, "Block / climb (at a wall: grab it and climb)", Cb, G, new[] { K(Key.F), K(Key.L) }),
             new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
