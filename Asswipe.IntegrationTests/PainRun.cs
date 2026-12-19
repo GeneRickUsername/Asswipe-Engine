@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using var process = new Process { StartInfo = info };
 
 namespace Asswipe.IntegrationTests;
 

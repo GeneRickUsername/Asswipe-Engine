@@ -1,6 +1,5 @@
 ﻿using System.Collections;
 using Asswipe.Shared.Engine;
-using var app = new ScenarioApp();
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
