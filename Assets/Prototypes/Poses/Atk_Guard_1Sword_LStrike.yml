@@ -26,7 +26,7 @@
     sourceBone: "chest"
     parentHops: 2
     holdSource: true
-    target: [-0.001023, 1.476792, 0.775527]
+    target: [0.040613, 1.495013, 0.915528]
     rotation: [-0.38469, -0.601568, -0.546028, 0.43816]
   - bone: "foot.L"
     sourceBone: "hips"
@@ -46,4 +46,4 @@
     band: High
     distance: 1.7
     effectors:
-    - { bone: "hand.R", offset: [0.0888, 0.0287, -0.1561] }
+    - { bone: "hand.R", offset: [-0.244, 0.0395, -0.0663] }
