@@ -1,6 +1,4 @@
 ﻿using System.Numerics;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Prototypes.Physics;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Physics;

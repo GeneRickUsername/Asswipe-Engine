@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using BepuPhysics;
+﻿using BepuPhysics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Physics;

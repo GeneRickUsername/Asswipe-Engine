@@ -1,16 +1,15 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Physics;
-using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using Silk.NET.Maths;
+using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Body;
 
@@ -33,7 +32,7 @@ namespace Asswipe.Client.Systems.Body;
 public sealed class BodySystem : EntitySystem
 {
     [Dependency] private EntityHierarchySystem _hierarchy = default!;
-    [Dependency] private Asswipe.Shared.Systems.Body.FluidSystem _fluids = default!;
+    [Dependency] private FluidSystem _fluids = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -54;

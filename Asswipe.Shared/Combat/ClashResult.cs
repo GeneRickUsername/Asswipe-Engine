@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Prototypes.Combat;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>What each side of a clash hurts (<see cref="ClashMath.Resolve"/>): damage (in damage units, before armor) to flesh,
 /// and wear to the zones that are not flesh (reported only: items are indestructible for now).</summary>

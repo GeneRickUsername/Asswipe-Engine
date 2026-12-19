@@ -3,10 +3,9 @@ using System.Numerics;
 using System.Text;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
-using Asswipe.Systems.Physics;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Physics;
+using Asswipe.Systems.Physics;
 
 namespace Asswipe.Client.Systems.Body;
 

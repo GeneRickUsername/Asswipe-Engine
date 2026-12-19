@@ -1,6 +1,6 @@
-﻿using Asswipe.Client.Engine.Actions;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
@@ -10,6 +10,8 @@ using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Weapons;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -35,7 +37,7 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public override int Order => -60;
 
     private Entity _hud = Entity.Null, _hudState = Entity.Null;
-    private static readonly QueryDescription Owned = new QueryDescription().WithAll<FirearmComponent, Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+    private static readonly QueryDescription Owned = new QueryDescription().WithAll<FirearmComponent, CombatMovementComponent>();
 
     /// <summary>Last shots this client resolved locally (tests).</summary>
     public int LocalShotsResolved { get; private set; }
@@ -75,10 +77,10 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public Entity LocalShooter()
     {
         Entity found = Entity.Null;
-        Core.World.Query(in Owned, (Entity e, ref Asswipe.Shared.Components.Movement.CombatMovementComponent m) =>
+        Core.World.Query(in Owned, (Entity e, ref CombatMovementComponent m) =>
         {
             if (found != Entity.Null || !m.PlayerControlled) return;
-            if (e.Has<NetworkIdComponent>() && !e.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>()) return;
+            if (e.Has<NetworkIdComponent>() && !e.Has<PredictedLocallyComponent>()) return;
             found = e;
         });
         return found;

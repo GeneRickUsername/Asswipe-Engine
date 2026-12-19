@@ -1,5 +1,4 @@
-﻿using Asswipe.IntegrationTests.Scenarios;
-using Xunit;
+﻿using Xunit;
 
 namespace Asswipe.IntegrationTests;
 

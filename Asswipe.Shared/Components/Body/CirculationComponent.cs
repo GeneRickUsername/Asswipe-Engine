@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Combat;
-using YamlDotNet.Serialization;
+﻿using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Body;
 

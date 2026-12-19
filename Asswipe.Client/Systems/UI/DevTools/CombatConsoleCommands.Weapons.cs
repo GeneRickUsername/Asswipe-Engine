@@ -1,7 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.UI.DevTools;

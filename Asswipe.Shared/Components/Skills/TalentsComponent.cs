@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-
-namespace Asswipe.Shared.Components.Skills;
+﻿namespace Asswipe.Shared.Components.Skills;
 
 /// <summary>A fighter's talents (<c>- type: Talents</c>): a level per named talent. A talent modifies behavior through events,
 /// for example poison resist 3 gives +3 when resisting poison.</summary>

@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using BepuPhysics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Physics;
+﻿namespace Asswipe.Shared.Components.Physics;
 
 /// <summary>What one arm is doing for the balance.</summary>
 public enum ArmTask : byte

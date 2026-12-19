@@ -5,16 +5,15 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Extensions;
-using Silk.NET.Maths;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Movement;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Weapons;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -429,7 +428,7 @@ public sealed class FirearmViewSystem : EntitySystem
             return false;
         Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
         reach = Vector3.Distance(P(upper), P(fore)) + Vector3.Distance(P(fore), P(h));
-        if (rig.Has<FabrikChainSourceComponent>() && rig.Get<FabrikChainSourceComponent>().Chains is { } chains) 
+        if (rig.Has<FabrikChainSourceComponent>() && rig.Get<FabrikChainSourceComponent>().Chains is { } chains)
             foreach (var c in chains)
                 if (c.EndEffectorBone == hand && c.HasEffectorSocket) { reach += c.EffectorSocketPosition.Length(); break; }
         return reach > 0.1f && float.IsFinite(reach);

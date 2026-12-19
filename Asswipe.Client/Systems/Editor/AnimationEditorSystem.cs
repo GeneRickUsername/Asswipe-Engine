@@ -17,6 +17,8 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Animation;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -323,8 +325,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         // The editor owns the pose: no gameplay-driven layers, only the base pose + editor IK. No gameplay movement either:
         // CombatMovementSystem would step the preview like a character (no ground under the stage at PreviewOrigin, so it
         // fell straight away, and the orbit camera, which follows the rig, went with it), and the player's keys drove it.
-        if (_preview.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
-            RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(_preview);
+        if (_preview.Has<CombatMovementComponent>())
+            RemoveComponent<CombatMovementComponent>(_preview);
         if (_preview.Has<PlayerComponent>()) RemoveComponent<PlayerComponent>(_preview);
         if (_preview.Has<ProceduralLocomotionComponent>()) RemoveComponent<ProceduralLocomotionComponent>(_preview);
         if (_preview.Has<AnimationSneakComponent>()) RemoveComponent<AnimationSneakComponent>(_preview);
@@ -449,8 +451,14 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             if (string.IsNullOrWhiteSpace(e.Bone) || !_boneLookup.ContainsKey(e.Bone)) continue;
             _effectors.Add(new Effector
             {
-                Bone = e.Bone, SourceBone = e.SourceBone ?? string.Empty, ParentHops = Math.Max(1, e.ParentHops), HoldSource = e.HoldSource, Local = e.Target, Enabled = true,
-                UseRotation = e.Rotation.HasValue, Rotation = e.Rotation is { } r ? Quaternion.Normalize(r) : Quaternion.Identity,
+                Bone = e.Bone,
+                SourceBone = e.SourceBone ?? string.Empty,
+                ParentHops = Math.Max(1, e.ParentHops),
+                HoldSource = e.HoldSource,
+                Local = e.Target,
+                Enabled = true,
+                UseRotation = e.Rotation.HasValue,
+                Rotation = e.Rotation is { } r ? Quaternion.Normalize(r) : Quaternion.Identity,
                 Pole = e.Pole
             });
         }
@@ -1167,7 +1175,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     private static readonly Vector4 EffectorLinkColor = new(0.20f, 0.75f, 1.0f, 0.9f);
 
     /// <summary>Overlay drawing for tests / tools.</summary>
-    public Asswipe.Client.Graphics.Overlay.OverlayPen Pen { get; } = new();
+    public OverlayPen Pen { get; } = new();
     private readonly List<Entity> _overlayBones = new();
 
     /// <summary>

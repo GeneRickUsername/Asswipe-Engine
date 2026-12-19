@@ -1,16 +1,18 @@
-using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Client.Systems.Animation;
 
 namespace Asswipe.Client.Systems.IK;
 
@@ -198,8 +200,8 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         float weight = 0f;
         // Squared up in the combat stance, every direction is the shuffle (the feet step apart and together along the
         // movement, the stance kept), never the forward walk cycle swinging the hips and thighs.
-        bool combat = rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>()
-            && rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().SquaredUp;
+        bool combat = rig.Has<CombatMovementComponent>()
+            && rig.Get<CombatMovementComponent>().SquaredUp;
         if (loco.StrideAmount > 1e-3f && rig.Has<TransformComponent>() && loco.MoveDirection.LengthSquared() > 1e-6f)
         {
             Vector3 local = Vector3.Transform(loco.MoveDirection, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation));
@@ -350,7 +352,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         ApplyHeadLook(rootEntity, ref loco, ref chainSource, boneLookup, working, rest, rootRot, dt);
     }
 
-    [Dependency] private Asswipe.Client.Systems.Animation.ManeuverAnimationSystem _maneuvers = default!;
+    [Dependency] private ManeuverAnimationSystem _maneuvers = default!;
 
     /// <summary>Last guard stance shift of the feet per rig (m, largest foot; tests, debug).</summary>
     public readonly RigMap<float> LastStanceShift = new();
@@ -365,7 +367,7 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         Dictionary<string, BonePoseSample> working, IReadOnlyDictionary<string, BonePoseSample>? rest, Quaternion rootRot)
     {
         if (rest == null || _maneuvers.GuardWeight(rig) <= 0.001f) { LastStanceShift.Remove(rig); return; }
-        if (!rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() || !rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().SquaredUp)
+        if (!rig.Has<CombatMovementComponent>() || !rig.Get<CombatMovementComponent>().SquaredUp)
         { LastStanceShift.Remove(rig); return; }
         var restPose = rest as Dictionary<string, BonePoseSample> ?? new Dictionary<string, BonePoseSample>(rest);
         Vector3 scale = rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Scale : Vector3.One;

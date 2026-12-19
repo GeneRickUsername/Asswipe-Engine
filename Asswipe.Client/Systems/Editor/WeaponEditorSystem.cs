@@ -1,10 +1,9 @@
-using Asswipe.Client.Systems.UI;
-using Prop = Asswipe.Client.Systems.UI.PropertyTable.Row;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Maps;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -19,6 +18,8 @@ using Asswipe.Shared.Weapons;
 using Asswipe.Shared.YAML;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Prop = Asswipe.Client.Systems.UI.PropertyTable.Row;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -447,8 +448,10 @@ public sealed class WeaponEditorSystem : EntitySystem
                 var src = _part >= 0 && _part < _def.Parts.Count ? _def.Parts[_part] : null;
                 _def.Parts.Add(new WeaponPartDefinition
                 {
-                    Name = UniqueName("Part", _def.Parts.Select(p => p.Name)), Position = (src?.Position ?? Vector3.Zero) + new Vector3(0, 0.04f, 0),
-                    Size = src?.Size ?? new Vector3(0.03f, 0.03f, 0.1f), Color = src?.Color ?? new Vector4(0.2f, 0.2f, 0.22f, 1f),
+                    Name = UniqueName("Part", _def.Parts.Select(p => p.Name)),
+                    Position = (src?.Position ?? Vector3.Zero) + new Vector3(0, 0.04f, 0),
+                    Size = src?.Size ?? new Vector3(0.03f, 0.03f, 0.1f),
+                    Color = src?.Color ?? new Vector4(0.2f, 0.2f, 0.22f, 1f),
                 });
                 SelectPart(_def.Parts.Count - 1);
                 _dirty = true;
@@ -532,7 +535,12 @@ public sealed class WeaponEditorSystem : EntitySystem
                 var s = WeaponActions.Sample(ka, _time);
                 var k = new WeaponActionKey
                 {
-                    Time = MathF.Round(_time * 100f) / 100f, Slide = s.Slide, Hammer = s.Hammer, Cant = s.Cant, Magazine = s.Magazine, Draw = s.Draw,
+                    Time = MathF.Round(_time * 100f) / 100f,
+                    Slide = s.Slide,
+                    Hammer = s.Hammer,
+                    Cant = s.Cant,
+                    Magazine = s.Magazine,
+                    Draw = s.Draw,
                     Support = s.SupportBlend < 0.5f ? s.SupportFrom : s.SupportTo,
                 };
                 ka.Keys.Add(k);
@@ -1011,7 +1019,7 @@ public sealed class WeaponEditorSystem : EntitySystem
     private static readonly Vector4 ShapeActiveColor = new(1f, 0.95f, 0.2f, 1f);
 
     /// <summary>The weapon's hit shapes in the viewport: the swing's capsules and points, the selected one bright and thick.</summary>
-    private void DrawHitShapes(Asswipe.Client.Graphics.Overlay.OverlayPen pen)
+    private void DrawHitShapes(OverlayPen pen)
     {
         for (int i = 0; i < _def.HitShapes.Count; i++)
         {
@@ -1147,7 +1155,8 @@ public sealed class WeaponEditorSystem : EntitySystem
         _def.HitShapes.Add(new WeaponHitShape
         {
             Name = UniqueName(edge ? "Edge" : "Point", _def.HitShapes.Select(x => x.Name)),
-            From = first, To = edge ? last : string.Empty,
+            From = first,
+            To = edge ? last : string.Empty,
             Damage = _def.Melee?.DamageType ?? Asswipe.Shared.Combat.DamageType.Blade,
         });
         _shape = _def.HitShapes.Count - 1;

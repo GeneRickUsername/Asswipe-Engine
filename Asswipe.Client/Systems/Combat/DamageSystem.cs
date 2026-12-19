@@ -1,8 +1,8 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
-using Asswipe.Client.Systems.Body;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;

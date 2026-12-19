@@ -1,16 +1,15 @@
-﻿using System.Collections.Concurrent;
-using System.Numerics;
+using System.Collections.Concurrent;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using Asswipe.Shared.Components.Player;
 
 namespace Asswipe.Server;
 
@@ -148,7 +147,7 @@ public class ServerNetworkManager : EngineClass
         Entity player = _maps.SpawnCharacter(proto, site.Position, site.YawDegrees, playerControlled: false);
         if (!player.IsAlive()) { LogError($"Could not spawn '{proto}' for {session.Peer.Address}."); return Entity.Null; }
 
-        player.Add(new Asswipe.Shared.Components.Player.InputAckComponent());
+        player.Add(new InputAckComponent());
         NetEntity netEntity = _entity.RegisterReplicated(player);
         session.PlayerEntity = player;
         session.CameraEntity = netEntity;
@@ -165,8 +164,8 @@ public class ServerNetworkManager : EngineClass
         if (input.Sequence != 0 && input.Sequence <= session.LastInputSequence) return; // stale / duplicate
         session.LastInputSequence = input.Sequence;
         PlayerInputApplier.Apply(e, input);
-        if (e.Has<Asswipe.Shared.Components.Player.InputAckComponent>())
-            e.Get<Asswipe.Shared.Components.Player.InputAckComponent>().Received = input.Sequence; // acked after the tick simulates it
+        if (e.Has<InputAckComponent>())
+            e.Get<InputAckComponent>().Received = input.Sequence; // acked after the tick simulates it
     }
 
     /// <summary>

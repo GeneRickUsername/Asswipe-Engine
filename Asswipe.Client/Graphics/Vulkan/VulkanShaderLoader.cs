@@ -1,8 +1,7 @@
 using System.Text;
-
-using Buffer = System.Buffer;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
+using Buffer = System.Buffer;
 
 namespace Asswipe.Client.Graphics.Vulkan;
 

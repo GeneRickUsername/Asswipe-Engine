@@ -1,10 +1,3 @@
-using Arch.Core.Extensions;
-using Asswipe.Client.Systems;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Engine;
-using Silk.NET.Maths;
-
 namespace Asswipe.Systems;
 
 /*

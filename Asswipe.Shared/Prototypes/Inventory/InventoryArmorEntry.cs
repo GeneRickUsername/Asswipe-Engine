@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Inventory;
+﻿namespace Asswipe.Shared.Prototypes.Inventory;
 
 /// <summary>An armor piece worn at a socket.</summary>
 public sealed class InventoryArmorEntry

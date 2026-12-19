@@ -1,5 +1,4 @@
 ﻿using System.Numerics;
-using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.Editor;

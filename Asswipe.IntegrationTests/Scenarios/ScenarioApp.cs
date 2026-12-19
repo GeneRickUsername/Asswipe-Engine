@@ -1,5 +1,4 @@
-﻿using System.Collections;
-using Asswipe.Client;
+﻿using Asswipe.Client;
 using Asswipe.Shared.Engine;
 using var app = new ScenarioApp();
 

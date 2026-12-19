@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;

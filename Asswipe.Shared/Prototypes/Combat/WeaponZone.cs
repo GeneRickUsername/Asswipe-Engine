@@ -1,12 +1,4 @@
-﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Combat;
-using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Shared.Prototypes.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Combat;
+﻿namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>A zone of a weapon: where on it contact happens (in the weapon's frame, along its length) and what it does.</summary>
 public sealed class WeaponZone

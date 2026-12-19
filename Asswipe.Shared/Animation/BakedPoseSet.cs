@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Animation;
-using Asswipe.Shared.Components.IK;
-using Asswipe.Shared.Extensions;
-using Asswipe.Shared.Prototypes.Animation;
+﻿using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Animation;

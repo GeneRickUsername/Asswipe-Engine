@@ -1,12 +1,4 @@
-﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Combat;
-using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Shared.Prototypes.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Combat;
+﻿namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>The direction held when a move is picked (relative to the character: forward is the way it faces).</summary>
 public enum MoveDirection : byte

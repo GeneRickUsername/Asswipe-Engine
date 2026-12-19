@@ -1,5 +1,6 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Combat;
 
@@ -20,7 +21,7 @@ public struct DamageInput
     public AmmunitionComponent Ammo;
     public bool HasAmmo;
     /// <summary>Melee/throw height band: high attacks miss a ducking defender.</summary>
-    public Asswipe.Shared.Prototypes.Combat.AttackHeight Height;
+    public AttackHeight Height;
     /// <summary>A swing or thrust (as opposed to a projectile). Guards without a shield only stop melee.</summary>
     public bool IsMelee;
     /// <summary>The guard was already settled (a clash that drove through it): skip the defense rules.</summary>

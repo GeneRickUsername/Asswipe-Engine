@@ -1,6 +1,4 @@
-﻿using Asswipe.Shared.Components.Combat;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>What a hit does to the body, cheapest first.</summary>
 public enum HitReactionTier : byte

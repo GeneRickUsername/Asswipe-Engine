@@ -1,17 +1,19 @@
-﻿using Arch.Core.Extensions;
+using Arch.Core.Extensions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Components;
 using LiteNetLib;
 using Silk.NET.Maths;
-using Asswipe.Engine.Extensions;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Client.Systems.Networking;
 
@@ -35,7 +37,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
     [Dependency] private ClientPacketConsumerSystem _packets = default!;
     [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
-    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
+    [Dependency] private CombatActionSystem _combat = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -212,13 +214,13 @@ public sealed class NetworkPlayerSystem : EntitySystem
     /// press; until then ours is ahead (a step or shot the server hasn't seen yet) and the server copy is skipped. Likewise
     /// while the server is still timing a step we already completed. Our own intent (held trigger, drawn state) is kept.
     /// </summary>
-    private void ReconcileFirearm(Entity e, Asswipe.Shared.Components.Weapons.FirearmComponent server)
+    private void ReconcileFirearm(Entity e, FirearmComponent server)
     {
-        if (e != LocalPlayer || !e.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>()) return;
+        if (e != LocalPlayer || !e.Has<FirearmComponent>()) return;
         uint ack = e.Has<InputAckComponent>() ? e.Get<InputAckComponent>().Sequence : 0;
         if (ack < LastHandlingSequence) { FirearmHeld++; return; }
 
-        ref var local = ref e.Get<Asswipe.Shared.Components.Weapons.FirearmComponent>();
+        ref var local = ref e.Get<FirearmComponent>();
         // The server runs a step's timer a little behind us (it started it one trip later). While it is still inside a step
         // we already finished, or a different one, we are ahead: keep ours until it catches up.
         if (server.Busy && (!local.Busy || local.Step != server.Step)) { FirearmHeld++; return; }

@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using Silk.NET.Maths;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.AI;
+﻿namespace Asswipe.Shared.Components.AI;
 
 /// <summary>What the brain is doing.</summary>
 public enum AiState : byte

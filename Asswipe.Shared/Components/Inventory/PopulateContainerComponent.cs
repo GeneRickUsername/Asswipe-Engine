@@ -1,5 +1,4 @@
-﻿using Asswipe.Shared.Items;
-using YamlDotNet.Serialization;
+﻿using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Inventory;
 

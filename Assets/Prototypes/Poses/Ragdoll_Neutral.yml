@@ -1,0 +1,37 @@
+# Authored with the Animation Editor. Bone values are local transforms; omitted channels keep the rest pose.
+- type: pose
+  id: "Ragdoll_Neutral"
+  skeleton: "PlayerEntity"
+  blendDuration: 0.15
+  bones: []
+  effectors:
+  - bone: "head"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.00182, 1.762796, 0.248169]
+    rotation: [0.368078, 0, -0, 0.929795]
+  - bone: "hand.L"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [0.213942, 1.477022, 0.45975]
+    rotation: [0.694318, -0.632353, -0.340326, 0.04723]
+    pole: [1.076584, 1.280503, 0.272654]
+  - bone: "hand.R"
+    sourceBone: "chest"
+    parentHops: 2
+    holdSource: true
+    target: [-0.185144, 1.502389, 0.439366]
+    rotation: [0.711253, 0.644518, 0.249087, 0.129118]
+    pole: [-0.701542, 1.447894, 0.116957]
+  - bone: "foot.L"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [0.152327, 0.263717, 0.447686]
+  - bone: "foot.R"
+    sourceBone: "hips"
+    parentHops: 2
+    holdSource: true
+    target: [-0.291076, 0.318481, 0.435824]

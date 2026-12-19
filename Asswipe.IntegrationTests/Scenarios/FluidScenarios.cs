@@ -4,23 +4,18 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Body;
-using Asswipe.Client.Systems.Combat;
-using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.Particles;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.EntityEffects.Effects;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
-using Asswipe.Systems.Physics;
+using Asswipe.Shared.EntityEffects.Conditions;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -161,7 +156,7 @@ public static class FluidScenarios
         var fluids = Sys<FluidSystem>();
         var proto = ScenarioApp.C.PrototypeManager.TryIndex<FluidPrototype>(FluidContainersComponent.Nutrients);
         var kinds = proto?.Effects.Select(fx => fx.GetType().Name).ToList() ?? new List<string>();
-        bool conditioned = proto != null && proto.Effects.All(fx => fx.Conditions.Count > 0 && fx.Conditions[0] is Asswipe.Shared.EntityEffects.Conditions.InContainer);
+        bool conditioned = proto != null && proto.Effects.All(fx => fx.Conditions.Count > 0 && fx.Conditions[0] is InContainer);
         Report.Check("effects.loaded", kinds.Contains(nameof(RegenerateBlood)) && kinds.Contains(nameof(HealBody)) && conditioned,
             $"Nutrients effects: [{string.Join(", ", kinds)}], InContainer conditions {conditioned}");
 
@@ -219,8 +214,12 @@ public static class FluidScenarios
 
         // A plain fluid container (no Bloodstream, no Metabolizer) only holds: its nutrients do nothing to it.
         var jug = new FluidContainersComponent();
-        jug.Containers.Add(new FluidContainerDefinition { Id = FluidContainersComponent.Bloodstream, Capacity = 2f,
-            Contents = new() { [FluidContainersComponent.Nutrients] = 0.1f, [FluidContainersComponent.Water] = 0.5f } });
+        jug.Containers.Add(new FluidContainerDefinition
+        {
+            Id = FluidContainersComponent.Bloodstream,
+            Capacity = 2f,
+            Contents = new() { [FluidContainersComponent.Nutrients] = 0.1f, [FluidContainersComponent.Water] = 0.5f }
+        });
         var plain = ScenarioApp.C.World.Create(jug, new LimbConditionComponent { ArmL = 5f });
         fluids.Tick(plain, 1f);
         float plainFood = fluids.Container(plain, FluidContainersComponent.Bloodstream)?.Get(FluidContainersComponent.Nutrients) ?? -1f;

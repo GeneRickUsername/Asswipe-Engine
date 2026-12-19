@@ -5,14 +5,15 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Movement;
 using Asswipe.Shared.Physics;
-using Asswipe.Shared.Components.Networking;
 using Silk.NET.Maths;
+using Asswipe.Shared.Animation;
+using Asswipe.Shared.Components.Body;
 
 namespace Asswipe.Shared.Movement;
 
@@ -130,7 +131,7 @@ public sealed class CombatMovementSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(entity)) continue;
             // A client only simulates what it owns: replicated characters move by server snapshots, except the one it
             // controls (predicted locally, corrected by ClientPacketConsumerSystem).
-            if (!Core.IsServer && entity.Has<NetworkIdComponent>() && !entity.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>()) continue;
+            if (!Core.IsServer && entity.Has<NetworkIdComponent>() && !entity.Has<PredictedLocallyComponent>()) continue;
             Step(entity, dt);
             // Structural change last, after every ref into the entity is done.
             if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
@@ -172,38 +173,38 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>() || IsDisabled(e)) continue;
             var pos = e.Get<TransformComponent>().Position;
-            bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<Asswipe.Shared.Components.Player.PredictedLocallyComponent>();
+            bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<PredictedLocallyComponent>();
             _bumpers.Add((e, pos, UpAt(pos), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
         }
         for (int i = 0; i < _bumpers.Count; i++)
-        for (int j = i + 1; j < _bumpers.Count; j++)
-        {
-            var a = _bumpers[i]; var b = _bumpers[j];
-            if (!a.Ours && !b.Ours) continue;
-            // Each side's bumper is the body plus its weapon's reach, tightened by a clinch.
-            float reach = BumperRadiusOf(a.E.Get<CombatMovementComponent>()) + BumperRadiusOf(b.E.Get<CombatMovementComponent>());
-            Vector3 d = (b.Pos - a.Pos).ToFloat();
-            Vector3 up = a.Up;
-            float vertical = Vector3.Dot(d, up);
-            if (MathF.Abs(vertical) > BumperHeight) continue;
-            Vector3 across = d - up * vertical;
-            float dist = across.Length();
-            if (dist >= reach) continue;
-            Vector3 n;
-            if (dist > 1e-4f) n = across / dist;
-            else
+            for (int j = i + 1; j < _bumpers.Count; j++)
             {
-                // Exactly on top of each other: split along any direction on the ground (stable per pair).
-                n = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ));
+                var a = _bumpers[i]; var b = _bumpers[j];
+                if (!a.Ours && !b.Ours) continue;
+                // Each side's bumper is the body plus its weapon's reach, tightened by a clinch.
+                float reach = BumperRadiusOf(a.E.Get<CombatMovementComponent>()) + BumperRadiusOf(b.E.Get<CombatMovementComponent>());
+                Vector3 d = (b.Pos - a.Pos).ToFloat();
+                Vector3 up = a.Up;
+                float vertical = Vector3.Dot(d, up);
+                if (MathF.Abs(vertical) > BumperHeight) continue;
+                Vector3 across = d - up * vertical;
+                float dist = across.Length();
+                if (dist >= reach) continue;
+                Vector3 n;
+                if (dist > 1e-4f) n = across / dist;
+                else
+                {
+                    // Exactly on top of each other: split along any direction on the ground (stable per pair).
+                    n = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ));
+                }
+                float push = (reach - dist) * Math.Clamp(BumperStiffness, 0f, 1f);
+                float shareA = a.Ours && b.Ours ? b.Mass / (a.Mass + b.Mass) : a.Ours ? 1f : 0f;
+                float shareB = 1f - shareA;
+                if (shareA > 0f) Shove(a.E, -n * push * shareA, -n);
+                if (shareB > 0f) Shove(b.E, n * push * shareB, n);
+                _bumpers[i] = (a.E, a.E.Get<TransformComponent>().Position, a.Up, a.Mass, a.Ours);
+                _bumpers[j] = (b.E, b.E.Get<TransformComponent>().Position, b.Up, b.Mass, b.Ours);
             }
-            float push = (reach - dist) * Math.Clamp(BumperStiffness, 0f, 1f);
-            float shareA = a.Ours && b.Ours ? b.Mass / (a.Mass + b.Mass) : a.Ours ? 1f : 0f;
-            float shareB = 1f - shareA;
-            if (shareA > 0f) Shove(a.E, -n * push * shareA, -n);
-            if (shareB > 0f) Shove(b.E, n * push * shareB, n);
-            _bumpers[i] = (a.E, a.E.Get<TransformComponent>().Position, a.Up, a.Mass, a.Ours);
-            _bumpers[j] = (b.E, b.E.Get<TransformComponent>().Position, b.Up, b.Mass, b.Ours);
-        }
     }
 
     /// <summary>Moves a character by <paramref name="offset"/> and drops the part of its velocity heading against <paramref name="away"/>.</summary>
@@ -1069,7 +1070,7 @@ public sealed class CombatMovementSystem : EntitySystem
 
     /// <summary>Length (s) of a registered <see cref="Asswipe.Shared.Animation.PoseChainPrototype"/>, or <paramref name="fallback"/>.</summary>
     public float ChainLength(string chainId, float fallback) =>
-        Proto.TryIndex<Asswipe.Shared.Animation.PoseChainPrototype>(chainId) is { Steps.Count: > 0 } chain ? MathF.Max(0.05f, chain.Length) : fallback;
+        Proto.TryIndex<PoseChainPrototype>(chainId) is { Steps.Count: > 0 } chain ? MathF.Max(0.05f, chain.Length) : fallback;
 
     public static void StartManeuver(ref CombatMovementComponent move, Maneuver kind, Vector3 direction, float distance, float length)
     {
@@ -1263,7 +1264,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return true;
         if (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead || e.Get<HitReactionComponent>().Dying)) return true;
-        if (e.Has<Asswipe.Shared.Components.Body.DeadComponent>()) return true;
+        if (e.Has<DeadComponent>()) return true;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().Staggered) return true;
         return false;
     }

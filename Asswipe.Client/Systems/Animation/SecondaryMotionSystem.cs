@@ -1,8 +1,6 @@
 using System.Numerics;
-using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Bones;
@@ -10,6 +8,8 @@ using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Combat;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -50,10 +50,10 @@ public sealed class SecondaryMotionSystem : EntitySystem
 
     private static bool Fighting(Entity rig)
     {
-        if (rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() && rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().SquaredUp)
+        if (rig.Has<CombatMovementComponent>() && rig.Get<CombatMovementComponent>().SquaredUp)
             return true;
-        if (!rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()) return false;
-        ref readonly var a = ref rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>();
+        if (!rig.Has<CombatActionComponent>()) return false;
+        ref readonly var a = ref rig.Get<CombatActionComponent>();
         return a.State != Asswipe.Shared.Components.Combat.CombatActionState.Idle || a.Blocking
             || a.Defense != Asswipe.Shared.Components.Combat.AutoDefense.None;
     }

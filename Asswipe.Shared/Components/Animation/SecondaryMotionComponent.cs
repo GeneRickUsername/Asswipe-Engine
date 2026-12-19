@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-namespace Asswipe.Shared.Components.Animation;
+﻿namespace Asswipe.Shared.Components.Animation;
 
 /// <summary>
 /// Per-bone softness (Overgrowth, <i>Animation Bootcamp</i> 12:47): every listed bone carries a little spring, so it

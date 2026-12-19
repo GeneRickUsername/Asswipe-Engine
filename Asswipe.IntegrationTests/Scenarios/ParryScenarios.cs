@@ -1,6 +1,5 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Numerics;
-using Asswipe.Shared.Events.Combat;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
@@ -8,16 +7,17 @@ using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
-using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
+using Asswipe.Client.Systems.Animation;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -153,9 +153,18 @@ public static class ParryScenarios
                 float meff = 1.5f * 3.5f / 5f;
                 return new ParryContactMessage
                 {
-                    AttackerNetId = att, DefenderNetId = def, AttackerWeapon = "Sword", DefenderWeapon = "Sword",
-                    AttackerZone = (byte)ZoneKind.Edge, DefenderZone = (byte)ZoneKind.Edge, Parried = quality >= ParryMath.ParryThreshold,
-                    Quality = quality, ClosingSpeed = speed, AttackerMass = 1.5f, DefenderMass = 3.5f, Peak = 0.2f,
+                    AttackerNetId = att,
+                    DefenderNetId = def,
+                    AttackerWeapon = "Sword",
+                    DefenderWeapon = "Sword",
+                    AttackerZone = (byte)ZoneKind.Edge,
+                    DefenderZone = (byte)ZoneKind.Edge,
+                    Parried = quality >= ParryMath.ParryThreshold,
+                    Quality = quality,
+                    ClosingSpeed = speed,
+                    AttackerMass = 1.5f,
+                    DefenderMass = 3.5f,
+                    Peak = 0.2f,
                     Impulse = impulse >= 0f ? impulse : (1f + ParryMath.DefaultRestitution) * meff * speed * quality,
                 };
             }
@@ -356,7 +365,7 @@ public static class ParryScenarios
             Report.Info($"before the sword: player state {p.Get<CombatActionComponent>().State}, knocked down {ph.KnockedDown}, stumbling {ph.Stumbling}; foe state {foe.Get<CombatActionComponent>().State}");
             // An armed fighter blocking holds the sword graph's own guard (it used to move only the grip hand).
             var pa = p.Get<CombatActionComponent>();
-            float armedGuard = Sys<Asswipe.Client.Systems.Animation.ManeuverAnimationSystem>().GuardWeight(p);
+            float armedGuard = Sys<ManeuverAnimationSystem>().GuardWeight(p);
             Report.Check("blade.guard-pose", pa.GuardPoseId is { Length: > 0 } && armedGuard > 0.9f, $"blocking {pa.Blocking}, guard {pa.GuardPoseId ?? "none"}, weight {armedGuard:0.00}");
         }
         int bladeBefore = combat.ParryCount;

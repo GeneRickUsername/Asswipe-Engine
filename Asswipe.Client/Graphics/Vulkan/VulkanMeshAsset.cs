@@ -1,8 +1,7 @@
 using System.Numerics;
-using System;
-
-using Buffer = Silk.NET.Vulkan.Buffer;
 using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+using Asswipe.Client.Graphics.Buffers;
 
 namespace Asswipe.Client.Graphics.Vulkan
 {
@@ -25,7 +24,7 @@ namespace Asswipe.Client.Graphics.Vulkan
         public AssimpSkeletonData? SkeletonData { get; }
 
         /// <summary>CPU copy of a skinned mesh's bind-pose vertices (positions + influences) for ray-tracing geometry.</summary>
-        public Asswipe.Client.Graphics.Buffers.Vertex[]? SkinSourceVertices { get; set; }
+        public Vertex[]? SkinSourceVertices { get; set; }
 
         /// <summary>CPU copy of a skinned mesh's triangle list (for painting per-body damage textures in UV space).</summary>
         public uint[]? SkinSourceIndices { get; set; }

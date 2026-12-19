@@ -3,7 +3,6 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
-using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;

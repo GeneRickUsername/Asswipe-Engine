@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
@@ -16,6 +16,7 @@ using Asswipe.Systems.Physics;
 using BepuPhysics;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -93,7 +94,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
     public int SelectedBody => _selected;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
-    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
+    public OverlayPen OverlayPen => _view.Pen;
 
     public override void RegisterSystem()
     {

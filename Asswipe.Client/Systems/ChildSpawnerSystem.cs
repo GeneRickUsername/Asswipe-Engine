@@ -3,7 +3,6 @@ using Asswipe.Client.Systems;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Prototypes;
 
 namespace Asswipe.Systems;
 

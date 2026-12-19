@@ -46,7 +46,7 @@ namespace Asswipe.Client.Systems.AI;
 public sealed class AiSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
-    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
+    [Dependency] private CombatActionSystem _combat = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -73;

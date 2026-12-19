@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-namespace Asswipe.Shared.Components.UI;
+﻿namespace Asswipe.Shared.Components.UI;
 
 /// <summary>
 /// Immediate-mode vector shapes (lines and dots) drawn by WidgetRenderSystem with the widget, after its panel and text and

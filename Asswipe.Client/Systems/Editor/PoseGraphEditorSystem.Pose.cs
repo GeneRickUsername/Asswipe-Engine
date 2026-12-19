@@ -1,7 +1,5 @@
-using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;

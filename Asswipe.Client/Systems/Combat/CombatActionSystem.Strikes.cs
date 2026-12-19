@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;

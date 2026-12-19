@@ -1,11 +1,4 @@
-﻿using Asswipe.Shared.Components.Animation;
-using Asswipe.Shared.Definitions.Animation;
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
-
-namespace Asswipe.Shared.YAML;
+﻿namespace Asswipe.Shared.YAML;
 
 public static class PrototypePathResolver
 {

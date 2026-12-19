@@ -1,9 +1,10 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Components.UI;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -309,5 +310,5 @@ public sealed partial class PoseGraphEditorSystem
     }
 
     private static string GetText(Entity widget) =>
-        widget.IsAlive() && widget.Has<Asswipe.Shared.Components.UI.WidgetTextComponent>() ? widget.Get<Asswipe.Shared.Components.UI.WidgetTextComponent>().Text ?? string.Empty : string.Empty;
+        widget.IsAlive() && widget.Has<WidgetTextComponent>() ? widget.Get<WidgetTextComponent>().Text ?? string.Empty : string.Empty;
 }

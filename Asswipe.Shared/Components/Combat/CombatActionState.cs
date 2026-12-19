@@ -1,6 +1,4 @@
-﻿using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Combat;
+﻿namespace Asswipe.Shared.Components.Combat;
 
 public enum CombatActionState : byte
 {

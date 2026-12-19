@@ -1,5 +1,3 @@
-using Asswipe.Shared.Components.Body;
-
 namespace Asswipe.Shared.Events.Body;
 
 /// <summary>

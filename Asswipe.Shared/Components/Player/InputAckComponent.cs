@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Player;
+﻿namespace Asswipe.Shared.Components.Player;
 
 /// <summary>
 /// Server-written: the last <see cref="Asswipe.Shared.Network.Messages.PlayerInputMessage.Sequence"/> applied to this

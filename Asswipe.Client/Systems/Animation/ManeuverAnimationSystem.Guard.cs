@@ -1,14 +1,10 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Animation;
-using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Extensions;
+using Asswipe.Shared.Components.Combat;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -49,11 +45,11 @@ public sealed partial class ManeuverAnimationSystem
         bool unarmed = !_combatSystem.IsArmed(rig);
         // Armed: the weapon graph's own guard (its pose and legs, set by the combat action) is held while blocking or squared
         // up, so the body takes the weapon's stance instead of standing slack with only the grip hand moved.
-        bool armedGuard = !unarmed && rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
-            && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 };
+        bool armedGuard = !unarmed && rig.Has<CombatActionComponent>()
+            && rig.Get<CombatActionComponent>().GuardPoseId is { Length: > 0 };
         bool notClimbing = move.Mode is not (MovementMode.Climb or MovementMode.LedgeHang or MovementMode.LedgeClimb);
-        bool blocking = rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
-            && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().Blocking
+        bool blocking = rig.Has<CombatActionComponent>()
+            && rig.Get<CombatActionComponent>().Blocking
             && (unarmed || armedGuard) && notClimbing;
         // Combat stance: squared up to a nearby character (the target override), the fists come up too.
         blocking |= move.SquaredUp && (unarmed || armedGuard);
@@ -66,15 +62,15 @@ public sealed partial class ManeuverAnimationSystem
         float k = Math.Clamp(w, 0f, 1f);
         // A strike owns the upper body: the guard gives way while it runs (it used to sit over the strike at full weight
         // in the combat stance, so the punch never left the guard and only the hit test knew it had been thrown).
-        if (rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>())
-            k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>());
+        if (rig.Has<CombatActionComponent>())
+            k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<CombatActionComponent>());
         if (record) LastGuardWeight = k;
         // The guard the fighter is in (a pose graph can have several; one is picked at random), else the default key.
-        string guardPose = rig.Has<Asswipe.Shared.Components.Combat.CombatActionComponent>()
-            && rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : GuardPose;
+        string guardPose = rig.Has<CombatActionComponent>()
+            && rig.Get<CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : GuardPose;
         if (!unarmed)
         {
-            ref readonly var ac = ref rig.Get<Asswipe.Shared.Components.Combat.CombatActionComponent>();
+            ref readonly var ac = ref rig.Get<CombatActionComponent>();
             bool upper = k > 0.001f && ac.GuardPoseId is { Length: > 0 } up && ev.Blend(up, k, ac.GuardLegsId is { Length: > 0 } ? RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
             if (k > 0.001f && ac.GuardLegsId is { Length: > 0 } lg) ev.Blend(lg, k, RigPoseMath.IsLegsLayer);
             if (upper) _guardApplied[rig] = k; else _guardApplied.Remove(rig);

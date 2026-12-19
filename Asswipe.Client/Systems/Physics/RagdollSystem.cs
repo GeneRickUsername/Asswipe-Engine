@@ -1,12 +1,11 @@
-using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
-using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
@@ -14,8 +13,8 @@ using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
-using BepuPhysics.Constraints;
 using Silk.NET.Maths;
+using Asswipe.Systems.IK;
 
 namespace Asswipe.Systems.Physics;
 
@@ -42,7 +41,7 @@ public sealed partial class RagdollSystem : EntitySystem
 {
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
-    [Dependency] private Asswipe.Systems.IK.FABRIKSolverSystem _fabrik = default!;
+    [Dependency] private FABRIKSolverSystem _fabrik = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Physics;
     public override int Order => -10;

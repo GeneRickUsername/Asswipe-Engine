@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.UI;
+﻿namespace Asswipe.Shared.Prototypes.UI;
 
 /// <summary>A child node inside a <see cref="WidgetPrototype"/>.</summary>
 public class WidgetChildEntry

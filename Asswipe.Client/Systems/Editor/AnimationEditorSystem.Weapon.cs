@@ -1,11 +1,8 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-using Asswipe.Shared.Prototypes.Weapons;
 
 namespace Asswipe.Client.Systems.Editor;
 

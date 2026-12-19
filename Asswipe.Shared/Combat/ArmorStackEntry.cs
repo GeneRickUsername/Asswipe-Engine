@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.Prototypes.Physics;
+﻿using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Combat;
 

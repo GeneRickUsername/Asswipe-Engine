@@ -1,6 +1,6 @@
 ﻿using System.Numerics;
-using YamlDotNet.Core.Events;
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.YAML.TypeConverter;

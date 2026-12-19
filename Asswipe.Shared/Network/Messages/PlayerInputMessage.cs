@@ -1,4 +1,5 @@
-﻿using LiteNetLib.Utils;
+using LiteNetLib.Utils;
+using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Shared.Network.Messages;
 
@@ -19,7 +20,7 @@ public struct PlayerInputMessage : INetworkMessage
     /// <summary>Slot to swap to (-1 unarmed), or sbyte.MinValue for none.</summary>
     public sbyte SwapTo;
     /// <summary>Firearm handling step started this frame (edge; FirearmStep.None for none).</summary>
-    public Asswipe.Shared.Components.Weapons.FirearmStep HandlingStep;
+    public FirearmStep HandlingStep;
 
     public bool IsJumping => (Buttons & PlayerButtons.Jump) != 0;
 
@@ -44,7 +45,7 @@ public struct PlayerInputMessage : INetworkMessage
         AimYaw = reader.GetFloat();
         AimPitch = reader.GetFloat();
         SwapTo = reader.GetSByte();
-        HandlingStep = (Asswipe.Shared.Components.Weapons.FirearmStep)reader.GetByte();
+        HandlingStep = (FirearmStep)reader.GetByte();
     }
 }
 

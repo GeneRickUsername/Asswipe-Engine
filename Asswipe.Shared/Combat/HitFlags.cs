@@ -1,6 +1,4 @@
-﻿using Asswipe.Shared.Components.Combat;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 [Flags]
 public enum HitFlags : ushort

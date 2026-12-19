@@ -54,8 +54,13 @@ public static class ArmorAuthoring
 
     public static ArmorPlateDefinition Clone(ArmorPlateDefinition p) => new()
     {
-        Name = p.Name, Bone = p.Bone, Zones = p.Zones.ToList(), Normal = p.Normal, CoverageDegrees = p.CoverageDegrees,
-        AngleDegrees = p.AngleDegrees, Order = p.Order,
+        Name = p.Name,
+        Bone = p.Bone,
+        Zones = p.Zones.ToList(),
+        Normal = p.Normal,
+        CoverageDegrees = p.CoverageDegrees,
+        AngleDegrees = p.AngleDegrees,
+        Order = p.Order,
         Layers = p.Layers.Select(l => new ArmorLayerDefinition { Material = l.Material, ThicknessMm = l.ThicknessMm }).ToList()
     };
 
@@ -82,7 +87,12 @@ public static class ArmorAuthoring
             void Add(string plateName, Vector3 normal, float coverage, float angle, int order, params (string Material, float Mm)[] layers) =>
                 profile.Plates.Add(new ArmorPlateDefinition
                 {
-                    Name = plateName, Bone = body.Bone, Normal = normal, CoverageDegrees = coverage, AngleDegrees = angle, Order = order,
+                    Name = plateName,
+                    Bone = body.Bone,
+                    Normal = normal,
+                    CoverageDegrees = coverage,
+                    AngleDegrees = angle,
+                    Order = order,
                     Layers = layers.Select(l => new ArmorLayerDefinition { Material = l.Material, ThicknessMm = l.Mm }).ToList()
                 });
 

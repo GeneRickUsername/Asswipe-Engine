@@ -1,7 +1,4 @@
-﻿using System.Collections;
-using Asswipe.Client;
-using Asswipe.Shared.Engine;
-using var app = new ScenarioApp();
+﻿using var app = new ScenarioApp();
 
 namespace Asswipe.IntegrationTests.Scenarios;
 

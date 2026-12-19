@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Prototypes.Combat;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>Why a reported contact was rejected (<see cref="ContactAudit.Check"/>).</summary>
 public enum ContactFault : byte

@@ -4,7 +4,6 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Body;
-using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.IK;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
@@ -18,6 +17,7 @@ using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.IK;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -225,8 +225,8 @@ public static class CombatPoseScenarios
             foe.Get<CombatActionComponent>().Intent = default;
             yield return null;
             squared |= foe.Get<CombatMovementComponent>().SquaredUp;
-            if (foe.Has<Asswipe.Shared.Components.IK.ProceduralLocomotionComponent>())
-                maxSide = MathF.Max(maxSide, foe.Get<Asswipe.Shared.Components.IK.ProceduralLocomotionComponent>().SideStep);
+            if (foe.Has<ProceduralLocomotionComponent>())
+                maxSide = MathF.Max(maxSide, foe.Get<ProceduralLocomotionComponent>().SideStep);
         }
         foe.Get<CombatMovementComponent>().Intent.Move = Vector2.Zero;
         Report.Info($"foe walking in: squared up {squared}, shuffle weight max {maxSide:0.00}, moved {Vector3.Distance(Pos(foe), foeSpot):0.00} m");

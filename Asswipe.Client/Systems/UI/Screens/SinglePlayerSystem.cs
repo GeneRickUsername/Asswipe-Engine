@@ -6,11 +6,11 @@ using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
-using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Silk.NET.Input;
+using Asswipe.Shared.Components.Player;
 
 namespace Asswipe.Client.Systems.UI.Screens;
 
@@ -282,7 +282,7 @@ public sealed class SinglePlayerSystem : EntitySystem
         }
 
         // Rigged characters get the over-the-shoulder aim camera (pole + independent mouse look); others the side view.
-        if (PlayerEntity.Has<Asswipe.Shared.Components.Player.CharacterRigComponent>()) _aimCamera.Enable();
+        if (PlayerEntity.Has<CharacterRigComponent>()) _aimCamera.Enable();
         else if (!_combatCamera.IsActive && !_combatCamera.Activate(out error)) LogWarning(error);
         ActiveMap = _maps.CurrentMapId;
         UiRequests.ShowScreen(Core.World, string.Empty);

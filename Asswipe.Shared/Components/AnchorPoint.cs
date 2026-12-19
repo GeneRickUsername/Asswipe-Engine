@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Engine;
-
-namespace Asswipe.Shared.Components.Graphics;
+﻿namespace Asswipe.Shared.Components.Graphics;
 
 public enum AnchorPoint
 {

@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Animation;
-
-namespace Asswipe.Shared.Animation;
+﻿namespace Asswipe.Shared.Animation;
 
 [Flags]
 public enum PoseChannels : byte

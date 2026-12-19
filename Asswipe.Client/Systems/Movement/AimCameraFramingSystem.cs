@@ -1,14 +1,12 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Extensions;
-using Silk.NET.Maths;
 using Vector3 = System.Numerics.Vector3;
 
 namespace Asswipe.Client.Systems.Movement;

@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-namespace Asswipe.Shared.Components.Inventory;
+﻿namespace Asswipe.Shared.Components.Inventory;
 
 /// <summary>
 /// Armor sockets of a body (<c>- type: ArmorSockets</c> on a character prototype such as PlayerEntity): named places on

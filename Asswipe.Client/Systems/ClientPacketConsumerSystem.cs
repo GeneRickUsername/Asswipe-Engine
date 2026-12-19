@@ -1,14 +1,14 @@
-﻿using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Networking;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Player;
 using LiteNetLib.Utils;
-using System.Numerics;
-using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Client.Systems;
 
@@ -137,10 +137,10 @@ public class ClientPacketConsumerSystem : EntitySystem
     /// <summary>Simulation state the client predicts for its own character; the server's copy is not applied over it.</summary>
     private static readonly HashSet<Type> PredictedOwned = new()
     {
-        typeof(Asswipe.Shared.Components.Movement.CombatMovementComponent),
+        typeof(CombatMovementComponent),
         typeof(AimComponent),
         typeof(CharacterRigComponent),
-        typeof(Asswipe.Shared.Components.IK.ProceduralLocomotionComponent),
+        typeof(ProceduralLocomotionComponent),
     };
 
     /// <summary>
@@ -150,7 +150,7 @@ public class ClientPacketConsumerSystem : EntitySystem
     public event Action<Entity, TransformComponent>? PredictedTransformReceived;
     public int WorldStateUpdates { get; private set; }
     /// <summary>The server's firearm state for the predicted character (NetworkPlayerSystem decides when to adopt it).</summary>
-    public event Action<Entity, Asswipe.Shared.Components.Weapons.FirearmComponent>? PredictedFirearmReceived;
+    public event Action<Entity, FirearmComponent>? PredictedFirearmReceived;
 
     private ushort ReadComponents(Entity entity, NetDataReader reader)
     {
@@ -176,7 +176,7 @@ public class ClientPacketConsumerSystem : EntitySystem
                 continue;
             }
 
-            if (predicted && type == typeof(Asswipe.Shared.Components.Weapons.FirearmComponent))
+            if (predicted && type == typeof(FirearmComponent))
             {
                 serverFirearm = EntityComponentHelper.ReadComponentBoxed(type, reader);
                 continue;
@@ -203,7 +203,7 @@ public class ClientPacketConsumerSystem : EntitySystem
         }
         if (serverTransform is { } st)
             PredictedTransformReceived?.Invoke(entity, st);
-        if (serverFirearm is Asswipe.Shared.Components.Weapons.FirearmComponent sf)
+        if (serverFirearm is FirearmComponent sf)
             PredictedFirearmReceived?.Invoke(entity, sf);
         return componentCount;
     }

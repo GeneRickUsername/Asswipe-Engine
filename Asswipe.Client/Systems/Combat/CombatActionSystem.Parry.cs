@@ -5,8 +5,8 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Engine;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Combat;
@@ -280,10 +280,17 @@ public sealed partial class CombatActionSystem
                 Sequence = ++_parrySequence,
                 AttackerNetId = e.Get<NetworkIdComponent>().NetId.Id,
                 DefenderNetId = target.Get<NetworkIdComponent>().NetId.Id,
-                AttackerWeapon = w.ID, DefenderWeapon = guardW?.ID ?? string.Empty,
-                AttackerZone = (byte)aZone, DefenderZone = (byte)dZone,
-                Parried = ex.Parried, Quality = ex.Quality, Impulse = ex.Impulse, ClosingSpeed = closing,
-                AttackerMass = input.MassKg, DefenderMass = defenderMass, Peak = ex.Peak,
+                AttackerWeapon = w.ID,
+                DefenderWeapon = guardW?.ID ?? string.Empty,
+                AttackerZone = (byte)aZone,
+                DefenderZone = (byte)dZone,
+                Parried = ex.Parried,
+                Quality = ex.Quality,
+                Impulse = ex.Impulse,
+                ClosingSpeed = closing,
+                AttackerMass = input.MassKg,
+                DefenderMass = defenderMass,
+                Peak = ex.Peak,
             });
         }
         LastParry = new ParryReport(e, target, ex.Parried, ex.Quality, ex.Impulse, ex.Peak, ex.AttackerKick, recovery, aZone, dZone, clash);

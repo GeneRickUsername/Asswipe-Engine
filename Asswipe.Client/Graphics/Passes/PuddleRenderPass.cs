@@ -69,17 +69,17 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
     {
         var px = new byte[TextureSize * TextureSize * 4];
         for (int y = 0; y < TextureSize; y++)
-        for (int x = 0; x < TextureSize; x++)
-        {
-            float u = (x + 0.5f) / TextureSize - 0.5f, v = (y + 0.5f) / TextureSize - 0.5f;
-            float d = MathF.Sqrt(u * u + v * v) / 0.5f;              // 0 centre .. 1 at the edge's middle
-            float body = Math.Clamp(1f - d, 0f, 1f);
-            body = MathF.Pow(body, 0.8f);                              // a little fuller than a cone
-            byte b = (byte)MathF.Round(body * 255f);
-            int i = (y * TextureSize + x) * 4;
-            px[i] = px[i + 1] = px[i + 2] = b;
-            px[i + 3] = 255;
-        }
+            for (int x = 0; x < TextureSize; x++)
+            {
+                float u = (x + 0.5f) / TextureSize - 0.5f, v = (y + 0.5f) / TextureSize - 0.5f;
+                float d = MathF.Sqrt(u * u + v * v) / 0.5f;              // 0 centre .. 1 at the edge's middle
+                float body = Math.Clamp(1f - d, 0f, 1f);
+                body = MathF.Pow(body, 0.8f);                              // a little fuller than a cone
+                byte b = (byte)MathF.Round(body * 255f);
+                int i = (y * TextureSize + x) * 4;
+                px[i] = px[i + 1] = px[i + 2] = b;
+                px[i + 3] = 255;
+            }
         return px;
     }
 
@@ -97,16 +97,16 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
             float amp = MathF.Pow(0.5f, octave);
             total += amp;
             for (int y = 0; y < TextureSize; y++)
-            for (int x = 0; x < TextureSize; x++)
-            {
-                float fx = (float)x * cells / TextureSize, fy = (float)y * cells / TextureSize;
-                int x0 = (int)fx, y0 = (int)fy;
-                float tx = Smooth(fx - x0), ty = Smooth(fy - y0);
-                int x1 = (x0 + 1) % cells, y1 = (y0 + 1) % cells;
-                float a = lattice[y0 * cells + x0], b = lattice[y0 * cells + x1];
-                float c = lattice[y1 * cells + x0], d = lattice[y1 * cells + x1];
-                values[y * TextureSize + x] += amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
-            }
+                for (int x = 0; x < TextureSize; x++)
+                {
+                    float fx = (float)x * cells / TextureSize, fy = (float)y * cells / TextureSize;
+                    int x0 = (int)fx, y0 = (int)fy;
+                    float tx = Smooth(fx - x0), ty = Smooth(fy - y0);
+                    int x1 = (x0 + 1) % cells, y1 = (y0 + 1) % cells;
+                    float a = lattice[y0 * cells + x0], b = lattice[y0 * cells + x1];
+                    float c = lattice[y1 * cells + x0], d = lattice[y1 * cells + x1];
+                    values[y * TextureSize + x] += amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
+                }
         }
         // Stretch to the full 0..1 range so the edge eats in and pushes out evenly.
         float lo = float.MaxValue, hi = float.MinValue;
@@ -183,13 +183,21 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
         var writes = stackalloc WriteDescriptorSet[2];
         writes[0] = new WriteDescriptorSet
         {
-            SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 0, DescriptorCount = 1,
-            DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bufferInfo
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _set,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &bufferInfo
         };
         writes[1] = new WriteDescriptorSet
         {
-            SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 1, DescriptorCount = 1,
-            DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &imageInfo
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _set,
+            DstBinding = 1,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.CombinedImageSampler,
+            PImageInfo = &imageInfo
         };
         vk.UpdateDescriptorSets(_vulkan.Device, 2, writes, 0, null);
     }

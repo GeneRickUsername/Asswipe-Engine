@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Animation;
-
-namespace Asswipe.Shared.Components.IK;
+﻿namespace Asswipe.Shared.Components.IK;
 
 /// <summary>
 /// Foot placement against the world (<c>surface:</c> on <c>ProceduralLocomotion</c>). Each foot target from the stride

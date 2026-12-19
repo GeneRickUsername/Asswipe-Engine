@@ -1,12 +1,11 @@
-using System.Runtime.CompilerServices;
 using System.Numerics;
-using Arch.Core;
+using System.Runtime.CompilerServices;
 using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Context;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
-using Asswipe.Client.Context;
 
 namespace Asswipe.Systems;
 

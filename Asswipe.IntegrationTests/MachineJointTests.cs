@@ -16,7 +16,13 @@ public sealed class MachineJointTests
 
     private static MachineControlComponent Lever(float spring = 6f) => new()
     {
-        Kind = ControlKind.Lever, Min = 0f, Max = 70f, Rest = 0f, Spring = spring, Damping = 4f, Inertia = 1f,
+        Kind = ControlKind.Lever,
+        Min = 0f,
+        Max = 70f,
+        Rest = 0f,
+        Spring = spring,
+        Damping = 4f,
+        Inertia = 1f,
     };
 
     [Fact]

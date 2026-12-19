@@ -4,7 +4,6 @@ using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
-using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
@@ -17,8 +16,6 @@ using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.Physics;
 using BepuPhysics;
-using BepuPhysics.Constraints;
-using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
 

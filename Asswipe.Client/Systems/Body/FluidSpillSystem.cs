@@ -1,5 +1,4 @@
 using System.Numerics;
-using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Particles;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Engine;

@@ -1,7 +1,5 @@
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Engine;
-using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.UI;
 using Silk.NET.Maths;
 

@@ -1,6 +1,4 @@
-﻿using Xunit;
-
-namespace Asswipe.IntegrationTests;
+﻿namespace Asswipe.IntegrationTests;
 
 /// <summary>Runs the parry scenario once for all the block and parry tests.</summary>
 public sealed class ParryRun

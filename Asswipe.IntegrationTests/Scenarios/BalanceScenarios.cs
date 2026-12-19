@@ -4,7 +4,6 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Combat;
-using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -20,6 +19,7 @@ using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Movement;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.IK;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -216,7 +216,7 @@ public static class BalanceScenarios
             for (float w2 = 0; w2 < 10f && foe.Get<RagdollComponent>().Mode != RagdollMode.Animated; w2 += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
             for (int i = 0; i < 3; i++) yield return null;
             var leftover = new List<string>();
-            var chains = foe.Get<Asswipe.Shared.Components.IK.FabrikChainSourceComponent>().Chains;
+            var chains = foe.Get<FabrikChainSourceComponent>().Chains;
             if (chains != null)
                 foreach (var c in chains)
                     if (c.EndEffectorBone is "foot.L" or "foot.R" or "hand.L" or "hand.R" && (c.HasTargetRotation && c.EndEffectorBone.StartsWith("foot") || c.Claimed))

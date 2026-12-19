@@ -1,21 +1,21 @@
 using System.Numerics;
-using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
-using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Combat;
-using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Items;
+using Asswipe.Shared.Machines;
 using Silk.NET.Maths;
+using Asswipe.Client.Systems.Combat;
 
 namespace Asswipe.Client.Systems.Inventory;
 
@@ -39,7 +39,7 @@ public sealed class AltClickSystem : EntitySystem
     private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatActionComponent, CombatMovementComponent>();
     private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<FloorItemComponent, TransformComponent>();
 
-    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combat = default!;
+    [Dependency] private CombatActionSystem _combat = default!;
 
     private Entity LocalPlayer()
     {

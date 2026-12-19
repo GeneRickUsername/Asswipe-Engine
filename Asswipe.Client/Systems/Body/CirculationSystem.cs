@@ -5,6 +5,7 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Body;
 
@@ -33,7 +34,7 @@ namespace Asswipe.Client.Systems.Body;
 public sealed class CirculationSystem : EntitySystem
 {
     [Dependency] private BodySystem _body = default!;
-    [Dependency] private Asswipe.Shared.Systems.Body.FluidSystem _fluids = default!;
+    [Dependency] private FluidSystem _fluids = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -52;

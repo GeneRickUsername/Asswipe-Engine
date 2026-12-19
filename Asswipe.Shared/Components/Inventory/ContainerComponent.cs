@@ -1,9 +1,4 @@
-﻿using System.Numerics;
-using Arch.Core;
-using Asswipe.Shared.Prototypes.Combat;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Inventory;
+﻿namespace Asswipe.Shared.Components.Inventory;
 
 /// <summary>
 /// Item slots on an entity (<c>- type: Container</c>): a belt, a bandolier, a backpack. Usually on an armor piece, so the

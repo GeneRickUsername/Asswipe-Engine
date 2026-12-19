@@ -1,7 +1,4 @@
-﻿using Arch.Core.Extensions;
-using Asswipe.Client.Systems.Movement;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Graphics;
+﻿using Asswipe.Client.Systems.Movement;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 

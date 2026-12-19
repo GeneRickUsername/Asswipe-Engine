@@ -1,6 +1,4 @@
-﻿using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Body;
+﻿namespace Asswipe.Shared.Components.Body;
 
 /// <summary>A live fluid container: what is in it now.</summary>
 public sealed class FluidContainer

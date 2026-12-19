@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>How each <see cref="WoundKind"/> bleeds and reaches into the body.</summary>
 public static class WoundRules

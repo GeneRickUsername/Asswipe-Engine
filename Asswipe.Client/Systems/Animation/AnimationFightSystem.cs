@@ -2,7 +2,6 @@ using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
-using Asswipe.Shared.Extensions;
 
 namespace Asswipe.Client.Systems.Animation;
 

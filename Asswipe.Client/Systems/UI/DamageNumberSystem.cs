@@ -4,7 +4,6 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
-using Asswipe.Engine;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -142,8 +141,14 @@ public sealed class DamageNumberSystem : EntitySystem
         float jitter = (step % 2 == 0 ? -1f : 1f) * ((step / 2) + (step == 0 ? 0f : 0.5f)) * 14f;
         _active.Add(new Number
         {
-            Target = first, Other = second, Point = point, Contest = kind, Jitter = jitter,
-            FirstValue = firstValue, SecondValue = secondValue, HideSecond = hideSecond,
+            Target = first,
+            Other = second,
+            Point = point,
+            Contest = kind,
+            Jitter = jitter,
+            FirstValue = firstValue,
+            SecondValue = secondValue,
+            HideSecond = hideSecond,
         });
         Popped++;
     }

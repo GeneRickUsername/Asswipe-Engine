@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Combat;
+﻿namespace Asswipe.Shared.Components.Combat;
 
 /// <summary>Where a knockout is (see <see cref="KnockoutComponent"/>).</summary>
 public enum KnockoutState : byte

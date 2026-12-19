@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.Extensions;
-using Asswipe.Shared.Prototypes;
-using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Shared.Prototypes.Combat;
+﻿using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 

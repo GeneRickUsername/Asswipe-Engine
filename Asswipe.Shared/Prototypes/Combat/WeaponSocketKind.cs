@@ -1,9 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Combat;
+﻿namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>A named anchor on the weapon: where a hand holds it, where a shot leaves, where a magazine seats, and so on.</summary>
 public enum WeaponSocketKind : byte

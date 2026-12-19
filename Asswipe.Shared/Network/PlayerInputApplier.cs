@@ -1,10 +1,10 @@
-﻿using Arch.Core.Extensions;
+﻿using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
-using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Components.Weapons;
-using System.Numerics;
+using Asswipe.Shared.Network.Messages;
 
 namespace Asswipe.Shared.Network;
 

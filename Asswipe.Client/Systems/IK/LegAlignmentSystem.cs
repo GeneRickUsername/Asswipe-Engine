@@ -1,5 +1,4 @@
 using System.Numerics;
-using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -9,6 +8,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Systems.IK;
+using Asswipe.Shared.Components.Animation;
 
 namespace Asswipe.Client.Systems.IK;
 
@@ -70,13 +70,13 @@ public sealed class LegAlignmentSystem : EntitySystem
 
     private static readonly string[] Sides = { "L", "R" };
 
-    private void Align(Entity rig, string side, IReadOnlyDictionary<string, Asswipe.Shared.Components.Animation.BonePoseSample> rest)
+    private void Align(Entity rig, string side, IReadOnlyDictionary<string, BonePoseSample> rest)
     {
         // Out of a ragdoll the legs are the lying pose's (the recovery snapshot): the constraint grows in as it fades.
         float weight = 1f;
-        if (rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>())
+        if (rig.Has<AnimationFightComponent>())
         {
-            var fight = rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>();
+            var fight = rig.Get<AnimationFightComponent>();
             if (fight.TemporaryRecoveryPose != null) { float w = Math.Clamp(fight.Weight, 0f, 1f); weight = 1f - w * w * (3f - 2f * w); }
         }
         if (!_names.TryGetValue("thigh." + side, out var thigh) || !_names.TryGetValue("shin." + side, out var shin)

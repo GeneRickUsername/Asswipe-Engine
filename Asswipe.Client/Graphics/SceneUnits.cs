@@ -1,6 +1,5 @@
 using System.Numerics;
 using Asswipe.Client.Graphics.Buffers;
-using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Assimp;
 
 namespace Asswipe.Client.Graphics;

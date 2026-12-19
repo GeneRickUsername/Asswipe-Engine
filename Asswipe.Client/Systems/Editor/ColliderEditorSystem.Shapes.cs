@@ -2,9 +2,9 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Engine;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.YAML;
@@ -163,7 +163,11 @@ public sealed partial class ColliderEditorSystem
     {
         var def = new BoneColliderDefinition
         {
-            Shape = kind, Size = new Vector3(0.5f), Radius = 0.25f, Length = 0.5f, MassFraction = 1f,
+            Shape = kind,
+            Size = new Vector3(0.5f),
+            Radius = 0.25f,
+            Length = 0.5f,
+            MassFraction = 1f,
             Offset = _set.Colliders.Count == 0 ? Vector3.Zero : new Vector3(0.1f * _set.Colliders.Count, 0f, 0f)
         };
         _set.Colliders.Add(def);

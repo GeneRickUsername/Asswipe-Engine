@@ -9,6 +9,9 @@ using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.AI;
 
 namespace Asswipe.Client.Systems.IK;
 
@@ -21,7 +24,7 @@ namespace Asswipe.Client.Systems.IK;
 /// </summary>
 public sealed partial class ProceduralLocomotionSystem
 {
-    [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnimation = default!;
+    [Dependency] private AttackAnimationSystem _attackAnimation = default!;
 
     private readonly RigMap<Vector3> _look = new();
 
@@ -67,9 +70,9 @@ public sealed partial class ProceduralLocomotionSystem
             if (aim.Initialized && FabrikSolver.IsFinite(aim.Direction) && aim.Direction.LengthSquared() > 0.5f) wanted = Vector3.Normalize(aim.Direction);
         }
         // Close to another character, the head turns to face their head (TargetAwarenessSystem picks them).
-        if (rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
+        if (rig.Has<CombatMovementComponent>())
         {
-            var mv = rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+            var mv = rig.Get<CombatMovementComponent>();
             if (mv.HasLookTarget)
             {
                 Vector3 toHead = (mv.LookTarget - headPos).ToFloat();
@@ -80,9 +83,9 @@ public sealed partial class ProceduralLocomotionSystem
         // A brain looks where it is looking (AiComponent.Look: its scan, or the enemy it turns to), with the head turned
         // well round from the pelvis; the torso takes half of it (LookAnimationSystem), the body stays put.
         float maxYaw = settings.MaxYaw;
-        if (rig.Has<Asswipe.Shared.Components.AI.AiComponent>())
+        if (rig.Has<AiComponent>())
         {
-            var ai = rig.Get<Asswipe.Shared.Components.AI.AiComponent>();
+            var ai = rig.Get<AiComponent>();
             if (ai.Look.LengthSquared() > 0.5f && FabrikSolver.IsFinite(ai.Look))
             {
                 Vector3 look = Vector3.Normalize(ai.Look);
@@ -144,10 +147,10 @@ public sealed partial class ProceduralLocomotionSystem
     /// <summary>The rise (tan of the pitch) toward the brain's target's head, or 0.</summary>
     private static float mvLookRise(Entity rig, Vector3D<double> headPos)
     {
-        var ai = rig.Get<Asswipe.Shared.Components.AI.AiComponent>();
+        var ai = rig.Get<AiComponent>();
         if (ai.Target == Entity.Null || !SkeletonHierarchy.IsAlive(ai.Target) || !ai.Target.Has<TransformComponent>()) return 0f;
-        if (!rig.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>()) return 0f;
-        var mv = rig.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+        if (!rig.Has<CombatMovementComponent>()) return 0f;
+        var mv = rig.Get<CombatMovementComponent>();
         if (!mv.HasLookTarget) return 0f;
         Vector3 d = (mv.LookTarget - headPos).ToFloat();
         Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Get<TransformComponent>().Rotation);

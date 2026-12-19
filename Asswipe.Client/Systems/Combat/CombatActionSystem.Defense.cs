@@ -2,11 +2,9 @@
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
-using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;

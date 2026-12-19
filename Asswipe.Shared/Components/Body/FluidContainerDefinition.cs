@@ -1,6 +1,4 @@
-﻿using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Body;
+﻿namespace Asswipe.Shared.Components.Body;
 
 /// <summary>One fluid container of a body plan, as authored (<see cref="FluidContainersComponent.Containers"/>).</summary>
 public sealed class FluidContainerDefinition

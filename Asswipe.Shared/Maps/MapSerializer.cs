@@ -1,8 +1,7 @@
-using Asswipe.Shared.Components.Movement;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
-using Asswipe.Shared.YAML;
+using Asswipe.Shared.Components.Movement;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 using static Asswipe.Shared.YAML.PrototypeFileWriter;

@@ -1,6 +1,5 @@
 using System.Reflection;
 using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.BufferedDeserialization;
 using YamlDotNet.Serialization.BufferedDeserialization.TypeDiscriminators;
 
 namespace Asswipe.Shared.YAML;

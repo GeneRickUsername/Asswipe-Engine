@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Physics;
+﻿namespace Asswipe.Shared.Prototypes.Physics;
 
 public enum RagdollJointKind : byte
 {

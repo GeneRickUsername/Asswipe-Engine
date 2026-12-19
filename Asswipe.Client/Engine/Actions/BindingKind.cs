@@ -1,6 +1,4 @@
-﻿using Silk.NET.Input;
-
-namespace Asswipe.Client.Engine.Actions;
+﻿namespace Asswipe.Client.Engine.Actions;
 
 public enum BindingKind : byte
 {

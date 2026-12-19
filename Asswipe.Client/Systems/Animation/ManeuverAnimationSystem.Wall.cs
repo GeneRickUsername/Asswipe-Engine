@@ -1,15 +1,13 @@
 using System.Numerics;
-using Silk.NET.Maths;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Extensions;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Animation;
 

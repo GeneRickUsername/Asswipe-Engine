@@ -1,10 +1,4 @@
-﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Client.Engine;
-using Asswipe.Client.Managers;
-using Asswipe.Shared.Components.UI;
-using Asswipe.Shared.Engine;
-using Silk.NET.Input;
+﻿using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.UI.DevTools;
 

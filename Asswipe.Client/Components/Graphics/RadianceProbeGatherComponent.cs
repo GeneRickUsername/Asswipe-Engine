@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Engine;
-
-namespace Asswipe.Client.Components.Graphics;
+﻿namespace Asswipe.Client.Components.Graphics;
 
 // Fixed struct - zero pointers or managed references
 public unsafe struct RadianceProbeGatherComponent : IComponent

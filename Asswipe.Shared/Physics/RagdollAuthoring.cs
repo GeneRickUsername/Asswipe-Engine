@@ -4,7 +4,6 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
@@ -308,13 +307,26 @@ public static class RagdollAuthoring
 
     public static BoneColliderDefinition Clone(BoneColliderDefinition b) => new()
     {
-        Bone = b.Bone, Shape = b.Shape, Radius = b.Radius, Length = b.Length, Size = b.Size, Offset = b.Offset, Rotation = b.Rotation,
-        Scale = b.Scale, MassFraction = b.MassFraction, Zone = b.Zone,
+        Bone = b.Bone,
+        Shape = b.Shape,
+        Radius = b.Radius,
+        Length = b.Length,
+        Size = b.Size,
+        Offset = b.Offset,
+        Rotation = b.Rotation,
+        Scale = b.Scale,
+        MassFraction = b.MassFraction,
+        Zone = b.Zone,
         Joint = new BoneJointDefinition
         {
-            Kind = b.Joint.Kind, SwingLimitDegrees = b.Joint.SwingLimitDegrees, TwistMinDegrees = b.Joint.TwistMinDegrees,
-            TwistMaxDegrees = b.Joint.TwistMaxDegrees, HingeAxis = b.Joint.HingeAxis, HingeMinDegrees = b.Joint.HingeMinDegrees,
-            HingeMaxDegrees = b.Joint.HingeMaxDegrees, Strength = b.Joint.Strength
+            Kind = b.Joint.Kind,
+            SwingLimitDegrees = b.Joint.SwingLimitDegrees,
+            TwistMinDegrees = b.Joint.TwistMinDegrees,
+            TwistMaxDegrees = b.Joint.TwistMaxDegrees,
+            HingeAxis = b.Joint.HingeAxis,
+            HingeMinDegrees = b.Joint.HingeMinDegrees,
+            HingeMaxDegrees = b.Joint.HingeMaxDegrees,
+            Strength = b.Joint.Strength
         }
     };
 }

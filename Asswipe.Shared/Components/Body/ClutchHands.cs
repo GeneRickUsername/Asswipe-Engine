@@ -1,8 +1,4 @@
-﻿using Arch.Core.Extensions;
-using System.Numerics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Body;
+﻿namespace Asswipe.Shared.Components.Body;
 
 /// <summary>Which hands hold a wound.</summary>
 [Flags]

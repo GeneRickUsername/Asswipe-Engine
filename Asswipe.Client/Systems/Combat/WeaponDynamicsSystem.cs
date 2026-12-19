@@ -1,10 +1,9 @@
 using System.Numerics;
-using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.Physics;
 using BepuPhysics;
+using Asswipe.Shared.Prototypes.Physics;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -107,7 +106,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
         {
             int group = _ragdolls.GroupOf(e);
             if (group == 0) group = _bepu.AllocateCollisionGroup();
-            var def = new Asswipe.Shared.Prototypes.Physics.BoneColliderDefinition { Shape = Asswipe.Shared.Prototypes.Physics.ColliderShapeKind.Sphere, Radius = MathF.Max(0.03f, radius) };
+            var def = new BoneColliderDefinition { Shape = Asswipe.Shared.Prototypes.Physics.ColliderShapeKind.Sphere, Radius = MathF.Max(0.03f, radius) };
             b.Phys = _bepu.AddColliderBody(def, new RigidPose(tip, Quaternion.Identity), mass, false, group, 0.02f, collisionMember: -1);
             b.Tether = _bepu.AddTether(b.Phys.Handle, Vector3.Zero, tip, mass * 600f, profile.F);
             b.Anchor = tip;

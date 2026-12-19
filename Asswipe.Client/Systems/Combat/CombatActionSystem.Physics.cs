@@ -1,16 +1,14 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
-using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
-using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Physics;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -162,5 +160,5 @@ public sealed partial class CombatActionSystem
     }
 
     private static float MassOf(Entity e) =>
-        e.IsAlive() && e.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>() ? e.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>().Mass : 75f;
+        e.IsAlive() && e.Has<CombatMovementComponent>() ? e.Get<CombatMovementComponent>().Mass : 75f;
 }

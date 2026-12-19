@@ -1,5 +1,4 @@
-﻿using Asswipe.Shared.YAML;
-using Silk.NET.Vulkan;
+﻿using Silk.NET.Vulkan;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Prototypes;

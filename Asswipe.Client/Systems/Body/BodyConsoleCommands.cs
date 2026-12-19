@@ -3,8 +3,8 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.Client.Systems.Body;
 
@@ -21,7 +21,7 @@ public sealed class BodyConsoleCommands : EntitySystem
     [Dependency] private CirculationSystem _circulation = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private DamageSystem _damage = default!;
-    [Dependency] private Asswipe.Shared.Systems.Body.FluidSystem _fluids = default!;
+    [Dependency] private FluidSystem _fluids = default!;
 
     public override void RegisterSystem()
     {

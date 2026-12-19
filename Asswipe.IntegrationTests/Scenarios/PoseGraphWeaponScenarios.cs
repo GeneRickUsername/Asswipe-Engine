@@ -5,8 +5,6 @@ using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Engine;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 

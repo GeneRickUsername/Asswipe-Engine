@@ -6,11 +6,10 @@ using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Events.Animation;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Engine.Extensions;
-using Silk.NET.Maths;
+using Asswipe.Shared.Components.Bones;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -433,8 +432,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         bool stance = move.SquaredUp && move.Crouch <= move.CombatStanceCrouch + 0.05f;
         bool low = move.Crouch > 0.05f && !stance;
         // Out of a ragdoll the limbs are the lying pose's at once (no ground placement pulling the feet to it mid blend).
-        bool recovering = rig.Has<Asswipe.Shared.Components.Animation.AnimationFightComponent>()
-            && rig.Get<Asswipe.Shared.Components.Animation.AnimationFightComponent>().TemporaryRecoveryPose != null;
+        bool recovering = rig.Has<AnimationFightComponent>()
+            && rig.Get<AnimationFightComponent>().TemporaryRecoveryPose != null;
         float step = ev.DeltaTime / MathF.Max(0.01f, PoseLockTime);
         Dictionary<string, Entity>? bones = null;
 
@@ -483,10 +482,10 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>The rig's root bone (the hips' top-most bone parent under the rig).</summary>
     private Entity RootBone(Entity rig)
     {
-        if (rig.Has<Asswipe.Shared.Components.Bones.SkeletonComponent>())
+        if (rig.Has<SkeletonComponent>())
         {
-            Entity root = rig.Get<Asswipe.Shared.Components.Bones.SkeletonComponent>().RootBone;
-            if (SkeletonHierarchy.IsAlive(root) && root.Has<Asswipe.Shared.Components.Bones.BoneComponent>()) return root;
+            Entity root = rig.Get<SkeletonComponent>().RootBone;
+            if (SkeletonHierarchy.IsAlive(root) && root.Has<BoneComponent>()) return root;
         }
         return Bones(rig).TryGetValue("hips", out var hips) ? hips : Entity.Null;
     }

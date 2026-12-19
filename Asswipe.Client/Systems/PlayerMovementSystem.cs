@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Engine.Extensions;
@@ -7,6 +7,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
 
 namespace Asswipe.Client.Systems;
 
@@ -24,7 +25,7 @@ public sealed partial class PlayerMovementSystem : EntitySystem
     // Characters with CombatMovement are driven by CombatMovementSystem (lanes, tank controls, wall runs) instead.
     private readonly QueryDescription _playerQueryDesc = new QueryDescription()
         .WithAll<PlayerComponent, TransformComponent>()
-        .WithNone<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+        .WithNone<CombatMovementComponent>();
 
     // Route execution to your standard Main phase in SystemRegistry
     public override ExecutionPhase Phase => ExecutionPhase.Main;

@@ -1,9 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Combat;
+﻿namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>What a part of the weapon model does in the action loop.</summary>
 public enum WeaponPartRole : byte

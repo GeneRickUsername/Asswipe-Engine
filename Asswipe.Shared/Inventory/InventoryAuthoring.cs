@@ -107,7 +107,12 @@ public static class InventoryAuthoring
 
     public static ContainerSlot Clone(ContainerSlot s) => new()
     {
-        Name = s.Name, Position = s.Position, Rotation = s.Rotation, Accepts = s.Accepts.ToList(), OneHandedOnly = s.OneHandedOnly, Hand = s.Hand
+        Name = s.Name,
+        Position = s.Position,
+        Rotation = s.Rotation,
+        Accepts = s.Accepts.ToList(),
+        OneHandedOnly = s.OneHandedOnly,
+        Hand = s.Hand
     };
 
     // =========================================================================================================

@@ -1,5 +1,3 @@
-using System;
-
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Graphics.Vulkan;

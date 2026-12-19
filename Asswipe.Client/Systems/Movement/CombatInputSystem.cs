@@ -1,13 +1,16 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Weapons;
-using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Body;
 
 namespace Asswipe.Client.Systems.Movement;
 
@@ -26,14 +29,14 @@ namespace Asswipe.Client.Systems.Movement;
 public sealed class CombatInputSystem : EntitySystem
 {
     [Dependency] private AimCameraSystem _aimCamera = default!;
-    [Dependency] private Asswipe.Client.Systems.Combat.HitReactionSystem _hitReactions = default!;
+    [Dependency] private HitReactionSystem _hitReactions = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -75;
 
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent>();
-    private readonly QueryDescription _combatCameras = new QueryDescription().WithAll<Asswipe.Shared.Components.Graphics.CameraComponent, CombatCameraComponent>();
+    private readonly QueryDescription _combatCameras = new QueryDescription().WithAll<CameraComponent, CombatCameraComponent>();
 
     /// <summary>Read the keyboard even without an active combat camera (tests, custom cameras).</summary>
     public bool AlwaysRead;
@@ -41,7 +44,7 @@ public sealed class CombatInputSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         bool combatCamera = AlwaysRead;
-        Core.World.Query(in _combatCameras, (ref Asswipe.Shared.Components.Graphics.CameraComponent c) => combatCamera |= c.IsActive);
+        Core.World.Query(in _combatCameras, (ref CameraComponent c) => combatCamera |= c.IsActive);
         combatCamera |= _aimCamera.Active;
         if (!combatCamera) return; // the dev fly camera owns WASD
         bool ragdollKey = !Input.IsKeyboardCapturedByUi && InputActions.IsPressed(GameAction.Ragdoll);
@@ -63,7 +66,7 @@ public sealed class CombatInputSystem : EntitySystem
                 }
             }
             if (e.Has<FirearmComponent>()) ReadFirearm(e);
-            if (pressKey && e.Has<Asswipe.Shared.Components.Body.CirculationComponent>())
+            if (pressKey && e.Has<CirculationComponent>())
             {
                 // A hand on the wound: it cannot swing or guard at the same time.
                 Asswipe.Client.Systems.Body.CirculationSystem.PressWound(e);

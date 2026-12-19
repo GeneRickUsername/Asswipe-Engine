@@ -1,16 +1,6 @@
 ﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Components.Networking;
-using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Combat;
-using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
 

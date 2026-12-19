@@ -1,6 +1,5 @@
 ﻿using System.Numerics;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Combat;
 

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -12,11 +13,10 @@ using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Physics;
 using Asswipe.Shared.Movement;
+using Asswipe.Shared.Physics;
 using Asswipe.Systems.Physics;
-using Silk.NET.Maths;
-using Asswipe.Client.Systems.Animation;
+using Asswipe.Shared.Components.IK;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -117,7 +117,7 @@ public sealed class HitReactionSystem : EntitySystem
 
         // All structural changes before any component ref is taken (adding a component moves the entity's storage).
         if (!target.Has<HitReactionComponent>()) AddComponent(target, new HitReactionComponent());
-        if (!target.Has<AnimatedRigComponent>() && !target.Has<AnimationComponent>() && !target.Has<Asswipe.Shared.Components.IK.ProceduralLocomotionComponent>())
+        if (!target.Has<AnimatedRigComponent>() && !target.Has<AnimationComponent>() && !target.Has<ProceduralLocomotionComponent>())
             AddComponent(target, new AnimatedRigComponent()); // the flinch OverlayAdditive stage needs the rig to be evaluated
         if (target.Has<RagdollComponent>() && !target.Has<AnimationFightComponent>())
             AddComponent(target, new AnimationFightComponent()); // ragdoll recovery snapshots blend through it
@@ -553,8 +553,8 @@ public sealed class HitReactionSystem : EntitySystem
             return false;
         }
 
-        bool outCold = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().Unconscious;
-        bool hurt = entity.Has<Asswipe.Shared.Components.Body.NerveComponent>() && entity.Get<Asswipe.Shared.Components.Body.NerveComponent>().InPain;
+        bool outCold = entity.Has<NerveComponent>() && entity.Get<NerveComponent>().Unconscious;
+        bool hurt = entity.Has<NerveComponent>() && entity.Get<NerveComponent>().InPain;
         // Both feet on the floor, not mid-step, not in pain or out, and the centre of mass slow enough: it stops fighting the
         // push and blends back to its idle/combat stance (ExitRagdoll's animation drive), wherever the CoM is over the feet.
         float horizontal = new Vector2(m.CoMVelocity.X, m.CoMVelocity.Z).Length();

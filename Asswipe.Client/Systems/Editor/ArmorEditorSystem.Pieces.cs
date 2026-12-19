@@ -16,6 +16,7 @@ using Asswipe.Shared.YAML;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using PieceRow = Asswipe.Client.Systems.UI.PropertyTable.Row;
+using Asswipe.Shared.Components.UI;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -799,7 +800,7 @@ public sealed partial class ArmorEditorSystem
         SetText(_modeButton, _pieceMode ? "Edit: pieces" : "Edit: profile");
         SetText(_gizmoSpaceButton, Gizmo.Local ? "Axes: panel" : "Axes: piece");
         foreach (var w in _profileOnly)
-            if (w.IsAlive() && w.Has<Asswipe.Shared.Components.UI.WidgetComponent>()) w.Get<Asswipe.Shared.Components.UI.WidgetComponent>().Visible = !_pieceMode;
+            if (w.IsAlive() && w.Has<WidgetComponent>()) w.Get<WidgetComponent>().Visible = !_pieceMode;
         SetText(_pieceLabel, HasPiece
             ? $"{_pieceId}{(_pieceDirty ? " *" : "")}  {(_panel >= 0 ? $"{_panel + 1}/{Piece.Panels.Count} {CurrentPanel!.Name}" : $"-/{Piece.Panels.Count}")}"
             : "(no piece)");

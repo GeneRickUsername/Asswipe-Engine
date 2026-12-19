@@ -221,7 +221,11 @@ public sealed class PoseGraph
         string into = kind == PoseGraphEdgeKind.Return ? $"back to {target.Name} when nothing is pressed" : $"into {target.Name} ({target.Stage})";
         Edges.Add(new PoseGraphEdge
         {
-            Index = Edges.Count, From = from, To = to, Kind = kind, Time = time,
+            Index = Edges.Count,
+            From = from,
+            To = to,
+            Kind = kind,
+            Time = time,
             Breakdown = $"{into}: {time:0.00} s{(own ? " (this pose's own time for it)" : "")}",
         });
     }

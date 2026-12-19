@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Inventory;
+﻿namespace Asswipe.Shared.Prototypes.Inventory;
 
 /// <summary>An item in one slot of a worn container.</summary>
 public sealed class InventoryItemEntry

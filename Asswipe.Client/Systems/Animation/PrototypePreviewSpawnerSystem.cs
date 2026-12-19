@@ -1,9 +1,4 @@
-﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Bones;
-using Asswipe.Shared.Engine;
-using Silk.NET.Maths;
+﻿using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.Animation;
 

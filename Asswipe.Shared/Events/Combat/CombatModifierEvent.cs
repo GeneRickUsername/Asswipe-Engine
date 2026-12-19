@@ -1,5 +1,3 @@
-using Arch.Core;
-
 namespace Asswipe.Shared.Events.Combat;
 
 /// <summary>

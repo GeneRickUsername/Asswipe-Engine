@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>How a hit delivers its energy; picks the penetration rule in <see cref="DamageModel"/>.</summary>
 public enum DamageType : byte

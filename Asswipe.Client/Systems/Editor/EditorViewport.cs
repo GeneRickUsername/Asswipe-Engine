@@ -9,13 +9,14 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.IK;
-using Asswipe.Shared.Components.Physics;
-using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.YAML;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Physics;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -68,8 +69,8 @@ public sealed class EditorViewport
     {
         Origin = fallback;
         double best = double.MaxValue;
-        var query = new QueryDescription().WithAll<Asswipe.Shared.Components.Planet.PlanetComponent, TransformComponent>();
-        _owner.Core.World.Query(in query, (ref Asswipe.Shared.Components.Planet.PlanetComponent planet, ref TransformComponent transform) =>
+        var query = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+        _owner.Core.World.Query(in query, (ref PlanetComponent planet, ref TransformComponent transform) =>
         {
             var center = transform.WorldMatrix.GetTranslation();
             if (center.LengthSquared < 1e-6) center = transform.Position;
@@ -212,8 +213,8 @@ public sealed class EditorViewport
         if (e.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(e);
         if (e.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(e);
         if (e.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(e);
-        if (e.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>())
-            _owner.RemoveComponent<Asswipe.Shared.Components.Movement.CombatMovementComponent>(e);
+        if (e.Has<CombatMovementComponent>())
+            _owner.RemoveComponent<CombatMovementComponent>(e);
         if (e.Has<FabrikChainSourceComponent>())
         {
             ref var source = ref e.Get<FabrikChainSourceComponent>();
@@ -354,7 +355,7 @@ public sealed class EditorViewport
     }
 
     /// <summary>Outline of a bone collider (rings, edges or great circles depending on the shape).</summary>
-    public void Collider(Entity parent, BoneColliderDefinition def, in Asswipe.Shared.Physics.ColliderPose pose, Vector4 color, bool detailed)
+    public void Collider(Entity parent, BoneColliderDefinition def, in ColliderPose pose, Vector4 color, bool detailed)
     {
         Vector3 ax = Vector3.Transform(Vector3.UnitX, pose.Rotation);
         Vector3 ay = Vector3.Transform(Vector3.UnitY, pose.Rotation);

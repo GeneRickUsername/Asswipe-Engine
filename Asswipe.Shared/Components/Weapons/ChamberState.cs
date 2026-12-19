@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Weapons;
+﻿namespace Asswipe.Shared.Components.Weapons;
 
 /// <summary>What sits in the chamber.</summary>
 public enum ChamberState : byte

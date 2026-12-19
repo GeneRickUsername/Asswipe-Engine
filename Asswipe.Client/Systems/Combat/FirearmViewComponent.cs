@@ -1,20 +1,7 @@
 ﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Client.Systems.Maps;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Extensions;
-using Silk.NET.Maths;
-using Asswipe.Shared.Components.IK;
-using Asswipe.Shared.Components.Mesh;
-using Asswipe.Shared.Components.Player;
-using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.Weapons;
 
 namespace Asswipe.Client.Systems.Combat;
 

@@ -119,15 +119,15 @@ public static class SurfaceTextureGenerator
     {
         var data = new byte[size * size * 4];
         for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-        {
-            Vector4 c = Vector4.Clamp(texel((x + 0.5f) / size, (y + 0.5f) / size), Vector4.Zero, Vector4.One);
-            int i = (y * size + x) * 4;
-            data[i + 0] = (byte)(c.X * 255f + 0.5f);
-            data[i + 1] = (byte)(c.Y * 255f + 0.5f);
-            data[i + 2] = (byte)(c.Z * 255f + 0.5f);
-            data[i + 3] = (byte)(c.W * 255f + 0.5f);
-        }
+            for (int x = 0; x < size; x++)
+            {
+                Vector4 c = Vector4.Clamp(texel((x + 0.5f) / size, (y + 0.5f) / size), Vector4.Zero, Vector4.One);
+                int i = (y * size + x) * 4;
+                data[i + 0] = (byte)(c.X * 255f + 0.5f);
+                data[i + 1] = (byte)(c.Y * 255f + 0.5f);
+                data[i + 2] = (byte)(c.Z * 255f + 0.5f);
+                data[i + 3] = (byte)(c.W * 255f + 0.5f);
+            }
         return data;
     }
 
@@ -182,14 +182,14 @@ public static class SurfaceTextureGenerator
         int cx = (int)MathF.Floor(x), cy = (int)MathF.Floor(y);
         float best = 9f;
         for (int oy = -1; oy <= 1; oy++)
-        for (int ox = -1; ox <= 1; ox++)
-        {
-            int gx = cx + ox, gy = cy + oy;
-            float px = gx + Hash(Wrap(gx, period), Wrap(gy, period), seed);
-            float py = gy + Hash(Wrap(gx, period), Wrap(gy, period), seed + 1);
-            float d = (px - x) * (px - x) + (py - y) * (py - y);
-            if (d < best) best = d;
-        }
+            for (int ox = -1; ox <= 1; ox++)
+            {
+                int gx = cx + ox, gy = cy + oy;
+                float px = gx + Hash(Wrap(gx, period), Wrap(gy, period), seed);
+                float py = gy + Hash(Wrap(gx, period), Wrap(gy, period), seed + 1);
+                float d = (px - x) * (px - x) + (py - y) * (py - y);
+                if (d < best) best = d;
+            }
         return Math.Clamp(MathF.Sqrt(best), 0f, 1f);
     }
 }

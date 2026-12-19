@@ -95,7 +95,10 @@ public static class WeaponActions
 
     public static WeaponDefinitionPrototype Clone(WeaponDefinitionPrototype d) => new()
     {
-        ID = d.ID, Preview = d.Preview, HandBone = d.HandBone, SupportBone = d.SupportBone,
+        ID = d.ID,
+        Preview = d.Preview,
+        HandBone = d.HandBone,
+        SupportBone = d.SupportBone,
         Function = (WeaponFunction)CloneShallow(d.Function),
         Sockets = d.Sockets.Select(s => new WeaponSocketDefinition { Name = s.Name, Kind = s.Kind, Position = s.Position, Rotation = s.Rotation }).ToList(),
         Parts = d.Parts.Select(p => new WeaponPartDefinition { Name = p.Name, Role = p.Role, Position = p.Position, Rotation = p.Rotation, Size = p.Size, Color = p.Color }).ToList(),
@@ -103,19 +106,32 @@ public static class WeaponActions
         BlockRails = d.BlockRails.ToList(),
         HitShapes = d.HitShapes.Select(h => new WeaponHitShape { Name = h.Name, From = h.From, To = h.To, Radius = h.Radius, Damage = h.Damage, Wound = h.Wound }).ToList(),
         Holster = d.Holster,
-        Model = d.Model, ModelPosition = d.ModelPosition, ModelRotation = d.ModelRotation, ModelScale = d.ModelScale,
+        Model = d.Model,
+        ModelPosition = d.ModelPosition,
+        ModelRotation = d.ModelRotation,
+        ModelScale = d.ModelScale,
     };
 
     public static WeaponActionDefinition Clone(WeaponActionDefinition a) => new()
     {
-        Name = a.Name, Step = a.Step, OnFire = a.OnFire, Loop = a.Loop, Duration = a.Duration,
+        Name = a.Name,
+        Step = a.Step,
+        OnFire = a.OnFire,
+        Loop = a.Loop,
+        Duration = a.Duration,
         Keys = a.Keys.Select(Clone).ToList(),
     };
 
     public static WeaponActionKey Clone(WeaponActionKey k) => new()
     {
-        Time = k.Time, Slide = k.Slide, Hammer = k.Hammer, Cant = k.Cant, Magazine = k.Magazine, Draw = k.Draw,
-        Support = k.Support, Event = k.Event,
+        Time = k.Time,
+        Slide = k.Slide,
+        Hammer = k.Hammer,
+        Cant = k.Cant,
+        Magazine = k.Magazine,
+        Draw = k.Draw,
+        Support = k.Support,
+        Event = k.Event,
     };
 
     private static object CloneShallow(object o) =>

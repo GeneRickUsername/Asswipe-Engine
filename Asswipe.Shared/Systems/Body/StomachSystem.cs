@@ -1,6 +1,6 @@
 using Arch.Core.Extensions;
-using Asswipe.Shared.Engine;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
 
 namespace Asswipe.Shared.Systems.Body;

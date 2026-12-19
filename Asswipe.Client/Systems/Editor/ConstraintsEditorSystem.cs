@@ -4,7 +4,6 @@ using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
-using Prop = Asswipe.Client.Systems.UI.PropertyTable.Row;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
@@ -15,6 +14,8 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Systems.IK;
 using Silk.NET.Maths;
+using Prop = Asswipe.Client.Systems.UI.PropertyTable.Row;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -138,7 +139,7 @@ public sealed class ConstraintsEditorSystem : EntitySystem
     public bool Paused => _paused;
     public string StatusText => _statusText;
     public bool Dirty => _dirty;
-    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
+    public OverlayPen OverlayPen => _view.Pen;
     /// <summary>The solver's record of the selected chain's latest solve (null before the first).</summary>
     public FABRIKSolverSystem.ChainSolveRecord? Record => _solver.WatchedRig == _view?.Preview && _solver.WatchedChains.Count > 0 ? _solver.WatchedChains[0] : null;
 

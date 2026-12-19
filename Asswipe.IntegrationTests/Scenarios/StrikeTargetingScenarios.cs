@@ -7,6 +7,7 @@ using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
@@ -16,7 +17,6 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
-using Asswipe.Shared.Animation;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
@@ -48,9 +48,19 @@ public static class StrikeTargetingScenarios
 
     static AttackDefinition Variant(AttackDefinition of, string name, string? aim, string? pose = null) => new()
     {
-        Name = name, Stage = PoseStage.Strike, Pose = pose ?? of.Pose.Id!, Limb = of.Limb, Aim = aim,
-        Time = of.Time, Hold = of.Hold, SpeedScale = of.SpeedScale, DamageScale = of.DamageScale,
-        Power = of.Power, Zone = of.Zone, BodyShare = of.BodyShare, Next = new List<string>(),
+        Name = name,
+        Stage = PoseStage.Strike,
+        Pose = pose ?? of.Pose.Id!,
+        Limb = of.Limb,
+        Aim = aim,
+        Time = of.Time,
+        Hold = of.Hold,
+        SpeedScale = of.SpeedScale,
+        DamageScale = of.DamageScale,
+        Power = of.Power,
+        Zone = of.Zone,
+        BodyShare = of.BodyShare,
+        Next = new List<string>(),
     };
 
     static string V(Vector3 v) => $"({v.X:0.000}, {v.Y:0.000}, {v.Z:0.000})";

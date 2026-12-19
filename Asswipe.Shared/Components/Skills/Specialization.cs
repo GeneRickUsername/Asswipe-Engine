@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-
-namespace Asswipe.Shared.Components.Skills;
+﻿namespace Asswipe.Shared.Components.Skills;
 
 /// <summary>Attack and defense are additive bonuses; speed shaves 0.10 s off a timer per point.</summary>
 public struct Specialization

@@ -1,10 +1,4 @@
-﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Components.Animation;
-using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Shared.YAML;
-
-namespace Asswipe.Shared.Events.Animation;
+﻿namespace Asswipe.Shared.Events.Animation;
 
 /// <summary>
 /// Layers AnimationEvaluationSystem asks for, in this order, once per rig per frame. Every subscriber filters on

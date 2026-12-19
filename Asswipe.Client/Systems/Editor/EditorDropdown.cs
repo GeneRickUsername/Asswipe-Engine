@@ -1,10 +1,4 @@
-﻿using Arch.Core.Extensions;
-using Asswipe.Client.Engine;
-using Asswipe.Shared.Components.UI;
-using Asswipe.Shared.YAML;
-using System.Numerics;
-
-namespace Asswipe.Client.Systems.Editor;
+﻿namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>One drop-down list: its pooled rows, scroll and where its choices come from.</summary>
 public sealed class EditorDropdown

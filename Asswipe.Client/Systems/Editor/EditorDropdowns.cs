@@ -1,8 +1,8 @@
-﻿using Arch.Core.Extensions;
+﻿using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.YAML;
-using System.Numerics;
 
 namespace Asswipe.Client.Systems.Editor;
 

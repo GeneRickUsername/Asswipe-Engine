@@ -1,5 +1,3 @@
-using System;
-
 namespace Asswipe.Shared.Movement;
 
 /// <summary>

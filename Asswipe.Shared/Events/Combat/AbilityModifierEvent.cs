@@ -1,6 +1,4 @@
-﻿using Arch.Core;
-
-namespace Asswipe.Shared.Events.Combat;
+﻿namespace Asswipe.Shared.Events.Combat;
 
 /// <summary>
 /// Asked before an opposed ability contest is rolled (strength against strength in a bind, agility against agility over a

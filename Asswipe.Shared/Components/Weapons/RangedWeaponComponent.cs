@@ -1,7 +1,4 @@
-﻿using System;
-using System.Numerics;
-using Arch.Core;
-using Silk.NET.Maths;
+﻿using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Components.Weapons;
 

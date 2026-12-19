@@ -1,9 +1,4 @@
-﻿using System.Numerics;
-using System.Text;
-using Asswipe.Shared.Components.Weapons;
-using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-using static Asswipe.Shared.YAML.PrototypeFileWriter;
+﻿using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Weapons;
 

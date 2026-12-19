@@ -5,7 +5,6 @@ using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
-using Buffer = Silk.NET.Vulkan.Buffer;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Client.Graphics.Passes;
@@ -514,11 +513,23 @@ public sealed unsafe class RadianceCascadesPass : EngineClass, IDisposable
         return new Push
         {
             CascadeParams = new Vector4(c.Spacing, c.Start, c.End, top ? 1f : 0f),
-            DimX = c.X, DimY = c.Y, DimZ = c.Z, Directions = c.Directions,
-            BaseX = b.X, BaseY = b.Y, BaseZ = b.Z, FirstRay = (int)c.FirstRay,
+            DimX = c.X,
+            DimY = c.Y,
+            DimZ = c.Z,
+            Directions = c.Directions,
+            BaseX = b.X,
+            BaseY = b.Y,
+            BaseZ = b.Z,
+            FirstRay = (int)c.FirstRay,
             Sky = new Vector4(SkyRadiance, HitAlbedo),
-            ParentX = pc.X, ParentY = pc.Y, ParentZ = pc.Z, ParentDirections = pc.Directions,
-            ParentBaseX = pb.X, ParentBaseY = pb.Y, ParentBaseZ = pb.Z, ParentFirstRay = (int)pc.FirstRay,
+            ParentX = pc.X,
+            ParentY = pc.Y,
+            ParentZ = pc.Z,
+            ParentDirections = pc.Directions,
+            ParentBaseX = pb.X,
+            ParentBaseY = pb.Y,
+            ParentBaseZ = pb.Z,
+            ParentFirstRay = (int)pc.FirstRay,
             Extra = new Vector4(pc.Spacing, listCount, i, listOffset)
         };
     }

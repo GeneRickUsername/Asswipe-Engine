@@ -1,4 +1,3 @@
-using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;

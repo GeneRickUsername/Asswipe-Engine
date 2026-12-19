@@ -1,5 +1,6 @@
-﻿using Arch.Core.Extensions;
+using Arch.Core.Extensions;
 using YamlDotNet.Serialization;
+using Asswipe.Shared.Prototypes.Physics;
 
 namespace Asswipe.Shared.Components.Body;
 
@@ -78,7 +79,7 @@ public struct LimbConditionComponent : IComponent
     public readonly float Limp => MathF.Abs(Function(Limb.LegL) - Function(Limb.LegR)) / MathF.Max(0.01f, 1f - MinFunction);
 
     /// <summary>The limb a bone belongs to (by the zone and its .L / .R suffix), or null for the head and trunk.</summary>
-    public static Limb? LimbOf(string bone, Asswipe.Shared.Prototypes.Physics.HitZone zone)
+    public static Limb? LimbOf(string bone, HitZone zone)
     {
         bool left = bone.EndsWith(".L", StringComparison.Ordinal);
         bool right = bone.EndsWith(".R", StringComparison.Ordinal);

@@ -8,7 +8,6 @@ using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
-using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 using Vector3 = System.Numerics.Vector3;
 

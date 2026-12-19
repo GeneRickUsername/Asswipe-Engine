@@ -1,9 +1,9 @@
-﻿using Arch.Core.Extensions;
-using Asswipe.Shared.Events.Combat;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.EntityEffects;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -200,7 +200,7 @@ public sealed partial class CombatActionSystem
             _ => (Entity.Null, string.Empty),
         };
         if (who == Entity.Null || Proto.TryIndex<FumbleTablePrototype>(tableId) is not { } table) return;
-        if (table.Pick(roll.FumbleScore) is { } entry) _effects.Apply(entry.Effects, new Asswipe.Shared.EntityEffects.EntityEffectArgs(who));
+        if (table.Pick(roll.FumbleScore) is { } entry) _effects.Apply(entry.Effects, new EntityEffectArgs(who));
     }
 
     /// <summary>Starts the move from the pose the fighter is at to pose <paramref name="index"/>.</summary>

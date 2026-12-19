@@ -1,10 +1,12 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Events.Animation;
 using Silk.NET.Maths;
+using Asswipe.Client.Systems.Combat;
+using Asswipe.Shared.Components;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -16,7 +18,7 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed partial class ManeuverAnimationSystem
 {
-    [Dependency] private Asswipe.Client.Systems.Combat.CombatActionSystem _combatSystem = default!;
+    [Dependency] private CombatActionSystem _combatSystem = default!;
 
     /// <summary>How far (m) the hand sits above the meeting point (so the forearm's middle is on the blow), and in front.</summary>
     public float ForearmHandRise = 0.13f;
@@ -51,7 +53,7 @@ public sealed partial class ManeuverAnimationSystem
     /// <summary>The block's hand or foot goes where its forearm or shin meets the blow (claimed, so the solver takes it there).</summary>
     private void ClaimDefenseLimbs(Entity rig, List<FabrikChainSpec> chains, in PoseEvaluationEvent ev)
     {
-        if (!rig.Has<CombatActionComponent>() || !rig.Has<Asswipe.Shared.Components.TransformComponent>()) return;
+        if (!rig.Has<CombatActionComponent>() || !rig.Has<TransformComponent>()) return;
         ref readonly var a = ref rig.Get<CombatActionComponent>();
         // The attacker in a bind turns its weapon hand so the blade runs from its grip through the bind point.
         if (a.Defense is not (AutoDefense.Intercept or AutoDefense.Check) || a.DefendWeight <= 1e-3f) return;
@@ -60,7 +62,7 @@ public sealed partial class ManeuverAnimationSystem
         float w = Math.Clamp(a.DefendWeight, 0f, 1f);
         bool arm = a.Defense == AutoDefense.Intercept;
         string limb = arm ? (a.DefendSide > 0f ? "hand.L" : "hand.R") : (a.DefendSide > 0f ? "foot.L" : "foot.R");
-        var t = rig.Get<Asswipe.Shared.Components.TransformComponent>();
+        var t = rig.Get<TransformComponent>();
         Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, t.Rotation));
         Vector3 ahead = -a.DefendDirection;
         ahead -= up * Vector3.Dot(ahead, up);

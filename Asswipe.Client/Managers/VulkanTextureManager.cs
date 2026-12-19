@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Vulkan;
-using Asswipe.Engine;
 using Silk.NET.Vulkan;
 using StbImageSharp;
 using StbImageWriteSharp;

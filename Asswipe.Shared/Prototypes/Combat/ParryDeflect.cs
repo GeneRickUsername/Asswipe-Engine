@@ -1,12 +1,4 @@
-﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Combat;
-using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Shared.Prototypes.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Combat;
+﻿namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>Which way a block turns a parried blow's weapon off its line.</summary>
 public enum ParryDeflect : byte

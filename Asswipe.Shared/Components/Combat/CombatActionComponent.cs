@@ -1,4 +1,6 @@
-﻿using YamlDotNet.Serialization;
+using YamlDotNet.Serialization;
+using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Combat;
 
 namespace Asswipe.Shared.Components.Combat;
 
@@ -34,13 +36,13 @@ public struct CombatActionComponent : IComponent
     /// <summary>The guard coming up, 0..1 (at the defender's agility); a block counts only once it is up.</summary>
     [YamlIgnore] public float GuardRaise;
     /// <summary>Move-map input pressed during a move, picked from its links when it can chain.</summary>
-    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveInput QueuedInput;
-    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.MoveDirection QueuedDirection;
-    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackHeight? QueuedHeight;
+    [YamlIgnore] public MoveInput QueuedInput;
+    [YamlIgnore] public MoveDirection QueuedDirection;
+    [YamlIgnore] public AttackHeight? QueuedHeight;
     /// <summary>The vital spot the current strike was matched to (the one nearest a strike point when it was thrown), and
     /// that point's band. Null: the strike aims at its own spot.</summary>
     [YamlIgnore] public string? AutoSpot;
-    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackHeight AutoBand;
+    [YamlIgnore] public AttackHeight AutoBand;
     /// <summary>Who the current move was thrown at (the nearest opponent when it started; Null when nobody).</summary>
     [YamlIgnore] public Entity StrikeTarget;
     /// <summary>Set by ClinchSystem: in the clinch with someone (only clinch moves are offered then, and only then).</summary>
@@ -95,7 +97,7 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public bool PoseAim;
     /// <summary>The fighter's replicated random stream: moves are drawn from it, so every machine with the same seed picks
     /// the same (the server sets <see cref="Asswipe.Shared.Combat.SharedRandom.Seed"/>; 0 until seeded).</summary>
-    [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
+    [YamlIgnore] public SharedRandom Random;
     /// <summary>The attack/defense roll made when the current strike launched: whether it was rolled, against whom, and whether the blow lands.</summary>
     [YamlIgnore] public bool StrikeRolled, StrikeLands;
     [YamlIgnore] public Entity StrikeDefender;
@@ -123,7 +125,7 @@ public struct CombatActionComponent : IComponent
     /// attacker's bone that blow was thrown with (the limb a light counter goes for).</summary>
     [YamlIgnore] public float CounterWindow;
     [YamlIgnore] public Entity CounterFrom;
-    [YamlIgnore] public Asswipe.Shared.Prototypes.Combat.AttackLimb CounterHand;
+    [YamlIgnore] public AttackLimb CounterHand;
     [YamlIgnore] public string? CounterLimbBone;
     /// <summary>The vital spot (or bone) the current blow aims at instead of its own <c>aim</c> (a counter at a limb).</summary>
     [YamlIgnore] public string? AimOverride;

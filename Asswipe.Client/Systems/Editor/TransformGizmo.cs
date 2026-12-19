@@ -127,7 +127,9 @@ public sealed class TransformGizmo
         EditorViewport.TryMouseRay(out var ro, out var rd);
         switch (handle)
         {
-            case Handle.ScaleX: case Handle.ScaleY: case Handle.ScaleZ:
+            case Handle.ScaleX:
+            case Handle.ScaleY:
+            case Handle.ScaleZ:
                 _axis = ScaleAxis(handle - Handle.ScaleX, _startRot);
                 _startAlong = ClosestAlongAxis(pos, _axis, ro, rd);
                 break;
@@ -135,7 +137,9 @@ public sealed class TransformGizmo
                 EditorViewport.TryProject(pos, out var sc, 100f);
                 _startScreenDist = MathF.Max(4f, Vector2.Distance(Input.MousePosition, sc));
                 break;
-            case Handle.MoveX: case Handle.MoveY: case Handle.MoveZ:
+            case Handle.MoveX:
+            case Handle.MoveY:
+            case Handle.MoveZ:
                 _axis = Axis(handle - Handle.MoveX, _startRot);
                 _startAlong = ClosestAlongAxis(pos, _axis, ro, rd);
                 break;
@@ -159,7 +163,9 @@ public sealed class TransformGizmo
         if (!EditorViewport.TryMouseRay(out var ro, out var rd)) return false;
         switch (Active)
         {
-            case Handle.ScaleX: case Handle.ScaleY: case Handle.ScaleZ:
+            case Handle.ScaleX:
+            case Handle.ScaleY:
+            case Handle.ScaleZ:
             {
                 // Dragging the cube tip twice as far from the centre doubles that axis.
                 float along = ClosestAlongAxis(_startPos, _axis, ro, rd);
@@ -185,7 +191,9 @@ public sealed class TransformGizmo
                 DragScaleFactor = factor;
                 return true;
             }
-            case Handle.MoveX: case Handle.MoveY: case Handle.MoveZ:
+            case Handle.MoveX:
+            case Handle.MoveY:
+            case Handle.MoveZ:
             {
                 float along = ClosestAlongAxis(_startPos, _axis, ro, rd) - _startAlong;
                 if (MoveSnap > 0f) along = MathF.Round(along / MoveSnap) * MoveSnap;

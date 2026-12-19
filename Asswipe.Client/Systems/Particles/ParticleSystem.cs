@@ -1,15 +1,15 @@
-﻿using System.Numerics;
-using Arch.Core.Extensions;
+using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Maps;
-using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Prototypes.Body;
 
 namespace Asswipe.Client.Systems.Particles;
 
@@ -154,7 +154,7 @@ public sealed class ParticleSystem : EntitySystem
         float each = litres < 0f ? SprayDropLitres : litres / count;
         // Blood is the default look; any other fluid sprays in its own colour (a toxin the liver spills).
         Vector4 baseColor = fluid is VenousBlood or ArterialBlood ? DefaultBloodColor
-            : Proto.TryIndex<Asswipe.Shared.Prototypes.Body.FluidPrototype>(fluid) is { } fp ? fp.Color : DefaultBloodColor;
+            : Proto.TryIndex<FluidPrototype>(fluid) is { } fp ? fp.Color : DefaultBloodColor;
 
         for (int i = 0; i < count; i++)
         {

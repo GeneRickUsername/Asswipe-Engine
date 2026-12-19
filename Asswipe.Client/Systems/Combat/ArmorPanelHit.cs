@@ -1,15 +1,5 @@
 ﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Client.Systems.Maps;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Mesh;
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Maps;
-using Asswipe.Shared.Physics;
-using Asswipe.Shared.YAML;
-using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
 

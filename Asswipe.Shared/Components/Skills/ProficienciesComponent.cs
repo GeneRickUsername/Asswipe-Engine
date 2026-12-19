@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-
-namespace Asswipe.Shared.Components.Skills;
+﻿namespace Asswipe.Shared.Components.Skills;
 
 /// <summary>A fighter's proficiencies and specializations (<c>- type: Proficiencies</c>).</summary>
 public struct ProficienciesComponent : IComponent

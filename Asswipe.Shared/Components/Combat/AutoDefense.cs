@@ -1,6 +1,4 @@
-﻿using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Combat;
+﻿namespace Asswipe.Shared.Components.Combat;
 
 /// <summary>What the automatic defence does against an incoming blow.</summary>
 public enum AutoDefense : byte

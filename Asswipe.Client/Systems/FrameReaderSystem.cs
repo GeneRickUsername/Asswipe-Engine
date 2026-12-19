@@ -1,4 +1,3 @@
-using Arch.Core;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;

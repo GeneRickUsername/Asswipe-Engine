@@ -1,6 +1,4 @@
 ﻿using System.Numerics;
-using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.Prototypes.Physics;
 
 namespace Asswipe.Shared.Combat;
 

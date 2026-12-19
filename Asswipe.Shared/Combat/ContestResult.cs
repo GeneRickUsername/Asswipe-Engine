@@ -1,10 +1,4 @@
-﻿using Arch.Core;
-using Arch.Core.Extensions;
-using Asswipe.Engine;
-using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Events.Combat;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>The result of an opposed ability contest.</summary>
 public readonly record struct ContestResult(int ActorRoll, int DefenderRoll)

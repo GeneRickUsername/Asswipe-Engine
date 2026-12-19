@@ -1,5 +1,3 @@
-using Asswipe.Engine;
-
 namespace Asswipe.Shared.Components.Mesh;
 
 /// <summary>

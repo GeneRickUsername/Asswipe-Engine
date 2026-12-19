@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Body;
+﻿namespace Asswipe.Shared.Components.Body;
 
 /// <summary>What an organ does for the body (BodySystem, NerveSystem and CirculationSystem read it).</summary>
 public enum OrganKind : byte

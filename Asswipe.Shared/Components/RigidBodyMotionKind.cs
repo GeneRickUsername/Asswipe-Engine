@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using BepuPhysics;
-
-namespace Asswipe.Shared.Components;
+﻿namespace Asswipe.Shared.Components;
 
 public enum RigidBodyMotionKind : byte
 {

@@ -118,8 +118,12 @@ public sealed class ParticleRenderPass : EngineClass, IDisposable
         DescriptorBufferInfo bufferInfo = new() { Buffer = ParticleSsbo.Handle, Offset = 0, Range = Vk.WholeSize };
         WriteDescriptorSet ssboWrite = new()
         {
-            SType = StructureType.WriteDescriptorSet, DstSet = _set, DstBinding = 0, DescriptorCount = 1,
-            DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bufferInfo
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _set,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.StorageBuffer,
+            PBufferInfo = &bufferInfo
         };
         vk.UpdateDescriptorSets(_vulkan.Device, 1, &ssboWrite, 0, null);
     }

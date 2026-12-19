@@ -43,7 +43,10 @@ public static class ColliderSetAuthoring
 
     public static ColliderSetPrototype Clone(ColliderSetPrototype src) => new()
     {
-        ID = src.ID, Entity = src.Entity, Mass = src.Mass, Friction = src.Friction,
+        ID = src.ID,
+        Entity = src.Entity,
+        Mass = src.Mass,
+        Friction = src.Friction,
         Colliders = src.Colliders.Select(RagdollAuthoring.Clone).ToList()
     };
 

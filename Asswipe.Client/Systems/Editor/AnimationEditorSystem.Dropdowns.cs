@@ -1,7 +1,3 @@
-using Arch.Core.Extensions;
-using Asswipe.Client.Engine;
-using Asswipe.Shared.Components.UI;
-
 namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>

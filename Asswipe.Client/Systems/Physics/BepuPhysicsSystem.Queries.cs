@@ -1,8 +1,8 @@
 ﻿using System.Numerics;
+using Asswipe.Shared.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuPhysics.Trees;
-using Asswipe.Shared.Physics;
 
 namespace Asswipe.Systems.Physics;
 
@@ -114,7 +114,11 @@ public sealed partial class BepuPhysicsSystem
         if (simulation == null || maxDistance <= 0f || radius <= 0f) return false;
         var handler = new ClosestSweepHandler
         {
-            IgnoreGroup = ignoreGroup, MinBodyMass = minBodyMass, Bodies = simulation.Bodies, Groups = _physics!.CollisionGroups, T = float.MaxValue
+            IgnoreGroup = ignoreGroup,
+            MinBodyMass = minBodyMass,
+            Bodies = simulation.Bodies,
+            Groups = _physics!.CollisionGroups,
+            T = float.MaxValue
         };
         var sphere = new Sphere(radius);
         simulation.Sweep(sphere, new RigidPose(origin), new BodyVelocity(direction), maxDistance, _physics.BufferPool, ref handler);

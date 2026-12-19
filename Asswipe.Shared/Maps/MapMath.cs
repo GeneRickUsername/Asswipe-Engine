@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.Components.Movement;
-using System.Numerics;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
+﻿using System.Numerics;
 
 namespace Asswipe.Shared.Maps;
 

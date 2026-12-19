@@ -1,22 +1,4 @@
-﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Client.Graphics.Overlay;
-using Asswipe.Client.Systems.Animation;
-using Asswipe.Client.Systems.Combat;
-using Asswipe.Client.Systems.UI.DevTools;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Combat;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Bones;
-using Asswipe.Shared.Components.IK;
-using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Components.Player;
-using Asswipe.Shared.Engine;
-using Asswipe.Shared.Movement;
-using Silk.NET.Maths;
-
-namespace Asswipe.Client.Systems.Diagnostics;
+﻿namespace Asswipe.Client.Systems.Diagnostics;
 
 /// <summary>What the in-game debug overlay draws (console: <c>overlay</c>).</summary>
 [Flags]

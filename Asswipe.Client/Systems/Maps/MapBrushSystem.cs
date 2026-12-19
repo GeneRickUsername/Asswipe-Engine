@@ -9,7 +9,6 @@ using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Engine;
 using Asswipe.Systems.Physics;
 using BepuPhysics;
-using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Maps;
 
@@ -66,7 +65,12 @@ public sealed class MapBrushSystem : EntitySystem
 
         var b = new MapBrushBuiltComponent
         {
-            Size = brush.Size, Position = t.Position, Rotation = t.Rotation, Color = brush.Color, Collide = brush.Collide, Visible = brush.Visible
+            Size = brush.Size,
+            Position = t.Position,
+            Rotation = t.Rotation,
+            Color = brush.Color,
+            Collide = brush.Collide,
+            Visible = brush.Visible
         };
 
         if (brush.Collide)

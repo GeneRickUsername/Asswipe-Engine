@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Prototypes.Physics;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
+﻿using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Prototypes.Combat;
 

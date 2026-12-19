@@ -1,10 +1,6 @@
 ﻿using System.Numerics;
-using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
-using BepuPhysics.Collidables;
-using BepuPhysics.Constraints;
-using BepuUtilities;
 
 namespace Asswipe.Systems.Physics;
 

@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Movement;
+﻿namespace Asswipe.Shared.Components.Movement;
 
 public enum MovementMode : byte
 {

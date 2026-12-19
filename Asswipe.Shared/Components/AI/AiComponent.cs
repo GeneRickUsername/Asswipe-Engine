@@ -1,5 +1,4 @@
 ﻿using System.Numerics;
-using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.AI;

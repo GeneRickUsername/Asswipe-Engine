@@ -2,7 +2,6 @@ using System.Numerics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
-using Asswipe.Shared.YAML;
 using Asswipe.Systems.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -56,7 +55,8 @@ public sealed class ColliderSetTests
         var (_, bepu) = Create();
         var set = new ColliderSetPrototype
         {
-            ID = "Test", Colliders = { MakeBox(new Vector3(-2, 0, 0), Vector3.One), MakeBox(new Vector3(2, 0, 0), Vector3.One), MakeBox(new Vector3(0, 3, 0), Vector3.One) }
+            ID = "Test",
+            Colliders = { MakeBox(new Vector3(-2, 0, 0), Vector3.One), MakeBox(new Vector3(2, 0, 0), Vector3.One), MakeBox(new Vector3(0, 3, 0), Vector3.One) }
         };
         bepu.AddStaticCollider(set, new Vector3(100, 0, 0), Quaternion.Identity, Vector3.One);
         bepu.Simulation.Statics.Count.ToString(); // static exists
@@ -114,7 +114,8 @@ public sealed class ColliderSetTests
         // A dumbbell: two balls 2 m apart. Its centre of mass is the entity origin.
         var set = new ColliderSetPrototype
         {
-            ID = "Dumbbell", Mass = 4f,
+            ID = "Dumbbell",
+            Mass = 4f,
             Colliders =
             {
                 new BoneColliderDefinition { Shape = ColliderShapeKind.Sphere, Radius = 0.5f, Offset = new Vector3(-1, 0, 0) },
@@ -133,7 +134,9 @@ public sealed class ColliderSetTests
     {
         var set = new ColliderSetPrototype
         {
-            ID = "Crate", Mass = 20f, Friction = 0.5f,
+            ID = "Crate",
+            Mass = 20f,
+            Friction = 0.5f,
             Colliders =
             {
                 new BoneColliderDefinition { Shape = ColliderShapeKind.Box, Size = new Vector3(1, 2, 3), Offset = new Vector3(0.5f, 0, 0), Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f), Scale = new Vector3(1, 2, 1) },

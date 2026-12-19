@@ -7,7 +7,6 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
@@ -17,6 +16,7 @@ using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.YAML;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -99,7 +99,7 @@ public sealed partial class ArmorEditorSystem : EntitySystem
     public bool RigReady => _rigReady;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
-    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
+    public OverlayPen OverlayPen => _view.Pen;
 
     public override void RegisterSystem()
     {

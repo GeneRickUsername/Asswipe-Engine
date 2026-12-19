@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
@@ -9,6 +9,8 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Movement;
+using Asswipe.Shared.Components;
 
 namespace Asswipe.Client.Systems.Movement;
 
@@ -36,7 +38,7 @@ public sealed class AimCameraSystem : EntitySystem
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private CombatCameraSystem _combatCamera = default!;
-    [Dependency] private Asswipe.Shared.Movement.CombatMovementSystem _movement = default!;
+    [Dependency] private CombatMovementSystem _movement = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -77;
@@ -167,10 +169,10 @@ public sealed class AimCameraSystem : EntitySystem
     /// </summary>
     private void CursorAim(Entity player, in CharacterRigComponent rig, ref AimComponent aim)
     {
-        var body = player.Get<Asswipe.Shared.Components.TransformComponent>();
+        var body = player.Get<TransformComponent>();
         if (!_movement.TryGetTrackFrame(body.Position, out var frame, out _)) return;
         if (!SkeletonHierarchy.IsAlive(rig.Camera) || !rig.Camera.Has<CameraComponent>()) return;
-        var ct = rig.Camera.Get<Asswipe.Shared.Components.TransformComponent>();
+        var ct = rig.Camera.Get<TransformComponent>();
         float fov = rig.Camera.Get<CameraComponent>().FieldOfView * MathF.PI / 180f;
         var size = Input.FramebufferSize;
         float aspect = size.X > 0 && size.Y > 0 ? (float)size.X / size.Y : 16f / 9f;

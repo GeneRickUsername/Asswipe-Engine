@@ -5,6 +5,8 @@ using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Movement;
+using Asswipe.Shared.Components.AI;
+using Asswipe.Shared.Components;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -54,7 +56,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
     {
         if (ev.Stage != PoseEvaluationStage.OverlayAdditive) return;
         Entity rig = ev.RootEntity;
-        if (rig.Has<Asswipe.Shared.Components.AI.AiComponent>() && rig.Has<CombatMovementComponent>()) { PoseAiLook(rig, ev); return; }
+        if (rig.Has<AiComponent>() && rig.Has<CombatMovementComponent>()) { PoseAiLook(rig, ev); return; }
         if (!rig.Has<AimComponent>() || !rig.Has<CombatMovementComponent>()) return;
         var aim = rig.Get<AimComponent>();
         var move = rig.Get<CombatMovementComponent>();
@@ -66,7 +68,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
 
         const float deg = MathF.PI / 180f;
         float aimYaw = aim.Yaw, aimPitch = aim.Pitch;
-        Vector3 bodyUp = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
+        Vector3 bodyUp = Vector3.Transform(Vector3.UnitY, rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Rotation : Quaternion.Identity);
         if (targeted && TargetDirection(rig, move, out var toTarget))
         {
             aimYaw = CombatMovementSystem.YawOf(bodyUp, toTarget);
@@ -81,7 +83,7 @@ public sealed partial class LookAnimationSystem : EntitySystem
         if (!targeted && move.CameraRelativeMove && move.InFreeZone && !CombatStance.IsLocked(rig))
         {
             // Off the path: measure the camera against where the character is going (or facing, when it stands).
-            Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
+            Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Rotation : Quaternion.Identity);
             Vector3 hv = move.Velocity - up * Vector3.Dot(move.Velocity, up);
             float pathYaw = hv.LengthSquared() > 0.25f ? CombatMovementSystem.YawOf(up, Vector3.Normalize(hv)) : move.Yaw;
             float off = MathF.Abs(LaneMath.WrapAngle(aim.Yaw - pathYaw)) / deg;
@@ -123,20 +125,20 @@ public sealed partial class LookAnimationSystem : EntitySystem
     /// </summary>
     private void PoseAiLook(Entity rig, in PoseEvaluationEvent ev)
     {
-        var ai = rig.Get<Asswipe.Shared.Components.AI.AiComponent>();
+        var ai = rig.Get<AiComponent>();
         var move = rig.Get<CombatMovementComponent>();
         if (move.IsRolling || ai.Look.LengthSquared() < 1e-6f) { _state.Remove(rig); return; }
         const float deg = MathF.PI / 180f;
-        Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<Asswipe.Shared.Components.TransformComponent>() ? rig.Get<Asswipe.Shared.Components.TransformComponent>().Rotation : Quaternion.Identity);
+        Vector3 up = Vector3.Transform(Vector3.UnitY, rig.Has<TransformComponent>() ? rig.Get<TransformComponent>().Rotation : Quaternion.Identity);
         Vector3 flat = ai.Look - up * Vector3.Dot(ai.Look, up);
         if (flat.LengthSquared() < 1e-6f) return;
         float yaw = Math.Clamp(LaneMath.WrapAngle(CombatMovementSystem.YawOf(up, Vector3.Normalize(flat)) - move.Yaw), -AiMaxYaw * deg, AiMaxYaw * deg);
         float pitch = 0f;
-        if (ai.Target != Entity.Null && SkeletonHierarchy.IsAlive(ai.Target) && ai.Target.Has<Asswipe.Shared.Components.TransformComponent>())
+        if (ai.Target != Entity.Null && SkeletonHierarchy.IsAlive(ai.Target) && ai.Target.Has<TransformComponent>())
         {
             // Look at its head height, not its feet.
-            var me = rig.Get<Asswipe.Shared.Components.TransformComponent>().Position;
-            var them = ai.Target.Get<Asswipe.Shared.Components.TransformComponent>().Position;
+            var me = rig.Get<TransformComponent>().Position;
+            var them = ai.Target.Get<TransformComponent>().Position;
             Vector3 d = new((float)(them.X - me.X), (float)(them.Y - me.Y), (float)(them.Z - me.Z));
             float h = Vector3.Dot(d, up), r = (d - up * h).Length();
             if (r > 0.3f) pitch = Math.Clamp(MathF.Atan2(h, r), -MaxPitch * deg, MaxPitch * deg);

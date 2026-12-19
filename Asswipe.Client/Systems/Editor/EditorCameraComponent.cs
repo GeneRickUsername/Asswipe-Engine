@@ -1,12 +1,4 @@
-﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Client.Engine;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Engine;
-using Silk.NET.Input;
-
-namespace Asswipe.Client.Systems.Editor;
+﻿namespace Asswipe.Client.Systems.Editor;
 
 public struct EditorCameraComponent : IComponent
 {

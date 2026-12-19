@@ -266,7 +266,10 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             {
                 PosU = new Vector4(s.Position, s.UV0.X),
                 NrmV = new Vector4(s.Normal, s.UV0.Y),
-                B0 = s.BoneIndices.X, B1 = s.BoneIndices.Y, B2 = s.BoneIndices.Z, B3 = s.BoneIndices.W,
+                B0 = s.BoneIndices.X,
+                B1 = s.BoneIndices.Y,
+                B2 = s.BoneIndices.Z,
+                B3 = s.BoneIndices.W,
                 Weights = s.BoneWeights
             };
         }

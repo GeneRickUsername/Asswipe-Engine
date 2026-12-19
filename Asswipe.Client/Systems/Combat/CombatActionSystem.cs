@@ -1,9 +1,9 @@
-﻿using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
@@ -12,6 +12,10 @@ using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;
+using Asswipe.Shared.EntityEffects;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Shared.Components.Skills;
+using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -38,10 +42,10 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed partial class CombatActionSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
-    [Dependency] private Asswipe.Shared.EntityEffects.EntityEffectSystem _effects = default!;
+    [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
-    [Dependency] private Asswipe.Client.Systems.Animation.AttackAnimationSystem _attackAnim = default!;
+    [Dependency] private AttackAnimationSystem _attackAnim = default!;
     [Dependency] private WeaponDynamicsSystem _dynamics = default!;
     [Dependency] private HeldWeaponViewSystem _heldWeapons = default!;
 
@@ -102,7 +106,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // The moveset's flat penalty, until the fighter is proficient in it.
         var mw = CurrentWeapon(e);
         if (mw is { MovesetPenalty: not 0 } w
-            && !(e.Has<Asswipe.Shared.Components.Skills.ProficienciesComponent>() && e.Get<Asswipe.Shared.Components.Skills.ProficienciesComponent>().IsProficient(w.MovesetId)))
+            && !(e.Has<ProficienciesComponent>() && e.Get<ProficienciesComponent>().IsProficient(w.MovesetId)))
         {
             ev.AttackRoll += w.MovesetPenalty; ev.DefenseRoll += w.MovesetPenalty; ev.Speed += w.MovesetPenalty;
         }
@@ -393,7 +397,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (intent.Throw && CanThrow(weapon)) { StartThrow(ref a, chained: false); return; }
 
         // A Receiver-style firearm (FirearmComponent) is worked step by step by FirearmSystem instead.
-        if (weapon.Kind == WeaponKind.Firearm && e.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>()) return;
+        if (weapon.Kind == WeaponKind.Firearm && e.Has<FirearmComponent>()) return;
 
         if (weapon.IsRanged)
         {

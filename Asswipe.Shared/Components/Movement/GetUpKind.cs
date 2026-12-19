@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Movement;
+﻿namespace Asswipe.Shared.Components.Movement;
 
 /// <summary>Which way a ragdoll came to rest, which picks the get-up key (<see cref="CombatMovementComponent.GetUpKind"/>).</summary>
 public enum GetUpKind : byte

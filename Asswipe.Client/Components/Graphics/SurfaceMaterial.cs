@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-namespace Asswipe.Client.Components.Graphics;
+﻿namespace Asswipe.Client.Components.Graphics;
 
 /// <summary>
 /// Surface types the g-buffer shader knows how to shade. The value is also the layer of the material detail texture

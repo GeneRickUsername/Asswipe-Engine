@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
+using Asswipe.Shared.Combat;
 namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>
@@ -19,12 +15,12 @@ public sealed class WeaponHitShape
     /// <summary>Radius (m).</summary>
     public float Radius = 0.03f;
     /// <summary>Damage type of a hit by this part (cut, pierce, bludgeon).</summary>
-    public Asswipe.Shared.Combat.DamageType Damage = Asswipe.Shared.Combat.DamageType.Blade;
+    public DamageType Damage = Asswipe.Shared.Combat.DamageType.Blade;
     /// <summary>The kind of wound the shape leaves (crushing, piercing, hacking); empty = the one its <see cref="Damage"/> type leaves.</summary>
-    public Asswipe.Shared.Combat.WoundKind? Wound;
+    public WoundKind? Wound;
 
     /// <summary>The wound this shape leaves.</summary>
-    public Asswipe.Shared.Combat.WoundKind WoundOrDefault => Wound ?? Damage switch
+    public WoundKind WoundOrDefault => Wound ?? Damage switch
     {
         Asswipe.Shared.Combat.DamageType.Ballistic or Asswipe.Shared.Combat.DamageType.Arrow => Asswipe.Shared.Combat.WoundKind.Piercing,
         Asswipe.Shared.Combat.DamageType.Blade => Asswipe.Shared.Combat.WoundKind.Hacking,
@@ -32,7 +28,7 @@ public sealed class WeaponHitShape
     };
 
     /// <summary>The damage model (armor penetration) that stands for a wound kind.</summary>
-    public static Asswipe.Shared.Combat.DamageType DamageOf(Asswipe.Shared.Combat.WoundKind w) => w switch
+    public static DamageType DamageOf(WoundKind w) => w switch
     {
         Asswipe.Shared.Combat.WoundKind.Piercing => Asswipe.Shared.Combat.DamageType.Arrow,
         Asswipe.Shared.Combat.WoundKind.Hacking => Asswipe.Shared.Combat.DamageType.Blade,

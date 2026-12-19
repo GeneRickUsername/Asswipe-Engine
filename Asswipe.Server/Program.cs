@@ -1,7 +1,4 @@
-﻿using System;
-using System.Threading;
-
-namespace Asswipe.Server;
+﻿namespace Asswipe.Server;
 
 public class Program
 {

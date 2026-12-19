@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Maps;
+﻿using Asswipe.Shared.Maps;
 
 namespace Asswipe.Shared.Components.Maps;
 

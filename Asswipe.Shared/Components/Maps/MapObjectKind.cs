@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Maps;
-
-namespace Asswipe.Shared.Components.Maps;
+﻿namespace Asswipe.Shared.Components.Maps;
 
 public enum MapObjectKind : byte
 {

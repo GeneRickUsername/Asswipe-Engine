@@ -2,7 +2,6 @@ using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Items;
 
 namespace Asswipe.Client.Systems.Inventory;
 

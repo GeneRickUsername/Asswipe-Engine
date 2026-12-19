@@ -1,6 +1,4 @@
-﻿using Xunit;
-
-namespace Asswipe.IntegrationTests;
+﻿namespace Asswipe.IntegrationTests;
 
 /// <summary>Runs the combat pose scenario once for all the combat pose tests.</summary>
 public sealed class CombatPoseRun

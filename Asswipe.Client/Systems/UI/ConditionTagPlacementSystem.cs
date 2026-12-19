@@ -1,18 +1,7 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Systems.Body;
-using Asswipe.Client.Systems.UI.DevTools;
-using Asswipe.Client.Systems.UI.Screens;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Components.Networking;
-using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
-using Asswipe.Systems.Physics;
-using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.UI;
 

@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Components.Weapons;
-
-namespace Asswipe.Shared.Combat;
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>
 /// What a hit does to flesh, which decides how it bleeds and what it leaves on the skin. Picked from the

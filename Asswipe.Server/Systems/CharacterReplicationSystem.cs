@@ -1,9 +1,11 @@
-﻿using Asswipe.Shared.Components;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Components.Body;
 
 namespace Asswipe.Server.Systems;
 
@@ -37,8 +39,8 @@ public sealed class CharacterReplicationSystem : EntitySystem
                 ack.Sequence = ack.Received;
                 _dirty.MarkDirty<InputAckComponent>(e);
             }
-            if (Core.World.Has<Asswipe.Shared.Components.Weapons.FirearmComponent>(e)) _dirty.MarkDirty<Asswipe.Shared.Components.Weapons.FirearmComponent>(e);
-            if (Core.World.Has<Asswipe.Shared.Components.Body.DeadComponent>(e)) _dirty.MarkDirty<Asswipe.Shared.Components.Body.DeadComponent>(e);
+            if (Core.World.Has<FirearmComponent>(e)) _dirty.MarkDirty<FirearmComponent>(e);
+            if (Core.World.Has<DeadComponent>(e)) _dirty.MarkDirty<DeadComponent>(e);
         });
     }
 }

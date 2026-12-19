@@ -5,7 +5,6 @@ using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
-using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
@@ -13,6 +12,7 @@ using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.IK;
 using Silk.NET.Maths;
+using Asswipe.Client.Systems.Body;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -36,7 +36,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class HolsterSystem : EntitySystem
 {
     [Dependency] private FirearmViewSystem _firearm = default!;
-    [Dependency] private Asswipe.Client.Systems.Body.NerveSystem _nerve = default!;
+    [Dependency] private NerveSystem _nerve = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 22;
@@ -125,7 +125,7 @@ public sealed class HolsterSystem : EntitySystem
             if (slots != null && assigned != null)
             {
                 var start = (st.SwapStartPos, st.SwapStartRot);
-                var from = HolsterOf(e, frame, slots, assigned, loadout.Current, out bool hasFrom) ;
+                var from = HolsterOf(e, frame, slots, assigned, loadout.Current, out bool hasFrom);
                 var to = HolsterOf(e, frame, slots, assigned, a.SwapTarget, out bool hasTo);
                 if (!hasFrom) from = start;
                 if (!hasTo) to = from;

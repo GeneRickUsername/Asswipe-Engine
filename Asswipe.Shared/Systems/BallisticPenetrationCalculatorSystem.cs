@@ -1,5 +1,4 @@
-﻿using System;
-using Asswipe.Shared.Components.Weapons;
+﻿using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Shared.Weapons;

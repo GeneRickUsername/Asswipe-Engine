@@ -1,7 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.Animation;
-
-namespace Asswipe.Shared.Components.IK;
+﻿namespace Asswipe.Shared.Components.IK;
 
 /// <summary>
 /// Head look (<c>look:</c> on <c>ProceduralLocomotion</c>). Drives the IK chain that ends at <see cref="Bone"/> (for

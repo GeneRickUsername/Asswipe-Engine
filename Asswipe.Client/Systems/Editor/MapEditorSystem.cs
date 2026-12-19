@@ -1,5 +1,3 @@
-using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Movement;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -9,12 +7,14 @@ using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Maps;
+using Asswipe.Shared.Movement;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -112,7 +112,7 @@ public sealed class MapEditorSystem : EntitySystem
     public EditorViewport View => _view;
 
     /// <summary>The viewport overlay pen (line/point stats for tests).</summary>
-    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
+    public OverlayPen OverlayPen => _view.Pen;
 
     public override void RegisterSystem()
     {
@@ -422,7 +422,11 @@ public sealed class MapEditorSystem : EntitySystem
         _doc.Geometry.Add(new MapBrush
         {
             Id = UniqueId(tag.ToString().ToLowerInvariant(), _doc.Geometry.Select(g => g.Id)),
-            Tag = tag, Position = new Vector3(p.X, p.Y + centerY, p.Z), Rotation = rotation, Size = size, Color = color
+            Tag = tag,
+            Position = new Vector3(p.X, p.Y + centerY, p.Z),
+            Rotation = rotation,
+            Size = size,
+            Color = color
         });
         Added(MapObjectKind.Brush, _doc.Geometry.Count - 1);
     }

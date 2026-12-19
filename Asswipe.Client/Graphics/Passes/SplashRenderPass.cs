@@ -1,6 +1,5 @@
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
-using Asswipe.Engine;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 

@@ -1,9 +1,4 @@
-﻿using System;
-using System.Numerics;
-using Arch.Core;
-using Silk.NET.Maths;
-
-namespace Asswipe.Shared.Components.Weapons;
+﻿namespace Asswipe.Shared.Components.Weapons;
 
 [Flags]
 public enum AllowedFireModes : byte

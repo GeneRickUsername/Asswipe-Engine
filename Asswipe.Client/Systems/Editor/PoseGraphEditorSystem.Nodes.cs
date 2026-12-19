@@ -1,5 +1,4 @@
 ﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
 

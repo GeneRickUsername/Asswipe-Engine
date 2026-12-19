@@ -1,21 +1,20 @@
-using Asswipe.Shared.Components.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
-using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Physics;
 using Asswipe.Systems.Physics;
-using Asswipe.Client.Systems.Animation;
 using Silk.NET.Maths;
+using Asswipe.Shared.Events.Combat;
 
 namespace Asswipe.Client.Systems.Movement;
 
@@ -301,7 +300,7 @@ public sealed class FallSystem : EntitySystem
         ref var r = ref rig.Get<HitReactionComponent>();
         if (speed > 2.5f) r.HeldDown = true;
         // Without nerves nothing else lets go of it: once it has slowed down, the usual get-up rules apply.
-        else if (speed < 1f && !rig.Has<Asswipe.Shared.Components.Body.NerveComponent>()) r.HeldDown = false;
+        else if (speed < 1f && !rig.Has<NerveComponent>()) r.HeldDown = false;
     }
 
     /// <summary>
@@ -362,7 +361,7 @@ public sealed class FallSystem : EntitySystem
 
     /// <summary>A hit on a body that is down sets off the guards again.</summary>
     [Event]
-    public void OnCharacterHit(ref Asswipe.Shared.Events.Combat.CharacterHitEvent ev)
+    public void OnCharacterHit(ref CharacterHitEvent ev)
     {
         if (_states.TryGetValue(ev.Target, out var state) && state.Flailing) state.Alarm = 1f;
     }

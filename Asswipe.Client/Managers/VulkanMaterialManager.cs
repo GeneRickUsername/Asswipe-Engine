@@ -141,11 +141,11 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     {
         var dst = new byte[width * height * 4];
         for (int y = 0; y < height; y++)
-        for (int x = 0; x < width; x++)
-        {
-            int sx = x * srcSize / width, sy = y * srcSize / height;
-            System.Buffer.BlockCopy(src, (sy * srcSize + sx) * 4, dst, (y * width + x) * 4, 4);
-        }
+            for (int x = 0; x < width; x++)
+            {
+                int sx = x * srcSize / width, sy = y * srcSize / height;
+                System.Buffer.BlockCopy(src, (sy * srcSize + sx) * 4, dst, (y * width + x) * 4, 4);
+            }
         return dst;
     }
 

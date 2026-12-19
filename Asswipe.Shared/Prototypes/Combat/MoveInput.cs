@@ -1,12 +1,4 @@
-﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Combat;
-using Asswipe.Shared.Prototypes.Animation;
-using Asswipe.Shared.Prototypes.Weapons;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Combat;
+﻿namespace Asswipe.Shared.Prototypes.Combat;
 
 /// <summary>
 /// A bind rail (<c>{ bone, offset, vector, slide }</c>): a segment from the socket (bone + offset, in the bone's frame)

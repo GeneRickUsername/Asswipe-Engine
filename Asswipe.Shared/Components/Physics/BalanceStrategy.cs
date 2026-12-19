@@ -1,8 +1,4 @@
-﻿using System.Numerics;
-using BepuPhysics;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Physics;
+﻿namespace Asswipe.Shared.Components.Physics;
 
 /// <summary>
 /// Pratt &amp; Goswami (2006), Section III: what the balance does about where the Capture Point is.

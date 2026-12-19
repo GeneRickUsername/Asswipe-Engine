@@ -1,6 +1,4 @@
-﻿using LiteNetLib.Utils;
-
-namespace Asswipe.Shared.Network.Messages;
+﻿namespace Asswipe.Shared.Network.Messages;
 
 [Flags]
 public enum PlayerButtons : uint

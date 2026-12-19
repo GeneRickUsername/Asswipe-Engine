@@ -1,4 +1,3 @@
-using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
 using Silk.NET.Vulkan;
@@ -127,8 +126,12 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
         DescriptorImageInfo hdrInfo = new() { Sampler = GBufferSampler, ImageView = HdrTarget.ImageView, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         WriteDescriptorSet hdrWrite = new()
         {
-            SType = StructureType.WriteDescriptorSet, DstSet = TonemapSet, DstBinding = 0, DescriptorCount = 1,
-            DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &hdrInfo
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = TonemapSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.CombinedImageSampler,
+            PImageInfo = &hdrInfo
         };
         _vk.UpdateDescriptorSets(_device, 1, &hdrWrite, 0, null);
 

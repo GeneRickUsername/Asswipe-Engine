@@ -1,8 +1,5 @@
 ﻿using System.Numerics;
-using BepuPhysics;
 using BepuPhysics.Collidables;
-using BepuPhysics.Trees;
-using Asswipe.Shared.Physics;
 
 namespace Asswipe.Systems.Physics;
 

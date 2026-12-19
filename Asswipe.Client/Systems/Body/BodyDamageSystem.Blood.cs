@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
@@ -6,6 +6,8 @@ using Asswipe.Client.Systems.Particles;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Client.Graphics.Vulkan;
 
 namespace Asswipe.Client.Systems.Body;
 
@@ -101,7 +103,7 @@ public sealed partial class BodyDamageSystem
     {
         texel = default;
         if (!TryFindSkin(entity, worldPoint, out var at)) return false;
-        var mesh = _mesh.GetMesh(entity.Get<Asswipe.Shared.Components.Mesh.RenderMeshComponent>().MeshId)!;
+        var mesh = _mesh.GetMesh(entity.Get<RenderMeshComponent>().MeshId)!;
         texel = UvAt(mesh, at) * BodyDamageTextures.Size;
         return true;
     }
@@ -148,11 +150,11 @@ public sealed partial class BodyDamageSystem
     /// <summary>UV0 of a skin point (tests, debug).</summary>
     public Vector2 SkinPointUv(Entity entity, SkinPoint at)
     {
-        var mesh = _mesh.GetMesh(entity.Get<Asswipe.Shared.Components.Mesh.RenderMeshComponent>().MeshId);
+        var mesh = _mesh.GetMesh(entity.Get<RenderMeshComponent>().MeshId);
         return mesh == null ? default : UvAt(mesh, at);
     }
 
-    private static Vector2 UvAt(Asswipe.Client.Graphics.Vulkan.VulkanMeshAsset mesh, SkinPoint at)
+    private static Vector2 UvAt(VulkanMeshAsset mesh, SkinPoint at)
     {
         uint[] idx = mesh.SkinSourceIndices!;
         Vertex[] v = mesh.SkinSourceVertices!;
@@ -220,8 +222,8 @@ public sealed partial class BodyDamageSystem
     private void Spill(Entity entity, Vector3 meshPoint, byte fluid, float units)
     {
         if (!(units > 0f) || !entity.IsAlive() || !entity.Has<TransformComponent>()) return;
-        if (!entity.Has<Asswipe.Shared.Components.Mesh.RenderMeshComponent>()) return;
-        var mesh = _mesh.GetMesh(entity.Get<Asswipe.Shared.Components.Mesh.RenderMeshComponent>().MeshId);
+        if (!entity.Has<RenderMeshComponent>()) return;
+        var mesh = _mesh.GetMesh(entity.Get<RenderMeshComponent>().MeshId);
         if (mesh == null) return;
         Matrix4x4 world = entity.Get<TransformComponent>().WorldMatrix.ToFloat();
         float scale = MathF.Max(new Vector3(world.M11, world.M12, world.M13).Length(), 1e-4f);

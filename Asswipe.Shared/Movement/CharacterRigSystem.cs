@@ -1,13 +1,12 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
-using Silk.NET.Maths;
+using Asswipe.Shared.Components.Physics;
 
 namespace Asswipe.Shared.Movement;
 
@@ -95,12 +94,12 @@ public sealed class CharacterRigSystem : EntitySystem
     private Vector3 RagdollFollow(Entity e, Vector3 bodyPos, Vector3 up, float dt)
     {
         Vector3 want = Vector3.Zero;
-        if (e.Has<Asswipe.Shared.Components.Physics.RagdollComponent>())
+        if (e.Has<RagdollComponent>())
         {
-            float w = Math.Clamp(e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>().PhysicsWeight, 0f, 1f);
-            bool whole = e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>().Mode is Asswipe.Shared.Components.Physics.RagdollMode.Active
+            float w = Math.Clamp(e.Get<RagdollComponent>().PhysicsWeight, 0f, 1f);
+            bool whole = e.Get<RagdollComponent>().Mode is Asswipe.Shared.Components.Physics.RagdollMode.Active
                 or Asswipe.Shared.Components.Physics.RagdollMode.Limp;
-            var rd = e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>();
+            var rd = e.Get<RagdollComponent>();
             if (whole && w > 0f && rd.HasRootBody)
             {
                 Vector3 target = rd.RootBodyPosition.ToFloat() + up * RagdollPivotAboveHips;

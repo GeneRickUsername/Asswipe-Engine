@@ -2,7 +2,6 @@ using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
-using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 

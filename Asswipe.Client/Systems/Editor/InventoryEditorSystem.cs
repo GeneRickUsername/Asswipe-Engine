@@ -21,6 +21,7 @@ using Asswipe.Shared.YAML;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Row = Asswipe.Client.Systems.UI.PropertyTable.Row;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -108,7 +109,7 @@ public sealed class InventoryEditorSystem : EntitySystem
     public PropertyTable? SlotTable => _slotTable;
     public IReadOnlyList<Row> SocketRows => _socketRows;
     public IReadOnlyList<Row> SlotRows => _slotRows;
-    public Asswipe.Client.Graphics.Overlay.OverlayPen OverlayPen => _view.Pen;
+    public OverlayPen OverlayPen => _view.Pen;
 
     public override void RegisterSystem()
     {

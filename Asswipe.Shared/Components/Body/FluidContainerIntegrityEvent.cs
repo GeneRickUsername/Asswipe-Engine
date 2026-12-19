@@ -1,6 +1,4 @@
-﻿using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Body;
+﻿namespace Asswipe.Shared.Components.Body;
 
 /// <summary>
 /// Raised by FluidSystem on a container's <see cref="FluidContainer.Attached"/> entity each tick: handlers lower

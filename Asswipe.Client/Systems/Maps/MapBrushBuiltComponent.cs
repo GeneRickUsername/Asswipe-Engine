@@ -1,13 +1,5 @@
 ﻿using System.Numerics;
-using Arch.Core.Extensions;
-using Asswipe.Client.Graphics.Buffers;
-using Asswipe.Client.Managers;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
-using Asswipe.Shared.Components.Mesh;
-using Asswipe.Shared.Engine;
-using Asswipe.Systems.Physics;
 using BepuPhysics;
 using Silk.NET.Maths;
 

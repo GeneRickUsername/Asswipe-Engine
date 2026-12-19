@@ -1,7 +1,4 @@
-﻿using Asswipe.Shared.Combat;
-using Asswipe.Shared.Prototypes.Combat;
-using System.Numerics;
-using Xunit;
+﻿using Xunit;
 
 namespace Asswipe.IntegrationTests;
 

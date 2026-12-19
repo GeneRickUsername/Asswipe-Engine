@@ -1,7 +1,4 @@
-﻿using Arch.Core.Extensions;
-using Asswipe.Shared.Components.Body;
-
-namespace Asswipe.Client.Systems.Body;
+﻿namespace Asswipe.Client.Systems.Body;
 
 /// <summary>Where on the body a wound is, for how it is held.</summary>
 public enum WoundRegion : byte

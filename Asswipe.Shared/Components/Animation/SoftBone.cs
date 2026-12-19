@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-namespace Asswipe.Shared.Components.Animation;
+﻿namespace Asswipe.Shared.Components.Animation;
 
 /// <summary>One soft bone of <see cref="SecondaryMotionComponent"/>.</summary>
 public struct SoftBone

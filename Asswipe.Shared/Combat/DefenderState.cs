@@ -1,6 +1,6 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.Prototypes.Physics;
+using Asswipe.Shared.Components.Combat;
 
 namespace Asswipe.Shared.Combat;
 
@@ -24,7 +24,7 @@ public struct DefenderState
     public Vector3 RigOrigin;
     public Quaternion RigRotation;
     /// <summary>The zone the guard covers this frame (null = none, or a character without zones).</summary>
-    public Asswipe.Shared.Components.Combat.BlockZone? ActiveZone;
+    public BlockZone? ActiveZone;
     /// <summary>Block rails of the guarding weapons, in world space this frame.</summary>
     public List<BlockRailWorld>? Rails;
 }

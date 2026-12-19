@@ -1,5 +1,4 @@
 ﻿using System.Numerics;
-using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Combat;
 

@@ -3,9 +3,9 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Physics;
-using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 
@@ -71,15 +71,15 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         Core.WorldQuery = new BepuWorldQuery(this);
     }
 
-    private sealed class BepuWorldQuery : Asswipe.Shared.Physics.IWorldQuery
+    private sealed class BepuWorldQuery : IWorldQuery
     {
         private readonly BepuPhysicsSystem _bepu;
         public BepuWorldQuery(BepuPhysicsSystem bepu) => _bepu = bepu;
 
-        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out Asswipe.Shared.Physics.WorldHit hit)
+        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit)
         {
             bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h);
-            hit = new Asswipe.Shared.Physics.WorldHit { Distance = h.Distance, Normal = h.Normal };
+            hit = new WorldHit { Distance = h.Distance, Normal = h.Normal };
             return ok;
         }
     }
@@ -190,41 +190,41 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         switch (body.ShapeKind)
         {
             case RigidBodyShapeKind.Sphere:
-                {
-                    float radius = dims.X > 0f ? dims.X : 0.5f;
-                    body.Dimensions = new Vector3(radius, 0f, 0f);
-                    var shape = new Sphere(radius);
-                    return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
-                }
+            {
+                float radius = dims.X > 0f ? dims.X : 0.5f;
+                body.Dimensions = new Vector3(radius, 0f, 0f);
+                var shape = new Sphere(radius);
+                return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
+            }
 
             case RigidBodyShapeKind.Cylinder:
-                {
-                    float radius = dims.X > 0f ? dims.X : 0.5f;
-                    float length = dims.Y > 0f ? dims.Y : 1f;
-                    body.Dimensions = new Vector3(radius, length, 0f);
-                    var shape = new Cylinder(radius, length);
-                    return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
-                }
+            {
+                float radius = dims.X > 0f ? dims.X : 0.5f;
+                float length = dims.Y > 0f ? dims.Y : 1f;
+                body.Dimensions = new Vector3(radius, length, 0f);
+                var shape = new Cylinder(radius, length);
+                return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
+            }
 
             case RigidBodyShapeKind.Capsule:
-                {
-                    float radius = dims.X > 0f ? dims.X : 0.3f;
-                    float length = dims.Y > 0f ? dims.Y : 1f;
-                    body.Dimensions = new Vector3(radius, length, 0f);
-                    var shape = new Capsule(radius, length);
-                    return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
-                }
+            {
+                float radius = dims.X > 0f ? dims.X : 0.3f;
+                float length = dims.Y > 0f ? dims.Y : 1f;
+                body.Dimensions = new Vector3(radius, length, 0f);
+                var shape = new Capsule(radius, length);
+                return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
+            }
 
             case RigidBodyShapeKind.Box:
             default:
-                {
-                    float width = dims.X > 0f ? dims.X : 1f;
-                    float height = dims.Y > 0f ? dims.Y : 1f;
-                    float depth = dims.Z > 0f ? dims.Z : 1f;
-                    body.Dimensions = new Vector3(width, height, depth);
-                    var shape = new Box(width, height, depth);
-                    return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
-                }
+            {
+                float width = dims.X > 0f ? dims.X : 1f;
+                float height = dims.Y > 0f ? dims.Y : 1f;
+                float depth = dims.Z > 0f ? dims.Z : 1f;
+                body.Dimensions = new Vector3(width, height, depth);
+                var shape = new Box(width, height, depth);
+                return BuildDescriptionForShape(shape, pose, mass, speculativeMargin, body.MotionKind);
+            }
         }
     }
 

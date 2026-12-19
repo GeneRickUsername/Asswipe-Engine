@@ -1,9 +1,4 @@
-﻿using System.Numerics;
-using Asswipe.Shared.EntityEffects;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Prototypes.Body;
+﻿namespace Asswipe.Shared.Prototypes.Body;
 
 /// <summary>
 /// A reaction between the fluid that lists it and <see cref="With"/>. Each second, <see cref="Rate"/> of the limiting

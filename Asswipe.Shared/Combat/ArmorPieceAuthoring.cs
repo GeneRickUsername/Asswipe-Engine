@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Text;
-using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
@@ -106,14 +105,24 @@ public static class ArmorPieceAuthoring
     /// <summary>Deep copy of a piece's authored fields (runtime state left out).</summary>
     public static ArmorPieceComponent Clone(in ArmorPieceComponent c) => new()
     {
-        Name = c.Name, Socket = c.Socket, Bone = c.Bone, Offset = c.Offset, Rotation = c.Rotation,
+        Name = c.Name,
+        Socket = c.Socket,
+        Bone = c.Bone,
+        Offset = c.Offset,
+        Rotation = c.Rotation,
         Panels = c.Panels.Select(Clone).ToList()
     };
 
     public static ArmorPanelDefinition Clone(ArmorPanelDefinition p) => new()
     {
-        Name = p.Name, Position = p.Position, Rotation = p.Rotation, Size = p.Size, Color = p.Color,
-        AngleDegrees = p.AngleDegrees, Order = p.Order, CoverageDegrees = p.CoverageDegrees,
+        Name = p.Name,
+        Position = p.Position,
+        Rotation = p.Rotation,
+        Size = p.Size,
+        Color = p.Color,
+        AngleDegrees = p.AngleDegrees,
+        Order = p.Order,
+        CoverageDegrees = p.CoverageDegrees,
         Layers = p.Layers.Select(l => new ArmorLayerDefinition { Material = l.Material, ThicknessMm = l.ThicknessMm }).ToList()
     };
 

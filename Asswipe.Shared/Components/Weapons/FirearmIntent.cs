@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Weapons;
+﻿namespace Asswipe.Shared.Components.Weapons;
 
 /// <summary>Controller input for the firearm in hand (edge fields are consumed by FirearmSystem).</summary>
 public struct FirearmIntent

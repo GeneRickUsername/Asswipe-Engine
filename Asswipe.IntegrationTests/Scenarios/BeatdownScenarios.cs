@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Components.Physics;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -87,7 +88,7 @@ public static class BeatdownScenarios
         }
 
         bool Upright(Entity e) =>
-            !e.Get<HitReactionComponent>().KnockedDown && e.Get<Asswipe.Shared.Components.Physics.RagdollComponent>().Mode == Asswipe.Shared.Components.Physics.RagdollMode.Animated
+            !e.Get<HitReactionComponent>().KnockedDown && e.Get<RagdollComponent>().Mode == Asswipe.Shared.Components.Physics.RagdollMode.Animated
             && Sys<CombatActionSystem>().CanStrike(e);
 
         // What the foe is doing about a target (narration for a failed check).

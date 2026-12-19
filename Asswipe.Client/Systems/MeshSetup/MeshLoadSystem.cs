@@ -1,9 +1,6 @@
 using System.Numerics;
-using Arch.Core;
 using Arch.Core.Extensions;
-using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
-using Asswipe.Client.Systems;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;

@@ -1,6 +1,7 @@
-﻿using Arch.Core.Extensions;
 using System.Numerics;
+using Arch.Core.Extensions;
 using YamlDotNet.Serialization;
+using Asswipe.Shared.Combat;
 
 namespace Asswipe.Shared.Components.Body;
 
@@ -28,7 +29,7 @@ public struct NerveComponent : IComponent
     /// <summary>Seconds to the next oxygen roll while the oxygen is under its line.</summary>
     [YamlIgnore] public float OxygenTimer;
     /// <summary>This body's dice (every machine rolls the same numbers once the server sets the seed).</summary>
-    [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
+    [YamlIgnore] public SharedRandom Random;
 
     /// <summary>Movement and limb speed multipliers (1 = unhurt): in pain 0.8 and 0.5, times the brain's integrity (no
     /// minimum). They multiply with each other and with every other speed factor. Set by NerveSystem.</summary>

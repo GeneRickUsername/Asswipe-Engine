@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Prototypes.Combat;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Weapons;
+﻿namespace Asswipe.Shared.Components.Weapons;
 
 /// <summary>
 /// One deliberate handling action. Each takes <see cref="FirearmComponent"/>'s time for it, during which the trigger and

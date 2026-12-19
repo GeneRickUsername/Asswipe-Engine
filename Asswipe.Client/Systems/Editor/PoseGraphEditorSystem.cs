@@ -1,10 +1,9 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Text;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
-using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -15,6 +14,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Input;
 using Silk.NET.Maths;
+using Asswipe.Client.Graphics.Overlay;
 
 namespace Asswipe.Client.Systems.Editor;
 
@@ -125,7 +125,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
     public string StatusText => _statusText;
     public string WeaponId => _graph.Weapon?.ID ?? string.Empty;
     public EditorViewport View => _view;
-    public Asswipe.Client.Graphics.Overlay.OverlayPen Pen => _view.Pen;
+    public OverlayPen Pen => _view.Pen;
     /// <summary>The segment the stage is playing (-1 when idle).</summary>
     public int CurrentSegment { get; private set; } = -1;
 

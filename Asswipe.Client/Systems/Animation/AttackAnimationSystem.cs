@@ -1,6 +1,7 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Combat;
@@ -8,11 +9,12 @@ using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
-using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 using Vector3 = System.Numerics.Vector3;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Physics;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -61,7 +63,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     public float TransitionTime = 0.18f;
 
     private readonly RigMap<(CombatActionState State, int Combo, bool Heavy, int Chain)> _seen = new();
-    private readonly RigMap<(Asswipe.Shared.Animation.CompiledPose Pose, float Weight)> _fade = new();
+    private readonly RigMap<(CompiledPose Pose, float Weight)> _fade = new();
 
     /// <summary>Last frame's crossfade weight for a rig (tests, debug).</summary>
     public float CarryWeight(Entity rig) => _fade.TryGetValue(rig, out var c) ? c.Weight : 0f;
@@ -403,13 +405,13 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, strike);
         }
         else
-        foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
-        {
-            if (half == null) continue;
-            var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig));
-            if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
-            if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
-        }
+            foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
+            {
+                if (half == null) continue;
+                var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig));
+                if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
+                if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
+            }
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
         return IsFinite(root) && IsFinite(tip);
@@ -426,12 +428,12 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// </summary>
     public bool LowerOntoDown(Entity rig, AttackDefinition attack, Vector3D<double> root, ref Vector3D<double> tip)
     {
-        if (attack.Limb is not (AttackLimb.FootL or AttackLimb.FootR) || !rig.Has<CombatActionComponent>() || !rig.Has<Asswipe.Shared.Components.TransformComponent>()) return false;
+        if (attack.Limb is not (AttackLimb.FootL or AttackLimb.FootR) || !rig.Has<CombatActionComponent>() || !rig.Has<TransformComponent>()) return false;
         var target = rig.Get<CombatActionComponent>().StrikeTarget;
         if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !CombatActionSystem.IsDown(target)) return false;
-        var body = target.Get<Asswipe.Shared.Components.Physics.RagdollComponent>();
+        var body = target.Get<RagdollComponent>();
         if (!body.HasRootBody) return false;
-        var t = rig.Get<Asswipe.Shared.Components.TransformComponent>();
+        var t = rig.Get<TransformComponent>();
         Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, t.Rotation));
         Vector3 rootRel = (root - t.Position).ToFloat(), tipRel = (tip - t.Position).ToFloat();
         float hipH = Vector3.Dot(rootRel, up), tipH = Vector3.Dot(tipRel, up);
@@ -466,7 +468,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (!node.Pose.IsValid || node.Pose.Id is not { Length: > 0 } id) return false;
         if (HandsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
         _poses.TryGet(id, out _); // loads (and registers a mirror)
-        var proto = Proto.TryIndex<Asswipe.Shared.Prototypes.Animation.PosePrototype>(id);
+        var proto = Proto.TryIndex<PosePrototype>(id);
         var effector = proto?.Effectors.FirstOrDefault(x => x != null && x.Bone == foot && x.Pole.HasValue);
         if (effector == null) return false;
         pole = RigPoseMath.ToWorld(rig, effector.Pole!.Value);

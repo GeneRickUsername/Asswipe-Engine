@@ -1,4 +1,5 @@
-﻿namespace Asswipe.Shared.EntityEffects.Effects;
+using Asswipe.Shared.Components.Body;
+namespace Asswipe.Shared.EntityEffects.Effects;
 
 /// <summary>
 /// Eats at the organs while the fluid is there (acid in the blood): <see cref="PerLitre"/> damage per litre per second,
@@ -8,6 +9,6 @@
 public sealed class DamageOrgans : EntityEffect<DamageOrgans>
 {
     public float PerLitre { get; set; } = 10f;
-    public List<Asswipe.Shared.Components.Body.OrganKind> Kinds { get; set; } = new();
+    public List<OrganKind> Kinds { get; set; } = new();
 }
 

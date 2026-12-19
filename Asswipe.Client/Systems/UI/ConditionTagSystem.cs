@@ -1,5 +1,4 @@
-﻿using System.Numerics;
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;

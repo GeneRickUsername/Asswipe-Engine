@@ -1,6 +1,4 @@
-﻿using Asswipe.Shared.Components.Weapons;
-
-namespace Asswipe.Shared.Weapons;
+﻿namespace Asswipe.Shared.Weapons;
 
 /// <summary>What one trigger press did.</summary>
 public enum TriggerResult : byte

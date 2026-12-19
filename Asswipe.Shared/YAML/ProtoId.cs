@@ -1,6 +1,4 @@
-﻿using System;
-
-namespace Asswipe.Shared.YAML;
+﻿namespace Asswipe.Shared.YAML;
 
 public struct ProtoId<T> : IEquatable<ProtoId<T>>, IEquatable<string> where T : class, IPrototype
 {

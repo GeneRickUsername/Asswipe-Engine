@@ -1,8 +1,4 @@
-﻿using Asswipe.Shared.Prototypes.Physics;
-using Asswipe.Shared.YAML;
-using YamlDotNet.Serialization;
-
-namespace Asswipe.Shared.Components.Physics;
+﻿namespace Asswipe.Shared.Components.Physics;
 
 /// <summary>What drives a rig's bones this frame.</summary>
 public enum RagdollMode : byte

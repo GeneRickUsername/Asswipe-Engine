@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
@@ -9,6 +8,7 @@ using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Systems.Body;
+using Asswipe.Client.Systems.Combat;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -220,7 +220,7 @@ public static class DeathScenarios
         for (int i = 0; i < 6; i++) yield return null;
         Report.Check("ghost.on-when-dead", ghost.Active && Dead(p), $"ghost {ghost.Active}");
         body.Restore(p);
-        Sys<Asswipe.Client.Systems.Combat.HitReactionSystem>().Revive(p);
+        Sys<HitReactionSystem>().Revive(p);
         for (int i = 0; i < 6; i++) yield return null;
         Report.Check("ghost.off-after-revive", !ghost.Active && !Dead(p), $"ghost {ghost.Active}");
     }

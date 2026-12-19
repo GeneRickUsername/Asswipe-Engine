@@ -1,6 +1,4 @@
-﻿using System.Numerics;
-
-namespace Asswipe.Shared.Components.UI;
+﻿namespace Asswipe.Shared.Components.UI;
 
 public enum CanvasPrimitiveKind : byte
 {

@@ -1,16 +1,11 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
-using Asswipe.Shared.Components.Body;
-using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Events.Combat;
-using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Combat;
-using Silk.NET.Maths;
+using Asswipe.Shared.Components.Movement;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -202,10 +197,10 @@ public sealed partial class CombatActionSystem
     /// <summary>Turns to face <paramref name="target"/> (the strike goes along the facing).</summary>
     private static void SquareUp(Entity e, Entity target)
     {
-        if (target == Entity.Null || !e.Has<Asswipe.Shared.Components.Movement.CombatMovementComponent>()) return;
+        if (target == Entity.Null || !e.Has<CombatMovementComponent>()) return;
         var me = e.Get<TransformComponent>().Position;
         var them = target.Get<TransformComponent>().Position;
-        ref var move = ref e.Get<Asswipe.Shared.Components.Movement.CombatMovementComponent>();
+        ref var move = ref e.Get<CombatMovementComponent>();
         Vector3 up = Up(e.Get<TransformComponent>());
         Vector3 to = (them - me).ToFloat();
         to -= up * Vector3.Dot(to, up);
