@@ -17,10 +17,9 @@
   damageType: Unarmed
   massKg: 3
   swingSpeed: 8
-  baseDamage: 10
+  damageMultiplier: 0.19
   # Mass behind its blows (force: knockback is that momentum over the struck body's mass) and damage, each on its own.
   strikeMassScale: 1
-  damageMultiplier: 0.75
   reach: 0.9
   drawTime: 0.1
   guardArcDegrees: 80

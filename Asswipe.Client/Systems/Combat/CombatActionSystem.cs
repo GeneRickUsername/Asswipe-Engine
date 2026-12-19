@@ -798,7 +798,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // like a truck).
         massScale *= MathF.Sqrt(AttributesComponent.StrengthOf(e)) * MathF.Max(0f, w.StrikeMassScale);
         float speedScale = MathF.Sqrt(AttributesComponent.AgilityOf(e)) * MathF.Max(0.05f, NerveComponent.LimbSpeedScaleOf(e));
-        var input = DamageInput.Melee(damageOverride ?? w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, w.BaseDamage * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
+        var input = DamageInput.Melee(damageOverride ?? w.DamageType, w.MassKg * massScale, w.SwingSpeed * atk.SpeedScale * speedScale, WeaponZones.DamageOf(WeaponZones.StrikeZone(w, atk)) * atk.DamageScale * MathF.Max(0f, w.DamageMultiplier), w.Sharpness);
         input.Height = atk.Height;
         input.Wound = atk.Wound ?? w.Wound;
         if (_tipVelocity.TryGetValue(e, out var motion)) input.Motion = motion;
@@ -837,7 +837,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         Vector3 facing = Facing(t), up = Up(t);
         float speed = w.ThrowSpeed * (chained ? ChainedThrowSpeedBonus : 1f);
         bool sharp = w.Sharpness >= 0.5f;
-        var input = DamageInput.Melee(DamageType.Throwable, MathF.Max(0.05f, w.Kind == WeaponKind.Throwable ? w.MassKg : w.MassKg * 0.5f), speed, w.BaseDamage, sharp ? MathF.Max(0.5f, w.Sharpness) : 0f);
+        var input = DamageInput.Melee(DamageType.Throwable, MathF.Max(0.05f, w.Kind == WeaponKind.Throwable ? w.MassKg : w.MassKg * 0.5f), speed, WeaponZones.DamageOf(WeaponZones.StrikeZone(w, null)) * MathF.Max(0f, w.DamageMultiplier), sharp ? MathF.Max(0.5f, w.Sharpness) : 0f);
         input.IsMelee = false;
         Projectiles.Add(new ThrownProjectile
         {

@@ -18,9 +18,8 @@
     damageType: Blunt
     massKg: 8
     swingSpeed: 7.5
-    baseDamage: 70
+    damageMultiplier: 1.4
     strikeMassScale: 1
-    damageMultiplier: 0.8
     reach: 1.5
     guardArcDegrees: 90
     guardAbsorb: 0.5

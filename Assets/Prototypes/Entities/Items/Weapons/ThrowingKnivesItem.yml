@@ -17,7 +17,7 @@
     damageType: Blade
     massKg: 0.25
     swingSpeed: 13
-    baseDamage: 25
+    damageMultiplier: 0.625
     sharpness: 0.9
     reach: 0.9
     throwSpeed: 18
