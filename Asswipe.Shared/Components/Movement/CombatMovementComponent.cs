@@ -160,6 +160,8 @@ public struct CombatMovementComponent : IComponent
     public float DashCooldown;
     /// <summary>The combat leap: how long it takes (s), how far it goes (m) and the recovery before another move (s).</summary>
     public float LeapTime, LeapDistance, LeapRecover;
+    /// <summary>How high (m) a leap lifts the body.</summary>
+    public float LeapHeight;
     /// <summary>Set by the combat system while the fighter is in a fight (swinging, guarding, bound): no acceleration tilt, and space with a side key leaps.</summary>
     [YamlIgnore] public bool InCombat;
     /// <summary>Ball roll: slowest rolling speed (m/s), fastest, and how fast speed above the slowest bleeds off (m/s^2).</summary>
@@ -471,7 +473,7 @@ public struct CombatMovementComponent : IComponent
         TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
         TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
         MoveTurnRate = 600f; MaxPelvisOffset = 60f; BackpedalSpeed = 0.75f;
-        DashCooldown = 0.2f; LeapTime = 0.45f; LeapDistance = 1.8f; LeapRecover = 0.25f;
+        DashCooldown = 0.2f; LeapTime = 0.4f; LeapDistance = 1f; LeapRecover = 0.25f; LeapHeight = 0.25f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollContinueSpeed = 4.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.9f; FlipAnticipation = 1.7f; RollEase = 0.6f;
         VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;

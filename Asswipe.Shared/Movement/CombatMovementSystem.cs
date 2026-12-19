@@ -405,7 +405,12 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             Vector3 side = free ? right : frame.Across;
             StartManeuver(ref move, Maneuver.Leap, side * MathF.Sign(intent.Move.X), move.LeapDistance, move.LeapTime);
-            move.EvadeTime = MathF.Max(move.EvadeTime, move.LeapTime * 0.8f);
+            // A hop off the ground (LeapHeight up, at the body's gravity). It can get out of a blow's way, but the body is
+            // not invulnerable while it does: no evade frames.
+            float hop = MathF.Sqrt(2f * MathF.Max(0f, move.Gravity) * move.LeapHeight);
+            AddImpulse(in move, ref hVel, ref vUp, up, up * (move.Mass * hop));
+            move.Grounded = false;
+            move.Mode = MovementMode.Airborne;
             intent.Jump = false;
             move.Intent.Jump = false;
         }
