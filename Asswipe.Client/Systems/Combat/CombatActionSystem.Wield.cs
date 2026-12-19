@@ -112,8 +112,17 @@ public sealed partial class CombatActionSystem
         if ((item.Get<TransformComponent>().Position - BodyPosition(e, e.Get<TransformComponent>())).Length > PickupReach) return false;
         string? id = item.Has<WeaponItemComponent>() ? item.Get<WeaponItemComponent>().Weapon : null;
         if (id != null && Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
-        if (!Grab(e, item)) return false;
+        if (!TakeIntoHand(e, item)) return false;
         item.Remove<FloorItemComponent>();
+        return true;
+    }
+
+    /// <summary>Takes an item into the hands (a free hand, two for a two-handed weapon); a weapon item is carried and drawn too.</summary>
+    public bool TakeIntoHand(Entity e, Entity item)
+    {
+        string? id = item.Has<WeaponItemComponent>() ? item.Get<WeaponItemComponent>().Weapon : null;
+        if (id != null && Proto.TryIndex<CombatWeaponPrototype>(id) == null) return false;
+        if (!Grab(e, item)) return false;
         if (id == null) return true;
         CarryWeapon(e, id, item);
         RequestDraw(e, id);
