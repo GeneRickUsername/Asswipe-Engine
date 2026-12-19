@@ -152,15 +152,19 @@ public readonly struct PoseLookup
 {
     public readonly PoseCache Cache;
     public readonly BakedPoseSet? Baked;
+    /// <summary>Fetch every pose reflected left to right (its <see cref="PoseCache.MirrorSuffix"/> twin).</summary>
+    public readonly bool Mirror;
 
-    public PoseLookup(PoseCache cache, BakedPoseSet? baked)
+    public PoseLookup(PoseCache cache, BakedPoseSet? baked, bool mirror = false)
     {
         Cache = cache;
         Baked = baked;
+        Mirror = mirror;
     }
 
     public bool TryGet(ProtoId<PosePrototype> id, out CompiledPose pose)
     {
+        if (Mirror && id.IsValid) id = PoseCache.MirroredId(id.Id!);
         if (Baked != null && Baked.TryGet(id, out var baked))
         {
             pose = baked.Flatten(Baked.Skeleton);

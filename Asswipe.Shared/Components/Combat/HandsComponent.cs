@@ -32,6 +32,18 @@ public struct HandsComponent : IComponent
     public static ProtoId<CombatWeaponPrototype> UnarmedOf(Entity e) =>
         e.Has<HandsComponent>() ? e.Get<HandsComponent>().Unarmed : (ProtoId<CombatWeaponPrototype>)"Fists";
 
+    /// <summary>Whether the wielded one-handed weapon is held in the left hand alone (a lefty: its animations mirror).</summary>
+    public static bool WieldsLeft(Entity e)
+    {
+        if (!e.Has<HandsComponent>()) return false;
+        ref var h = ref e.Get<HandsComponent>();
+        return h.Wielded != Entity.Null && h.HeldLeft == h.Wielded && h.HeldRight != h.Wielded;
+    }
+
+    /// <summary>The hand bone a weapon's hand name means on this body: hand.R becomes hand.L (and back) for a lefty.</summary>
+    public static string HandBoneOf(Entity e, string bone) =>
+        !WieldsLeft(e) ? bone : bone == "hand.R" ? "hand.L" : bone == "hand.L" ? "hand.R" : bone;
+
     /// <summary>The shield on the body's off arm (invalid when it has none).</summary>
     public static ProtoId<CombatWeaponPrototype> OffhandOf(Entity e) =>
         e.Has<HandsComponent>() ? e.Get<HandsComponent>().Offhand : default;

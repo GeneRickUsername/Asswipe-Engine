@@ -100,7 +100,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (i == held)
             {
                 if (weapon.Kind == WeaponKind.Firearm && firearmDrawn) { Hide(e, i); continue; } // FirearmViewSystem has it
-                if (HolsterSystem.TryHandSocket(e, def.HandBone, out var hp, out var hr))
+                if (HolsterSystem.TryHandSocket(e, HandsComponent.HandBoneOf(e, def.HandBone), out var hp, out var hr))
                 {
                     Place(e, i, def, hp, hr, Where.InHand, placed);
                     AddRails(def, hp, hr, rails);

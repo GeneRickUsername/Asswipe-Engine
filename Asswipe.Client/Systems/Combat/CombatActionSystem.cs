@@ -105,6 +105,20 @@ public sealed partial class CombatActionSystem : EntitySystem
         return un.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(un.Id!) : null;
     }
 
+    /// <summary>The fighter's flat attack roll, defense roll and speed modifiers: what the subscribers of <see cref="CombatModifierEvent"/> make of them.</summary>
+    public CombatModifierEvent ModifiersOf(Entity e)
+    {
+        var ev = new CombatModifierEvent(e);
+        RaiseLocalEvent(ref ev);
+        return ev;
+    }
+
+    /// <summary>
+    /// Rolls an attack against a defense, asking both fighters for their flat roll modifiers first.
+    /// </summary>
+    public CombatRollResult RollAttack(ref SharedRandom random, Entity attacker, Entity defender) =>
+        CombatRoll.Resolve(ref random, ModifiersOf(attacker).AttackRoll, ModifiersOf(defender).DefenseRoll);
+
     /// <summary>Rounds / copies a weapon starts with.</summary>
     private static int StartingAmmo(CombatWeaponPrototype? w) =>
         w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? 20 : 1;

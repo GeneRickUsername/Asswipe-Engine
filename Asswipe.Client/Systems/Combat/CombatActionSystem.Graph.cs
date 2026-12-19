@@ -128,7 +128,7 @@ public sealed partial class CombatActionSystem
                 if (from == null || strike == null) { EndMoves(ref a); return true; }
                 a.PoseFrom = a.PoseTo;
                 a.PoseTo = a.ComboIndex;
-                float t = CombatWeaponPrototype.EdgeTime(from, strike);
+                float t = CombatWeaponPrototype.EdgeTime(from, strike, ModifiersOf(e).Speed);
                 LastPoseStep = (from.Name, strike.Name, t);
                 Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
@@ -178,7 +178,7 @@ public sealed partial class CombatActionSystem
         var node = w.PoseGraph[index];
         int fromIndex = a.PoseTo >= 0 ? a.PoseTo : GuardOf(e, ref a, w);
         var from = Node(w, fromIndex) ?? node;
-        float t = CombatWeaponPrototype.EdgeTime(from, node);
+        float t = CombatWeaponPrototype.EdgeTime(from, node, ModifiersOf(e).Speed);
         if (node.Stage == PoseStage.Windup)
         {
             var strike = w.AutoStrike(node);

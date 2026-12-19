@@ -133,7 +133,7 @@ public sealed class HolsterSystem : EntitySystem
                 if (t < PutAwayAt) target = Blend(start, from, Ease(t / PutAwayAt));
                 else if (t < DrawAt) target = Blend(from, to, Ease((t - PutAwayAt) / (DrawAt - PutAwayAt)));
                 else target = Blend(to, start, Ease((t - DrawAt) / (1f - DrawAt)));
-                if (hasFrom || hasTo) SetHand(e, "hand.R", target.P, target.R);
+                if (hasFrom || hasTo) SetHand(e, HandsComponent.HandBoneOf(e, "hand.R"), target.P, target.R);
             }
         }
         else st.Swapping = false;
@@ -158,7 +158,7 @@ public sealed class HolsterSystem : EntitySystem
                 st.GuardRot = Quaternion.Slerp(st.GuardRot, rot, k);
                 // Unarmed, a body whose holsters don't take the guard zones (the player) guards with the Atk_Guard key
                 // instead (ManeuverAnimationSystem).
-                if (weapon != null || (loadout.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones)) SetHand(e, "hand.R", st.GuardPos, st.GuardRot);
+                if (weapon != null || (loadout.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones)) SetHand(e, HandsComponent.HandBoneOf(e, "hand.R"), st.GuardPos, st.GuardRot);
 
                 // A one-handed weapon with a shield on the other arm: the shield covers the same zone, a hand's width
                 // further out and to the shield side.
