@@ -1,4 +1,5 @@
 ﻿using Arch.Core.Extensions;
+using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -133,6 +134,7 @@ public sealed partial class CombatActionSystem
                 Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
                 (a.HitThisSwing ??= new List<Entity>()).Clear();
                 ForgetTips(e);
+                RollStrike(e, ref a, w);
                 return true;
             }
 
@@ -172,6 +174,21 @@ public sealed partial class CombatActionSystem
         return false;
     }
 
+    /// <summary>
+    /// The attack/defense roll, made once when a strike launches (armed or bare-handed): the attacker's roll against the
+    /// nearest opponent in reach, each with their flat modifiers. Contact only applies the result (see TryParry).
+    /// </summary>
+    private void RollStrike(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w)
+    {
+        a.StrikeRolled = false;
+        float dist = NearestOpponent(e, out Entity target);
+        if (target == Entity.Null || dist > MathF.Max(w.Reach, 1.2f) + 0.8f) return;
+        var roll = RollAttack(ref a.Random, e, target);
+        a.StrikeRolled = true; a.StrikeLands = roll.Lands; a.StrikeDefender = target;
+        var shown = new ContestRollEvent { Kind = ContestKind.Skill, First = e, Second = target, FirstValue = roll.AttackRoll, SecondValue = roll.DefenseRoll };
+        EventBus.Send(ref shown);
+    }
+
     /// <summary>Starts the move from the pose the fighter is at to pose <paramref name="index"/>.</summary>
     private void GoTo(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
     {
@@ -197,6 +214,7 @@ public sealed partial class CombatActionSystem
             Enter(ref a, CombatActionState.Active, MathF.Max(0.02f, t));
             (a.HitThisSwing ??= new List<Entity>()).Clear();
             ForgetTips(e);
+            RollStrike(e, ref a, w);
         }
         a.PoseFrom = fromIndex;
         a.PoseTo = index;

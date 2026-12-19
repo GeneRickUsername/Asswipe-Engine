@@ -150,6 +150,9 @@ public struct CombatActionComponent : IComponent
     /// <summary>The fighter's replicated random stream: moves are drawn from it, so every machine with the same seed picks
     /// the same (the server sets <see cref="Asswipe.Shared.Combat.SharedRandom.Seed"/>; 0 until seeded).</summary>
     [YamlIgnore] public Asswipe.Shared.Combat.SharedRandom Random;
+    /// <summary>The attack/defense roll made when the current strike launched: whether it was rolled, against whom, and whether the blow lands.</summary>
+    [YamlIgnore] public bool StrikeRolled, StrikeLands;
+    [YamlIgnore] public Entity StrikeDefender;
     [YamlIgnore] public float AimWeight;
     [YamlIgnore] public string? AimBone;
     /// <summary>The spot (world) the current blow is aiming at, valid while <see cref="AimBone"/> is set (debug overlay).</summary>
