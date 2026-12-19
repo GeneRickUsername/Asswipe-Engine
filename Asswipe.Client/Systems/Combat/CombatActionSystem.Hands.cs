@@ -1,6 +1,8 @@
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 
@@ -124,4 +126,35 @@ public sealed partial class CombatActionSystem
     }
 
     private readonly HashSet<Entity> _madeWielded = new();
+
+    /// <summary>
+    /// Drops what the active hand holds (else the other hand) on the floor at <paramref name="at"/>: the item leaves the
+    /// hand, stops being carried and lies there as a floor item to be taken again. False when both hands are empty.
+    /// </summary>
+    public bool DropHeld(Entity e, Silk.NET.Maths.Vector3D<double> at)
+    {
+        EnsureHands(e);
+        ref var h = ref e.Get<HandsComponent>();
+        Entity item = h.ActiveLeft ? h.HeldLeft : h.HeldRight;
+        if (item == Entity.Null) item = h.ActiveLeft ? h.HeldRight : h.HeldLeft;
+        if (item == Entity.Null || !SkeletonHierarchy.IsAlive(item)) return false;
+        LetGo(e, item);
+        if (h.Wielded == item) h.Wielded = Entity.Null;
+        _madeWielded.Remove(item);
+        // No longer carried: the wielded weapon becomes bare hands.
+        if (h.Carried != null)
+        {
+            int index = h.Carried.IndexOf(item);
+            if (index >= 0)
+            {
+                h.Carried.RemoveAt(index);
+                if (h.Current == index) h.Current = -1;
+                else if (h.Current > index) h.Current--;
+            }
+        }
+        if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent());
+        item.Get<TransformComponent>().Position = at;
+        if (!item.Has<FloorItemComponent>()) AddComponent(item, new FloorItemComponent());
+        return true;
+    }
 }
