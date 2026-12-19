@@ -212,6 +212,12 @@
     struggleSeconds: 1.6
     rightingSeconds: 1.0
     rollOverChance: 0.5
+  # Ledges (LedgeMovementSystem): probe sizes and hang timings. Every value is the default.
+  - type: LedgeProbeConfig
+    cooldown: 0.45
+    reachPastBody: 0.55
+    letGoSpeed: 1.2
+    shimmyAccel: 8
   #- type: ChildSpawner
   #  children:
   #  - childProto
