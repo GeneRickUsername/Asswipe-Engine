@@ -254,6 +254,20 @@ public sealed class CombatWeaponPrototype : IPrototype
     public static float EdgeTime(AttackDefinition from, AttackDefinition to) =>
         from.Times != null && from.Times.TryGetValue(to.Name, out float t) ? t : to.Time;
 
+    /// <summary>Seconds one point of speed modifier takes off (or, when negative, adds to) a pose transition.</summary>
+    public const float SecondsPerSpeedPoint = 0.05f;
+
+    /// <summary>
+    /// The transition time with the fighter's flat speed modifier: each point subtracts <see cref="SecondsPerSpeedPoint"/>,
+    /// down to the transition's own least time (<see cref="AttackDefinition.MinTime"/>); a negative modifier adds time.
+    /// </summary>
+    public static float EdgeTime(AttackDefinition from, AttackDefinition to, int speedModifier)
+    {
+        float t = EdgeTime(from, to);
+        if (speedModifier == 0) return t;
+        return MathF.Max(MathF.Min(t, to.MinTime), t - speedModifier * SecondsPerSpeedPoint);
+    }
+
     /// <summary>The pool a pose can go to: each target node and the transition time to it.</summary>
     public IEnumerable<(AttackDefinition To, float Time)> PosePool(string name)
     {
@@ -403,6 +417,8 @@ public sealed class AttackDefinition
     public PoseStage Stage = PoseStage.Strike;
     /// <summary>Pose graph: seconds (at agility 1001) to move into this pose from wherever the fighter is.</summary>
     public float Time = 0.15f;
+    /// <summary>The least time (s) a transition into this pose can take, however large the speed modifier.</summary>
+    public float MinTime = 0.05f;
     /// <summary>Pose graph: per-target transition times out of this pose (overrides the target's <see cref="Time"/>).</summary>
     public Dictionary<string, float>? Times;
     /// <summary>Pose graph: seconds a strike (or recovery pose) is held once reached before it moves on.</summary>

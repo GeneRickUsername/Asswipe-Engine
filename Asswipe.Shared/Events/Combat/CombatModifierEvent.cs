@@ -3,22 +3,22 @@ using Arch.Core;
 namespace Asswipe.Shared.Events.Combat;
 
 /// <summary>
-/// Asked of whoever cares before a fighter's combat numbers are used: each subscriber multiplies the scales it affects
-/// (a weapon in the off hand, a wound, a spell). Every scale starts at 1. Broadcast; handlers filter on <see cref="Target"/>.
+/// Asked of whoever cares before a fighter's combat numbers are used: each subscriber adds its flat modifier (a weapon in
+/// the off hand, a wound, a spell). Broadcast; handlers filter on <see cref="Target"/>. Every modifier starts at 0.
 /// </summary>
 public struct CombatModifierEvent
 {
     public Entity Target;
-    /// <summary>Scales the speed (and so the force) of the fighter's blows.</summary>
-    public float Attack;
-    /// <summary>Scales how fast the guard comes up and the auto-defence reacts.</summary>
-    public float Defense;
-    /// <summary>Scales how fast the fighter's moves and footwork run.</summary>
-    public float Speed;
+    /// <summary>Added to the fighter's attack roll.</summary>
+    public int AttackRoll;
+    /// <summary>Added to the fighter's defense roll.</summary>
+    public int DefenseRoll;
+    /// <summary>Flat speed: each point takes time off a pose transition (down to the transition's least time).</summary>
+    public int Speed;
 
     public CombatModifierEvent(Entity target)
     {
         Target = target;
-        Attack = Defense = Speed = 1f;
+        AttackRoll = DefenseRoll = Speed = 0;
     }
 }
