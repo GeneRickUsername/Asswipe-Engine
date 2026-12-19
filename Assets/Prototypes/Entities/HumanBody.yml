@@ -255,6 +255,13 @@
     rangeBuffer: 1.524
     defaultArmLength: 0.65
     fistLength: 0.08
+  # Weight of a bare-handed blow (StrikeImpactSystem). Every value is the default.
+  - type: StrikeImpactConfig
+    physicalStrikes: true
+    restitution: 0.2
+    impulseScale: 0.8
+    handChainShare: 0.55
+    handBodyShare: 0.04
   #- type: ChildSpawner
   #  children:
   #  - childProto
