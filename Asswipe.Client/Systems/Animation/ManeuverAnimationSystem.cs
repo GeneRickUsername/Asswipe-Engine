@@ -103,6 +103,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     [Dependency] private ClimbAnimationSystem _climbs = default!;
     [Dependency] private WallRunAnimationSystem _walls = default!;
     [Dependency] private DefenseAnimationSystem _defense = default!;
+    [Dependency] private RigGroundingSystem _grounding = default!;
     [Dependency] private CombatActionSystem _combatSystem = default!;
 
     [Event]
@@ -150,7 +151,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
             && !_walls.IsPitched(rig) && !_jumpLean.ContainsKey(rig))
         {
-            if (RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
+            if (_grounding.RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
             return;
         }
         float angle = 0f;        // whole-body turn this frame, degrees
@@ -229,14 +230,14 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         }
         else if (record) LastGetUp = (0f, 0f);
 
-        var rootBone = RootBone(rig);
+        var rootBone = _grounding.RootBone(rig);
         if (rootBone == Entity.Null) return;
 
         if (angle != 0f)
         {
             if (record) LastBodyAngle = angle;
             // Turn the whole body about the hips (its centre of mass).
-            Vector3 pivot = new(0f, HipHeight(rig, ev.WorkingBones), 0f);
+            Vector3 pivot = new(0f, _grounding.HipHeight(rig, ev.WorkingBones), 0f);
             var rotation = Quaternion.CreateFromAxisAngle(turnAxis, angle * (MathF.PI / 180f));
             RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, pivot, Vector3.Zero);
             if (grounded)
@@ -244,7 +245,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
                 // A ground roll touches the floor all the way round: drop (or lift) the turned body so its lowest part
                 // (head, back, shoulders, hips or shins, each with its thickness) rests on the ground instead of the ball
                 // turning about standing hip height above it.
-                float lowest = LowestBodyPoint(rig, ev.WorkingBones);
+                float lowest = _grounding.LowestBodyPoint(rig, ev.WorkingBones);
                 if (float.IsFinite(lowest))
                 {
                     if (record) LastRollClearance = lowest;
@@ -261,7 +262,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         {
             // Foot planting: drop the root until the lower foot is back at its rest height, so a crouch bends the knees
             // instead of lowering the model through the floor (and the spring's overshoot is a real dip).
-            float posed = GroundedFootHeight(rig, ev, out float rest);
+            float posed = _grounding.GroundedFootHeight(rig, ev, out float rest);
             float drop = (posed - rest) * plant;
             if (MathF.Abs(drop) > 0.0005f && float.IsFinite(drop))
             {
@@ -485,88 +486,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
     private static Dictionary<string, Entity> Bones(Entity rig) => SkeletonHierarchy.BoneMap(rig);
 
-    /// <summary>The rig's root bone (the hips' top-most bone parent under the rig).</summary>
-    private Entity RootBone(Entity rig)
-    {
-        if (rig.Has<SkeletonComponent>())
-        {
-            Entity root = rig.Get<SkeletonComponent>().RootBone;
-            if (SkeletonHierarchy.IsAlive(root) && root.Has<BoneComponent>()) return root;
-        }
-        return Bones(rig).TryGetValue("hips", out var hips) ? hips : Entity.Null;
-    }
-
-    private float HipHeight(Entity rig, Dictionary<string, BonePoseSample> working) =>
-        Bones(rig).TryGetValue("hips", out var hips) ? MathF.Max(0.2f, RigPoseMath.CharPosition(rig, hips, working).Y) : 0.9f;
-
-    /// <summary>Feet whose posed heights are within this much (m) of each other both stand: the body is set to their
-    /// average height. Further apart, the lower foot stands and the other stays raised (a lifted lead foot, a kick chamber).</summary>
-    public float FootMergeTolerance = 0.1f;
-
-    /// <summary>
-    /// Character-space height the posed legs stand at, and the rig's rest-pose foot height (cached): the average of the two
-    /// feet when they are close together in height (<see cref="FootMergeTolerance"/>), else the lower foot. Lowering the
-    /// root by (this - rest) puts the standing foot (or both) on the floor.
-    /// </summary>
-    private float GroundedFootHeight(Entity rig, in PoseEvaluationEvent ev, out float restHeight)
-    {
-        var bones = Bones(rig);
-        float low = float.MaxValue, high = float.MinValue;
-        foreach (string name in Feet)
-        {
-            if (!bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
-            float y = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones).Y;
-            low = MathF.Min(low, y); high = MathF.Max(high, y);
-        }
-        restHeight = RestFootHeight(rig, ev);
-        if (low == float.MaxValue) return restHeight;
-        return RigPoseMath.StandingFootHeight(low, high, FootMergeTolerance);
-    }
-
-    private static readonly string[] Feet = { "foot.L", "foot.R" };
-
     /// <summary>How far the lowest part of a ground roll was above the floor before it was put down (tests, debug).</summary>
     public float LastRollClearance { get; private set; }
 
-    /// <summary>Body parts a roll can touch the floor with, and their thickness (m) around the bone head.</summary>
-    private static readonly (string Bone, float Radius)[] RollContacts =
-    {
-        ("head", 0.11f), ("neck", 0.07f), ("chest", 0.14f), ("spine", 0.13f), ("hips", 0.12f),
-        ("upper_arm.L", 0.06f), ("upper_arm.R", 0.06f), ("forearm.L", 0.045f), ("forearm.R", 0.045f),
-        ("hand.L", 0.04f), ("hand.R", 0.04f), ("thigh.L", 0.08f), ("thigh.R", 0.08f),
-        ("shin.L", 0.055f), ("shin.R", 0.055f), ("foot.L", 0.05f), ("foot.R", 0.05f),
-    };
-
-    /// <summary>Lowest point of the body surface in character space (0 = the floor under the root).</summary>
-    private float LowestBodyPoint(Entity rig, Dictionary<string, BonePoseSample> working)
-    {
-        var bones = Bones(rig);
-        float lowest = float.PositiveInfinity;
-        foreach (var (name, radius) in RollContacts)
-        {
-            if (!bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
-            lowest = MathF.Min(lowest, RigPoseMath.CharPosition(rig, bone, working).Y - radius);
-        }
-        return lowest;
-    }
-
-    private readonly Dictionary<Entity, float> _restFoot = new();
-    private readonly Dictionary<string, BonePoseSample> _restWorking = new(StringComparer.Ordinal);
-
-    /// <summary>The lower foot's height in the rest pose, in metres above the rig root (same for every rig of a shape).</summary>
-    private float RestFootHeight(Entity rig, in PoseEvaluationEvent ev)
-    {
-        if (_restFoot.TryGetValue(rig, out float cached)) return cached;
-
-        PoseMath.CopyInto(_restWorking, ev.RestPose);
-        var bones = Bones(rig);
-        float height = float.MaxValue;
-        foreach (string name in Feet)
-            if (bones.TryGetValue(name, out Entity bone) && SkeletonHierarchy.IsAlive(bone))
-                height = MathF.Min(height, RigPoseMath.CharPosition(rig, bone, _restWorking).Y);
-
-        if (height == float.MaxValue) height = 0f;
-        _restFoot[rig] = height;
-        return height;
-    }
 }

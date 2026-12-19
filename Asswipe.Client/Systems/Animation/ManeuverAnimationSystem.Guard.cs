@@ -86,9 +86,9 @@ public sealed partial class ManeuverAnimationSystem
         // they are at about the same height, else the lower one), so the stance sinks into bent knees instead of the legs
         // hanging in the air.
         _guardHeight.Remove(rig);
-        if (k > 0.001f && RootBone(rig) is var root && root != Entity.Null)
+        if (k > 0.001f && _grounding.RootBone(rig) is var root && root != Entity.Null)
         {
-            float drop = GroundedFootHeight(rig, ev, out float rest) - rest;
+            float drop = _grounding.GroundedFootHeight(rig, ev, out float rest) - rest;
             if (float.IsFinite(drop) && MathF.Abs(drop) > 0.0005f)
             {
                 drop = Math.Clamp(drop, -0.1f, 0.6f);

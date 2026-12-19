@@ -20,6 +20,8 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void BlockLimbsAreTunedByThePrototype() => _run.Assert("defense.config");
 
+    [Fact] public void GroundingIsTunedByThePrototype() => _run.Assert("grounding.config");
+
     [Fact] public void JabMakesAFist() => _run.Assert("jab.fist");
 
     [Fact] public void CrossMakesAFist() => _run.Assert("cross.fist");

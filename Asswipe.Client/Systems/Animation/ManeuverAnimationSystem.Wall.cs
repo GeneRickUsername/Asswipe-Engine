@@ -51,7 +51,7 @@ public sealed partial class ManeuverAnimationSystem
         if (MathF.Abs(angle) < 0.01f) return;
         // About up x dir by +a the top turns toward dir (forward into the travel).
         Vector3 axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, dir));
-        float hip = HipHeight(rig, ev.WorkingBones);
+        float hip = _grounding.HipHeight(rig, ev.WorkingBones);
         RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.CreateFromAxisAngle(axis, angle * deg), new Vector3(0f, hip, 0f), Vector3.Zero);
     }
 

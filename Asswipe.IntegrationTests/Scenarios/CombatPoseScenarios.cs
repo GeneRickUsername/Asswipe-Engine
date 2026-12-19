@@ -99,6 +99,10 @@ public static class CombatPoseScenarios
         var dc = defCfg ? p.Get<DefensePoseConfigComponent>() : default;
         Report.Check("defense.config", defCfg && dc.ForearmHandRise > 0f && dc.ShinFootDrop > 0f && dc.HandLeftBone == "hand.L",
             $"component {defCfg}, hand rise {dc.ForearmHandRise}, shin drop {dc.ShinFootDrop}");
+        bool groundCfg = p.Has<RigGroundingConfigComponent>();
+        var gc = groundCfg ? p.Get<RigGroundingConfigComponent>() : default;
+        Report.Check("grounding.config", groundCfg && gc.FootMergeTolerance > 0f && gc.FootBones is { Length: 2 } && gc.RollContacts is { Length: > 0 },
+            $"component {groundCfg}, merge {gc.FootMergeTolerance}, feet {gc.FootBones?.Length}, contacts {gc.RollContacts?.Length}");
         // The climb pose's tuning comes from the entity prototype (ClimbPoseConfig), not from the system.
         bool climbCfg = p.Has<ClimbPoseConfigComponent>() && p.Has<ClimbPoseStateComponent>();
         var cc = climbCfg ? p.Get<ClimbPoseConfigComponent>() : default;
