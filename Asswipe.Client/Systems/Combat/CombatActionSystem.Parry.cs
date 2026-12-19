@@ -203,7 +203,11 @@ public sealed partial class CombatActionSystem
             ParryKickScale, ParryMaxPeak, ParryDefenderShare);
 
         // A parry meets in a bounce (there is no bind and no contest): the masses and closing speed decide the kicks.
-        _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
+        // A good parry on the defender's weapon sends the attacker's weapon back along the normal of the blade at the hit.
+        Vector3 atkKick = ex.AttackerKick;
+        if (ex.Parried && onWeapon && TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
+            atkKick = BladeNormal(bladeA, bladeB, dir) * atkKick.Length();
+        _dynamics.Kick(e, atkLeft, atkSpring, atkKick);
         _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
         float recovery = _dynamics.TimeToLine(e, atkLeft);
 
@@ -284,6 +288,17 @@ public sealed partial class CombatActionSystem
     /// socket), with the radius of its block rails (a capsule). False for bare hands, holstered weapons and anything with no
     /// melee tip.
     /// </summary>
+    /// <summary>The normal of a blade (grip to tip) at a hit by a blow travelling along <paramref name="blow"/>: the part of the
+    /// way back the blow came that is square to the blade, so the weapon that struck it is thrown off its flat.</summary>
+    public static Vector3 BladeNormal(Vector3 grip, Vector3 tip, Vector3 blow)
+    {
+        Vector3 axis = tip - grip;
+        axis = axis.LengthSquared() > 1e-8f ? Vector3.Normalize(axis) : Vector3.UnitY;
+        Vector3 back = -blow;
+        Vector3 n = back - axis * Vector3.Dot(back, axis);
+        return n.LengthSquared() > 1e-6f ? Vector3.Normalize(n) : (back.LengthSquared() > 1e-8f ? Vector3.Normalize(back) : Vector3.UnitZ);
+    }
+
     /// <summary>Gives the drawn blade its physics body (every tick): the knock and the bounce are the engine's.</summary>
     private void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
     {
