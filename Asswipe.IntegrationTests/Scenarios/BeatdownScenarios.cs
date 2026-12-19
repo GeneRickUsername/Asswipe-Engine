@@ -107,9 +107,9 @@ public static class BeatdownScenarios
         // ------------------------------------------------------------------ keeping its distance
         // The foe put right in the player's face (0.35 m, centre to centre) steps back to its kept distance and fights from
         // there, instead of standing on top of the player.
-        float weaponRange = Sys<CombatActionSystem>().WeaponRange(foe), tolerance = foe.Get<AiComponent>().SpacingTolerance;
+        float weaponRange = Sys<WeaponReachSystem>().WeaponRange(foe), tolerance = foe.Get<AiComponent>().SpacingTolerance;
         float keep = weaponRange - tolerance, keepMax = weaponRange + tolerance;
-        Report.Info($"foe's weapon range {weaponRange:0.00} m (arm {CombatActionSystem.ArmLengthOf(foe):0.00} m), spacing +-{tolerance:0.00} m");
+        Report.Info($"foe's weapon range {weaponRange:0.00} m (arm {WeaponReachSystem.ArmLengthOf(foe):0.00} m), spacing +-{tolerance:0.00} m");
         BalanceScenarios.Place(foe, start + new Vector3(0.35f, 0f, 0f), -MathF.PI / 2f);
         int backedBefore = ai.BackingOff;
         float settled = 0f, nearest = float.MaxValue, farthest = 0f, sum = 0f; int n = 0;

@@ -250,6 +250,11 @@
     catchSideDegrees: 70
     catchMuscle: 0.55
     stumbleArmDegrees: 70
+  # How far a fighter reaches (WeaponReachSystem). Every value is the default.
+  - type: WeaponReachConfig
+    rangeBuffer: 1.524
+    defaultArmLength: 0.65
+    fistLength: 0.08
   #- type: ChildSpawner
   #  children:
   #  - childProto
