@@ -49,9 +49,9 @@
   - { name: Cross, stage: Strike, pose: Atk_Cross, time: 0.14, hold: 0.06, aim: Jaw, speedScale: 1.05, damageScale: 1.2, power: 1.25, bodyShare: 0.05, next: [Jab, HookWindup, KickChamber] }
   - { name: HookWindup, stage: Windup, pose: Atk_HookWindup, time: 0.18, direction: Side, next: [Hook] }
   - { name: Hook, stage: Strike, pose: Atk_Hook, time: 0.15, hold: 0.07, aim: Temple, height: High, speedScale: 1.15, damageScale: 1.3, power: 1.1, bodyShare: 0.045, times: { Guard: 0.26 }, next: [Jab, CrossWindup] }
-  - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, legs: Atk_KickChamber, time: 0.28, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, times: { KickExtend: 0.3 }, next: [KickExtend] }
-  - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, legs: Atk_KickExtend, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, power: 1.6, times: { Guard: 0.32 }, next: [] }
-  - { name: GuardAlt, stage: Guard, pose: Atk_GuardAlt, fullBody: true, time: 0.2, hold: 0, limb: HandR, times: { Cross: 0.29 }, next: [Cross] }
+  - { name: KickChamber, stage: Windup, pose: Atk_KickGuard, time: 0.28, direction: Forward, minRange: 1.15, maxRange: 2.0, limb: FootR, times: { KickExtend: 0.3 }, next: [KickExtend] }
+  - { name: KickExtend, stage: Strike, pose: Atk_KickGuard, time: 0.16, hold: 0.08, aim: Ribs, minRange: 1.15, maxRange: 2.0, limb: FootR, speedScale: 1.1, damageScale: 1.8, power: 1.6, times: { Guard: 0.32 }, next: [] }
+  - { name: GuardAlt, stage: Guard, pose: Atk_GuardAlt, time: 0.2, hold: 0, limb: HandR, times: { Cross: 0.29 }, next: [Cross] }
   # Block poses (stage: Block). Never pressed into: when a blow comes in, the defence reads where it will land and picks
   # the block for its height (height: High, Mid or Low) the way a strike is picked: that band first, then one band away,
   # then two, drawn from the fighter's shared random among those that fit (the block on the side the

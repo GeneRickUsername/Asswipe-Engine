@@ -81,7 +81,6 @@ public sealed partial class PoseGraphEditorSystem
         {
             Name = name,
             Pose = poseId,
-            Legs = string.IsNullOrEmpty(legsId) ? default : legsId,
             Stage = stage,
             Time = MathF.Max(MinTime, time),
             Hold = stage is PoseStage.Windup or PoseStage.Guard ? 0f : 0.06f,
