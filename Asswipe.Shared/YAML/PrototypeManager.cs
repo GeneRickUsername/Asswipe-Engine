@@ -184,6 +184,14 @@ public sealed partial class PrototypeManager : EngineClass
                 else LogWarning($"Weapon '{bp.ID}' names unknown combat graph '{gid}'.");
             }
             var weapon = _deserializer.Deserialize<Prototypes.Combat.CombatWeaponPrototype>(_serializer.Serialize(fields));
+            // The Weapon Editor's melee function, when authored, is laid over the component's data.
+            if (_dataPrototypes.TryGetValue(typeof(Prototypes.Combat.WeaponDefinitionPrototype), out var defs)
+                && defs.TryGetValue(weapon.ID, out var defObj) && defObj is Prototypes.Combat.WeaponDefinitionPrototype def && def.Melee is { } m)
+            {
+                weapon.DamageType = m.DamageType; weapon.MassKg = m.MassKg; weapon.SwingSpeed = m.SwingSpeed;
+                weapon.DamageMultiplier = m.DamageMultiplier; weapon.Sharpness = m.Sharpness; weapon.Reach = m.Reach;
+                if (m.SocketPair.Count > 0) weapon.SocketPair = new List<Prototypes.Combat.ZoneKind>(m.SocketPair);
+            }
             _dataPrototypes[typeof(Prototypes.Combat.CombatWeaponPrototype)][weapon.ID] = weapon;
             LogInfo($"Registered Combat Weapon from entity '{bp.ID}': '{weapon.ID}'");
         }
