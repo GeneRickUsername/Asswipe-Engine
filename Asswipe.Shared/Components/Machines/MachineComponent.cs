@@ -1,0 +1,38 @@
+using System.Numerics;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Components.Machines;
+
+/// <summary>
+/// A machine a character can operate (<c>- type: Machine</c>): a console, a vending machine, a winch. Alt-click starts
+/// operating it (see <see cref="Asswipe.Shared.Machines.MachineInteraction"/>); its controls are child entities with
+/// <see cref="MachineControlComponent"/>. See machine-interaction/DESIGN.md sections 4 and 7.
+/// </summary>
+public struct MachineComponent : IComponent
+{
+    /// <summary>How near (m) the operator must stay to the machine to keep operating it.</summary>
+    public float InteractRange;
+    /// <summary>Where Alt-click aims, machine-local (the middle of the control panel), and how near (m) the cursor's line must pass.</summary>
+    public Vector3 PickCenter;
+    public float PickRadius;
+    /// <summary>One operator at a time.</summary>
+    public bool Exclusive;
+
+    /// <summary>The character operating it, or <see cref="Entity.Null"/>.</summary>
+    [YamlIgnore] public Entity Operator;
+
+    public MachineComponent()
+    {
+        InteractRange = 1.8f;
+        PickCenter = new Vector3(0f, 1.2f, 0f);
+        PickRadius = 0.6f;
+        Exclusive = true;
+        Operator = Entity.Null;
+    }
+}
+
+/// <summary>On a character while it operates a machine (added on entering, removed on leaving).</summary>
+public struct MachineOperatorComponent : IComponent
+{
+    public Entity Machine;
+}

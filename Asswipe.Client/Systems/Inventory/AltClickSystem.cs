@@ -7,6 +7,8 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
@@ -20,7 +22,7 @@ namespace Asswipe.Client.Systems.Inventory;
 /// <summary>
 /// Alt takes the mouse: while it is held a click is an interaction, not an attack. Clicking a thing on the floor within
 /// arm's reach takes it in the active hand (a free hand is needed); a worn container (belt, holster) puts the weapon in hand away, or draws what it holds when the hand is empty; clicking
-/// the floor with something in hand drops it there; clicking nothing else does nothing. X switches the active hand. The same operations the AI uses
+/// the floor with something in hand drops it there; clicking a machine starts operating it (and Alt-click again steps away); clicking nothing else does nothing. X switches the active hand. The same operations the AI uses
 /// (<see cref="Asswipe.Client.Systems.Combat.CombatActionSystem.TryPickUp"/>, draw and stow), with no menu.
 /// </summary>
 public sealed class AltClickSystem : EntitySystem
@@ -81,8 +83,13 @@ public sealed class AltClickSystem : EntitySystem
         if (switchHand) _combat.SwitchHand(player);
         if (!click) return;
 
+        // Operating a machine: Alt-click steps away from it (plain click is the hand on the controls).
+        if (MachineInteraction.Operating(Core.World, player) != Entity.Null) { MachineInteraction.Exit(Core.World, player); return; }
+
         Entity target = Entity.Null;
         bool haveRay = EditorViewport.TryMouseRay(out var origin, out var dir);
+        // A machine under the cursor: start operating it.
+        if (haveRay && MachineUnderCursor(player, origin, dir, out var machine)) { MachineInteraction.TryEnter(Core.World, player, machine, out _); return; }
         if (haveRay)
         {
             float best = ClickRadius;
@@ -105,6 +112,24 @@ public sealed class AltClickSystem : EntitySystem
         if (haveRay && BodyUnderCursor(player, origin, dir, out var body)) { UseBody(player, body); return; }
         // The floor: with something in hand, clicking the ground within reach drops it there.
         if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _combat.DropHeld(player, ground);
+    }
+
+    private static readonly QueryDescription MachineQuery = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
+
+    /// <summary>The machine whose panel the cursor's line passes closest to (within its pick radius) and that the player may operate.</summary>
+    private bool MachineUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Entity machine)
+    {
+        Entity found = Entity.Null;
+        float best = float.MaxValue;
+        Core.World.Query(in MachineQuery, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
+        {
+            Vector3 rel = (MachineInteraction.PickPoint(in t, in m) - origin).ToFloat();
+            if (Vector3.Dot(rel, dir) < 0f) return;
+            float miss = Vector3.Cross(dir, rel).Length();
+            if (miss <= m.PickRadius && miss < best) { best = miss; found = e; }
+        });
+        machine = found;
+        return found != Entity.Null;
     }
 
     private bool BagUnderCursor(Vector3D<double> origin, Vector3 dir, out Entity bag)
