@@ -111,6 +111,13 @@ public static class CombatPoseScenarios
         var lc = ledgeCfg ? p.Get<LedgePoseConfigComponent>() : default;
         Report.Check("ledge.config", ledgeCfg && lc.HangFrequency > 0f && lc.ShimmyStep > 0f && Sys<PoseCache>().Get(lc.HangPose) != null && Sys<PoseCache>().Get(lc.CrouchPose) != null,
             $"components {ledgeCfg}, hang {lc.HangPose.Id}, crouch {lc.CrouchPose.Id}, shimmy step {lc.ShimmyStep}");
+        bool jumpCfg = p.Has<JumpLeanConfigComponent>() && p.Has<JumpLeanStateComponent>();
+        var jc = jumpCfg ? p.Get<JumpLeanConfigComponent>() : default;
+        Report.Check("jumplean.config", jumpCfg && jc.MaxLean > 0f && jc.Frequency > 0f, $"components {jumpCfg}, max lean {jc.MaxLean}, frequency {jc.Frequency}");
+        bool avoidCfg = p.Has<WallAvoidConfigComponent>() && p.Has<WallAvoidStateComponent>();
+        var wa = avoidCfg ? p.Get<WallAvoidConfigComponent>() : default;
+        Report.Check("wallavoid.config", avoidCfg && wa.BoneClearance > 0f && wa.RayHeights is { Length: > 0 } && wa.UpperBones is { Length: > 0 } && wa.LowerBones is { Length: > 0 },
+            $"components {avoidCfg}, clearance {wa.BoneClearance}, rays {wa.RayHeights?.Length}");
         // The climb pose's tuning comes from the entity prototype (ClimbPoseConfig), not from the system.
         bool climbCfg = p.Has<ClimbPoseConfigComponent>() && p.Has<ClimbPoseStateComponent>();
         var cc = climbCfg ? p.Get<ClimbPoseConfigComponent>() : default;
