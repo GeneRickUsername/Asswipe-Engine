@@ -46,6 +46,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private VitalPointSystem _vitals = default!;
     [Dependency] private RiposteSystem _riposte = default!;
+    [Dependency] private StrikeContactSystem _contact = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -233,7 +234,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             if (a.State is CombatActionState.Windup or CombatActionState.Active)
             {
                 EndChain(ref a);
-                ClearContact(e);
+                _contact.Clear(e);
                 ForgetTips(e);
             }
         }
@@ -774,13 +775,13 @@ public sealed partial class CombatActionSystem : EntitySystem
         // Bare-handed, an opponent's arms only stop the blow when they guard: otherwise the fist goes past the hands held
         // up in the stance (they are in the way at any fighting distance) to the head or body behind them.
         // A counter thrown at a limb goes for the arm itself.
-        if (!onBlade && w.Kind == WeaponKind.Unarmed && IsArm(hit.Bone) && !Guarding(hit.Target) && !(a.Countering && a.AimOverride != null)
+        if (!onBlade && w.Kind == WeaponKind.Unarmed && IsArm(hit.Bone) && !StrikeContactSystem.Guarding(hit.Target) && !(a.Countering && a.AimOverride != null)
             && !_damage.Raycast(from, seg / length, length, out hit, e, radius, IsBody)) return false;
         _touched.Add(hit.Target);
         a.HitThisSwing ??= new List<Entity>();
         if (a.HitThisSwing.Contains(hit.Target)) return true;
         a.HitThisSwing.Add(hit.Target);
-        RecordContact(e, hit, to, facing);
+        _contact.Record(e, hit, to, facing);
 
         float massScale = a.HeavyAttack ? HeavyMassScale : 1f;
         // Strength puts more mass behind the blow, agility more speed into it (square roots: a superhuman hits hard, not
