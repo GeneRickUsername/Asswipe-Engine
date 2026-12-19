@@ -34,7 +34,17 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     public enum Where : byte { Hidden, InHand, InOffhand, Holstered }
 
     /// <summary>Where each shown weapon is this frame.</summary>
-    public readonly record struct Placement(int Slot, string Weapon, Where Where, Vector3 Position, Quaternion Rotation);
+    public readonly record struct Placement(int Slot, string Weapon, Where Where, Vector3 Position, Quaternion Rotation, bool Mirror = false)
+    {
+        /// <summary>A point of the weapon's own frame in the world. In a left hand the weapon is the reflection of the right-handed
+        /// one across its plane of symmetry (x flipped), so its locations flip with it.</summary>
+        public Vector3 ToWorld(Vector3 local) => Position + Vector3.Transform(Mirror ? FlipX(local) : local, Rotation);
+    }
+
+    /// <summary>A location reflected across the plane of symmetry (x → −x).</summary>
+    public static Vector3 FlipX(Vector3 v) => new(-v.X, v.Y, v.Z);
+    /// <summary>A rotation reflected across the plane of symmetry: (x, −y, −z, w).</summary>
+    public static Quaternion FlipX(Quaternion q) => new(q.X, -q.Y, -q.Z, q.W);
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
     private readonly List<Entity> _entities = new();
@@ -102,8 +112,9 @@ public sealed class HeldWeaponViewSystem : EntitySystem
                 if (weapon.Kind == WeaponKind.Firearm && firearmDrawn) { Hide(e, i); continue; } // FirearmViewSystem has it
                 if (HolsterSystem.TryHandSocket(e, HandsComponent.HandBoneOf(e, def.HandBone), out var hp, out var hr))
                 {
-                    Place(e, i, def, hp, hr, Where.InHand, placed);
-                    AddRails(def, hp, hr, rails);
+                    bool lefty = HandsComponent.WieldsLeft(e);
+                    Place(e, i, def, hp, hr, Where.InHand, placed, lefty);
+                    AddRails(def, hp, hr, rails, lefty);
                     continue;
                 }
             }
@@ -124,8 +135,8 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         if (offDef == null) Hide(e, OffhandSlot);
         else if (!offhandBusy && HolsterSystem.TryHandSocket(e, offDef.SupportBone, out var op, out var or))
         {
-            Place(e, OffhandSlot, offDef, op, or, Where.InOffhand, placed);
-            AddRails(offDef, op, or, rails);
+            Place(e, OffhandSlot, offDef, op, or, Where.InOffhand, placed, HandsComponent.WieldsLeft(e));
+            AddRails(offDef, op, or, rails, HandsComponent.WieldsLeft(e));
         }
         else if (StowSlot(holster, offDef) is { } stow && HolsterSystem.TryHolsterWorld(e, frame, stow, out var bp, out var br))
             Place(e, OffhandSlot, offDef, bp, br, Where.Holstered, placed);
@@ -143,13 +154,15 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     }
 
     /// <summary>Places the weapon so its Grip socket sits on <paramref name="gripPos"/> with the grip's frame at <paramref name="gripRot"/>.</summary>
-    private void Place(Entity rig, int slot, WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, Where where, List<Placement> placed)
+    private void Place(Entity rig, int slot, WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, Where where, List<Placement> placed, bool mirror = false)
     {
         var grip = def.FindSocket(WeaponSocketKind.Grip);
         Quaternion gripLocalRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
+        if (mirror) gripLocalRot = FlipX(gripLocalRot);
+        Vector3 gripLocalPos = mirror ? FlipX(grip?.Position ?? Vector3.Zero) : grip?.Position ?? Vector3.Zero;
         // gripWorld = gripLocal then weaponWorld  =>  weaponWorld = inverse(gripLocal) then gripWorld.
         Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(gripLocalRot), gripRot));
-        Vector3 origin = gripPos - Vector3.Transform(grip?.Position ?? Vector3.Zero, rot);
+        Vector3 origin = gripPos - Vector3.Transform(gripLocalPos, rot);
 
         var parts = EnsureModel(rig, slot, def);
         if (HasModel(def))
@@ -157,13 +170,14 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (parts.Count > 0 && SkeletonHierarchy.IsAlive(parts[0]))
             {
                 Quaternion modelRot = def.ModelRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(def.ModelRotation) : Quaternion.Identity;
+                if (mirror) modelRot = FlipX(modelRot);
                 ref var t = ref parts[0].Get<TransformComponent>();
-                t.Position = (origin + Vector3.Transform(def.ModelPosition, rot)).ToDouble();
+                t.Position = (origin + Vector3.Transform(mirror ? FlipX(def.ModelPosition) : def.ModelPosition, rot)).ToDouble();
                 t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(modelRot, rot));
                 t.Scale = def.ModelScale;
                 t.WorldMatrix = t.LocalMatrix;
             }
-            placed.Add(new Placement(slot, def.ID, where, origin, rot));
+            placed.Add(new Placement(slot, def.ID, where, origin, rot, mirror));
             return;
         }
         for (int i = 0; i < def.Parts.Count && i < parts.Count; i++)
@@ -171,26 +185,27 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             var part = def.Parts[i];
             if (!SkeletonHierarchy.IsAlive(parts[i])) continue;
             ref var t = ref parts[i].Get<TransformComponent>();
-            t.Position = (origin + Vector3.Transform(part.Position, rot)).ToDouble();
-            t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(part.Rotation, rot));
+            t.Position = (origin + Vector3.Transform(mirror ? FlipX(part.Position) : part.Position, rot)).ToDouble();
+            t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(mirror ? FlipX(part.Rotation) : part.Rotation, rot));
             t.Scale = part.Size;
             t.WorldMatrix = t.LocalMatrix;
         }
-        placed.Add(new Placement(slot, def.ID, where, origin, rot));
+        placed.Add(new Placement(slot, def.ID, where, origin, rot, mirror));
     }
 
-    private static void AddRails(WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, List<BlockRailWorld> into)
+    private static void AddRails(WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, List<BlockRailWorld> into, bool mirror = false)
     {
         var grip = def.FindSocket(WeaponSocketKind.Grip);
         Quaternion gripLocalRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
+        if (mirror) gripLocalRot = FlipX(gripLocalRot);
         Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(gripLocalRot), gripRot));
-        Vector3 origin = gripPos - Vector3.Transform(grip?.Position ?? Vector3.Zero, rot);
+        Vector3 origin = gripPos - Vector3.Transform(mirror ? FlipX(grip?.Position ?? Vector3.Zero) : grip?.Position ?? Vector3.Zero, rot);
         foreach (var r in def.BlockRails)
             into.Add(new BlockRailWorld
             {
                 Name = def.ID + "/" + r.Name,
-                A = origin + Vector3.Transform(r.Start, rot),
-                B = origin + Vector3.Transform(r.End, rot),
+                A = origin + Vector3.Transform(mirror ? FlipX(r.Start) : r.Start, rot),
+                B = origin + Vector3.Transform(mirror ? FlipX(r.End) : r.End, rot),
                 Radius = r.Radius,
                 Absorb = r.Absorb,
                 CanParry = r.CanParry,
