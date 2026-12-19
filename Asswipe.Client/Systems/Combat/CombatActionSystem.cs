@@ -273,7 +273,6 @@ public sealed partial class CombatActionSystem : EntitySystem
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
         if (e.Has<CombatMovementComponent>())
             e.Get<CombatMovementComponent>().InCombat = a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.Blocking;
-        else
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
             ? dt * speed * rate : dt;
         var weapon = CurrentWeapon(e);
