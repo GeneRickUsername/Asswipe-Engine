@@ -75,6 +75,7 @@ public sealed partial class CombatActionSystem
     private bool _sendingParryEvent;
     /// <summary>The blow being resolved met the defender's wielded blade (not just the body or arm).</summary>
     private bool _bladeContact;
+    private readonly List<int> _recoveryPool = new();
 
     /// <summary>The weapon's spring profile for this fighter's arm.</summary>
     public WeaponSpringProfile SpringOf(Entity e, CombatWeaponPrototype w, AttackLimb limb) =>
@@ -203,6 +204,26 @@ public sealed partial class CombatActionSystem
             ParryKickScale, ParryMaxPeak, ParryDefenderShare);
 
         // A parry meets in a bounce (there is no bind and no contest): the masses and closing speed decide the kicks.
+        // Blocked (on a weapon or an arm): the blow is cut short at once and the attacker goes to recovery (until its blade is back).
+        if (a.State == CombatActionState.Active)
+        {
+            a.ChainQueued = a.QueuedStart = false;
+            // To any recovery pose of the weapon's combat graph (drawn from the shared random), else the move's own recovery.
+            w.ResolveGraph();
+            _recoveryPool.Clear();
+            for (int i = 0; i < w.PoseGraph.Count; i++) if (w.PoseGraph[i].Stage == PoseStage.Recovery) _recoveryPool.Add(i);
+            float recoverFor = MathF.Max(AttackChain.Timing(atk).Recovery, 0.3f);
+            if (_recoveryPool.Count > 0 && a.PoseTo >= 0)
+            {
+                EnsureSeed(e, ref a);
+                int pick = _recoveryPool[a.Random.Range(_recoveryPool.Count)];
+                var from = Node(w, a.PoseTo);
+                if (from != null) recoverFor = MathF.Max(0.1f, CombatWeaponPrototype.EdgeTime(from, w.PoseGraph[pick], ModifiersOf(e).Speed));
+                a.PoseFrom = a.PoseTo;
+                a.PoseTo = pick;
+            }
+            Enter(ref a, CombatActionState.Recovery, recoverFor);
+        }
         // A good parry on the defender's weapon sends the attacker's weapon back along the normal of the blade at the hit.
         Vector3 atkKick = ex.AttackerKick;
         if (ex.Parried && onWeapon && TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
@@ -411,8 +432,15 @@ public sealed partial class CombatActionSystem
                 q0 = h; q1 = h + Vector3.Normalize(along) * length;
             }
             BlockMath.ClosestPoints(p0, p1, q0, q1, out var onSweep, out var onBlade);
-            if ((onSweep - onBlade).Length() > reach + radius + BladeContactSlack) continue;
             float distance = (onSweep - p0).Length();
+            bool crossed = (onSweep - onBlade).Length() <= reach + radius + BladeContactSlack;
+            // The whole attacker's blade counts, not just its tip's path: two blades cross anywhere along their length.
+            if (!crossed && TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
+            {
+                BlockMath.ClosestPoints(ownGrip, ownTip, q0, q1, out var onOwn, out var onOther);
+                if ((onOwn - onOther).Length() <= reach + ownRadius + BladeContactSlack) { crossed = true; onBlade = onOther; distance = 0f; }
+            }
+            if (!crossed) continue;
             if (distance >= bestAlong) continue;
             var def = _damage.ProfileOf(target)?.Find(handName);
             if (def == null) continue;

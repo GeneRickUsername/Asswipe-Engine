@@ -40,7 +40,9 @@ public enum DebugOverlayLayers
     Springs = 1 << 6,
     /// <summary>Strike targets: a point where each fighter's current blow is aiming (the vital spot), joined to the striking hand or foot.</summary>
     Strikes = 1 << 8,
-    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes,
+    /// <summary>Each armed fighter's blade as the contact test sees it (grip to tip, with its radius), lit red while it crosses another blade.</summary>
+    Blades = 1 << 9,
+    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades,
 }
 
 /// <summary>
@@ -168,6 +170,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & DebugOverlayLayers.Sweeps) != 0) DrawSweeps();
         if ((Layers & DebugOverlayLayers.Springs) != 0) DrawSprings(); else _springTrails.Clear();
         if ((Layers & DebugOverlayLayers.Strikes) != 0) DrawStrikeTargets();
+        if ((Layers & DebugOverlayLayers.Blades) != 0) DrawBlades();
     }
 
     private static readonly QueryDescription Fighters = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
@@ -175,6 +178,40 @@ public sealed class DebugOverlaySystem : EntitySystem
 
     /// <summary>Where each fighter is trying to hit: a dot and cross at the aimed spot (brighter as the aim settles), with a
     /// line back to the attacker's chest height origin.</summary>
+    private static readonly Vector4 BladeColor = new(0.3f, 0.9f, 1f, 0.9f);
+    private static readonly Vector4 BladeCrossColor = new(1f, 0.2f, 0.2f, 1f);
+
+    /// <summary>Every fighter's blade as a capsule; red where it crosses another fighter's blade (what the contact test uses).</summary>
+    private void DrawBlades()
+    {
+        _entities.Clear();
+        Core.World.Query(in Fighters, (Entity e) => _entities.Add(e));
+        var segs = new List<(Entity E, Vector3 A, Vector3 B, float R)>();
+        foreach (var e in _entities)
+            if (SkeletonHierarchy.IsAlive(e) && _combat.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g, tip, r));
+        for (int i = 0; i < segs.Count; i++)
+        {
+            var (e, a, b, r) = segs[i];
+            bool crossing = false;
+            for (int j = 0; j < segs.Count && !crossing; j++)
+            {
+                if (j == i) continue;
+                Asswipe.Shared.Combat.BlockMath.ClosestPoints(a, b, segs[j].A, segs[j].B, out var p, out var q);
+                crossing = (p - q).Length() <= r + segs[j].R;
+            }
+            var color = crossing ? BladeCrossColor : BladeColor;
+            Vector3 dir = b - a;
+            dir = dir.LengthSquared() > 1e-8f ? Vector3.Normalize(dir) : Vector3.UnitY;
+            Vector3 u = Vector3.Normalize(Vector3.Cross(dir, MathF.Abs(dir.Y) < 0.95f ? Vector3.UnitY : Vector3.UnitX));
+            Vector3 v = Vector3.Cross(dir, u);
+            Pen.Circle(a.ToDouble(), u, v, r, color, 12, 1.5f);
+            Pen.Circle(b.ToDouble(), u, v, r, color, 12, 1.5f);
+            Pen.Line(a.ToDouble(), b.ToDouble(), color, 2.5f);
+            foreach (var side in new[] { u, -u, v, -v }) Pen.Line((a + side * r).ToDouble(), (b + side * r).ToDouble(), color, 1.5f);
+            Pen.Point(a.ToDouble(), color, 8f);
+        }
+    }
+
     private void DrawStrikeTargets()
     {
         _entities.Clear();
