@@ -225,17 +225,6 @@ public sealed partial class CombatActionSystem
         else
         {
             Vector3 atkKick = ex.AttackerKick, defKick = ex.DefenderKick;
-            if (ex.Parried && onWeapon && w.Kind != WeaponKind.Unarmed)
-            {
-                // The bounce is a clash of strength (opposed, the defender +6): the higher roll hardly bounces, and the
-                // difference knocks the loser's blade aside more.
-                var clashRoll = AbilityContest.Roll(ref a.Random, e, target, Ability.Strength);
-                float winnerShare = BounceWinnerShare, loserShare = 1f + clashRoll.Margin * BounceMarginScale;
-                if (clashRoll.ActorWins) { atkKick *= winnerShare; defKick *= loserShare; }
-                else { atkKick *= loserShare; defKick *= winnerShare; }
-                var bounce = new ContestRollEvent { Kind = ContestKind.Attribute, First = e, Second = target, FirstValue = clashRoll.ActorRoll, SecondValue = clashRoll.DefenderRoll };
-                EventBus.Send(ref bounce);
-            }
             _dynamics.Kick(e, atkLeft, atkSpring, atkKick);
             _dynamics.Kick(target, defLeft, defSpring, defKick);
             recovery = _dynamics.TimeToLine(e, atkLeft);
