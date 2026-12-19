@@ -11,6 +11,6 @@
   drawTime: 0.5
   massKg: 3.5
   swingSpeed: 7
-  baseDamage: 20
+  damageMultiplier: 2
   damageType: Blunt
   guardStrength: 20

@@ -15,7 +15,7 @@
   - type: MeleeWeapon
     massKg: 1
     swingSpeed: 7
-    baseDamage: 12
+    damageMultiplier: 1.2
     damageType: Blunt
     guardStrength: 10
   - type: RangedWeapon

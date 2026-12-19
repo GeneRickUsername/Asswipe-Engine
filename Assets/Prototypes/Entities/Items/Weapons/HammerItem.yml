@@ -20,10 +20,9 @@
     damageType: Blunt
     massKg: 5
     swingSpeed: 9
-    baseDamage: 50
+    damageMultiplier: 0.94
     # Mass behind its blows (force: knockback is that momentum over the struck body's mass) and damage, each on its own.
     strikeMassScale: 1
-    damageMultiplier: 0.75
     reach: 1.4
     guardArcDegrees: 90
     guardAbsorb: 0.5

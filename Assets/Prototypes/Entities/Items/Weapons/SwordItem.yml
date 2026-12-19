@@ -17,10 +17,9 @@
     damageType: Blade
     massKg: 1.5
     swingSpeed: 12
-    baseDamage: 40
+    damageMultiplier: 0.75
     # Mass behind its blows (force: knockback is that momentum over the struck body's mass) and damage, each on its own.
     strikeMassScale: 1
-    damageMultiplier: 0.75
     sharpness: 0.9
     reach: 1.5
     guardArcDegrees: 110
@@ -41,5 +40,6 @@
     - { name: Point, kind: Point, material: Steel, from: [0, 0, 1.15], to: [0, 0, 1.15] }
     - { name: Flat, kind: Flat, material: Steel, from: [0, 0, 0.15], to: [0, 0, 1.1] }
     parryZone: Edge
+    socketPair: [Edge, Point]
     throwable: true
     throwSpeed: 13

@@ -14,6 +14,9 @@ public static class WeaponZones
     {
         if (atk?.Zone is { } z) return z;
         if (w == null || w.Kind == WeaponKind.Unarmed) return ZoneKind.Bludgeon;
+        // The socket pair: the first socket is what its blows strike with, the second what a thrust strikes with.
+        if (w.SocketPair is { Count: > 0 } pair)
+            return pair.Count > 1 && atk != null && atk.Name.Contains("Thrust", StringComparison.OrdinalIgnoreCase) ? pair[1] : pair[0];
         return w.Kind switch
         {
             WeaponKind.Blade => atk != null && atk.Name.Contains("Thrust", StringComparison.OrdinalIgnoreCase) ? ZoneKind.Point : ZoneKind.Edge,
@@ -22,6 +25,16 @@ public static class WeaponZones
             _ => ZoneKind.Flat,
         };
     }
+
+    /// <summary>Damage to unarmored flesh at a reference blow by the type of socket that makes contact (weapons carry no base
+    /// damage of their own; <see cref="CombatWeaponPrototype.DamageMultiplier"/> tunes one weapon).</summary>
+    public static float DamageOf(ZoneKind kind) => kind switch
+    {
+        ZoneKind.Edge => 40f,
+        ZoneKind.Point => 40f,
+        ZoneKind.Flat => 10f,
+        _ => 40f,
+    };
 
     /// <summary>The zone a weapon parries with (unarmed: the forearm, a bludgeon of flesh).</summary>
     public static ZoneKind ParryZone(CombatWeaponPrototype? w)

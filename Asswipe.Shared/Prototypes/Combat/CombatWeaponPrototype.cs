@@ -37,7 +37,9 @@ public sealed class CombatWeaponPrototype : IPrototype
     public float MassKg = 1.5f;
     /// <summary>Speed of the striking part at the moment of contact (m/s).</summary>
     public float SwingSpeed = 12f;
-    public float BaseDamage = 30f;
+    /// <summary>The weapon's socket pair: the zone kinds that make contact (first: its blows, second: its thrusts). Damage comes
+    /// from the socket type (<see cref="Asswipe.Shared.Combat.WeaponZones.DamageOf"/>). Empty: the defaults of its <see cref="Kind"/>.</summary>
+    public List<ZoneKind> SocketPair = new();
     /// <summary>Scales the mass behind its melee blows (the striking limb's and body's effective mass): the force a hit
     /// lands with, and with it some of the damage. 1 = as measured from the body.</summary>
     public float StrikeMassScale = 1f;

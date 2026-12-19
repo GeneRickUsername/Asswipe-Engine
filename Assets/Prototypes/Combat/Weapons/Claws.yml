@@ -6,10 +6,9 @@
   damageType: Blade
   massKg: 4
   swingSpeed: 7
-  baseDamage: 18
+  damageMultiplier: 0.34
   # Mass behind its blows (force: knockback is that momentum over the struck body's mass) and damage, each on its own.
   strikeMassScale: 1
-  damageMultiplier: 0.75
   sharpness: 0.6
   reach: 1.4
   guardArcDegrees: 60
