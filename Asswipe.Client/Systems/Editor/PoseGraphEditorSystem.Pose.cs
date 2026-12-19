@@ -142,8 +142,8 @@ public sealed partial class PoseGraphEditorSystem
     private static void BlendNode(in PoseEvaluationEvent ev, AttackDefinition node, float weight)
     {
         if (weight <= 0f) return;
-        if (node.Pose.IsValid) ev.Blend(node.Pose, weight, node.Legs.IsValid ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
-        if (node.Legs.IsValid) ev.Blend(node.Legs, weight, RigPoseMath.IsLegsLayer);
+        if (node.Pose.IsValid) ev.Blend(node.Pose, weight, node.HasLegs ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
+        if (node.HasLegs) ev.Blend(node.LegsPose, weight, RigPoseMath.IsLegsLayer);
     }
 
     private static void ApplyGuard(in PoseEvaluationEvent ev)

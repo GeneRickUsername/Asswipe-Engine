@@ -10,7 +10,7 @@
   - { name: BlockHigh, stage: Block, height: High, limb: HandR, deflect: Around, next: [] }
   - { name: BlockMid, stage: Block, height: Mid, limb: HandR, deflect: Aside, next: [] }
   - { name: BlockLow, stage: Block, height: Low, limb: HandR, deflect: Down, next: [] }
-  - { name: Guard_1SwordN, stage: Guard, pose: Atk_Guard_1SwordN, legs: Atk_Guard_1SwordN, time: 0.2, hold: 0, limb: HandR, times: { Guard_1Sword_LWindup: 0.5, Guard_1SwordThrust: 0.5 }, next: [Guard_1Sword_LWindup, Guard_1SwordThrust] }
-  - { name: Guard_1Sword_LStrike2, stage: Strike, pose: Atk_Guard_1Sword_LStrike, legs: Atk_Guard_1Sword_LStrike, time: 0.2, hold: 0.06, limb: HandR, speedScale: 1, damageScale: 1, power: 1, times: { Guard_1SwordN: 0.5 }, next: [] }
-  - { name: Guard_1Sword_LWindup, stage: Windup, pose: Atk_Guard_1Sword_LWindup, legs: Atk_Guard_1Sword_LWindup, time: 0.2, limb: HandR, times: { Guard_1Sword_LStrike2: 0.5 }, next: [Guard_1Sword_LStrike2] }
-  - { name: Guard_1SwordThrust, stage: Strike, pose: Atk_Guard_1SwordThrust, legs: Atk_Guard_1SwordThrust, time: 0.2, hold: 0.06, limb: HandR, zone: Point, speedScale: 1, damageScale: 1, power: 1, times: { Guard_1Sword_LWindup: 0.5, Guard_1SwordN: 0.5 }, next: [Guard_1Sword_LWindup] }
+  - { name: Guard_1SwordN, stage: Guard, pose: Atk_Guard_1SwordN, time: 0.2, hold: 0, limb: HandR, times: { Guard_1Sword_LWindup: 0.5, Guard_1SwordThrust: 0.5 }, next: [Guard_1Sword_LWindup, Guard_1SwordThrust] }
+  - { name: Guard_1Sword_LStrike2, stage: Strike, pose: Atk_Guard_1Sword_LStrike, time: 0.2, hold: 0.06, limb: HandR, speedScale: 1, damageScale: 1, power: 1, times: { Guard_1SwordN: 0.5 }, next: [] }
+  - { name: Guard_1Sword_LWindup, stage: Windup, pose: Atk_Guard_1Sword_LWindup, time: 0.2, limb: HandR, times: { Guard_1Sword_LStrike2: 0.5 }, next: [Guard_1Sword_LStrike2] }
+  - { name: Guard_1SwordThrust, stage: Strike, pose: Atk_Guard_1SwordThrust, time: 0.2, hold: 0.06, limb: HandR, zone: Point, speedScale: 1, damageScale: 1, power: 1, times: { Guard_1Sword_LWindup: 0.5, Guard_1SwordN: 0.5 }, next: [Guard_1Sword_LWindup] }

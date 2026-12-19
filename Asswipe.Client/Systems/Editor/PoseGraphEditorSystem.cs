@@ -576,7 +576,7 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         {
             var p = node.Move;
             sb.Append($"{p.Name}  ({p.Stage})\n");
-            sb.Append($"pose {p.Pose.Id}{(p.Legs.IsValid ? $"  legs {p.Legs.Id}" : "")}\n");
+            sb.Append($"pose {p.Pose.Id}\n");
             if (p.Stage != PoseStage.Guard) sb.Append($"time into it {p.Time:0.00} s{(p.Stage is PoseStage.Strike or PoseStage.Recovery ? $"  hold {p.Hold:0.00} s" : "")}\n");
             if (p.Stage == PoseStage.Strike) sb.Append($"limb {p.Limb}  aim {(string.IsNullOrEmpty(p.Aim) ? "-" : p.Aim)}  power {p.Power:0.##}\n");
             if (p.Stage is PoseStage.Strike or PoseStage.Recovery) sb.Append($"nothing pressed: back to {p.ReturnTo}\n");
