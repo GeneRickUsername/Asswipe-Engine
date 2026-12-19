@@ -44,6 +44,7 @@ public sealed class HitReactionSystem : EntitySystem
     [Dependency] private StumbleSystem _stumble = default!;
     [Dependency] private GetUpSystem _getUp = default!;
     [Dependency] private FlinchSystem _flinch = default!;
+    [Dependency] private FallPoseSystem _fall = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -55;
@@ -364,7 +365,7 @@ public sealed class HitReactionSystem : EntitySystem
 
         reaction.DownTime += dt;
         ref var ragdoll = ref entity.Get<RagdollComponent>();
-        StepCatch(entity, ref reaction, ref ragdoll, dt);
+        _fall.Step(entity, ref reaction, ref ragdoll, dt);
         if (reaction.Stumbling)
         {
             // Still fighting to stay up: no getting-up logic until it has either caught itself or gone down.
@@ -431,101 +432,7 @@ public sealed class HitReactionSystem : EntitySystem
             var r = ev.RootEntity.Get<HitReactionComponent>();
             if (r.KnockedDown && r.Righting > 0.001f)
                 ev.Blend(r.RightingKind == GetUpKind.FaceUp ? "GetUp_FaceUp" : "GetUp_FaceDown", r.Righting);
-            if (r.KnockedDown && r.Stumbling) PoseStumble(ev, r.StumbleTime);
-            if (r.KnockedDown && r.Catch > 0.01f) PoseCatch(ev, r);
-        }
-    }
-
-    private Dictionary<string, Entity> _stumbleBones = new(StringComparer.Ordinal);  // the shared per-rig map (SkeletonHierarchy.BoneMap): read only
-
-    /// <summary>Stumbling: the arms thrown out wide for balance (windmilling a little) and the knees bent to catch the weight.</summary>
-    private void PoseStumble(in PoseEvaluationEvent ev, float t)
-    {
-        Entity rig = ev.RootEntity;
-        _stumbleBones = SkeletonHierarchy.BoneMap(rig);
-        float w = Math.Clamp(t / 0.12f, 0f, 1f);
-        const float deg = MathF.PI / 180f;
-        float wave = MathF.Sin(t * 11f) * 20f;
-        if (_stumbleBones.TryGetValue("upper_arm.L", out var ul))
-            RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -(70f + wave) * w * deg));
-        if (_stumbleBones.TryGetValue("upper_arm.R", out var ur))
-            RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (70f - wave) * w * deg));
-        foreach (var (thigh, shin) in new[] { ("thigh.L", "shin.L"), ("thigh.R", "shin.R") })
-        {
-            if (_stumbleBones.TryGetValue(thigh, out var th))
-                RigPoseMath.RotateBoneInCharSpace(rig, th, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, 18f * w * deg));
-            if (_stumbleBones.TryGetValue(shin, out var sh))
-                RigPoseMath.RotateBoneInCharSpace(rig, sh, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -30f * w * deg));
-        }
-    }
-
-    /// <summary>
-    /// Catching the fall: the arms go out the way the body is going over, straight out in front (<see cref="CatchPose"/>)
-    /// falling forward, reaching back and down falling backward, the near arm out falling sideways. It starts as the
-    /// stumble's lean passes <see cref="CatchFromTilt"/> and holds while the body falls, for <see cref="CatchSeconds"/>
-    /// after a lost stumble or a trip. The ragdoll's motors track it, so the hands really meet the floor first.
-    /// </summary>
-    public string CatchPose { get; set; } = "Fall_Brace";
-    public float CatchFromTilt { get; set; } = 14f;
-    public float CatchSeconds { get; set; } = 1.2f;
-    public float CatchBackDegrees { get; set; } = 75f;
-    public float CatchSideDegrees { get; set; } = 70f;
-    public float CatchMuscle { get; set; } = 0.55f;
-
-    /// <summary>The falling direction and how much the arms catch (0..1), each frame of a stumble or the fall after it.</summary>
-    private void StepCatch(Entity entity, ref HitReactionComponent reaction, ref RagdollComponent ragdoll, float dt)
-    {
-        float want = 0f;
-        Vector3 dir = reaction.StumbleDirection;
-        if (_ragdolls.TryGetDynamicBody(entity, "hips", out _, out var hips) && _ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chest))
-        {
-            Vector3 lean = chest - hips; lean.Y = 0f;
-            Vector3 axis = chest - hips;
-            float tilt = axis.LengthSquared() > 1e-6f ? MathF.Acos(Math.Clamp(Vector3.Normalize(axis).Y, -1f, 1f)) * 180f / MathF.PI : 0f;
-            if (lean.LengthSquared() > 1e-4f) dir = Vector3.Normalize(lean);
-            if (reaction.Stumbling)
-                want = 0f; // while it balances the arms are ArmSelfPreservationSystem's (counter-balance, grab, brace)
-        }
-        if (reaction.Falling || reaction.Tripped)
-        {
-            reaction.TripTime += dt;
-            bool moving = _ragdolls.RootBodySpeed(entity) > 0.4f;
-            if (reaction.TripTime < CatchSeconds && (moving || reaction.TripTime < 0.4f)) want = 1f;
-            else { reaction.Falling = false; reaction.Tripped = false; }
-        }
-        float awake = RagdollComponent.ConsciousFactor(ragdoll.Consciousness) * LimbConditionComponent.GainOf(entity);
-        want *= Math.Clamp(awake * 1.5f, 0f, 1f);
-        reaction.CatchDirection = dir;
-        reaction.Catch += (want - reaction.Catch) * MathF.Min(1f, dt * (want > reaction.Catch ? 14f : 4f));
-        if (reaction.Catch > 0.05f) ragdoll.Muscle = MathF.Max(ragdoll.Muscle, CatchMuscle * reaction.Catch * awake);
-    }
-
-    private void PoseCatch(in PoseEvaluationEvent ev, in HitReactionComponent r)
-    {
-        Entity rig = ev.RootEntity;
-        if (!rig.Has<TransformComponent>()) return;
-        Vector3 local = Vector3.Transform(r.CatchDirection, Quaternion.Inverse(rig.Get<TransformComponent>().Rotation)); // +Z forward, +X left
-        float w = Math.Clamp(r.Catch, 0f, 1f);
-        float fwd = local.Z, left = local.X;
-        float len = MathF.Sqrt(fwd * fwd + left * left);
-        if (len < 1e-3f) { fwd = -1f; left = 0f; len = 1f; } // no lean yet: a blow sends it back
-        fwd /= len; left /= len;
-        _stumbleBones = SkeletonHierarchy.BoneMap(rig);
-        const float deg = MathF.PI / 180f;
-        if (fwd > 0f) ev.Blend(CatchPose, w * fwd);
-        if (fwd < 0f)
-        {
-            // Backward: both arms reach back and down behind the hips, elbows nearly straight.
-            float back = CatchBackDegrees * w * -fwd;
-            if (_stumbleBones.TryGetValue("upper_arm.L", out var ul)) RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -back * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -15f * w * deg));
-            if (_stumbleBones.TryGetValue("upper_arm.R", out var ur)) RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -back * deg) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 15f * w * deg));
-        }
-        if (MathF.Abs(left) > 0.2f)
-        {
-            // Sideways: the arm on that side goes out to meet the floor.
-            float side = CatchSideDegrees * w * MathF.Abs(left);
-            if (left > 0f && _stumbleBones.TryGetValue("upper_arm.L", out var ul)) RigPoseMath.RotateBoneInCharSpace(rig, ul, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -side * deg));
-            if (left < 0f && _stumbleBones.TryGetValue("upper_arm.R", out var ur)) RigPoseMath.RotateBoneInCharSpace(rig, ur, ev.WorkingBones, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, side * deg));
+            if (r.KnockedDown) _fall.Pose(ev, r);
         }
     }
 
