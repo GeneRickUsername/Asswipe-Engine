@@ -48,8 +48,8 @@ public sealed partial class CombatActionSystem
     private static readonly string[] LegChainL = { "thigh.L", "shin.L", "foot.L" };
     private static readonly string[] LegChainR = { "thigh.R", "shin.R", "foot.R" };
 
-    private static bool LeftLimb(AttackLimb l) => l is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL;
-    private static bool LegLimb(AttackLimb l) => l is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
+    internal static bool LeftLimb(AttackLimb l) => l is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL;
+    internal static bool LegLimb(AttackLimb l) => l is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
 
     /// <summary>The limb of the body a move strikes with.</summary>
     public static Limb LimbOf(AttackLimb l) => LegLimb(l) ? (LeftLimb(l) ? Limb.LegL : Limb.LegR) : (LeftLimb(l) ? Limb.ArmL : Limb.ArmR);

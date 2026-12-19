@@ -28,8 +28,6 @@ public sealed partial class CombatActionSystem
 {
     /// <summary>Strike targeting on (off: strikes go where their poses put them).</summary>
     public bool StrikeTargeting = true;
-    /// <summary>How far along a limb bone (m) a blow aimed at the limb lands.</summary>
-    public float LimbAimAlong = 0.12f;
     /// <summary>Most (m) the aim moves the striking fist or foot off the pose's own line.</summary>
     public float MaxAimShift = 0.35f;
     /// <summary>How far past the limb's posed length (share) the aim may reach.</summary>
@@ -43,69 +41,6 @@ public sealed partial class CombatActionSystem
 
     /// <summary>Last aim (tests, debug): attacker, the spot's name, its world point and the posed tip it bent from.</summary>
     public (Entity Attacker, string Spot, Vector3D<double> Point, Vector3D<double> PosedTip) LastAim { get; private set; }
-
-    private readonly Dictionary<string, Entity> _aimBones = new(StringComparer.Ordinal);
-
-    /// <summary>The vital spot a move is after (by name or by its height and limb).</summary>
-    public static string AimSpot(AttackDefinition atk)
-    {
-        if (!string.IsNullOrEmpty(atk.Aim)) return atk.Aim!;
-        bool leg = LegLimb(atk.Limb);
-        return atk.Height switch
-        {
-            AttackHeight.High => leg ? "Temple" : "Jaw",
-            AttackHeight.Low => leg ? "Thigh" : "Liver",
-            _ => leg ? "Ribs" : "SolarPlexus",
-        };
-    }
-
-    /// <summary>
-    /// Where a named vital spot is on <paramref name="target"/> (world), for a blow from <paramref name="atk"/>'s limb (a
-    /// hook from the right hand finds the left temple, a right round kick the left thigh). False if the rig lacks the bone.
-    /// </summary>
-    public bool TryVitalPoint(Entity target, string spot, AttackDefinition atk, out Vector3D<double> point)
-    {
-        point = default;
-        if (!SkeletonHierarchy.IsAlive(target) || !target.Has<TransformComponent>()) return false;
-        _aimBones.Clear();
-        SkeletonHierarchy.BuildBoneNameMap(target, _aimBones);
-        // The side of the target the limb comes round to: the attacker's right meets the target's left (+X, its left).
-        float side = LeftLimb(atk.Limb) ? -1f : 1f;
-        string sideTag = side > 0f ? ".L" : ".R";
-        (string Bone, Vector3 Local) at = spot switch
-        {
-            "Jaw" => ("head", new Vector3(0f, 0.02f, 0.07f)),
-            "Temple" => ("head", new Vector3(side * 0.07f, 0.09f, 0.02f)),
-            "Nose" => ("head", new Vector3(0f, 0.07f, 0.09f)),
-            "SolarPlexus" => ("chest", new Vector3(0f, 0f, 0.1f)),
-            "Liver" => ("spine", new Vector3(-0.09f, 0.06f, 0.07f)),
-            "Ribs" => ("chest", new Vector3(side * 0.13f, -0.06f, 0.03f)),
-            "Kidney" => ("spine", new Vector3(side * 0.1f, 0.05f, -0.06f)),
-            "Groin" => ("hips", new Vector3(0f, -0.08f, 0.08f)),
-            "Thigh" => ("thigh" + sideTag, Vector3.Zero),
-            "Knee" => ("shin" + sideTag, new Vector3(0f, 0f, 0.05f)),
-            _ => (string.Empty, Vector3.Zero),
-        };
-        // A bone by name (a counter at the arm that threw the blow): halfway along it.
-        if (at.Bone.Length == 0 && spot.Contains('.') && _aimBones.TryGetValue(spot, out var limbBone) && SkeletonHierarchy.IsAlive(limbBone))
-        {
-            var world = SkeletonHierarchy.ComputeWorldMatrix(limbBone);
-            var boneRot = BoneColliderMath.ExtractRotation(world);
-            point = world.GetTranslation() + Vector3.Transform(new Vector3(0f, LimbAimAlong, 0f), boneRot).ToDouble();
-            return double.IsFinite(point.X + point.Y + point.Z);
-        }
-        if (at.Bone.Length == 0 || !_aimBones.TryGetValue(at.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) return false;
-        var rot = target.Get<TransformComponent>().Rotation;
-        var origin = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
-        if (spot == "Thigh" && _aimBones.TryGetValue("shin" + sideTag, out var knee) && SkeletonHierarchy.IsAlive(knee))
-        {
-            // Halfway down the thigh, on its outside.
-            origin = (origin + SkeletonHierarchy.ComputeWorldMatrix(knee).GetTranslation()) * 0.5;
-            at.Local = new Vector3(side * 0.07f, 0f, 0.02f);
-        }
-        point = origin + Vector3.Transform(at.Local, rot).ToDouble();
-        return double.IsFinite(point.X + point.Y + point.Z);
-    }
 
     /// <summary>
     /// Tracks the aim for a character's current move: through the windup the limb is bent onto the vital spot (locked where
@@ -135,14 +70,14 @@ public sealed partial class CombatActionSystem
         if (StepPoseAim(e, ref a, atk, target, direct, dt)) return;
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
-        string spot = a.AimOverride ?? MatchedSpot(a, StrikeBand(atk)) ?? AimSpot(atk);
+        string spot = a.AimOverride ?? MatchedSpot(a, StrikeBand(atk)) ?? _vitals.AimSpot(atk);
         // Strike lock: the spot is taken once, where it is when the move starts, and held there in the world. The limb
         // still bends onto it as the attacker's own body moves, but it no longer follows the opponent.
         Vector3D<double> vital = a.AimLockPoint;
         bool haveVital = a.AimLocked && StrikeLock;
         if (!haveVital)
         {
-            haveVital = TryVitalPoint(target, spot, atk, out vital);
+            haveVital = _vitals.TryVitalPoint(target, spot, atk, out vital);
             if (haveVital && StrikeLock) { a.AimLocked = true; a.AimLockPoint = vital; LastLock = (e, spot, vital); }
         }
         if (!haveVital || !_attackAnim.TryStrikeLimb(e, atk, 1f, out var root, out var tip))

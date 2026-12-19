@@ -339,7 +339,7 @@ public static class ParryScenarios
             }
             if (gotLock && samples > 0 && fa.State is CombatActionState.Recovery or CombatActionState.Idle) break;
         }
-        bool jawMoved = combat.TryVitalPoint(p, "Jaw", fists.PoseNode("Cross")!, out var jawNow) && (jawNow - locked).Length > 0.3;
+        bool jawMoved = Sys<VitalPointSystem>().TryVitalPoint(p, "Jaw", fists.PoseNode("Cross")!, out var jawNow) && (jawNow - locked).Length > 0.3;
         Report.Info($"lock: locked {gotLock} at {V(locked.ToFloat())}, aim drifted {drift:0.000} m off it over {samples} windup frames, jaw now {(jawNow - locked).Length:0.00} m away");
         Report.Check("lock.world", gotLock && held && samples > 0 && drift < 1e-3f && jawMoved, $"locked {gotLock}, held {held}, aim drift {drift:0.000} m over {samples} frames, jaw moved off it {jawMoved}");
         p.Get<CombatActionComponent>().AutoDefend = true;

@@ -164,7 +164,7 @@ public sealed partial class CombatActionSystem
         for (int b = 0; b < 3; b++) points[b] = t.Position + Vector3.Transform(StrikeZones.Point(StrikeZones.Bands[b]), t.Rotation).ToDouble();
         foreach (var name in TargetBands.VitalSpots)
         {
-            if (!TryVitalPoint(target, name, ClosestVitalProbe, out var at)) continue;
+            if (!_vitals.TryVitalPoint(target, name, ClosestVitalProbe, out var at)) continue;
             for (int b = 0; b < 3; b++)
             {
                 float d = (float)Vector3D.Distance(at, points[b]);
@@ -208,7 +208,7 @@ public sealed partial class CombatActionSystem
         Vector3D<double> vital = a.AimLockPoint;
         if (!(a.AimLocked && StrikeLock))
         {
-            if (!TryVitalPoint(target, spot, atk, out vital))
+            if (!_vitals.TryVitalPoint(target, spot, atk, out vital))
             {
                 a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
                 return true;

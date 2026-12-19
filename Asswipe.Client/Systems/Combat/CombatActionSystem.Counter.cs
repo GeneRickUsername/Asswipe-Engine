@@ -96,7 +96,7 @@ public sealed partial class CombatActionSystem
         a.AimOverride = atLimb ? limb : null;
         a.CounterWindow = 0f;
         var node = w.PoseGraph[pick];
-        LastCounter = (e, from, node.Limb, node.Name, a.AimOverride ?? AimSpot(node));
+        LastCounter = (e, from, node.Limb, node.Name, a.AimOverride ?? _vitals.AimSpot(node));
         CounterCount++;
         return true;
     }
