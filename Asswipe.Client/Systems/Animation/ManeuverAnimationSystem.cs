@@ -106,6 +106,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     [Dependency] private RigGroundingSystem _grounding = default!;
     [Dependency] private GuardAnimationSystem _guards = default!;
     [Dependency] private LedgeAnimationSystem _ledges = default!;
+    [Dependency] private JumpLeanAnimationSystem _jumps = default!;
+    [Dependency] private WallAvoidAnimationSystem _avoid = default!;
 
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
@@ -135,7 +137,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // The debug values follow the player (every rig runs through here; the last one would win otherwise).
         bool record = move.PlayerControlled;
         if (record) { LastTilt = tilt; LastCrouchWeight = 0f; LastFlipTuck = 0f; }
-        if (_nearWalls.TryGetValue(rig, out var staleWalls)) staleWalls.Clear(); // found again below when it applies
+        _avoid.ClearNear(rig); // found again below when it applies
 
         if (move.Mode == MovementMode.Climb || _climbs.IsActive(rig))
         {
@@ -150,9 +152,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         _defense.PoseDefense(rig, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
-            && !_walls.IsPitched(rig) && !_jumpLean.ContainsKey(rig))
+            && !_walls.IsPitched(rig) && !_jumps.IsActive(rig))
         {
-            if (_grounding.RootBone(rig) is var idleRoot && idleRoot != Entity.Null) KeepOffWalls(rig, idleRoot, ev, record);
+            if (_grounding.RootBone(rig) is var idleRoot && idleRoot != Entity.Null) _avoid.KeepOffWalls(rig, idleRoot, ev, record);
             return;
         }
         float angle = 0f;        // whole-body turn this frame, degrees
@@ -274,7 +276,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
 
         _walls.PitchAlongWall(rig, rootBone, in move, ev, record);
         if (wallLean > 0.001f) _walls.LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
-        LeanIntoJump(rig, rootBone, in move, ev, air, record);
+        _jumps.LeanIntoJump(rig, rootBone, in move, ev, air, record);
 
         if (tilted)
         {
@@ -287,8 +289,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         }
 
         // Last: nothing of the posed body inside a wall (a wall run places its own limbs on the face).
-        if (move.Mode != MovementMode.WallRun) KeepOffWalls(rig, rootBone, ev, record);
-        else _nearWalls.Remove(rig);
+        if (move.Mode != MovementMode.WallRun) _avoid.KeepOffWalls(rig, rootBone, ev, record);
+        else _avoid.ClearNear(rig);
     }
 
     /// <summary>
@@ -477,8 +479,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) _ledges.ClaimLimbs(rig, in move, chains);
         else if (_walls.IsLeaning(rig)) _walls.ClaimLimbs(rig, in move, chains);
         else _defense.ClaimLimbs(rig, chains, ev);
-        if (_nearWalls.TryGetValue(rig, out var near) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
-            PushHandsOutOfWalls(rig, chains, near, WallBoneClearance);
+        if (move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb))
+            _avoid.PushHandsOut(rig, chains);
     }
 
     // ---------------------------------------------------------------------------------------------------------

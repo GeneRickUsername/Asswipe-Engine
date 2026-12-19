@@ -171,6 +171,17 @@
     gripHalfWidth: 0.24
     shimmyStep: 0.3
   - type: LedgePoseState
+  # Jump lean (JumpLeanAnimationSystem) and keeping the posed body out of walls (WallAvoidAnimationSystem). Every value is the default.
+  - type: JumpLeanConfig
+    maxLean: 14
+    frequency: 3.5
+    damping: 0.85
+  - type: JumpLeanState
+  - type: WallAvoidConfig
+    boneClearance: 0.08
+    maxLean: 35
+    maxShift: 0.25
+  - type: WallAvoidState
   - type: RigGroundingConfig
     footMergeTolerance: 0.1
     hipFloor: 0.2
