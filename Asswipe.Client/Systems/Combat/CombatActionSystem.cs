@@ -49,6 +49,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private StrikeContactSystem _contact = default!;
     [Dependency] private BlockSystem _blocks = default!;
     [Dependency] private BladeGeometrySystem _blades = default!;
+    [Dependency] private ThrowSystem _throws = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -59,21 +60,13 @@ public sealed partial class CombatActionSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -65;
 
-    public float ThrowWindup = 0.16f;
-    public float ChainedThrowWindup = 0.06f;
-    public float ChainedThrowSpeedBonus = 1.25f;
     /// <summary>Default sweep radius of an armed blow (m); a weapon's own <see cref="CombatWeaponPrototype.SweepRadius"/> overrides it.</summary>
     public float SweepRadius = 0.22f;
     /// <summary>Default sweep radius of a fist or foot (m): about the fist itself. A weapon's own <see cref="CombatWeaponPrototype.SweepRadius"/> overrides it.</summary>
     public float UnarmedSweepRadius = 0.08f;
-    public float Gravity = 9.81f;
 
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
     private readonly List<Entity> _entities = new();
-
-    public readonly List<ThrownProjectile> Projectiles = new();
-    /// <summary>Recently landed throws (tests, debug).</summary>
-    public readonly List<ThrownProjectile> Landed = new();
 
     public override void Update(float deltaTime)
     {
@@ -88,7 +81,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             if (!e.Has<HandsComponent>()) AddComponent(e, new HandsComponent());
             Step(e, dt);
         }
-        StepProjectiles(dt);
+        _throws.Step(dt);
     }
 
     // =========================================================================================================
@@ -365,7 +358,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             case CombatActionState.Recovery:
             {
                 if (intent.SwapTo != null || intent.SwapStep != 0) { EndChain(ref a); StartSwap(ref a, ref loadout, intent); return; }
-                if (a.ThrowQueued && CanThrow(weapon)) { a.ChainCount = a.ComboIndex + 2; StartThrow(ref a, chained: true); return; }
+                if (a.ThrowQueued && CanThrow(weapon)) { a.ChainCount = a.ComboIndex + 2; StartThrow(e, ref a, chained: true); return; }
                 if (a.StateTime >= a.StateLength) EndChain(ref a);
                 return;
             }
@@ -382,7 +375,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         if (intent.SwapTo != null || intent.SwapStep != 0) { StartSwap(ref a, ref loadout, intent); return; }
         if (weapon == null || (a.Blocking && intent.Block)) return;
 
-        if (intent.Throw && CanThrow(weapon)) { StartThrow(ref a, chained: false); return; }
+        if (intent.Throw && CanThrow(weapon)) { StartThrow(e, ref a, chained: false); return; }
 
         // A Receiver-style firearm (FirearmComponent) is worked step by step by FirearmSystem instead.
         if (weapon.Kind == WeaponKind.Firearm && e.Has<FirearmComponent>()) return;
@@ -490,11 +483,12 @@ public sealed partial class CombatActionSystem : EntitySystem
     private static bool CanThrow(CombatWeaponPrototype? w) =>
         w != null && (w.Throwable || w.Kind is WeaponKind.Blade or WeaponKind.Blunt or WeaponKind.Throwable);
 
-    private void StartThrow(ref CombatActionComponent a, bool chained)
+    private void StartThrow(Entity e, ref CombatActionComponent a, bool chained)
     {
         a.ChainQueued = a.ThrowQueued = false;
         a.HeavyAttack = chained; // reused as "chained" for the release speed bonus
-        Enter(ref a, CombatActionState.Throwing, chained ? ChainedThrowWindup : ThrowWindup);
+        var tc = ThrowSystem.Config(e);
+        Enter(ref a, CombatActionState.Throwing, chained ? tc.ChainedWindup : tc.Windup);
     }
 
     private void StartSwap(ref CombatActionComponent a, ref HandsComponent l, in CombatActionIntent intent)
@@ -825,20 +819,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         EndChain(ref a);
         if (w == null) return;
 
-        var t = e.Get<TransformComponent>();
-        Vector3 facing = Facing(t), up = Up(t);
-        float speed = w.ThrowSpeed * (chained ? ChainedThrowSpeedBonus : 1f);
-        bool sharp = w.Sharpness >= 0.5f;
-        var input = DamageInput.Melee(DamageType.Throwable, MathF.Max(0.05f, w.Kind == WeaponKind.Throwable ? w.MassKg : w.MassKg * 0.5f), speed, WeaponZones.DamageOf(WeaponZones.StrikeZone(w, null)) * MathF.Max(0f, w.DamageMultiplier), sharp ? MathF.Max(0.5f, w.Sharpness) : 0f);
-        input.IsMelee = false;
-        Projectiles.Add(new ThrownProjectile
-        {
-            Thrower = e,
-            Weapon = w.ID,
-            Position = t.Position + (up * 1.4f + facing * 0.4f).ToDouble(),
-            Velocity = facing * speed + up * 1.2f,
-            Input = input
-        });
+        _throws.Launch(e, w, chained);
 
         // The hand is now empty (or one knife fewer).
         if (l.Current >= 0 && l.Current < l.Count && l.ItemAt(l.Current) != null)
@@ -856,46 +837,6 @@ public sealed partial class CombatActionSystem : EntitySystem
         else if (l.Current < 0)
         {
             // Unarmed "throw" (a rock picked up, a punch thrown) does not empty anything.
-        }
-    }
-
-    private void StepProjectiles(float dt)
-    {
-        if (Projectiles.Count == 0 || dt <= 0f) return;
-        for (int i = Projectiles.Count - 1; i >= 0; i--)
-        {
-            var p = Projectiles[i];
-            p.Age += dt;
-            Vector3 up = SkeletonHierarchy.IsAlive(p.Thrower) && p.Thrower.Has<TransformComponent>() ? Up(p.Thrower.Get<TransformComponent>()) : Vector3.UnitY;
-            p.Velocity -= up * (Gravity * dt);
-            Vector3 step = p.Velocity * dt;
-            float len = step.Length();
-            if (len < 1e-5f) continue;
-            Vector3 dir = step / len;
-
-            bool done = false;
-            if (_damage.Raycast(p.Position, dir, len, out var hit, p.Thrower, 0.06f))
-            {
-                var input = p.Input;
-                input.VelocityMps = p.Velocity.Length();
-                input = input.WithDirection(dir);
-                p.Hit = _damage.ApplyHit(hit, input, p.Thrower);
-                p.Position = hit.Point;
-                done = true;
-            }
-            else if (_bepu.RaycastWorld(p.Position.ToFloat(), dir, len, out var world))
-            {
-                p.Position += (dir * world.Distance).ToDouble();
-                done = true;
-            }
-            else p.Position += step.ToDouble();
-
-            if (done || p.Age > 6f)
-            {
-                Projectiles.RemoveAt(i);
-                Landed.Add(p);
-                if (Landed.Count > 16) Landed.RemoveAt(0);
-            }
         }
     }
 
