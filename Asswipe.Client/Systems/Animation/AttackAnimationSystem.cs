@@ -475,7 +475,9 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                     lower |= step.Body != AttackBody.Upper || step.Legs.IsValid;
                 }
             var aimed = poseStrike?.Effectors.FirstOrDefault(x => x.Bone == name);
-            bool posed = name == striker || (arm && upper) || (leg && lower) || aimed != null;
+            // A foot is only claimed when it strikes (a kick) or is aimed: the other foot stays on the gait's target, planted on the
+            // ground (TurnStepAnimationSystem), instead of being pinned to the body by the pose, which slid it over the floor.
+            bool posed = name == striker || (arm && upper) || (leg && lower && attack.HasChain) || aimed != null;
             if (!posed || !_bones.TryGetValue(name, out Entity bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             Vector3 local = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(local.X) || !float.IsFinite(local.Y) || !float.IsFinite(local.Z)) continue;
