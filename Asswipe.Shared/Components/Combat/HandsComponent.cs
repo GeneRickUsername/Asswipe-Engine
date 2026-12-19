@@ -22,6 +22,9 @@ public struct HandsComponent : IComponent
     /// <summary>Which hand is active: it takes what is grabbed first.</summary>
     [YamlIgnore] public bool ActiveLeft;
     [YamlIgnore] public bool Resolved;
+    /// <summary>The hand bones' names on this body (authored on <c>- type: Hands</c>; null = the Rigify names below).</summary>
+    public string? LeftHandBone, RightHandBone;
+    public const string DefaultLeftBone = "hand.L", DefaultRightBone = "hand.R";
     /// <summary>Weapon used with an empty hand (fists, claws). Authored on the body (<c>- type: Hands</c>).</summary>
     public ProtoId<CombatWeaponPrototype> Unarmed;
     /// <summary>A shield carried on the off arm, guarding alongside one-handed weapons (empty = none).</summary>

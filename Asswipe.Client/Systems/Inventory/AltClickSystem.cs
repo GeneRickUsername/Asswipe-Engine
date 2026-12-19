@@ -40,6 +40,7 @@ public sealed class AltClickSystem : EntitySystem
     private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<FloorItemComponent, TransformComponent>();
 
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private HandsSystem _hands = default!;
 
     private Entity LocalPlayer()
     {
@@ -80,7 +81,7 @@ public sealed class AltClickSystem : EntitySystem
         if (_pending.Left > 0f) return;
         var player = LocalPlayer();
         if (player == Entity.Null) return;
-        if (switchHand) _combat.SwitchHand(player);
+        if (switchHand) _hands.SwitchHand(player);
         if (!click) return;
 
         // Operating a machine: Alt-click steps away from it (plain click is the hand on the controls).
@@ -111,7 +112,7 @@ public sealed class AltClickSystem : EntitySystem
         // Another body: take what they carry (their wielded weapon first), as a pickpocket.
         if (haveRay && BodyUnderCursor(player, origin, dir, out var body)) { UseBody(player, body); return; }
         // The floor: with something in hand, clicking the ground within reach drops it there.
-        if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _combat.DropHeld(player, ground);
+        if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _hands.DropHeld(player, ground);
     }
 
     private static readonly QueryDescription MachineQuery = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
@@ -181,8 +182,8 @@ public sealed class AltClickSystem : EntitySystem
 
     private void UseBody(Entity player, Entity body)
     {
-        if (_combat.FreeHands(player) == 0) return;
-        var item = _combat.StealableOf(body);
+        if (_hands.FreeHands(player) == 0) return;
+        var item = _hands.StealableOf(body);
         if (item == Entity.Null) return;
         var size = item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Medium;
         _pending = new Pending { Item = item, Owner = body, FromBody = true, Left = ItemRules.HandlingSeconds(size) * PickpocketTimeScale };
@@ -191,7 +192,7 @@ public sealed class AltClickSystem : EntitySystem
     private void UseBag(Entity player, Entity bag)
     {
         // Hands must be free: nothing is opened or taken with a full hand (stow the weapon first).
-        if (_combat.FreeHands(player) == 0) return;
+        if (_hands.FreeHands(player) == 0) return;
         var owner = OwnerOf(bag);
         bool theirs = owner != Entity.Null && owner != player;
         float scale = theirs ? PickpocketTimeScale : 1f;
@@ -231,9 +232,9 @@ public sealed class AltClickSystem : EntitySystem
         if (p.FromBody)
         {
             // The pickpocket landed: the item leaves the owner's hands and belt and is taken into the thief's.
-            if (!SkeletonHierarchy.IsAlive(p.Item) || _combat.StealableOf(p.Owner) != p.Item) return;
-            if (_combat.FreeHands(player) == 0) return;
-            _combat.Release(p.Owner, p.Item);
+            if (!SkeletonHierarchy.IsAlive(p.Item) || _hands.StealableOf(p.Owner) != p.Item) return;
+            if (_hands.FreeHands(player) == 0) return;
+            _hands.Release(p.Owner, p.Item);
             _combat.TakeIntoHand(player, p.Item);
             return;
         }

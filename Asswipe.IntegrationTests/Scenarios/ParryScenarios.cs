@@ -48,6 +48,7 @@ public static class ParryScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var combat = Sys<CombatActionSystem>();
+        var hands = Sys<HandsSystem>();
 
         // ------------------------------------------------------------------ block poses in the graphs
         var fists = combat.Proto.TryIndex<CombatWeaponPrototype>("Fists");
@@ -433,12 +434,12 @@ public static class ParryScenarios
             knife.Add(new FloorItemComponent()); plank.Add(new FloorItemComponent());
             knife.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.4, 0, 0);
             plank.Get<TransformComponent>().Position = here + new Silk.NET.Maths.Vector3D<double>(0.4, 0, 0.2);
-            bool bothHeld = combat.FreeHands(p) == 0 && combat.HeldIn(p, true) == at && combat.HeldIn(p, false) == at;
+            bool bothHeld = hands.FreeHands(p) == 0 && hands.HeldIn(p, true) == at && hands.HeldIn(p, false) == at;
             bool full = !combat.TryPickUp(p, knife);
-            combat.LetGo(p, at);
-            bool grabbed = combat.TryPickUp(p, knife) && combat.TryPickUp(p, plank) && combat.FreeHands(p) == 0;
-            bool plain = CombatActionSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
-            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !CombatActionSystem.IsImprovised(knife),
+            hands.LetGo(p, at);
+            bool grabbed = combat.TryPickUp(p, knife) && combat.TryPickUp(p, plank) && hands.FreeHands(p) == 0;
+            bool plain = HandsSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
+            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !HandsSystem.IsImprovised(knife),
                 $"two-handed fills both {bothHeld}, hands full refuses {full}, let go then two one-handers {grabbed}, a bare item is improvised {plain}");
             if (SkeletonHierarchy.IsAlive(far)) ScenarioApp.C.World.Destroy(far);
         }

@@ -42,6 +42,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed partial class CombatActionSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
+    [Dependency] private HandsSystem _hands = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -221,7 +222,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         ref var loadout = ref e.Get<HandsComponent>();
         EnsureItems(ref loadout);
         if (!loadout.Initialized) InitLoadout(ref loadout);
-        SyncWielded(e);
+        _hands.SyncWielded(e, WieldedId(e));
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
         a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
