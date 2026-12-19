@@ -230,7 +230,6 @@ public static class ParryScenarios
         Entity foe = Entity.Null;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) => { if (foe == Entity.Null) foe = e; });
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
-        combat.BindOdds = 1f; // the scenarios below need their parries to lock; the 50% roll is tested as a rule
         if (foe == Entity.Null || p == Entity.Null) yield break;
         foe.Remove<AiComponent>();
         Sys<WoundCareSystem>().Enabled = false;
@@ -269,8 +268,6 @@ public static class ParryScenarios
             if (fa.State != last) { states.Append($"{fa.State}@{t:0.00} "); last = fa.State; }
             staggered |= fa.State == CombatActionState.Staggered;
             if (combat.ParryCount > parriesBefore && pickAtParry.Node == null) pickAtParry = combat.LastBlockPick;
-            if (fa.BindTime > 0.4f && !movedApart) { movedApart = true; foeSpot += Vector3.Normalize(foeSpot - spot) * 3f; } // only distance breaks a bind
-            if (fa.BindTime > 0f) { lockout = MathF.Max(lockout, fa.BlockedLockout); boundFor += ScenarioApp.LastDelta; defenderHeld |= p.Get<CombatActionComponent>().BindTime > 0f; }
             if (combat.ParryCount > parriesBefore)
             {
                 float off = combat.WeaponOffsetOf(foe, AttackLimb.HandL).Length() + combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length();
@@ -289,9 +286,8 @@ public static class ParryScenarios
         Report.Check("play.block-picked", pickAtParry.Defender == p && pickAtParry.Node.StartsWith("Block", StringComparison.Ordinal),
             $"{pickAtParry.Node} for a {pickAtParry.Want} blow");
         Report.Check("play.parry", combat.ParryCount > parriesBefore && lp.Attacker == foe && lp.Defender == p && lp.Impulse > 0f, $"parries {combat.ParryCount - parriesBefore}, by the player on the foe's blow {lp.Defender == p}");
-        Report.Check("play.no-bind", !staggered && !states.ToString().Contains("Bound", StringComparison.Ordinal),
+        Report.Check("play.no-bind", !staggered,
             $"the foe is neither held nor staggered: {states}");
-        Report.Check("play.bind-lock", boundFor > 0.2f && defenderHeld, $"the parried blow and the guard stayed locked {boundFor:0.00} s, both held {defenderHeld}");
         Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
             $"foe's weapon knocked {peakOffset:0.00} m (never past {combat.ParryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
         Report.Check("play.recovers", pastLine && offLineFor > 0.01f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
@@ -380,7 +376,6 @@ public static class ParryScenarios
             var fs = foe.Get<CombatActionComponent>();
             if (fs.State != bladeLast) { bladeStates.Append($"{fs.State}@{t:0.00} "); bladeLast = fs.State; }
             if (bladeTrace.Length < 1200) bladeTrace.Append($"{t:0.00}:{p.Get<CombatActionComponent>().DefendWeight:0.0}/{fs.StateTime:0.00}/{combat.ParryCount - bladeBefore} ");
-            if (fs.BindTime > 0.4f && !bladeApart) { bladeApart = true; swordGap += ahead * 3f; } // only distance breaks a bind
             if (combat.ParryCount > bladeBefore)
             {
                 bladePeak = MathF.Max(bladePeak, combat.WeaponOffsetOf(foe, AttackLimb.HandR).Length());
@@ -403,79 +398,7 @@ public static class ParryScenarios
         }
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");
 
-        // ------------------------------------------------------------------ riposte: the one ahead in the bind presses heavy and ends it
         swordGap = spot + ahead * 2.0f;
-        for (float t = 0; t < 2f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
-        Sys<DamageSystem>().Restore(p);
-        foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
-        bool ripBound = false, ripAsked = false, ripEnded = false;
-        float ripAxle = 0f;
-        for (float t = 0; t < 6f && !ripEnded; t += ScenarioApp.LastDelta)
-        {
-            Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
-            ref var fr = ref foe.Get<CombatActionComponent>();
-            if (!ripBound && fr.BindTime <= 0f && fr.State == CombatActionState.Idle) fr.Intent.Heavy = true;
-            if (fr.BindTime > 0f)
-            {
-                ripBound = true;
-                foe.Get<AttributesComponent>().Strength = 2001;
-                fr.Intent.AttackHeld = true;
-                if (fr.BindAxle > 0.1f && !ripAsked) { ripAsked = true; ripAxle = fr.BindAxle; fr.Intent.Heavy = true; }
-            }
-            yield return null;
-            ripEnded = ripAsked && foe.Get<CombatActionComponent>().BindTime <= 0f;
-        }
-        Report.Check("bind.riposte", ripBound && ripAsked && ripEnded && p.Get<HandsComponent>().Current == 0,
-            $"bound {ripBound}, the leader asked for a riposte at {ripAxle:0.00} rad, the bind ended {ripEnded}, the loser kept its sword (slot {p.Get<HandsComponent>().Current})");
-        foe.Get<CombatActionComponent>().Intent.AttackHeld = false;
-        foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
-
-        // ------------------------------------------------------------------ bind contest: a stronger pusher turns the bind and disarms
-        // Settle: let any leftover bind or swing finish with the fighters held well apart, then close in again.
-        foe.Get<CombatActionComponent>().Intent.AttackHeld = false;
-        foe.Get<AttributesComponent>().Strength = AttributesComponent.Baseline;
-        for (float t = 0; t < 3f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, spot + ahead * 5f, yaw + MathF.PI); yield return null; }
-        swordGap = spot + ahead * 2.0f;
-        for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
-        Sys<DamageSystem>().Restore(p);
-                int contestBefore = combat.ParryCount;
-        float maxAxle = 0f;
-        var contestTrace = new System.Text.StringBuilder();
-        bool contestBound = false;
-        float bindOffBlade = 0f, bindLowest = float.MaxValue, defenderGap = 0f; Vector3? firstBind = null; Vector3 lastBind = default;
-        for (float t = 0; t < 6f; t += ScenarioApp.LastDelta)
-        {
-            Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI);
-            p.Get<CombatActionComponent>().Intent.Block = true;
-            // Swing only when idle and unbound (a heavy press inside a bind is a riposte request).
-            if (!contestBound && foe.Get<CombatActionComponent>().BindTime <= 0f && foe.Get<CombatActionComponent>().State == CombatActionState.Idle) foe.Get<CombatActionComponent>().Intent.Heavy = true;
-            if (foe.Get<CombatActionComponent>().BindTime > 0f)
-            {
-                // The parry holds as it is; then the foe, now far the stronger, pushes (the player's own input would override held buttons).
-                contestBound = true;
-                foe.Get<AttributesComponent>().Strength = 2001;
-                foe.Get<CombatActionComponent>().Intent.AttackHeld = true;
-            }
-            yield return null;
-            if (foe.Get<CombatActionComponent>().BindTime > 0f && combat.TryBladeSegment(foe, out var cg, out var ct, out _, out _))
-            {
-                var bindAt = foe.Get<CombatActionComponent>().BindPoint;
-                var bpf = new Vector3((float)bindAt.X, (float)bindAt.Y, (float)bindAt.Z);
-                bindOffBlade = MathF.Max(bindOffBlade, Vector3.Distance(bpf, Asswipe.Shared.Combat.BindRules.ClosestOnSegment(cg, ct, bpf)));
-                firstBind ??= bpf; lastBind = bpf; defenderGap = Vector3.Distance(p.Get<CombatActionComponent>().DefendPoint, bpf); bindLowest = MathF.Min(bindLowest, bpf.Y - Pos(foe).Y);
-            }
-            maxAxle = MathF.Max(maxAxle, foe.Get<CombatActionComponent>().BindAxle);
-            if (contestTrace.Length < 600 && contestBound) contestTrace.Append($"{t:0.00}:{foe.Get<CombatActionComponent>().BindTime:0.00}/{foe.Get<CombatActionComponent>().BindAxle:0.00}/{p.Get<CombatActionComponent>().BindTime:0.00} ");
-        }
-        for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
-        Report.Info($"contest trace (t:foeBind/axle/playerBind) {contestTrace}, strength {AttributesComponent.StrengthOf(foe):0.00} vs {AttributesComponent.StrengthOf(p):0.00}");
-        Report.Info($"contest: parries +{combat.ParryCount - contestBefore}, foe state {foe.Get<CombatActionComponent>().State}, foe weapon {combat.CurrentWeapon(foe)?.ID ?? "none"}, player weapon {combat.CurrentWeapon(p)?.ID ?? "none"}, gap {Vector3.Distance(Pos(foe), Pos(p)):0.00}");
-        Report.Check("bind.location", firstBind.HasValue && bindLowest > 0.3f && defenderGap < 0.7f && Vector3.Distance(firstBind.Value, lastBind) > 0.02f,
-            $"the bind is up at the hands ({bindLowest:0.00} m above the feet at its lowest, the defender's guard {defenderGap:0.00} m from it) and swings to the side as the contest turns ({(firstBind.HasValue ? Vector3.Distance(firstBind.Value, lastBind) : 0f):0.00} m)");
-        Report.Check("bind.contest-turns", contestBound && maxAxle > 0.05f, $"bound {contestBound}, the stronger pusher turned the bind {maxAxle:0.00} rad");
-        Report.Check("bind.disarm", contestBound && combat.Disarms > 0 && foe.Get<CombatActionComponent>().BindTime <= 0f,
-            $"disarm [{combat.LastDisarm}], disarms {combat.Disarms}, ripostes {combat.Ripostes}, player #{p.Id}, foe #{foe.Id}, the bind ended ({foe.Get<CombatActionComponent>().BindTime:0.00})");
 
         // ------------------------------------------------------------------ world interaction: a weapon on the floor is taken within reach
         // The wielded weapon fills a hand: put it away first so the hands are free.

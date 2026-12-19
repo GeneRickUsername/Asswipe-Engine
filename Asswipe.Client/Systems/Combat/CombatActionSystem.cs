@@ -224,7 +224,6 @@ public sealed partial class CombatActionSystem : EntitySystem
         SyncWielded(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
-        if (intent.Heavy && a.BindTime > 0f) a.RiposteAsk = true;
         a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
         a.Intent.SwapTo = null;
         a.Intent.SwapStep = 0;
@@ -259,15 +258,9 @@ public sealed partial class CombatActionSystem : EntitySystem
         // the weapon is back on it: its second-order spring (WeaponDynamicsSystem) decides how long, not a timer, so a heavy
         // weapon knocked hard stays open longest. BlockedLockout is just that flag.
         bool offLine = !_dynamics.OnLine(e);
-        a.BlockedLockout = offLine || a.BindTime > 0f ? 0.05f : 0f;
+        a.BlockedLockout = offLine ? 0.05f : 0f;
         if (offLine)
         {
-            intent.Attack = intent.Heavy = false;
-            a.ChainQueued = a.QueuedStart = false;
-        }
-        if (a.DisarmedTime > 0f)
-        {
-            a.DisarmedTime = MathF.Max(0f, a.DisarmedTime - dt);
             intent.Attack = intent.Heavy = false;
             a.ChainQueued = a.QueuedStart = false;
         }
@@ -279,8 +272,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         // A blow slowed by a guard runs on at what is left of its speed.
         float rate = a.State == CombatActionState.Active && a.StrikeRate > 0f ? a.StrikeRate : 1f;
         if (e.Has<CombatMovementComponent>())
-            e.Get<CombatMovementComponent>().InCombat = a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.BindTime > 0f || a.Blocking;
-        if (a.BindTime > 0f) StepBind(e, ref a, dt);
+            e.Get<CombatMovementComponent>().InCombat = a.State != CombatActionState.Idle || a.Defense != AutoDefense.None || a.Blocking;
         else
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
             ? dt * speed * rate : dt;
@@ -364,7 +356,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             {
                 var atk = CurrentAttack(weapon, a);
                 // Held in a bind: the blow is stopped at the contact, so the blow does not sweep again.
-                if (weapon != null && atk != null && a.BindTime <= 0f)
+                if (weapon != null && atk != null)
                 {
                     // Grips, shoves and trips (ClinchSystem) are not blows: nothing is swept for a hit.
                     if (atk.Kind == MoveKind.Strike)

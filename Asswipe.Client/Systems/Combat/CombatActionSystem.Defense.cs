@@ -198,7 +198,6 @@ public sealed partial class CombatActionSystem
     private void StepDefense(Entity e, ref CombatActionComponent a, float dt, float speed, bool free, bool manualBlock, int busy = 0)
     {
         // Locked in a bind: the guard holds, coming up to full over a moment (not snapping to it), its point following the bind.
-        if (a.BindTime > 0f) { a.DefendWeight = MathF.Min(1f, a.DefendWeight + BindGuardRate * dt); a.DefendVelocity = 0f; return; }
         a.SignalAge += dt;
         if (a.SignalFrom != Entity.Null && a.SignalAge > a.SignalEta + 0.6f) a.SignalFrom = Entity.Null;
         Entity attacker = Entity.Null;
@@ -405,7 +404,6 @@ public sealed partial class CombatActionSystem
     /// <summary>How fast (1/s) the guard's meeting point follows the blow's predicted line once the guard is coming up.</summary>
     public float DefendPointFollow = 18f;
     /// <summary>How fast a guard comes up to full when a bind takes hold (per second).</summary>
-    public float BindGuardRate = 6f;
     /// <summary>How far in front of the body (m) a weapon crosses the blow: the middle of the blade, so the arm is out and the hand nearer.</summary>
     public float BladeCrossNear = 0.7f, BladeCrossFar = 1.0f;
     /// <summary>How far along the swing (0 where the weapon is now, 1 where it ends) the guard goes to meet it.</summary>

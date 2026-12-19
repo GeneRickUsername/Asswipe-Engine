@@ -38,11 +38,9 @@ public enum DebugOverlayLayers
     /// <summary>Second-order dynamics: the soft bones' tips and each fighter's weapon spring (the parry knock): the pose's point (dot),
     /// the spring's point (dot), the lag between and a trail.</summary>
     Springs = 1 << 6,
-    /// <summary>Bind locks: each fighter's gripping hand, the weapons' blades and the point where they are locked.</summary>
-    Binds = 1 << 7,
     /// <summary>Strike targets: a point where each fighter's current blow is aiming (the vital spot), joined to the striking hand or foot.</summary>
     Strikes = 1 << 8,
-    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Binds | Strikes,
+    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes,
 }
 
 /// <summary>
@@ -169,7 +167,6 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & DebugOverlayLayers.Trajectory) != 0) DrawTrajectories();
         if ((Layers & DebugOverlayLayers.Sweeps) != 0) DrawSweeps();
         if ((Layers & DebugOverlayLayers.Springs) != 0) DrawSprings(); else _springTrails.Clear();
-        if ((Layers & DebugOverlayLayers.Binds) != 0) DrawBinds();
         if ((Layers & DebugOverlayLayers.Strikes) != 0) DrawStrikeTargets();
     }
 
@@ -195,41 +192,6 @@ public sealed class DebugOverlaySystem : EntitySystem
             Pen.Line(point - new Vector3D<double>(0, 0, r), point + new Vector3D<double>(0, 0, r), color, 2f);
             Pen.Point(point, color, 10f);
             Pen.Line(e.Get<TransformComponent>().Position + new Vector3D<double>(0, 1.2, 0), point, color with { W = color.W * 0.4f }, 1f);
-        }
-    }
-
-    private static readonly Vector4 BindColor = new(1f, 0.55f, 0.1f, 1f);
-    private static readonly Vector4 BindHandColor = new(0.3f, 1f, 0.5f, 1f);
-
-    /// <summary>Each bind: the hand holding the weapon on both sides (green) with its blade, and the bind point (orange cross)
-    /// where they are locked, joined to both hands.</summary>
-    private void DrawBinds()
-    {
-        foreach (var atk in _combat.Binds)
-        {
-            if (!SkeletonHierarchy.IsAlive(atk) || !atk.Has<CombatActionComponent>()) continue;
-            var a = atk.Get<CombatActionComponent>();
-            var def = a.BindDefender;
-            if (!SkeletonHierarchy.IsAlive(def)) continue;
-            var point = a.BindPoint;
-            foreach (var (who, left) in new[] { (atk, a.BindAtkLeft), (def, a.BindDefLeft) })
-            {
-                _boneMap.Clear();
-                SkeletonHierarchy.BuildBoneNameMap(who, _boneMap);
-                if (_boneMap.TryGetValue(left ? "hand.L" : "hand.R", out var hand) && SkeletonHierarchy.IsAlive(hand))
-                {
-                    var h = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation();
-                    Pen.Point(h, BindHandColor, 12f);
-                    Pen.Line(h, point, BindColor with { W = 0.6f }, 1.5f);
-                }
-                if (_combat.TryBladeSegment(who, out var grip, out var tip, out _, out _))
-                    Pen.Line(grip.ToDouble(), tip.ToDouble(), BindHandColor with { W = 0.8f }, 2.5f);
-            }
-            const double r = 0.08;
-            Pen.Line(point - new Vector3D<double>(r, 0, 0), point + new Vector3D<double>(r, 0, 0), BindColor, 3f);
-            Pen.Line(point - new Vector3D<double>(0, r, 0), point + new Vector3D<double>(0, r, 0), BindColor, 3f);
-            Pen.Line(point - new Vector3D<double>(0, 0, r), point + new Vector3D<double>(0, 0, r), BindColor, 3f);
-            Pen.Point(point, BindColor, 10f);
         }
     }
 

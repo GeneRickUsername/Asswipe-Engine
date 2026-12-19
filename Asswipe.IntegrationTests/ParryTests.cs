@@ -60,7 +60,6 @@ public sealed class ParryTests : IClassFixture<ParryRun>
     [Fact] public void ArenaLoadsWithAFoe() { _run.Assert("arena"); _run.Assert("foe"); }
     [Fact] public void DefenderPicksABlockPose() => _run.Assert("play.block-picked");
     [Fact] public void BlowIsParriedAutomatically() => _run.Assert("play.parry");
-    [Fact] public void NoBindNobodyHeldOrStaggered() => _run.Assert("play.no-bind");
     [Fact] public void SpringBringsTheWeaponHome() => _run.Assert("play.recovers");
     [Fact] public void AttackersWeaponTrailsItsSwing() => _run.Assert("spring.attacker-trail");
     [Fact] public void DefenderGetsTheRiposteWindow() => _run.Assert("play.riposte-window");
@@ -70,10 +69,6 @@ public sealed class ParryTests : IClassFixture<ParryRun>
     [Fact] public void StrikeLocksItsTargetInTheWorld() => _run.Assert("lock.world");
 
     [Fact] public void DrawnSwordHasItsEdgeAndPommelShapes() => _run.Assert("shapes.world");
-    [Fact] public void LeaderRipostesOutOfTheBind() => _run.Assert("bind.riposte");
-    [Fact] public void StrongerPusherTurnsTheBind() => _run.Assert("bind.contest-turns");
-    [Fact] public void BindSwingsAcrossTheAxis() => _run.Assert("bind.location");
-    [Fact] public void BindAtItsLimitDisarmsTheLoser() => _run.Assert("bind.disarm");
 
     [Fact] public void ArmedBlockHoldsTheWeaponsGuardPose() => _run.Assert("blade.guard-pose");
     [Fact] public void SwordsParryEdgeOnEdge() => _run.Assert("blade.parry");

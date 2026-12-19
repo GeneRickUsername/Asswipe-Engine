@@ -54,7 +54,6 @@ public sealed partial class ManeuverAnimationSystem
         if (!rig.Has<CombatActionComponent>() || !rig.Has<Asswipe.Shared.Components.TransformComponent>()) return;
         ref readonly var a = ref rig.Get<CombatActionComponent>();
         // The attacker in a bind turns its weapon hand so the blade runs from its grip through the bind point.
-        if (a.BindTime > 0f && a.BindDefender != Entity.Null) { ClaimBindHand(rig, chains, a, ev); return; }
         if (a.Defense is not (AutoDefense.Intercept or AutoDefense.Check) || a.DefendWeight <= 1e-3f) return;
         float w = Math.Clamp(a.DefendWeight, 0f, 1f);
         bool arm = a.Defense == AutoDefense.Intercept;
@@ -137,41 +136,6 @@ public sealed partial class ManeuverAnimationSystem
             spec.Claimed = true;
             chains[i] = spec;
             LastBlockTarget = (limb, spec.TargetPosition);
-            return;
-        }
-    }
-
-    /// <summary>
-    /// A bind's attacker keeps its hand where it is and turns it, so its blade points from the grip at the bind point (the
-    /// contest moves that point left or right, and the blade follows). Eased in over the first moments of the bind.
-    /// </summary>
-    private void ClaimBindHand(Entity rig, List<FabrikChainSpec> chains, in CombatActionComponent a, in PoseEvaluationEvent ev)
-    {
-        string limb = a.BindAtkLeft ? "hand.L" : "hand.R";
-        if (!_combatSystem.TryBladeSegment(rig, out var grip, out var tip, out _, out _)) return;
-        Vector3 bind = new((float)a.BindPoint.X, (float)a.BindPoint.Y, (float)a.BindPoint.Z);
-        Vector3 want = bind - grip;
-        Vector3 now = tip - grip;
-        if (want.LengthSquared() < 1e-6f || now.LengthSquared() < 1e-6f) return;
-        want = Vector3.Normalize(want); now = Vector3.Normalize(now);
-        float w = Math.Clamp(a.BindTime * 6f, 0f, 1f);
-        var bones = Bones(rig);
-        if (!bones.TryGetValue(limb, out var bone)) return;
-        for (int i = 0; i < chains.Count; i++)
-        {
-            if (chains[i].EndEffectorBone != limb) continue;
-            Vector3 axis = Vector3.Cross(now, want);
-            float sin = axis.Length(), cos = Math.Clamp(Vector3.Dot(now, want), -1f, 1f);
-            if (sin <= 1e-4f) return;
-            var spec = chains[i];
-            Quaternion handNow = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(Asswipe.Shared.Engine.SkeletonHierarchy.ComputeWorldMatrix(bone));
-            Quaternion target = Quaternion.Normalize(Quaternion.Concatenate(handNow, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos))));
-            spec.TargetRotation = Quaternion.Slerp(handNow, target, w);
-            spec.HasTargetRotation = true;
-            spec.TargetPosition = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, bone, ev.WorkingBones));
-            spec.TargetIsSocket = false;
-            spec.Claimed = true;
-            chains[i] = spec;
             return;
         }
     }
