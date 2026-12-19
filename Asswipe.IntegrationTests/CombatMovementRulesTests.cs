@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Movement;
 using Xunit;
@@ -15,13 +15,13 @@ public sealed class CombatMovementRulesTests
         float travelled = 0f, last = float.MaxValue;
         for (float t = 0f; t < length; t += dt)
         {
-            float v = CombatMovementSystem.LeapSpeed(distance, length, t);
+            float v = MovementManeuvers.LeapSpeed(distance, length, t);
             Assert.True(v <= last + 1e-4f);
             last = v;
             travelled += v * dt;
         }
         Assert.InRange(travelled, distance * 0.99f, distance * 1.01f);
-        Assert.Equal(0f, CombatMovementSystem.LeapSpeed(distance, length, length));
+        Assert.Equal(0f, MovementManeuvers.LeapSpeed(distance, length, length));
     }
 
     private static float TiltAfterBraking(bool inCombat)

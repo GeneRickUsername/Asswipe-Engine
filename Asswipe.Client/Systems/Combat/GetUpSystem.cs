@@ -256,7 +256,7 @@ public sealed class GetUpSystem : EntitySystem
         // Not a glide back to idle: the snapshot of where the body lies blends into the crouch, which holds until the snapshot
         // has blended in, then the crouch spring stands the body up (the 13-keyframe set has no prone or duck stage).
         if (entity.Has<CombatMovementComponent>())
-            CombatMovementSystem.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds, kind);
+            MovementManeuvers.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds, kind);
         if (entity.Has<RagdollComponent>())
         {
             ref var ragdoll = ref entity.Get<RagdollComponent>();

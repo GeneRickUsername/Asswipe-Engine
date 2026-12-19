@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Client.Systems.Combat;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Animation;
@@ -294,15 +294,15 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     }
 
     /// <summary>
-    /// The Flip key's weight at flip progress <paramref name="u"/>: the turn rate of <see cref="Asswipe.Shared.Movement.CombatMovementSystem.FlipCurve"/>
+    /// The Flip key's weight at flip progress <paramref name="u"/>: the turn rate of <see cref="Asswipe.Shared.Movement.MovementManeuvers.FlipCurve"/>
     /// relative to its peak (tucked while fast, opening as it slows), and pulled in quickly during the wind-up.
     /// </summary>
     public static float FlipTuck(float u, float anticipation)
     {
         u = Math.Clamp(u, 0f, 1f);
         const float h = 1e-3f;
-        float Rate(float x) => (Asswipe.Shared.Movement.CombatMovementSystem.FlipCurve(MathF.Min(1f, x + h), anticipation)
-                              - Asswipe.Shared.Movement.CombatMovementSystem.FlipCurve(MathF.Max(0f, x - h), anticipation)) / (2f * h);
+        float Rate(float x) => (Asswipe.Shared.Movement.MovementManeuvers.FlipCurve(MathF.Min(1f, x + h), anticipation)
+                              - Asswipe.Shared.Movement.MovementManeuvers.FlipCurve(MathF.Max(0f, x - h), anticipation)) / (2f * h);
         float peak = MathF.Max(1e-3f, Rate(0.5f));
         float spin = Math.Clamp(Rate(u) / peak * 1.4f, 0f, 1f);
         float windUp = Smooth(Math.Clamp(u / 0.2f, 0f, 1f)); // balling up during the anticipation
