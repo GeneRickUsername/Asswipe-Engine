@@ -150,7 +150,7 @@ public sealed class SkillRulesTests
         Assert.Equal(3, t.BonusFor("PoisonResist"));
         Assert.Equal(0, t.BonusFor("ToughAsNails"));
         var s = new SkillsComponent();
-        s.Skills["Listening"] = new SkillEntry { Mastery = 40 };
+        s.Skills["Listening"] = 40;
         Assert.Equal(40, s.MasteryOf("Listening"));
         Assert.Equal(0, s.MasteryOf("Sneak"));
     }
