@@ -140,7 +140,7 @@ public static class ConditionReadout
             lines.Add(new("down", "Getting up", ConditionSeverity.Mild));
             return;
         }
-        if (HitReactionSystem.StandingStrength(rig) < 0.28f)
+        if (GetUpSystem.StandingStrength(rig) < GetUpSystem.Config(rig).GetUpMinStrength)
         {
             lines.Add(new("down", "Down Â· the legs won't hold it", ConditionSeverity.Serious));
             return;
