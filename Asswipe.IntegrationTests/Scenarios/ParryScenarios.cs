@@ -400,7 +400,7 @@ public static class ParryScenarios
         Report.Check("blade.parry", combat.ParryCount > bladeBefore && bp.Attacker == foe && bp.AttackerZone == ZoneKind.Edge && bp.DefenderZone == ZoneKind.Edge && bp.Parried && bladeOff,
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");
         {
-            var hs = combat.HitShapesOf(foe);
+            var hs = Sys<BladeGeometrySystem>().HitShapesOf(foe);
             var edge = hs.FirstOrDefault(h => h.Name == "Edge");
             var pommel = hs.FirstOrDefault(h => h.Name == "Pommel");
             Report.Check("shapes.world", hs.Count == 2 && edge.Damage == DamageType.Blade && pommel.Damage == DamageType.Blunt

@@ -29,6 +29,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private CombatMovementSystem _movement = default!;
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private BladeGeometrySystem _blades = default!;
     [Dependency] private SecondaryMotionSystem _secondary = default!;
     [Dependency] private WeaponDynamicsSystem _weaponDynamics = default!;
 
@@ -160,7 +161,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         Core.World.Query(in Fighters, (Entity e) => _entities.Add(e));
         var segs = new List<(Entity E, Vector3 A, Vector3 B, float R)>();
         foreach (var e in _entities)
-            if (SkeletonHierarchy.IsAlive(e) && _combat.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g, tip, r));
+            if (SkeletonHierarchy.IsAlive(e) && _blades.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g, tip, r));
         for (int i = 0; i < segs.Count; i++)
         {
             var (e, a, b, r) = segs[i];
