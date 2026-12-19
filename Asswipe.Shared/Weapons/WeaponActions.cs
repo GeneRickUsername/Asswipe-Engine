@@ -110,6 +110,7 @@ public static class WeaponActions
         Parts = d.Parts.Select(p => new WeaponPartDefinition { Name = p.Name, Role = p.Role, Position = p.Position, Rotation = p.Rotation, Size = p.Size, Color = p.Color }).ToList(),
         Actions = d.Actions.Select(Clone).ToList(),
         BlockRails = d.BlockRails.ToList(),
+        HitShapes = d.HitShapes.Select(h => new WeaponHitShape { Name = h.Name, From = h.From, To = h.To, Radius = h.Radius, Damage = h.Damage }).ToList(),
         Holster = d.Holster,
         Model = d.Model, ModelPosition = d.ModelPosition, ModelRotation = d.ModelRotation, ModelScale = d.ModelScale,
     };
@@ -172,6 +173,17 @@ public static class WeaponActions
         foreach (var s in d.Sockets)
             sb.Append("  - { name: ").Append(Quote(s.Name)).Append(", kind: ").Append(s.Kind).Append(", position: ").Append(V(s.Position))
               .Append(", rotation: ").Append(Q(Quaternion.Normalize(s.Rotation))).Append(" }\n");
+
+        if (d.HitShapes.Count > 0)
+        {
+            sb.Append("  hitShapes:\n");
+            foreach (var h in d.HitShapes)
+            {
+                sb.Append("  - { name: ").Append(Quote(h.Name)).Append(", from: ").Append(Quote(h.From));
+                if (!h.IsPoint) sb.Append(", to: ").Append(Quote(h.To));
+                sb.Append(", radius: ").Append(F(h.Radius)).Append(", damage: ").Append(h.Damage).Append(" }\n");
+            }
+        }
 
         sb.Append(d.Parts.Count == 0 ? "  parts: []\n" : "  parts:\n");
         foreach (var p in d.Parts)
