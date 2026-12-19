@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
@@ -12,9 +12,6 @@ using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
-
-/// <summary>One armor panel a ray crosses: the piece, the panel, how far along the ray and the face it enters through.</summary>
-public readonly record struct ArmorPanelHit(Entity Piece, int Panel, ArmorPanelDefinition Definition, float Distance, Vector3 Normal);
 
 /// <summary>
 /// Armor pieces as objects (<see cref="ArmorPieceComponent"/>): equips them on characters, keeps each piece on its
@@ -294,3 +291,4 @@ public sealed class ArmorPieceSystem : EntitySystem
         }
     }
 }
+

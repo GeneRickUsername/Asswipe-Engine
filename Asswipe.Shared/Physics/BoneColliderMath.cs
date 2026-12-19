@@ -1,22 +1,9 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Prototypes.Physics;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Physics;
-
-/// <summary>World placement of one bone collider: centre (double, planet scale) and orientation (no scale).</summary>
-public readonly record struct ColliderPose(Vector3D<double> Center, Quaternion Rotation);
-
-/// <summary>Result of an analytic ray/sweep test against a bone collider.</summary>
-public struct ColliderHit
-{
-    /// <summary>Distance along the (normalised) ray.</summary>
-    public float Distance;
-    public Vector3D<double> Point;
-    /// <summary>Outward surface normal at the hit (world).</summary>
-    public Vector3 Normal;
-}
 
 /// <summary>
 /// Pure geometry for <see cref="BoneColliderDefinition"/>s: placing a collider on an animated bone and testing rays or swept
@@ -265,3 +252,4 @@ public static class BoneColliderMath
         return any;
     }
 }
+

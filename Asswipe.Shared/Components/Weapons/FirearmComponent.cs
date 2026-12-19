@@ -4,52 +4,6 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Weapons;
 
-/// <summary>What sits in the chamber.</summary>
-public enum ChamberState : byte
-{
-    Empty = 0,
-    /// <summary>An unfired round: the next hammer fall fires.</summary>
-    Live,
-    /// <summary>A fired case that did not extract (only after a failed cycle; racking clears it).</summary>
-    Spent
-}
-
-/// <summary>
-/// One deliberate handling action. Each takes <see cref="FirearmComponent"/>'s time for it, during which the trigger and
-/// other steps are blocked; its effect lands when it completes (see FirearmMechanics).
-/// </summary>
-public enum FirearmStep : byte
-{
-    None = 0,
-    /// <summary>Drop the magazine out of the well into the pouch (it keeps its rounds).</summary>
-    EjectMagazine,
-    /// <summary>Seat the fullest magazine from the pouch (the well must be empty).</summary>
-    InsertMagazine,
-    /// <summary>Pull the slide fully back and let it go: extracts whatever is chambered, cocks the hammer, feeds the next round.</summary>
-    RackSlide,
-    /// <summary>Slide stop: releases a locked-back slide (feeding a round), or pulls the slide back and locks it open.</summary>
-    SlideStop,
-    /// <summary>Thumb safety on/off. On, it blocks the trigger and the slide.</summary>
-    ToggleSafety,
-    /// <summary>Ease the slide back a little to look into the chamber (changes nothing).</summary>
-    PressCheck,
-    /// <summary>Thumb the hammer back (the slide must be closed).</summary>
-    CockHammer,
-}
-
-/// <summary>Controller input for the firearm in hand (edge fields are consumed by FirearmSystem).</summary>
-public struct FirearmIntent
-{
-    /// <summary>The firearm is the weapon in hand (the controller's loadout says so).</summary>
-    public bool Drawn;
-    /// <summary>Trigger held (finger on it; visuals).</summary>
-    public bool Trigger;
-    /// <summary>Edge: the trigger was pressed. Semi-automatic: one press, at most one hammer fall.</summary>
-    public bool Pull;
-    /// <summary>Edge: a handling step to start.</summary>
-    public FirearmStep Step;
-}
-
 /// <summary>
 /// A Receiver-style handgun on a character (<c>- type: Firearm</c>): every part of its state is explicit and each
 /// handling step is its own input. Lives on the character (the gun in its hand); replicated whole, so a client and the
@@ -143,3 +97,4 @@ public struct FirearmComponent : IComponent
     public readonly float StepProgress => StepLength > 0f ? Math.Clamp(StepTime / StepLength, 0f, 1f) : 1f;
     public readonly int TotalRounds => (MagazineInserted ? MagazineRounds : 0) + (Chamber == ChamberState.Live ? 1 : 0) + (Pouch?.Sum() ?? 0);
 }
+

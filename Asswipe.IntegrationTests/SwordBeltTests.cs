@@ -1,13 +1,7 @@
-using Asswipe.IntegrationTests.Scenarios;
+﻿using Asswipe.IntegrationTests.Scenarios;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
-
-/// <summary>Runs the sword belt scenario once for all the sword belt tests.</summary>
-public sealed class SwordBeltRun
-{
-    public readonly ScenarioRun Run = new("sword-belt", ScenarioRun.Timeout(6));
-}
 
 /// <summary>
 /// Every human body (the player, the armored foe) wears a sword belt with the sword sheathed on the right hip, drawn from
@@ -43,3 +37,4 @@ public sealed class SwordBeltTests : IClassFixture<SwordBeltRun>
         Assert.True(SwordBeltScenarios.ObjTriangles(path) > 0);
     }
 }
+

@@ -9,13 +9,6 @@ namespace Asswipe.Shared.Combat;
 public delegate float PenetrationMmSqFn(in AmmunitionComponent ammo, float impactVelocityMps, float targetUtsMpa, float obliquityDegrees);
 
 /// <summary>
-/// One plate in the stack covering a hit point, with its current integrity (1 = new, 0 = destroyed). <paramref name="Normal"/>
-/// is the plate's own outward surface normal where the hit crosses it (world), for plates with real geometry (armor
-/// piece panels); zero means the plate lies on the hit surface (profile plates, shields).
-/// </summary>
-public readonly record struct ArmorStackEntry(ArmorPlateDefinition Plate, float Integrity, System.Numerics.Vector3 Normal = default);
-
-/// <summary>
 /// The one damage model players and enemies share. Pure: no ECS access, so the editor, tests and the server can all run it.
 ///
 /// <list type="bullet">
@@ -318,3 +311,4 @@ public static class DamageModel
         stack.Sort((a, b) => b.Plate.Order.CompareTo(a.Plate.Order));
     }
 }
+

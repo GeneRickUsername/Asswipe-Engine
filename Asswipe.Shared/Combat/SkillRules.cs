@@ -1,10 +1,4 @@
-namespace Asswipe.Shared.Combat;
-
-/// <summary>The named steps of skill mastery (0 to 100).</summary>
-public enum SkillLevel : byte { Unskilled, Novice, Average, Advanced, Expert, Master }
-
-/// <summary>How hard a task is: the modifier moves the roll (a trivial task is rolled at -90).</summary>
-public enum TaskDifficulty : sbyte { Trivial = -90, Easy = -80, Average = -40, Difficult = 0, VeryDifficult = 10 }
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>Skills and checks from the Rolls and skills design.</summary>
 public static class SkillRules
@@ -80,3 +74,4 @@ public static class SkillRules
     public static float ShavedTime(float time, int speedPoints, float minimumTime) =>
         MathF.Max(MathF.Min(time, minimumTime), time - 0.10f * Math.Max(0, speedPoints));
 }
+

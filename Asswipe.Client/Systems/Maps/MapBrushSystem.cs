@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
@@ -12,19 +12,6 @@ using BepuPhysics;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Maps;
-
-/// <summary>Client-side build state of a <see cref="MapBrushComponent"/> (what was last turned into a mesh and a static).</summary>
-public struct MapBrushBuiltComponent : IComponent
-{
-    public StaticHandle Static;
-    public bool HasStatic;
-    public Vector3 Size;
-    public Vector3D<double> Position;
-    public Quaternion Rotation;
-    public Vector4 Color;
-    public bool Collide;
-    public bool Visible;
-}
 
 /// <summary>
 /// Turns map boxes into something you can see and stand on: a unit cube mesh (one per colour, vertex-coloured, scaled by
@@ -166,3 +153,4 @@ public sealed class MapBrushSystem : EntitySystem
         return (verts.ToArray(), idx.ToArray());
     }
 }
+

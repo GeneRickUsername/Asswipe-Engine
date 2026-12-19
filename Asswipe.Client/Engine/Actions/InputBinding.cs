@@ -1,13 +1,6 @@
-using Silk.NET.Input;
+﻿using Silk.NET.Input;
 
 namespace Asswipe.Client.Engine.Actions;
-
-public enum BindingKind : byte
-{
-    None = 0,
-    Key,
-    Mouse,
-}
 
 /// <summary>One physical input: a keyboard key or a mouse button. <see cref="None"/> is an empty slot.</summary>
 public readonly record struct InputBinding(BindingKind Kind, Key Key, MouseButton Button)
@@ -96,3 +89,4 @@ public readonly record struct InputBinding(BindingKind Kind, Key Key, MouseButto
 
     public override string ToString() => DisplayName;
 }
+

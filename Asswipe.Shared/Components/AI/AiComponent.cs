@@ -1,42 +1,8 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.AI;
-
-/// <summary>What the brain is doing.</summary>
-public enum AiState : byte
-{
-    /// <summary>Sweeping its look across its view, nothing in memory.</summary>
-    Scan = 0,
-    /// <summary>Heading for where it last saw an enemy.</summary>
-    Chase,
-    /// <summary>In reach: trading blows, guarding against the enemy's.</summary>
-    Fight,
-    /// <summary>Got to where the enemy was and it is gone: looking around before it forgets.</summary>
-    Search,
-}
-
-/// <summary>One enemy the character has seen: who, where it was last seen, and how long ago.</summary>
-public struct AiMemory
-{
-    public Entity Entity;
-    public Vector3D<double> Position;
-    public float Age;
-    public bool Visible;
-    /// <summary>Lying on the floor (knocked down, out cold) when last seen, how long the brain has been beating it there,
-    /// and whether it gave up on it (<see cref="AiComponent.BeatdownSeconds"/>) until it is back on its feet.</summary>
-    public bool Down;
-    public float DownFor;
-    public bool Spared;
-}
-
-/// <summary>A character that struck this one (hit or blocked): fair game whatever its team, for <see cref="Left"/> seconds.</summary>
-public struct AiGrudge
-{
-    public Entity Entity;
-    public float Left;
-}
 
 /// <summary>
 /// A simple fighter's brain (<c>- type: Ai</c>). AiSystem sweeps a look direction across the view (<see cref="ScanSweep"/>
@@ -156,3 +122,4 @@ public struct AiComponent : IComponent
         SearchTime = 0f;
     }
 }
+

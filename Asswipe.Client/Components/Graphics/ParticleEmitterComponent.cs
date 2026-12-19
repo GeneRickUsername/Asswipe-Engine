@@ -1,16 +1,7 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Engine;
 
 namespace Asswipe.Client.Components.Graphics;
-
-public enum ParticleEmitterKind
-{
-    /// <summary>Streaks falling through a box above the emitter (or the camera), splashing where they land.</summary>
-    Rain,
-
-    /// <summary>A continuous spray of blood droplets from the emitter along <see cref="ParticleEmitterComponent.Direction"/>.</summary>
-    Blood,
-}
 
 /// <summary>
 /// A continuous particle source, simulated by <c>ParticleSystem</c>. One-off bursts (blood from a hit) do not need an
@@ -48,3 +39,4 @@ public struct ParticleEmitterComponent : IComponent
     /// <summary>Linear RGBA. All zero = the kind's default colour.</summary>
     public Vector4 Color;
 }
+

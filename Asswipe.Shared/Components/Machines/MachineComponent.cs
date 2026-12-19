@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Machines;
@@ -31,8 +31,4 @@ public struct MachineComponent : IComponent
     }
 }
 
-/// <summary>On a character while it operates a machine (added on entering, removed on leaving).</summary>
-public struct MachineOperatorComponent : IComponent
-{
-    public Entity Machine;
-}
+

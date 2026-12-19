@@ -18,12 +18,6 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
 
-/// <summary>A ray or sweep that found a character's bone collider.</summary>
-public readonly record struct CharacterRayHit(Entity Target, string Bone, BoneColliderDefinition Collider, Vector3D<double> Point, Vector3 Normal, float Distance);
-
-/// <summary>One character hit by <see cref="DamageSystem.Fire"/> or <see cref="DamageSystem.Strike"/>.</summary>
-public readonly record struct AppliedHit(CharacterRayHit Hit, DamageResult Result, bool Lethal, DefenseOutcome Defense = DefenseOutcome.None);
-
 /// <summary>
 /// The shared damage pipeline for players and enemies.
 ///
@@ -572,3 +566,4 @@ public sealed class DamageSystem : EntitySystem
             if (piece.Get<ArmorPieceComponent>().Integrity is { } pi) Array.Fill(pi, 1f);
     }
 }
+

@@ -2,12 +2,6 @@
 
 namespace Asswipe.IntegrationTests;
 
-/// <summary>Runs the parry scenario once for all the block and parry tests.</summary>
-public sealed class ParryRun
-{
-    public readonly ScenarioRun Run = new("parry", ScenarioRun.Timeout(10));
-}
-
 /// <summary>
 /// Blocks and parries (Arena): block poses in the combat graph picked by the blow's height; the weapons' second-order
 /// springs (heavy ones come back slower, the knock is clamped, stable at any frame time); the parry's timing and its one
@@ -76,3 +70,4 @@ public sealed class ParryTests : IClassFixture<ParryRun>
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
+

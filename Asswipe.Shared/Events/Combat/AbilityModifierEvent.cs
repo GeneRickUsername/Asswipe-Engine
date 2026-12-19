@@ -1,9 +1,6 @@
-using Arch.Core;
+﻿using Arch.Core;
 
 namespace Asswipe.Shared.Events.Combat;
-
-/// <summary>Which ability a contest is rolled on.</summary>
-public enum Ability : byte { Strength, Agility }
 
 /// <summary>
 /// Asked before an opposed ability contest is rolled (strength against strength in a bind, agility against agility over a
@@ -23,3 +20,4 @@ public struct AbilityModifierEvent
         Modifier = 0;
     }
 }
+

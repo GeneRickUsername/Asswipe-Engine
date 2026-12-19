@@ -4,55 +4,6 @@ using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.Editor;
 
-public enum PoseGraphNodeKind : byte
-{
-    /// <summary>The guard stance: no move running.</summary>
-    Stance = 0,
-    /// <summary>Locked up in the clinch, no move running.</summary>
-    Clinch,
-    /// <summary>A move (its node shows its strike pose).</summary>
-    Move,
-}
-
-public enum PoseGraphEdgeKind : byte
-{
-    /// <summary>Stance (or clinch) into a move: its windup and strike.</summary>
-    Start = 0,
-    /// <summary>A move's "next" link: the first part of its recovery, then the next move's windup and strike.</summary>
-    Link,
-    /// <summary>A move back to the stance (or the clinch): its whole recovery.</summary>
-    Return,
-    /// <summary>Stance into the clinch (the engage time).</summary>
-    Engage,
-    /// <summary>Pose graph: a windup carrying on by itself into the strike it loads.</summary>
-    Carry,
-}
-
-public sealed class PoseGraphNode
-{
-    public int Index;
-    public string Name = string.Empty;
-    public PoseGraphNodeKind Kind;
-    public AttackDefinition? Move;
-    /// <summary>Column (tier) and row of the layout, and the node's spot on the plane (metres, x right, z toward the camera).</summary>
-    public int Column, Row;
-    public Vector2 Position;
-    public bool InClinch;
-    /// <summary>Where the node's move goes when no press links it on (the stance, or the clinch for clinch moves).</summary>
-    public int ReturnTo;
-}
-
-public sealed class PoseGraphEdge
-{
-    public int Index;
-    public int From, To;
-    public PoseGraphEdgeKind Kind;
-    /// <summary>Seconds from the "from" node's pose to the "to" node's pose (authored, agility 1001).</summary>
-    public float Time;
-    /// <summary>How <see cref="Time"/> is made up, for the info panel.</summary>
-    public string Breakdown = string.Empty;
-}
-
 /// <summary>
 /// The combat move graph of one weapon, read straight from its <see cref="CombatWeaponPrototype"/> (Combat/Weapons/<id>.yml), as the Pose
 /// Graph editor shows it: the guard stance, every move (each shown in its strike pose), and for weapons with clinch moves the
@@ -526,3 +477,4 @@ public sealed class PoseGraph
         return a;
     }
 }
+

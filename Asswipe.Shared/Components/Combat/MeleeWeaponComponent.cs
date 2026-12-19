@@ -1,4 +1,4 @@
-namespace Asswipe.Shared.Components.Combat;
+﻿namespace Asswipe.Shared.Components.Combat;
 
 /// <summary>
 /// The melee function of a weapon (<c>- type: MeleeWeapon</c>): how it swings, its reach, guard, zones and pose graph. The
@@ -7,8 +7,4 @@ namespace Asswipe.Shared.Components.Combat;
 /// </summary>
 public struct MeleeWeaponComponent : IComponent { }
 
-/// <summary>
-/// The ranged function of a weapon (<c>- type: RangedWeapon</c>): ammo, magazine, fire interval, reload and draw time.
-/// Separate from <see cref="MeleeWeaponComponent"/> so each function is visible and editable on its own.
-/// </summary>
-public struct RangedWeaponComponent : IComponent { }
+

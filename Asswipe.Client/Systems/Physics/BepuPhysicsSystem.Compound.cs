@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -9,17 +9,6 @@ using BepuPhysics;
 using BepuPhysics.Collidables;
 
 namespace Asswipe.Systems.Physics;
-
-/// <summary>A collider set built into one Bepu shape (plain shape for a single centred collider, else a compound).</summary>
-public struct CompoundShape
-{
-    public TypedIndex Shape;
-    public BodyInertia Inertia;
-    /// <summary>Centre of mass in the entity frame; the body's pose is the entity pose plus this (rotated). Zero for a plain shape.</summary>
-    public Vector3 Center;
-    public int ShapeCount;
-    public bool IsCompound;
-}
 
 /// <summary>
 /// Several shapes per entity: a <see cref="ColliderSetPrototype"/> becomes one Bepu <see cref="Compound"/> (or
@@ -155,3 +144,4 @@ public sealed partial class BepuPhysicsSystem
         return _physics.Simulation.Statics.Add(new StaticDescription(pose, built.Shape));
     }
 }
+

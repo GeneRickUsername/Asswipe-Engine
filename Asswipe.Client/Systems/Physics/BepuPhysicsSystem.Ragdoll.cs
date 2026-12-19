@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
@@ -7,51 +7,6 @@ using BepuPhysics.Constraints;
 using BepuUtilities;
 
 namespace Asswipe.Systems.Physics;
-
-/// <summary>Constraint handles of one ragdoll joint (any of them may be absent, depending on the joint kind).</summary>
-public sealed class RagdollJointHandles
-{
-    public ConstraintHandle? Socket;
-    public ConstraintHandle? Swing;
-    public ConstraintHandle? Twist;
-    public ConstraintHandle? Hinge;
-    public ConstraintHandle? Weld;
-    public ConstraintHandle? Servo;
-    /// <summary>Passive tissue tension: a weak second servo toward the relaxed (neutral) pose, always on.</summary>
-    public ConstraintHandle? Tension;
-    /// <summary>Soft limits: a viscous brake on the joint's relative spin, on in the soft zone before a stop.</summary>
-    public ConstraintHandle? Brake;
-
-    /// <summary>The joint's limits as built, for the soft limits (radians; measured from <see cref="RestRelative"/>).</summary>
-    public RagdollJointKind Kind;
-    /// <summary>Child body orientation in the parent body's frame at rest (the zero of every limit).</summary>
-    public Quaternion RestRelative = Quaternion.Identity;
-    /// <summary>Hinge axis in the child body's frame (Hinge joints).</summary>
-    public Vector3 HingeAxisLocal = Vector3.UnitX;
-    public float SwingMax, TwistMin, TwistMax, HingeMin, HingeMax;
-
-    public IEnumerable<ConstraintHandle> All()
-    {
-        if (Socket is { } a) yield return a;
-        if (Swing is { } b) yield return b;
-        if (Twist is { } c) yield return c;
-        if (Hinge is { } d) yield return d;
-        if (Weld is { } e) yield return e;
-        if (Servo is { } f) yield return f;
-        if (Tension is { } g) yield return g;
-        if (Brake is { } h) yield return h;
-    }
-}
-
-/// <summary>A physics body made from a <see cref="BoneColliderDefinition"/>.</summary>
-public struct ColliderBody
-{
-    public BodyHandle Handle;
-    public TypedIndex Shape;
-    public BodyInertia Inertia;
-    public float Mass;
-    public bool Kinematic;
-}
 
 /// <summary>
 /// Ragdoll body/joint API on top of the shared simulation. All poses here are world-space floats (the same space
@@ -362,7 +317,7 @@ public sealed partial class BepuPhysicsSystem
 
     /// <summary>
     /// Tissue tension: a weak, well damped pull of the child toward <paramref name="neutralRelative"/> (child orientation in
-    /// the parent body's frame) with at most <paramref name="maxTorque"/> N·m, separate from the muscle servo.
+    /// the parent body's frame) with at most <paramref name="maxTorque"/> NÂ·m, separate from the muscle servo.
     /// </summary>
     public void SetJointTension(RagdollJointHandles joint, Quaternion neutralRelative, float maxTorque, float frequency)
     {
@@ -403,7 +358,7 @@ public sealed partial class BepuPhysicsSystem
     }
 
     /// <summary>
-    /// An internal torque between two bodies (a muscle across a joint): <paramref name="angularImpulse"/> (N·m·s, world) on
+    /// An internal torque between two bodies (a muscle across a joint): <paramref name="angularImpulse"/> (NÂ·mÂ·s, world) on
     /// <paramref name="a"/> and the opposite on <paramref name="b"/>, so the pair's angular momentum is unchanged. A kinematic
     /// or missing body takes nothing.
     /// </summary>
@@ -425,7 +380,7 @@ public sealed partial class BepuPhysicsSystem
 
     /// <summary>
     /// Pose matching: drives the child towards <paramref name="targetRelative"/> (child orientation in the parent body's frame)
-    /// with at most <paramref name="maxTorque"/> N·m. Zero torque is a limp joint.
+    /// with at most <paramref name="maxTorque"/> NÂ·m. Zero torque is a limp joint.
     /// </summary>
     public void SetJointMotor(RagdollJointHandles joint, Quaternion targetRelative, float maxTorque, float frequency = 12f, float dampingRatio = 1f)
     {
@@ -485,7 +440,7 @@ public sealed partial class BepuPhysicsSystem
         });
     }
 
-    /// <summary>Size of the impulse a constraint applied in the last step (N·s): divide by the step for its force.</summary>
+    /// <summary>Size of the impulse a constraint applied in the last step (NÂ·s): divide by the step for its force.</summary>
     public float ConstraintImpulse(ConstraintHandle handle) =>
         _physics?.Simulation != null && _physics.Simulation.Solver.ConstraintExists(handle) ? _physics.Simulation.Solver.GetAccumulatedImpulseMagnitude(handle) : 0f;
 
@@ -567,3 +522,4 @@ public sealed partial class BepuPhysicsSystem
         _physics.Simulation.Shapes.RemoveAndDispose(shape, _physics.BufferPool);
     }
 }
+

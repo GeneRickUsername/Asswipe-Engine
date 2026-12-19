@@ -1,84 +1,7 @@
-using System.Numerics;
+﻿using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Movement;
-
-public enum MovementMode : byte
-{
-    /// <summary>On a lane of the nearest LaneTrack: along-track movement, lane hops.</summary>
-    Lane = 0,
-    /// <summary>Inside a FreeRoamZone (or with no track at all): tank controls.</summary>
-    Free,
-    /// <summary>Running along a wall (side) or up it (front).</summary>
-    WallRun,
-    /// <summary>Off the ground: jump, fall, wall jump.</summary>
-    Airborne,
-    /// <summary>Locked by a ragdoll, knockdown or scripted move; movement does nothing.</summary>
-    Disabled,
-    /// <summary>Hanging from a ledge by the hands (Overgrowth's ledge grab): shimmy along it, climb up, or drop.</summary>
-    LedgeHang,
-    /// <summary>Pulling up over a ledge onto its top (a scripted path; ends standing on top).</summary>
-    LedgeClimb,
-    /// <summary>Holding a wall with the block / climb button: hands and feet on it, moving up, down and along it.</summary>
-    Climb
-}
-
-/// <summary>Which way a ragdoll came to rest, which picks the get-up key (<see cref="CombatMovementComponent.GetUpKind"/>).</summary>
-public enum GetUpKind : byte
-{
-    None = 0,
-    /// <summary>Hips facing the floor: up from hands and knees.</summary>
-    FaceDown,
-    /// <summary>Hips facing the sky: sit up, then up onto the feet.</summary>
-    FaceUp
-}
-
-/// <summary>
-/// A scripted evasive move that owns the body for a moment (<see cref="CombatMovementComponent.Maneuver"/>): the movement
-/// system drives its path, evasion frames and crouch target; the client's ManeuverAnimationSystem poses it.
-/// </summary>
-public enum Maneuver : byte
-{
-    None = 0,
-    /// <summary>
-    /// A low ground roll (Overgrowth-style): Ctrl pressed while running, rolling the way the keys push (or the way the
-    /// body is going). One or more turns along the ground at the current speed; holding Ctrl through the end comes out of it in a crouch (sneak),
-    /// otherwise standing. Posed from two keyframes, an over-the-head tuck and a side tuck, mixed by the roll's angle to the
-    /// body, with the tucked body kept on the floor.
-    /// </summary>
-    Roll,
-    /// <summary>
-    /// Ctrl pressed in the air: a flip in the direction the keys push (forward, back, to either side or anything between;
-    /// with no key, the way it is flying), with extra air control to adjust the landing. It winds up (anticipation), spins
-    /// tucked into the Flip pose, then slows as it opens back out into the jump pose. It finishes upright for a landing on the feet (crouched if Ctrl is still held); touching down
-    /// mid-turn finishes the turn as a ground roll.
-    /// </summary>
-    AirFlip,
-    /// <summary>
-    /// The combat leap: space with a side key in a fight, a quick hop to that side that gets out of a lost bind or
-    /// away from a blow. It is the player's own move, with evasion frames, and a short recovery after it.
-    /// </summary>
-    Leap,
-}
-
-/// <summary>What a controller (player input or AI) asks for this frame. Edge-triggered fields are cleared after use.</summary>
-public struct MovementIntent
-{
-    /// <summary>X: along-track (lane) or turn (tank, +X = turn right). Y: lane up/down (lane) or forward/back (tank).</summary>
-    public Vector2 Move;
-    public bool Run;
-    public bool Jump;
-    /// <summary>Held crouch.</summary>
-    public bool Duck;
-    /// <summary>
-    /// Ctrl (held), Overgrowth-style: pressed while running, a ground roll; held while standing or walking, a crouch (sneak
-    /// when moving); pressed in the air, a flip; held through a roll's end or a landing, come out crouched; pressed (or any
-    /// movement) while knocked down, pop back up and roll clear.
-    /// </summary>
-    public bool Roll;
-    /// <summary>Block / climb held (right mouse): at a wall the hands grab it and the body climbs; elsewhere it guards.</summary>
-    public bool Grip;
-}
 
 /// <summary>
 /// Character movement for the combat game (<c>- type: CombatMovement</c>), shared by the player and enemies. Lane mode on
@@ -503,3 +426,4 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Ball rolling along the ground.</summary>
     public readonly bool IsRolling => Maneuver is Maneuver.Roll or Maneuver.AirFlip;
 }
+

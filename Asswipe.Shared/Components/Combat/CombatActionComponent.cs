@@ -2,43 +2,6 @@
 
 namespace Asswipe.Shared.Components.Combat;
 
-public enum CombatActionState : byte
-{
-    Idle = 0,
-    Windup,
-    Active,
-    Recovery,
-    Throwing,
-    Swapping,
-    Reloading,
-    Drawing,
-    Staggered
-}
-
-/// <summary>What a controller asks of the combat layer this frame (edge fields are consumed).</summary>
-public struct CombatActionIntent
-{
-    public bool Attack;
-    public bool Heavy;
-    /// <summary>Held: draw a bow / hold the trigger.</summary>
-    public bool AttackHeld;
-    public bool Throw;
-    public bool Block;
-    public bool Duck;
-    public bool Reload;
-    /// <summary>Slot to swap to (-1 = unarmed); null = no swap.</summary>
-    public int? SwapTo;
-    /// <summary>+1 / -1: cycle slots.</summary>
-    public int SwapStep;
-    /// <summary>Direction held with the attack (move map): forward, back, left or right of the facing, or neutral.</summary>
-    public Asswipe.Shared.Prototypes.Combat.MoveDirection Direction;
-    /// <summary>Where on the opponent a press wants to land (pose graph): high (the head), middle (the trunk) or low (the
-    /// groin and legs). A strike of that band is drawn from the pool, else one a band away, then two (TargetBands).
-    /// Null (the default): picked on the strike by the opponent's vital spot nearest one of the high, middle and low points
-    /// (CombatActionSystem.ClosestVital).</summary>
-    public Asswipe.Shared.Prototypes.Combat.AttackHeight? TargetHeight;
-}
-
 /// <summary>
 /// Attack, throw, swap and guard state (<c>- type: CombatAction</c>), shared by the player and enemies.
 /// CombatActionSystem runs it; DamageSystem reads the guard, duck and stagger when this character is hit.
@@ -199,16 +162,4 @@ public struct CombatActionComponent : IComponent
     public readonly bool Busy => State is not (CombatActionState.Idle or CombatActionState.Drawing);
 }
 
-/// <summary>What the automatic defence does against an incoming blow.</summary>
-public enum AutoDefense : byte
-{
-    None = 0,
-    /// <summary>A high blow: the forearm on its side goes out into its line (a block: the guard counts).</summary>
-    Intercept,
-    /// <summary>A low blow: the shin on its side comes up and out into its line (a check: the guard counts).</summary>
-    Check,
-    /// <summary>Retired: the slip (dodging was removed). Kept so old values still parse.</summary>
-    Slip,
-    /// <summary>Retired: the lean back (dodging was removed). Kept so old values still parse.</summary>
-    LeanBack,
-}
+

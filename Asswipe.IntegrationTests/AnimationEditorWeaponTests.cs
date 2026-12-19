@@ -1,13 +1,7 @@
-using Asswipe.IntegrationTests.Scenarios;
+﻿using Asswipe.IntegrationTests.Scenarios;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
-
-/// <summary>Runs the animation editor weapon scenario once for all its tests.</summary>
-public sealed class AnimationEditorWeaponRun
-{
-    public readonly ScenarioRun Run = new("animation-editor-weapon", ScenarioRun.Timeout(6));
-}
 
 /// <summary>The Animation Editor's weapon button shows a weapon in the preview's hand; its prototype and bone buttons are drop-downs.</summary>
 [Trait("Category", "Integration")]
@@ -25,3 +19,4 @@ public sealed class AnimationEditorWeaponTests : IClassFixture<AnimationEditorWe
 
     [Fact] public void PrototypeAndBoneButtonsAreDropdowns() { _run.Assert("proto.dropdown-open"); _run.Assert("bone.dropdown-open"); _run.Assert("bone.dropdown-closed"); }
 }
+

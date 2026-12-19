@@ -2,17 +2,6 @@
 
 namespace Asswipe.Shared.Weapons;
 
-/// <summary>What one trigger press did.</summary>
-public enum TriggerResult : byte
-{
-    /// <summary>Nothing happened (safety on, hammer down, slide open, busy, or the trigger was not reset).</summary>
-    Blocked = 0,
-    /// <summary>The hammer fell on an empty or spent chamber.</summary>
-    Click,
-    /// <summary>A round fired and the action cycled.</summary>
-    Fired,
-}
-
 /// <summary>
 /// The rules of a single-action, magazine-fed semi-automatic pistol, as pure functions of <see cref="FirearmComponent"/>.
 /// FirearmSystem calls these on the server and, for prediction, on the owning client; both reach the same state from the
@@ -231,3 +220,4 @@ public static class FirearmMechanics
         return $"mag {mag} | chamber {f.Chamber} | slide {(f.SlideLocked ? "locked open" : "closed")} | hammer {(f.HammerCocked ? "cocked" : "down")} | safety {(f.Safety ? "ON" : "off")} | pouch [{pouch}]{step}{check}{refused}";
     }
 }
+

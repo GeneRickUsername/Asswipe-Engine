@@ -55,17 +55,4 @@ public enum GameAction
     PressWound,
 }
 
-/// <summary>
-/// Which actions can be live at the same moment. Binding the same input to two actions of one context is a conflict
-/// (rebinding takes it off the other action); across contexts it is allowed, e.g. R is both Reload and Rack Slide, because
-/// the firearm handling keys replace the combat layer's while a firearm is in hand.
-/// </summary>
-public enum ActionContext
-{
-    Gameplay,
-    Firearm,
-    FlyCamera,
-}
 
-/// <summary>Display and default data for one <see cref="GameAction"/>.</summary>
-public sealed record ActionInfo(GameAction Action, string Label, string Category, ActionContext Context, InputBinding[] Defaults);

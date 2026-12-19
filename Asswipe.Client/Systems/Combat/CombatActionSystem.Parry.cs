@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -13,10 +13,6 @@ using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Combat;
-
-/// <summary>What the last parry did (tests, debug).</summary>
-public readonly record struct ParryReport(Entity Attacker, Entity Defender, bool Parried, float Quality, float Impulse, float Peak,
-    Vector3 Kick, float Recovery, ZoneKind AttackerZone, ZoneKind DefenderZone, ClashResult Clash);
 
 /// <summary>
 /// The parry: what happens when a blow meets a guard that is up. It is automatic: the procedural block
@@ -461,3 +457,4 @@ public sealed partial class CombatActionSystem
         WearTally[weapon] = w + wear;
     }
 }
+

@@ -1,18 +1,7 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 
 namespace Asswipe.Client.Systems.Body;
-
-/// <summary>Where on the body a wound is, for how it is held.</summary>
-public enum WoundRegion : byte
-{
-    /// <summary>Head, neck and trunk: held with both hands.</summary>
-    Trunk,
-    /// <summary>An arm: held by the other hand, the hurt arm tucked in to the body.</summary>
-    Arm,
-    /// <summary>A leg: the character bends over to hold it with both hands.</summary>
-    Leg,
-}
 
 /// <summary>
 /// Which hands can hold a wound. An arm cannot hold a wound on itself, and an arm too hurt to work
@@ -58,3 +47,4 @@ public static class WoundReach
     /// <summary>How hard <paramref name="rig"/> can press a wound on <paramref name="bone"/> (0 when no hand can).</summary>
     public static float PressOf(Entity rig, string bone) => PressOf(HandsFor(rig, bone), RegionOf(bone));
 }
+

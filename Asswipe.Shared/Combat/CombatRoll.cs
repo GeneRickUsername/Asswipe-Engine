@@ -1,34 +1,4 @@
-namespace Asswipe.Shared.Combat;
-
-/// <summary>How a roll-off between an attack and a defense turned out.</summary>
-public enum RollOutcome : byte
-{
-    /// <summary>The attack beat the defense.</summary>
-    Hit,
-    /// <summary>The attack beat the defense and penetrated while the defense did not: a crit (double attack speed).</summary>
-    CriticalHit,
-    /// <summary>The defense held (it wins ties).</summary>
-    Defended,
-    /// <summary>The defense held and penetrated while the attack did not: a critical defense (double block speed).</summary>
-    CriticalDefense,
-    /// <summary>The attacker rolled a 1 and beat the defender: a miss, and the attacker defends. No fumble.</summary>
-    AttackMissed,
-    /// <summary>The attacker rolled a 1 and tied or lost: a fumble. The attacker misses.</summary>
-    AttackerFumble,
-    /// <summary>The defender rolled a 1 and lost: a fumble, and the defender is hit.</summary>
-    DefenderFumble,
-    /// <summary>Both rolled a 1: nothing happens but weapons waved about.</summary>
-    BothFumble,
-}
-
-/// <summary>The result of <see cref="CombatRoll.Resolve"/>.</summary>
-public readonly record struct CombatRollResult(
-    RollOutcome Outcome, int AttackRoll, int DefenseRoll, int AttackFirstDie, int DefenseFirstDie,
-    float AttackSpeed, float DefenseSpeed, int FumbleScore)
-{
-    /// <summary>The blow lands.</summary>
-    public bool Lands => Outcome is RollOutcome.Hit or RollOutcome.CriticalHit or RollOutcome.DefenderFumble;
-}
+﻿namespace Asswipe.Shared.Combat;
 
 /// <summary>
 /// The attack and defense roll-off, from the Rolls and skills design. The attacker rolls a d20p and the defender a d20p
@@ -90,3 +60,4 @@ public static class CombatRoll
         return new CombatRollResult(outcome, attack, defense, attackFirst, defenseFirst, attackSpeed, defenseSpeed, fumbleScore);
     }
 }
+

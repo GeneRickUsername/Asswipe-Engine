@@ -10,19 +10,6 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Maps;
 
-/// <summary>Raised after <see cref="MapSystem"/> despawned the current map (before a new one loads, or on leaving it).</summary>
-public readonly record struct MapUnloadedEvent(string MapId);
-
-/// <summary>Raised after <see cref="MapSystem"/> instantiated a map (client and server).</summary>
-public readonly record struct MapLoadedEvent(string MapId, MapDocument Document);
-
-/// <summary>
-/// Raised by <see cref="MapSystem.SpawnCharacter(string, Vector3, float, bool, string?)"/> once a character is placed:
-/// the single-player player, map enemy / item spawns and the server's players all come through it. The client's
-/// InventorySystem dresses a character with a <c>LoadKit</c> component from it.
-/// </summary>
-public readonly record struct CharacterSpawnedEvent(Entity Entity, string Prototype, bool PlayerControlled);
-
 /// <summary>
 /// Loads <see cref="MapDocument"/>s into the world and unloads them again (client single player, the Map Editor, the
 /// dedicated server). Every spawned entity carries a <see cref="MapEntityComponent"/>, so the map can be dropped as a
@@ -283,3 +270,4 @@ public sealed class MapSystem : EntitySystem
         if (!e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
     }
 }
+

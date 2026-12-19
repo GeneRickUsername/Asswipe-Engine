@@ -1,13 +1,7 @@
-using Asswipe.IntegrationTests.Scenarios;
+﻿using Asswipe.IntegrationTests.Scenarios;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
-
-/// <summary>Runs the weapon editor model scenario once for all its tests.</summary>
-public sealed class WeaponEditorModelRun
-{
-    public readonly ScenarioRun Run = new("weapon-editor-model", ScenarioRun.Timeout(6));
-}
 
 /// <summary>The Weapon Editor draws weapons from their saved .obj models and uses the shared drop-downs.</summary>
 [Trait("Category", "Integration")]
@@ -23,3 +17,4 @@ public sealed class WeaponEditorModelTests : IClassFixture<WeaponEditorModelRun>
 
     [Fact] public void WeaponsDrawFromTheirModels() { _run.Assert("sword.model"); _run.Assert("pistol.model"); _run.Assert("model.swapped"); _run.Assert("model.none"); }
 }
+

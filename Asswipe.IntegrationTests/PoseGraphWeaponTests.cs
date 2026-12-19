@@ -1,13 +1,7 @@
-using Asswipe.IntegrationTests.Scenarios;
+﻿using Asswipe.IntegrationTests.Scenarios;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
-
-/// <summary>Runs the pose graph weapon scenario once for all its tests.</summary>
-public sealed class PoseGraphWeaponRun
-{
-    public readonly ScenarioRun Run = new("pose-graph-weapon", ScenarioRun.Timeout(6));
-}
 
 /// <summary>The Combat Pose Graph editor shows the weapon in the posed characters' hands and stages a dummy opponent.</summary>
 [Trait("Category", "Integration")]
@@ -27,3 +21,4 @@ public sealed class PoseGraphWeaponTests : IClassFixture<PoseGraphWeaponRun>
 
     [Fact] public void FistsShowNoWeapon() { _run.Assert("fists.loaded"); _run.Assert("fists.no-weapon"); _run.Assert("fists.dummy"); }
 }
+

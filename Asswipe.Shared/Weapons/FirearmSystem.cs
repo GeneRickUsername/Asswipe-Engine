@@ -14,15 +14,6 @@ using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Shared.Weapons;
 
-/// <summary>Raised when a trigger press did something (a shot or a click). Origin/Direction are the aim ray.</summary>
-public record struct FirearmTriggerEvent(Entity Shooter, TriggerResult Result, Vector3 Origin, Vector3 Direction, string Ammo, int ShotIndex);
-
-/// <summary>Raised when a handling step starts and when it completes (visuals, sounds, tests).</summary>
-public record struct FirearmStepEvent(Entity Owner, FirearmStep Step, bool Completed);
-
-/// <summary>A character hit by a server-resolved shot.</summary>
-public record struct FirearmHitEvent(Entity Shooter, Entity Target, Vector3 Point, bool Head, float Damage, bool Killed);
-
 /// <summary>
 /// Runs every <see cref="FirearmComponent"/>: starts the requested handling step, advances the one in progress, pulls the
 /// trigger, applies recoil to the shooter's <see cref="AimComponent"/> and raises <see cref="FirearmTriggerEvent"/>.
@@ -273,3 +264,4 @@ public sealed class FirearmSystem : EntitySystem
         return t < float.MaxValue;
     }
 }
+

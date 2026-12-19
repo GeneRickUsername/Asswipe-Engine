@@ -1,8 +1,6 @@
-using YamlDotNet.Serialization;
+﻿using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Machines;
-
-public enum ControlKind : byte { Button, Switch, Lever, Rotary, Slider }
 
 /// <summary>
 /// One 1-DOF input of a machine (<c>- type: MachineControl</c>): a button, switch, lever, rotary or slider. It is a damped
@@ -68,3 +66,4 @@ public struct MachineControlComponent : IComponent
         Grabbed = false; Pressed = false; CapDown = false; StepIndex = 0; Initialized = false;
     }
 }
+

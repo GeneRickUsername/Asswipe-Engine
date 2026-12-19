@@ -1,15 +1,4 @@
-namespace Asswipe.Shared.Components.Movement;
-
-/// <summary>What happens when a character walks off one end of a lane track.</summary>
-public enum LaneEndMode : byte
-{
-    /// <summary>Arena when a free-roam zone lies just past the end, otherwise Block.</summary>
-    Auto,
-    /// <summary>The character stops at the end (clamped to the track).</summary>
-    Block,
-    /// <summary>The character walks off the end into free 3D (arena) movement; walking back onto the track returns to lanes.</summary>
-    Arena,
-}
+﻿namespace Asswipe.Shared.Components.Movement;
 
 /// <summary>
 /// A combat plane (<c>- type: LaneTrack</c>) on an entity with a Transform: <see cref="LaneCount"/> parallel lanes running
@@ -33,3 +22,4 @@ public struct LaneTrackComponent : IComponent
 
     public readonly LaneEndMode End(int side) => side < 0 ? EndMin : EndMax;
 }
+

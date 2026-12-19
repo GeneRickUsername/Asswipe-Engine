@@ -1,15 +1,11 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using System.Numerics;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Body;
 
-/// <summary>Which hands hold a wound.</summary>
-[Flags]
-public enum ClutchHands : byte { None = 0, Left = 1, Right = 2, Both = Left | Right }
-
 /// <summary>
-/// Pain and consciousness (<c>- type: Nerve</c>). A hit whose damage is over Constitution × 0.02 rolls
+/// Pain and consciousness (<c>- type: Nerve</c>). A hit whose damage is over Constitution Ã— 0.02 rolls
 /// (<see cref="Asswipe.Shared.Combat.PainRule"/>): the body is then in pain for a while, or knocked out. Low blood oxygen
 /// rolls too (every 10 s). There is no pain scale, only the three states: no pain, in pain (<see cref="PainLeft"/> seconds
 /// left), unconscious (<see cref="UnconsciousLeft"/> seconds left). NerveSystem keeps the timers and drives the reactions:
@@ -24,7 +20,7 @@ public struct NerveComponent : IComponent
     /// <summary>Seconds of pain left (0 = no pain). A new result only lengthens it.</summary>
     [YamlIgnore] public float PainLeft;
     /// <summary>Seconds of being knocked out left, and how long this knockout is in all (the muscle ramps down over the
-    /// Constitution × 0.01 seconds after it starts, see <see cref="UnconsciousElapsed"/>).</summary>
+    /// Constitution Ã— 0.01 seconds after it starts, see <see cref="UnconsciousElapsed"/>).</summary>
     [YamlIgnore] public float UnconsciousLeft;
     [YamlIgnore] public float UnconsciousElapsed;
     /// <summary>Damage worth of pain from sources that are not hits (a fluid that hurts); NerveSystem rolls it as one blow.</summary>
@@ -102,3 +98,4 @@ public struct NerveComponent : IComponent
         ClutchBlend = 1f;
     }
 }
+

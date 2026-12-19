@@ -1,10 +1,7 @@
-using Arch.Core.Extensions;
+﻿using Arch.Core.Extensions;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Body;
-
-/// <summary>A limb of the body, by side.</summary>
-public enum Limb : byte { ArmL, ArmR, LegL, LegR }
 
 /// <summary>
 /// How hurt each arm and leg is (<c>- type: LimbCondition</c>). LimbConditionSystem adds up the body damage that lands on a
@@ -131,3 +128,4 @@ public struct LimbConditionComponent : IComponent
     public static float GainOf(Entity e) =>
         e.IsAlive() && e.Has<LimbConditionComponent>() ? e.Get<LimbConditionComponent>().MotorGain : 1f;
 }
+

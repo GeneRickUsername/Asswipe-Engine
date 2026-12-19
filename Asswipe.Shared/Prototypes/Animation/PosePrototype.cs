@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.YAML;
 using YamlDotNet.Serialization;
 
@@ -47,77 +47,4 @@ public sealed class PosePrototype : IPrototype
     public PoseStrike? Strike;
 }
 
-/// <summary>Where a strike pose lands (see <see cref="PosePrototype.Strike"/> and <c>Asswipe.Shared.Combat.StrikeZones</c>).</summary>
-public sealed class PoseStrike
-{
-    /// <summary>High (the head), middle (the trunk) or low (the groin and legs).</summary>
-    public Asswipe.Shared.Prototypes.Combat.AttackHeight Band = Asswipe.Shared.Prototypes.Combat.AttackHeight.Mid;
-    /// <summary>Distance (m, centre to centre) to the opponent the blow is made for: a press prefers the strikes made for
-    /// the distance it is at. 0: any distance.</summary>
-    public float Distance;
-    /// <summary>The limbs inside the band's sphere: each lands the blow (a fist, both hands in a clap, the head in a
-    /// headbutt).</summary>
-    public List<PoseStrikeEffector> Effectors = new();
-}
 
-/// <summary>A limb that lands a strike: its bone (the fist, foot, elbow, knee or head) and where it sits off the band's
-/// point, in the body's frame (x right, y up, z forward; m). In a fight it converges on the opponent's vital spot plus this
-/// offset (its turn comes from the look, not stored).</summary>
-public sealed class PoseStrikeEffector
-{
-    public string Bone = string.Empty;
-    public Vector3 Offset;
-    /// <summary>From the bone (the hand) to the tip of the weapon it holds, in the body's frame, as posed. Not zero: the
-    /// weapon's tip is what lands the blow, so <see cref="Offset"/> is the tip's offset from the band's point and the hand
-    /// is sent to the vital spot plus the offset minus this. Zero: the bone itself lands it (fists, claws, feet).</summary>
-    public Vector3 Tip;
-}
-
-public sealed class PoseBoneEntry
-{
-    public string Bone = string.Empty;
-
-    /// <summary>Local rotation. Quaternion [x, y, z, w] or Euler degrees [pitch, yaw, roll].</summary>
-    public Quaternion? Rotation;
-
-    /// <summary>Local position, in the parent bone's units. Omit to keep the rest position.</summary>
-    public Vector3? Position;
-
-    /// <summary>Local scale. Omit to keep the rest scale.</summary>
-    public Vector3? Scale;
-
-    /// <summary>Per-bone influence 0..1 (masks, partial poses).</summary>
-    public float Weight = 1f;
-}
-
-/// <summary>
-/// An IK target stored with a pose. <see cref="Target"/> is in metres relative to the rig root, in the root's rotation
-/// frame but <em>not</em> its scale (the same convention as <c>ProceduralGaitLimbData.RestLocalOffset</c>), so it is
-/// independent of the model's import units.
-/// </summary>
-public sealed class PoseEffectorEntry
-{
-    public string Bone = string.Empty;
-
-    /// <summary>Top bone of the IK chain. Empty = <see cref="ParentHops"/> parents above <see cref="Bone"/>.</summary>
-    public string SourceBone = string.Empty;
-
-    public int ParentHops = 2;
-
-    /// <summary>The source bone stays as posed; only the bones below it turn (see <c>FabrikChainSpec.HoldSource</c>).</summary>
-    public bool HoldSource;
-
-    public Vector3 Target;
-
-    /// <summary>
-    /// Optional target rotation of the effector bone, in the rig root's rotation frame (quaternion [x, y, z, w] or Euler
-    /// degrees). Null = position only: the bone keeps its animated local rotation.
-    /// </summary>
-    public Quaternion? Rotation;
-
-    /// <summary>
-    /// Optional pole vector: a point, in the same rig frame as <see cref="Target"/>, the chain's middle joint (the elbow or
-    /// knee: the joint just above the effector bone) bends toward. Null = the solver keeps the bend the pose gives it.
-    /// </summary>
-    public Vector3? Pole;
-}

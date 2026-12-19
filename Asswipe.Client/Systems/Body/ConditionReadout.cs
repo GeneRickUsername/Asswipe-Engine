@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Arch.Core.Extensions;
@@ -9,12 +9,6 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Physics;
 
 namespace Asswipe.Client.Systems.Body;
-
-/// <summary>How bad a condition line is: picks its colour on the overhead tag.</summary>
-public enum ConditionSeverity : byte { Info = 0, Mild, Serious, Critical }
-
-/// <summary>One line of a character's condition readout (see <see cref="ConditionReadout"/>).</summary>
-public readonly record struct ConditionLine(string Key, string Text, ConditionSeverity Severity);
 
 /// <summary>
 /// Reads what a body is going through right now out of the systems that simulate it, as short lines with a rate or the
@@ -61,7 +55,7 @@ public static class ConditionReadout
         }
 
         if (hasReaction && reaction.Dying)
-            lines.Add(new("dying", $"Dying · {Secs(reaction.DyingLeft)}", ConditionSeverity.Critical));
+            lines.Add(new("dying", $"Dying Â· {Secs(reaction.DyingLeft)}", ConditionSeverity.Critical));
 
         AddConsciousness(rig, nerves, lines);
         AddStun(rig, hasReaction, reaction, nerves, ragdolls, lines);
@@ -82,11 +76,11 @@ public static class ConditionReadout
         bool knockedOut = rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out;
         if (knockedOut) return;
         if (n.Unconscious)
-            lines.Add(new("conscious", $"Unconscious · wakes in {Secs(n.UnconsciousLeft)}", ConditionSeverity.Critical));
+            lines.Add(new("conscious", $"Unconscious Â· wakes in {Secs(n.UnconsciousLeft)}", ConditionSeverity.Critical));
         // On its feet but not all there (KnockoutSystem's dazed wander): it can't fight or steer.
         bool down = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         if (n.Dazed >= 0.5f && !down && !(rig.Has<KnockoutComponent>() && rig.Get<KnockoutComponent>().State != KnockoutState.None))
-            lines.Add(new("dazed", n.Groggy > 0f ? $"Coming round · {Secs(n.Groggy)}" : "Dazed · wandering", ConditionSeverity.Serious));
+            lines.Add(new("dazed", n.Groggy > 0f ? $"Coming round Â· {Secs(n.Groggy)}" : "Dazed Â· wandering", ConditionSeverity.Serious));
     }
 
     /// <summary>Consciousness under which the tag reads Fading (it gets up dazed between the faint line and this).</summary>
@@ -100,19 +94,18 @@ public static class ConditionReadout
             switch (ko.State)
             {
                 case KnockoutState.Woozy:
-                    lines.Add(new("stun", $"Stunned · {Secs(ko.Duration - ko.Time)}", ConditionSeverity.Serious));
+                    lines.Add(new("stun", $"Stunned Â· {Secs(ko.Duration - ko.Time)}", ConditionSeverity.Serious));
                     break;
                 case KnockoutState.Falling:
-                    lines.Add(new("stun", $"Knocked out · {Secs(ko.CollapseTime - ko.Time + ko.OutTime)}", ConditionSeverity.Critical));
+                    lines.Add(new("stun", $"Knocked out Â· {Secs(ko.CollapseTime - ko.Time + ko.OutTime)}", ConditionSeverity.Critical));
                     return;
                 case KnockoutState.Out:
-                    lines.Add(new("stun", $"Knocked out · {Secs(ko.OutTime - ko.Time)}", ConditionSeverity.Critical));
+                    lines.Add(new("stun", $"Knocked out Â· {Secs(ko.OutTime - ko.Time)}", ConditionSeverity.Critical));
                     return;
             }
         }
 
         if (!hasReaction || reaction.Dead || reaction.Dying) return;
-
 
         if (!reaction.KnockedDown) return;
         if (reaction.Stumbling)
@@ -129,13 +122,13 @@ public static class ConditionReadout
         float speed = ragdolls?.RootBodySpeed(rig) ?? 0f;
         if (speed >= TumbleSpeed)
         {
-            lines.Add(new("down", $"Thrown · {speed.ToString("0.0", Inv)} m/s", ConditionSeverity.Serious));
+            lines.Add(new("down", $"Thrown Â· {speed.ToString("0.0", Inv)} m/s", ConditionSeverity.Serious));
             return;
         }
         if (reaction.HeldDown)
         {
             string why = HeldDownReason(rig, nerves);
-            lines.Add(new("down", why.Length > 0 ? $"Down · {why}" : "Down", ConditionSeverity.Serious));
+            lines.Add(new("down", why.Length > 0 ? $"Down Â· {why}" : "Down", ConditionSeverity.Serious));
             return;
         }
         if (reaction.Struggling)
@@ -150,11 +143,11 @@ public static class ConditionReadout
         }
         if (HitReactionSystem.StandingStrength(rig) < 0.28f)
         {
-            lines.Add(new("down", "Down · the legs won't hold it", ConditionSeverity.Serious));
+            lines.Add(new("down", "Down Â· the legs won't hold it", ConditionSeverity.Serious));
             return;
         }
         float left = MathF.Max(0f, reaction.GetUpDelay - reaction.StillTime);
-        lines.Add(new("down", $"Knocked down · up in {Secs(left)}", ConditionSeverity.Mild));
+        lines.Add(new("down", $"Knocked down Â· up in {Secs(left)}", ConditionSeverity.Mild));
     }
 
     private static string HeldDownReason(Entity rig, NerveSystem? nerves)
@@ -178,7 +171,7 @@ public static class ConditionReadout
                 float share = ko.Daze / MathF.Max(0.01f, ko.WoozyAt);
                 // It only wears off on the feet (not while out cold or falling).
                 string clears = ko.State is KnockoutState.None or KnockoutState.Woozy && ko.DazeDecay > 0f
-                    ? $" · clears in {Secs(ko.Daze / ko.DazeDecay)}" : string.Empty;
+                    ? $" Â· clears in {Secs(ko.Daze / ko.DazeDecay)}" : string.Empty;
                 var sev = share >= 1f ? ConditionSeverity.Serious : share >= 0.5f ? ConditionSeverity.Mild : ConditionSeverity.Info;
                 lines.Add(new("daze", $"Dazed {Pct(share)}{clears}", sev));
             }
@@ -191,7 +184,7 @@ public static class ConditionReadout
             if (daze >= MinDaze)
             {
                 var sev = daze >= 0.6f ? ConditionSeverity.Critical : daze >= 0.25f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
-                lines.Add(new("concussion", $"Concussion {Pct(daze)} · clears in {Secs(daze / NerveDazeDecay)}", sev));
+                lines.Add(new("concussion", $"Concussion {Pct(daze)} Â· clears in {Secs(daze / NerveDazeDecay)}", sev));
             }
         }
     }
@@ -201,7 +194,7 @@ public static class ConditionReadout
         if (!rig.Has<NerveComponent>()) return;
         var n = rig.Get<NerveComponent>();
         if (!n.InPain) return;
-        lines.Add(new("pain", $"In pain · {Secs(n.PainLeft)}", ConditionSeverity.Serious));
+        lines.Add(new("pain", $"In pain Â· {Secs(n.PainLeft)}", ConditionSeverity.Serious));
     }
 
     private static void AddCirculation(Entity rig, BodySystem? body, List<ConditionLine> lines)
@@ -228,9 +221,9 @@ public static class ConditionReadout
             else if (c.InternalBleeding >= MinBleed) sb.Append(" (").Append((c.InternalBleeding * 1000f).ToString("0", Inv)).Append(" internal)");
             // At this rate (clotting slows it, so it is the soonest it could happen).
             float faintAt = c.FaintBlood * c.MaxBlood, deathAt = c.NoPerfusionBlood * c.MaxBlood;
-            if (c.Blood > faintAt) sb.Append(" · faint in ").Append(Secs((c.Blood - faintAt) / c.Bleeding));
-            else sb.Append(" · no blood to the organs in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
-            if (c.Press > 0.1f) sb.Append(" · pressed");
+            if (c.Blood > faintAt) sb.Append(" Â· faint in ").Append(Secs((c.Blood - faintAt) / c.Bleeding));
+            else sb.Append(" Â· no blood to the organs in ").Append(Secs((c.Blood - deathAt) / c.Bleeding));
+            if (c.Press > 0.1f) sb.Append(" Â· pressed");
             var sev = arterial || c.Bleeding >= 0.05f ? ConditionSeverity.Critical : c.Bleeding >= 0.01f ? ConditionSeverity.Serious : ConditionSeverity.Mild;
             lines.Add(new("bleed", sb.ToString(), sev));
         }
@@ -293,7 +286,7 @@ public static class ConditionReadout
     private static ConditionSeverity OrganSeverity(float worst) =>
         worst <= 0f ? ConditionSeverity.Critical : worst < 0.5f ? ConditionSeverity.Serious : worst < 0.95f ? ConditionSeverity.Mild : ConditionSeverity.Info;
 
-    /// <summary>"LungL" → "Lung L"; a bare kind name otherwise.</summary>
+    /// <summary>"LungL" â†’ "Lung L"; a bare kind name otherwise.</summary>
     private static string OrganName(in OrganComponent organ)
     {
         string id = string.IsNullOrEmpty(organ.Id) ? organ.Kind.ToString() : organ.Id;
@@ -303,10 +296,10 @@ public static class ConditionReadout
 
     // -----------------------------------------------------------------------------------------------------------------
 
-    /// <summary>"0.8s", "12s", "2m 05s", "∞".</summary>
+    /// <summary>"0.8s", "12s", "2m 05s", "âˆž".</summary>
     public static string Secs(float s)
     {
-        if (!float.IsFinite(s) || s > 5999f) return "∞";
+        if (!float.IsFinite(s) || s > 5999f) return "âˆž";
         s = MathF.Max(0f, s);
         if (s < 10f) return s.ToString("0.0", Inv) + "s";
         if (s < 60f) return s.ToString("0", Inv) + "s";
@@ -325,3 +318,4 @@ public static class ConditionReadout
         _ => new Vector4(0.78f, 0.8f, 0.84f, 1f),
     };
 }
+

@@ -9,9 +9,6 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Body;
 
-/// <summary>A point on a body's skin: a triangle of its mesh and barycentrics (of its second and third vertex).</summary>
-public readonly record struct SkinPoint(uint Triangle, float B1, float B2);
-
 /// <summary>
 /// Blood running down the skin. The running itself is on the GPU (<see cref="BloodFlowPass"/>): this side turns blood
 /// lost at a wound (<see cref="AddBlood"/>, fed by WoundBleedSystem from the circulation's real loss) into parcels on
@@ -342,3 +339,4 @@ public sealed partial class BodyDamageSystem
         }
     }
 }
+

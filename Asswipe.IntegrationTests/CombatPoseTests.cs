@@ -1,12 +1,6 @@
-using Xunit;
+﻿using Xunit;
 
 namespace Asswipe.IntegrationTests;
-
-/// <summary>Runs the combat pose scenario once for all the combat pose tests.</summary>
-public sealed class CombatPoseRun
-{
-    public readonly ScenarioRun Run = new("combat-pose", TimeSpan.FromMinutes(8));
-}
 
 /// <summary>
 /// The fists' poses in the real game (Arena): the striking hand makes the fist its attack pose bakes in, and a move's
@@ -40,3 +34,4 @@ public sealed class CombatPoseTests : IClassFixture<CombatPoseRun>
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
+

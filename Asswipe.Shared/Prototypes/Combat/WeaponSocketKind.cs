@@ -1,0 +1,33 @@
+﻿using System.Numerics;
+using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.YAML;
+using YamlDotNet.Serialization;
+
+namespace Asswipe.Shared.Prototypes.Combat;
+
+/// <summary>A named anchor on the weapon: where a hand holds it, where a shot leaves, where a magazine seats, and so on.</summary>
+public enum WeaponSocketKind : byte
+{
+    Custom = 0,
+    /// <summary>The firing hand holds the weapon here (the weapon is placed so this socket sits in that hand).</summary>
+    Grip,
+    /// <summary>Where the off hand rests while just holding (foregrip, bow riser, shield strap).</summary>
+    SupportHand,
+    /// <summary>Shots leave here, along the socket's +Z.</summary>
+    Muzzle,
+    /// <summary>The magazine well (reloads bring the magazine here).</summary>
+    Magazine,
+    /// <summary>Spent cases and racked-out rounds leave here.</summary>
+    EjectionPort,
+    /// <summary>The line of sight for aiming down sights.</summary>
+    Sight,
+    /// <summary>Thrown weapons leave the hand here.</summary>
+    ThrowRelease,
+    /// <summary>Where the off hand works the action (slide serrations, bolt handle, pump).</summary>
+    ActionHandle,
+    /// <summary>Optics, lights, bayonets: overrides an attachment's location.</summary>
+    Attachment,
+    /// <summary>The cutting / striking edge (melee hit sweeps run along it).</summary>
+    Edge,
+}
+

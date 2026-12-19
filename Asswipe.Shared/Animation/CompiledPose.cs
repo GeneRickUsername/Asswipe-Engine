@@ -1,17 +1,7 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Asswipe.Shared.Components.Animation;
 
 namespace Asswipe.Shared.Animation;
-
-[Flags]
-public enum PoseChannels : byte
-{
-    None = 0,
-    Rotation = 1,
-    Position = 2,
-    Scale = 4,
-    All = Rotation | Position | Scale
-}
 
 /// <summary>
 /// Flat, read-only form of a <see cref="Prototypes.Animation.PosePrototype"/> built once by <see cref="PoseCache"/>
@@ -76,3 +66,4 @@ public sealed class CompiledPose
 
     internal static BonePoseSample Identity => new() { Position = Vector3.Zero, Rotation = Quaternion.Identity, Scale = Vector3.One };
 }
+
