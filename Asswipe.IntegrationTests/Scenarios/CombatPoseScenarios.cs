@@ -95,6 +95,10 @@ public static class CombatPoseScenarios
         var wc = wallCfg ? p.Get<WallRunPoseConfigComponent>() : default;
         Report.Check("wallrun.config", wallCfg && wc.SideLean > 0f && wc.Stride > 0f && wc.FootDrop > 0f,
             $"components {wallCfg}, side lean {wc.SideLean}, stride {wc.Stride}, foot drop {wc.FootDrop}");
+        bool defCfg = p.Has<DefensePoseConfigComponent>();
+        var dc = defCfg ? p.Get<DefensePoseConfigComponent>() : default;
+        Report.Check("defense.config", defCfg && dc.ForearmHandRise > 0f && dc.ShinFootDrop > 0f && dc.HandLeftBone == "hand.L",
+            $"component {defCfg}, hand rise {dc.ForearmHandRise}, shin drop {dc.ShinFootDrop}");
         // The climb pose's tuning comes from the entity prototype (ClimbPoseConfig), not from the system.
         bool climbCfg = p.Has<ClimbPoseConfigComponent>() && p.Has<ClimbPoseStateComponent>();
         var cc = climbCfg ? p.Get<ClimbPoseConfigComponent>() : default;

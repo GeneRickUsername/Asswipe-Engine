@@ -149,6 +149,13 @@
     footThickness: 0.07
     handClearance: 0.1
   - type: WallRunPoseState
+  # Procedural block limbs (DefenseAnimationSystem): where the forearm or shin meets the blow. Every value is the default.
+  - type: DefensePoseConfig
+    forearmHandRise: 0.13
+    forearmHandForward: 0.04
+    shinFootDrop: 0.2
+    shinFootForward: 0.06
+    shinFootMinHeight: 0.12
   #- type: ChildSpawner
   #  children:
   #  - childProto
