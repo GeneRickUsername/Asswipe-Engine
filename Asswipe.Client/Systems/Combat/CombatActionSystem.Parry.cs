@@ -284,6 +284,13 @@ public sealed partial class CombatActionSystem
     /// socket), with the radius of its block rails (a capsule). False for bare hands, holstered weapons and anything with no
     /// melee tip.
     /// </summary>
+    /// <summary>Gives the drawn blade its physics body (every tick): the knock and the bounce are the engine's.</summary>
+    private void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
+    {
+        if (w == null || w.Kind == WeaponKind.Unarmed || !TryBladeSegment(e, out _, out var tip, out float radius, out bool left)) return;
+        _dynamics.SetTip(e, left, WeaponSpringProfile.Of(w, 1f), tip, w.MassKg, radius);
+    }
+
     public bool TryBladeSegment(Entity e, out Vector3 grip, out Vector3 tip, out float radius, out bool left)
     {
         grip = tip = default; radius = 0.04f; left = false;

@@ -277,6 +277,7 @@ public sealed partial class CombatActionSystem : EntitySystem
         a.StateTime += a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery
             ? dt * speed * rate : dt;
         var weapon = CurrentWeapon(e);
+        FeedWeaponBody(e, weapon);
         StepAim(e, ref a, weapon, dt);
 
         // Guard and duck: only from neutral (or while recovering, which the guard cancels).
