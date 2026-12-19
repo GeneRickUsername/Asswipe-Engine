@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Asswipe.Client.Systems.Body;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -51,6 +52,8 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private BladeGeometrySystem _blades = default!;
     [Dependency] private ThrowSystem _throws = default!;
     [Dependency] private WeaponReachSystem _reach = default!;
+    [Dependency] private StrikeImpactSystem _impact = default!;
+    [Dependency] private BalanceSystem _balance = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
@@ -521,6 +524,15 @@ public sealed partial class CombatActionSystem : EntitySystem
     // Melee
     // =========================================================================================================
 
+    internal static bool LeftLimb(AttackLimb l) => l is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL;
+    internal static bool LegLimb(AttackLimb l) => l is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
+
+    /// <summary>The limb of the body a move strikes with.</summary>
+    public static Limb LimbOf(AttackLimb l) => LegLimb(l) ? (LeftLimb(l) ? Limb.LegL : Limb.LegR) : (LeftLimb(l) ? Limb.ArmL : Limb.ArmR);
+
+    private static float MassOf(Entity e) =>
+        e.IsAlive() && e.Has<CombatMovementComponent>() ? e.Get<CombatMovementComponent>().Mass : 75f;
+
     private static Vector3 Up(in TransformComponent t) => Vector3.Transform(Vector3.UnitY, t.Rotation);
     private static Vector3 Facing(in TransformComponent t) => Vector3.Transform(Vector3.UnitZ, t.Rotation);
 
@@ -755,7 +767,7 @@ public sealed partial class CombatActionSystem : EntitySystem
             input.VelocityMps = MathF.Max(0.5f, closing);
             LastUnarmedImpact = (closing, nominal, scale);
             // The impulse from the limb's real effective mass and the struck body's, not a fixed fist mass.
-            if (PhysicalStrikes) ApplyContactImpulse(e, atk, hit, ref input, w);
+            _impact.ApplyContactImpulse(e, atk, hit, ref input, w);
         }
         // A blow that meets a guard is parried (or softly blocked) on its own: CombatActionSystem.Parry.
         if (TryParry(e, ref a, w, atk, hit, input, to)) return true;
