@@ -205,6 +205,13 @@
     stumbleMuscle: 0.9
     stumbleRestSeconds: 0.3
     tripReach: 0.3
+  # Getting up (GetUpSystem): resting tone while down, the quick get-up, the struggle of a body too weak to stand, self-righting. Every value is the default.
+  - type: GetUpConfig
+    downRestingMuscle: 0.22
+    getUpMinStrength: 0.28
+    struggleSeconds: 1.6
+    rightingSeconds: 1.0
+    rollOverChance: 0.5
   #- type: ChildSpawner
   #  children:
   #  - childProto
