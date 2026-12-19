@@ -242,6 +242,14 @@
     rampTime: 0.08
     chainDepth: 3
     parentFalloff: 0.5
+  # Arms and knees while stumbling and falling (FallPoseSystem). Every value is the default.
+  - type: FallPoseConfig
+    catchPose: Fall_Brace
+    catchSeconds: 1.2
+    catchBackDegrees: 75
+    catchSideDegrees: 70
+    catchMuscle: 0.55
+    stumbleArmDegrees: 70
   #- type: ChildSpawner
   #  children:
   #  - childProto
