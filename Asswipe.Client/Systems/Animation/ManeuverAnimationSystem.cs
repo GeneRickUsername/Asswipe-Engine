@@ -99,6 +99,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     /// <summary>Jump layer blend-out after touch-down (Hz, critically damped).</summary>
     public float AirOutFrequency = 1.4f;
 
+    [Dependency] private ClimbAnimationSystem _climbs = default!;
+
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
@@ -129,9 +131,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         if (record) { LastTilt = tilt; LastCrouchWeight = 0f; LastFlipTuck = 0f; }
         if (_nearWalls.TryGetValue(rig, out var staleWalls)) staleWalls.Clear(); // found again below when it applies
 
-        if (move.Mode == MovementMode.Climb || _climb.ContainsKey(rig))
+        if (move.Mode == MovementMode.Climb || _climbs.IsActive(rig))
         {
-            if (PoseClimb(rig, in move, ev, record)) return;
+            if (_climbs.PoseClimb(rig, in move, ev, record)) return;
         }
         if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb || _hang.ContainsKey(rig))
         {
@@ -464,8 +466,8 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             chains[i] = spec;
         }
 
-        if (move.Mode == MovementMode.Climb || (_climb.ContainsKey(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
-            ClaimClimbLimbs(rig, in move, chains);
+        if (move.Mode == MovementMode.Climb || (_climbs.IsActive(rig) && move.Mode is not (MovementMode.LedgeHang or MovementMode.LedgeClimb)))
+            _climbs.ClaimLimbs(rig, in move, chains);
         else if (move.Mode is MovementMode.LedgeHang or MovementMode.LedgeClimb) ClaimLedgeLimbs(rig, in move, chains);
         else if (_wall.ContainsKey(rig)) ClaimWallLimbs(rig, in move, chains);
         else ClaimDefenseLimbs(rig, chains, ev);

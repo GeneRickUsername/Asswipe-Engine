@@ -127,6 +127,17 @@
     deceleration: 7.0
     jumpSpeed: 5.2
     wallRunMaxTime: 1.1
+  # Climbing pose (ClimbAnimationSystem): the hang key and the limb wheel. Every value here is the default; tune it per rig.
+  - type: ClimbPoseConfig
+    hangPose: Ledge_Hang
+    hangWeight: 0.75
+    frequency: 4.0
+    damping: 0.8
+    step: 0.36
+    lift: 0.1
+    handOffFace: 0.05
+    footOffFace: 0.08
+  - type: ClimbPoseState
   #- type: ChildSpawner
   #  children:
   #  - childProto
