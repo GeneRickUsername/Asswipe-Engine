@@ -153,7 +153,6 @@ public sealed class CombatInputSystem : EntitySystem
         bool adsBlocks = !_aimCamera.Active && InputActions.IsDown(GameAction.AimDownSights);
         if (InputActions.IsPressed(GameAction.Attack)) intent.Attack = true;
         intent.AttackHeld = InputActions.IsDown(GameAction.Attack);
-        if (InputActions.IsPressed(GameAction.HeavyAttack)) intent.Heavy = true;
         // The direction held picks among the move map's moves (forward and back win over the sides).
         intent.Direction = InputActions.IsDown(GameAction.MoveForward) ? MoveDirection.Forward
             : InputActions.IsDown(GameAction.MoveBack) ? MoveDirection.Back
