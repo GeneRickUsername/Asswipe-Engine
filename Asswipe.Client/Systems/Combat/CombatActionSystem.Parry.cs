@@ -75,6 +75,7 @@ public sealed partial class CombatActionSystem
     private bool _sendingParryEvent;
     /// <summary>The blow being resolved met the defender's wielded blade (not just the body or arm).</summary>
     private bool _bladeContact;
+    private readonly List<int> _recoveryPool = new();
 
     /// <summary>The weapon's spring profile for this fighter's arm.</summary>
     public WeaponSpringProfile SpringOf(Entity e, CombatWeaponPrototype w, AttackLimb limb) =>
@@ -207,7 +208,21 @@ public sealed partial class CombatActionSystem
         if (a.State == CombatActionState.Active)
         {
             a.ChainQueued = a.QueuedStart = false;
-            Enter(ref a, CombatActionState.Recovery, MathF.Max(AttackChain.Timing(atk).Recovery, 0.3f));
+            // To any recovery pose of the weapon's combat graph (drawn from the shared random), else the move's own recovery.
+            w.ResolveGraph();
+            _recoveryPool.Clear();
+            for (int i = 0; i < w.PoseGraph.Count; i++) if (w.PoseGraph[i].Stage == PoseStage.Recovery) _recoveryPool.Add(i);
+            float recoverFor = MathF.Max(AttackChain.Timing(atk).Recovery, 0.3f);
+            if (_recoveryPool.Count > 0 && a.PoseTo >= 0)
+            {
+                EnsureSeed(e, ref a);
+                int pick = _recoveryPool[a.Random.Range(_recoveryPool.Count)];
+                var from = Node(w, a.PoseTo);
+                if (from != null) recoverFor = MathF.Max(0.1f, CombatWeaponPrototype.EdgeTime(from, w.PoseGraph[pick], ModifiersOf(e).Speed));
+                a.PoseFrom = a.PoseTo;
+                a.PoseTo = pick;
+            }
+            Enter(ref a, CombatActionState.Recovery, recoverFor);
         }
         // A good parry on the defender's weapon sends the attacker's weapon back along the normal of the blade at the hit.
         Vector3 atkKick = ex.AttackerKick;
