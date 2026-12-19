@@ -218,6 +218,11 @@
     reachPastBody: 0.55
     letGoSpeed: 1.2
     shimmyAccel: 8
+  # Wall climb (ClimbMovementSystem; the free climb is switched off, grip catches edges only): probe reaches and feel. Every value is the default.
+  - type: ClimbMoveConfig
+    cooldown: 0.35
+    grabReach: 0.45
+    accel: 6
   #- type: ChildSpawner
   #  children:
   #  - childProto
