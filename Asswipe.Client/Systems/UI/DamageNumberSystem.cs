@@ -18,7 +18,7 @@ namespace Asswipe.Client.Systems.UI;
 /// <summary>
 /// Floating damage numbers: every blow that reaches a body (<see cref="DamageDealtEvent"/>: strikes, shots, cuts, and a
 /// ragdoll smashing into the floor or a wall) pops a small badge with the body damage where it landed, which floats up and
-/// fades. Red for wounds that open the skin (cuts, holes), amber for blunt force, slate for a blow the armor stopped.
+/// fades. Bright red for cuts, dark red for holes, amber for blunt force, slate for a blow the armor stopped.
 /// Rapid small hits on the same spot (a tumbling body scraping along the floor) add up in one badge instead of a spray of
 /// them. Contest rolls (<see cref="ContestRollEvent"/>) float the same way as "a vs b": dark green for attribute rolls, dark
 /// blue for skill rolls, between the two fighters when opposed and over the person when rolled on them alone.
@@ -269,7 +269,8 @@ public sealed class DamageNumberSystem : EntitySystem
         if (n.Stopped) return (new Vector4(0.22f, 0.3f, 0.42f, 0.88f), new Vector4(0.85f, 0.92f, 1f, 1f));
         return n.Wound switch
         {
-            WoundKind.Slashing or WoundKind.Piercing => (new Vector4(0.62f, 0.07f, 0.06f, 0.9f), new Vector4(1f, 1f, 1f, 1f)),
+            WoundKind.Piercing => (new Vector4(0.36f, 0.03f, 0.04f, 0.9f), new Vector4(1f, 0.92f, 0.92f, 1f)),
+            WoundKind.Slashing => (new Vector4(0.9f, 0.12f, 0.1f, 0.9f), new Vector4(1f, 1f, 1f, 1f)),
             _ => (new Vector4(0.55f, 0.36f, 0.06f, 0.9f), new Vector4(1f, 0.97f, 0.88f, 1f)),
         };
     }
