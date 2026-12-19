@@ -47,6 +47,7 @@ public sealed class CombatMovementSystem : EntitySystem
     public override int Order => -70;
 
     [Dependency] private LedgeMovementSystem _ledges = default!;
+    [Dependency] private ClimbMovementSystem _climbs = default!;
 
     /// <summary>Capsule-ish body radius used for wall collision (m).</summary>
     public float BodyRadius = 0.3f;
@@ -343,7 +344,7 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.Mode == MovementMode.Climb)
         {
             move.SquaredUp = false;
-            StepClimb(entity, ref move, ref transform, pos, up, intent, dt);
+            _climbs.StepClimb(entity, ref move, ref transform, pos, up, intent, dt);
             _rollWasHeld[entity] = move.Intent.Roll;
             move.Intent.Jump = false;
             return;
@@ -366,9 +367,9 @@ public sealed class CombatMovementSystem : EntitySystem
         }
         /* Free climbing on any wall (switched off: grip catches edges only).
         if (intent.Grip && move.Maneuver == Maneuver.None && move.Mode is MovementMode.Free or MovementMode.Lane or MovementMode.Airborne or MovementMode.WallRun
-            && !_climbCooldowns.ContainsKey(entity) && TryStartClimb(pos, up, forward, wish, in move, out var climbWall))
+            && !_climbs.OnCooldown(entity) && _climbs.TryStartClimb(entity, pos, up, forward, wish, in move, out var climbWall))
         {
-            StartClimb(ref move, ref pos, up, climbWall);
+            _climbs.StartClimb(entity, ref move, ref pos, up, climbWall);
             transform.Position = pos;
             transform.Rotation = Orientation(up, move.Yaw);
             _rollWasHeld[entity] = move.Intent.Roll;
@@ -376,7 +377,7 @@ public sealed class CombatMovementSystem : EntitySystem
             return;
         }
         */
-        if (_climbCooldowns.TryGetValue(entity, out float cc)) { if (cc - dt <= 0f) _climbCooldowns.Remove(entity); else _climbCooldowns[entity] = cc - dt; }
+        _climbs.TickCooldown(entity, dt);
         _ledges.TickCooldown(entity, dt);
 
         // ------------------------------------------------------------------ ground roll (Ctrl while running)
@@ -1276,149 +1277,6 @@ public sealed class CombatMovementSystem : EntitySystem
     // Climbing
     // =========================================================================================================
 
-    private readonly Dictionary<Entity, float> _climbCooldowns = new();
-    private const float ClimbCooldown = 0.35f;
-
-    /// <summary>
-    /// Grabbing a wall: the block / climb button held facing a wall within arm's reach (the keys' way, else the facing).
-    /// On the ground the keys must also push into it, so holding the button against a wall still blocks; in the air (a
-    /// jump, a fall, a wall run) the hands catch it straight away.
-    /// </summary>
-    private bool TryStartClimb(Vector3D<double> pos, Vector3 up, Vector3 forward, Vector3 wish, in CombatMovementComponent move, out WorldHit wall)
-    {
-        wall = default;
-        Vector3 toward = move.Mode == MovementMode.WallRun ? -move.WallNormal : wish.LengthSquared() > 0.01f ? Vector3.Normalize(wish) : forward;
-        var chest = pos + (up * ProbeHeight).ToDouble();
-        if (!TryWall(chest, toward, out wall, BodyRadius + 0.45f)) return false;
-        Vector3 n = wall.Normal;
-        if (Vector3.Dot(toward, -n) < 0.5f) return false;
-        if (move.Grounded && move.Mode != MovementMode.WallRun && Vector3.Dot(wish, -n) < 0.5f) return false;
-        // Something to hold at head height too (not a knee-high block: that is a step or a mantle).
-        var head = (pos + (up * 1.6f).ToDouble()).ToFloat();
-        return Core.WorldQuery.RaycastWorld(head, -n, BodyRadius + 0.8f, out var top) && Vector3.Dot(top.Normal, n) > 0.7f;
-    }
-
-    private void StartClimb(ref CombatMovementComponent move, ref Vector3D<double> pos, Vector3 up, in WorldHit wall)
-    {
-        Vector3 n = wall.Normal - up * Vector3.Dot(wall.Normal, up);
-        n = Vector3.Normalize(n);
-        move.Mode = MovementMode.Climb;
-        move.WallNormal = n;
-        move.WallIsFront = true;
-        move.Yaw = YawOf(up, -n);
-        move.Grounded = false;
-        move.Maneuver = Maneuver.None;
-        move.Velocity = Vector3.Zero;
-        move.ClimbVelocity = Vector2.Zero;
-        move.Tilt = Vector2.Zero; move.TiltVelocity = Vector2.Zero;
-        move.Crouch = 0f; move.CrouchVelocity = 0f; move.LandingPending = 0f;
-        move.WallRunTime = 0f;
-        // Square to the face at the climbing distance (a step up off the floor, so the feet find the wall).
-        var chest = (pos + (up * ProbeHeight).ToDouble()).ToFloat();
-        float dist = Core.WorldQuery.RaycastWorld(chest, -n, 2f, out var square) ? square.Distance : move.ClimbDistance;
-        pos += (-n * (dist - move.ClimbDistance) + up * 0.1f).ToDouble();
-    }
-
-    /// <summary>
-    /// On the wall: W/S climb up and down, A/D along it, at <see cref="CombatMovementComponent.ClimbSpeed"/> (easing in
-    /// and out). The body faces the face and is held off it; it follows the face round bends. Moving along stops where
-    /// the wall ends; climbing up past its top pulls up over the edge (or hangs from it); climbing down onto the floor
-    /// stands. Letting go of the button drops; Space kicks off the wall.
-    /// </summary>
-    private void StepClimb(Entity entity, ref CombatMovementComponent move, ref TransformComponent transform, Vector3D<double> pos, Vector3 up, in MovementIntent intent, float dt)
-    {
-        Vector3 n = move.WallNormal, into = -n;
-        Vector3 right = Vector3.Normalize(Vector3.Cross(into, up));
-        move.Yaw = YawOf(up, into);
-        move.Grounded = false;
-        move.Tilt = Vector2.Zero; move.TiltVelocity = Vector2.Zero;
-        bool hasLoco = entity.Has<ProceduralLocomotionComponent>();
-
-        void Leave(ref CombatMovementComponent m, Vector3 velocity)
-        {
-            m.Mode = MovementMode.Airborne;
-            m.Velocity = velocity;
-            m.ClimbVelocity = Vector2.Zero;
-            _climbCooldowns[entity] = ClimbCooldown;
-        }
-
-        if (!intent.Grip) Leave(ref move, n * 0.8f);
-        else if (intent.Jump) { Leave(ref move, n * (move.WallJumpOutSpeed * 0.7f) + up * (move.WallJumpUpSpeed * 0.8f)); move.Yaw = YawOf(up, n); }
-        else
-        {
-            Vector2 want = new Vector2(intent.Move.X, intent.Move.Y);
-            if (want.LengthSquared() > 1f) want = Vector2.Normalize(want);
-            want *= move.ClimbSpeed;
-            // Along the wall only while it goes on that way.
-            if (MathF.Abs(want.X) > 1e-3f)
-            {
-                var side = pos + (up * ProbeHeight + right * (MathF.Sign(want.X) * 0.4f)).ToDouble();
-                if (!TryWall(side, into, out var sideHit, move.ClimbDistance + 0.4f) || Vector3.Dot(sideHit.Normal, n) < 0.7f) want.X = 0f;
-            }
-            float accel = 6f * dt;
-            move.ClimbVelocity = new Vector2(
-                move.ClimbVelocity.X + Math.Clamp(want.X - move.ClimbVelocity.X, -accel, accel),
-                move.ClimbVelocity.Y + Math.Clamp(want.Y - move.ClimbVelocity.Y, -accel, accel));
-            Vector3 vel = right * move.ClimbVelocity.X + up * move.ClimbVelocity.Y;
-            pos += (vel * dt).ToDouble();
-            move.ClimbTravel += new Vector2(MathF.Abs(move.ClimbVelocity.X), MathF.Abs(move.ClimbVelocity.Y)) * dt;
-            move.Velocity = vel;
-
-            var chest = pos + (up * ProbeHeight).ToDouble();
-            var head = (pos + (up * 1.6f).ToDouble()).ToFloat();
-            bool wallAtHead = Core.WorldQuery.RaycastWorld(head, into, move.ClimbDistance + 0.6f, out var headHit) && Vector3.Dot(headHit.Normal, n) > 0.7f;
-            if (!wallAtHead && move.ClimbVelocity.Y > 0f)
-            {
-                // The top: over the edge (a hang first when it is still high), else stop at it.
-                if (_ledges.TryLedge(entity, pos, up, into, in move, out float top, out Vector3 ledgeNormal, out float ledgeDist))
-                {
-                    _ledges.GrabLedge(entity, ref move, ref pos, up, top, ledgeNormal, ledgeDist, true);
-                    if (move.Mode == MovementMode.LedgeHang) { move.Mode = MovementMode.LedgeClimb; move.LedgeTime = 0f; } // still climbing: straight over
-                    _climbCooldowns[entity] = ClimbCooldown;
-                }
-                else
-                {
-                    pos -= (up * (move.ClimbVelocity.Y * dt)).ToDouble();
-                    move.ClimbVelocity = move.ClimbVelocity with { Y = 0f };
-                }
-            }
-            if (move.Mode == MovementMode.Climb)
-            {
-                if (TryWall(chest, into, out var face, move.ClimbDistance + 0.6f) && Vector3.Dot(face.Normal, n) > 0.5f)
-                {
-                    // Follow the face round bends, held at the climbing distance.
-                    Vector3 fn = face.Normal - up * Vector3.Dot(face.Normal, up);
-                    if (fn.LengthSquared() > 1e-4f) move.WallNormal = Vector3.Normalize(fn);
-                    pos += (into * (face.Distance - move.ClimbDistance) * MathF.Min(1f, 12f * dt)).ToDouble();
-                }
-                else Leave(ref move, Vector3.Zero); // nothing to hold
-
-                // Down onto the floor: stand.
-                if (move.Mode == MovementMode.Climb && move.ClimbVelocity.Y < 0f
-                    && Core.WorldQuery.RaycastWorld((pos + (up * 0.3f).ToDouble()).ToFloat(), -up, 0.35f, out var floor) && Vector3.Dot(floor.Normal, up) > 0.7f)
-                {
-                    pos += (up * (0.3f - floor.Distance)).ToDouble();
-                    move.Mode = move.InFreeZone ? MovementMode.Free : MovementMode.Lane;
-                    move.Grounded = true;
-                    move.Velocity = Vector3.Zero;
-                    move.ClimbVelocity = Vector2.Zero;
-                    _climbCooldowns[entity] = ClimbCooldown;
-                }
-            }
-        }
-
-        transform.Position = pos;
-        transform.Rotation = Orientation(up, move.Yaw);
-        if (hasLoco)
-        {
-            ref var loco = ref entity.Get<ProceduralLocomotionComponent>();
-            loco.MoveSpeed = 0f;
-            loco.PendingTravel = 0f;
-            loco.CycleLengthOverride = 0f;
-            loco.Sneak = 0f;
-        }
-    }
-
     /// <summary>
     /// A jump press next to a wall the body runs or pushes toward (the keys, else the facing), within ~70 degrees of
     /// head-on, fast enough. The speed into the wall counts what the keys ask for as well as the velocity: pressed up
@@ -1475,7 +1333,7 @@ public sealed class CombatMovementSystem : EntitySystem
         else move.WallIsFront = k > 0.6f && along < 2f;
     }
 
-    private bool TryWall(Vector3D<double> chest, Vector3 dir, out WorldHit hit, float reach = 0f)
+    public bool TryWall(Vector3D<double> chest, Vector3 dir, out WorldHit hit, float reach = 0f)
     {
         hit = default;
         if (dir.LengthSquared() < 1e-6f) return false;
