@@ -221,6 +221,7 @@ public sealed partial class CombatActionSystem
         Vector3 ahead = Vector3.Normalize(flat.LengthSquared() > 1e-6f ? flat : Facing(me));
         Vector3 myLeft = Vector3.Cross(up, Facing(me));
         bool havePath = PredictStrike(attacker, atk!, out var root, out var tip);
+        Vector3 travelDir = default; // which way the attacker's blade is travelling (unit), zero when unknown
         // The blow's path is the whole blade, not just the hand: the guard goes to where the attacker's weapon will be.
         if (havePath)
         {
@@ -258,6 +259,8 @@ public sealed partial class CombatActionSystem
             if (TryBladeSegment(attacker, out var liveGrip, out var liveTip, out _, out _))
             {
                 float k = Math.Clamp(InterceptMid, 0f, 1f);
+                Vector3 travel0 = (finalHand - liveGrip.ToDouble()).ToFloat();
+                if (travel0.LengthSquared() > 1e-4f) travelDir = Vector3.Normalize(travel0);
                 root = Vector3D.Lerp(liveGrip.ToDouble(), finalHand, k);
                 tip = Vector3D.Lerp(liveTip.ToDouble(), tip, k);
                 // Once the blade is moving (the sweep has its speed), the drawn blade itself is the best guide: carry it a short way
@@ -265,6 +268,7 @@ public sealed partial class CombatActionSystem
                 if (CurrentAttackerActive(attacker) && _tipVelocity.TryGetValue(attacker, out var bladeVel) && bladeVel.LengthSquared() > 1f)
                 {
                     float ahead0 = Math.Clamp(BladeLookAhead, 0f, 0.3f);
+                    travelDir = Vector3.Normalize(bladeVel);
                     root = liveGrip.ToDouble() + (bladeVel * (ahead0 * 0.6f)).ToDouble();
                     tip = liveTip.ToDouble() + (bladeVel * ahead0).ToDouble();
                 }
@@ -359,6 +363,21 @@ public sealed partial class CombatActionSystem
                 Vector3 crossDir = ahead * 0.8f + up * 0.4f;
                 crossDir -= incoming * Vector3.Dot(crossDir, incoming);
                 if (Vector3.Dot(crossDir, ahead) < 0.15f) crossDir = ahead * 0.8f + up * 0.4f;
+                // Across the swing, not along it: the blade must stand in the plane the attacker's blade sweeps through (its
+                // axis and its travel span that plane), so it takes the plane's normal, leaned 45 degrees toward the blade's own axis
+                // to cross it as an X. A blade parallel or square to the travel stops nothing.
+                if (travelDir.LengthSquared() > 0.5f)
+                {
+                    Vector3 planeNormal = Vector3.Cross(travelDir, incoming);
+                    if (planeNormal.LengthSquared() > 1e-4f)
+                    {
+                        planeNormal = Vector3.Normalize(planeNormal);
+                        Vector3 x = planeNormal + incoming * 0.7f * (Vector3.Dot(crossDir, incoming) >= 0f ? 1f : -1f);
+                        // Point it toward the opponent (a blade the other way crosses just as well, but the hand turns less).
+                        if (Vector3.Dot(x, ahead + up * 0.3f) < 0f) x = -x;
+                        crossDir = x;
+                    }
+                }
                 if (crossDir.LengthSquared() > 1e-6f) a.DefendBlade = Vector3.Normalize(crossDir);
             }
             float h = Vector3.Dot(rel, up);
