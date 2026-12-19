@@ -8,7 +8,11 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Items;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Inventory;
@@ -45,11 +49,31 @@ public sealed class AltClickSystem : EntitySystem
         return found;
     }
 
+    /// <summary>How near (m) a bag must be to a body to count as worn by it.</summary>
+    public const float WornBagReach = 1.5f;
+    /// <summary>Pickpocketing takes this many times as long as taking from your own bag.</summary>
+    public const float PickpocketTimeScale = 2f;
+
+    private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>();
+    private static readonly QueryDescription Bodies = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
+
+    private readonly HashSet<Entity> _open = new();
+
+    /// <summary>What the player is in the middle of: opening a bag, or taking an item out (the hands are busy until it is done).</summary>
+    private struct Pending { public Entity Bag, Item, Owner; public float Left; public bool Opening; }
+    private Pending _pending;
+
     public override void Update(float deltaTime)
     {
+        if (_pending.Left > 0f)
+        {
+            _pending.Left -= deltaTime;
+            if (_pending.Left <= 0f) FinishPending();
+        }
         bool switchHand = InputActions.IsPressed(GameAction.SwitchHand);
         bool click = InputActions.IsDown(GameAction.Interact) && InputActions.IsPressed(GameAction.Attack);
         if (!switchHand && !click) return;
+        if (_pending.Left > 0f) return;
         var player = LocalPlayer();
         if (player == Entity.Null) return;
         if (switchHand) _combat.SwitchHand(player);
@@ -73,9 +97,90 @@ public sealed class AltClickSystem : EntitySystem
         // A worn container (a belt slot, a holster): click it with a weapon in hand to put the weapon away, or with an empty
         // hand to draw what it holds. Clicking nothing does nothing.
         if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) { UseWornSlot(player, slot); return; }
+        // A worn bag: open it (a free hand and a short wait), then take its items out one at a time.
+        if (haveRay && BagUnderCursor(origin, dir, out var bag)) { UseBag(player, bag); return; }
         // The floor: with something in hand, clicking the ground within reach drops it there.
         if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _combat.DropHeld(player, ground);
     }
+
+    private bool BagUnderCursor(Vector3D<double> origin, Vector3 dir, out Entity bag)
+    {
+        Entity found = Entity.Null;
+        float best = ClickRadius;
+        Core.World.Query(in Bags, (Entity b, ref TransformComponent t) =>
+        {
+            Vector3 rel = (t.Position - origin).ToFloat();
+            if (Vector3.Dot(rel, dir) < 0f) return;
+            float miss = Vector3.Cross(dir, rel).Length();
+            if (miss < best) { best = miss; found = b; }
+        });
+        bag = found;
+        return found != Entity.Null;
+    }
+
+    /// <summary>Whoever wears a bag: the nearest body within <see cref="WornBagReach"/> of it.</summary>
+    private Entity OwnerOf(Entity bag)
+    {
+        var at = bag.Get<TransformComponent>().Position;
+        Entity owner = Entity.Null;
+        double best = WornBagReach;
+        Core.World.Query(in Bodies, (Entity b, ref TransformComponent t) =>
+        {
+            double d = (t.Position - at).Length;
+            if (d < best) { best = d; owner = b; }
+        });
+        return owner;
+    }
+
+    private void UseBag(Entity player, Entity bag)
+    {
+        // Hands must be free: nothing is opened or taken with a full hand (stow the weapon first).
+        if (_combat.FreeHands(player) == 0) return;
+        var owner = OwnerOf(bag);
+        bool theirs = owner != Entity.Null && owner != player;
+        float scale = theirs ? PickpocketTimeScale : 1f;
+        ref var grid = ref bag.Get<InventoryGridComponent>();
+        if (!_open.Contains(bag))
+        {
+            _pending = new Pending { Bag = bag, Owner = owner, Opening = true, Left = ItemRules.BagOpenSeconds(grid.OpenSize) * scale };
+            return;
+        }
+        if (grid.Entries == null) return;
+        foreach (var entry in grid.Entries)
+        {
+            if (!SkeletonHierarchy.IsAlive(entry.Item)) continue;
+            var size = entry.Item.Has<ItemComponent>() ? entry.Item.Get<ItemComponent>().Size : ItemSize.Small;
+            _pending = new Pending { Bag = bag, Item = entry.Item, Owner = owner, Left = ItemRules.HandlingSeconds(size) * scale };
+            return;
+        }
+    }
+
+    private void FinishPending()
+    {
+        var p = _pending;
+        _pending = default;
+        var player = LocalPlayer();
+        if (player == Entity.Null || !SkeletonHierarchy.IsAlive(p.Bag)) return;
+        // Taking from someone else is pickpocketing: a hidden agility contest against the owner's observation, unless the owner
+        // is down (knocked out or dead), when nothing is noticed. A failed contest ends the attempt.
+        if (p.Owner != Entity.Null && p.Owner != player && !OwnerIsDown(p.Owner))
+        {
+            ref var random = ref player.Get<CombatActionComponent>().Random;
+            if (!AbilityContest.Roll(ref random, player, p.Owner, Ability.Agility).ActorWins) return;
+        }
+        if (p.Opening) { _open.Add(p.Bag); return; }
+        if (!SkeletonHierarchy.IsAlive(p.Item) || !bagHas(p.Bag, p.Item)) return;
+        if (!_combat.TakeIntoHand(player, p.Item)) return;
+        ref var grid = ref p.Bag.Get<InventoryGridComponent>();
+        grid.Entries?.RemoveAll(x => x.Item == p.Item);
+        grid.Grid = null;
+        if (grid.Entries != null) foreach (var x in grid.Entries) grid.GridOf().Fill(x.X, x.Y, x.W, x.H, true);
+
+        static bool bagHas(Entity bag, Entity item) => bag.Get<InventoryGridComponent>().Entries?.Exists(x => x.Item == item) == true;
+    }
+
+    private static bool OwnerIsDown(Entity owner) =>
+        owner.Has<DeadComponent>() || (owner.Has<HitReactionComponent>() && owner.Get<HitReactionComponent>().KnockedDown);
 
     /// <summary>Where the cursor's line meets the ground (the plane at the feet), within arm's reach of the player.</summary>
     private static bool GroundUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Vector3D<double> point)
