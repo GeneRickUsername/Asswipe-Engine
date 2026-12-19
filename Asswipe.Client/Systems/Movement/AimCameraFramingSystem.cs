@@ -30,6 +30,7 @@ public sealed class AimCameraFramingSystem : EntitySystem
 {
     [Dependency] private AimCameraSystem _aim = default!;
     [Dependency] private CombatMovementSystem _movement = default!;
+    [Dependency] private LaneTrackSystem _lanes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => -9;
@@ -76,7 +77,7 @@ public sealed class AimCameraFramingSystem : EntitySystem
         LastShoulderEye = LastEye = otsEye;
 
         float s = _aim.LaneFraming;
-        if (s <= 1e-4f || !_movement.TryGetTrackFrame(body.Position, out var frame, out _)) { _sideEye = null; return; }
+        if (s <= 1e-4f || !_lanes.TryGetTrackFrame(body.Position, out var frame, out _)) { _sideEye = null; return; }
 
         var move = player.Get<CombatMovementComponent>();
         Vector3 up = Vector3.Transform(Vector3.UnitY, body.Rotation);

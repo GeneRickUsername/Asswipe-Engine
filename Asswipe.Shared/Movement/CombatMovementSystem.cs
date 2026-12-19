@@ -49,6 +49,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private LedgeMovementSystem _ledges = default!;
     [Dependency] private ClimbMovementSystem _climbs = default!;
     [Dependency] private WallRunMovementSystem _wallRuns = default!;
+    [Dependency] private LaneTrackSystem _lanes = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
     public void SetLeftLane(Entity e, bool left) => _leftLane[e] = left;
@@ -61,33 +62,15 @@ public sealed class CombatMovementSystem : EntitySystem
     /// terrain colliders stream in, it keeps its height instead).</summary>
     public float GroundSearch = 60f;
 
-    /// <summary>
-    /// Lanes are a local zone in the arena: a character is on a track only within this margin (m) beyond its outer lanes
-    /// (and inside its length). Everywhere else is free (arena) movement.
-    /// </summary>
-    public float LaneCaptureMargin = 0.6f;
-    /// <summary>Within this distance (m) outside the capture zone, a free character is drawn onto the track...</summary>
-    public float LanePullRange = 2.5f;
-    /// <summary>...at up to this speed (m/s), unless it is moving away.</summary>
-    public float LanePullSpeed = 1.8f;
 
     private readonly QueryDescription _movers = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
-    private readonly QueryDescription _tracks = new QueryDescription().WithAll<LaneTrackComponent, TransformComponent>();
-    private readonly QueryDescription _zones = new QueryDescription().WithAll<FreeRoamZoneComponent, TransformComponent>();
     private readonly QueryDescription _planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
     private readonly List<Entity> _entities = new();
-    private readonly List<(Vector3D<double> Origin, Quaternion Rotation, LaneTrackComponent Track)> _trackList = new();
-    private readonly List<(Vector3D<double> Center, Quaternion Rotation, Vector3 HalfExtents)> _zoneList = new();
     private readonly List<(Vector3D<double> Center, double Radius)> _planetList = new();
     private readonly Dictionary<Entity, bool> _laneAxisHeld = new();
     private readonly Dictionary<Entity, float> _hopSpeed = new();
     private readonly Dictionary<Entity, bool> _leftLane = new();
-    /// <summary>Each track's end behaviour with Auto resolved (parallel to <see cref="_trackList"/>).</summary>
-    private readonly List<(LaneEndMode Min, LaneEndMode Max)> _trackEnds = new();
-    private readonly List<(Vector3 Center, Quaternion Rotation, Vector3 HalfExtents)> _zonesRelative = new();
-    /// <summary>Characters that walked off an Arena end and move freely until they come back onto the track.</summary>
-    private readonly Dictionary<Entity, bool> _arenaRelease = new();
     /// <summary>Characters that hopped off the side of a track: free until they are outside its capture zone.</summary>
     private readonly HashSet<Entity> _sideExit = new();
     private readonly Dictionary<Entity, bool> _backpedal = new();
@@ -101,20 +84,7 @@ public sealed class CombatMovementSystem : EntitySystem
         float dt = Math.Clamp(deltaTime, 0f, 0.05f);
         if (dt <= 0f) return;
 
-        _trackList.Clear();
-        Core.World.Query(in _tracks, (ref LaneTrackComponent track, ref TransformComponent t) =>
-            _trackList.Add((t.Position, t.Rotation, track)));
-        _zoneList.Clear();
-        Core.World.Query(in _zones, (ref FreeRoamZoneComponent zone, ref TransformComponent t) =>
-            _zoneList.Add((t.Position, t.Rotation, zone.HalfExtents)));
-        _trackEnds.Clear();
-        foreach (var (origin, rotation, track) in _trackList)
-        {
-            _zonesRelative.Clear();
-            foreach (var (c, r, h) in _zoneList) _zonesRelative.Add(((c - origin).ToFloat(), r, h));
-            _trackEnds.Add((LaneMath.ResolveEnd(track, Vector3.Zero, rotation, -1, _zonesRelative),
-                            LaneMath.ResolveEnd(track, Vector3.Zero, rotation, +1, _zonesRelative)));
-        }
+        _lanes.Refresh();
         _planetList.Clear();
         Core.World.Query(in _planets, (ref PlanetComponent p, ref TransformComponent t) =>
             _planetList.Add((t.WorldMatrix.GetTranslation().LengthSquared > 1e-6 ? t.WorldMatrix.GetTranslation() : t.Position, p.Radius)));
@@ -261,28 +231,28 @@ public sealed class CombatMovementSystem : EntitySystem
         _wallRuns.TickTimers(entity, dt);
 
         // Where are we: track + zone.
-        int trackIndex = move.VelocityFacing ? -1 : NearestTrack(pos); // Overgrowth movement: free everywhere
+        int trackIndex = move.VelocityFacing ? -1 : _lanes.NearestTrack(pos); // Overgrowth movement: free everywhere
         if (_sideExit.Contains(entity))
         {
             if (trackIndex < 0) _sideExit.Remove(entity);
             else trackIndex = -1; // still leaving the track sideways
         }
-        bool inZone = InZone(pos);
-        bool wasReleased = _arenaRelease.GetValueOrDefault(entity);
-        bool released = UpdateArenaRelease(entity, pos, trackIndex);
+        bool inZone = _lanes.InZone(pos);
+        bool wasReleased = _lanes.IsReleasedToArena(entity);
+        bool released = _lanes.UpdateArenaRelease(entity, pos, trackIndex);
         bool free = trackIndex < 0 || inZone || released;
         // Ran off an Arena end: keep going the same way while the key that took us there stays held.
         if (released && !wasReleased && trackIndex >= 0 && !move.InFreeZone && MathF.Abs(move.Intent.Move.X) > 0.1f)
         {
             move.ArenaCarry = MathF.Sign(move.Intent.Move.X);
-            var along = Vector3.Transform(Vector3.UnitX, _trackList[trackIndex].Rotation);
+            var along = Vector3.Transform(Vector3.UnitX, _lanes.TrackAt(trackIndex).Rotation);
             move.ArenaCarryYaw = YawOf(up, along * move.ArenaCarry);
         }
         if (!free) move.ArenaCarry = 0;
         bool enteredLane = move.InFreeZone && !free;
         move.InFreeZone = free;
-        TrackFrame frame = trackIndex >= 0 ? TrackFrame.From(_trackList[trackIndex].Rotation, _trackList[trackIndex].Track) : default;
-        Vector3 trackRel = trackIndex >= 0 ? (pos - _trackList[trackIndex].Origin).ToFloat() : Vector3.Zero;
+        TrackFrame frame = trackIndex >= 0 ? TrackFrame.From(_lanes.TrackAt(trackIndex).Rotation, _lanes.TrackAt(trackIndex).Track) : default;
+        Vector3 trackRel = trackIndex >= 0 ? (pos - _lanes.TrackAt(trackIndex).Origin).ToFloat() : Vector3.Zero;
         if (enteredLane)
         {
             move.TargetLane = move.Lane = frame.NearestLane(frame.Project(trackRel).Across);
@@ -746,7 +716,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 // upright for the frame the ragdoll was built from). Knocked down, the turn is cleared next frame.
             }
         }
-        Vector3 pull = free && !move.VelocityFacing && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? LanePull(pos, hVel) : Vector3.Zero;
+        Vector3 pull = free && !move.VelocityFacing && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? _lanes.LanePull(pos, hVel) : Vector3.Zero;
         pos += ((hVel + pull) * dt + up * (vUp * dt)).ToDouble();
         if (move.Mode != MovementMode.WallRun) pos = Depenetrate(pos, up, move.WallClearance, ref hVel);
 
@@ -834,7 +804,7 @@ public sealed class CombatMovementSystem : EntitySystem
             if (_leftLane.GetValueOrDefault(entity) && trackIndex >= 0)
             {
                 _leftLane[entity] = false;
-                var rel = (pos - _trackList[trackIndex].Origin).ToFloat();
+                var rel = (pos - _lanes.TrackAt(trackIndex).Origin).ToFloat();
                 move.TargetLane = move.Lane = frame.NearestLane(frame.Project(rel).Across);
                 _hopSpeed[entity] = move.LaneSwitchSpeed;
             }
@@ -848,9 +818,9 @@ public sealed class CombatMovementSystem : EntitySystem
         if (!free && trackIndex >= 0 && frame.Track.HalfLength > 0f)
         {
             // Track ends: a Block end stops the character; an Arena end lets it walk off (next step releases it into free movement).
-            var rel = (pos - _trackList[trackIndex].Origin).ToFloat();
+            var rel = (pos - _lanes.TrackAt(trackIndex).Origin).ToFloat();
             float along = Vector3.Dot(rel, frame.Along);
-            var ends = _trackEnds[trackIndex];
+            var ends = _lanes.TrackEnds(trackIndex);
             float lo = ends.Min == LaneEndMode.Arena ? float.NegativeInfinity : -frame.Track.HalfLength;
             float hi = ends.Max == LaneEndMode.Arena ? float.PositiveInfinity : frame.Track.HalfLength;
             float clamped = Math.Clamp(along, lo, hi);
@@ -1215,15 +1185,15 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         Vector3 f = Vector3.Transform(Vector3.UnitZ, transform.Rotation);
         move.Yaw = YawOf(up, f);
-        int track = NearestTrack(transform.Position);
+        int track = _lanes.NearestTrack(transform.Position);
         if (track >= 0)
         {
-            var frame = TrackFrame.From(_trackList[track].Rotation, _trackList[track].Track);
-            var rel = (transform.Position - _trackList[track].Origin).ToFloat();
+            var frame = TrackFrame.From(_lanes.TrackAt(track).Rotation, _lanes.TrackAt(track).Track);
+            var rel = (transform.Position - _lanes.TrackAt(track).Origin).ToFloat();
             move.Lane = move.TargetLane = frame.NearestLane(frame.Project(rel).Across);
             move.Facing = Vector3.Dot(f, frame.Along) >= 0f ? 1 : -1;
         }
-        move.InFreeZone = track < 0 || InZone(transform.Position) || UpdateArenaRelease(entity, transform.Position, track);
+        move.InFreeZone = track < 0 || _lanes.InZone(transform.Position) || _lanes.UpdateArenaRelease(entity, transform.Position, track);
         move.Mode = move.InFreeZone ? MovementMode.Free : MovementMode.Lane;
         move.Grounded = true;
         move.Initialized = true;
@@ -1584,115 +1554,4 @@ public sealed class CombatMovementSystem : EntitySystem
         return MathF.Abs(along) < 0.05f ? 0 : along > 0f ? 1 : -1;
     }
 
-    /// <summary>The lane track frame nearest a position (cameras and aim), with the track's origin.</summary>
-    public bool TryGetTrackFrame(Vector3D<double> pos, out TrackFrame frame, out Vector3D<double> origin)
-    {
-        int track = NearestTrack(pos);
-        frame = default; origin = default;
-        if (track < 0) return false;
-        frame = TrackFrame.From(_trackList[track].Rotation, _trackList[track].Track);
-        origin = _trackList[track].Origin;
-        return true;
-    }
-
-    private int NearestTrack(Vector3D<double> pos)
-    {
-        int best = -1;
-        double bestDist = double.MaxValue;
-        for (int i = 0; i < _trackList.Count; i++)
-        {
-            var frame = TrackFrame.From(_trackList[i].Rotation, _trackList[i].Track);
-            var rel = (pos - _trackList[i].Origin).ToFloat();
-            var (along, across) = frame.Project(rel);
-            float height = Vector3.Dot(rel, frame.Up);
-            // A local zone: the lanes plus a small margin, over the track's length (plus the Arena-end run-off).
-            float halfWidth = frame.Track.LaneCount * frame.Track.LaneWidth * 0.5f + LaneCaptureMargin;
-            if (frame.Track.HalfLength > 0f && MathF.Abs(along) > frame.Track.HalfLength + 2f) continue;
-            if (MathF.Abs(height) > 6f) continue;
-            if (MathF.Abs(across) > halfWidth) continue;
-            double d = MathF.Abs(across) + MathF.Abs(height) * 0.1f;
-            if (d < bestDist) { bestDist = d; best = i; }
-        }
-        return best;
-    }
-
-    /// <summary>
-    /// Free characters near a lane zone are drawn onto it: a sideways velocity towards the nearest track, strongest at the
-    /// capture line and fading out over <see cref="LanePullRange"/>, unless the character is already moving away from it.
-    /// </summary>
-    private Vector3 LanePull(Vector3D<double> pos, Vector3 hVel)
-    {
-        Vector3 best = Vector3.Zero;
-        float bestStrength = 0f;
-        for (int i = 0; i < _trackList.Count; i++)
-        {
-            var frame = TrackFrame.From(_trackList[i].Rotation, _trackList[i].Track);
-            var rel = (pos - _trackList[i].Origin).ToFloat();
-            var (along, across) = frame.Project(rel);
-            if (frame.Track.HalfLength > 0f && MathF.Abs(along) > frame.Track.HalfLength) continue;
-            if (MathF.Abs(Vector3.Dot(rel, frame.Up)) > 2f) continue;
-            float edge = frame.Track.LaneCount * frame.Track.LaneWidth * 0.5f + LaneCaptureMargin;
-            float outside = MathF.Abs(across) - edge;
-            if (outside <= 0f || outside >= LanePullRange) continue;
-            Vector3 toward = -frame.Across * MathF.Sign(across);
-            if (Vector3.Dot(hVel, -toward) > 0.5f) continue; // walking away: let it go
-            float strength = 1f - outside / LanePullRange;
-            if (strength > bestStrength) { bestStrength = strength; best = toward * (LanePullSpeed * strength); }
-        }
-        return best;
-    }
-
-    /// <summary>
-    /// Arena ends: past the end of a track whose end resolves to <see cref="LaneEndMode.Arena"/>, the character is released
-    /// into free movement; it returns to lane mode once it is <see cref="LaneMath.ArenaReturnMargin"/> back inside the track
-    /// (the gap stops it flickering between modes at the line). Off every track the last state holds.
-    /// </summary>
-    private bool UpdateArenaRelease(Entity entity, Vector3D<double> pos, int trackIndex)
-    {
-        bool released = _arenaRelease.GetValueOrDefault(entity);
-        if (trackIndex < 0) return released;
-        var track = _trackList[trackIndex].Track;
-        if (track.HalfLength <= 0f) { _arenaRelease.Remove(entity); return false; }
-        var frame = TrackFrame.From(_trackList[trackIndex].Rotation, track);
-        float along = Vector3.Dot((pos - _trackList[trackIndex].Origin).ToFloat(), frame.Along);
-        var ends = _trackEnds[trackIndex];
-        var end = along < 0f ? ends.Min : ends.Max;
-        if (MathF.Abs(along) > track.HalfLength) released = end == LaneEndMode.Arena;
-        else if (MathF.Abs(along) < track.HalfLength - LaneMath.ArenaReturnMargin) released = false;
-        _arenaRelease[entity] = released;
-        return released;
-    }
-
-    /// <summary>True while the character is in free movement because it walked off an Arena end of a track.</summary>
-    public bool IsReleasedToArena(Entity entity) => _arenaRelease.GetValueOrDefault(entity);
-
-    /// <summary>The resolved end behaviour (-X end, +X end) of the track nearest <paramref name="pos"/>.</summary>
-    public bool TryGetTrackEnds(Vector3D<double> pos, out LaneEndMode min, out LaneEndMode max)
-    {
-        int track = NearestTrack(pos);
-        min = max = LaneEndMode.Block;
-        if (track < 0 || track >= _trackEnds.Count) return false;
-        (min, max) = _trackEnds[track];
-        return true;
-    }
-
-    private bool InZone(Vector3D<double> pos)
-    {
-        foreach (var (center, rotation, half) in _zoneList)
-            if (LaneMath.InsideZone((pos - center).ToFloat() + new Vector3(0f, 0.01f, 0f), rotation, half)) return true;
-        return false;
-    }
-
-    /// <summary>Lane centre (world) of a lane on the track nearest <paramref name="pos"/> (AI and tests).</summary>
-    public bool TryGetLanePosition(Vector3D<double> pos, int lane, out Vector3D<double> lanePos)
-    {
-        lanePos = pos;
-        int track = NearestTrack(pos);
-        if (track < 0) return false;
-        var frame = TrackFrame.From(_trackList[track].Rotation, _trackList[track].Track);
-        var rel = (pos - _trackList[track].Origin).ToFloat();
-        var (along, _) = frame.Project(rel);
-        lanePos = _trackList[track].Origin + (frame.Along * along + frame.Across * frame.LaneOffset(frame.ClampLane(lane)) + frame.Up * Vector3.Dot(rel, frame.Up)).ToDouble();
-        return true;
-    }
 }
