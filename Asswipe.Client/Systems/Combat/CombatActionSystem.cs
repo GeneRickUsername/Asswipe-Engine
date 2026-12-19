@@ -44,6 +44,7 @@ public sealed partial class CombatActionSystem : EntitySystem
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private WieldSystem _wield = default!;
+    [Dependency] private VitalPointSystem _vitals = default!;
     [Dependency] private EntityEffectSystem _effects = default!;
     [Dependency] private HitReactionSystem _reactions = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
