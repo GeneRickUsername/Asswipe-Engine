@@ -224,8 +224,20 @@ public sealed partial class CombatActionSystem
         }
         else
         {
-            _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
-            _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
+            Vector3 atkKick = ex.AttackerKick, defKick = ex.DefenderKick;
+            if (ex.Parried && onWeapon && w.Kind != WeaponKind.Unarmed)
+            {
+                // The bounce is a clash of strength (opposed, the defender +6): the higher roll hardly bounces, and the
+                // difference knocks the loser's blade aside more.
+                var clashRoll = AbilityContest.Roll(ref a.Random, e, target, Ability.Strength);
+                float winnerShare = BounceWinnerShare, loserShare = 1f + clashRoll.Margin * BounceMarginScale;
+                if (clashRoll.ActorWins) { atkKick *= winnerShare; defKick *= loserShare; }
+                else { atkKick *= loserShare; defKick *= winnerShare; }
+                var bounce = new ContestRollEvent { Kind = ContestKind.Attribute, First = e, Second = target, FirstValue = clashRoll.ActorRoll, SecondValue = clashRoll.DefenderRoll };
+                EventBus.Send(ref bounce);
+            }
+            _dynamics.Kick(e, atkLeft, atkSpring, atkKick);
+            _dynamics.Kick(target, defLeft, defSpring, defKick);
             recovery = _dynamics.TimeToLine(e, atkLeft);
         }
 
@@ -449,6 +461,10 @@ public sealed partial class CombatActionSystem
             oa.BindTime = 0f; oa.BindAxle = 0f; oa.BindWith = Entity.Null; _binds.Remove(other);
         }
     }
+
+    /// <summary>The bounce of a blade that won its strength clash (a share of the kick), and how much each point of the roll's
+    /// margin adds to the loser's kick.</summary>
+    public float BounceWinnerShare = 0.1f, BounceMarginScale = 0.1f;
 
     /// <summary>How far past the hand a guarding fighter's weapon blade reaches (m): 0 when bare-handed or the weapon has no
     /// melee blade. The guard puts the middle of this on the blow, not the hand.</summary>
