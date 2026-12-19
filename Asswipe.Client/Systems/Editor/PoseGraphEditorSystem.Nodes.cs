@@ -18,8 +18,8 @@ public sealed partial class PoseGraphEditorSystem
     private static readonly PoseStage[] AddStages = { PoseStage.Strike, PoseStage.Windup, PoseStage.Recovery, PoseStage.Guard };
 
     private readonly List<string> _poseIds = new();
-    private int _addPose = -1, _addLegs = -1, _addStage;
-    private Entity _addPoseLabel, _addLegsLabel, _addStageLabel, _addNameInput;
+    private int _addPose = -1, _addStage;
+    private Entity _addPoseLabel, _addStageLabel, _addNameInput;
     private string _addName = string.Empty;
     /// <summary>The weapon's node list as loaded or saved, for Revert (the nodes themselves).</summary>
     private readonly List<AttackDefinition> _snapshotNodes = new();
@@ -29,27 +29,23 @@ public sealed partial class PoseGraphEditorSystem
     private void AttachNodes(Entity root)
     {
         _addPoseLabel = Proto.FindWidget(root, "AddPoseLabel");
-        _addLegsLabel = Proto.FindWidget(root, "AddLegsLabel");
         _addStageLabel = Proto.FindWidget(root, "AddStageLabel");
         _addNameInput = Proto.FindWidget(root, "AddNameInput");
         RefreshPoseIds();
     }
 
-    private void DetachNodes() => _addPoseLabel = _addLegsLabel = _addStageLabel = _addNameInput = Entity.Null;
+    private void DetachNodes() => _addPoseLabel = _addStageLabel = _addNameInput = Entity.Null;
 
     private void RefreshPoseIds()
     {
         string? keep = _addPose >= 0 && _addPose < _poseIds.Count ? _poseIds[_addPose] : null;
-        string? keepLegs = _addLegs >= 0 && _addLegs < _poseIds.Count ? _poseIds[_addLegs] : null;
         _poseIds.Clear();
         _poseIds.AddRange(Proto.EnumeratePrototypes<PosePrototype>().Select(p => p.ID).Where(id => !id.StartsWith("__", StringComparison.Ordinal)).OrderBy(id => id, StringComparer.OrdinalIgnoreCase));
         _addPose = keep != null ? _poseIds.IndexOf(keep) : -1;
         if (_addPose < 0) _addPose = Math.Max(0, _poseIds.FindIndex(id => id.StartsWith("Atk_", StringComparison.Ordinal)));
-        _addLegs = keepLegs != null ? _poseIds.IndexOf(keepLegs) : -1;
     }
 
     private string AddPoseId => _addPose >= 0 && _addPose < _poseIds.Count ? _poseIds[_addPose] : string.Empty;
-    private string AddLegsId => _addLegs >= 0 && _addLegs < _poseIds.Count ? _poseIds[_addLegs] : string.Empty;
 
     /// <summary>A free node name for a pose: its id without the "Atk_" prefix, numbered if taken.</summary>
     private string SuggestName(CombatWeaponPrototype w, string poseId)
@@ -62,16 +58,14 @@ public sealed partial class PoseGraphEditorSystem
     }
 
     /// <summary>
-    /// Adds a pose node (tests and the Add pose button): <paramref name="poseId"/> on the upper body, <paramref name="legsId"/>
-    /// on the legs (empty: none), the stage, a name (empty: suggested) and the time into it. Linked from the picked start pose
+    /// Adds a pose node (tests and the Add pose button): <paramref name="poseId"/> (a full-body pose), the stage, a name (empty: suggested) and the time into it. Linked from the picked start pose
     /// when there is one, and picked as the end pose.
     /// </summary>
-    public bool AddPose(string poseId, PoseStage stage, string? name = null, string? legsId = null, float time = 0.2f)
+    public bool AddPose(string poseId, PoseStage stage, string? name = null, float time = 0.2f)
     {
         var w = EditableWeapon(out string why);
         if (w == null) { SetStatus(why); return false; }
         if (Proto.TryIndex<PosePrototype>(poseId) == null) { SetStatus($"No saved pose '{poseId}'."); return false; }
-        if (!string.IsNullOrEmpty(legsId) && Proto.TryIndex<PosePrototype>(legsId) == null) { SetStatus($"No saved pose '{legsId}'."); return false; }
         name = string.IsNullOrWhiteSpace(name) ? SuggestName(w, poseId) : name.Trim();
         if (!PoseAuthoring.IsValidPoseId(name)) { SetStatus("Pose names may use letters, digits, '_', '-' and '.'."); return false; }
         if (w.PoseNode(name) != null) { SetStatus($"There is already a pose called {name}."); return false; }
@@ -97,7 +91,7 @@ public sealed partial class PoseGraphEditorSystem
 
         _addName = string.Empty;
         SetText(_addNameInput, string.Empty);
-        Edited($"Added {name} ({stage}, {poseId}{(string.IsNullOrEmpty(legsId) ? "" : " + " + legsId)}){(from != null ? $" after {from.Name}" : "")}.");
+        Edited($"Added {name} ({stage}, {poseId}){(from != null ? $" after {from.Name}" : "")}.");
         _to = _graph.Node(name)?.Index ?? _to;
         RebuildPath(play: true);
         return true;
@@ -144,12 +138,6 @@ public sealed partial class PoseGraphEditorSystem
                 RefreshPoseIds();
                 if (n > 0) _addPose = (_addPose + (action.EndsWith("next") ? 1 : -1) + n) % n;
                 return true;
-            case "pg:add-legs-prev":
-            case "pg:add-legs-next":
-                RefreshPoseIds();
-                // Steps through "(none)" too.
-                if (n > 0) _addLegs = ((_addLegs + 1 + (action.EndsWith("next") ? 1 : -1) + n + 1) % (n + 1)) - 1;
-                return true;
             case "pg:add-stage":
                 _addStage = (_addStage + 1) % AddStages.Length;
                 return true;
@@ -159,7 +147,7 @@ public sealed partial class PoseGraphEditorSystem
             case "pg:add":
             {
                 string name = _addName.Length > 0 ? _addName : GetText(_addNameInput).Trim();
-                AddPose(AddPoseId, AddStages[_addStage], name, AddLegsId);
+                AddPose(AddPoseId, AddStages[_addStage], name);
                 return true;
             }
             case "pg:remove-pose":
@@ -173,7 +161,6 @@ public sealed partial class PoseGraphEditorSystem
     private void RefreshNodesUi()
     {
         SetText(_addPoseLabel, AddPoseId.Length > 0 ? AddPoseId : "(no poses)");
-        SetText(_addLegsLabel, AddLegsId.Length > 0 ? AddLegsId : "(no legs pose)");
         SetText(_addStageLabel, AddStages[_addStage].ToString());
     }
 }
