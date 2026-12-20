@@ -6,15 +6,15 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// Opens the riposte. A parry (CombatActionSystem.Parry) knocks the attacker's weapon off its line and the weapon's
+/// Opens the riposte. A parry (ParrySystem) knocks the attacker's weapon off its line and the weapon's
 /// second-order spring (WeaponDynamicsSystem) brings it home; until it is back the attacker can't start another blow, so the
 /// opening is as long as the weapon takes, not a timer. The defender's riposte window is that recovery time plus
-/// <see cref="RiposteConfigComponent.CounterGrace"/>. Throwing the counter itself stays with CombatActionSystem.TryCounter,
+/// <see cref="RiposteConfigComponent.CounterGrace"/>. Throwing the counter itself stays with CounterSystem.TryCounter,
 /// which needs the pose graph.
 /// </summary>
 public sealed class RiposteSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
 
     private static RiposteConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<RiposteConfigComponent>() ? e.Get<RiposteConfigComponent>() : new RiposteConfigComponent();
@@ -27,9 +27,9 @@ public sealed class RiposteSystem : EntitySystem
     public void BlockedBy(Entity attacker, Entity defender, string guardBone, float recovery)
     {
         if (!SkeletonHierarchy.IsAlive(attacker) || !attacker.Has<CombatActionComponent>()) return;
-        var weapon = _combat.CurrentWeapon(attacker);
+        var weapon = _weaponry.CurrentWeapon(attacker);
         ref var a = ref attacker.Get<CombatActionComponent>();
-        var atk = CombatActionSystem.CurrentAttack(weapon, a);
+        var atk = CombatRules.CurrentAttack(weapon, a);
         if (!SkeletonHierarchy.IsAlive(defender) || !defender.Has<CombatActionComponent>()) return;
         var cfg = Config(defender);
         ref var d = ref defender.Get<CombatActionComponent>();
@@ -37,7 +37,7 @@ public sealed class RiposteSystem : EntitySystem
         d.CounterWindow = MathF.Max(0f, recovery) + cfg.CounterGrace;
         bool guardLeft = guardBone.EndsWith(".L", StringComparison.Ordinal);
         bool guardRight = guardBone.EndsWith(".R", StringComparison.Ordinal);
-        var dw = _combat.CurrentWeapon(defender);
+        var dw = _weaponry.CurrentWeapon(defender);
         bool armed = dw != null && dw.Kind != WeaponKind.Unarmed && dw.Kind != WeaponKind.Shield;
         d.CounterHand = RiposteHand(guardLeft, guardRight, armed);
         d.CounterLimbBone = atk != null ? ThrowingBone(cfg, atk.Limb) : cfg.FallbackBone;

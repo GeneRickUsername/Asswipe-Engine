@@ -32,7 +32,7 @@ namespace Asswipe.Client.Systems.AI;
 /// random; the kick comes by range), and when the enemy winds up a blow it raises its guard after its reaction time
 /// (scaled by agility), holding it until the blow is over.</item>
 /// <item><b>Beat down.</b> A target that goes down (ragdoll on the floor, knocked down, out cold) stays a target: the brain
-/// stands over it and kicks it (any press at a body on the floor is a kick, see CombatActionSystem.PickMove) on
+/// stands over it and kicks it (any press at a body on the floor is a kick, see MoveMapSystem.PickMove) on
 /// <see cref="AiComponent.BeatdownIntervalMin"/>..<see cref="AiComponent.BeatdownIntervalMax"/> until it gets up, dies, or
 /// <see cref="AiComponent.BeatdownSeconds"/> pass. Several brains that see it all join in.</item>
 /// <item><b>Infighting.</b> With <see cref="AiComponent.Infighting"/>, a character that strikes the brain (a hit or a blocked
@@ -322,7 +322,7 @@ public sealed class AiSystem : EntitySystem
 
     /// <summary>
     /// The target lies on the floor: no guard against it, and a press every beatdown interval once over it. Any press at
-    /// a body on the floor within reach is a kick brought down onto it (CombatActionSystem.PickMove, AttackAnimationSystem's
+    /// a body on the floor within reach is a kick brought down onto it (MoveMapSystem.PickMove, AttackAnimationSystem's
     /// LowerOntoDown).
     /// </summary>
     private void BeatDown(Entity e, ref AiComponent ai, float dist, float dt)

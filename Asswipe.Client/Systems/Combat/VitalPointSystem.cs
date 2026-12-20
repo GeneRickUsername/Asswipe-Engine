@@ -12,7 +12,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <summary>
 /// Where the vital spots are: which spot a move is after, and where a named spot is on a body (world). The spots
 /// themselves (bone, offset, which blows default to them) are <see cref="VitalSpotPrototype"/> data; strike targeting
-/// (CombatActionSystem.Aim) and the defender's reading of a blow use this.
+/// (StrikeAimSystem) and the defender's reading of a blow use this.
 /// </summary>
 public sealed class VitalPointSystem : EntitySystem
 {

@@ -262,6 +262,188 @@
     impulseScale: 0.8
     handChainShare: 0.55
     handBodyShare: 0.04
+  # Action-state fallbacks (CombatActionSystem). Every value is the default.
+  - type: CombatActionConfig
+    offLineLockout: 0.05
+    minSpeedScale: 0.05
+    defaultActiveTime: 0.1
+    defaultRecoveryTime: 0.2
+    guardLowerScale: 1.5
+    autoDefendFullWeight: 0.85
+  # Whether a character is up and fighting (CombatPostureSystem). Every value is the default.
+  - type: CombatPostureConfig
+    strikeMinHeadHeight: 0.95
+    strikeMaxTrunkTilt: 50
+    maxWoozy: 0.25
+    maxRagdollPhysicsWeight: 0.3
+    headBone: head
+    hipsBone: hips
+    chestBone: chest
+  # How a fighter finds the opponent in front of it (CombatTargetSystem). Every value is the default.
+  - type: CombatTargetConfig
+    unarmedTargetArc: 75
+    scanRange: 4
+    downKickRange: 2.4
+  # How a fighter handles what it holds (CombatWeaponrySystem). Every value is the default.
+  - type: CombatWeaponryConfig
+    defaultSwapDrawTime: 0.15
+    defaultDrawSeconds: 0.6
+    minDrawSeconds: 0.05
+    partialDrawSpeed: 0.3
+    drawSpeedSpan: 0.7
+    muzzleHeight: 1.4
+    muzzleForward: 0.3
+    fireRange: 300
+    reachMargin: 0.25
+    reachPadding: 0.3
+  # Pose-strike picking (StrikePoseSystem). Every value is the default.
+  - type: StrikePoseConfig
+    strikeDistanceTolerance: 0.3
+    closestVitalLimb: HandR
+    steerableBones: [hand.L, hand.R, foot.L, foot.R]
+    legBonePrefixes: [foot, shin]
+  # Strike targeting (StrikeAimSystem). Every value is the default.
+  - type: StrikeAimConfig
+    strikeTargeting: true
+    maxAimShift: 0.35
+    aimReachSlack: 1.05
+    strikeLock: true
+    directAimShare: 0.5
+    aimReleaseRate: 6
+  # Melee sweeps (MeleeSweepSystem). Every value is the default.
+  - type: MeleeSweepConfig
+    sweepRadius: 0.22
+    unarmedSweepRadius: 0.08
+    sweepFollowsBones: true
+    unarmedVelocityDamage: true
+    unarmedMinDamageScale: 0.1
+    unarmedMaxDamageScale: 2.5
+    glanceNormalShare: 0.35
+    unarmedRootMidShare: 0.5
+    poseRootMidShare: 0.5
+    footRadiusScale: 1.75
+    limbRadiusScale: 1.4
+    minBladeRadius: 0.06
+    extraShapeMinRadius: 0.03
+    maxSweepRecords: 64
+    fallbackCastBack: 0.1
+    fallbackReachPadding: 0.1
+    minLimbSpeedScale: 0.05
+    minNominalSpeed: 0.5
+    footBonePrefix: foot
+    headBone: head
+    forearmBonePrefix: forearm
+    shinBonePrefix: shin
+  # Move-map picking (MoveMapSystem). Every value is the default.
+  - type: MoveMapConfig
+    linkPoint: 0.45
+    downKickScore: 20
+    rangeScore: 10
+    directionScore: 3
+    anyDirectionScore: 1
+    outOfWindowPenalty: 0.5
+    signalStrikeShare: 0.75
+    minRate: 0.1
+  # Pose-graph tuning (PoseGraphSystem). Every value is the default.
+  - type: PoseGraphConfig
+    heavyMassScale: 1.6
+    heavyPowerScale: 1.35
+    minEdgeTime: 0.02
+    rollReachFloor: 1.2
+    rollReachSlack: 0.8
+  # Automatic defence (DefenseSystem, DefensePointSystem). Every value is the default.
+  - type: DefenseConfig
+    defendFrequency: 7
+    defendDamping: 0.9
+    checkRaiseScale: 1.3
+    blockReach: 0.36
+    manualBlockReaction: 0.5
+    interceptLead: 0.09
+    defendPointFollow: 18
+    bladeCrossNear: 0.7
+    bladeCrossFar: 1
+    interceptMid: 0.25
+    meetOnBladeMin: 0.6
+    activeContactShare: 0.4
+    activeBladeContactShare: 0.1
+    bladeLookAhead: 0.08
+    bladeLookAheadMax: 0.3
+    bladeGripAheadShare: 0.6
+    incomingArcDegrees: 70
+    minSpeedScale: 0.1
+    reactionSlack: 0.05
+    fallbackGuardRaise: 0.16
+    minLimbStrength: 0.25
+    manualBlockTimeShare: 0.6
+    lateBlockCooldown: 10
+    repickWeight: 0.5
+    lowFallbackHeight: 0.6
+    sideOffset: 0.12
+    minLowMeetHeight: 0.35
+    bareReachNear: 0.22
+    bareReachFar: 0.6
+    crossingThreshold: 0.05
+    fallbackActiveLength: 0.2
+    bindGrace: 0.6
+    minRate: 0.1
+    bladeCrossSmoothRate: 12
+    smoothMaxDistance: 1
+    smoothMinWeight: 0.02
+    interceptRiseWeight: 0.2
+    defendWeightMax: 1.1
+    releaseFrequencyScale: 0.7
+    releaseDamping: 1
+    releaseStopWeight: 0.01
+    releaseStopVelocity: 0.05
+    standingBlowLift: 0.2
+    blowSideOffset: 0.18
+    blowSideDeadzone: 0.08
+    bladeCrossForward: 0.7
+    bladeCrossUp: 0.55
+    bladeCrossSide: 0.6
+  # Parries, clashes and blade contact (ParrySystem, BladeContactSystem). Every value is the default.
+  - type: ParryConfig
+    blockMeetRaise: 0.1
+    shinHoldScale: 1.5
+    parryRestitution: 0.2
+    parryKickScale: 1.5
+    parryMaxPeak: 0.4
+    parryDefenderShare: 0.4
+    clashDamageScale: 0.35
+    parryGlance: 0.35
+    bladeContactSlack: 0.03
+    guardArmBones: [forearm.L, forearm.R]
+    behindGuardBones: [head, neck, chest]
+    leftHandBone: hand.L
+    rightHandBone: hand.R
+    leftArmBone: forearm.L
+    rightArmBone: forearm.R
+    minClosingSpeed: 0.5
+    weaponGuardExtraMass: 1.5
+    fleshMassShare: 0.04
+    minFleshMass: 1.5
+    minFleshDamage: 0.01
+    balancePushShare: 0.12
+    minBalanceMass: 20
+    bladeCrossTiming: 0.8
+    minBlockedRecovery: 0.3
+    minRecoveredEdgeTime: 0.1
+    fallbackSpringF: 6
+    fallbackSpringZeta: 0.7
+    fallbackSpringResponse: 0
+    placementOnLimb: 1
+    placementOff: 0.8
+    minGuardPower: 0.01
+    sideDeadzone: 0.05
+    minBladeContactLength: 0.05
+  # How a fighter staggers when a blow is defended or lands on hard armor (CombatReactionSystem). Every value is the default.
+  - type: StaggerConfig
+    recoilBone: forearm.R
+    recoilHeight: 1.2
+    minRecoilImpulse: 12
+    parryScale: 1
+    guardBreakScale: 1
+    armorRecoilScale: 0.5
   #- type: ChildSpawner
   #  children:
   #  - childProto

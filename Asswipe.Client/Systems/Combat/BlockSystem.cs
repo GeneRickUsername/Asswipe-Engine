@@ -1,4 +1,4 @@
-﻿using Arch.Core.Extensions;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -14,11 +14,11 @@ namespace Asswipe.Client.Systems.Combat;
 /// way a strike is picked (TargetBands.PickRandom: the wanted band, else one band away, else two, one of the fitting blocks
 /// drawn from the fighter's shared random so every client picks the same; the blow's own side first). Blocks whose limb is
 /// busy are left out. A graph without blocks keeps the plain forearm-or-shin choice. What happens when the blow arrives is
-/// the parry (CombatActionSystem.Parry).
+/// the parry (ParrySystem).
 /// </summary>
 public sealed class BlockSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
 
     public static BlockConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<BlockConfigComponent>() ? e.Get<BlockConfigComponent>() : new BlockConfigComponent();
@@ -117,7 +117,7 @@ public sealed class BlockSystem : EntitySystem
     /// </summary>
     public bool ChooseBlock(Entity e, ref CombatActionComponent a, float height, float side, int busy, out bool leg, out float limbSide)
     {
-        var w = _combat.CurrentWeapon(e);
+        var w = _weaponry.CurrentWeapon(e);
         if (w != null && w.IsPoseGraph && w.HasBlocks)
         {
             var want = BlockMath.BandOf(height, Config(e).LegBlockHeight, Config(e).HighBlockHeight);
@@ -146,7 +146,7 @@ public sealed class BlockSystem : EntitySystem
     public AttackDefinition? BlockNodeOf(Entity e, in CombatActionComponent a)
     {
         if (a.BlockPose < 0) return null;
-        var w = _combat.CurrentWeapon(e);
+        var w = _weaponry.CurrentWeapon(e);
         return w != null && a.BlockPose < w.PoseGraph.Count && w.PoseGraph[a.BlockPose].Stage == PoseStage.Block ? w.PoseGraph[a.BlockPose] : null;
     }
 
@@ -158,7 +158,7 @@ public sealed class BlockSystem : EntitySystem
         {
             var band = BlockMath.BandOf(height, Config(e).LegBlockHeight, Config(e).HighBlockHeight);
             // Only when that band has a block of its own (else the pick falls back to the same one again).
-            var w = _combat.CurrentWeapon(e);
+            var w = _weaponry.CurrentWeapon(e);
             return node.Height != band && w != null && w.BlockIndices().Any(i => w.PoseGraph[i].Height == band);
         }
         return (a.Defense == AutoDefense.Check) != low;

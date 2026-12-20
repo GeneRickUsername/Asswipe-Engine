@@ -1,3 +1,4 @@
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
@@ -22,6 +23,8 @@ namespace Asswipe.Client.Systems.Combat;
 /// </summary>
 public sealed class StrikeImpactSystem : EntitySystem
 {
+    [Dependency] private DamageSystem _damage = default!;
+
     /// <summary>Last contact (tests, debug): the striking and struck effective masses (kg) and the impulse (N·s).</summary>
     public (float Striker, float Struck, float Impulse) LastContact { get; private set; }
 
@@ -100,6 +103,35 @@ public sealed class StrikeImpactSystem : EntitySystem
             _ => cfg.BracedOther,
         };
         return own + braced * total;
+    }
+
+    /// <summary>
+    /// Closing speed (m/s) of the attacker's striking limb on <paramref name="hit"/>: its own velocity minus the struck
+    /// collider's, along the blow (a glancing brush counts for little; colliders are rough shapes, so keep part of the full speed).
+    /// </summary>
+    public float ClosingSpeed(in CharacterRayHit hit, Vector3 fist, Vector3 facing, float glanceShare)
+    {
+        Vector3 rel = fist - _damage.BoneVelocity(hit.Target, hit.Bone);
+        Vector3 into = hit.Normal.LengthSquared() > 1e-6f ? -Vector3.Normalize(hit.Normal) : facing;
+        float along = Vector3.Dot(rel, into);
+        return MathF.Max(along, rel.Length() * glanceShare);
+    }
+
+    /// <summary>
+    /// Bare-handed blows hit by closing speed: damage goes with the square of the closing speed against the attack's
+    /// nominal speed, between the configured limits, and the impulse comes from the limb's real effective mass.
+    /// </summary>
+    public (float Closing, float Nominal, float Scale) ApplyUnarmedImpact(Entity e, AttackDefinition atk, in CharacterRayHit hit,
+        ref DamageInput input, CombatWeaponPrototype w, Vector3 facing, Vector3 tipVelocity, bool haveTipVelocity, MeleeSweepConfigComponent cfg)
+    {
+        float nominal = MathF.Max(cfg.MinNominalSpeed, w.SwingSpeed * atk.SpeedScale);
+        float closing = ClosingSpeed(hit, haveTipVelocity ? tipVelocity : facing * nominal, facing, cfg.GlanceNormalShare);
+        float ratio = closing / nominal;
+        float scale = Math.Clamp(ratio * ratio, cfg.UnarmedMinDamageScale, cfg.UnarmedMaxDamageScale);
+        input.BaseDamage *= scale;
+        input.VelocityMps = MathF.Max(cfg.MinNominalSpeed, closing);
+        ApplyContactImpulse(e, atk, hit, ref input, w);
+        return (closing, nominal, scale);
     }
 
     /// <summary>Sets the blow's mass so its momentum is the contact impulse, and scales its damage by the effective mass.</summary>

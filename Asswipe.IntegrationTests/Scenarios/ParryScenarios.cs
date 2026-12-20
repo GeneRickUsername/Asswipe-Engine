@@ -299,8 +299,9 @@ public static class ParryScenarios
         Report.Check("play.parry", combat.ParryCount > parriesBefore && lp.Attacker == foe && lp.Defender == p && lp.Impulse > 0f, $"parries {combat.ParryCount - parriesBefore}, by the player on the foe's blow {lp.Defender == p}");
         Report.Check("play.no-bind", !staggered,
             $"the foe is neither held nor staggered: {states}");
-        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= combat.ParryMaxPeak + 0.05f && lockout > 0f,
-            $"foe's weapon knocked {peakOffset:0.00} m (never past {combat.ParryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
+        float parryMaxPeak = ParrySystem.Config(p).ParryMaxPeak;
+        Report.Check("play.knocked-off-line", offLine && peakOffset > 0.01f && peakOffset <= parryMaxPeak + 0.05f && lockout > 0f,
+            $"foe's weapon knocked {peakOffset:0.00} m (never past {parryMaxPeak:0.00}), locked out while off its line {lockout > 0f}");
         Report.Check("play.recovers", pastLine && offLineFor > 0.01f && offLineFor < 2.5f, $"back on its line after {offLineFor:0.00} s, from the spring");
         Report.Check("play.riposte-window", counterOpen, $"the player's counter window opened on the foe's blow: {counterOpen}");
         Report.Check("play.no-stumble", Sys<HitReactionSystem>().HitStumbles == stumblesBefore && !p.Get<HitReactionComponent>().Stumbling && !foe.Get<HitReactionComponent>().Stumbling,

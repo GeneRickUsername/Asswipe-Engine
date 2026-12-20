@@ -1,4 +1,4 @@
-﻿using Arch.Core.Extensions;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
@@ -6,7 +6,7 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// The riposte throw. A parry (CombatActionSystem.Parry, window opened by RiposteSystem) knocks the attacker's weapon off its line and the weapon's second-order
+/// The riposte throw. A parry (ParrySystem, window opened by RiposteSystem) knocks the attacker's weapon off its line and the weapon's second-order
 /// spring (WeaponDynamicsSystem) brings it home; until it is back the attacker can't start another blow, so the opening is as
 /// long as the weapon takes, not a timer. The defender's riposte window is that recovery time plus the grace in RiposteConfig.
 ///
@@ -15,14 +15,17 @@ namespace Asswipe.Client.Systems.Combat;
 /// blow (the forearm of a parried punch, the shin of a checked kick); heavy goes for the vitals (the strike's own aim: the
 /// jaw for a jab, the temple for a hook).</para>
 /// </summary>
-public sealed partial class CombatActionSystem
+public sealed class CounterSystem : EntitySystem
 {
+    [Dependency] private PoseGraphSystem _graphs = default!;
+    [Dependency] private VitalPointSystem _vitals = default!;
+
     /// <summary>Last riposte thrown (tests, debug): who, at whom, the hand, the move and what it aimed at.</summary>
     public (Entity From, Entity At, AttackLimb Hand, string Move, string Spot) LastCounter { get; private set; }
     public int CounterCount { get; private set; }
 
     /// <summary>A press while the counter window is open: throws the counter. False when there is none to throw.</summary>
-    private bool TryCounter(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? w, in CombatActionIntent intent)
+    public bool TryCounter(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? w, in CombatActionIntent intent)
     {
         if (w == null || w.IsRanged || !w.IsPoseGraph || a.CounterWindow <= 0f) return false;
         Entity from = a.CounterFrom;
@@ -30,7 +33,7 @@ public sealed partial class CombatActionSystem
         bool open = a.State is CombatActionState.Idle or CombatActionState.Recovery;
         if (!open) return false;
         w.ResolveGraph();
-        int guard = GuardOf(e, ref a, w);
+        int guard = _graphs.GuardOf(e, ref a, w);
         int pick = CounterMove(w, guard, a.CounterHand);
         if (pick < 0) return false;
 
@@ -41,9 +44,9 @@ public sealed partial class CombatActionSystem
         a.Defense = AutoDefense.None;
         bool atLimb = !intent.Heavy;
         string? limb = a.CounterLimbBone;
-        GoTo(e, ref a, w, pick, chained: false);
+        _graphs.GoTo(e, ref a, w, pick, chained: false);
         a.StrikeTarget = from;
-        SquareUp(e, from);
+        CombatRules.SquareUp(e, from);
         a.Countering = true;
         a.AimOverride = atLimb ? limb : null;
         a.CounterWindow = 0f;
@@ -57,7 +60,7 @@ public sealed partial class CombatActionSystem
     /// first, then any strike with it, then any strike in the guard's pool.</summary>
     private static int CounterMove(CombatWeaponPrototype w, int guard, AttackLimb hand)
     {
-        var pool = PressPool(w, guard).ToList();
+        var pool = CombatRules.PressPool(w, guard).ToList();
         bool IsStrike(int i) => w.PoseGraph[i] is { Stage: PoseStage.Strike, Kind: MoveKind.Strike, Clinch: false };
         foreach (int i in pool) if (IsStrike(i) && w.PoseGraph[i].Limb == hand) return i;
         for (int i = 0; i < w.PoseGraph.Count; i++) if (IsStrike(i) && w.PoseGraph[i].Limb == hand) return i;

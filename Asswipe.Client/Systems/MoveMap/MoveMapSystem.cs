@@ -16,16 +16,31 @@ namespace Asswipe.Client.Systems.Combat;
 /// combo. From the guard stance, attack (light) or heavy picks one of the starting moves by the button, the direction held
 /// (forward, back, left, right) and the range to the opponent. Pressing again during a move queues the next press, and when
 /// the move's recovery opens, the press picks from that move's <see cref="AttackDefinition.Next"/> links (a jab links on to
-/// the cross, the hook or the kick, and so on). Every timing runs at the character's agility.</para>
+/// the cross, the hook or the kick, and so on). Every timing runs at the character's agility. Tuned by the fighter's
+/// <see cref="MoveMapConfigComponent"/>.</para>
 ///
-/// <para><b>Blocks.</b> Holding block (or the procedural block, see CombatActionSystem.Defense) puts the forearm, shin or
+/// <para><b>Blocks.</b> Holding block (or the procedural block, see DefenseSystem) puts the forearm, shin or
 /// weapon out into the blow's line; it only counts once it has got there, so a slow defender can be too late and the blow
-/// lands. What happens when the two meet is the parry (CombatActionSystem.Parry).</para>
+/// lands. What happens when the two meet is the parry (ParrySystem).</para>
 /// </summary>
-public sealed partial class CombatActionSystem
+public sealed class MoveMapSystem : EntitySystem
 {
+    [Dependency] private StrikePoseSystem _poses = default!;
+    [Dependency] private CombatTargetSystem _targets = default!;
+    [Dependency] private StrikeContactSystem _contact = default!;
+    [Dependency] private WeaponReachSystem _reach = default!;
+
+    public static MoveMapConfigComponent Config(Entity e) =>
+        SkeletonHierarchy.IsAlive(e) && e.Has<MoveMapConfigComponent>() ? e.Get<MoveMapConfigComponent>() : new MoveMapConfigComponent();
+
     /// <summary>Last move picked (tests, debug): its name and whether it was chained from another.</summary>
-    public (string Name, bool Chained) LastMove { get; private set; } = (string.Empty, false);
+    public (string Name, bool Chained) LastMove { get; internal set; } = (string.Empty, false);
+
+    /// <summary>Last attack signal sent (tests, debug): attacker, target, the move and its time to impact (s).</summary>
+    public (Entity From, Entity To, string Move, float Eta) LastSignal { get; private set; }
+
+    /// <summary>Last unarmed choice (tests, debug): distance to the opponent (or -1) and whether it kicked.</summary>
+    public (float Distance, bool Kick) LastUnarmedChoice { get; private set; } = (-1f, false);
 
     // =========================================================================================================
     // Picking moves
@@ -34,34 +49,35 @@ public sealed partial class CombatActionSystem
     /// <summary>
     /// The best move among <paramref name="candidates"/> for a press: a move whose range window holds the opponent wins
     /// whatever the button; otherwise the button must match and the direction must match (exact or side beats any).
-    /// Returns -1 when none fits. A pose graph picks differently (<see cref="PickPose"/>).
+    /// Returns -1 when none fits. A pose graph picks differently (<see cref="StrikePoseSystem.PickPose"/>).
     /// </summary>
     public int PickMove(Entity e, CombatWeaponPrototype w, IEnumerable<int> candidates, MoveInput input, MoveDirection dir, AttackHeight? want = null)
     {
-        if (w.IsPoseGraph) return PickPose(e, w, candidates, input, want);
+        if (w.IsPoseGraph) return _poses.PickPose(e, w, candidates, input, want);
+        var cfg = Config(e);
         float dist = -1f;
         int best = -1;
         float bestScore = float.MinValue;
         // Someone lying on the floor in front: any press is a kick at them (fists don't reach the floor).
-        float downDist = NearestOpponent(e, out Entity nearest);
-        bool down = nearest != Entity.Null && IsDown(nearest) && downDist <= DownKickRange;
+        float downDist = _targets.NearestOpponent(e, out Entity nearest);
+        bool down = nearest != Entity.Null && CombatRules.IsDown(nearest) && downDist <= CombatTargetSystem.Config(e).DownKickRange;
         foreach (int i in candidates)
         {
             if (i < 0 || i >= w.Moves.Count) continue;
             var m = w.Moves[i];
             float score;
-            if (down && m.Limb is AttackLimb.FootL or AttackLimb.FootR) { score = 20f; goto scored; }
+            if (down && m.Limb is AttackLimb.FootL or AttackLimb.FootR) { score = cfg.DownKickScore; goto scored; }
             if (m.HasRange)
             {
-                if (dist < 0f) dist = NearestOpponent(e, out _);
-                if (dist >= m.MinRange && dist <= m.MaxRange) { score = 10f; goto scored; }
+                if (dist < 0f) dist = _targets.NearestOpponent(e, out _);
+                if (dist >= m.MinRange && dist <= m.MaxRange) { score = cfg.RangeScore; goto scored; }
             }
             if (w.InputOf(m) != input) continue;
-            if (m.Direction == MoveDirection.Any) score = 1f;
-            else if (m.Direction == dir || (m.Direction == MoveDirection.Side && dir is MoveDirection.Left or MoveDirection.Right)) score = 3f;
+            if (m.Direction == MoveDirection.Any) score = cfg.AnyDirectionScore;
+            else if (m.Direction == dir || (m.Direction == MoveDirection.Side && dir is MoveDirection.Left or MoveDirection.Right)) score = cfg.DirectionScore;
             else continue;
             // A range move out of its window is only a fallback.
-            if (m.HasRange) score -= 0.5f;
+            if (m.HasRange) score -= cfg.OutOfWindowPenalty;
             scored:
             if (score > bestScore) { bestScore = score; best = i; }
         }
@@ -132,7 +148,7 @@ public sealed partial class CombatActionSystem
     /// <summary>The moves offered after <paramref name="from"/> right now (tests, debug).</summary>
     public List<string> OfferedLinks(Entity e, CombatWeaponPrototype w, int from) => Links(w, from, e).Select(i => w.Moves[i].Name).ToList();
 
-    private void StartMove(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
+    public void StartMove(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, int index, bool chained)
     {
         _contact.Clear(e);
         a.QueuedStart = false;
@@ -147,17 +163,14 @@ public sealed partial class CombatActionSystem
         a.AimWeight = 0f; a.AimOffset = Vector3.Zero; a.AimBone = null; a.AimLocked = false;
         var atk = w.Moves[index];
         LastMove = (atk.Name, chained);
-        float d = NearestOpponent(e, out var target);
+        float d = _targets.NearestOpponent(e, out var target);
         a.StrikeTarget = target;
         // The body does not step in for a blow: a move reaches what it reaches, and the feet step through combat movement.
         LastUnarmedChoice = (target == Entity.Null ? -1f : d, atk.Limb is AttackLimb.FootL or AttackLimb.FootR);
-        SquareUp(e, target);
-        Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
+        CombatRules.SquareUp(e, target);
+        CombatRules.Enter(ref a, CombatActionState.Windup, AttackChain.Timing(atk).Windup);
         if (atk.Kind == MoveKind.Strike) SendAttackSignal(e, a, w, index, target, d);
     }
-
-    /// <summary>Last attack signal sent (tests, debug): attacker, target, the move and its time to impact (s).</summary>
-    public (Entity From, Entity To, string Move, float Eta) LastSignal { get; private set; }
 
     /// <summary>
     /// The attack signal: the move goes out at an opponent it can reach (by the estimated distance), and the opponent is
@@ -168,10 +181,11 @@ public sealed partial class CombatActionSystem
     {
         if (target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || !target.Has<CombatActionComponent>()) return;
         var atk = w.Moves[index];
-        float reach = MathF.Max(atk.HasRange ? atk.MaxRange : 0f, _reach.CombatReach(e, w) + 0.25f) + 0.3f;
+        var cfg = Config(e);
+        float reach = CombatRules.ReachOf(CombatWeaponrySystem.Config(e), _reach.CombatReach(e, w), atk);
         if (distance > reach) return;
         var timing = AttackChain.Timing(atk);
-        float eta = (timing.Windup + timing.Active * 0.75f) / MathF.Max(0.1f, a.Speed);
+        float eta = (timing.Windup + timing.Active * cfg.SignalStrikeShare) / MathF.Max(cfg.MinRate, a.Speed);
         ref var d = ref target.Get<CombatActionComponent>();
         d.SignalFrom = e;
         d.SignalMove = index;
@@ -180,38 +194,8 @@ public sealed partial class CombatActionSystem
         LastSignal = (e, target, atk.Name, eta);
     }
 
-    /// <summary>A body lying this close (m) in front turns any press into a kick at it.</summary>
-    public float DownKickRange = 2.4f;
-
-    private static void EndMoves(ref CombatActionComponent a)
-    {
-        a.QueuedStart = false;
-        a.StrikeRolled = false;
-        a.AutoSpot = null;
-        a.State = CombatActionState.Idle;
-        a.ComboIndex = 0;
-        a.HeavyAttack = false;
-        a.ChainQueued = a.ThrowQueued = false;
-    }
-
-    /// <summary>Turns to face <paramref name="target"/> (the strike goes along the facing).</summary>
-    private static void SquareUp(Entity e, Entity target)
-    {
-        if (target == Entity.Null || !e.Has<CombatMovementComponent>()) return;
-        var me = e.Get<TransformComponent>().Position;
-        var them = target.Get<TransformComponent>().Position;
-        ref var move = ref e.Get<CombatMovementComponent>();
-        Vector3 up = Up(e.Get<TransformComponent>());
-        Vector3 to = (them - me).ToFloat();
-        to -= up * Vector3.Dot(to, up);
-        if (to.LengthSquared() < 1e-4f) return;
-        move.Yaw = Asswipe.Shared.Movement.CombatMovementSystem.YawOf(up, to);
-        ref var t = ref e.Get<TransformComponent>();
-        t.Rotation = Asswipe.Shared.Movement.CombatMovementSystem.Orientation(up, move.Yaw);
-    }
-
-    /// <summary>The move-map part of <see cref="Step"/>. True when it handled the state this frame.</summary>
-    private bool StepMoves(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, in CombatActionIntent intent)
+    /// <summary>The move-map part of the combat step. True when it handled the state this frame.</summary>
+    public bool StepMoves(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, in CombatActionIntent intent)
     {
         bool pressed = intent.Attack || intent.Heavy;
         var input = intent.Heavy ? MoveInput.Heavy : MoveInput.Light;
@@ -226,7 +210,7 @@ public sealed partial class CombatActionSystem
                 // One press is queued (the last one wins) and goes when this move has played out to its link point: a
                 // linked move then, or, when the move has no link for it, a fresh start once the recovery is over.
                 if (pressed) { a.ChainQueued = true; a.QueuedInput = input; a.QueuedDirection = intent.Direction; }
-                if (a.ChainQueued && !a.QueuedStart && a.StateTime >= LinkPoint * a.StateLength)
+                if (a.ChainQueued && !a.QueuedStart && a.StateTime >= Config(e).LinkPoint * a.StateLength)
                 {
                     int next = PickMove(e, w, Links(w, a.ComboIndex, e).ToList(), a.QueuedInput, a.QueuedDirection);
                     if (next >= 0) { StartMove(e, ref a, w, next, chained: true); return true; }
@@ -236,7 +220,7 @@ public sealed partial class CombatActionSystem
                 {
                     bool queued = a.ChainQueued;
                     var qi = a.QueuedInput; var qd = a.QueuedDirection;
-                    EndMoves(ref a);
+                    CombatRules.EndMoves(ref a);
                     if (queued)
                     {
                         int start = PickMove(e, w, Starters(w, e).ToList(), qi, qd);
@@ -257,19 +241,4 @@ public sealed partial class CombatActionSystem
         }
         return false;
     }
-
-    private static bool IsLeftBone(string bone) => bone.EndsWith(".L", StringComparison.Ordinal);
-
-    private static bool IsArm(string bone) => bone.Contains("arm", StringComparison.Ordinal) || bone.StartsWith("hand", StringComparison.Ordinal)
-        || bone.StartsWith("finger", StringComparison.Ordinal) || bone.StartsWith("thumb", StringComparison.Ordinal);
-    private static bool IsLeg(string bone) => bone.StartsWith("shin", StringComparison.Ordinal) || bone.StartsWith("thigh", StringComparison.Ordinal)
-        || bone.StartsWith("foot", StringComparison.Ordinal);
-    internal static bool IsBody(string bone) => !IsArm(bone) && !bone.StartsWith("shoulder", StringComparison.Ordinal);
-
-    private static void Weights(in CombatActionComponent a, out float strike)
-    {
-        Asswipe.Client.Systems.Animation.AttackAnimationSystem.Weights(a, out _, out strike, out _);
-    }
-
-    private static string EffectorBone(AttackLimb limb) => Asswipe.Client.Systems.Animation.AttackAnimationSystem.EffectorBone(limb);
 }

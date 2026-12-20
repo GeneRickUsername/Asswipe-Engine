@@ -74,7 +74,7 @@ public sealed class AttackDefinition
 
     /// <summary>Where in the move graph the move sits: a starter from the guard, a variation of the move before it (the
     /// short list right after a move), or a chain attack (the longer list after a variation). The links a move offers are
-    /// its <see cref="Next"/> list; the tiers only say what kind of list that is (see CombatActionSystem.Moves).</summary>
+    /// its <see cref="Next"/> list; the tiers only say what kind of list that is (see MoveMapSystem).</summary>
     public MoveTier Tier = MoveTier.Auto;
 
     /// <summary>Share of the whole body's mass behind the blow at contact (0..1; less than 0: by the limb, a punch about

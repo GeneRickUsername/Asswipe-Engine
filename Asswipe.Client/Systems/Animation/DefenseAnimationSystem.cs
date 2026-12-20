@@ -15,7 +15,7 @@ using Asswipe.Shared.Animation;
 namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
-/// The procedural block's limbs (CombatActionSystem.Defense). At IkOverrides the blocking hand or foot is claimed and
+/// The procedural block's limbs (DefenseSystem). At IkOverrides the blocking hand or foot is claimed and
 /// moved so that its forearm or shin, not the fist or the foot, lies across the blow's line at the meeting point: the hand
 /// goes a little above and in front of it (the forearm upright across a high blow), the foot below it (the shin raised
 /// and pushed forward against a low one). There are no evasion poses: dodging was removed.

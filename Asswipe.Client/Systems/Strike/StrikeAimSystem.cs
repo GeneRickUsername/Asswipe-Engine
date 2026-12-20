@@ -1,11 +1,10 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Combat;
 using Silk.NET.Maths;
 
@@ -19,23 +18,20 @@ namespace Asswipe.Client.Systems.Combat;
 /// (<see cref="CombatActionComponent.AimOffset"/>, in the attacker's own frame). AttackAnimationSystem adds it to the
 /// striking limb's IK target in step with the strike, so the windup looks as authored and the blow bends onto the spot as
 /// it goes out; the hit sweep follows the same shifted limb. Once the blow is out the aim is committed (the offset stops
-/// tracking), so a defender who moves still makes it miss. With <see cref="StrikeLock"/> (the default) the spot itself is
-/// fixed in the world when the move starts: the windup bends the limb onto that point, not onto the opponent's body as it
-/// moves, so a strike never tracks its target. The offset is kept within <see cref="MaxAimShift"/> and the
-/// limb's reach.
+/// tracking), so a defender who moves still makes it miss. With <see cref="StrikeAimConfigComponent.StrikeLock"/> (the
+/// default) the spot itself is fixed in the world when the move starts: the windup bends the limb onto that point, not
+/// onto the opponent's body as it moves, so a strike never tracks its target. The offset is kept within
+/// <see cref="StrikeAimConfigComponent.MaxAimShift"/> and the limb's reach.
 /// </summary>
-public sealed partial class CombatActionSystem
+public sealed class StrikeAimSystem : EntitySystem
 {
-    /// <summary>Strike targeting on (off: strikes go where their poses put them).</summary>
-    public bool StrikeTargeting = true;
-    /// <summary>Most (m) the aim moves the striking fist or foot off the pose's own line.</summary>
-    public float MaxAimShift = 0.35f;
-    /// <summary>How far past the limb's posed length (share) the aim may reach.</summary>
-    public float AimReachSlack = 1.05f;
+    [Dependency] private VitalPointSystem _vitals = default!;
+    [Dependency] private AttackAnimationSystem _attackAnim = default!;
+    [Dependency] private StrikePoseSystem _poses = default!;
 
-    /// <summary>Strikes lock the spot they go for in world space when they start (off: the aim follows the opponent through
-    /// the windup).</summary>
-    public bool StrikeLock = true;
+    public static StrikeAimConfigComponent Config(Entity e) =>
+        SkeletonHierarchy.IsAlive(e) && e.Has<StrikeAimConfigComponent>() ? e.Get<StrikeAimConfigComponent>() : new StrikeAimConfigComponent();
+
     /// <summary>Last strike lock (tests, debug): attacker, the spot's name and the world point it was locked at.</summary>
     public (Entity Attacker, string Spot, Vector3D<double> Point) LastLock { get; private set; }
 
@@ -44,69 +40,100 @@ public sealed partial class CombatActionSystem
 
     /// <summary>
     /// Tracks the aim for a character's current move: through the windup the limb is bent onto the vital spot (locked where
-    /// it was when the move started, see <see cref="StrikeLock"/>) and the offset eased
+    /// it was when the move started, see <see cref="StrikeAimConfigComponent.StrikeLock"/>) and the offset eased
     /// in; once the blow is out it is held; between moves it lets go.
     /// </summary>
-    /// <summary>Share of a direct strike's travel (no windup before it) over which it still finds its aim.</summary>
-    public float DirectAimShare = 0.5f;
-
-    private void StepAim(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? w, float dt)
+    public void StepAim(Entity e, ref CombatActionComponent a, CombatWeaponPrototype? w, float dt)
     {
-        var atk = w != null && w.HasMoves ? CurrentAttack(w, a) : null;
+        var cfg = Config(e);
+        var atk = w != null && w.HasMoves ? CombatRules.CurrentAttack(w, a) : null;
         bool striking = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         Entity target = a.StrikeTarget;
-        if (!StrikeTargeting || atk == null || !striking || atk.HasChain || atk.Kind != MoveKind.Strike || string.Equals(atk.Aim, "None", StringComparison.OrdinalIgnoreCase)
-            || target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || IsDown(target))
+        if (!cfg.StrikeTargeting || atk == null || !striking || atk.HasChain || atk.Kind != MoveKind.Strike || string.Equals(atk.Aim, "None", StringComparison.OrdinalIgnoreCase)
+            || target == Entity.Null || !SkeletonHierarchy.IsAlive(target) || CombatRules.IsDown(target))
         {
-            a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
+            a.AimWeight = MathF.Max(0f, a.AimWeight - dt * cfg.AimReleaseRate);
             if (a.AimWeight <= 0f) { a.AimOffset = Vector3.Zero; a.AimBone = null; a.PoseAim = false; }
             return;
         }
         // The line follows the target through the windup. A strike thrown straight from a pose (no windup in the pose
         // graph) aims over the first part of its own travel instead.
-        bool direct = a.State == CombatActionState.Active && w!.IsPoseGraph && Node(w, a.PoseFrom) is not { Stage: PoseStage.Windup }
-            && a.StateTime < a.StateLength * DirectAimShare;
+        bool direct = a.State == CombatActionState.Active && w!.IsPoseGraph && CombatRules.Node(w, a.PoseFrom) is not { Stage: PoseStage.Windup }
+            && a.StateTime < a.StateLength * cfg.DirectAimShare;
         // A strike pose (captured in the Animation Editor) aims every limb it stores at the spot plus its offset.
-        if (StepPoseAim(e, ref a, atk, target, direct, dt)) return;
+        if (StepPoseAim(e, ref a, cfg, atk, target, direct, dt)) return;
         if (a.State != CombatActionState.Windup && !direct) return; // committed: the line no longer follows the target
 
-        string spot = a.AimOverride ?? MatchedSpot(a, StrikeBand(atk)) ?? _vitals.AimSpot(atk);
+        string spot = a.AimOverride ?? StrikePoseSystem.MatchedSpot(a, _poses.StrikeBand(atk)) ?? _vitals.AimSpot(atk);
         // Strike lock: the spot is taken once, where it is when the move starts, and held there in the world. The limb
         // still bends onto it as the attacker's own body moves, but it no longer follows the opponent.
         Vector3D<double> vital = a.AimLockPoint;
-        bool haveVital = a.AimLocked && StrikeLock;
+        bool haveVital = a.AimLocked && cfg.StrikeLock;
         if (!haveVital)
         {
             haveVital = _vitals.TryVitalPoint(target, spot, atk, out vital);
-            if (haveVital && StrikeLock) { a.AimLocked = true; a.AimLockPoint = vital; LastLock = (e, spot, vital); }
+            if (haveVital && cfg.StrikeLock) { a.AimLocked = true; a.AimLockPoint = vital; LastLock = (e, spot, vital); }
         }
         if (!haveVital || !_attackAnim.TryStrikeLimb(e, atk, 1f, out var root, out var tip))
         {
-            a.AimWeight = MathF.Max(0f, a.AimWeight - dt * 6f);
+            a.AimWeight = MathF.Max(0f, a.AimWeight - dt * cfg.AimReleaseRate);
             return;
         }
         var t = e.Get<TransformComponent>();
-        Vector3 facing = Facing(t);
         // The body does not step in during a blow (its feet step through combat movement), so aim from where it stands.
         Vector3 rootAt = (root - t.Position).ToFloat();
         Vector3 tipAt = (tip - t.Position).ToFloat();
         Vector3 want = (vital - t.Position).ToFloat();
         // Within the limb's reach from its shoulder or hip.
-        float length = (tipAt - rootAt).Length() * AimReachSlack;
+        float length = (tipAt - rootAt).Length() * cfg.AimReachSlack;
         Vector3 fromRoot = want - rootAt;
         if (fromRoot.Length() > length && fromRoot.LengthSquared() > 1e-8f) want = rootAt + Vector3.Normalize(fromRoot) * length;
         Vector3 shift = want - tipAt;
-        if (shift.Length() > MaxAimShift) shift *= MaxAimShift / shift.Length();
+        if (shift.Length() > cfg.MaxAimShift) shift *= cfg.MaxAimShift / shift.Length();
         if (!float.IsFinite(shift.X + shift.Y + shift.Z)) return;
         // Kept in the attacker's own frame, so it travels with the body.
         a.AimOffset = Vector3.Transform(shift, Quaternion.Inverse(t.Rotation));
         a.AimBone = spot;
         a.AimVital = vital;
-        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? DirectAimShare : 1f)), 0f, 1f) : 1f;
+        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? cfg.DirectAimShare : 1f)), 0f, 1f) : 1f;
         // A counter already knows where it is going (the opening is right there): fully aimed from the start.
         if (a.Countering) progress = 1f;
         a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
         LastAim = (e, spot, vital, tip);
+    }
+
+    /// <summary>
+    /// The aim of a strike pose (true: handled): the vital spot followed through the windup (or the first part of a strike
+    /// thrown straight from a pose), held once the blow is out; the weight eases in the same way as the single-limb aim.
+    /// </summary>
+    private bool StepPoseAim(Entity e, ref CombatActionComponent a, StrikeAimConfigComponent cfg, AttackDefinition atk, Entity target, bool direct, float dt)
+    {
+        var strike = _poses.PoseStrikeOf(atk);
+        if (strike == null) { a.PoseAim = false; return false; }
+        a.AimOffset = Vector3.Zero;
+        if (a.State != CombatActionState.Windup && !direct && a.PoseAim) return true; // committed
+        string spot = a.AimOverride ?? StrikePoseSystem.MatchedSpot(a, strike.Band) ?? _poses.PoseSpot(e, atk, strike);
+        // Strike lock: the vital point is taken once, when the move starts, and held there in the world.
+        Vector3D<double> vital = a.AimLockPoint;
+        if (!(a.AimLocked && cfg.StrikeLock))
+        {
+            if (!_vitals.TryVitalPoint(target, spot, atk, out vital))
+            {
+                a.AimWeight = MathF.Max(0f, a.AimWeight - dt * cfg.AimReleaseRate);
+                return true;
+            }
+            if (cfg.StrikeLock) { a.AimLocked = true; a.AimLockPoint = vital; LastLock = (e, spot, vital); }
+        }
+        a.AimPoint = vital;
+        a.AimBone = spot;
+        a.AimVital = vital;
+        a.PoseAim = true;
+        float progress = a.StateLength > 1e-4f ? Math.Clamp(a.StateTime / (a.StateLength * (direct ? cfg.DirectAimShare : 1f)), 0f, 1f) : 1f;
+        if (a.Countering || (a.State != CombatActionState.Windup && !direct)) progress = 1f;
+        a.AimWeight = MathF.Max(a.AimWeight, progress * progress * (3f - 2f * progress));
+        var t = e.Get<TransformComponent>();
+        LastAim = (e, spot, vital, t.Position);
+        return true;
     }
 
     /// <summary>
@@ -121,8 +148,8 @@ public sealed partial class CombatActionSystem
             ref readonly var a = ref attacker.Get<CombatActionComponent>();
             var rot = attacker.Get<TransformComponent>().Rotation;
             // Use the full aim: the defender reads where the blow is going, not how far the attacker has bent it yet.
-            if (a.AimBone != null && a.PoseAim && PoseStrikeOf(atk) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(atk.Limb)) is { } fx)
-                tip = PoseAimTarget(attacker, a, fx);
+            if (a.AimBone != null && a.PoseAim && _poses.PoseStrikeOf(atk) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(atk.Limb)) is { } fx)
+                tip = StrikePoseSystem.PoseAimTarget(attacker, a, fx);
             else if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
         }
         return true;

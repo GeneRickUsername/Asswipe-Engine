@@ -40,7 +40,9 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed partial class AttackAnimationSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
+    [Dependency] private StrikePoseSystem _strikePoses = default!;
+    [Dependency] private BladeContactSystem _bladeContact = default!;
     [Dependency] private StrikeContactSystem _contacts = default!;
     [Dependency] private AnimationEvaluationSystem _evaluation = default!;
     [Dependency] private PoseCache _poses = default!;
@@ -170,7 +172,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             return;
         }
 
-        var weapon = _combat.CurrentWeapon(rig);
+        var weapon = _weaponry.CurrentWeapon(rig);
         var attack = CombatActionSystem.CurrentAttack(weapon, action);
         if (attack == null) return;
         if (weapon != null && weapon.IsPoseGraph)
@@ -372,7 +374,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             var lowered = foot;
             if (LowerOntoDown(rig, attack, hip, ref lowered)) { var drop = lowered - foot; tip += drop; root += drop; }
         }
-        if (action.PoseAim && CombatActionSystem.Steerable(limb.Bone))
+        if (action.PoseAim && StrikePoseSystem.Steerable(rig, limb.Bone))
         {
             float k = Math.Clamp(action.AimWeight * Math.Clamp(strike, 0f, 1f), 0f, 1f);
             tip += (CombatActionSystem.PoseAimHand(rig, action, limb) - tip) * k;
@@ -393,7 +395,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         if (attack.Pose.IsValid || attack.HasLegs)
         {
             // Pose graph: from the pose it comes from (the windup, or wherever it was), out to the strike's pose.
-            var w = _combat.CurrentWeapon(rig);
+            var w = _weaponry.CurrentWeapon(rig);
             AttackDefinition? from = null;
             if (w != null && w.IsPoseGraph && rig.Has<CombatActionComponent>())
             {
@@ -498,7 +500,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         _bones = SkeletonHierarchy.BoneMap(rig);
         string striker = EffectorBone(LimbOf(rig, attack));
         // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
-        var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _combat.PoseStrikeOf(attack) : null;
+        var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _strikePoses.PoseStrikeOf(attack) : null;
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;
@@ -568,7 +570,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             // Knocked off its line by a parry: the weapon (or fist) is where the pose puts it plus its second-order offset.
             if (name == striker)
             {
-                var knocked = _combat.WeaponOffsetOf(rig, LimbOf(rig, attack));
+                var knocked = _bladeContact.WeaponOffsetOf(rig, LimbOf(rig, attack));
                 if (knocked != Vector3.Zero) spec.TargetPosition += new Vector3D<double>(knocked.X, knocked.Y, knocked.Z);
             }
             chains[i] = spec;
