@@ -16,7 +16,7 @@
   - { name: "BladeEnd11", kind: Custom, position: [0, 0.04994, 0.09926], rotation: [0, 0, 0, 1] }
   - { name: "BladeEnd21", kind: Custom, position: [0, -0.05455, 0.09926], rotation: [0, 0, 0, 1] }
   hitShapes:
-  - { name: "Point1", from: "Edge", radius: 0.01, wound: Hacking, damage: Blade }
+  - { name: "Point1", from: "Edge", radius: 0.01, wound: Piercing, damage: Arrow }
   - { name: "Edge1", from: "BladeEnd2", to: "Edge", radius: 0.004, wound: Hacking, damage: Blade }
   - { name: "Edge2", from: "Edge", to: "BladeEnd1", radius: 0.004, wound: Hacking, damage: Blade }
   - { name: "Edge3", from: "BladeEnd1", to: "BladeEnd11", radius: 0.004, wound: Hacking, damage: Blade }

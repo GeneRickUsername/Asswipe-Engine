@@ -32,8 +32,8 @@
   # Every human body wears a sword belt with the sword in its scabbard on the right hip (Inventories/SwordBeltKit.yml):
   # the kit adds the Sword to the loadout above (number key 1 draws it) and the scabbard as its holster. It still starts
   # unarmed, with the fists.
-  - type: LoadKit
-    inventory: SwordBeltKit
+  # - type: LoadKit
+  #   inventory: SwordBeltKit
   # Sockets that aim the held weapon (bone + rig-oriented offset). Hip fire holds the grip at hipGrip from the shoulder
   # (aim frame: +X right, +Y up, +Z along the aim); aiming down sights puts the weapon's Sight socket on the eye's line
   # to the aim point. The weapon turns so its Muzzle (or Sight) points at the aim point; no aim angles live in poses.
