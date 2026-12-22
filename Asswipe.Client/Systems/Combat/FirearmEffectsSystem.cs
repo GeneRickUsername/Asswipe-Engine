@@ -19,9 +19,8 @@ namespace Asswipe.Client.Systems.Combat;
 /// Client side of <see cref="FirearmSystem"/>'s shots, plus the firearm HUD and console.
 ///
 /// <list type="bullet">
-/// <item><b>Hits</b>: a shot from a character this client owns outright (single player: no NetworkId) goes through
-/// <see cref="DamageSystem.Fire"/> (bone colliders, armor, hit reactions). A networked character's shots are resolved by
-/// the server, whose verdict (DeadComponent) replicates back, so nothing is applied here (no double damage).</item>
+/// <item><b>Hits</b>: every shot goes through <see cref="DamageSystem.Fire"/> (bone colliders, armor, hit reactions): this
+/// player's own as it is fired, other players' when the server passes them on (RemoteShotSystem).</item>
 /// <item><b>HUD</b>: the FirearmHud widget (not a screen, so it never takes the keyboard) shows the local player's gun
 /// state and the handling keys while the gun is drawn.</item>
 /// <item><b>Console</b>: <c>gun</c> prints the state; <c>gun step &lt;Step&gt;</c> and <c>gun fire</c> work it.</item>
@@ -90,7 +89,7 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public void OnTrigger(ref FirearmTriggerEvent ev)
     {
         if (ev.Result != TriggerResult.Fired || Core.IsServer) return;
-        if (!ev.Shooter.IsAlive() || ev.Shooter.Has<NetworkIdComponent>()) return; // the server resolves networked shots
+        if (!ev.Shooter.IsAlive()) return;
         var ammo = Proto.TryIndex<AmmoPrototype>(ev.Ammo);
         if (ammo == null) return;
         float range = ev.Shooter.Has<FirearmComponent>() ? ev.Shooter.Get<FirearmComponent>().Range : 300f;

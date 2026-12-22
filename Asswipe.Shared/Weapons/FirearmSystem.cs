@@ -22,11 +22,9 @@ namespace Asswipe.Shared.Weapons;
 /// (single player, or its predicted character), like CombatMovementSystem. Replicated characters of other players just
 /// receive the server's state.</para>
 ///
-/// <para>Hits: on the server a shot is resolved here against character capsules, occluded by map geometry
-/// (<see cref="Core.WorldQuery"/>). The server has no organ entities, so it only decides the clear case: a head shot that
-/// out-damages the brain (the body's Brain organ) kills, adding <see cref="DeadComponent"/>, which replicates. In single
-/// player the client's FirearmEffectsSystem sends the shot through DamageSystem.Fire instead (bone colliders, armor, hit
-/// reactions, organs, bleeding and pain).</para>
+/// <para>Hits: clients work them out (FirearmEffectsSystem, DamageSystem.Fire: bone colliders, armor, hit reactions, organs,
+/// bleeding and pain). The server has no organs; it passes each shot on to the other clients, and is told by a player's own
+/// client when their body dies.</para>
 ///
 /// Main / -66: after input (-75), the aim camera (-77) and the network input capture (-72), so the step and trigger
 /// edges are sent before this consumes them; before CombatActionSystem (-65).
@@ -36,13 +34,10 @@ public sealed class FirearmSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -66;
 
-    /// <summary>Server hit capsule (characters have no physics bodies on the server).</summary>
+    /// <summary>What the server's aim traces stop on (characters have no physics bodies on the server).</summary>
     public float CapsuleRadius = 0.32f;
     public float CapsuleBottom = 0.15f;
     public float CapsuleTop = 1.8f;
-    /// <summary>Hits above this height (from the feet) count as head shots.</summary>
-    public float HeadHeight = 1.5f;
-    public float HeadMultiplier = 2.5f;
 
     private static readonly QueryDescription Firearms = new QueryDescription().WithAll<FirearmComponent>();
     private static readonly QueryDescription Targets = new QueryDescription().WithAll<BodyComponent, TransformComponent, CombatMovementComponent>();
@@ -50,10 +45,10 @@ public sealed class FirearmSystem : EntitySystem
 
     public override void RegisterSystem()
     {
-        // The server has no bone colliders: aim traces use the same capsules its shots do. (The client's DamageSystem
-        // provides bone-collider traces instead; see FirearmEffectsSystem.)
+        // The server has no bone colliders: aim traces use capsules. (The client's traces use them;
+        // see FirearmEffectsSystem.)
         if (Core.IsServer)
-            Core.CharacterQuery = (Vector3 o, Vector3 d, float max, Entity ignore, out float dist) => NearestCapsule(o, d, max, ignore, out dist, out _, out _);
+            Core.CharacterQuery = (Vector3 o, Vector3 d, float max, Entity ignore, out float dist) => NearestCapsule(o, d, max, ignore, out dist);
     }
 
     public override void Update(float deltaTime)
@@ -113,15 +108,11 @@ public sealed class FirearmSystem : EntitySystem
         AimRay(e, out var origin, out var direction);
         string ammo = f.Ammo.Id ?? string.Empty;
         int shot = f.ShotsFired;
-        float range = f.Range;
         if (result == TriggerResult.Fired)
             ApplyRecoil(e, f);
 
         var trig = new FirearmTriggerEvent(e, result, origin, direction, ammo, shot);
         EventBus.Send(ref trig);
-
-        if (result == TriggerResult.Fired && Core.IsServer)
-            ResolveServerShot(e, origin, direction, ammo, range);
     }
 
     /// <summary>
@@ -183,42 +174,13 @@ public sealed class FirearmSystem : EntitySystem
         }
     }
 
-    // ------------------------------------------------------------------ server hits
-
-    private readonly List<(Entity Target, float Distance, Vector3 Point, bool Head)> _hits = new();
-
-    /// <summary>Nearest character capsule along the ray, unless map geometry is in the way; damage from the ammo.</summary>
-    public bool ResolveServerShot(Entity shooter, Vector3 origin, Vector3 direction, string ammoId, float range)
-    {
-        float wall = range;
-        if (Core.WorldQuery.RaycastWorld(origin, direction, range, out var hitWorld)) wall = hitWorld.Distance;
-        if (!NearestCapsule(origin, direction, wall, shooter, out float bestDist, out Entity best, out bool bestHead)) return false;
-        Vector3 bestPoint = origin + direction * bestDist;
-
-        var ammo = Proto.TryIndex<AmmoPrototype>(ammoId);
-        float damage = (ammo?.BaseDamage ?? 30f) * (bestHead ? HeadMultiplier : 1f);
-        bool killed = bestHead && damage >= BrainHealth(best);
-        if (killed && !best.Has<DeadComponent>()) AddComponent(best, new DeadComponent("shot in the head"));
-        LogInfo($"Shot by #{shooter.Id} hit #{best.Id}{(bestHead ? " (head)" : string.Empty)} at {bestDist:0.0} m for {damage:0}{(killed ? ", killed" : string.Empty)}.");
-        var ev = new FirearmHitEvent(shooter, best, bestPoint, bestHead, damage, killed);
-        EventBus.Send(ref ev);
-        return true;
-    }
-
-    /// <summary>Health of the body's brain (its Brain organ in the Body plan); a body without one cannot be shot dead here.</summary>
-    private static float BrainHealth(Entity e)
-    {
-        foreach (var organ in e.Get<BodyComponent>().Organs ?? new List<OrganDefinition>())
-            if (organ.Kind == OrganKind.Brain) return organ.MaxHealth;
-        return float.PositiveInfinity;
-    }
+    // ------------------------------------------------------------------ aiming on the server
 
     /// <summary>Nearest living character capsule along a ray (closer than <paramref name="maxDistance"/>).</summary>
-    public bool NearestCapsule(Vector3 origin, Vector3 direction, float maxDistance, Entity ignore, out float distance, out Entity target, out bool head)
+    public bool NearestCapsule(Vector3 origin, Vector3 direction, float maxDistance, Entity ignore, out float distance)
     {
-        Entity best = Entity.Null;
+        bool found = false;
         float bestDist = maxDistance;
-        bool bestHead = false;
         Core.World.Query(in Targets, (Entity e, ref TransformComponent t) =>
         {
             if (e == ignore || e.Has<DeadComponent>()) return;
@@ -227,14 +189,11 @@ public sealed class FirearmSystem : EntitySystem
             if (RayCapsule(origin, direction, feet + up * CapsuleBottom, feet + up * CapsuleTop, CapsuleRadius, out float d) && d < bestDist)
             {
                 bestDist = d;
-                best = e;
-                bestHead = Vector3.Dot(origin + direction * d - feet, up) > HeadHeight;
+                found = true;
             }
         });
         distance = bestDist;
-        target = best;
-        head = bestHead;
-        return best != Entity.Null;
+        return found;
     }
 
     /// <summary>Ray against a capsule (segment a-b, radius r); distance to the first surface hit.</summary>
