@@ -11,6 +11,7 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using LiteNetLib;
+using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
@@ -45,6 +46,7 @@ public sealed class AdminGhostSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private BagGridSystem _bags = default!;
     [Dependency] private AdminSystem _admin = default!;
+    [Dependency] private NetworkEntityRegistry _registry = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 5; // after the fly camera has moved
@@ -54,7 +56,7 @@ public sealed class AdminGhostSystem : EntitySystem
     private static readonly QueryDescription Possessed = new QueryDescription().WithAll<PossessedComponent>();
     private static readonly QueryDescription Targets = new QueryDescription()
         .WithAll<SpawnedFromComponent, TransformComponent>()
-        .WithNone<NotPossessableComponent, GhostComponent, ParentComponent, StoredMeshComponent>();
+        .WithNone<NotPossessableComponent, GhostComponent, GhostBodyComponent, ParentComponent, StoredMeshComponent>();
 
     /// <summary>How near (m) the middle of the view must pass to something to possess it.</summary>
     public const float PossessRadius = 0.8f;
@@ -133,6 +135,21 @@ public sealed class AdminGhostSystem : EntitySystem
         _map = _maps.Current;
         Input.SetCursorMode(EngineCursorMode.Raw);
         return true;
+    }
+
+    /// <summary>The server's ids for our ghost and its bag, so items can be said to be in them.</summary>
+    public void Adopt(uint ghostId, uint bagId)
+    {
+        var ghost = FindGhost(Core.World);
+        Take(ghost, ghostId);
+        if (ghost.Has<AdminGhostComponent>()) Take(ghost.Get<AdminGhostComponent>().Bag, bagId);
+
+        void Take(Entity e, uint id)
+        {
+            if (id == 0 || !e.IsAlive()) return;
+            _registry.Register(e, new NetEntity(id));
+            AddComponent(e, new NetworkIdComponent { NetId = new NetEntity(id) });
+        }
     }
 
     private TransformComponent View()
@@ -319,12 +336,14 @@ public sealed class AdminGhostSystem : EntitySystem
 
     private void Dissolve(Entity ghost)
     {
+        _registry.Unregister(ghost);
         if (!ghost.Has<AdminGhostComponent>())
         {
             DespawnEntity(ghost);
             return;
         }
         var parts = ghost.Get<AdminGhostComponent>();
+        _registry.Unregister(parts.Bag);
         var hands = ghost.Get<GhostHandsComponent>();
         var position = ghost.Get<TransformComponent>().Position;
         // What the hands hold falls to the floor; what the bag holds goes with the ghost.
@@ -411,10 +430,10 @@ public sealed class AdminGhostSystem : EntitySystem
         }
 
         var hands = ghost.Get<GhostHandsComponent>();
-        // The hands float low in front of the camera (which looks down -Z); the bag rides along.
-        foreach (var (hand, glove, side) in new[] { (hands.LeftHand, hands.LeftGlove, -1f), (hands.RightHand, hands.RightGlove, 1f) })
+        // The bag rides along with the hands.
+        foreach (var (hand, glove, index) in new[] { (hands.RightHand, hands.RightGlove, 0), (hands.LeftHand, hands.LeftGlove, 1) })
         {
-            var at = eye.Position + Vector3.Transform(new Vector3(0.28f * side, -0.22f, -0.6f), eye.Rotation).ToDouble();
+            var at = GhostBodyComponent.HandAt(eye, index);
             Move(hand, at, eye.Rotation);
             Move(glove, at, eye.Rotation);
         }

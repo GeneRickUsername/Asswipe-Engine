@@ -76,3 +76,23 @@
     nearClip: 0.05
     farClip: 10000
     isActive: true
+
+# Any ghost as the server has it, and as other ghosts see it (GhostServerSystem). The floating hands are added by the viewer.
+- type: entity
+  id: GhostBody
+  components:
+  - type: NotPossessable
+  - type: GhostBody
+  - type: HandRig
+    reach: 100000
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.25, 0.25, 0.25]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.8, 0.9, 1.0]
+      colorB: [0.7, 0.8, 0.95]
+      colorC: [0.6, 0.7, 0.9]

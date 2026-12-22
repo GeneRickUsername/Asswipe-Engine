@@ -1,5 +1,7 @@
 using Arch.Core.Extensions;
+using Asswipe.Client.Components;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Admin;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Engine.Extensions;
@@ -24,7 +26,7 @@ namespace Asswipe.Client.Systems.Networking;
 /// Keeps this client's items where the server says (<see cref="ItemPlacementComponent"/>). The player's own moves happen here
 /// first, through the ordinary hand, holster and bag systems, which know nothing of the network: this system looks at where
 /// every item ended up, reports what the player moved, and puts it back if the server refuses. Items others move follow the
-/// server. An enemy steered by AI moves its items on each client by itself, and a ghost's hands are only here; both are left alone.
+/// server. An enemy steered by AI moves its items on each client by itself, so those are left alone.
 ///
 /// PostPhysics / 38: after the frame's grabs and drops, before held weapons (40), armor (41) and kits (42) are posed.
 /// </summary>
@@ -78,7 +80,9 @@ public sealed class ItemSyncSystem : EntitySystem
     private (Entity Body, int Index) _reportedHand = (Entity.Null, -1);
 
     private NetworkClock Clock => Core.NetworkMessageManager.Clock;
-    private Entity Me => _player.LocalPlayer;
+    /// <summary>The player's body, or its ghost.</summary>
+    private Entity Me => _player.LocalPlayer != Entity.Null ? _player.LocalPlayer : _me;
+    private Entity _me = Entity.Null;
 
     public override void RegisterSystem()
     {
@@ -108,6 +112,7 @@ public sealed class ItemSyncSystem : EntitySystem
             _reportedHand = (Entity.Null, -1);
             return;
         }
+        _me = AdminGhostSystem.Find(Core.World);
         SyncActiveHands();
         ReportGone();
         Look();
@@ -182,7 +187,8 @@ public sealed class ItemSyncSystem : EntitySystem
         for (int depth = 0; depth < 8 && place.Kind != PlacementKind.Floor; depth++)
         {
             if (!SkeletonHierarchy.IsAlive(place.Holder)) break;
-            if (!_local.TryGetValue(place.Holder, out var outer)) return place.Holder;
+            if (!_local.TryGetValue(place.Holder, out var outer))
+                return _me != Entity.Null && _me.Get<AdminGhostComponent>().Bag == place.Holder ? _me : place.Holder;
             place = outer;
         }
         return Entity.Null;
@@ -213,12 +219,19 @@ public sealed class ItemSyncSystem : EntitySystem
         else state.Astray = 0f;
 
         if (state.Pending != 0 || state.Settled && server.Revision <= state.Revision || server.Revision < state.WaitFor) return;
-        // Its holder hasn't arrived yet.
-        if (server.Kind != PlacementKind.Floor && !SkeletonHierarchy.IsAlive(server.Holder)) return;
+        if (server.Kind != PlacementKind.Floor && !SkeletonHierarchy.IsAlive(server.Holder))
+        {
+            // Its holder hasn't arrived yet, or is a ghost we can't see.
+            Detach(item);
+            state.Settled = false;
+            state.Seen = true;
+            if (!item.Has<CarriedUnseenComponent>()) AddComponent(item, new CarriedUnseenComponent());
+            return;
+        }
         _apply.Add(item);
     }
 
-    /// <summary>Moves its items without the server: an AI's body, or a ghost only this client has.</summary>
+    /// <summary>Moves its items without the server: an AI's body, or something only this client has.</summary>
     private static bool OwnWay(Entity body) => body != Entity.Null && (body.Has<AiComponent>() || !body.Has<NetworkIdComponent>());
 
     // ------------------------------------------------------------------ the player's moves
@@ -307,6 +320,7 @@ public sealed class ItemSyncSystem : EntitySystem
             state.Seen = true;
             state.Settled = there;
             if (!there) continue; // its body is still loading: again next frame
+            if (item.Has<CarriedUnseenComponent>()) RemoveComponent<CarriedUnseenComponent>(item);
             state.Applied = to;
             state.Revision = to.Revision;
             state.WaitFor = 0;
@@ -403,11 +417,15 @@ public sealed class ItemSyncSystem : EntitySystem
         state.Settled = false;
     }
 
-    /// <summary>A body is about to go. The server has dropped what it held, so that must not go with its hands.</summary>
+    /// <summary>
+    /// A body is about to go: what it held must not go with its hands, since the server dropped it, or the body only went out
+    /// of our sight. An item that goes leaves its slot or cell free.
+    /// </summary>
     private void OnLeaving(Entity entity)
     {
-        if (!entity.Has<HandsComponent>()) return;
+        if (!entity.Has<HandsComponent>() && !entity.Has<ItemPlacementComponent>()) return;
         Look();
+        if (_local.ContainsKey(entity)) Detach(entity);
         foreach (var item in _items)
             if (_local.TryGetValue(item, out var place) && place.Kind == PlacementKind.Hand && place.Holder == entity)
             {
