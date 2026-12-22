@@ -10,7 +10,8 @@ namespace Asswipe.Shared.Components.Body;
 /// (<see cref="Asswipe.Shared.Combat.PainRule"/>): the body is then in pain for a while, or knocked out. Low blood oxygen
 /// rolls too (every 10 s). There is no pain scale, only the three states: no pain, in pain (<see cref="PainLeft"/> seconds
 /// left), unconscious (<see cref="UnconsciousLeft"/> seconds left). NerveSystem keeps the timers and drives the reactions:
-/// the hands hold the hurt place while in pain, the muscle fades out in pain or unconscious, and a body that falls stays down
+/// the hands hold the hurt place while in pain, the muscle fades a little in pain (then the body goes down) and
+/// fades out unconscious, and a body that falls stays down
 /// until both are over.
 /// </summary>
 public struct NerveComponent : IComponent
@@ -22,9 +23,13 @@ public struct NerveComponent : IComponent
     [YamlIgnore] public float PainLeft;
     /// <summary>Seconds of being knocked out left.</summary>
     [YamlIgnore] public float UnconsciousLeft;
-    /// <summary>Seconds the body has been in pain or out cold without a break: its muscle ramps down over the
-    /// Constitution x 0.01 seconds after that starts.</summary>
-    [YamlIgnore] public float FailingElapsed;
+    /// <summary>Seconds spent knocked out: the muscle ramps down over the first Constitution x 0.01 of them.</summary>
+    [YamlIgnore] public float UnconsciousElapsed;
+    /// <summary>Seconds this pain takes to make the body give out (shorter the worse it is).</summary>
+    [YamlIgnore] public float PainFadeSeconds;
+    /// <summary>How far the pain has worn the body down, 0..1; at 1 it goes down.</summary>
+    [YamlIgnore] public float PainWeakness;
+    [YamlIgnore] public readonly bool PainGivenOut => InPain && PainWeakness >= 1f;
     /// <summary>Damage worth of pain from sources that are not hits (a fluid that hurts); NerveSystem rolls it as one blow.</summary>
     [YamlIgnore] public float PendingPain;
     /// <summary>Seconds to the next oxygen roll while the oxygen is under its line.</summary>

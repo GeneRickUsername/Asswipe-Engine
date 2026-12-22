@@ -233,12 +233,16 @@ public sealed class StumbleSystem : EntitySystem
             return false;
         }
 
-        bool weak = LimbConditionComponent.GainOf(entity) * RagdollComponent.ConsciousFactor(ragdoll.Consciousness) < 0.25f;
+        // Worn down by pain: it gives out, however well it is balanced.
+        bool givenOut = entity.Has<NerveComponent>() && entity.Get<NerveComponent>().PainGivenOut;
+        bool weak = givenOut || LimbConditionComponent.GainOf(entity) * RagdollComponent.ConsciousFactor(ragdoll.Consciousness) < 0.25f;
         if (!m.IsRecoverable || m.Strategy == BalanceStrategy.Collapsed || weak || !entity.Get<ActiveRagdollRigComponent>().Balancing)
         {
             LastStumbleLoss = weak ? "too weak" : $"collapsed: hips {m.PelvisHeightRatio:0.00} of standing, lean {m.PelvisTiltAngle:0}°, capture point {m.CaptureDistance:0.00} m out";
             EndBalance(entity);
             LoseStumble(ref reaction, ref ragdoll);
+            // Pain leaves it the strength to clutch and thrash on the floor.
+            if (givenOut) ragdoll.Muscle = MathF.Max(ragdoll.Muscle, ragdoll.Consciousness);
             return false;
         }
 
