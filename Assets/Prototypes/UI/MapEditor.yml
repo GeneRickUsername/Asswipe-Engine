@@ -1,5 +1,5 @@
 # Map Editor (Editor Selector > Map Editor). MapEditorSystem drives every named widget and builds the map live in the
-# world (MapSystem, no characters). Saves Assets/Maps/<id>.yml (format 2, see Asswipe.Shared/Maps/MapDocument.cs).
+# world (MapSystem, no characters). Saves Assets/Maps/<id>.yml (format 3, see Asswipe.Shared/Maps/MapDocument.cs).
 # Viewport: click to select, drag (left mouse) to move on the object's height plane, arrows / PageUp / PageDown nudge by
 # the grid, [ and ] turn 15 deg (Shift: 90), Tab cycles objects, F frames the selection, G changes the grid, Delete,
 # Ctrl+D duplicate, Ctrl+S save. Camera: RMB orbit, MMB pan, wheel zoom.

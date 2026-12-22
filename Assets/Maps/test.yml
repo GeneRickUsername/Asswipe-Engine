@@ -1,68 +1,45 @@
+# Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
+# component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
+meta: { format: 3, nextUid: 12 }
 entities:
 - proto: ""
   entities:
   - uid: 1
     components:
-    - type: Transform
-      position: [0, 0, 5]
+    - { type: Transform, position: [0, 0, 5] }
 - proto: PlayerEntity
   entities:
   - uid: 2
     components:
-    - type: Transform
-      position: [0, 3, 60]
+    - { type: Transform, position: [0, 3, 60] }
   - uid: 3
     components:
-    - type: Transform
-      position: [-5, 0, 70]
+    - { type: Transform, position: [-5, 0, 70] }
   - uid: 4
     components:
-    - type: Transform
-      position: [-2, 2, 80]
+    - { type: Transform, position: [-2, 2, 80] }
   - uid: 5
     components:
-    - type: Transform
-      position: [1, 4, 90]
+    - { type: Transform, position: [1, 4, 90] }
   - uid: 6
     components:
-    - type: Transform
-      position: [4, 6, 10]
+    - { type: Transform, position: [4, 6, 10] }
   - uid: 7
     components:
-    - type: Transform
-      position: [4, 6, 20]
-      scale: [3, 5, 2]
-
+    - { type: Transform, position: [4, 6, 20], scale: [3, 5, 2] }
 - proto: Light
   entities:
   - uid: 8
     components:
-    - type: Transform
-      position: [-16, 0, 10]
+    - { type: Transform, position: [-16, 0, 10] }
   - uid: 9
     components:
-    - type: Transform
-      position: [16, 0, 10]
-
+    - { type: Transform, position: [16, 0, 10] }
 - proto: LightSun
   entities:
   - uid: 10
     components:
-    - type: Transform
-      position: [0, 0, 10]
-      rotation: [0, 0, 0]
-  # - uid: 11
-  #   components:
-  #   - type: Transform
-  #     rotation: [0, 90, 0]
-
+    - { type: Transform, position: [0, 0, 10], rotation: [0, 0, 0] }
 - proto: Planet
   entities:
   - uid: 11
-
-# - proto: FrameReader
-#   entities:
-#   - uid: 13
-#     components:
-#     - type: Transform
-#       position: [0, 0, 0]

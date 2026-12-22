@@ -1,7 +1,7 @@
+using System.Collections;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
-using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Maps;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 using static Asswipe.Shared.YAML.PrototypeFileWriter;
@@ -9,33 +9,68 @@ using static Asswipe.Shared.YAML.PrototypeFileWriter;
 namespace Asswipe.Shared.Maps;
 
 /// <summary>
-/// Reads and writes <see cref="MapDocument"/> YAML. Reading goes through YamlDotNet with the project's type converters
-/// (vectors, quaternions, ProtoIds); writing is hand-formatted like the other editor writers (one flow mapping per object,
-/// invariant numbers) so saved maps diff cleanly.
+/// Reads and writes <see cref="MapDocument"/> YAML. Component overrides are kept as raw YAML values, so fields and
+/// components this code knows nothing about survive a load and save. Writing is hand-formatted (one flow mapping per
+/// component, groups and entities in uid order) so saved maps diff cleanly. Files without <c>meta</c> (format 1) load too.
 /// </summary>
 public static class MapSerializer
 {
-    private static readonly Lazy<IDeserializer> Deserializer = new(() =>
+    private sealed class FileData
     {
-        var builder = new DeserializerBuilder()
-            .WithNamingConvention(CamelCaseNamingConvention.Instance)
-            .IgnoreUnmatchedProperties();
-        foreach (var t in typeof(MapSerializer).Assembly.GetTypes()
-                     .Where(t => typeof(IYamlTypeConverter).IsAssignableFrom(t) && !t.IsInterface && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null))
-            builder.WithTypeConverter((IYamlTypeConverter)Activator.CreateInstance(t)!);
-        return builder.Build();
-    });
+        public MetaData? Meta { get; set; }
+        public List<GroupData>? Entities { get; set; }
+    }
 
-    private static readonly Lazy<ISerializer> RawSerializer = new(() => new SerializerBuilder().Build());
+    private sealed class MetaData
+    {
+        public int Format { get; set; }
+        public int NextUid { get; set; }
+    }
+
+    private sealed class GroupData
+    {
+        public string? Proto { get; set; }
+        public List<EntryData>? Entities { get; set; }
+    }
+
+    private sealed class EntryData
+    {
+        public int Uid { get; set; }
+        public List<Dictionary<string, object>>? Components { get; set; }
+    }
+
+    private static readonly Lazy<IDeserializer> Deserializer = new(() => new DeserializerBuilder()
+        .WithNamingConvention(CamelCaseNamingConvention.Instance)
+        .IgnoreUnmatchedProperties()
+        .Build());
 
     public static MapDocument Parse(string yaml)
     {
-        if (string.IsNullOrWhiteSpace(yaml)) return new MapDocument();
-        var doc = Deserializer.Value.Deserialize<MapDocument>(yaml) ?? new MapDocument();
-        doc.Meta ??= new MapInfo();
-        doc.Geometry ??= new(); doc.Lanes ??= new(); doc.Zones ??= new(); doc.Spawns ??= new(); doc.Props ??= new(); doc.Entities ??= new();
-        foreach (var p in doc.Props) p.Components ??= new();
-        foreach (var g in doc.Entities) { g.Entities ??= new(); foreach (var e in g.Entities) e.Components ??= new(); }
+        var doc = new MapDocument();
+        if (string.IsNullOrWhiteSpace(yaml)) return doc;
+        var file = Deserializer.Value.Deserialize<FileData>(yaml);
+        if (file == null) return doc;
+
+        int format = file.Meta?.Format ?? 1;
+        if (format == 2 || format > MapDocument.CurrentFormat)
+            throw new InvalidDataException($"Map format {format} is not supported (this build reads format {MapDocument.CurrentFormat}).");
+        doc.Format = format;
+
+        var used = new HashSet<int>();
+        var unnumbered = new List<MapEntity>();
+        foreach (var group in file.Entities ?? new())
+            foreach (var entry in group.Entities ?? new())
+            {
+                var e = new MapEntity { Uid = entry.Uid, Proto = group.Proto ?? string.Empty };
+                e.Components.AddRange(entry.Components ?? new());
+                doc.Entities.Add(e);
+                if (e.Uid <= 0) unnumbered.Add(e);
+                else if (!used.Add(e.Uid)) throw new InvalidDataException($"Two entities have uid {e.Uid}.");
+            }
+
+        doc.NextUid = Math.Max(Math.Max(1, file.Meta?.NextUid ?? 1), used.Count == 0 ? 1 : used.Max() + 1);
+        foreach (var e in unnumbered) e.Uid = doc.NextUid++;
+        doc.Entities.Sort((a, b) => a.Uid.CompareTo(b.Uid));
         return doc;
     }
 
@@ -61,88 +96,57 @@ public static class MapSerializer
     public static string Write(MapDocument doc)
     {
         var sb = new StringBuilder();
-        var m = doc.Meta;
-        sb.AppendLine("# Asswipe map (format 2). Sections: meta, geometry (static boxes), lanes (5-lane combat tracks), zones");
-        sb.AppendLine("# (free-roam tank-control boxes), spawns (Player / Enemy / Item), props (any prototype), entities (format-1 groups).");
-        sb.AppendLine("# Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll]; yaw is degrees about +Y.");
-        sb.AppendLine("meta:");
-        sb.AppendLine($"  format: {MapDocument.CurrentFormat}");
-        sb.AppendLine($"  name: {Quote(m.Name)}");
-        sb.AppendLine($"  author: {Quote(m.Author)}");
-        sb.AppendLine($"  description: {Quote(m.Description)}");
-        sb.AppendLine($"  mode: {Quote(m.Mode)}");
-        sb.AppendLine($"  killHeight: {F(m.KillHeight)}");
-
-        if (doc.Geometry.Count > 0)
+        sb.AppendLine($"# Asswipe map (format {MapDocument.CurrentFormat}): entities grouped by prototype, each with a uid unique in this map and the");
+        sb.AppendLine("# component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].");
+        sb.AppendLine($"meta: {{ format: {MapDocument.CurrentFormat}, nextUid: {doc.NextUid} }}");
+        sb.AppendLine("entities:");
+        foreach (var group in doc.Entities.OrderBy(e => e.Uid).GroupBy(e => e.Proto))
         {
-            sb.AppendLine("geometry:");
-            foreach (var b in doc.Geometry)
-                sb.AppendLine($"- {{ id: {Quote(b.Id)}, tag: {b.Tag}, position: {V(b.Position)}, rotation: {V(b.Rotation)}, size: {V(b.Size)}, color: {V4(b.Color)}, collide: {B(b.Collide)}, visible: {B(b.Visible)} }}");
-        }
-        if (doc.Lanes.Count > 0)
-        {
-            sb.AppendLine("lanes:");
-            foreach (var l in doc.Lanes)
-                sb.AppendLine($"- {{ id: {Quote(l.Id)}, position: {V(l.Position)}, yaw: {F(l.Yaw)}, laneCount: {l.LaneCount}, laneWidth: {F(l.LaneWidth)}, halfLength: {F(l.HalfLength)}{(l.EndMin != LaneEndMode.Auto ? $", endMin: {l.EndMin}" : "")}{(l.EndMax != LaneEndMode.Auto ? $", endMax: {l.EndMax}" : "")} }}");
-        }
-        if (doc.Zones.Count > 0)
-        {
-            sb.AppendLine("zones:");
-            foreach (var z in doc.Zones)
-                sb.AppendLine($"- {{ id: {Quote(z.Id)}, position: {V(z.Position)}, yaw: {F(z.Yaw)}, halfExtents: {V(z.HalfExtents)} }}");
-        }
-        if (doc.Spawns.Count > 0)
-        {
-            sb.AppendLine("spawns:");
-            foreach (var s in doc.Spawns)
-                sb.AppendLine($"- {{ id: {Quote(s.Id)}, kind: {s.Kind}, position: {V(s.Position)}, yaw: {F(s.Yaw)}, team: {s.Team}, prototype: {Quote(s.Prototype)} }}");
-        }
-        if (doc.Props.Count > 0)
-        {
-            sb.AppendLine("props:");
-            foreach (var p in doc.Props)
+            sb.AppendLine($"- proto: {Value(group.Key)}");
+            sb.AppendLine("  entities:");
+            foreach (var e in group)
             {
-                sb.AppendLine($"- id: {Quote(p.Id)}");
-                sb.AppendLine($"  proto: {Quote(p.Proto)}");
-                sb.AppendLine($"  position: {V(p.Position)}");
-                sb.AppendLine($"  rotation: {V(p.Rotation)}");
-                sb.AppendLine($"  scale: {V(p.Scale)}");
-                if (p.Components.Count > 0)
-                {
-                    sb.AppendLine("  components:");
-                    AppendIndented(sb, RawSerializer.Value.Serialize(p.Components), "  ");
-                }
+                sb.AppendLine($"  - uid: {e.Uid}");
+                if (e.Components.Count == 0) continue;
+                sb.AppendLine("    components:");
+                foreach (var c in e.Components)
+                    sb.AppendLine($"    - {Value(c)}");
             }
-        }
-        if (doc.Entities.Count > 0)
-        {
-            sb.AppendLine("entities:");
-            var raw = doc.Entities.Select(g => new Dictionary<string, object>
-            {
-                ["proto"] = g.Proto,
-                ["entities"] = g.Entities.Select(e => new Dictionary<string, object> { ["uid"] = e.Uid, ["components"] = e.Components }).ToList()
-            }).ToList();
-            AppendIndented(sb, RawSerializer.Value.Serialize(raw), string.Empty);
         }
         return sb.ToString();
     }
 
-    private static void AppendIndented(StringBuilder sb, string yaml, string indent)
+    private static string Value(object? value)
     {
-        foreach (var line in yaml.Replace("\r\n", "\n").Split('\n'))
-            if (line.Length > 0) sb.Append(indent).AppendLine(line);
+        switch (value)
+        {
+            case null: return "~";
+            case string s: return Scalar(s);
+            case IDictionary map:
+                return "{ " + string.Join(", ", map.Keys.Cast<object>().Select(k => $"{Value(k)}: {Value(map[k])}")) + " }";
+            case IEnumerable list:
+                return "[" + string.Join(", ", list.Cast<object>().Select(Value)) + "]";
+            default: return Scalar(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);
+        }
     }
 
-    private static string B(bool b) => b ? "true" : "false";
-    private static string V4(Vector4 v) => $"[{F(v.X)}, {F(v.Y)}, {F(v.Z)}, {F(v.W)}]";
+    private static string Scalar(string s)
+    {
+        bool word = s.Length > 0 && (char.IsAsciiLetter(s[0]) || s[0] == '_') && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.')
+                    && !string.Equals(s, "null", StringComparison.OrdinalIgnoreCase);
+        if (word || double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return s;
+        return Quote(s).Replace("\r", "\\r").Replace("\n", "\\n");
+    }
 
-    /// <summary>Peeks the name/format of a map without instantiating it (map lists).</summary>
+    /// <summary>Peeks a map without instantiating it (map lists).</summary>
     public static (string Name, int Format, int Objects, int PlayerSpawns, string Error) Summarize(string path)
     {
-        if (!TryLoad(path, out var doc, out string error)) return (Path.GetFileNameWithoutExtension(path), 0, 0, 0, error);
-        string name = string.IsNullOrWhiteSpace(doc.Meta.Name) ? Path.GetFileNameWithoutExtension(path) : doc.Meta.Name;
-        return (name, doc.Meta.Format, doc.ObjectCount, doc.SpawnsOf(SpawnKind.Player).Count(), string.Empty);
+        string fileName = Path.GetFileNameWithoutExtension(path);
+        if (!TryLoad(path, out var doc, out string error)) return (fileName, 0, 0, 0, error);
+        var settings = doc.Settings;
+        int players = doc.Entities.Count(e => e.GetOverride("SpawnPoint", "kind") is string kind
+            ? string.Equals(kind, nameof(SpawnKind.Player), StringComparison.OrdinalIgnoreCase)
+            : e.Proto == "PlayerSpawn");
+        return (string.IsNullOrWhiteSpace(doc.Name) ? fileName : doc.Name, doc.Format, doc.Entities.Count - (settings != null ? 1 : 0), players, string.Empty);
     }
-
-    internal static string Invariant(float v) => v.ToString(CultureInfo.InvariantCulture);
 }

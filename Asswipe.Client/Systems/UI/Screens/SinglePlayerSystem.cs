@@ -260,7 +260,7 @@ public sealed class SinglePlayerSystem : EntitySystem
         if (_network.IsConnected || _network.IsConnecting) _network.Disconnect();
 
         DropStandaloneMap();
-        if (!_maps.Load(mapId, spawnCharacters: true, out string error))
+        if (!_maps.Load(mapId, mapInit: true, out string error))
         {
             LastError = error;
             LogError(error);
