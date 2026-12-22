@@ -23,6 +23,8 @@ public struct MachineComponent : IComponent
     public float ViewFov, FrameMargin;
     /// <summary>Entity prototypes of its controls (each has a <see cref="MachineControlComponent"/>), spawned with it.</summary>
     public List<string> Controls;
+    /// <summary>Entity prototypes of its lamps and gauges (each has a <see cref="MachineIndicatorComponent"/>).</summary>
+    public List<string> Indicators;
     // Properties, not fields: replication sends every public field, and these belong to each side.
     [YamlIgnore] public bool ControlsSpawned { get; set; }
     /// <summary>One operator at a time.</summary>
@@ -49,6 +51,7 @@ public struct MachineComponent : IComponent
         ViewFov = 48f;
         FrameMargin = 1.15f;
         Controls = new List<string>();
+        Indicators = new List<string>();
         ControlsSpawned = false;
         Exclusive = true;
         Operator = Entity.Null;

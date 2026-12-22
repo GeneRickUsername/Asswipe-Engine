@@ -14,7 +14,19 @@
     pickRadius: 0.6
     panelNormal: [0.0, 0.6, 0.8]
     panelHalfSize: [0.82, 0.25]
-    controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob]
+    controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob, MachineConsoleReader]
+    indicators: [MachineConsoleArmedLamp, MachineConsoleGauge]
+  # One hand is enough: press button 1, then button 2 to arm, or press the reader while holding the console's key card (button 4 disarms), then pull the lever to fire "vend".
+  - type: Board
+    parts:
+    - { id: first, kind: Latch, in: [key_1, key_4], out: first }
+    - { id: second, kind: And, in: [first, key_2], out: second }
+    - { id: arm, kind: Or, in: [second, card], out: arm }
+    - { id: armed, kind: Latch, in: [arm, key_4], out: armed }
+    - { id: boost, kind: Amplifier, in: [lever], value: 2.0, out: boosted }
+    - { id: pulled, kind: Comparator, in: [boosted], value: 2.0, out: pulled }
+    - { id: go, kind: And, in: [armed, pulled], out: go }
+    - { id: vend, kind: Actuator, in: [go] }
   - type: Material
     slots:
     - type: Metal
@@ -69,6 +81,9 @@
     max: 35
     damping: 14
     grabStiffness: 200
+  - type: DoodadOutput
+    pin: lever
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.5 }]
 
 - type: entity
   id: MachineConsoleButton1
@@ -91,6 +106,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_1
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleButton2
@@ -113,6 +131,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_2
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleButton3
@@ -135,6 +156,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_3
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleButton4
@@ -157,6 +181,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_4
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleKnob
@@ -188,3 +215,104 @@
     scale: [0.1, 0.1, 0.1]
   - type: LoadMesh
     meshPath: "Assets/Models/cube.obj"
+
+
+# Lit while armed, and a needle for the boosted lever level (0 to 3; "vend" needs 2).
+- type: entity
+  id: MachineConsoleArmedLamp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.035, 0.035, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: armed
+    pivot: [0.29, 1.491, 0.322]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    onColor: [0.1, 1.0, 0.15]
+
+- type: entity
+  id: MachineConsoleGauge
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.008, 0.07, 0.004]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.9, 0.85]
+      colorB: [0.9, 0.9, 0.85]
+      colorC: [0.9, 0.9, 0.85]
+  - type: MachineIndicator
+    kind: Needle
+    net: boosted
+    pivot: [-0.05, 1.487, 0.321]
+    offset: [0.0, 0.028, -0.021]
+    axis: [0.0, 0.6, 0.8]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    minLevel: 0
+    maxLevel: 3
+    minAngle: 60
+    maxAngle: -60
+
+# The card reader, a flat dark slot left of the buttons, and the card it takes.
+- type: entity
+  id: MachineConsoleReader
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.02, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.015, 0.015, 0.02]
+      colorB: [0.015, 0.015, 0.02]
+      colorC: [0.015, 0.015, 0.02]
+  - type: MachineControl
+    id: reader
+    kind: Button
+    pivot: [-0.12, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [-0.12, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.05
+    min: 0
+    max: 0.006
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: MachineSlot
+    accepts: console_key
+    pin: card
+
+- type: entity
+  id: ConsoleKeyCard
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.085, 0.006, 0.054]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.7, 0.05]
+      colorB: [0.9, 0.7, 0.05]
+      colorC: [0.9, 0.7, 0.05]
+  - type: Item
+    size: Small
+  - type: FloorItem
+  - type: Token
+    kind: console_key
