@@ -10,6 +10,10 @@ using Asswipe.Shared.YAML;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Weapons;
 
 namespace Asswipe.Server;
 
@@ -25,6 +29,8 @@ public class ServerNetworkManager : EngineClass
 
     // Arch World reference (injected or assigned during server initialization)
     private NetManager? _netServer;
+    /// <summary>The admin password check; set from the command line or environment before <see cref="Start"/>.</summary>
+    public AdminGate Admins { get; set; } = new(null);
     private const int Port = 7777;
     private const string AppConnectionKey = "AsswipeEngine_Key";
 
@@ -78,8 +84,12 @@ public class ServerNetworkManager : EngineClass
         listener.PeerDisconnectedEvent += (peer, disconnectInfo) =>
         {
             Contacts.Forget(peer.Id);
+            // Its own character goes with it; anything it left or possessed stays in the world.
             if (_sessions.TryRemove(peer, out var session) && session.PlayerEntity.IsAlive())
-                _entity.DespawnReplicated(_maps, session.PlayerEntity);
+            {
+                if (session.PlayerEntity == session.SpawnedBody) _entity.DespawnReplicated(_maps, session.PlayerEntity);
+                else Release(session);
+            }
             LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
         };
 
@@ -97,6 +107,9 @@ public class ServerNetworkManager : EngineClass
         _message.Subscribe<PlayerInputMessage>(OnPlayerInput);
         _message.Subscribe<ParryContactMessage>(OnParryContact);
         _message.Subscribe<MachineInputMessage>(OnMachineInput);
+        _message.Subscribe<AdminLoginMessage>(OnAdminLogin);
+        _message.Subscribe<AdminSpawnMessage>(OnAdminSpawn);
+        _message.Subscribe<RoleRequestMessage>(OnRoleRequest);
 
         // 5. Handle LAN server discovery broadcasts
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
@@ -150,7 +163,7 @@ public class ServerNetworkManager : EngineClass
 
         player.Add(new InputAckComponent());
         NetEntity netEntity = _entity.RegisterReplicated(player);
-        session.PlayerEntity = player;
+        session.PlayerEntity = session.SpawnedBody = player;
         session.CameraEntity = netEntity;
         _message.SendMessage(_netServer!, session.Peer, new AssignedPlayerEntityMessage { NetEntityId = netEntity.Id }, DeliveryMethod.ReliableOrdered);
         LogInfo($"Spawned '{proto}' (NetId {netEntity.Id}) for {session.Peer.Address} at {site.Position}.");
@@ -174,6 +187,90 @@ public class ServerNetworkManager : EngineClass
         if (peer == null || !_sessions.TryGetValue(peer, out var session) || !session.PlayerEntity.IsAlive()) return;
         _core.SystemRegistry.GetSystem<Systems.MachineServerSystem>().Receive(session.PlayerEntity, input);
     }
+
+    private void OnAdminLogin(NetPeer? peer, AdminLoginMessage login)
+    {
+        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
+        session.IsAdmin = Admins.TryLogin(peer.Address.ToString(), login.Password);
+        LogInfo($"Admin login from {peer.Address}: {(session.IsAdmin ? "accepted" : "refused")}.");
+        _message.SendMessage(_netServer!, peer, new AdminStatusMessage { Admin = session.IsAdmin }, DeliveryMethod.ReliableOrdered);
+    }
+
+    private void OnAdminSpawn(NetPeer? peer, AdminSpawnMessage spawn)
+    {
+        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
+        if (!session.IsAdmin) { LogWarning($"Spawn refused: {peer.Address} is not an admin."); return; }
+        var at = new System.Numerics.Vector3(spawn.X, spawn.Y, spawn.Z);
+        if (!float.IsFinite(at.X) || !float.IsFinite(at.Y) || !float.IsFinite(at.Z)) return;
+        if (string.IsNullOrEmpty(spawn.Prototype) || _proto.TryGetEntityPrototype(spawn.Prototype) is not { } prototype) return;
+        if (prototype.Components.ContainsKey("CombatMovement"))
+        {
+            var character = _maps.SpawnCharacter(spawn.Prototype, at, 0f, playerControlled: false);
+            if (character.IsAlive()) _entity.RegisterReplicated(character);
+        }
+        else _entity.SpawnReplicated(_core.World, spawn.Prototype, at);
+        LogInfo($"Admin {peer.Address} spawned '{spawn.Prototype}' at {at}.");
+    }
+
+    private void OnRoleRequest(NetPeer? peer, RoleRequestMessage m)
+    {
+        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
+        switch (m.Request)
+        {
+            case RoleRequest.Ghost:
+            case RoleRequest.AdminGhost:
+                bool admin = m.Request == RoleRequest.AdminGhost;
+                if (admin && !session.IsAdmin) { Refuse(peer, "Admins only (adminlogin)."); return; }
+                Release(session);
+                Assign(peer, 0, admin ? PlayerRole.AdminGhost : PlayerRole.Ghost);
+                break;
+            case RoleRequest.Possess:
+                Possess(peer, session, m.Target);
+                break;
+            case RoleRequest.Respawn:
+                Release(session);
+                SpawnPlayer(session);
+                break;
+        }
+    }
+
+    private void Possess(NetPeer peer, ClientSession session, uint netId)
+    {
+        if (!_net.TryGetEntity(new NetEntity(netId), out var target) || !target.IsAlive() ||
+            !target.Has<TransformComponent>() || !target.Has<SpawnedFromComponent>() || target.Has<NotPossessableComponent>())
+        {
+            Refuse(peer, "That can't be possessed.");
+            return;
+        }
+        if (_sessions.Values.Any(other => other != session && other.PlayerEntity == target))
+        {
+            Refuse(peer, "Another player is in that.");
+            return;
+        }
+        Release(session);
+        if (!target.Has<InputAckComponent>()) target.Add(new InputAckComponent());
+        session.PlayerEntity = target;
+        session.CameraEntity = new NetEntity(netId);
+        Assign(peer, netId, PlayerRole.Body);
+        LogInfo($"{peer.Address} possessed NetId {netId}.");
+    }
+
+    /// <summary>The session stops steering; the body stays where it is.</summary>
+    private static void Release(ClientSession session)
+    {
+        var body = session.PlayerEntity;
+        session.PlayerEntity = Entity.Null;
+        if (!body.IsAlive()) return;
+        if (body.Has<CombatMovementComponent>()) body.Get<CombatMovementComponent>().Intent = default;
+        if (body.Has<CombatActionComponent>()) body.Get<CombatActionComponent>().Intent = default;
+        if (body.Has<FirearmComponent>()) body.Get<FirearmComponent>().Intent = default;
+    }
+
+    private void Assign(NetPeer peer, uint netId, PlayerRole role) =>
+        _message.SendMessage(_netServer!, peer, new AssignedPlayerEntityMessage { NetEntityId = netId, Role = role }, DeliveryMethod.ReliableOrdered);
+
+    private void Refuse(NetPeer peer, string reason) =>
+        _message.SendMessage(_netServer!, peer, new RoleRefusedMessage { Reason = reason }, DeliveryMethod.ReliableOrdered);
 
     /// <summary>
     /// The server's whole part in combat: the clients simulate it, and the server checks their numbers. Each parry a client
