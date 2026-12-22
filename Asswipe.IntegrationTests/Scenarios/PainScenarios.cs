@@ -102,6 +102,7 @@ public static class PainScenarios
         for (int i = 0; i < 3; i++) { Hold(); yield return null; }
         bool refused = !ActRules.CanAct(foe) && foe.Get<CombatActionComponent>().State == CombatActionState.Idle &&
             !Sys<HandsSystem>().SwitchHand(foe);
+        Report.Check("pain.cannot-press", !CirculationSystem.CanPressWound(foe), CirculationSystem.WhyCantPress(foe) ?? "can press");
         Report.Check("pain.cannot-act", refused, $"state {foe.Get<CombatActionComponent>().State}");
         // End the pain and let it get up.
         foe.Get<NerveComponent>().PainLeft = 0.2f;

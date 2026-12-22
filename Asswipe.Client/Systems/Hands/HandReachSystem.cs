@@ -8,6 +8,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Body;
 using Asswipe.Shared.Events.Hands;
 using Silk.NET.Maths;
 
@@ -74,6 +75,14 @@ public sealed class HandReachSystem : EntitySystem
             (actor.Get<TransformComponent>().Position - source.Owner.Get<TransformComponent>().Position).Length <= range);
     }
 
+    /// <summary>Hands busy reaching for gear can't block or parry.</summary>
+    [Event]
+    public void OnCanAct(Entity<HandReachComponent> ent, ref CanActEvent ev)
+    {
+        if (ev.Cancelled) return;
+        ev.Cancelled = ev.Kind == ActKind.Guard && ent.Comp.Busy;
+    }
+
     public bool Grab(Entity e, Entity item, PickupSource? source = null)
     {
         if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>() || !ActRules.CanAct(e)) return false;
@@ -87,7 +96,7 @@ public sealed class HandReachSystem : EntitySystem
                 HandsSystem.Held(HandsSystem.Active(e)) != Entity.Null) return false;
             duration = from.Action switch
             {
-                PickupAction.Open => 1f,
+                PickupAction.Open => item.Get<InventoryGridComponent>().OpenSeconds,
                 PickupAction.RemoveWear => item.Get<ContainerComponent>().RemoveSeconds,
                 _ when from.FromHand && from.Owner == e => Config(e).ReachSeconds,
                 _ => ItemRules.HandlingSeconds(item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Small)

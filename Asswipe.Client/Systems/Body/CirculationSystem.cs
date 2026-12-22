@@ -211,13 +211,18 @@ public sealed class CirculationSystem : EntitySystem
 
     /// <summary>
     /// Whether <paramref name="rig"/> can press on its wounds to slow the bleeding: alive, conscious enough, not dazed (a
-    /// knockout, concussion, coming round) and not in too much pain. No key, brain or clutch presses a wound otherwise.
+    /// knockout, concussion, coming round) and able to act, so not in pain. No key or brain presses a wound otherwise; a
+    /// clutch from pain still holds it a little.
     /// </summary>
     public static bool CanPressWound(Entity rig) => WhyCantPress(rig) == null;
 
     /// <summary>Why <paramref name="rig"/> can't press its wounds now ("unconscious", "dazed", "in too much pain",
     /// "dead"), or null when it can.</summary>
-    public static string? WhyCantPress(Entity rig)
+    public static string? WhyCantPress(Entity rig) =>
+        TooGoneToHold(rig) ?? (ActRules.CanAct(rig) ? null : "in too much pain");
+
+    /// <summary>Why not even a flinch could hold a wound: dead, out cold or dazed.</summary>
+    private static string? TooGoneToHold(Entity rig)
     {
         if (!SkeletonHierarchy.IsAlive(rig) || rig.Has<DeadComponent>()) return "dead";
         if (rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>() is { Dead: true } or { Dying: true }) return "dead";
@@ -283,7 +288,7 @@ public sealed class CirculationSystem : EntitySystem
                 if (worst != null && worst != held) { held = worst; c.Press = 0f; }
             }
         }
-        else if (!dead && rig.Has<NerveComponent>() && CanPressWound(rig))
+        else if (!dead && rig.Has<NerveComponent>() && TooGoneToHold(rig) == null)
         {
             var n = rig.Get<NerveComponent>();
             if (n.Clutch != ClutchHands.None && n.ClutchWeight > 0.3f && !string.IsNullOrEmpty(n.ClutchBone))

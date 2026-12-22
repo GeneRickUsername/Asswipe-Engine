@@ -15,18 +15,9 @@ public static class ItemRules
         _ => 3f,
     };
 
-    /// <summary>Seconds to open a bag: 1 to 2, by the bag's size.</summary>
-    public static float BagOpenSeconds(ItemSize bagSize) => bagSize switch
-    {
-        ItemSize.Small => 1f,
-        ItemSize.Medium => 1.5f,
-        _ => 2f,
-    };
-
-    /// <summary>Time to get an item: its own handling time, plus opening the bag when it is inside one (the only cost of
-    /// keeping it there).</summary>
-    public static float RetrieveSeconds(ItemSize item, ItemSize? inBag) =>
-        HandlingSeconds(item) + (inBag is ItemSize bag ? BagOpenSeconds(bag) : 0f);
+    /// <summary>Time to get an item: its own handling time, plus the bag's opening time when it is inside one (the only cost
+    /// of keeping it there).</summary>
+    public static float RetrieveSeconds(ItemSize item, float bagOpenSeconds = 0f) => HandlingSeconds(item) + bagOpenSeconds;
 
     /// <summary>Alt interaction needs free hands and, for something in the world, an arm's length.</summary>
     public static bool CanInteract(bool handsFull, float distance, float armLength) => !handsFull && distance <= armLength;

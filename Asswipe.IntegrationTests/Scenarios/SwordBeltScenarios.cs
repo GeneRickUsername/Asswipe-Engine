@@ -8,6 +8,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Skills;
+using Asswipe.Shared.Events.Body;
 using Silk.NET.Maths;
 using System.Collections;
 using System.Globalization;
@@ -209,6 +210,7 @@ public static class SwordBeltScenarios
         bool located = attached.Locate(source, sword, out var pos);
         var aim = picker.Resolve(player, pos + new Vector3D<double>(0, 2, 0), -Vector3.UnitY, true);
         bool started = HandReachSystem.Busy(player) && player.Get<HandReachComponent>().Duration == 1f;
+        Report.Check("reach.no-guard", !ActRules.CanAct(player, ActKind.Guard) && ActRules.CanAct(player), "reaching stops the guard, not the body");
         for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;
         Report.Check("belt.click", located && started && weapons.Held == sword && socket.Storage.Item == Entity.Null &&
             !OwnContest(), $"located {located}, started {started}, held {weapons.Held == sword}, {aim}");

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Events.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
@@ -85,7 +86,7 @@ public sealed class ParrySystem : EntitySystem
     {
         if (w.Kind is WeaponKind.Firearm or WeaponKind.Bow) return false;
         Entity target = hit.Target;
-        if (!target.Has<CombatActionComponent>() || !target.Has<TransformComponent>()) return false;
+        if (!target.Has<CombatActionComponent>() || !target.Has<TransformComponent>() || !ActRules.CanAct(target, ActKind.Guard)) return false;
         var cfg = Config(e);
         var defender = _damage.DefenderOf(target, out var guard, hit.Point.ToFloat());
         if (guard == null) return false;
