@@ -1,0 +1,42 @@
+# Which sound each game event makes. Leave one out and it is silent.
+- type: soundCues
+  id: Default
+  footstep: StepConcrete
+  land: Land
+  shot: ShotPistol
+  ammoShots:
+    Pistol9mm: ShotPistol
+    Rifle556: ShotRifle
+    Rifle762x39: ShotRifle
+    ShotgunSlug: ShotRifle
+    Arrow: BowRelease
+    CrossbowBolt: BowRelease
+  dryFire: GunClick
+  stepStarted:
+    RackSlide: SlideBack
+    PressCheck: SlideBack
+  stepDone:
+    EjectMagazine: MagazineOut
+    InsertMagazine: MagazineIn
+    RackSlide: SlideForward
+    SlideStop: SlideForward
+    ToggleSafety: GunClick
+    CockHammer: GunClick
+  swing: Swing
+  heavySwing: SwingHeavy
+  wounds:
+    Crushing: HitBlunt
+    Piercing: HitPierce
+    Hacking: HitCut
+  defenses:
+    Parried: Parry
+    Blocked: Block
+    GuardBroken: GuardBreak
+    None: Block
+  bodyImpact: BodySlam
+  itemPickup: ItemPickup
+  itemDrop: ItemDrop
+  controlPress: ButtonPress
+  controlRelease: ButtonRelease
+  controlDetent: Detent
+  itemVended: ItemDrop

@@ -1,0 +1,20 @@
+using System.Numerics;
+using Asswipe.Client.Audio.Acoustics;
+using Asswipe.Client.Audio.Mixing;
+using Asswipe.Shared.Prototypes.Audio;
+
+namespace Asswipe.Client.Systems.Audio;
+
+/// <summary>A sound playing in the world.</summary>
+public sealed class ActiveSound
+{
+    public required SoundPrototype Sound { get; init; }
+    public VoiceHandle Voice { get; internal set; }
+    public Vector3 Position { get; internal set; }
+    /// <summary>The entity it moves with, or <see cref="Entity.Null"/>.</summary>
+    public Entity Follow { get; init; } = Entity.Null;
+    /// <summary>Where on that entity (world axes).</summary>
+    public Vector3 Offset { get; init; }
+    public SourceAcoustics Acoustics { get; } = new();
+    internal double StartedAt, SolvedAt;
+}

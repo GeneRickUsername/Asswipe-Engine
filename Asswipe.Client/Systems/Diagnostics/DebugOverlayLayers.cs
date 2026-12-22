@@ -25,6 +25,8 @@ public enum DebugOverlayLayers
     /// <summary>Each armed fighter's blade as the contact test sees it (grip to tip, with its radius), lit red while it crosses another blade.</summary>
     Blades = 1 << 9,
     Click = 1 << 10,
-    All = Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades,
+    /// <summary>Where the sound rays bounce, and each playing sound's echoes.</summary>
+    Sound = 1 << 11,
+    All = Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades | Sound,
 }
 

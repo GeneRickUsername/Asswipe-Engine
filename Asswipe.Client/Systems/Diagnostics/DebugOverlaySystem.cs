@@ -4,6 +4,7 @@ using Asswipe.Shared.Components.UI;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Overlay;
 using Asswipe.Client.Systems.Animation;
+using Asswipe.Client.Systems.Audio;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Engine.Extensions;
@@ -34,6 +35,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     [Dependency] private BladeGeometrySystem _blades = default!;
     [Dependency] private SecondaryMotionSystem _secondary = default!;
     [Dependency] private WeaponDynamicsSystem _weaponDynamics = default!;
+    [Dependency] private SoundOverlay _soundOverlay = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Overlay;
     public override int Order => -10;
@@ -129,7 +131,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     public override void RegisterSystem()
     {
         RegisterSweepRadius();
-        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|blades|click|strikes|all|off]",
+        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|blades|click|strikes|sound|all|off]",
             "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
@@ -190,6 +192,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         if ((Layers & DebugOverlayLayers.Springs) != 0) DrawSprings(); else _springTrails.Clear();
         if ((Layers & DebugOverlayLayers.Strikes) != 0) DrawStrikeTargets();
         if ((Layers & DebugOverlayLayers.Blades) != 0) DrawBlades();
+        if ((Layers & DebugOverlayLayers.Sound) != 0) _soundOverlay.Draw(Pen);
     }
 
     private static readonly QueryDescription Fighters = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();

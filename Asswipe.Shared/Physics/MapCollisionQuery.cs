@@ -25,7 +25,8 @@ public sealed class MapCollisionQuery : IWorldQuery
         float best = maxDistance;
         Vector3 bestNormal = Vector3.Zero;
         bool found = false;
-        _world.Query(in Brushes, (ref MapBrushComponent b, ref TransformComponent t) =>
+        Entity surface = Entity.Null;
+        _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
         {
             if (!b.Collide) return;
             if (MapMath.RayBox(origin, dir, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f, best, out float d, out Vector3 n) && d <= best)
@@ -33,10 +34,11 @@ public sealed class MapCollisionQuery : IWorldQuery
                 best = d;
                 bestNormal = n;
                 found = true;
+                surface = e;
             }
         });
         if (!found) return false;
-        hit = new WorldHit { Distance = best, Normal = bestNormal };
+        hit = new WorldHit { Distance = best, Normal = bestNormal, Surface = surface };
         return true;
     }
 }

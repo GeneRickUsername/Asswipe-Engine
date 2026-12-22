@@ -1,0 +1,80 @@
+# How sound is traced and heard. Every field and its default: AcousticsPrototype.cs.
+- type: acoustics
+  id: Default
+  maxVoices: 32
+  masterVolume: 0.8
+  reverbGain: 0.7
+  # What a surface is made of when it has no AcousticSurface component: first by its look, then by its map tag.
+  defaultSurface: Soil
+  materialSurfaces:
+    Flesh: Flesh
+    Metal: Metal
+    Leather: Cloth
+    Wood: Wood
+    Plastic: Plastic
+  brushSurfaces:
+    Floor: Concrete
+    Wall: Concrete
+    Platform: Metal
+    Ramp: Metal
+    Cover: Wood
+    Trim: Wood
+
+# Surfaces. Triples are [low, mid, high]. absorption: share of the energy lost per bounce. scattering: 0 mirrors (clear
+# echoes), 1 scatters (a wash). transmissionLoss: dB lost going through `thickness` metres of it.
+- type: acousticMaterial
+  id: Concrete
+  absorption: [0.02, 0.03, 0.05]
+  scattering: 0.15
+  transmissionLoss: [38, 50, 60]
+  thickness: 0.2
+  footstep: StepConcrete
+  impact: ImpactStone
+
+- type: acousticMaterial
+  id: Metal
+  absorption: [0.05, 0.04, 0.03]
+  scattering: 0.1
+  transmissionLoss: [22, 34, 42]
+  thickness: 0.02
+  footstep: StepMetal
+  impact: ImpactMetal
+
+- type: acousticMaterial
+  id: Wood
+  absorption: [0.18, 0.1, 0.08]
+  scattering: 0.25
+  transmissionLoss: [15, 24, 30]
+  thickness: 0.05
+  footstep: StepWood
+  impact: ImpactWood
+
+- type: acousticMaterial
+  id: Plastic
+  absorption: [0.12, 0.08, 0.08]
+  scattering: 0.2
+  transmissionLoss: [12, 20, 28]
+  thickness: 0.02
+  impact: ImpactWood
+
+- type: acousticMaterial
+  id: Soil
+  absorption: [0.15, 0.4, 0.65]
+  scattering: 0.7
+  transmissionLoss: [45, 60, 75]
+  thickness: 0.3
+  footstep: StepSoil
+
+- type: acousticMaterial
+  id: Cloth
+  absorption: [0.1, 0.45, 0.7]
+  scattering: 0.5
+  transmissionLoss: [2, 5, 10]
+  thickness: 0.02
+
+- type: acousticMaterial
+  id: Flesh
+  absorption: [0.3, 0.5, 0.6]
+  scattering: 0.6
+  transmissionLoss: [20, 30, 40]
+  thickness: 0.2
