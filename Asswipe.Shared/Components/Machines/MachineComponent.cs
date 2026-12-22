@@ -21,6 +21,9 @@ public struct MachineComponent : IComponent
     public Vector2 PanelHalfSize;
     /// <summary>Operating camera: vertical field of view (degrees) and the air left around the panel (1.15 = 15 percent).</summary>
     public float ViewFov, FrameMargin;
+    /// <summary>Entity prototypes of its controls (each has a <see cref="MachineControlComponent"/>), spawned with it.</summary>
+    public string[] Controls;
+    [YamlIgnore] public bool ControlsSpawned;
     /// <summary>One operator at a time.</summary>
     public bool Exclusive;
 
@@ -36,6 +39,8 @@ public struct MachineComponent : IComponent
         PanelHalfSize = new Vector2(0.45f, 0.4f);
         ViewFov = 48f;
         FrameMargin = 1.15f;
+        Controls = Array.Empty<string>();
+        ControlsSpawned = false;
         Exclusive = true;
         Operator = Entity.Null;
     }

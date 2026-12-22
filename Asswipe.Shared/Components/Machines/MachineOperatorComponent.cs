@@ -1,8 +1,20 @@
-﻿namespace Asswipe.Shared.Components.Machines;
+﻿using System.Numerics;
+
+namespace Asswipe.Shared.Components.Machines;
 
 /// <summary>On a character while it operates a machine (added on entering, removed on leaving).</summary>
 public struct MachineOperatorComponent : IComponent
 {
     public Entity Machine;
-}
+    /// <summary>Where the cursor is on the panel: metres right and up from its middle.</summary>
+    public Vector2 Cursor;
+    /// <summary>The control under the cursor and the one held, or <see cref="Entity.Null"/>.</summary>
+    public Entity Hover, Grab;
+    /// <summary>The cursor and the control's value when it was taken hold of, so nothing jumps.</summary>
+    public Vector2 GrabCursor;
+    public float GrabValue;
+    /// <summary>Turning a knob: the cursor's last angle about it (degrees) and the turn so far.</summary>
+    public float GrabAngle, GrabTurn;
 
+    public MachineOperatorComponent() { Hover = Entity.Null; Grab = Entity.Null; }
+}

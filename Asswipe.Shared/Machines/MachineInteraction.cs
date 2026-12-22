@@ -52,6 +52,7 @@ public static class MachineInteraction
     {
         if (!character.IsAlive() || !character.Has<MachineOperatorComponent>()) return;
         var machine = character.Get<MachineOperatorComponent>().Machine;
+        MachineCursor.Release(ref character.Get<MachineOperatorComponent>());
         world.Remove<MachineOperatorComponent>(character);
         if (machine.IsAlive() && machine.Has<MachineComponent>())
         {

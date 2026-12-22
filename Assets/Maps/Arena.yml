@@ -42,41 +42,11 @@ props:
   position: [-16.638, 1.384, -1.35]
   rotation: [53.13, 90, 0]
   scale: [0.1, 0.1, 0.1]
-- id: "console1Lever"
-  proto: "MachineLeverHandle"
-  position: [-16.638, 1.384, -1.35]
-  rotation: [53.13, 90, 0]
-  scale: [0.1, 0.1, 0.1]
 - id: "console1Screen"
   proto: "MachinePlaceholderBox"
   position: [-16.654, 1.422, -0.4]
   rotation: [-36.87, 90, 0]
   scale: [0.6, 0.36, 0.02]
-- id: "console1Button1"
-  proto: "MachinePlaceholderBox"
-  position: [-16.578, 1.329, -0.82]
-  rotation: [-36.87, 90, 0]
-  scale: [0.05, 0.05, 0.03]
-- id: "console1Button2"
-  proto: "MachinePlaceholderBox"
-  position: [-16.578, 1.329, -0.91]
-  rotation: [-36.87, 90, 0]
-  scale: [0.05, 0.05, 0.03]
-- id: "console1Button3"
-  proto: "MachinePlaceholderBox"
-  position: [-16.578, 1.329, -1.0]
-  rotation: [-36.87, 90, 0]
-  scale: [0.05, 0.05, 0.03]
-- id: "console1Button4"
-  proto: "MachinePlaceholderBox"
-  position: [-16.578, 1.329, -1.09]
-  rotation: [-36.87, 90, 0]
-  scale: [0.05, 0.05, 0.03]
-- id: "console1Knob"
-  proto: "MachinePlaceholderBox"
-  position: [-16.688, 1.484, -0.95]
-  rotation: [-36.87, 90, 0]
-  scale: [0.08, 0.08, 0.04]
 - id: "sun"
   proto: "LightSun"
   position: [0, 20, 0]
