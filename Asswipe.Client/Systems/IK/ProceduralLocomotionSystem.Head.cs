@@ -45,10 +45,7 @@ public sealed partial class ProceduralLocomotionSystem
             if (string.Equals(source.Chains[i].EndEffectorBone, settings.Bone, StringComparison.Ordinal)) { chain = i; break; }
         if (chain < 0 || !bones.TryGetValue(settings.Bone, out var head) || !SkeletonHierarchy.IsAlive(head)) return;
 
-        // The head where the animated pose has it. Not the committed transforms: IK bones are warm-started from last
-        // frame's solve (AnimationEvaluationSystem.IkWarmStart), so reading them here would feed this frame's turn back
-        // into the next one and the head would wind up. Rotation in the solver's convention (local rotations up the
-        // hierarchy), so the target means what ApplySolvedRotations sets.
+        // Read the evaluated pose in the solver's rotation convention, before secondary IK.
         if (!PosedWorld(head, working, out Vector3D<double> headPos, out Quaternion headRot)) return;
 
         var spec = source.Chains[chain];

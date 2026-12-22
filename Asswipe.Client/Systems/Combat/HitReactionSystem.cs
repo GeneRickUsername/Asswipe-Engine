@@ -164,6 +164,12 @@ public sealed class HitReactionSystem : EntitySystem
             return HitReactionTier.Knockdown;
         }
 
+        // Ordinary hits transfer momentum even when the fighter stays on their feet.
+        // Ragdolls and parry contacts have their own impulse paths.
+        if (tier is HitReactionTier.None or HitReactionTier.Flinch && hit.Impulse > 0f
+            && (hit.Flags & (HitFlags.Contact | HitFlags.FlinchOnly)) == 0 && target.Has<CombatMovementComponent>())
+            target.Get<CombatMovementComponent>().PendingHitVelocity += SafeNormalize(hit.Direction) * _stumble.KnockbackSpeed(target, hit.Impulse);
+
         switch (tier)
         {
             case HitReactionTier.Flinch:

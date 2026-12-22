@@ -12,9 +12,7 @@ namespace Asswipe.Systems.IK;
 /// <summary>
 /// Three-joint chains (hip-knee-ankle, shoulder-elbow-wrist) are solved in closed form by
 /// <see cref="FabrikSolver.SolveTwoBone"/>, and written back with a twist that puts the middle joint's hinge axis on the
-/// solved bend-plane normal. There are no pole vectors: a fixed-plane hinge decides the bend plane from its own axis, and
-/// any other limit keeps the plane of the animated pose, so the pose is a function of the target, the joint constraints and
-/// the pose layer alone. Nothing carries over from the previous frame, so there is no drift and no second solution to flip into.
+/// solved bend-plane normal. Explicit poles guide the bend when the joint permits it.
 /// </summary>
 public sealed partial class FABRIKSolverSystem
 {
@@ -129,9 +127,7 @@ public sealed partial class FABRIKSolverSystem
             _tbPositions[0] = _positions[0];
             _tbPositions[1] = _positions[1];
             _tbPositions[2] = _positions[2];
-            float turn = spec.AvoidTurn;
-            result = FabrikSolver.SolveTwoBone(_tbPositions, _tbLengths, wrist, settings, avoid, spec.Tolerance, out bendNormal, ref turn);
-            spec.AvoidTurn = turn;
+            result = FabrikSolver.SolveTwoBone(_tbPositions, _tbLengths, wrist, settings, avoid, spec.Tolerance, out bendNormal);
             if (result == FabrikSolver.Result.Skipped) return;
             LimitSource(wrist, ref bendNormal);
 

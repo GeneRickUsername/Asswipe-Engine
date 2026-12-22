@@ -181,6 +181,16 @@ public sealed class ParrySystem : EntitySystem
             _ => ParryDeflect.Aside,
         };
         Vector3 kickDir = ParryMath.KickDirection(hint, dir, left * sideSign, up);
+        // Use the same contact frame for both springs, material damage and the report.
+        // A rail can be a proxy hit on the arm, so only use its actual blade geometry.
+        Vector3 normal = onWeapon ? Vector3.Zero : hit.Normal;
+        if (onWeapon && _blades.TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
+            normal = BladeGeometrySystem.BladeNormal(bladeA, bladeB, dir);
+        if (ParryMath.TryContact(dir, normal, out var recoil, out float incidence))
+        {
+            kickDir = recoil;
+            closing *= incidence;
+        }
         bool atkLeft = CombatRules.LeftLimb(atk.Limb);
         var atkSpring = _contact.SpringOf(e, w, atk.Limb);
         bool defLeft = guardBone.EndsWith(".L", StringComparison.Ordinal);
@@ -211,11 +221,7 @@ public sealed class ParrySystem : EntitySystem
             }
             CombatRules.Enter(ref a, CombatActionState.Recovery, recoverFor);
         }
-        // A good parry on the defender's weapon sends the attacker's weapon back along the normal of the blade at the hit.
-        Vector3 atkKick = ex.AttackerKick;
-        if (ex.Parried && onWeapon && _blades.TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
-            atkKick = BladeGeometrySystem.BladeNormal(bladeA, bladeB, dir) * atkKick.Length();
-        _dynamics.Kick(e, atkLeft, atkSpring, atkKick);
+        _dynamics.Kick(e, atkLeft, atkSpring, ex.AttackerKick);
         _dynamics.Kick(target, defLeft, defSpring, ex.DefenderKick);
         float recovery = _dynamics.TimeToLine(e, atkLeft);
 

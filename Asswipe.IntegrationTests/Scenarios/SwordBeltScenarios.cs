@@ -49,7 +49,8 @@ public static class SwordBeltScenarios
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, HandsComponent>(), (Entity e) =>
         {
             if (HandsComponent.UnarmedOf(e).Id == "Claws") { if (bug == Entity.Null) bug = e; }
-            else if (foe == Entity.Null) foe = e;
+            // The draw-only training dummy starts with a sword already in hand.
+            else if (foe == Entity.Null && !e.Get<AiComponent>().DrawOnly) foe = e;
         });
         Report.Check("bodies", player != Entity.Null && foe != Entity.Null && bug != Entity.Null,
             $"player {player.Id}, foe {foe.Id}, bug {bug.Id}");

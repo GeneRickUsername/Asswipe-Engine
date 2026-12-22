@@ -212,6 +212,7 @@ public sealed class EditorViewport
         if (e.Has<ProceduralLocomotionComponent>()) _owner.RemoveComponent<ProceduralLocomotionComponent>(e);
         if (e.Has<AnimationSneakComponent>()) _owner.RemoveComponent<AnimationSneakComponent>(e);
         if (e.Has<AnimationFightComponent>()) _owner.RemoveComponent<AnimationFightComponent>(e);
+        if (e.Has<SecondaryMotionComponent>()) _owner.RemoveComponent<SecondaryMotionComponent>(e);
         if (e.Has<PlayerComponent>()) _owner.RemoveComponent<PlayerComponent>(e);
         if (e.Has<CombatMovementComponent>())
             _owner.RemoveComponent<CombatMovementComponent>(e);

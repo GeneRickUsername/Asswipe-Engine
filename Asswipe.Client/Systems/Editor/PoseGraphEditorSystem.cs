@@ -37,8 +37,7 @@ namespace Asswipe.Client.Systems.Editor;
 /// <para><b>Sequences.</b> Click a character (or its name) to pick the start, Shift+click to pick the end. The quickest
 /// path between them (least total time, <see cref="PoseGraph.TryFindPath"/>) is highlighted and played on the stage
 /// character to the left of the graph, phase by phase as the game plays it (<see cref="PoseGraph.BuildTimeline"/>): each
-/// move's windup, strike and recovery, a link cutting the recovery at <see cref="CombatActionSystem.LinkPoint"/> with the
-/// same crossfade (<see cref="AttackAnimationSystem.TransitionTime"/>), and back to rest at the end. A marker runs along
+/// move sampled from its authored timeline, and back to rest at the end. A marker runs along
 /// the edge being played. With only a start picked, the stage plays that move on its own.</para>
 ///
 /// <para>The graph is read from the prototypes every time it is built (Reload rebuilds it), so it follows Combat/Weapons/<id>.yml
@@ -49,8 +48,6 @@ namespace Asswipe.Client.Systems.Editor;
 public sealed partial class PoseGraphEditorSystem : EntitySystem
 {
     [Dependency] private UiScreenSystem _screens = default!;
-    [Dependency] private AnimationEvaluationSystem _evaluation = default!;
-    [Dependency] private AttackAnimationSystem _attackAnim = default!;
     [Dependency] private ClinchSystem _clinch = default!;
 
     public const string ScreenId = "PoseGraphEditor";
@@ -306,8 +303,6 @@ public sealed partial class PoseGraphEditorSystem : EntitySystem
         DespawnDummy();
         if (_floor.IsAlive()) DespawnEntity(_floor);
         _floor = Entity.Null;
-        _carry.Clear();
-        _lastSeg.Clear();
         foreach (var l in _nodeLabels) if (l.IsAlive()) l.Get<WidgetComponent>().Visible = false;
     }
 

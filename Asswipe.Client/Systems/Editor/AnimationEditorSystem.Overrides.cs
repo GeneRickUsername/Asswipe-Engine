@@ -251,7 +251,7 @@ public sealed partial class AnimationEditorSystem
             e.Pole = DefaultPole(e);
             SetStatus($"'{e.Bone}' chain bends toward its pole vector. Move it with the gizmo ('Gizmo on pole') or the table.");
         }
-        _chainsDirty = true;
+        _overridesDirty = true;
         _uiDirty = true;
     }
 
@@ -261,7 +261,7 @@ public sealed partial class AnimationEditorSystem
         var e = _effectors.FirstOrDefault(x => x.Bone == bone);
         if (e == null) return false;
         e.Pole = pole;
-        _chainsDirty = true;
+        _overridesDirty = true;
         _uiDirty = true;
         return true;
     }
@@ -321,16 +321,8 @@ public sealed partial class AnimationEditorSystem
         _overridesDirty = false;
         if (!SkeletonHierarchy.IsAlive(_preview) || !_preview.Has<AnimationComponent>()) return;
 
-        var proto = new PosePrototype
-        {
-            ID = WorkingPoseId,
-            Skeleton = _previewPrototype,
-            BlendDuration = 0.01f,
-            HandL = _handL,
-            HandR = _handR
-        };
-        proto.Bones.AddRange(OverrideEntries());
-        _poses.Register(proto);
+        _workingPose = BuildEditorPose(WorkingPoseId, _resnapStage == 0);
+        _poses.Register(_workingPose);
 
         ref var anim = ref _preview.Get<AnimationComponent>();
         anim.CurrentPose = WorkingPoseId;
@@ -559,7 +551,7 @@ public sealed partial class AnimationEditorSystem
     private void BuildPoleProps(Effector e)
     {
         _props.Add(new PropertyTable.Row("Pole vector", () => e.Pole.HasValue ? "yes (the middle joint bends toward it)" : "no",
-            _ => { e.Pole = e.Pole.HasValue ? null : DefaultPole(e); _chainsDirty = true; }));
+            _ => { e.Pole = e.Pole.HasValue ? null : DefaultPole(e); _overridesDirty = true; }));
         if (!e.Pole.HasValue) return;
         foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
         {

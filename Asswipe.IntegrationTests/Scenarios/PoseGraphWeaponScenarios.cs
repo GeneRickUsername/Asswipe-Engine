@@ -1,6 +1,9 @@
 using System.Collections;
 using Arch.Core;
 using Arch.Core.Extensions;
+using System.Numerics;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Shared.Engine;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.UI.Screens;
@@ -30,6 +33,24 @@ public static class PoseGraphWeaponScenarios
         for (int i = 0; i < 30; i++) yield return null;
 
         var stage = ed.StageActor;
+        var guard = ed.Graph.Node("Guard_1SwordN")!;
+        var actor = ed.Actors[guard.Index];
+        var baked = Sys<AnimationEvaluationSystem>().GetBakedPoses(actor)!;
+        var pose = baked.Get(guard.Move!.Pose)!;
+        var map = SkeletonHierarchy.BoneMap(actor);
+        int checkedBones = 0;
+        float worst = 0f;
+        for (int i = 0; i < pose.Bones.Length; i++)
+        {
+            string bone = baked.Skeleton.Names[i];
+            if (pose.Mask[i] < 1f || !RigPoseMath.IsUpperBodyAndHips(bone)) continue;
+            var rotation = map[bone].Get<TransformComponent>().Rotation;
+            float dot = Quaternion.Dot(Quaternion.Normalize(rotation), Quaternion.Normalize(pose.Bones[i].Rotation));
+            worst = MathF.Max(worst, 1f - MathF.Abs(dot));
+            checkedBones++;
+        }
+        Report.Check("guard.matches", checkedBones > 0 && pose.SolvedEffectors > 0 && worst < 1e-6f,
+            $"{checkedBones} authored bones, worst rotation error {worst}");
         var drawn = Sys<HeldWeaponViewSystem>().Placed(stage);
         Report.Check("sword.in-hand", drawn.Any(p => p.Weapon == "Sword" && p.Where == HeldWeaponViewSystem.Where.InHand),
             string.Join(", ", drawn.Select(p => $"{p.Weapon}:{p.Where}")));

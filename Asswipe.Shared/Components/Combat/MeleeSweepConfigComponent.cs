@@ -17,6 +17,8 @@ public struct MeleeSweepConfigComponent : IComponent
     /// <summary>Bare-handed blows hit by closing speed (off: nominal speed).</summary>
     public bool UnarmedVelocityDamage = true;
     public float UnarmedMinDamageScale = 0.1f, UnarmedMaxDamageScale = 2.5f;
+    /// <summary>Maximum armed contact speed as a multiple of authored swing speed, limiting discontinuities.</summary>
+    public float MaxWeaponSpeedRatio = 2f;
     /// <summary>How much of the closing speed still counts when the collider's normal disagrees with the blow.</summary>
     public float GlanceNormalShare = 0.35f;
     /// <summary>How much of a bare-handed limb's length behind the fist/foot is swept (0 = whole limb, 0.5 = half).</summary>

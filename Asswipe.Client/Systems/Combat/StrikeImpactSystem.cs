@@ -134,18 +134,17 @@ public sealed class StrikeImpactSystem : EntitySystem
         return (closing, nominal, scale);
     }
 
-    /// <summary>Sets the blow's mass so its momentum is the contact impulse, and scales its damage by the effective mass.</summary>
+    /// <summary>Sets the effective mass for impulse only. Damage follows closing speed.</summary>
     public void ApplyContactImpulse(Entity e, AttackDefinition atk, in CharacterRayHit hit, ref DamageInput input, CombatWeaponPrototype w)
     {
         var cfg = Config(e);
         if (!cfg.PhysicalStrikes) return;
-        float m1 = StrikeMass(e, atk, out float reference) * MathF.Max(0f, w.StrikeMassScale);
+        float m1 = StrikeMass(e, atk, out _) * MathF.Max(0f, w.StrikeMassScale);
         float m2 = StruckMass(hit.Target, hit.Bone, hit.Collider.Zone);
         float reduced = m1 * m2 / MathF.Max(cfg.MinMassKg, m1 + m2);
         float v = MathF.Max(cfg.MinSpeed, input.VelocityMps);
         float impulse = (1f + Math.Clamp(cfg.Restitution, 0f, 1f)) * reduced * v * MathF.Max(0f, cfg.ImpulseScale);
         input.MassKg = impulse / v;
-        input.BaseDamage *= Math.Clamp(MathF.Sqrt(m1 / MathF.Max(cfg.MinMassKg, reference)), cfg.MinDamageScale, cfg.MaxDamageScale);
         LastContact = (m1, m2, impulse);
     }
 }

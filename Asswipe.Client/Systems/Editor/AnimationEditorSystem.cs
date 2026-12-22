@@ -27,15 +27,15 @@ namespace Asswipe.Client.Systems.Editor;
 ///
 /// <para>Loads any entity prototype with a mesh into a preview at <see cref="PreviewOrigin"/>, with its own orbit
 /// camera, and turns the prototype's IK chains (<see cref="FabrikChainSourceComponent"/>) into editable
-/// <em>effectors</em>. Effectors are stored rig-relative (metres, root rotation frame) and written into the preview's
-/// chain targets every frame, so FABRIKSolverSystem solves towards them live. Effectors can be added on any bone,
+/// <em>effectors</em>. Rig-relative targets are baked into the preview using the same solver as saved poses.
+/// Effectors can be added on any bone,
 /// selected from the list or by clicking their screen marker, dragged in the camera plane or nudged.</para>
 ///
 /// <para>A pose is two things the animator sets by hand: <em>bone overrides</em> (any bone, picked in the list or by
 /// clicking its joint, turned with the gizmo or typed in; see AnimationEditorSystem.Overrides.cs) and <em>effector
-/// chains</em> (IK targets, each with an optional pole vector for its elbow or knee). The overrides become a working pose
+/// chains</em> (IK targets, each with an optional pole vector for its elbow or knee). Both become a working pose
 /// in the <see cref="PoseCache"/> that the preview's <see cref="AnimationComponent"/> plays, AnimationEvaluationSystem
-/// re-seeds rest + that pose every frame and FABRIK solves the effectors on top. "Save pose" writes exactly the overrides
+/// evaluates the baked pose from rest each frame. "Save pose" writes exactly the overrides
 /// and the chains (never the bones the IK moved) as a <see cref="PosePrototype"/> YAML into <c>Assets/Prototypes/Poses</c>
 /// and registers it, so running rigs pick it up at once (their bake solves the same chains).</para>
 ///
@@ -113,7 +113,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     private int _selected = -1;
     private int _boneIndex;
     private int _hops = DefaultHops;
-    private bool _chainsDirty;
+    private PosePrototype? _workingPose;
     private int _resnapStage; // 2 = clear chains this frame, 1 = snap to the un-IK'd pose next frame
     private readonly List<string> _protoIds = new();
     private int _protoIndex;
@@ -170,8 +170,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 UpdateDrag();
                 UpdateGizmo();
                 UpdateBonePick();
-                if (_overridesDirty) RebuildWorkingPose();
-                WriteChainTargets();
+                if (_overridesDirty || TargetsChanged()) RebuildWorkingPose();
             }
         }
 
@@ -331,6 +330,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (_preview.Has<ProceduralLocomotionComponent>()) RemoveComponent<ProceduralLocomotionComponent>(_preview);
         if (_preview.Has<AnimationSneakComponent>()) RemoveComponent<AnimationSneakComponent>(_preview);
         if (_preview.Has<AnimationFightComponent>()) RemoveComponent<AnimationFightComponent>(_preview);
+        if (_preview.Has<SecondaryMotionComponent>()) RemoveComponent<SecondaryMotionComponent>(_preview);
         if (!_preview.Has<AnimationComponent>()) AddComponent(_preview, new AnimationComponent());
         ref var anim = ref _preview.Get<AnimationComponent>();
         anim.Graph = default;
@@ -430,7 +430,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
         _selected = _effectors.Count > 0 ? 0 : -1;
         _boneIndex = _effectors.Count > 0 ? Math.Max(0, _boneNames.IndexOf(_effectors[0].Bone)) : 0;
-        _chainsDirty = true;
+        _overridesDirty = true;
         _rigReady = true;
         SetStatus($"{_previewPrototype}: {_boneNames.Count} bones, {_effectors.Count} effectors");
         _uiDirty = true;
@@ -445,6 +445,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
 
     private void ApplyPoseEffectors(PosePrototype pose)
     {
+        _resnapStage = 0;
         _effectors.Clear();
         foreach (var e in pose.Effectors)
         {
@@ -463,66 +464,49 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             });
         }
         _selected = _effectors.Count > 0 ? 0 : -1;
-        _chainsDirty = true;
+        _overridesDirty = true;
     }
 
-    /// <summary>Rebuilds the preview's chain list from the enabled effectors, then writes their world targets every frame.</summary>
-    private void WriteChainTargets()
+    // A drag, typed value or nudge can change an effector without changing its chain.
+    // Compare authored inputs only. Never sample solved transforms to decide whether to bake.
+    private bool TargetsChanged()
     {
-        if (_resnapStage > 0 || !_preview.Has<FabrikChainSourceComponent>()) return;
-
-        ref var source = ref _preview.Get<FabrikChainSourceComponent>();
-        if (_chainsDirty || source.Chains == null)
+        if (_workingPose == null) return true;
+        var targets = _workingPose.Effectors;
+        int index = 0;
+        if (_resnapStage == 0)
         {
-            var chains = new List<FabrikChainSpec>(_effectors.Count);
             foreach (var e in _effectors)
             {
                 if (!e.Enabled) continue;
-                bool hasSource = !string.IsNullOrWhiteSpace(e.SourceBone);
-                var spec = new FabrikChainSpec
-                {
-                    EndEffectorBone = e.Bone,
-                    SourceBone = hasSource ? e.SourceBone : string.Empty,
-                    MaxChainLength = hasSource ? 0 : Math.Max(1, e.ParentHops),
-                    HoldSource = hasSource && e.HoldSource,
-                    Iterations = 16,
-                    Tolerance = 0.0005f,
-                    TargetRotation = Quaternion.Identity,
-                    HasTargetRotation = e.UseRotation,
-                    ResolvedEntities = new List<Entity>(8)
-                };
-                // The effector's own bones (source bone or hops, held source) always win: they are what the user picked
-                // here and what the saved pose bakes with. They used to be replaced by the prototype's chain for the same
-                // bone, so editing a hand's or foot's source bone or hops did nothing. A chain authored in the IK
-                // Constraints Editor for this bone still lends its solver tuning (soft reach, socket, wrist limit).
-                foreach (var authored in _authoredChains)
-                {
-                    if (authored.EndEffectorBone != e.Bone) continue;
-                    FabrikChainSpec.CopyTuning(authored, ref spec);
-                    break;
-                }
-                chains.Add(spec);
+                if (index >= targets.Count) return true;
+                var saved = targets[index++];
+                if (e.Local != saved.Target || e.Pole != saved.Pole ||
+                    (e.UseRotation ? e.Rotation : (Quaternion?)null) != saved.Rotation) return true;
             }
-            source.Chains = chains;
-            _chainsDirty = false;
         }
+        return index != targets.Count;
+    }
 
-        var frame = PoseAuthoring.GetRigFrame(_preview);
-        int c = 0;
-        foreach (var e in _effectors)
+    private PosePrototype BuildEditorPose(string id, bool includeTargets)
+    {
+        var effectors = _effectors.Where(e => e.Enabled).Select(e => new PoseEffectorEntry
         {
-            if (!e.Enabled) continue;
-            if (c >= source.Chains.Count) break;
-            var spec = source.Chains[c];
-            spec.TargetPosition = frame.ToWorld(e.Local);
-            // Effector rotations are stored in the rig frame; the solver wants world.
-            spec.HasTargetRotation = e.UseRotation;
-            spec.TargetRotation = e.UseRotation ? Quaternion.Normalize(Quaternion.Concatenate(e.Rotation, frame.Rotation)) : Quaternion.Identity;
-            spec.HasPole = e.Pole.HasValue;
-            spec.PolePosition = e.Pole is { } pole ? frame.ToWorld(pole) : default;
-            source.Chains[c] = spec;
-            c++;
-        }
+            Bone = e.Bone,
+            SourceBone = e.SourceBone,
+            ParentHops = e.ParentHops,
+            HoldSource = e.HoldSource && e.SourceBone.Length > 0,
+            Target = e.Local,
+            Rotation = e.UseRotation ? e.Rotation : null,
+            Pole = e.Pole
+        });
+
+        // Only what the animator set: the overridden bones and the chains. The bones the chains move are solved again
+        // wherever the pose is baked, so capturing them would only freeze this preview's IK result into the file.
+        var pose = PoseAuthoring.BuildFromOverrides(id, _previewPrototype, OverrideEntries(), includeTargets ? effectors : null);
+        pose.HandL = _handL;
+        pose.HandR = _handR;
+        return pose;
     }
 
     /// <summary>Two-frame reset: drop IK for one evaluation, then snap every effector onto its bone in the plain pose.</summary>
@@ -530,8 +514,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
     {
         if (_resnapStage == 2)
         {
-            if (_preview.Has<FabrikChainSourceComponent>())
-                _preview.Get<FabrikChainSourceComponent>().Chains = new List<FabrikChainSpec>();
+            _overridesDirty = true;
             _resnapStage = 1;
         }
         else if (_resnapStage == 1)
@@ -543,7 +526,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 e.Rotation = BoneRigRotation(e.Bone, frame);
             }
             _resnapStage = 0;
-            _chainsDirty = true;
+            _overridesDirty = true;
             _uiDirty = true;
         }
     }
@@ -646,13 +629,13 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 SetStatus($"Removed effector '{_effectors[_selected].Bone}'.");
                 _effectors.RemoveAt(_selected);
                 _selected = Math.Min(_selected, _effectors.Count - 1);
-                _chainsDirty = true;
+                _overridesDirty = true;
                 break;
 
             case "anim:effector-toggle":
                 if (!HasSelection()) break;
                 _effectors[_selected].Enabled = !_effectors[_selected].Enabled;
-                _chainsDirty = true;
+                _overridesDirty = true;
                 break;
 
             case "anim:effector-snap":
@@ -671,7 +654,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                     // Turning it on starts from where the bone is now, so nothing jumps.
                     if (!e.UseRotation) e.Rotation = BoneRigRotation(e.Bone, PoseAuthoring.GetRigFrame(_preview));
                     e.UseRotation = !e.UseRotation;
-                    _chainsDirty = true;
+                    _overridesDirty = true;
                     SetStatus(e.UseRotation ? $"'{e.Bone}' now follows its effector's rotation too." : $"'{e.Bone}' effector is position-only.");
                 }
                 break;
@@ -760,7 +743,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         });
         _selected = _effectors.Count - 1;
         _selectedOverride = -1;
-        _chainsDirty = true;
+        _overridesDirty = true;
         SetStatus($"Added effector '{bone}' ({_hops} parent hops). Drag its marker to pose.");
     }
 
@@ -793,7 +776,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         _effectors.Clear();
         _effectors.AddRange(made);
         _selected = _effectors.Count > 0 ? 0 : -1;
-        _chainsDirty = true;
+        _overridesDirty = true;
         _resnapStage = 2; // placed on the pose as it is without any IK (no leftover effectors pulling it), next frames
         SetStatus($"{made.Count} effectors, one per chain, from the current pose. Save to keep them.");
         return made.Count;
@@ -824,7 +807,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (i < 0) return;
         var e = _effectors[_selected];
         var frame = PoseAuthoring.GetRigFrame(_preview);
-        if (!e.UseRotation) { e.Rotation = BoneRigRotation(e.Bone, frame); e.UseRotation = true; _chainsDirty = true; }
+        if (!e.UseRotation) { e.Rotation = BoneRigRotation(e.Bone, frame); e.UseRotation = true; _overridesDirty = true; }
         Quaternion world = Quaternion.Concatenate(e.Rotation, frame.Rotation);
         world = Gizmo.Turn(world, i, axis[1] == '-' ? -TurnStep : TurnStep);
         e.Rotation = Quaternion.Normalize(Quaternion.Concatenate(world, Quaternion.Inverse(frame.Rotation)));
@@ -936,7 +919,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         e.Local = frame.ToLocal(pos);
         if (Gizmo.Active is TransformGizmo.Handle.RotateX or TransformGizmo.Handle.RotateY or TransformGizmo.Handle.RotateZ)
         {
-            if (!e.UseRotation) { e.UseRotation = true; _chainsDirty = true; }
+            if (!e.UseRotation) { e.UseRotation = true; _overridesDirty = true; }
             e.Rotation = Quaternion.Normalize(Quaternion.Concatenate(rot, Quaternion.Inverse(frame.Rotation)));
         }
         _uiDirty = true;
@@ -1041,22 +1024,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
             return;
         }
 
-        var effectors = _effectors.Where(e => e.Enabled).Select(e => new PoseEffectorEntry
-        {
-            Bone = e.Bone,
-            SourceBone = e.SourceBone,
-            ParentHops = e.ParentHops,
-            HoldSource = e.HoldSource && e.SourceBone.Length > 0,
-            Target = e.Local,
-            Rotation = e.UseRotation ? e.Rotation : null,
-            Pole = e.Pole
-        });
-
-        // Only what the animator set: the overridden bones and the chains. The bones the chains move are solved again
-        // wherever the pose is baked, so capturing them would only freeze this preview's IK result into the file.
-        var pose = PoseAuthoring.BuildFromOverrides(id, _previewPrototype, OverrideEntries(), effectors);
-        pose.HandL = _handL;
-        pose.HandR = _handR;
+        var pose = BuildEditorPose(id, true);
         // A strike pose: the band its striking limbs are in, those limbs and their offsets, and the strike distance.
         pose.Strike = CaptureStrike();
 
@@ -1429,7 +1397,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         if (!HasSelection()) return;
         var e = _effectors[_selected];
         _props.Add(new PropertyTable.Row("Bone", () => e.Bone, _ => { }, SetText: t => false));
-        _props.Add(new PropertyTable.Row("Enabled", () => e.Enabled ? "yes" : "no", _ => { e.Enabled = !e.Enabled; _chainsDirty = true; }));
+        _props.Add(new PropertyTable.Row("Enabled", () => e.Enabled ? "yes" : "no", _ => { e.Enabled = !e.Enabled; _overridesDirty = true; }));
         foreach (var (axis, unit) in new[] { ("X", Vector3.UnitX), ("Y", Vector3.UnitY), ("Z", Vector3.UnitZ) })
         {
             _props.Add(new PropertyTable.Row($"Position {axis}", () => $"{Vector3.Dot(e.Local, unit):0.000} m",
@@ -1440,7 +1408,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         {
             if (!e.UseRotation && _rigReady) e.Rotation = BoneRigRotation(e.Bone, PoseAuthoring.GetRigFrame(_preview));
             e.UseRotation = !e.UseRotation;
-            _chainsDirty = true;
+            _overridesDirty = true;
         }));
         foreach (var (axis, unit) in new[] { ("pitch", Vector3.UnitX), ("yaw", Vector3.UnitY), ("roll", Vector3.UnitZ) })
         {
@@ -1449,8 +1417,8 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 v => SetEuler(e, unit, v)));
         }
         _props.Add(new PropertyTable.Row("Chain hops", () => e.SourceBone.Length > 0 ? "(source bone)" : e.ParentHops.ToString(),
-            d => { e.SourceBone = string.Empty; e.ParentHops = Math.Clamp(e.ParentHops + d, 1, 16); _chainsDirty = true; },
-            v => { e.SourceBone = string.Empty; e.ParentHops = Math.Clamp((int)MathF.Round(v), 1, 16); _chainsDirty = true; }));
+            d => { e.SourceBone = string.Empty; e.ParentHops = Math.Clamp(e.ParentHops + d, 1, 16); _overridesDirty = true; },
+            v => { e.SourceBone = string.Empty; e.ParentHops = Math.Clamp((int)MathF.Round(v), 1, 16); _overridesDirty = true; }));
         _props.Add(new PropertyTable.Row("Source bone", () => e.SourceBone.Length > 0 ? e.SourceBone : "(hops)",
             d =>
             {
@@ -1460,17 +1428,17 @@ public sealed partial class AnimationEditorSystem : EntitySystem
                 int i = chain.IndexOf(e.SourceBone);
                 i = Math.Clamp(i < 0 ? (d > 0 ? 0 : -1) : i + d, -1, chain.Count - 1);
                 e.SourceBone = i < 0 ? string.Empty : chain[i];
-                _chainsDirty = true;
+                _overridesDirty = true;
             },
             SetText: t =>
             {
                 if (!_boneLookup.ContainsKey(t)) return false;
                 e.SourceBone = t;
-                _chainsDirty = true;
+                _overridesDirty = true;
                 return true;
             }));
         _props.Add(new PropertyTable.Row("Hold source", () => e.SourceBone.Length == 0 ? "(needs a source bone)" : e.HoldSource ? "yes (only the bones below it turn)" : "no (it turns too)",
-            _ => { e.HoldSource = !e.HoldSource; _chainsDirty = true; }));
+            _ => { e.HoldSource = !e.HoldSource; _overridesDirty = true; }));
         BuildPoleProps(e);
         _propIndex = Math.Clamp(_propIndex, 0, Math.Max(0, _props.Count - 1));
     }
@@ -1483,7 +1451,7 @@ public sealed partial class AnimationEditorSystem : EntitySystem
         euler += axis * (degrees - Vector3.Dot(euler, axis));
         euler *= MathF.PI / 180f;
         e.Rotation = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(euler.Y, euler.X, euler.Z));
-        if (!e.UseRotation) { e.UseRotation = true; _chainsDirty = true; }
+        if (!e.UseRotation) { e.UseRotation = true; _overridesDirty = true; }
     }
 
     /// <summary>Names of a bone's ancestors, nearest first.</summary>

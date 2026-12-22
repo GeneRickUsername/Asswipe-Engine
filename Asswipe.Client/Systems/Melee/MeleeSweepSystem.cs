@@ -255,6 +255,15 @@ public sealed class MeleeSweepSystem : EntitySystem
         input.Wound = atk.Wound ?? w.Wound;
         if (_tipVelocity.TryGetValue(e, out var motion)) input.Motion = motion;
         input = input.WithDirection(facing);
+        if (w.Kind != WeaponKind.Unarmed && !w.IsRanged)
+        {
+            input.IsMelee = true; // Includes a piercing point on an otherwise edged weapon.
+            float nominal = MathF.Max(cfg.MinNominalSpeed, w.SwingSpeed);
+            float speed = _tipVelocity.ContainsKey(e)
+                ? _impact.ClosingSpeed(hit, motion, facing, cfg.GlanceNormalShare)
+                : input.VelocityMps;
+            input.ApplySwingSpeed(speed, nominal, cfg.MaxWeaponSpeedRatio);
+        }
         if (w.Kind == WeaponKind.Unarmed && w.DamageType is DamageType.Unarmed or DamageType.Blunt && cfg.UnarmedVelocityDamage)
         {
             // Claws and other natural weapons are weapons; fists and feet hit by how fast they meet the limb.

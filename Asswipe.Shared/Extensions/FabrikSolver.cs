@@ -44,7 +44,8 @@ public static class FabrikSolver
         float tolerance,
         ReadOnlySpan<FabrikJointLimit> limits = default,
         Vector3 rootReference = default,
-        bool distributeBend = false)
+        bool distributeBend = false,
+        Vector3? pole = null)
     {
         int n = positions.Length;
         if (n < 2 || lengths.Length < n - 1 || !IsFinite(target))
@@ -86,6 +87,10 @@ public static class FabrikSolver
             return Vector3.Distance(positions[n - 1], target) <= tolerance ? Result.Reached : Result.MaxIterations;
         }
 
+        // Collinear FABRIK passes cannot create a bend. Seed only the joint, leaving
+        // the actual forward pass to enforce the chain's constraints.
+        if (pole is { } hint && n >= 3 && IsFinite(hint))
+            PoleBend.Seed(positions, lengths, target, hint);
         PreBendHinges(positions, limits);
 
         for (int iter = 0; iter < iterations; iter++)
@@ -654,14 +659,6 @@ public static class FabrikSolver
     public static Result SolveTwoBone(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, in TwoBoneSettings s,
         ReadOnlySpan<Capsule> avoid, float tolerance, out Vector3 bendNormal)
     {
-        float turn = 0f;
-        return SolveTwoBone(positions, lengths, target, s, avoid, tolerance, out bendNormal, ref turn);
-    }
-
-    /// <param name="avoidTurn">In: last frame's capsule-avoidance turn (radians) for this limb; out: this frame's.</param>
-    public static Result SolveTwoBone(Span<Vector3> positions, ReadOnlySpan<float> lengths, Vector3 target, in TwoBoneSettings s,
-        ReadOnlySpan<Capsule> avoid, float tolerance, out Vector3 bendNormal, ref float avoidTurn)
-    {
         bendNormal = Vector3.UnitX;
         if (positions.Length != 3 || lengths.Length < 2 || !IsFinite(target)) return Result.Skipped;
         float l1 = lengths[0], l2 = lengths[1];
@@ -699,12 +696,11 @@ public static class FabrikSolver
         float h = MathF.Sqrt(MathF.Max(0f, l1 * l1 - a * a));
 
         float turn = 0f;
-        if (avoid.Length > 0 && (avoidTurn != 0f || Penetration(root, axis, side, a, h, reach, avoid, s.LimbRadius) > 0f))
+        if (avoid.Length > 0 && (Penetration(root, axis, side, a, h, reach, avoid, s.LimbRadius) > 0f))
         {
-            turn = TurnOutOfCapsules(root, axis, side, a, h, reach, avoid, s.LimbRadius, avoidTurn);
+            turn = TurnOutOfCapsules(root, axis, side, a, h, reach, avoid, s.LimbRadius);
             side = Vector3.Transform(side, Quaternion.CreateFromAxisAngle(axis, turn));
         }
-        avoidTurn = turn;
 
         positions[1] = root + axis * a + side * h;
         positions[2] = root + axis * reach;
@@ -822,47 +818,17 @@ public static class FabrikSolver
         return worst;
     }
 
-    /// <summary>Most the avoidance turn eases back toward the plain pole side per solve (radians).</summary>
-    public const float AvoidRelaxPerSolve = 6f * MathF.PI / 180f;
-
-    /// <summary>
-    /// Most the avoidance turn may swing per solve to get clear (radians). When a limb has to go round to the other side
-    /// of the head or torso, it takes a few frames to get there (brushing the capsule on the way) instead of popping.
-    /// </summary>
-    public const float AvoidEscapePerSolve = 8f * MathF.PI / 180f;
-
-    /// <summary>
-    /// Turn of the bend side about the root-to-target line that keeps both bones out of every capsule, continuing from
-    /// last frame's turn (<paramref name="previousTurn"/>): when that is blocked, the nearest clear angle on either side
-    /// of it (5 deg steps, then refined); when it is clear, it eases back toward the pole's own side by at most
-    /// <see cref="AvoidRelaxPerSolve"/>, as far as stays clear. The elbow therefore slides around the torso instead of
-    /// jumping between the two ways round. When nothing clears, the least-penetrating turn is used.
-    /// </summary>
-    private static float TurnOutOfCapsules(Vector3 root, Vector3 axis, Vector3 side, float a, float h, float reach, ReadOnlySpan<Capsule> avoid, float pad, float previousTurn)
+    // Search both sides of the current pole for the nearest clear bend.
+    private static float TurnOutOfCapsules(Vector3 root, Vector3 axis, Vector3 side, float a, float h, float reach, ReadOnlySpan<Capsule> avoid, float pad)
     {
         const float step = 5f * MathF.PI / 180f;
         float Depth(float angle, ReadOnlySpan<Capsule> caps) =>
             Penetration(root, axis, Vector3.Transform(side, Quaternion.CreateFromAxisAngle(axis, angle)), a, h, reach, caps, pad);
 
-        float prev = float.IsFinite(previousTurn) ? WrapPi(previousTurn) : 0f;
-        if (Depth(prev, avoid) <= 0f)
+        float bestAngle = 0f, bestDepth = Depth(0f, avoid);
+        for (int k = 1; k <= 36; k++)
         {
-            if (prev == 0f) return 0f;
-            float goal = MathF.Abs(prev) <= AvoidRelaxPerSolve ? 0f : prev - MathF.Sign(prev) * AvoidRelaxPerSolve;
-            if (Depth(goal, avoid) <= 0f) return goal;
-            float clearAt = prev, blockedAt = goal;
-            for (int it = 0; it < 10; it++)
-            {
-                float m = 0.5f * (clearAt + blockedAt);
-                if (Depth(m, avoid) <= 0f) clearAt = m; else blockedAt = m;
-            }
-            return clearAt;
-        }
-
-        float bestAngle = prev, bestDepth = Depth(prev, avoid);
-        for (int k = 1; k <= 72; k++)
-        {
-            float up = prev + k * step, down = prev - k * step;
+            float up = k * step, down = -up;
             float du = Depth(up, avoid), dd = Depth(down, avoid);
             if (du <= 0f || dd <= 0f)
             {
@@ -874,19 +840,12 @@ public static class FabrikSolver
                     float m = 0.5f * (clearAt + blockedAt);
                     if (Depth(m, avoid) <= 0f) clearAt = m; else blockedAt = m;
                 }
-                return Escape(prev, clearAt);
+                return clearAt;
             }
             if (du < bestDepth) { bestDepth = du; bestAngle = up; }
             if (dd < bestDepth) { bestDepth = dd; bestAngle = down; }
         }
-        return Escape(prev, bestAngle);
-    }
-
-    private static float Escape(float prev, float wanted)
-    {
-        float move = WrapPi(wanted - prev);
-        if (prev != 0f && MathF.Abs(move) > AvoidEscapePerSolve) move = MathF.Sign(move) * AvoidEscapePerSolve;
-        return WrapPi(prev + move);
+        return bestAngle;
     }
 
     public static Quaternion FromToRotation(Vector3 from, Vector3 to)

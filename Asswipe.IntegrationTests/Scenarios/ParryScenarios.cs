@@ -239,7 +239,11 @@ public static class ParryScenarios
         for (int i = 0; i < 60; i++) yield return null;
         var p = Player;
         Entity foe = Entity.Null;
-        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) => { if (foe == Entity.Null) foe = e; });
+        // This exercise requires a jaw-aimed cross. The arena also contains a creature whose swipe has Aim=None.
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) =>
+        {
+            if (foe == Entity.Null && !e.Get<AiComponent>().DrawOnly && HandsComponent.UnarmedOf(e).Id == fists.ID) foe = e;
+        });
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null || p == Entity.Null) yield break;
         foe.Remove<AiComponent>();
@@ -263,6 +267,9 @@ public static class ParryScenarios
         for (float t = 0; t < 1.5f; t += ScenarioApp.LastDelta) { Hold(p, spot, yaw); Hold(foe, foeSpot, yaw + MathF.PI); FoeInGuard(); yield return null; }
         int parriesBefore = combat.ParryCount;
         int stumblesBefore = Sys<HitReactionSystem>().HitStumbles;
+        // Exercise the defended branch of the real roll. The first d20s are 2, 10, 19
+        // so a move-selection draw before the opposed roll still leaves a defended strike.
+        foe.Get<CombatActionComponent>().Random = new SharedRandom(1433);
         foe.Get<CombatActionComponent>().Intent.Heavy = true;
         var states = new System.Text.StringBuilder();
         var trace = new System.Text.StringBuilder();
@@ -402,11 +409,12 @@ public static class ParryScenarios
             $"parries {combat.ParryCount - bladeBefore}, edge on edge, parried {bp.Parried}, the foe's blade knocked off its line {bladeOff}");
         {
             var hs = Sys<BladeGeometrySystem>().HitShapesOf(foe);
-            var edge = hs.FirstOrDefault(h => h.Name == "Edge");
-            var pommel = hs.FirstOrDefault(h => h.Name == "Pommel");
-            Report.Check("shapes.world", hs.Count == 2 && edge.Damage == DamageType.Blade && pommel.Damage == DamageType.Blunt
-                && Vector3.Distance(edge.A, edge.B) > 0.5f && pommel.A == pommel.B,
-                $"the drawn sword's hit shapes: {hs.Count} (edge {Vector3.Distance(edge.A, edge.B):0.00} m {edge.Damage} r {edge.Radius:0.00}, pommel {pommel.Damage} r {pommel.Radius:0.00} at a point)");
+            var definition = combat.Proto.TryIndex<WeaponDefinitionPrototype>("Sword")!;
+            bool matches = hs.Count == definition.HitShapes.Count && definition.HitShapes.All(shape =>
+                hs.Any(h => h.Name == shape.Name && h.Damage == shape.Damage && h.Radius == shape.Radius
+                    && (h.A == h.B) == shape.IsPoint));
+            Report.Check("shapes.world", matches && hs.Any(h => h.Damage == DamageType.Blade && Vector3.Distance(h.A, h.B) > 0.5f)
+                && hs.Any(h => h.A == h.B), $"drawn sword shapes {hs.Count}, authored {definition.HitShapes.Count}, match {matches}");
         }
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");
 

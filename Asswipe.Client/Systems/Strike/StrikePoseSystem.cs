@@ -98,9 +98,13 @@ public sealed class StrikePoseSystem : EntitySystem
                 if (i >= 0 && i < w.Moves.Count && StrikeOf(w, w.Moves[i]) is { Limb: AttackLimb.FootL or AttackLimb.FootR } && !_pickPool.Contains(i)) _pickPool.Add(i);
         if (_pickPool.Count == 0)
             foreach (int i in candidates)
-                // One attack button: every node in the pool (windups included) is a candidate, whatever the button.
                 if (i >= 0 && i < w.Moves.Count) _pickPool.Add(i);
         if (_pickPool.Count == 0) return -1;
+        // An explicit heavy press loads a windup if the current graph offers one.
+        if (!down && input == MoveInput.Heavy && _pickPool.Any(i => w.Moves[i].Stage == PoseStage.Windup))
+            _pickPool.RemoveAll(i => w.Moves[i].Stage != PoseStage.Windup);
+        if (!down && input == MoveInput.Light && _pickPool.Any(i => w.Moves[i].Stage == PoseStage.Strike))
+            _pickPool.RemoveAll(i => w.Moves[i].Stage != PoseStage.Strike);
 
         // Distance first: the moves made for where the opponent is (in their range window, and near their strike
         // distance). None: the ones whose strike distance is nearest.

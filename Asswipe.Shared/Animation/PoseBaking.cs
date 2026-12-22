@@ -140,7 +140,8 @@ public static class PoseBaking
         Vector3 target = effector.Target / s;
         float total = FabrikSolver.MeasureLengths(positions, _lengths);
         if (total <= FabrikSolver.Epsilon) return false;
-        FabrikSolver.Solve(positions, _lengths.AsSpan(0, c - 1), target, 48, 1e-5f * MathF.Max(1f, total), limits);
+        FabrikSolver.Solve(positions, _lengths.AsSpan(0, c - 1), target, 48, 1e-5f * MathF.Max(1f, total), limits,
+            pole: effector.Pole / s);
         if (effector.Pole is { } pole && PoseMath.IsFinite(pole)) FabrikSolver.ApplyPole(positions, pole / s);
 
         // Write back as local rotations (positions never change, so bone lengths stay exact).

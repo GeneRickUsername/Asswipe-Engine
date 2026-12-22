@@ -131,8 +131,6 @@ public struct FabrikChainSpec
 
     // Cached chain entities from Source/Root (0) to End-Effector (N-1), linked by ParentComponent.
     [YamlDotNet.Serialization.YamlIgnore] public bool IsResolved;
-    /// <summary>Last frame's body-avoidance turn of the bend plane (radians), so the limb keeps to the side it was on.</summary>
-    [YamlDotNet.Serialization.YamlIgnore] public float AvoidTurn;
     [YamlDotNet.Serialization.YamlIgnore] public List<Entity> ResolvedEntities;
 }
 

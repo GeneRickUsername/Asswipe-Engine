@@ -136,10 +136,8 @@ public sealed class WeaponDynamicsSystem : EntitySystem
     public void Kick(Entity e, bool left, WeaponSpringProfile profile, Vector3 deltaV)
     {
         var b = Get(e, left, profile);
-        // No second-order spring any more: a drawn blade is a physics body, and a bare limb is knocked by the ragdoll
-        // (ParrySystem). A weapon with no body yet takes no knock.
-        if (!b.HasPhys) return;
-        _bepu.AddVelocity(b.Phys.Handle, deltaV, Vector3.Zero);
+        if (b.HasPhys) _bepu.AddVelocity(b.Phys.Handle, deltaV, Vector3.Zero);
+        else b.Offset.Kick(deltaV);
         b.Knocked = true;
         b.Idle = 0f;
     }

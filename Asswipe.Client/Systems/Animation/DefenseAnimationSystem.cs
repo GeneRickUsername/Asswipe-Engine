@@ -22,7 +22,7 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed class DefenseAnimationSystem : EntitySystem
 {
-    [Dependency] private CombatActionSystem _combatSystem = default!;
+
     [Dependency] private BladeGeometrySystem _blades = default!;
 
     /// <summary>Last block pose applied to the player (tests, debug): what and its weight.</summary>
@@ -61,6 +61,12 @@ public sealed class DefenseAnimationSystem : EntitySystem
         bool arm = a.Defense == AutoDefense.Intercept;
         bool left = a.DefendSide > 0f;
         string limb = arm ? (left ? cfg.HandLeftBone : cfg.HandRightBone) : (left ? cfg.FootLeftBone : cfg.FootRightBone);
+        Vector3 blade = default;
+        if (arm && _blades.TryGripBlade(rig, out var weaponHand, out var gripBlade) && gripBlade.Length() > cfg.MinBladeLength)
+        {
+            limb = weaponHand;
+            blade = gripBlade;
+        }
         var t = rig.Get<TransformComponent>();
         Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, t.Rotation));
         Vector3 ahead = -a.DefendDirection;
@@ -70,37 +76,7 @@ public sealed class DefenseAnimationSystem : EntitySystem
         Vector3 target = arm
             ? meet + up * cfg.ForearmHandRise + ahead * cfg.ForearmHandForward
             : meet - up * cfg.ShinFootDrop + ahead * cfg.ShinFootForward;
-        // A weapon in the hand parries with its blade, not the hand: the hand goes back along the blade so the middle of it
-        // lies across the blow's line at the meeting point (the blade's direction is the posed forearm's, as the contact
-        // test takes it).
-        float bladeLength = arm ? _combatSystem.GuardBladeLength(rig) : 0f;
-        bool bladeAim = false;
-        Vector3 bladeBack = Vector3.Zero;
-        if (bladeLength > cfg.MinBladeLength && _blades.TryBladeSegment(rig, out var bladeGrip, out var bladeTip, out _, out _))
-        {
-            // Where the weapon was drawn last frame: its middle goes on the blow, whatever the hand's turn.
-            bladeBack = (bladeTip - bladeGrip) * cfg.BladeMidpoint;
-            bladeAim = true;
-        }
-        else if (bladeLength > cfg.MinBladeLength)
-        {
-            var allBones = SkeletonHierarchy.BoneMap(rig);
-            string forearm = left ? cfg.ForearmLeftBone : cfg.ForearmRightBone;
-            if (allBones.TryGetValue(limb, out var handBone) && allBones.TryGetValue(forearm, out var foreBone))
-            {
-                var h = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, handBone, ev.WorkingBones));
-                var f = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, foreBone, ev.WorkingBones));
-                Vector3 along = (h - f).ToFloat();
-                if (along.LengthSquared() > 1e-6f && float.IsFinite(along.X + along.Y + along.Z))
-                {
-                    bladeBack = Vector3.Normalize(along) * (bladeLength * cfg.BladeMidpoint);
-                    bladeAim = true;
-                }
-            }
-        }
-        // The blade crosses the blow along the direction the guard worked out, not whichever way the forearm happens to point.
-        if (arm && a.DefendBlade.LengthSquared() > 0.5f && bladeLength > cfg.MinBladeLength) { bladeBack = a.DefendBlade * (bladeLength * cfg.BladeMidpoint); bladeAim = true; }
-        if (bladeAim) target = meet - bladeBack;
+
         if (!arm)
         {
             float h = Vector3.Dot(target - t.Position.ToFloat(), up);
@@ -115,26 +91,25 @@ public sealed class DefenseAnimationSystem : EntitySystem
             Vector3D<double> from = RigPoseMath.ToWorld(rig, posed);
             Vector3D<double> to = new(target.X, target.Y, target.Z);
             var spec = chains[i];
-            spec.TargetPosition = from + (to - from) * w;
-            spec.HasTargetRotation = false;
-            // Turn the hand so the blade lies along the crossing direction (as drawn, from the weapon's own placement).
-            if (arm && a.DefendBlade.LengthSquared() > 0.5f && _blades.TryBladeSegment(rig, out var drawnGrip, out var drawnTip, out _, out _))
+            if (blade != Vector3.Zero)
             {
-                Vector3 now = drawnTip - drawnGrip;
-                if (now.LengthSquared() > 1e-6f)
-                {
-                    now = Vector3.Normalize(now);
-                    Vector3 axis = Vector3.Cross(now, a.DefendBlade);
-                    float sin = axis.Length(), cos = Math.Clamp(Vector3.Dot(now, a.DefendBlade), -1f, 1f);
-                    if (sin > 1e-4f)
-                    {
-                        Quaternion handNow = Asswipe.Shared.Physics.BoneColliderMath.ExtractRotation(SkeletonHierarchy.ComputeWorldMatrix(bone));
-                        Quaternion want = Quaternion.Normalize(Quaternion.Concatenate(handNow, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos))));
-                        spec.TargetRotation = Quaternion.Slerp(handNow, want, w);
-                        spec.HasTargetRotation = true;
-                    }
-                }
+                var hand = Asswipe.Systems.IK.FABRIKSolverSystem.ComputeWorldRotation(bone);
+                var socket = spec.HasEffectorSocket && spec.EffectorSocketRotation.LengthSquared() > 1e-8f
+                    ? Quaternion.Normalize(spec.EffectorSocketRotation) : Quaternion.Identity;
+                var localBlade = Vector3.Transform(blade, socket);
+                var current = Vector3.Transform(localBlade, hand);
+                var desired = a.DefendBlade.LengthSquared() > 0.5f ? a.DefendBlade : current;
+                var turn = Asswipe.Shared.Extensions.FabrikSolver.FromToRotation(current, desired);
+                var goal = Quaternion.Normalize(Quaternion.Concatenate(hand, turn));
+                var offset = spec.HasEffectorSocket ? spec.EffectorSocketPosition : Vector3.Zero;
+                target = meet - Vector3.Transform(offset + localBlade * cfg.BladeMidpoint, goal);
+                to = new(target.X, target.Y, target.Z);
+                spec.TargetRotation = Quaternion.Slerp(hand, goal, w);
+                spec.HasTargetRotation = true;
             }
+            else spec.HasTargetRotation = false;
+            spec.TargetPosition = from + (to - from) * w;
+
             spec.TargetIsSocket = false;
             spec.Claimed = true;
             chains[i] = spec;

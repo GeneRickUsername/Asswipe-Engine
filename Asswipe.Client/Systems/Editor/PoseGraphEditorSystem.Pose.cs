@@ -1,3 +1,4 @@
+using Asswipe.Client.Systems.Attack;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components.Combat;
@@ -15,9 +16,6 @@ namespace Asswipe.Client.Systems.Editor;
 /// </summary>
 public sealed partial class PoseGraphEditorSystem
 {
-    private readonly Dictionary<Entity, (CompiledPose Pose, float Weight)> _carry = new();
-    private readonly Dictionary<Entity, int> _lastSeg = new();
-
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
@@ -61,7 +59,6 @@ public sealed partial class PoseGraphEditorSystem
 
     private void PlayOnStage(ref PoseEvaluationEvent ev)
     {
-        Entity rig = ev.RootEntity;
         ApplyGuard(ev);
         if (_timeline.Count == 0) return;
         int seg = PoseGraph.SegmentAt(_timeline, _playTime, out float local);
@@ -73,30 +70,10 @@ public sealed partial class PoseGraphEditorSystem
             return;
         }
 
-        // A new move taking over (a link, or the loop wrapping round): hold what the body showed and fade it out, as
-        // AttackAnimationSystem does between moves.
-        if (_lastSeg.TryGetValue(rig, out int last) && last != seg && last >= 0 && last < _timeline.Count)
-        {
-            var was = _timeline[last];
-            bool newMove = s.Phase == PoseGraph.Phase.Windup && (was.Node != s.Node || was.Phase != PoseGraph.Phase.Windup);
-            bool wrapped = seg < last;
-            if ((newMove && s.Linked) || wrapped)
-                _carry[rig] = (_evaluation.CaptureCurrentSnapshot(rig, "posegraph-carry", _attackAnim.TransitionTime), 1f);
-        }
-        _lastSeg[rig] = seg;
-
         var move = _graph.Nodes[s.Node].Move;
         if (move != null && s.Phase != PoseGraph.Phase.Hold)
             ApplyMove(ev, move, PoseGraph.ActionOf(s, local, s.Linked ? 2 : 1));
 
-        if (_carry.TryGetValue(rig, out var c))
-        {
-            float w = c.Weight;
-            ev.Blend(c.Pose, w * w * (3f - 2f * w));
-            float rate = _playing ? Speeds[_speedIndex] : 0f;
-            w -= MathF.Max(0f, ev.DeltaTime) * rate / MathF.Max(1e-3f, _attackAnim.TransitionTime);
-            if (w <= 0f) _carry.Remove(rig); else _carry[rig] = (c.Pose, w);
-        }
     }
 
     /// <summary>
@@ -113,15 +90,15 @@ public sealed partial class PoseGraphEditorSystem
         switch (s.Phase)
         {
             case PoseGraph.Phase.Windup:
-                if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev, from, 1f);
+                if (from != null) BlendNode(ev, from, 1f);
                 BlendNode(ev, node, Smooth(t));
                 break;
             case PoseGraph.Phase.Active:
-                if (from != null && from.Stage != PoseStage.Guard) BlendNode(ev, from, 1f);
+                if (from != null) BlendNode(ev, from, 1f);
                 BlendNode(ev, node, Smooth(Math.Clamp(t / 0.75f, 0f, 1f)));
                 break;
             case PoseGraph.Phase.Hold:
-                if (node.Stage != PoseStage.Guard) BlendNode(ev, node, 1f);
+                BlendNode(ev, node, 1f);
                 break;
             case PoseGraph.Phase.Recovery:
                 if (from != null && from.Stage != PoseStage.Guard)
@@ -136,31 +113,23 @@ public sealed partial class PoseGraphEditorSystem
 
     private static float Smooth(float t) => t * t * (3f - 2f * t);
 
-    /// <summary>A pose-graph node's pose on the upper body and its legs pose on the legs (as AttackAnimationSystem.BlendNode).</summary>
     private static void BlendNode(in PoseEvaluationEvent ev, AttackDefinition node, float weight)
-    {
-        if (weight <= 0f) return;
-        if (node.Pose.IsValid) ev.Blend(node.Pose, weight, node.HasLegs ? (Func<string, bool>)RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
-        if (node.HasLegs) ev.Blend(node.LegsPose, weight, RigPoseMath.IsLegsLayer);
-    }
+        => AttackPoseLayers.BlendNode(ev.WorkingBones, ev.Lookup, node, weight);
 
-    private static void ApplyGuard(in PoseEvaluationEvent ev)
+    private void ApplyGuard(in PoseEvaluationEvent ev)
     {
-        ev.Blend(GuardPose, 1f, RigPoseMath.IsUpperBody);
+        if (_graph.PoseMode && _graph.Weapon?.GuardNode is { } guard)
+            BlendNode(ev, guard, 1f);
+        else
+            ev.Blend(GuardPose, 1f, RigPoseMath.IsUpperBody);
     }
-
     private static void ApplyMove(in PoseEvaluationEvent ev, AttackDefinition move, in CombatActionComponent a)
     {
         if (move.HasChain)
         {
             float time = AttackChain.ChainTime(move, a.State, a.StateTime);
             AttackChain.Sample(move, time, out int from, out int to, out float w);
-            if (to >= 0)
-            {
-                if (from >= 0) BlendStep(ev, move.Steps[from], 1f);
-                BlendStep(ev, move.Steps[to], w);
-            }
-            else if (from >= 0) BlendStep(ev, move.Steps[from], 1f - w);
+            AttackPoseLayers.BlendChain(ev.WorkingBones, ev.Lookup, move, from, to, w);
             return;
         }
         AttackAnimationSystem.Weights(a, out float windup, out float strike, out float follow);
@@ -175,23 +144,5 @@ public sealed partial class PoseGraphEditorSystem
             ev.Blend(half.Windup, windup * half.Weight, mask);
         if (strike > 0f && half.Strike.IsValid)
             ev.Blend(half.Strike, strike * (1f + half.Overshoot * follow) * half.Weight, mask);
-    }
-
-    private static void BlendStep(in PoseEvaluationEvent ev, AttackPoseStep step, float weight)
-    {
-        if (weight <= 0f) return;
-        if (step.Legs.IsValid)
-        {
-            if (step.Pose.IsValid) ev.Blend(step.Pose, weight * step.Weight, RigPoseMath.IsUpperBody);
-            ev.Blend(step.Legs, weight * step.Weight, RigPoseMath.IsLegsLayer);
-            return;
-        }
-        Func<string, bool>? mask = step.Body switch
-        {
-            AttackBody.Upper => RigPoseMath.IsUpperBodyAndHips,
-            AttackBody.Lower => RigPoseMath.IsLegsLayer,
-            _ => null,
-        };
-        if (step.Pose.IsValid) ev.Blend(step.Pose, weight * step.Weight, mask);
     }
 }

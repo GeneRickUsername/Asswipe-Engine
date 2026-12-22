@@ -57,17 +57,6 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
     private readonly List<Entity> _rigs = new();
     private readonly List<Entity> _deadRigs = new();
     private readonly List<Entity> _scratch = new();
-    private readonly HashSet<Entity> _ikBones = new();
-
-    /// <summary>
-    /// How much of last frame's solved rotation an IK-driven bone keeps as the solver's starting point (0 = start every
-    /// frame from the evaluated pose, 1 = pure warm start). FABRIK converges far better from its previous solution
-    /// (from-scratch solves out of a near-straight limb miss targets by decimetres), while the remainder keeps steering
-    /// the chain towards the animated pose, e.g. which way the knee bends. Bones outside active chains are always
-    /// written from the pose, so nothing else can accumulate drift.
-    /// </summary>
-    public float IkWarmStart { get; set; } = 0.85f;
-
     private readonly QueryDescription _animatedQuery = new QueryDescription()
         .WithAll<ChildrenComponent>()
         .WithAny<AnimationComponent, ProceduralLocomotionComponent, AnimationSneakComponent, AnimationFightComponent, AnimatedRigComponent>();
@@ -361,9 +350,6 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
 
     private void Commit(Entity rootEntity, RigState state)
     {
-        CollectIkBones(rootEntity);
-        float warm = Math.Clamp(IkWarmStart, 0f, 1f);
-
         for (int i = 0; i < state.Bones.Count; i++)
         {
             if (!_workingBones.TryGetValue(state.BoneNames[i], out var sample))
@@ -375,11 +361,7 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
                 tr.Position = new Vector3D<double>(sample.Position.X, sample.Position.Y, sample.Position.Z);
             if (IsFinite(sample.Rotation) && sample.Rotation.LengthSquared() > 1e-12f)
             {
-                Quaternion posed = Quaternion.Normalize(sample.Rotation);
-                Quaternion solved = tr.Rotation;
-                tr.Rotation = warm > 0f && _ikBones.Contains(bone) && IsFinite(solved) && solved.LengthSquared() > 1e-12f
-                    ? Quaternion.Normalize(Quaternion.Slerp(posed, Quaternion.Normalize(solved), warm))
-                    : posed;
+                tr.Rotation = Quaternion.Normalize(sample.Rotation);
             }
             if (IsFinite(sample.Scale))
                 tr.Scale = sample.Scale;
@@ -392,30 +374,6 @@ public sealed partial class AnimationEvaluationSystem : EntitySystem
             ? SkeletonHierarchy.ComputeWorldMatrix(parent)
             : Matrix4X4<double>.Identity;
         SkeletonHierarchy.PropagateWorldMatrices(rootEntity, parentWorld);
-    }
-
-    /// <summary>
-    /// Bones FABRIK solved last frame on this rig (resolved chains only). Closed-form two-bone chains are left out: they
-    /// need no warm start, and they take their bend plane from the animated pose (when the middle joint's limit leaves the
-    /// plane free), which last frame's solve must not override.
-    /// </summary>
-    private void CollectIkBones(Entity rootEntity)
-    {
-        _ikBones.Clear();
-        if (!rootEntity.Has<FabrikChainSourceComponent>()) return;
-
-        var chains = rootEntity.Get<FabrikChainSourceComponent>().Chains;
-        if (chains == null) return;
-
-        foreach (var chain in chains)
-        {
-            if (!chain.IsResolved || chain.ResolvedEntities == null) continue;
-            // A chain the pose owns starts from the pose: last frame's solve must not leak into it (knees flipping mid-roll).
-            if (chain.EffectiveLock > 0.001f) continue;
-            if (chain.ResolvedEntities.Count == 3 && chain.Solver != IKSolverKind.Fabrik) continue;
-            foreach (var bone in chain.ResolvedEntities)
-                _ikBones.Add(bone);
-        }
     }
 
     private void PurgeDeadRigs()

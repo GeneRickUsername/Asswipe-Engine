@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -18,6 +19,26 @@ public sealed class BladeGeometrySystem : EntitySystem
     private const float FallbackRadius = 0.04f, MinRadius = 0.02f;
 
     [Dependency] private HeldWeaponViewSystem _heldWeapons = default!;
+    [Dependency] private HolsterSystem _holsters = default!;
+
+    // Grip-to-tip vector in the socket frame, independent of the last rendered placement.
+    public bool TryGripBlade(Entity rig, out string hand, out Vector3 blade)
+    {
+        hand = string.Empty;
+        blade = default;
+        if (!rig.Has<HandsComponent>()) return false;
+        var loadout = rig.Get<HandsComponent>();
+        int slot = _holsters.HeldSlot(rig);
+        if (slot < 0 || slot >= loadout.Count || loadout.ThrownAt(slot) || loadout.IdAt(slot) is not { } id) return false;
+        var def = Proto.TryIndex<WeaponDefinitionPrototype>(id);
+        if (def?.MeleeTip() is not { } tip) return false;
+        var grip = def.FindSocket(WeaponSocketKind.Grip);
+        Quaternion rotation = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip.Rotation) : Quaternion.Identity;
+        blade = Vector3.Transform(tip - (grip?.Position ?? Vector3.Zero), Quaternion.Inverse(rotation));
+        if (HandsComponent.WieldsLeft(rig)) blade = HeldWeaponViewSystem.FlipX(blade);
+        hand = HandsComponent.HandBoneOf(rig, def.HandBone);
+        return blade.LengthSquared() > 1e-8f;
+    }
 
     /// <summary>The normal of a blade (grip to tip) at a hit by a blow travelling along <paramref name="blow"/>: the part of the
     /// way back the blow came that is square to the blade, so the weapon that struck it is thrown off its flat.</summary>

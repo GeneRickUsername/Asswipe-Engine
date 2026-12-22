@@ -385,7 +385,8 @@ public sealed partial class FABRIKSolverSystem : EntitySystem
             spec.Tolerance,
             _limits.AsSpan(0, n),
             _rootReference,
-            spec.DistributeBend);
+            spec.DistributeBend,
+            spec.HasPole ? (spec.PolePosition - origin).ToFloat() : null);
 
         if (result == FabrikSolver.Result.Skipped)
             return;

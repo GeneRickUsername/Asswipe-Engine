@@ -39,6 +39,9 @@
   - type: Hands
     unarmed: Fists
     carry: []
+  # The sword starts sheathed. The arena's draw-only dummy has its own loadout.
+  - type: LoadKit
+    inventory: SwordBeltKit
   - type: CombatAction
     staggerTime: 0.6
   # Brain (AiSystem): sweeps its look across the view, remembers any enemy it sees (entity and position), walks or runs to

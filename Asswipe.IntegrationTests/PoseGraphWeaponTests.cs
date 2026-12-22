@@ -8,6 +8,7 @@ namespace Asswipe.IntegrationTests;
 public sealed class PoseGraphWeaponTests : IClassFixture<PoseGraphWeaponRun>
 {
     private readonly ScenarioRun _run;
+    [Fact] public void GuardNodeMatchesRuntimeBake() => _run.Assert("guard.matches");
     public PoseGraphWeaponTests(PoseGraphWeaponRun fixture) => _run = fixture.Run;
 
     [Fact] public void EditorOpensWithTheSword() { _run.Assert("editor"); _run.Assert("sword.loaded"); }

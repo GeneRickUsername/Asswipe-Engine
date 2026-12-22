@@ -296,6 +296,13 @@ public sealed class DamageSystem : EntitySystem
 
         // 1. Defense: evasion, ducking, guard (see DefenseRules).
         var defender = DefenderOf(target, out var guard, hit.Point.ToFloat());
+        // A winning strike already slipped this guard. Ducking and evasion still apply.
+        if (input.IsMelee && SkeletonHierarchy.IsAlive(attacker) && attacker.Has<CombatActionComponent>())
+        {
+            ref readonly var action = ref attacker.Get<CombatActionComponent>();
+            if (action.State == CombatActionState.Active && action.StrikeRolled && action.StrikeLands && action.StrikeDefender == target)
+                defender.Blocking = false;
+        }
         DefenseDetail detail = default;
         var defense = input.IgnoreGuard ? DefenseOutcome.None : DefenseRules.Resolve(defender, input, zone, out detail);
         LastDefense = detail;

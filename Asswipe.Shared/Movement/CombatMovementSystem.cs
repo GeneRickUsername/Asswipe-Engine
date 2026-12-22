@@ -692,6 +692,9 @@ public sealed class CombatMovementSystem : EntitySystem
         if (move.ClinchShift.LengthSquared() > 1e-6f && move.Grounded && move.Maneuver == Maneuver.None)
             pos += ((move.ClinchShift - up * Vector3.Dot(move.ClinchShift, up)) * MathF.Min(1f, 6f * dt)).ToDouble();
         // ------------------------------------------------------------------ integrate
+        // Apply once after input acceleration so braking cannot erase a light hit before it moves the body.
+        hVel += move.PendingHitVelocity - up * Vector3.Dot(move.PendingHitVelocity, up);
+        move.PendingHitVelocity = Vector3.Zero;
         if (!move.Grounded || move.Mode is MovementMode.Airborne or MovementMode.WallRun)
             vUp -= move.Gravity * gravityScale * dt;
 

@@ -193,6 +193,7 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public int Lane;
     [YamlIgnore] public int TargetLane;
     [YamlIgnore] public Vector3 Velocity;
+    [YamlIgnore] public Vector3 PendingHitVelocity;
     /// <summary>0 walking pace .. 1 full run: the run build-up (<see cref="RunRampTime"/>).</summary>
     [YamlIgnore] public float RunRamp;
     [YamlIgnore] public float Yaw;

@@ -158,7 +158,11 @@ public sealed class HolsterSystem : EntitySystem
                 st.GuardRot = Quaternion.Slerp(st.GuardRot, rot, k);
                 // Unarmed, a body whose holsters don't take the guard zones (the player) guards with the Atk_Guard key
                 // instead (ManeuverAnimationSystem).
-                if (weapon != null || (loadout.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones)) SetHand(e, HandsComponent.HandBoneOf(e, "hand.R"), st.GuardPos, st.GuardRot);
+                bool fallback = weapon != null ? string.IsNullOrEmpty(a.GuardPoseId)
+                    : loadout.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones;
+                if (fallback && !st.Swapping && a.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
+                    && a.Defense != AutoDefense.Intercept)
+                    SetHand(e, HandsComponent.HandBoneOf(e, "hand.R"), st.GuardPos, st.GuardRot);
 
                 // A one-handed weapon with a shield on the other arm: the shield covers the same zone, a hand's width
                 // further out and to the shield side.
@@ -349,6 +353,7 @@ public sealed class HolsterSystem : EntitySystem
         {
             if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
             var spec = chains[i];
+            if (spec.Claimed) continue;
             spec.HasTargetRotation = false;
             spec.TargetIsSocket = false;
             chains[i] = spec;
