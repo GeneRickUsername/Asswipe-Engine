@@ -57,3 +57,21 @@
     horizontalAlignment: Center
     color: [1.0, 1.0, 1.0, 1.0]
     padding: [7, 1, 7, 1]
+
+# Whether the others can hear you (VoiceIndicatorSystem). Shown while voice chat is in use.
+- type: widget
+  id: VoiceIndicator
+  components:
+  - type: WidgetRect
+    anchorMin: [0, 1]
+    anchorMax: [0, 1]
+    pivot: [0, 1]
+    position: [16, -138]
+  - type: WidgetPanel
+    color: [0.02, 0.02, 0.03, 0.62]
+    cornerRadius: 4
+  - type: WidgetText
+    text: ""
+    fontSize: 14
+    color: [0.8, 0.8, 0.8, 0.8]
+    padding: [8, 3, 8, 3]

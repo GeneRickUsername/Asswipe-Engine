@@ -1,0 +1,120 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Audio.Voice;
+using Asswipe.Client.Services;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Audio;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Network;
+using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Prototypes.Audio;
+
+namespace Asswipe.Client.Systems.Audio;
+
+/// <summary>
+/// Plays the other players' voices, as sounds like any other: they echo, reverberate and are muffled by walls. A voice comes
+/// from the <see cref="SpeakerComponent"/> set to the body it belongs to, which is on that body's camera.
+/// The server only sends the ones this player may hear.
+/// </summary>
+public sealed class VoicePlaybackSystem : EntitySystem
+{
+    [Dependency] private SoundSystem _sound = default!;
+    [Dependency] private ClientNetworkManager _network = default!;
+    [Dependency] private NetworkEntityRegistry _entities = default!;
+
+    /// <summary>The speaker id of this player's own voice (the echo test).</summary>
+    public const int Self = -1;
+    /// <summary>Seconds after which a silent speaker is forgotten.</summary>
+    private const double Forget = 10;
+
+    private static readonly QueryDescription Outlets = new QueryDescription().WithAll<SpeakerComponent, TransformComponent>();
+
+    private sealed class Speaker
+    {
+        public required VoiceStream Stream { get; init; }
+        public ActiveSound? Sound;
+        public uint Body;
+        public Vector3 Position;
+        public double HeardAt;
+    }
+
+    private readonly Dictionary<int, Speaker> _speakers = new();
+    private VoiceChatPrototype? _tuning;
+    private SoundPrototype? _voice;
+    private double _time;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 49; // just before SoundSystem moves the sounds
+
+    public VoiceChatPrototype Tuning => _tuning ??= Proto.TryIndex<VoiceChatPrototype>(VoiceChatPrototype.DefaultId) ?? new VoiceChatPrototype();
+    /// <summary>How many have been heard in the last seconds (console).</summary>
+    public int Speakers => _speakers.Count;
+
+    public override void RegisterSystem()
+    {
+        Core.NetworkMessageManager.Subscribe<HeardVoiceMessage>((_, m) =>
+            Hear(m.Speaker, m.BodyNetId, m.Position, m.Sequence, new VoiceFrame(m.Data, m.Last)));
+        _network.Disconnected += _ => _speakers.Clear();
+    }
+
+    /// <param name="body">The net id of the body it comes from, or 0 for just a place.</param>
+    public void Hear(int speaker, uint body, Vector3 position, ushort sequence, VoiceFrame frame)
+    {
+        if (!_speakers.TryGetValue(speaker, out var s)) _speakers[speaker] = s = new Speaker { Stream = new VoiceStream(Tuning) };
+        s.Body = body;
+        s.Position = position;
+        s.HeardAt = _time;
+        s.Stream.Push(sequence, frame);
+    }
+
+    public override void Update(float deltaTime)
+    {
+        _time += deltaTime;
+        foreach (var (id, speaker) in _speakers)
+        {
+            if (_time - speaker.HeardAt > Forget) { _speakers.Remove(id); continue; }
+            var (follow, offset, position) = Source(speaker);
+            if (speaker.Sound is { } sound && !speaker.Stream.Finished && _sound.IsPlaying(sound))
+            {
+                sound.Follow = follow;
+                sound.Offset = offset;
+                sound.Position = position;
+                continue;
+            }
+            if (!speaker.Stream.HasFrames) continue;
+            speaker.Stream.Resume();
+            speaker.Sound = _sound.PlayStream(speaker.Stream, Voice, position, follow, offset);
+        }
+    }
+
+    private SoundPrototype Voice => _voice ??= new SoundPrototype
+    {
+        ID = "Voice", Loop = true, Volume = Tuning.Volume, Priority = Tuning.Priority,
+        ReferenceDistance = Tuning.ReferenceDistance, MaxDistance = Tuning.MaxDistance,
+    };
+
+    /// <summary>What the voice moves with, where on it, and where that is now.</summary>
+    private (Entity Follow, Vector3 Offset, Vector3 Position) Source(Speaker speaker)
+    {
+        if (speaker.Body == 0) return (Entity.Null, Vector3.Zero, speaker.Position);
+        var above = Vector3.UnitY * Tuning.BonelessHeight;
+        if (!_entities.TryGetEntity(new NetEntity(speaker.Body), out var body) || !SkeletonHierarchy.IsAlive(body) || !body.Has<TransformComponent>())
+            return (Entity.Null, Vector3.Zero, speaker.Position + above);
+        if (OutletOf(Core.World, body) is var outlet && outlet != Entity.Null) return (outlet, Vector3.Zero, SoundSystem.PositionOf(outlet));
+        // Possessed things without a camera of their own.
+        return SkeletonHierarchy.BoneMap(body).TryGetValue(Tuning.MouthBone, out var head) && SkeletonHierarchy.IsAlive(head) && head.Has<TransformComponent>()
+            ? (head, Vector3.Zero, SoundSystem.PositionOf(head))
+            : (body, above, SoundSystem.PositionOf(body) + above);
+    }
+
+    /// <summary>The speaker a body's voice comes out of, or <see cref="Entity.Null"/>.</summary>
+    public static Entity OutletOf(World world, Entity body)
+    {
+        var found = Entity.Null;
+        world.Query(in Outlets, (Entity e, ref SpeakerComponent speaker) =>
+        {
+            if (speaker.Voice == body) found = e;
+        });
+        return found;
+    }
+}

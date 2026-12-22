@@ -11,6 +11,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Concentus" Version="2.2.3" />
+    <PackageReference Include="Silk.NET.OpenAL.Extensions.Creative" Version="2.23.0" />
+    <PackageReference Include="Silk.NET.OpenAL.Extensions.EXT" Version="2.23.0" />
     <ProjectReference Include="../Asswipe.Shared/Asswipe.Shared.csproj" />
 	<PackageReference Include="FontStashSharp" Version="1.3.10" />
     <PackageReference Include="NVorbis" Version="0.10.5" />

@@ -30,7 +30,7 @@ public static class InputActions
     public static IReadOnlyList<ActionInfo> All => Infos;
 
     /// <summary>Menu categories in order.</summary>
-    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera" };
+    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera", "Voice" };
 
     /// <summary>Bumped on every change (rebind, clear, reset, load).</summary>
     public static int Revision { get; private set; }
@@ -301,7 +301,7 @@ public static class InputActions
     {
         static InputBinding K(Key k) => InputBinding.Of(k);
         static InputBinding M(MouseButton b) => InputBinding.Of(b);
-        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera";
+        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera", Vc = "Voice";
         const ActionContext G = ActionContext.Gameplay;
 
         var list = new List<ActionInfo>
@@ -342,6 +342,9 @@ public static class InputActions
             new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed)", Cam, G, new[] { M(MouseButton.Right) }),
             new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
             new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
+
+            new(GameAction.Talk, "Talk (hold; only with push to talk on)", Vc, G, new[] { K(Key.K) }),
+            new(GameAction.MuteVoice, "Mute / unmute your microphone", Vc, G, new[] { K(Key.M) }),
         };
         list.Sort((x, y) => x.Action.CompareTo(y.Action));
         for (int i = 0; i < list.Count; i++)

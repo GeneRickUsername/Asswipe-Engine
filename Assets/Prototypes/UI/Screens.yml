@@ -4,6 +4,7 @@
 #   quit                        close the GLFW window
 #   visualizer:toggle:<Id>      open/close a debug window (SystemProfiler, EntityProfiler, FrameGraph)
 #   server:*                    server browser actions (ServerBrowserSystem)
+#   audio:*                     audio options (AudioMenuSystem)
 #   sp:*                        single player map list and pause menu (SinglePlayerSystem)
 
 # --- Shared pieces --------------------------------------------------------------------------------
@@ -626,7 +627,7 @@
     - widget: Subtitle
       components:
       - type: WidgetText
-        text: Key bindings are saved as you change them.
+        text: Controls and audio are saved as you change them.
     - widget: MenuButton
       name: ControlsButton
       components:
@@ -634,6 +635,13 @@
         text: Controls
       - type: WidgetClickAction
         action: screen:ControlsMenu
+    - widget: MenuButton
+      name: AudioButton
+      components:
+      - type: WidgetText
+        text: Audio
+      - type: WidgetClickAction
+        action: screen:AudioMenu
     - widget: Button
       components:
       - type: WidgetText
@@ -735,7 +743,7 @@
         name: TabMovement
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Movement
         - type: WidgetClickAction
@@ -744,7 +752,7 @@
         name: TabManeuvers
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Maneuvers
         - type: WidgetClickAction
@@ -753,7 +761,7 @@
         name: TabCombat
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Combat
         - type: WidgetClickAction
@@ -762,7 +770,7 @@
         name: TabFirearm
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Firearm
         - type: WidgetClickAction
@@ -771,11 +779,20 @@
         name: TabCamera
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Camera
         - type: WidgetClickAction
           action: keys:tab:Camera
+      - widget: Button
+        name: TabVoice
+        components:
+        - type: WidgetRect
+          size: [120, 36]
+        - type: WidgetText
+          text: Voice
+        - type: WidgetClickAction
+          action: keys:tab:Voice
     - widget: HRow
       name: Header
       components:
@@ -842,6 +859,172 @@
           text: Reset all to defaults
         - type: WidgetClickAction
           action: keys:resetall
+
+# --- Audio ---------------------------------------------------------------------------------------------
+# AudioMenuSystem adds a SliderRow per volume and a DeviceRow each for the speakers and the microphone.
+
+- type: widget
+  id: Slider
+  components:
+  - type: WidgetRect
+    size: [300, 0]
+  - type: WidgetPanel
+    color: [0.05, 0.05, 0.06, 1.0]
+    cornerRadius: 4
+    borderThickness: 1
+    borderColor: [0.32, 0.32, 0.36, 1.0]
+  - type: WidgetInteractable
+  - type: WidgetSlider
+    step: 0.05
+  children:
+  - name: Fill
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0, 1]
+    - type: WidgetPanel
+      color: [0.75, 0.58, 0.18, 1.0]
+      cornerRadius: 4
+
+- type: widget
+  id: SliderRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 30]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [220, 0]
+  - widget: Slider
+    name: Slider
+  - widget: Label
+    name: Value
+    components:
+    - type: WidgetRect
+      size: [64, 0]
+
+- type: widget
+  id: DeviceRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 34]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [120, 0]
+  - widget: Button
+    name: Previous
+    components:
+    - type: WidgetRect
+      size: [40, 0]
+    - type: WidgetText
+      text: "<"
+    - type: WidgetClickAction
+      action: ""
+  - widget: Label
+    name: Device
+    components:
+    - type: WidgetRect
+      size: [376, 0]
+      clipChildren: true
+    - type: WidgetText
+      text: ""
+      fontSize: 15
+  - widget: Button
+    name: Next
+    components:
+    - type: WidgetRect
+      size: [40, 0]
+    - type: WidgetText
+      text: ">"
+    - type: WidgetClickAction
+      action: ""
+
+- type: widget
+  id: AudioMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: AudioMenu
+    back: OptionsMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [660, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: AUDIO
+    - name: SliderList
+      components:
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 8
+    - name: DeviceList
+      components:
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 8
+    - widget: HRow
+      children:
+      - widget: Button
+        name: MuteButton
+        components:
+        - type: WidgetRect
+          size: [200, 40]
+        - type: WidgetClickAction
+          action: audio:mute
+      - widget: Button
+        name: ModeButton
+        components:
+        - type: WidgetRect
+          size: [200, 40]
+        - type: WidgetClickAction
+          action: audio:mode
+      - widget: Button
+        name: TestButton
+        components:
+        - type: WidgetRect
+          size: [196, 40]
+        - type: WidgetClickAction
+          action: audio:test
+    - name: Level                 # how loud the microphone is, during the voice test
+      components:
+      - type: WidgetRect
+        size: [0, 12]
+      - type: WidgetPanel
+        color: [0.05, 0.05, 0.06, 1.0]
+        cornerRadius: 4
+      children:
+      - name: LevelFill
+        components:
+        - type: WidgetRect
+          anchorMin: [0, 0]
+          anchorMax: [0, 1]
+        - type: WidgetPanel
+          color: [0.30, 0.75, 0.35, 1.0]
+          cornerRadius: 4
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.70, 0.70, 0.74, 1.0]
+        fontSize: 15
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Back
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
 
 # --- Editor selector --------------------------------------------------------------------------------
 
