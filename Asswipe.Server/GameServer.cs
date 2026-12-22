@@ -16,8 +16,14 @@ public class GameServer : EngineClass
     public string MapId { get; }
 
     public const string DefaultMap = "Arena";
-    /// <summary>The environment variable holding the admin password; unset = no admins.</summary>
-    public const string AdminPasswordVariable = "ASSWIPE_ADMIN_PASSWORD";
+    /// <summary>The environment variable naming the folder for saved server data.</summary>
+    public const string DataFolderVariable = "ASSWIPE_DATA_DIR";
+
+    public static string AccountsPath => Path.Combine(
+        Environment.GetEnvironmentVariable(DataFolderVariable) is { Length: > 0 } folder
+            ? folder
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "AsswipeEngine", "server"),
+        "accounts.json");
 
     /// <param name="mapId">Map in Assets/Maps (file name without extension) or a path.</param>
     public GameServer(string mapId = DefaultMap)
@@ -27,7 +33,7 @@ public class GameServer : EngineClass
         Core.NetworkDirtyManager.IsServer = true; // component dirtying only replicates on the server
         EntityManager = new ServerEntityManager();
         NetworkManager = new ServerNetworkManager();
-        NetworkManager.Admins = new Asswipe.Shared.Network.AdminGate(Environment.GetEnvironmentVariable(AdminPasswordVariable));
+        NetworkManager.Accounts = new Asswipe.Shared.Network.Accounts.AccountStore(AccountsPath);
         Core.RegisterSystems();
         IoCManager.InjectAllRegistered();
         Core.Initialize();

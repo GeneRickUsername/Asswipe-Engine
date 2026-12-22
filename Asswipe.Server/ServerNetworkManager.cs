@@ -4,6 +4,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
+using Asswipe.Shared.Network.Accounts;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.YAML;
@@ -29,8 +30,10 @@ public class ServerNetworkManager : EngineClass
 
     // Arch World reference (injected or assigned during server initialization)
     private NetManager? _netServer;
-    /// <summary>The admin password check; set from the command line or environment before <see cref="Start"/>.</summary>
-    public AdminGate Admins { get; set; } = new(null);
+    /// <summary>The players this server knows; set before <see cref="Start"/>.</summary>
+    public AccountStore Accounts { get; set; } = null!;
+    private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(10);
+    private readonly ConcurrentQueue<string> _commands = new();
     private const int Port = 7777;
     private const string AppConnectionKey = "AsswipeEngine_Key";
 
@@ -38,7 +41,8 @@ public class ServerNetworkManager : EngineClass
     public static string PlayerPrototype = "PlayerCharacter";
     // Track active client sessions thread-safely
     private readonly ConcurrentDictionary<NetPeer, ClientSession> _sessions = new();
-    public IEnumerable<ClientSession> ActiveSessions => _sessions.Values;
+    /// <summary>The logged-in sessions.</summary>
+    public IEnumerable<ClientSession> ActiveSessions => _sessions.Values.Where(s => s.Account != null);
 
     public bool IsRunning => _netServer != null && _netServer.IsRunning;
 
@@ -71,13 +75,13 @@ public class ServerNetworkManager : EngineClass
             }
         };
 
-        // 2. Track peer connected: create the session and spawn its character at a map player spawn.
+        // 2. Track peer connected: create the session and ask it to log in; its character spawns once it has.
         listener.PeerConnectedEvent += peer =>
         {
             var session = new ClientSession(peer);
             _sessions[peer] = session;
             LogInfo($"Session created for peer: {peer.Address}");
-            SpawnPlayer(session);
+            _message.SendMessage(_netServer!, peer, new AccountChallengeMessage { Challenge = session.Challenge }, DeliveryMethod.ReliableOrdered);
         };
 
         // 3. Client gone: its character (and rig) goes too; PVS tells the other clients.
@@ -85,10 +89,14 @@ public class ServerNetworkManager : EngineClass
         {
             Contacts.Forget(peer.Id);
             // Its own character goes with it; anything it left or possessed stays in the world.
-            if (_sessions.TryRemove(peer, out var session) && session.PlayerEntity.IsAlive())
+            if (_sessions.TryRemove(peer, out var session))
             {
-                if (session.PlayerEntity == session.SpawnedBody) _entity.DespawnReplicated(_maps, session.PlayerEntity);
-                else Release(session);
+                Logout(session);
+                if (session.PlayerEntity.IsAlive())
+                {
+                    if (session.PlayerEntity == session.SpawnedBody) _entity.DespawnReplicated(_maps, session.PlayerEntity);
+                    else Release(session);
+                }
             }
             LogInfo($"Client disconnected: {peer.Address}, Reason: {disconnectInfo.Reason}");
         };
@@ -107,7 +115,7 @@ public class ServerNetworkManager : EngineClass
         _message.Subscribe<PlayerInputMessage>(OnPlayerInput);
         _message.Subscribe<ParryContactMessage>(OnParryContact);
         _message.Subscribe<MachineInputMessage>(OnMachineInput);
-        _message.Subscribe<AdminLoginMessage>(OnAdminLogin);
+        _message.Subscribe<AccountLoginMessage>(OnAccountLogin);
         _message.Subscribe<AdminSpawnMessage>(OnAdminSpawn);
         _message.Subscribe<RoleRequestMessage>(OnRoleRequest);
 
@@ -188,12 +196,64 @@ public class ServerNetworkManager : EngineClass
         _core.SystemRegistry.GetSystem<Systems.MachineServerSystem>().Receive(session.PlayerEntity, input);
     }
 
-    private void OnAdminLogin(NetPeer? peer, AdminLoginMessage login)
+    private void OnAccountLogin(NetPeer? peer, AccountLoginMessage login)
     {
-        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
-        session.IsAdmin = Admins.TryLogin(peer.Address.ToString(), login.Password);
-        LogInfo($"Admin login from {peer.Address}: {(session.IsAdmin ? "accepted" : "refused")}.");
-        _message.SendMessage(_netServer!, peer, new AdminStatusMessage { Admin = session.IsAdmin }, DeliveryMethod.ReliableOrdered);
+        if (peer == null || !_sessions.TryGetValue(peer, out var session) || session.Account != null) return;
+        if (!AccountIdentity.Verify(login.PublicKey, session.Challenge, login.Signature))
+        {
+            Reject(peer, "Your login did not check out.");
+            return;
+        }
+        string id = AccountIdentity.IdOf(login.PublicKey);
+        if (ActiveSessions.Any(other => other.Account!.Id == id))
+        {
+            Reject(peer, "That account is already playing here.");
+            return;
+        }
+        session.Account = Accounts.Login(id, login.Name, DateTime.UtcNow);
+        session.LoggedInAt = DateTime.UtcNow;
+        LogInfo($"{peer.Address} logged in as {session.Account.Name} ({AccountStore.ShortId(id)}){(session.IsAdmin ? ", admin" : "")}.");
+        SendStatus(session);
+        SpawnPlayer(session);
+    }
+
+    private void SendStatus(ClientSession session) =>
+        _message.SendMessage(_netServer!, session.Peer, new AccountStatusMessage { Name = session.Account!.Name, Admin = session.IsAdmin }, DeliveryMethod.ReliableOrdered);
+
+    // The client disconnects itself on this, so the reason arrives; the timeout drops one that doesn't.
+    private void Reject(NetPeer peer, string reason)
+    {
+        LogWarning($"Login refused for {peer.Address}: {reason}");
+        _message.SendMessage(_netServer!, peer, new AccountStatusMessage { Refused = reason }, DeliveryMethod.ReliableOrdered);
+    }
+
+    private void Logout(ClientSession session)
+    {
+        if (session.Account is not { } account) return;
+        try { Accounts.Logout(account, session.LoggedInAt, DateTime.UtcNow); }
+        catch (Exception ex) { LogError($"Could not save accounts: {ex.Message}"); }
+    }
+
+    /// <summary>A line typed at the server console; it runs on the server thread. Safe to call from any thread.</summary>
+    public void QueueCommand(string line) => _commands.Enqueue(line);
+
+    private void RunCommand(string line)
+    {
+        var parts = line.Trim().Split(' ', 2, StringSplitOptions.TrimEntries);
+        string command = parts[0].ToLowerInvariant(), who = parts.Length > 1 ? parts[1] : "";
+        if (command == "accounts")
+        {
+            foreach (var a in Accounts.All.OrderByDescending(a => a.LastSeen))
+                LogInfo($"{AccountStore.ShortId(a.Id)}  {a.Name}{(a.Admin ? "  [admin]" : "")}  last seen {a.LastSeen:u}  {a.SecondsPlayed / 3600:0.0} h");
+        }
+        else if (command is "admin" or "unadmin")
+        {
+            if (Accounts.Find(who) is not { } account) { LogWarning($"No account '{who}'. They have to connect once first; see 'accounts'."); return; }
+            Accounts.SetAdmin(account, command == "admin");
+            foreach (var session in ActiveSessions.Where(s => s.Account == account)) SendStatus(session);
+            LogInfo($"{account.Name} is {(account.Admin ? "now" : "no longer")} an admin.");
+        }
+        else LogWarning("Commands: accounts, admin <name|id>, unadmin <name|id>, exit.");
     }
 
     private void OnAdminSpawn(NetPeer? peer, AdminSpawnMessage spawn)
@@ -214,13 +274,13 @@ public class ServerNetworkManager : EngineClass
 
     private void OnRoleRequest(NetPeer? peer, RoleRequestMessage m)
     {
-        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
+        if (peer == null || !_sessions.TryGetValue(peer, out var session) || session.Account == null) return;
         switch (m.Request)
         {
             case RoleRequest.Ghost:
             case RoleRequest.AdminGhost:
                 bool admin = m.Request == RoleRequest.AdminGhost;
-                if (admin && !session.IsAdmin) { Refuse(peer, "Admins only (adminlogin)."); return; }
+                if (admin && !session.IsAdmin) { Refuse(peer, "Admins only."); return; }
                 Release(session);
                 Assign(peer, 0, admin ? PlayerRole.AdminGhost : PlayerRole.Ghost);
                 break;
@@ -279,7 +339,7 @@ public class ServerNetworkManager : EngineClass
     /// </summary>
     private void OnParryContact(NetPeer? peer, ParryContactMessage m)
     {
-        if (peer == null || !_sessions.ContainsKey(peer)) return;
+        if (peer == null || !_sessions.TryGetValue(peer, out var session) || session.Account == null) return;
         var weapon = string.IsNullOrEmpty(m.AttackerWeapon) ? null : _proto.TryIndex<CombatWeaponPrototype>(m.AttackerWeapon);
         var verdict = Contacts.Submit(peer.Id, m, _clock.Elapsed.TotalSeconds, weapon);
         if (verdict is ContactVerdict.Implausible or ContactVerdict.Disagreed)
@@ -297,11 +357,19 @@ public class ServerNetworkManager : EngineClass
     public void PollEvents()
     {
         _netServer?.PollEvents();
+        while (_commands.TryDequeue(out var line))
+        {
+            try { RunCommand(line); }
+            catch (Exception ex) { LogError($"'{line}' failed: {ex.Message}"); }
+        }
+        foreach (var session in _sessions.Values)
+            if (session.Account == null && DateTime.UtcNow - session.ConnectedAt > LoginTimeout) session.Peer.Disconnect();
     }
 
     public void Stop()
     {
         _netServer?.Stop();
+        foreach (var session in _sessions.Values) Logout(session);
         _sessions.Clear();
         LogInfo("Network manager stopped.");
     }

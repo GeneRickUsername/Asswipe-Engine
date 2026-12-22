@@ -1,3 +1,4 @@
+using Asswipe.Shared.Network.Accounts;
 using LiteNetLib;
 
 namespace Asswipe.Shared.Network;
@@ -7,8 +8,13 @@ public class ClientSession
     public NetPeer Peer { get; }
     /// <summary>The entity PVS is centred on (the session's character).</summary>
     public NetEntity CameraEntity { get; set; }
-    /// <summary>Logged in with the admin password.</summary>
-    public bool IsAdmin { get; set; }
+    /// <summary>The logged-in account; null until the challenge is answered, and until then the session gets nothing.</summary>
+    public Account? Account { get; set; }
+    /// <summary>The random bytes this connection must sign to log in.</summary>
+    public byte[] Challenge { get; } = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    public DateTime ConnectedAt { get; } = DateTime.UtcNow;
+    public DateTime LoggedInAt { get; set; }
+    public bool IsAdmin => Account?.Admin == true;
     /// <summary>The character spawned for this session; it leaves with the session if the session is still in it.</summary>
     public Entity SpawnedBody { get; set; } = Entity.Null;
     /// <summary>The character the server spawned for this client (with its pole and camera rig).</summary>
