@@ -34,9 +34,9 @@ public class GameServer : EngineClass
         // populates enemy spawns; every map entity is replicated. Players are spawned per connection (ServerNetworkManager).
         Maps = Core.SystemRegistry.GetSystem<MapSystem>();
         Maps.EntitySpawned = e => EntityManager.RegisterReplicated(e);
-        if (!Maps.Load(mapId, spawnCharacters: true, out string error))
+        if (!Maps.Load(mapId, mapInit: true, out string error))
         {
-            LogError($"{error} Falling back to the format-1 test map.");
+            LogError($"{error} Falling back to the test map.");
             foreach (var e in Core.SpawnMapFromFilePath("Assets/Maps/test.yml").Values) EntityManager.RegisterReplicated(e);
         }
         else LogInfo($"Loaded map '{Maps.CurrentMapId}'");
