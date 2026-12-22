@@ -1,4 +1,5 @@
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -281,16 +282,28 @@ public sealed partial class PrototypeManager : EngineClass
         return null;
     }
 
+    /// <summary>Spawns a map file's entities without tracking them as the loaded map (the client's standalone background,
+    /// the server's fallback), keyed by uid.</summary>
     public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
     {
-        if (!File.Exists(mapFilePath))
+        var spawned = new Dictionary<int, Entity>();
+        if (!MapSerializer.TryLoad(mapFilePath, out var doc, out string error))
         {
-            LogError($"Map file path not found: '{mapFilePath}'");
-            return new Dictionary<int, Entity>();
+            LogError(error);
+            return spawned;
         }
 
-        string rawYaml = File.ReadAllText(mapFilePath);
-        var mapLoader = new MapLoader(_world, this);
-        return mapLoader.LoadMapFromYaml(rawYaml);
+        foreach (var entry in doc.Entities)
+        {
+            var e = SpawnMapEntity(entry);
+            if (e != Entity.Null) spawned[entry.Uid] = e;
+        }
+
+        foreach (var e in spawned.Values)
+        {
+            var init = new MapInitEvent(Path.GetFileNameWithoutExtension(mapFilePath));
+            EventBus.Raise(e, ref init);
+        }
+        return spawned;
     }
 }
