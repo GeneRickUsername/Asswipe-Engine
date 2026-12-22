@@ -31,7 +31,9 @@ public sealed class HandReachSystem : EntitySystem
 
     private readonly QueryDescription _holsters = new QueryDescription().WithAll<HolsterComponent>();
 
-    private static bool WorldItem(Entity item) => item.Has<TransformComponent>() && !item.Has<ParentComponent>() &&
+    private static bool WorldItem(Entity item) =>
+        (!item.Has<ArmorPieceComponent>() || !SkeletonHierarchy.IsAlive(item.Get<ArmorPieceComponent>().Wearer)) &&
+        item.Has<TransformComponent>() && !item.Has<ParentComponent>() &&
         (item.Has<FloorItemComponent>() ? !item.Get<FloorItemComponent>().Falling : item.Has<ItemComponent>());
 
     public bool Loose(Entity item)
@@ -78,9 +80,18 @@ public sealed class HandReachSystem : EntitySystem
         float duration = Config(e).ReachSeconds;
         if (source is { } from)
         {
-            if (from.Owner == e && from.Slot == null || !_attached.Locate(from, item, out target) ||
+            if (!_attached.Locate(from, item, out target) ||
                 !CloseEnough(e, from, target)) return false;
-            duration = ItemRules.HandlingSeconds(item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Small);
+            if ((from.Action != PickupAction.Grab || from.FromHand && from.Owner == e) &&
+                HandsSystem.Held(HandsSystem.Active(e)) != Entity.Null) return false;
+            duration = from.Action switch
+            {
+                PickupAction.Open => 1f,
+                PickupAction.RemoveWear => item.Get<ContainerComponent>().RemoveSeconds,
+                _ when from.FromHand && from.Owner == e => Config(e).ReachSeconds,
+                _ => ItemRules.HandlingSeconds(item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Small)
+            };
+            if (from.Action == PickupAction.GridTake && !BagGridSystem.MayView(e, from.Owner, from.Bag)) return false;
             if (from.Owner != e) duration += ItemRules.PickpocketSeconds;
         }
         else
@@ -91,9 +102,13 @@ public sealed class HandReachSystem : EntitySystem
         }
         var grips = HandsSystem.SelectFree(e, item);
         if (grips.Length == 0) return false;
-        var attempt = new AttemptPickupEvent(item, grips[0]);
-        EventBus.Raise(e, ref attempt);
-        if (attempt.Cancelled || !SkeletonHierarchy.IsAlive(e) ||
+        if (source?.Action != PickupAction.Open)
+        {
+            var attempt = new AttemptPickupEvent(item, grips[0]);
+            EventBus.Raise(e, ref attempt);
+            if (attempt.Cancelled) return false;
+        }
+        if (!SkeletonHierarchy.IsAlive(e) ||
             (source is { } check ? !_attached.Locate(check, item, out _) : !Loose(item))) return false;
         AddComponent(e, new HandReachComponent { Item = item, Target = target, Grips = grips, Source = source, Duration = duration });
         return true;
@@ -103,8 +118,6 @@ public sealed class HandReachSystem : EntitySystem
     {
         if (!SkeletonHierarchy.IsAlive(e) || Busy(e) || !WithinReach(e, ground)) return false;
         var item = HandsSystem.Held(HandsSystem.Active(e));
-        if (item == Entity.Null)
-            item = HandsSystem.All(e).Select(HandsSystem.Held).FirstOrDefault(i => i != Entity.Null, Entity.Null);
         if (item == Entity.Null || !SkeletonHierarchy.TryGetParent(item, out var primary)) return false;
         var grips = HandsSystem.All(e).Where(h => HandsSystem.Held(h) == item).OrderByDescending(h => h == primary).ToArray();
         if (grips.Length == 0 || grips[0] != primary) return false;
@@ -135,7 +148,9 @@ public sealed class HandReachSystem : EntitySystem
         bool valid = SkeletonHierarchy.IsAlive(item) && reach.Grips!.All(h => HandsSystem.Valid(h)
             && HandsSystem.All(e).Contains(h) && HandsSystem.Held(h) == (reach.Dropping ? item : Entity.Null));
         if (valid && reach.Source is { } source)
-            valid = _attached.Locate(source, item, out reach.Target);
+            valid = _attached.Locate(source, item, out reach.Target) &&
+                (source.Action == PickupAction.Grab && !(source.FromHand && source.Owner == e) ||
+                 HandsSystem.Active(e) == reach.Grips![0]);
         else if (valid && !reach.Dropping)
         {
             valid = WorldItem(item);
@@ -167,7 +182,7 @@ public sealed class HandReachSystem : EntitySystem
                 bool taken = _attached.Take(e, origin, item, reach.Grips!);
                 var result = new AttachedPickupResultEvent(item, origin.Owner, taken);
                 EventBus.Raise(e, ref result);
-                if (!taken) return;
+                if (!taken || origin.Action == PickupAction.Open) return;
             }
             else if (!Loose(item) || !_hands.Grip(e, item, reach.Grips!)) return;
             var pickup = new ItemPickedUpEvent(item, reach.Grips![0]);

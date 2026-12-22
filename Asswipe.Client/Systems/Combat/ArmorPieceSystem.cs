@@ -233,6 +233,13 @@ public sealed class ArmorPieceSystem : EntitySystem
 
         ref var pt = ref piece.Get<TransformComponent>();
         Quaternion pieceRot = pt.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(pt.Rotation) : Quaternion.Identity;
+        var piecePos = pt.Position;
+        if (piece.Has<ParentComponent>())
+        {
+            var world = SkeletonHierarchy.ComputeWorldMatrix(piece);
+            piecePos = world.GetTranslation();
+            pieceRot = BoneColliderMath.ExtractRotation(world);
+        }
         bool hidden = p.HidePanelBoxes || HasModel(piece);
         for (int i = 0; i < p.Panels.Count && i < vis.Parts.Count; i++)
         {
@@ -240,7 +247,7 @@ public sealed class ArmorPieceSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(part)) continue;
             var panel = p.Panels[i];
             bool destroyed = hidden || p.Integrity != null && i < p.Integrity.Length && p.Integrity[i] <= 0f;
-            PanelWorld(panel, pt.Position, pieceRot, PieceScale(in pt), out var centre, out var rot, out var size);
+            PanelWorld(panel, piecePos, pieceRot, PieceScale(in pt), out var centre, out var rot, out var size);
             ref var t = ref part.Get<TransformComponent>();
             t.Position = centre;
             t.Rotation = rot;

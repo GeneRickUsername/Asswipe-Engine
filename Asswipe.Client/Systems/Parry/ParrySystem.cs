@@ -137,7 +137,7 @@ public sealed class ParrySystem : EntitySystem
         bool armed = guardW != null && guardW.Kind != WeaponKind.Unarmed;
         // A weapon in the guarding hand is out in front of that arm: a blow that meets the arm there has met the weapon first.
         var guardNode = _blocks.BlockNodeOf(target, ta);
-        bool weaponArmLeft = guardNode != null ? CombatRules.LeftLimb(guardNode.Limb) : CombatRules.IsLeftBone(hit.Bone);
+        bool weaponArmLeft = guardNode != null ? CombatRules.LeftLimb(CombatRules.PhysicalLimb(target, guardNode.Limb)) : CombatRules.IsLeftBone(hit.Bone);
         bool onWeaponArm = armed && onArm && !checkedLeg && CombatRules.IsLeftBone(hit.Bone) == weaponArmLeft && (ta.Defense == AutoDefense.Intercept || ta.Blocking || BladeContact);
         bool onWeapon = armed && (detail.Rail != null || onWeaponArm) && !checkedLeg;
         bool defenderFlesh = !onWeapon;
@@ -161,7 +161,7 @@ public sealed class ParrySystem : EntitySystem
         if (BladeContact) timing = MathF.Max(timing, cfg.BladeCrossTiming);
         else if (timing <= 0f || (!intercepting && !(ta.Blocking && ta.GuardRaise >= cfg.BlockMeetRaise))) return false;
         float placement = detail.Rail != null || (onArm && frontal) || checkedLeg ? cfg.PlacementOnLimb : cfg.PlacementOff;
-        float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, CombatRules.LimbOf(atk.Limb)) * (a.HeavyAttack ? PoseGraphSystem.Config(e).HeavyPowerScale : 1f);
+        float attack = AttributesComponent.StrengthOf(e) * atk.Power * LimbConditionComponent.StrengthOf(e, CombatRules.LimbOf(CombatRules.PhysicalLimb(e, atk.Limb))) * (a.HeavyAttack ? PoseGraphSystem.Config(e).HeavyPowerScale : 1f);
         Limb holdLimb = checkedLeg ? (CombatRules.IsLeftBone(hit.Bone) ? Limb.LegL : Limb.LegR) : (guardBone.EndsWith(".L", StringComparison.Ordinal) ? Limb.ArmL : Limb.ArmR);
         float hold = AttributesComponent.StrengthOf(target) * MathF.Max(cfg.MinGuardPower, guard.GuardPower) * LimbConditionComponent.StrengthOf(target, holdLimb)
                      * (checkedLeg ? cfg.ShinHoldScale : 1f);
@@ -191,8 +191,8 @@ public sealed class ParrySystem : EntitySystem
             kickDir = recoil;
             closing *= incidence;
         }
-        bool atkLeft = CombatRules.LeftLimb(atk.Limb);
-        var atkSpring = _contact.SpringOf(e, w, atk.Limb);
+        bool atkLeft = CombatRules.LeftLimb(CombatRules.PhysicalLimb(e, atk.Limb));
+        var atkSpring = _contact.SpringOf(e, w, CombatRules.PhysicalLimb(e, atk.Limb));
         bool defLeft = guardBone.EndsWith(".L", StringComparison.Ordinal);
         var defSpring = guardW != null
             ? WeaponSpringProfile.Of(guardW, LimbConditionComponent.StrengthOf(target, holdLimb))
@@ -248,7 +248,7 @@ public sealed class ParrySystem : EntitySystem
             back.IgnoreGuard = true;
             back.Contact = true;
             back = back.WithDirection(-dir);
-            _damage.Strike(e, CombatRules.EffectorBone(atk.Limb), back, -dir, out _, target);
+            _damage.Strike(e, CombatRules.EffectorBone(CombatRules.PhysicalLimb(e, atk.Limb)), back, -dir, out _, target);
         }
         // A soft block lets some of the blow through to where it was going.
         if (ex.Through > 0.01f)

@@ -35,7 +35,7 @@ public sealed class BlockSystem : EntitySystem
     /// and the arm held in a bind on its guard. The rest are free: a free foot still checks a low blow while the hands are
     /// busy, a free hand still takes a high one while a leg is.
     /// </summary>
-    public int BusyLimbs(in CombatActionComponent a, CombatWeaponPrototype? w)
+    public int BusyLimbs(in CombatActionComponent a, CombatWeaponPrototype? w, Entity? rig = null)
     {
         int busy = 0;
         if ((a.GripHands & 1) != 0) busy |= BusyArmL;
@@ -43,14 +43,14 @@ public sealed class BlockSystem : EntitySystem
         bool moving = a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery;
         if (moving && CombatActionSystem.CurrentAttack(w, a) is { } atk)
         {
-            busy |= atk.Limb switch
+            busy |= (rig is { } body ? CombatRules.PhysicalLimb(body, atk.Limb) : atk.Limb) switch
             {
                 AttackLimb.HandL or AttackLimb.ElbowL => BusyArmL,
                 AttackLimb.HandR or AttackLimb.ElbowR => BusyArmR,
                 _ => BusyLegL | BusyLegR,
             };
             if (w != null && w.Kind != WeaponKind.Unarmed && w.Kind != WeaponKind.Shield)
-                busy |= w.TwoHanded ? BusyArmL | BusyArmR : BusyArmR; // the weapon goes with its hand through the swing
+                busy |= w.TwoHanded ? BusyArmL | BusyArmR : rig is { } owner && NaturalWeaponsComponent.WieldsLeft(owner) ? BusyArmL : BusyArmR; // the weapon goes with its hand through the swing
         }
         return busy;
     }
@@ -122,11 +122,13 @@ public sealed class BlockSystem : EntitySystem
         {
             var want = BlockMath.BandOf(height, Config(e).LegBlockHeight, Config(e).HighBlockHeight);
             CombatActionSystem.EnsureSeed(e, ref a);
-            int pick = SelectBlock(w, want, side, busy, ref a.Random, out var used);
+            bool mirror = NaturalWeaponsComponent.LeadsLeft(e);
+            int authoredBusy = mirror ? ((busy & (BusyArmL | BusyLegL)) << 1) | ((busy & (BusyArmR | BusyLegR)) >> 1) : busy;
+            int pick = SelectBlock(w, want, mirror ? -side : side, authoredBusy, ref a.Random, out var used);
             if (pick < 0) { leg = false; limbSide = side; SetBlockPose(ref a, null, -1); return false; }
             var node = w.PoseGraph[pick];
             leg = CombatActionSystem.LegLimb(node.Limb);
-            limbSide = CombatActionSystem.LeftLimb(node.Limb) ? 1f : -1f;
+            limbSide = CombatActionSystem.LeftLimb(CombatRules.PhysicalLimb(e, node.Limb)) ? 1f : -1f;
             SetBlockPose(ref a, node, pick);
             LastBlockPick = (e, node.Name, want, used);
             return true;
@@ -166,5 +168,5 @@ public sealed class BlockSystem : EntitySystem
 
     /// <summary>Whether the limb of the block pose a defender is in is still free.</summary>
     public bool BlockLimbFree(Entity e, in CombatActionComponent a, int busy) =>
-        BlockNodeOf(e, a) is not { } node || (busy & LimbBit(node.Limb)) == 0;
+        BlockNodeOf(e, a) is not { } node || (busy & LimbBit(CombatRules.PhysicalLimb(e, node.Limb))) == 0;
 }

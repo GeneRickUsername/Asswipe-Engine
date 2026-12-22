@@ -17,6 +17,7 @@ namespace Asswipe.Client.Systems.Inventory;
 
 public sealed class AttachedPickupSystem : EntitySystem
 {
+    [Dependency] private ArmorPieceSystem _armor = default!;
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private SkillContestSystem _rolls = default!;
     [Dependency] private HandsSystem _hands = default!;
@@ -24,13 +25,33 @@ public sealed class AttachedPickupSystem : EntitySystem
     public const int ActiveHandBonus = 20;
 
     public static int ObservationBonus(PickupSource source, Entity item) =>
-        source.Slot == null && HandsSystem.Held(HandsSystem.Active(source.Owner)) == item ? ActiveHandBonus : 0;
+        source.FromHand && HandsSystem.Held(HandsSystem.Active(source.Owner)) == item ? ActiveHandBonus : 0;
+
+    private static PickupAction? WornAction(Entity owner, Entity piece)
+    {
+        if (!SkeletonHierarchy.IsAlive(piece) || !piece.Has<ArmorPieceComponent>() ||
+            piece.Get<ArmorPieceComponent>().Wearer != owner || !piece.Has<ContainerComponent>() ||
+            piece.Has<ParentComponent>() || !owner.Has<WornArmorComponent>() ||
+            !owner.Get<WornArmorComponent>().Pieces.Contains(piece)) return null;
+        if (piece.Has<InventoryGridComponent>() && !piece.Get<InventoryGridComponent>().IsOpen) return PickupAction.Open;
+        return piece.Get<ContainerComponent>().Slots.Any(s => SkeletonHierarchy.IsAlive(s.Item)) ? null : PickupAction.RemoveWear;
+    }
 
     public bool Locate(PickupSource source, Entity item, out Vector3D<double> point)
     {
         point = default;
         var owner = source.Owner;
         if (!SkeletonHierarchy.IsAlive(owner) || !SkeletonHierarchy.IsAlive(item) || !owner.Has<TransformComponent>()) return false;
+        if (source.Action == PickupAction.GridTake)
+        {
+            var bag = source.Bag;
+            if (!BagGridSystem.Accessible(owner, bag) || item.Has<ParentComponent>() ||
+                bag.Get<InventoryGridComponent>().Entries?.Any(entry => entry.Item == item) != true) return false;
+            point = SkeletonHierarchy.ComputeWorldMatrix(bag).GetTranslation();
+            return true;
+        }
+        if (source.Action != PickupAction.Grab)
+            return WornAction(owner, item) == source.Action && _armor.TryWornPose(in item.Get<ArmorPieceComponent>(), out point, out _);
         if (source.Slot == null)
         {
             if (!HandsSystem.All(owner).Contains(source.Hand) || HandsSystem.Held(source.Hand) != item ||
@@ -82,9 +103,15 @@ public sealed class AttachedPickupSystem : EntitySystem
         }
         Core.World.Query(in _bodies, (Entity body) =>
         {
-            if (body != actor)
-                foreach (var hand in HandsSystem.All(body))
+            var active = HandsSystem.Active(actor);
+            bool open = HandsSystem.Valid(active) && HandsSystem.Held(active) == Entity.Null;
+            foreach (var hand in HandsSystem.All(body))
+                if (body != actor || open && hand != active)
                     Test(new(body, hand, null), HandsSystem.Held(hand));
+            if (open && body.Has<WornArmorComponent>() && body.Get<WornArmorComponent>().Pieces is { } pieces)
+                foreach (var piece in pieces)
+                    if (WornAction(body, piece) is { } action)
+                        Test(new(body, Entity.Null, null, action), piece);
             if (body.Has<HolsterComponent>())
                 foreach (var slot in body.Get<HolsterComponent>().Slots)
                     Test(new(body, Entity.Null, slot.Storage), slot.Storage.Item);
@@ -104,6 +131,29 @@ public sealed class AttachedPickupSystem : EntitySystem
         if (actor != source.Owner && !_rolls.Opposed(actor, "Pickpocket", source.Owner, "Observation", ObservationBonus(source, item), hideDefense: true, covert: true))
             return false;
         if (!Locate(source, item, out _)) return false;
+        if (source.Action == PickupAction.Open)
+        {
+            item.Get<InventoryGridComponent>().IsOpen = true;
+            item.Get<InventoryGridComponent>().OpenedBy = actor;
+            return true;
+        }
+        if (source.Action == PickupAction.GridTake)
+        {
+            if (!_hands.Grip(actor, item, grips)) return false;
+            source.Bag.Get<InventoryGridComponent>().Remove(item);
+            if (item.Has<StoredMeshComponent>())
+            {
+                AddComponent(item, item.Get<StoredMeshComponent>().Mesh);
+                RemoveComponent<StoredMeshComponent>(item);
+            }
+            return true;
+        }
+        if (source.Action == PickupAction.RemoveWear)
+        {
+            if (!_hands.Grip(actor, item, grips)) return false;
+            _inventory.RemoveWear(source.Owner, item);
+            return true;
+        }
         if (source.Slot != null)
         {
             if (!_hands.Grip(actor, item, grips)) return false;

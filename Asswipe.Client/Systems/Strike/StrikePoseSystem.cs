@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -31,6 +32,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// </summary>
 public sealed class StrikePoseSystem : EntitySystem
 {
+    [Dependency] private PoseCache _cache = default!;
     [Dependency] private CombatTargetSystem _targets = default!;
     [Dependency] private VitalPointSystem _vitals = default!;
 
@@ -49,11 +51,16 @@ public sealed class StrikePoseSystem : EntitySystem
         node.Stage == PoseStage.Windup && w.IsPoseGraph ? w.AutoStrike(node) : node;
 
     /// <summary>The strike data of a move's pose (its upper-body pose, else its legs' pose), or null.</summary>
-    public PoseStrike? PoseStrikeOf(AttackDefinition atk)
+    public PoseStrike? PoseStrikeOf(AttackDefinition atk, Entity? rig = null)
     {
         PoseStrike? Of(ProtoId<PosePrototype> id)
         {
             if (!id.IsValid) return null;
+            if (rig is { } body && NaturalWeaponsComponent.LeadsLeft(body))
+            {
+                id = PoseCache.MirroredId(id.Id!);
+                _cache.TryGet(id, out _);
+            }
             var strike = Proto.TryIndex<PosePrototype>(id.Id!)?.Strike;
             return strike is { Effectors.Count: > 0 } ? strike : null;
         }

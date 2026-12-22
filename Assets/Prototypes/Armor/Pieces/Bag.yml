@@ -1,0 +1,16 @@
+# Temporary belt panels until the bag has its own model.
+- type: entity
+  id: Bag
+  parent: SwordBelt
+  components:
+  - type: Transform
+  - type: Item
+    size: Medium
+  - type: Container
+    slots: []
+    removeSeconds: 1
+  - type: InventoryGrid
+    width: 4
+    height: 4
+    openSize: Small
+    isOpen: false

@@ -221,7 +221,7 @@ public sealed class ClinchSystem : EntitySystem
             if (atk.Kind == MoveKind.Grip)
             {
                 // A reaching grip takes once the hand gets to the socket (any time in the strike's window).
-                if (o == Entity.Null || GripsOf(e).Any(g => g.LeftHand == IsLeft(atk.Limb))) continue;
+                if (o == Entity.Null || GripsOf(e).Any(g => g.LeftHand == IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)))) continue;
                 TryGrip(e, o, atk);
                 continue;
             }
@@ -239,13 +239,13 @@ public sealed class ClinchSystem : EntitySystem
         if (!o.Has<ClinchComponent>()) return;
         var socket = o.Get<ClinchComponent>().Socket(atk.Socket);
         if (socket == null || !TrySocket(o, socket, out Vector3 at)) return;
-        string hand = IsLeft(atk.Limb) ? "hand.L" : "hand.R";
+        string hand = IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)) ? "hand.L" : "hand.R";
         var bones = BonesOf(e);
         if (bones == null || !bones.TryGetValue(hand, out var hb)) return;
         Vector3 h = hb.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
         LastReachGap = Vector3.Distance(h, at);
         if (LastReachGap > e.Get<ClinchComponent>().GripReach) return;
-        var grip = new Grip { Holder = e, Held = o, LeftHand = IsLeft(atk.Limb), Socket = socket };
+        var grip = new Grip { Holder = e, Held = o, LeftHand = IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)), Socket = socket };
         Grips.Add(grip);
         LastGrip = (e, o, socket.Name);
     }
@@ -279,7 +279,7 @@ public sealed class ClinchSystem : EntitySystem
             if (feet.LengthSquared() > 1e-6f) across = Vector3.Normalize(Vector3.Cross(up, feet));
         }
         Vector3 toward = -Across(e, o);
-        Vector3 sweepDir = Vector3.Normalize(Vector3.Cross(up, Across(e, o))) * (IsLeft(atk.Limb) ? -1f : 1f);
+        Vector3 sweepDir = Vector3.Normalize(Vector3.Cross(up, Across(e, o))) * (IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)) ? -1f : 1f);
         Vector3 want = sweep ? sweepDir : toward;
         if (Vector3.Dot(across, want) < 0f) across = -across;
         Vector3 dir = Vector3.Normalize(across * 0.7f + want * 0.3f);
@@ -404,7 +404,7 @@ public sealed class ClinchSystem : EntitySystem
         {
             float t = a.StateLength > 0f ? Math.Clamp(a.StateTime / a.StateLength, 0f, 1f) : 1f;
             float weight = a.State == CombatActionState.Windup ? t * 0.6f : 0.6f + 0.4f * t;
-            arms[n++] = (IsLeft(atk.Limb), reachAt, weight);
+            arms[n++] = (IsLeft(CombatRules.PhysicalLimb(rig, atk.Limb)), reachAt, weight);
         }
         if (n == 0) return;
 

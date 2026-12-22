@@ -74,14 +74,15 @@ public sealed class StrikeImpactSystem : EntitySystem
         var cfg = Config(e);
         var profile = Profile(e);
         float total = profile?.TotalMass ?? cfg.DefaultBodyMassKg;
-        bool leg = CombatActionSystem.LegLimb(atk.Limb), left = CombatActionSystem.LeftLimb(atk.Limb);
+        var physical = CombatRules.PhysicalLimb(e, atk.Limb);
+        bool leg = CombatActionSystem.LegLimb(physical), left = CombatActionSystem.LeftLimb(physical);
         var chain = leg ? (left ? cfg.LegChainL : cfg.LegChainR) : (left ? cfg.ArmChainL : cfg.ArmChainR);
         float chainMass = ChainMass(profile, chain);
         if (chainMass <= 0f) chainMass = leg ? total * cfg.LegFallbackShare : total * cfg.ArmFallbackShare;
-        var (chainShare, bodyShare) = Shares(cfg, atk.Limb);
+        var (chainShare, bodyShare) = Shares(cfg, physical);
         reference = chainShare * chainMass + bodyShare * total;
         float body = atk.BodyShare >= 0f ? atk.BodyShare : bodyShare;
-        float limb = LimbConditionComponent.StrengthOf(e, CombatActionSystem.LimbOf(atk.Limb));
+        float limb = LimbConditionComponent.StrengthOf(e, CombatActionSystem.LimbOf(physical));
         float stiff = MathF.Sqrt(AttributesComponent.StrengthOf(e)) * (cfg.StiffnessBase + cfg.StiffnessCondition * limb);
         return (chainShare * chainMass + body * total) * stiff;
     }

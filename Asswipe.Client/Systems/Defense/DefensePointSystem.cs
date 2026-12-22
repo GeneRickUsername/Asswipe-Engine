@@ -49,8 +49,8 @@ public sealed class DefensePointSystem : EntitySystem
                     // The blade sits at an angle to the forearm in the hand: take that from how the sword is drawn now and carry it
                     // to the limb's direction at the end of the swing.
                     if (_blades.TryBladeSegment(attacker, out var drawnGrip, out var drawnTip, out _, out _)
-                        && CombatRules.LiveLimb(attacker, AttackAnimationSystem.RootBone(atk.Limb),
-                            AttackAnimationSystem.EffectorBone(atk.Limb), out var liveRoot, out var liveHandAt))
+                        && CombatRules.LiveLimb(attacker, AttackAnimationSystem.RootBone(CombatRules.PhysicalLimb(attacker, atk.Limb)),
+                            AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb)), out var liveRoot, out var liveHandAt))
                     {
                         Vector3 liveLimb = (liveHandAt - liveRoot).ToFloat();
                         Vector3 drawn = drawnTip - drawnGrip;
@@ -62,7 +62,7 @@ public sealed class DefensePointSystem : EntitySystem
                             if (sin > 1e-4f) bladeDir = Vector3.Transform(limbDir, Quaternion.CreateFromAxisAngle(axis / sin, MathF.Atan2(sin, cos)));
                         }
                     }
-                    tip += (bladeDir * _reach.WeaponLength(attacker, attackerWeapon, atk.Limb)).ToDouble();
+                    tip += (bladeDir * _reach.WeaponLength(attacker, attackerWeapon, CombatRules.PhysicalLimb(attacker, atk.Limb))).ToDouble();
                 }
             }
             // Meet it on an intercept course, not at the end of the swing: the blow sweeps from where the weapon is now to where
@@ -85,7 +85,7 @@ public sealed class DefensePointSystem : EntitySystem
                     tip = liveTip.ToDouble() + (bladeVel * ahead0).ToDouble();
                 }
             }
-            else if (SkeletonHierarchy.BoneMap(attacker).TryGetValue(AttackAnimationSystem.EffectorBone(atk.Limb), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))
+            else if (SkeletonHierarchy.BoneMap(attacker).TryGetValue(AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb)), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))
             {
                 var liveHand = SkeletonHierarchy.ComputeWorldMatrix(liveBone).GetTranslation();
                 tip = Vector3D.Lerp(liveHand, tip, Math.Clamp(cfg.InterceptMid, 0f, 1f));

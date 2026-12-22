@@ -24,7 +24,7 @@ public readonly struct WeaponView(Entity owner)
             if (owner.Has<ActiveHandComponent>())
             {
                 var active = owner.Get<ActiveHandComponent>().Hand;
-                if (hands.Contains(active) && InHand(active) is var it && it != Entity.Null) return it;
+                if (hands.Contains(active) && !owner.Has<WeaponPreviewComponent>()) return InHand(active);
             }
             foreach (var hand in hands)
                 if (InHand(hand) is var item && item != Entity.Null) return item;

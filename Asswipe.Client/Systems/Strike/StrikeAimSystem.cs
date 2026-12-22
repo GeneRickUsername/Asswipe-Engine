@@ -108,7 +108,7 @@ public sealed class StrikeAimSystem : EntitySystem
     /// </summary>
     private bool StepPoseAim(Entity e, ref CombatActionComponent a, StrikeAimConfigComponent cfg, AttackDefinition atk, Entity target, bool direct, float dt)
     {
-        var strike = _poses.PoseStrikeOf(atk);
+        var strike = _poses.PoseStrikeOf(atk, e);
         if (strike == null) { a.PoseAim = false; return false; }
         a.AimOffset = Vector3.Zero;
         if (a.State != CombatActionState.Windup && !direct && a.PoseAim) return true; // committed
@@ -148,7 +148,7 @@ public sealed class StrikeAimSystem : EntitySystem
             ref readonly var a = ref attacker.Get<CombatActionComponent>();
             var rot = attacker.Get<TransformComponent>().Rotation;
             // Use the full aim: the defender reads where the blow is going, not how far the attacker has bent it yet.
-            if (a.AimBone != null && a.PoseAim && _poses.PoseStrikeOf(atk) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(atk.Limb)) is { } fx)
+            if (a.AimBone != null && a.PoseAim && _poses.PoseStrikeOf(atk, attacker) is { } ps && ps.Effectors.FirstOrDefault(x => x.Bone == AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb))) is { } fx)
                 tip = StrikePoseSystem.PoseAimTarget(attacker, a, fx);
             else if (a.AimBone != null) tip += Vector3.Transform(a.AimOffset, rot).ToDouble();
         }

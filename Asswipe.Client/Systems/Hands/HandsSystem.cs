@@ -42,14 +42,17 @@ public sealed class HandsSystem : EntitySystem
     {
         var hands = All(owner);
         if (hands.Length == 0) return false;
-        int at = Array.IndexOf(hands, Active(owner));
+        var previous = Active(owner);
+        int at = Array.IndexOf(hands, previous);
         for (int i = 1; i <= hands.Length; i++)
         {
             var next = hands[(at + i) % hands.Length];
-            if (!Valid(next)) continue;
+            if (!Valid(next) || next == previous) continue;
             if (!owner.Has<ActiveHandComponent>()) AddComponent(owner, new ActiveHandComponent());
             owner.Get<ActiveHandComponent>().Hand = next;
-            return next.Get<HandComponent>().Left;
+            var changed = new ActiveHandChangedEvent(previous, next);
+            EventBus.Raise(owner, ref changed);
+            return true;
         }
         return false;
     }

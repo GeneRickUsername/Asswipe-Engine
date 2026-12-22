@@ -17,4 +17,9 @@ public struct HandReachComponent : IComponent
     public readonly bool Busy => Grips is { Length: > 0 };
 }
 
-public readonly record struct PickupSource(Entity Owner, Entity Hand, ContainerSlot? Slot);
+public enum PickupAction { Grab, Open, RemoveWear, GridTake }
+
+public readonly record struct PickupSource(Entity Owner, Entity Hand, ContainerSlot? Slot, PickupAction Action = PickupAction.Grab, Entity Bag = default)
+{
+    public bool FromHand => Action == PickupAction.Grab && Slot == null;
+}

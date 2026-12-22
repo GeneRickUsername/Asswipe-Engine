@@ -20,6 +20,17 @@ namespace Asswipe.Client.Systems.Combat;
 /// </summary>
 public static class CombatRules
 {
+    // Resolve the authored limb once against the same mirror flag used by the pose graph.
+    public static AttackLimb PhysicalLimb(Entity rig, AttackLimb limb) =>
+        !NaturalWeaponsComponent.LeadsLeft(rig) ? limb : limb switch
+        {
+            AttackLimb.HandL => AttackLimb.HandR, AttackLimb.HandR => AttackLimb.HandL,
+            AttackLimb.ElbowL => AttackLimb.ElbowR, AttackLimb.ElbowR => AttackLimb.ElbowL,
+            AttackLimb.FootL => AttackLimb.FootR, AttackLimb.FootR => AttackLimb.FootL,
+            AttackLimb.KneeL => AttackLimb.KneeR, AttackLimb.KneeR => AttackLimb.KneeL,
+            _ => limb
+        };
+
     public static bool LeftLimb(AttackLimb l) => l is AttackLimb.HandL or AttackLimb.FootL or AttackLimb.KneeL or AttackLimb.ElbowL;
     public static bool LegLimb(AttackLimb l) => l is AttackLimb.FootL or AttackLimb.FootR or AttackLimb.KneeL or AttackLimb.KneeR;
 

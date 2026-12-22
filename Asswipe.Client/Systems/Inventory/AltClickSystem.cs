@@ -72,7 +72,7 @@ public sealed class AltClickSystem : EntitySystem
     public void OnAttachedResult(Entity actor, ref AttachedPickupResultEvent ev)
     {
         if (_pending != ev.Item || actor != LocalPlayer()) return;
-        Last = Last.Replace("   started", ev.Taken ? "   taken" : "   failed");
+        Last = Last.Replace("   started", ev.Taken ? "   done" : "   failed");
         _pending = Entity.Null;
     }
 
@@ -100,6 +100,9 @@ public sealed class AltClickSystem : EntitySystem
         if (player == Entity.Null || !player.Has<TransformComponent>()) Hover = "No local player with hands";
         else
         {
+            var hand = HandsSystem.Active(player);
+            input += !HandsSystem.Valid(hand) ? "   no hand" :
+                $"   active {(hand.Get<HandComponent>().Left ? "left" : "right")} #{hand.Id}";
             Feet = player.Get<TransformComponent>().Position;
             Radius = HandReachSystem.Config(player).Reach;
             var machine = MachineInteraction.Operating(Core.World, player);
@@ -161,7 +164,15 @@ public sealed class AltClickSystem : EntitySystem
             double distance = HandReachSystem.AttachedDistance(player, pos);
             InRange = HandReachSystem.CloseEnough(player, source, pos);
             string name = worn.Has<WeaponItemComponent>() ? worn.Get<WeaponItemComponent>().Weapon : source.Slot?.Name ?? "Item";
-            string mode = source.Owner == player ? "retrieve" : $"pickpocket vs #{source.Owner.Id}" +
+            if (source.Action != PickupAction.Grab) name = worn.Has<InventoryGridComponent>() ? "Bag" : worn.Get<ArmorPieceComponent>().Name;
+            string action = source.Action switch
+            {
+                PickupAction.Open => "open",
+                PickupAction.RemoveWear => "remove",
+                _ when source.FromHand && source.Owner == player => "transfer",
+                _ => "retrieve"
+            };
+            string mode = source.Owner == player ? action : $"{action} / pickpocket #{source.Owner.Id}" +
                 (AttachedPickupSystem.ObservationBonus(source, worn) > 0 ? " (+20)" : "");
             string label = $"{name} #{worn.Id}   {XYZ(pos)}   {distance:F2}/{radius:F2} m   {mode}";
             if (!InRange) return label + "   too far";
@@ -200,7 +211,7 @@ public sealed class AltClickSystem : EntitySystem
         string floor = Describe("Ground", ground);
         if ((ground - feet).Length > radius) return floor + "   out of reach";
         if (HandReachSystem.Busy(player)) return floor + "   reaching already";
-        if (!HandsSystem.All(player).Any(h => HandsSystem.Held(h) != Entity.Null)) return floor + "   empty hands";
+        if (HandsSystem.Held(HandsSystem.Active(player)) == Entity.Null) return floor + "   active hand empty";
         if (!click) return floor + "   drop";
         return floor + (_reach.DropHeld(player, ground) ? "   drop started" : "   drop refused");
     }

@@ -142,20 +142,21 @@ public sealed class MeleeSweepSystem : EntitySystem
         // A strike pose: every limb it stores lands the blow.
         if (w.Kind == WeaponKind.Unarmed && SweepPoseStrike(e, ref a, w, atk, facing)) return;
 
+        var striking = CombatRules.PhysicalLimb(e, atk.Limb);
         if ((atk.Upper != null || atk.Lower != null || atk.HasChain || atk.Pose.IsValid || atk.HasLegs)
-            && (CombatRules.LiveLimb(e, AttackAnimationSystem.RootBone(atk.Limb), AttackAnimationSystem.EffectorBone(atk.Limb), out var root, out var tip)
+            && (CombatRules.LiveLimb(e, AttackAnimationSystem.RootBone(striking), AttackAnimationSystem.EffectorBone(striking), out var root, out var tip)
                 || _attackAnim.TryStrikeLimb(e, atk, a, out root, out tip)))
         {
             Vector3 limb = (tip - root).ToFloat();
             float limbLength = limb.Length();
             Vector3 dir = limbLength > 1e-3f ? limb / limbLength : facing;
-            var tipOut = tip + (dir * _reach.WeaponLength(e, w, atk.Limb)).ToDouble();
+            var tipOut = tip + (dir * _reach.WeaponLength(e, w, striking)).ToDouble();
             float? bladeSweepRadius = null;
             bool drawnBlade = false;
             // A weapon in the hand strikes with the blade as it is drawn: from its grip to its tip (the sockets and placement of the
             // model), not a guess along the forearm. The arm behind it is not what hits.
             if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
-                && _blades.TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == CombatRules.LeftLimb(atk.Limb))
+                && _blades.TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == CombatRules.LeftLimb(striking))
             {
                 root = bladeGrip.ToDouble();
                 tipOut = bladeTip.ToDouble();
@@ -279,7 +280,7 @@ public sealed class MeleeSweepSystem : EntitySystem
     /// <summary>The active window's hit test of a strike pose: every limb it stores is swept (true: handled).</summary>
     private bool SweepPoseStrike(Entity e, ref CombatActionComponent a, CombatWeaponPrototype w, AttackDefinition atk, Vector3 facing)
     {
-        var strike = _poses.PoseStrikeOf(atk);
+        var strike = _poses.PoseStrikeOf(atk, e);
         if (strike == null || atk.HasChain) return false;
         LastStrikeBones.Clear();
         bool any = false;

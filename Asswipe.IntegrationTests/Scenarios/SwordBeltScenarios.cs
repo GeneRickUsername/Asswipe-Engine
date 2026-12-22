@@ -1,4 +1,8 @@
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Animation;
+using Asswipe.Shared.Components.Animation;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Events.Animation;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -40,6 +44,48 @@ public static class SwordBeltScenarios
             .Sum(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - 1 - 2);
 
     public static int ObjObjects(string path) => File.ReadLines(path).Count(l => l.StartsWith("o ", StringComparison.Ordinal));
+
+    private static void CheckLeftGuard(Entity player)
+    {
+        const string id = "Atk_Guard_1SwordN";
+        var evaluator = Sys<AnimationEvaluationSystem>();
+        var rest = evaluator.GetRestPose(player)!;
+        var frame = new PoseEvaluationEvent(player, 0f, PoseEvaluationStage.OverlayPose, Sys<PoseCache>(),
+            new(rest), rest, null, evaluator.GetBakedPoses(player));
+        var right = frame with { WorkingBones = new(rest) };
+        var left = frame with { WorkingBones = new(rest), MirrorPoses = true };
+        bool loaded = right.Blend(id, 1f) && left.Blend(id, 1f);
+        var move = player.Get<CombatMovementComponent>();
+        move.SquaredUp = true;
+        var previous = player.Get<GuardPoseStateComponent>();
+        var action = player.Get<CombatActionComponent>();
+        player.Get<CombatActionComponent>().GuardPoseId = id;
+        player.Get<CombatActionComponent>().GuardLegsId = null;
+        player.Get<GuardPoseStateComponent>() = new GuardPoseStateComponent
+        {
+            Active = true, Weight = 1, Current = new GuardStance(id, null, true, false), Transition = 1
+        };
+        var guard = Sys<GuardAnimationSystem>();
+        bool matches = true;
+        float difference = 0;
+        foreach (float fraction in new[] { 0f, 0.5f, 1f })
+        {
+            var tick = frame with { WorkingBones = new(rest), DeltaTime = fraction == 0 ? 0 : 0.25f };
+            guard.PoseGuard(player, move, tick, false);
+            foreach (string bone in new[] { "upper_arm.L", "forearm.L", "hand.L", "upper_arm.R", "forearm.R", "hand.R" })
+            {
+                var a = right.WorkingBones[bone].Rotation;
+                var b = left.WorkingBones[bone].Rotation;
+                difference = Math.Max(difference, 1f - Math.Abs(Quaternion.Dot(a, b)));
+                var expected = Quaternion.Slerp(a, b, fraction);
+                matches &= Math.Abs(Quaternion.Dot(tick.WorkingBones[bone].Rotation, expected)) > 0.9999f;
+            }
+        }
+        player.Get<GuardPoseStateComponent>() = previous;
+        player.Get<CombatActionComponent>() = action;
+        Report.Check("guard.left-blend", loaded && difference > 0.001f && matches,
+            $"loaded {loaded}, side difference {difference}, start/mid/end {matches}");
+    }
 
     public static IEnumerator Run()
     {
@@ -123,6 +169,11 @@ public static class SwordBeltScenarios
                 $"kit {applied?.Inventory ?? "none"}, slots [{string.Join(", ", l.Ids())}]");
         }
 
+        var hands = Sys<HandsSystem>();
+        var right = HandsSystem.Active(player);
+        bool switched = hands.SwitchHand(player) && NaturalWeaponsComponent.LeadsLeft(player) &&
+            hands.SwitchHand(player) && HandsSystem.Active(player) == right;
+        Report.Check("hands.empty-switch", switched, $"empty hand switching {switched}");
         var weapons = new WeaponView(player);
         var sword = weapons.ItemAt(weapons.IndexOf("Sword")) ?? Entity.Null;
         var socket = player.Get<HolsterComponent>().Slots.First(s => s.Storage.Item == sword);
@@ -138,23 +189,42 @@ public static class SwordBeltScenarios
         bool drawn = weapons.Held == sword && socket.Storage.Item == Entity.Null &&
             SkeletonHierarchy.TryGetParent(sword, out var hand) && hand.Has<Asswipe.Shared.Components.Hands.HandComponent>();
         wield.RequestStow(player);
-        for (int i = 0; i < 180 && weapons.Held != Entity.Null; i++) yield return null;
-        Report.Check("belt.transfer", requested && timed && drawn && socket.Storage.Item == sword && weapons.Held == Entity.Null,
-            $"request {requested}, medium timing {timed}, drawn {drawn}, stowed {socket.Storage.Item == sword}");
+        bool stowTimed = false;
+        for (int i = 0; i < 180 && weapons.Held != Entity.Null; i++)
+        {
+            yield return null;
+            var action = player.Get<CombatActionComponent>();
+            stowTimed |= action.State == CombatActionState.Swapping && action.StateLength == 1f && weapons.Held == sword;
+        }
+        Report.Check("belt.transfer", requested && timed && stowTimed && drawn && socket.Storage.Item == sword && weapons.Held == Entity.Null,
+            $"request {requested}, draw timing {timed}, stow timing {stowTimed}, drawn {drawn}, stowed {socket.Storage.Item == sword}");
 
         var attached = Sys<AttachedPickupSystem>();
         var reach = Sys<HandReachSystem>();
         var picker = Sys<AltClickSystem>();
         var source = new PickupSource(player, Entity.Null, socket.Storage);
         var numbers = Sys<DamageNumberSystem>();
-        int before = numbers.Popped;
+        bool OwnContest() => numbers.Active.Any(n => n.Target == player && n.Other == player &&
+            n.Contest == Asswipe.Shared.Events.Roll.ContestKind.Skill);
         bool located = attached.Locate(source, sword, out var pos);
         var aim = picker.Resolve(player, pos + new Vector3D<double>(0, 2, 0), -Vector3.UnitY, true);
         bool started = HandReachSystem.Busy(player) && player.Get<HandReachComponent>().Duration == 1f;
         for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;
         Report.Check("belt.click", located && started && weapons.Held == sword && socket.Storage.Item == Entity.Null &&
-            numbers.Popped == before, $"located {located}, started {started}, held {weapons.Held == sword}, {aim}");
+            !OwnContest(), $"located {located}, started {started}, held {weapons.Held == sword}, {aim}");
 
+        bool empty = hands.SwitchHand(player) && combat.CurrentWeapon(player)?.ID == "Fists";
+        var left = HandsSystem.Active(player);
+        var handPoint = SkeletonHierarchy.ComputeWorldMatrix(right).GetTranslation();
+        string transfer = picker.Resolve(player, handPoint + new Vector3D<double>(0, 0, 2), -Vector3.UnitZ, true);
+        bool pending = HandReachSystem.Busy(player) && HandsSystem.Held(right) == sword;
+        for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;
+        bool leftBlade = Sys<BladeGeometrySystem>().TryBladeSegment(player, out _, out _, out _, out bool mirrored) && mirrored;
+        bool passed = HandsSystem.Held(left) == sword && HandsSystem.Held(right) == Entity.Null &&
+            SkeletonHierarchy.TryGetParent(sword, out var parent) && parent == left && combat.CurrentWeapon(player)?.ID == "Sword";
+        Report.Check("hands.transfer", empty && pending && passed && leftBlade && !OwnContest(),
+            $"empty {empty}, pending {pending}, transferred {passed}, blade {leftBlade}, {transfer}");
+        CheckLeftGuard(player);
         // A nearby bare hand can contest the sword. Choose a seed where the active bonus reverses the outcome.
         var world = ScenarioApp.C.World;
         var thief = world.Create(new TransformComponent(), new HandsComponent(), new ActiveHandComponent(), new SkillsComponent());
@@ -226,5 +296,7 @@ public static class SwordBeltScenarios
         bool stolen = Contest(true) && weapons.Held == Entity.Null && HandsSystem.Held(palm) == sword &&
             SkeletonHierarchy.TryGetParent(sword, out var newParent) && newParent == palm;
         Report.Check("hands.contest", defended && stolen, $"defended {defended}, stolen {stolen}");
+        var containers = ContainerScenarios.Run(player, thief, palm);
+        while (containers.MoveNext()) yield return null;
     }
 }

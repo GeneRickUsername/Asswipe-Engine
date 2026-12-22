@@ -40,7 +40,8 @@ public sealed class DefenseAnimationSystem : EntitySystem
         // puts its limb on the blow.
         if (a.Defense == AutoDefense.None || a.BlockPoseId is not { Length: > 0 } id || a.DefendWeight <= 1e-3f) return;
         float w = Math.Clamp(a.DefendWeight, 0f, 1f);
-        if (!ev.Blend(id, w * w * (3f - 2f * w) * cfg.PoseBlendScale, RigPoseMath.IsFullBody)) return;
+        var layer = ev with { MirrorPoses = NaturalWeaponsComponent.LeadsLeft(rig) };
+        if (!layer.Blend(id, w * w * (3f - 2f * w) * cfg.PoseBlendScale, RigPoseMath.IsFullBody)) return;
         if (record) LastBlockPoseBlend = (id, w);
     }
 

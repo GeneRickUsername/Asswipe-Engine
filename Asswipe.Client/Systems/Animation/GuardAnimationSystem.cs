@@ -7,6 +7,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
+using Asswipe.Shared.Extensions;
 
 namespace Asswipe.Client.Systems.Animation;
 
@@ -31,6 +32,47 @@ public sealed class GuardAnimationSystem : EntitySystem
     /// <summary>How much of the guard key a rig wore this frame (0..1): the stance its feet stand in.</summary>
     public float GuardWeight(Entity rig) => rig.Has<GuardPoseStateComponent>() ? rig.Get<GuardPoseStateComponent>().Applied : 0f;
 
+    private readonly Dictionary<string, BonePoseSample> _outgoing = new(StringComparer.Ordinal);
+
+    private static bool Apply(in PoseEvaluationEvent frame, GuardStance stance, float weight)
+    {
+        if (stance.Pose == null) return false;
+        var layer = frame with { MirrorPoses = stance.Mirror };
+        if (!stance.Armed) return layer.Blend(stance.Pose, weight, RigPoseMath.IsFullBody);
+        bool separateLegs = stance.Legs is { Length: > 0 };
+        bool upper = layer.Blend(stance.Pose, weight, separateLegs ? RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
+        if (separateLegs) layer.Blend(stance.Legs!, weight, RigPoseMath.IsLegsLayer);
+        return upper;
+    }
+
+    private bool BlendStance(in PoseEvaluationEvent frame, ref GuardPoseStateComponent state,
+        GuardStance next, float seconds, float weight)
+    {
+        if (next != state.Current)
+        {
+            // Reversing a hand switch continues from the same point on the curve.
+            bool reverse = state.Transition < 1f && state.Previous == next;
+            state.Previous = state.Current;
+            state.Current = next;
+            state.Transition = reverse ? 1f - state.Transition : 0f;
+        }
+        state.Transition = seconds <= 0f ? 1f :
+            Math.Clamp(state.Transition + MathF.Max(frame.DeltaTime, 0f) / seconds, 0f, 1f);
+        if (state.Transition >= 1f) return Apply(frame, next, weight);
+
+        float t = state.Transition;
+        float blend = t * t * (3f - 2f * t);
+        // Start each mask from the same locomotion pose, including bones only one stance keys.
+        _outgoing.Clear();
+        foreach (var bone in frame.WorkingBones) _outgoing.Add(bone.Key, bone.Value);
+        var outgoing = frame with { WorkingBones = _outgoing };
+        Apply(outgoing, state.Previous, weight);
+        bool applied = Apply(frame, next, weight);
+        PoseMath.BlendInto(frame.WorkingBones, _outgoing, 1f - blend);
+        _outgoing.Clear();
+        return applied;
+    }
+
     public void PoseGuard(Entity rig, in CombatMovementComponent move, in PoseEvaluationEvent ev, bool record)
     {
         if (!rig.Has<GuardPoseConfigComponent>() || !rig.Has<GuardPoseStateComponent>()) return;
@@ -54,7 +96,7 @@ public sealed class GuardAnimationSystem : EntitySystem
         w = Math.Clamp(w, 0f, cfg.MaxWeight);
         if (!blocking && w <= cfg.SettleWeight && MathF.Abs(v) < cfg.SettleVelocity)
         {
-            st.Active = false; st.Weight = 0f; st.Velocity = 0f; st.Applied = 0f;
+            st = default;
             if (record) LastGuardWeight = 0f;
             return;
         }
@@ -65,27 +107,16 @@ public sealed class GuardAnimationSystem : EntitySystem
         if (rig.Has<CombatActionComponent>())
             k *= 1f - AttackAnimationSystem.UpperCover(rig.Get<CombatActionComponent>());
         if (record) LastGuardWeight = k;
-        // The guard the fighter is in (a pose graph can have several; one is picked at random), else the default key.
-        string guardPose = rig.Has<CombatActionComponent>()
-            && rig.Get<CombatActionComponent>().GuardPoseId is { Length: > 0 } own ? own : cfg.Pose.Id ?? GuardPoseConfigComponent.DefaultPose;
-        if (!unarmed)
-        {
-            ref readonly var ac = ref rig.Get<CombatActionComponent>();
-            bool upper = k > cfg.MinBlendWeight && ac.GuardPoseId is { Length: > 0 } up && ev.Blend(up, k, ac.GuardLegsId is { Length: > 0 } ? RigPoseMath.IsUpperBody : RigPoseMath.IsUpperBodyAndHips);
-            if (k > cfg.MinBlendWeight && ac.GuardLegsId is { Length: > 0 } lg) ev.Blend(lg, k, RigPoseMath.IsLegsLayer);
-            st.Applied = upper ? k : 0f;
-            st.Height = 0f;
-            return;
-        }
-        // The whole key: only the bones the guard pose owns move, so a guard that keys the hips (a side-on stance) or
-        // places the feet keeps them instead of having the hips and legs masked off.
-        if (k > cfg.MinBlendWeight && !ev.Blend(guardPose, k, RigPoseMath.IsFullBody)) ev.Blend(cfg.Pose, k, RigPoseMath.IsFullBody);
-        st.Applied = k > cfg.MinBlendWeight ? k : 0f;
+        var action = rig.Has<CombatActionComponent>() ? rig.Get<CombatActionComponent>() : default;
+        string? pose = action.GuardPoseId is { Length: > 0 } own ? own : unarmed ? cfg.Pose.Id : null;
+        var stance = new GuardStance(pose, armedGuard ? action.GuardLegsId : null, !unarmed, NaturalWeaponsComponent.LeadsLeft(rig));
+        st.Height = 0f;
+        st.Applied = k > cfg.MinBlendWeight && BlendStance(ev, ref st, stance, cfg.TransitionSeconds, k) ? k : 0f;
+        if (!unarmed && st.Transition >= 1f) return;
         // The guard's legs set its height: a pose authored with the feet up off the floor under standing-height hips
         // (Atk_GuardAlt's wide, bladed stance) lowers the body until its feet stand (GroundedFootHeight: both feet when
         // they are at about the same height, else the lower one), so the stance sinks into bent knees instead of the legs
         // hanging in the air.
-        st.Height = 0f;
         if (k > cfg.MinBlendWeight && _grounding.RootBone(rig) is var root && root != Entity.Null)
         {
             float drop = _grounding.GroundedFootHeight(rig, ev, out float rest) - rest;

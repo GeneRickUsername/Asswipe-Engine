@@ -233,12 +233,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     /// <summary>Effector bone of a limb.</summary>
     /// <summary>The limb an attack strikes with on this body: a left-handed weapon swings from the left arm.</summary>
     public static AttackLimb LimbOf(Entity rig, AttackDefinition attack) =>
-        attack.Limb switch
-        {
-            AttackLimb.HandR when NaturalWeaponsComponent.LeadsLeft(rig) => AttackLimb.HandL,
-            AttackLimb.ElbowR when NaturalWeaponsComponent.LeadsLeft(rig) => AttackLimb.ElbowL,
-            _ => attack.Limb,
-        };
+        CombatRules.PhysicalLimb(rig, attack.Limb);
 
     public static string EffectorBone(AttackLimb limb) => limb switch
     {
@@ -462,7 +457,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         _bones = SkeletonHierarchy.BoneMap(rig);
         string striker = EffectorBone(LimbOf(rig, attack));
         // A strike pose aims every fist or foot it stores (a clap: both hands) at the vital spot plus its offset.
-        var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _strikePoses.PoseStrikeOf(attack) : null;
+        var poseStrike = !attack.HasChain && rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>().PoseAim ? _strikePoses.PoseStrikeOf(attack, rig) : null;
         for (int i = 0; i < chains.Count; i++)
         {
             string name = chains[i].EndEffectorBone;

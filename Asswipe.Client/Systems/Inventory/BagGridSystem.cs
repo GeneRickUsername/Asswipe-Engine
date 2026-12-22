@@ -1,0 +1,123 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Hands;
+using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Engine;
+
+namespace Asswipe.Client.Systems.Inventory;
+
+/// <summary>The open bag's cells. An item occupying multiple cells can be taken from any of them.</summary>
+public sealed class BagGridSystem : EntitySystem
+{
+    [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private HandReachSystem _reach = default!;
+    private readonly QueryDescription _players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
+    private readonly QueryDescription _bags = new QueryDescription().WithAll<InventoryGridComponent, ArmorPieceComponent>();
+    private Entity _panel = Entity.Null, _bag = Entity.Null, _pending = Entity.Null;
+    private readonly List<Entity> _cells = [];
+
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -101;
+
+    public static bool Accessible(Entity owner, Entity bag) =>
+        SkeletonHierarchy.IsAlive(bag) && bag.Has<InventoryGridComponent>() && bag.Get<InventoryGridComponent>().IsOpen &&
+        (bag.Has<ArmorPieceComponent>() && bag.Get<ArmorPieceComponent>().Wearer == owner ||
+         HandsSystem.All(owner).Any(hand => HandsSystem.Held(hand) == bag));
+
+    public static bool MayView(Entity actor, Entity owner, Entity bag) => Accessible(owner, bag) &&
+        (actor == owner
+            ? bag.Get<InventoryGridComponent>().OpenedBy == Entity.Null || bag.Get<InventoryGridComponent>().OpenedBy == actor ||
+              HandsSystem.All(actor).Any(h => HandsSystem.Held(h) == bag)
+            : bag.Get<InventoryGridComponent>().OpenedBy == actor && HandReachSystem.CloseEnough(actor,
+                new PickupSource(owner, Entity.Null, null), SkeletonHierarchy.ComputeWorldMatrix(bag).GetTranslation()));
+
+    public bool UseCell(Entity actor, Entity owner, Entity bag, int x, int y)
+    {
+        if (HandReachSystem.Busy(actor) || !MayView(actor, owner, bag)) return false;
+        ref var grid = ref bag.Get<InventoryGridComponent>();
+        if (grid.At(x, y) is { } stored)
+            return _reach.Grab(actor, stored.Item, new PickupSource(owner, Entity.Null, null, PickupAction.GridTake, bag));
+
+        var item = HandsSystem.Held(HandsSystem.Active(actor));
+        if (actor != owner || item == Entity.Null || item == bag || item.Has<ArmorPieceComponent>() ||
+            item.Has<InventoryGridComponent>() || item.Has<ContainerComponent>()) return false;
+        var size = item.Has<ItemComponent>() ? item.Get<ItemComponent>() : new ItemComponent();
+        if (!grid.Insert(item, x, y, size.CellsWide, size.CellsHigh)) return false;
+        if (!_hands.LetGo(actor, item))
+        {
+            bag.Get<InventoryGridComponent>().Remove(item);
+            return false;
+        }
+        if (item.Has<RenderMeshComponent>())
+        {
+            AddComponent(item, new StoredMeshComponent { Mesh = item.Get<RenderMeshComponent>() });
+            RemoveComponent<RenderMeshComponent>(item);
+        }
+        return true;
+    }
+
+    [Event]
+    public void OnClick(ref WidgetClickedEvent ev)
+    {
+        if (ev.Action == "bag:cell" && InputActions.IsDown(GameAction.Interact)) _pending = ev.Widget;
+    }
+
+    public override void Update(float deltaTime)
+    {
+        var clicked = _pending;
+        _pending = Entity.Null;
+        if (_panel.IsAlive()) _panel.Get<WidgetComponent>().Visible = false;
+        if (Input.IsGameplayBlockedByUi) return;
+        var actor = Entity.Null;
+        Core.World.Query(in _players, (Entity e) => { if (ConditionTagSystem.IsLocalPlayer(e)) actor = e; });
+        if (actor == Entity.Null) return;
+        var bag = Entity.Null;
+        var owner = Entity.Null;
+        Core.World.Query(in _bags, (Entity candidate, ref InventoryGridComponent grid, ref ArmorPieceComponent armor) =>
+        {
+            if (!grid.IsOpen) return;
+            var wearer = armor.Wearer == Entity.Null ? actor : armor.Wearer;
+            if ((bag == Entity.Null || wearer != actor) && MayView(actor, wearer, candidate))
+                (bag, owner) = (candidate, wearer);
+        });
+        if (bag == Entity.Null) return;
+        var data = bag.Get<InventoryGridComponent>();
+        if (_bag != bag || !_panel.IsAlive())
+        {
+            if (_panel.IsAlive()) Proto.DespawnWidget(_panel);
+            _bag = bag;
+            _cells.Clear();
+            _panel = Proto.SpawnWidget("BagGrid", layer: 6);
+            if (!_panel.IsAlive()) return;
+            _panel.Get<WidgetRectComponent>().Size = new Vector2(16 + 76 * data.Width, 44 + 50 * data.Height);
+            for (int i = 0; i < data.Width * data.Height; i++)
+            {
+                var cell = Proto.SpawnWidget("BagCell", parent: _panel);
+                ref var rect = ref cell.Get<WidgetRectComponent>();
+                rect.Position = new Vector2(10 + 76 * (i % data.Width), 36 + 50 * (i / data.Width));
+                rect.Size = new Vector2(72, 46);
+                _cells.Add(cell);
+            }
+        }
+        _panel.Get<WidgetComponent>().Visible = true;
+        int index = _cells.IndexOf(clicked);
+        if (index >= 0) UseCell(actor, owner, bag, index % data.Width, index / data.Width);
+        for (int i = 0; i < _cells.Count; i++)
+        {
+            var entry = data.At(i % data.Width, i / data.Width);
+            string label = "+";
+            if (entry is { } slot && SkeletonHierarchy.IsAlive(slot.Item))
+                label = slot.Item.Has<WeaponItemComponent>() ? slot.Item.Get<WeaponItemComponent>().Weapon : $"#{slot.Item.Id}";
+            _cells[i].Get<WidgetTextComponent>().Text = label;
+        }
+    }
+}

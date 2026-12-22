@@ -40,7 +40,7 @@ public sealed class RiposteSystem : EntitySystem
         var dw = _weaponry.CurrentWeapon(defender);
         bool armed = dw != null && dw.Kind != WeaponKind.Unarmed && dw.Kind != WeaponKind.Shield;
         d.CounterHand = RiposteHand(guardLeft, guardRight, armed);
-        d.CounterLimbBone = atk != null ? ThrowingBone(cfg, atk.Limb) : cfg.FallbackBone;
+        d.CounterLimbBone = atk != null ? ThrowingBone(cfg, CombatRules.PhysicalLimb(attacker, atk.Limb)) : cfg.FallbackBone;
     }
 
     /// <summary>The hand a riposte is thrown with: the hand that parried when it holds a weapon (it is the weapon's own

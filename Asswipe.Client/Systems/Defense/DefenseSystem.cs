@@ -167,7 +167,7 @@ public sealed class DefenseSystem : EntitySystem
         if (_blocks.BlockNodeOf(e, a) is { } blockNode)
         {
             if (!_blocks.BlockLimbFree(e, a, busy)) { ReleaseDefense(ref a, dt, speed, cfg); return; }
-            side = CombatRules.LeftLimb(blockNode.Limb) ? 1f : -1f;
+            side = CombatRules.LeftLimb(CombatRules.PhysicalLimb(e, blockNode.Limb)) ? 1f : -1f;
         }
         else if (!BlockSystem.PickBlockLimb(a.Defense == AutoDefense.Check, side, busy, out side)) { ReleaseDefense(ref a, dt, speed, cfg); return; }
         low = a.Defense == AutoDefense.Check;
@@ -210,7 +210,7 @@ public sealed class DefenseSystem : EntitySystem
         bool havePath, Vector3D<double> tip, DefenseConfigComponent cfg)
     {
         Vector3 attackerLeft = Vector3.Cross(up, CombatRules.Facing(at));
-        float limbSide = CombatRules.LeftLimb(atk.Limb) ? 1f : -1f;
+        float limbSide = CombatRules.LeftLimb(CombatRules.PhysicalLimb(attacker, atk.Limb)) ? 1f : -1f;
         Vector3 limbRoot = (at.Position - me.Position).ToFloat() + attackerLeft * (cfg.BlowSideOffset * limbSide);
         float side = Vector3.Dot(limbRoot, myLeft);
         // A hook or a round kick comes round from its own side; a straight blow at an off-centre spot comes in on that side.

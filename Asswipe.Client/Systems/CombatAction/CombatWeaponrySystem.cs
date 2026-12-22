@@ -93,15 +93,20 @@ public sealed class CombatWeaponrySystem : EntitySystem
         int target = intent.SwapTo ?? NextSlot(l, l.Current, intent.SwapStep);
         if (target >= l.Count) return;
         if (target == l.Current) return;
-        var w = target >= 0 && l.IdAt(target) != null ? Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(target)!) : null;
         a.SwapFromItem = l.Held;
         a.SwapToItem = l.ItemAt(target) ?? Entity.Null;
         a.SwapTarget = target;
         a.DrawAmount = 0f;
-        var seconds = w?.DrawTime ?? Config(e).DefaultSwapDrawTime;
-        if (a.SwapToItem != Entity.Null && a.SwapToItem.Has<Asswipe.Shared.Components.Inventory.ItemComponent>())
-            seconds = Asswipe.Shared.Items.ItemRules.HandlingSeconds(a.SwapToItem.Get<Asswipe.Shared.Components.Inventory.ItemComponent>().Size);
+        // A direct swap puts away one item and draws the other.
+        float seconds = HandlingTime(e, a.SwapFromItem) + HandlingTime(e, a.SwapToItem);
         CombatRules.Enter(ref a, CombatActionState.Swapping, seconds);
+    }
+
+    private float HandlingTime(Entity owner, Entity item)
+    {
+        if (item == Entity.Null) return 0f;
+        var weapon = Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon);
+        return WieldSystem.HandlingSeconds(item, weapon, Config(owner).DefaultSwapDrawTime);
     }
 
     public static int NextSlot(in WeaponView l, int from, int step)

@@ -7,6 +7,7 @@
 /// </summary>
 public struct ContainerComponent : IComponent
 {
+    public float RemoveSeconds = 1f;
     public List<ContainerSlot> Slots;
 
     public ContainerComponent()

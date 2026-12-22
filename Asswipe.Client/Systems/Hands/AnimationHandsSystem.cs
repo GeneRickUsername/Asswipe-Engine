@@ -22,7 +22,7 @@ public sealed class AnimationHandsSystem : EntitySystem
         float t = reach.Progress;
         float weight = t * t * (3f - 2f * t);
         var target = reach.Target + new Vector3D<double>(0, reach.Dropping ? cfg.DropHeight : 0, 0);
-        if (ev.Stage == PoseEvaluationStage.OverlayPose && ev.WorkingBones.TryGetValue(cfg.Hips, out var hips))
+        if (reach.Source == null && ev.Stage == PoseEvaluationStage.OverlayPose && ev.WorkingBones.TryGetValue(cfg.Hips, out var hips))
         {
             // Convert the vertical offset in metres into the hips parent's local units.
             var map = SkeletonHierarchy.BoneMap(e);

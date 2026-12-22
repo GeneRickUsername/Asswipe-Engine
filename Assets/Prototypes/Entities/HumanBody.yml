@@ -172,6 +172,7 @@
   # Guard (GuardAnimationSystem): the unarmed guard key and the spring that brings it in. Every value is the default.
   - type: GuardPoseConfig
     pose: Atk_Guard
+    transitionSeconds: 0.5
     frequency: 7
     damping: 0.8
   - type: GuardPoseState

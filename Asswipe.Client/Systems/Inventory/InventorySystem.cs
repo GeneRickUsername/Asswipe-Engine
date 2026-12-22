@@ -224,6 +224,20 @@ public sealed class InventorySystem : EntitySystem
         a.Holsters.Add((holster, container, slot));
     }
 
+    // Remove references owned by the kit without destroying the piece or its contents.
+    internal void RemoveWear(Entity owner, Entity piece)
+    {
+        _pieces.Unequip(piece);
+        if (AppliedTo(owner) is not { } applied) return;
+        foreach (var socket in applied.PiecesBySocket.Where(kv => kv.Value == piece).Select(kv => kv.Key).ToArray())
+            applied.PiecesBySocket.Remove(socket);
+        foreach (var entry in applied.Holsters)
+            if (entry.Container == piece && owner.Has<HolsterComponent>())
+                owner.Get<HolsterComponent>().Slots.Remove(entry.Holster);
+        applied.Holsters.RemoveAll(entry => entry.Container == piece);
+        applied.Attached.RemoveAll(entry => entry.Container == piece);
+    }
+
     public void ForgetAttachment(Entity owner, Entity item)
     {
         AppliedTo(owner)?.Attached.RemoveAll(entry => entry.Item == item);

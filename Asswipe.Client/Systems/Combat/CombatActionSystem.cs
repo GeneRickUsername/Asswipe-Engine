@@ -10,6 +10,7 @@ using Asswipe.Shared.Components.Skills;
 using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Events.Hands;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Animation;
 using Asswipe.Shared.Prototypes.Combat;
@@ -74,6 +75,27 @@ public sealed class CombatActionSystem : EntitySystem
         _throws.Step(dt);
     }
 
+    [Event]
+    public void OnHandChanged(Entity<CombatActionComponent> fighter, ref ActiveHandChangedEvent ev)
+    {
+        // Never sweep across the body from the old hand to the new one.
+        _sweep.ForgetTips(fighter.Owner);
+        ref var a = ref fighter.Comp;
+        if (a.State is CombatActionState.Windup or CombatActionState.Active or CombatActionState.Drawing
+            or CombatActionState.Throwing or CombatActionState.Swapping or CombatActionState.Reloading)
+            CombatRules.EndMoves(ref a);
+        a.BlockPoseId = null;
+        a.BlockPose = -1;
+        if (_weaponry.CurrentWeapon(fighter.Owner) is { IsPoseGraph: true } weapon)
+            _graphs.GuardOf(fighter.Owner, ref a, weapon);
+        else
+        {
+            a.GuardWeapon = a.GuardPoseId = a.GuardLegsId = null;
+            a.GuardPose = -1;
+        }
+        a.AimLocked = false;
+    }
+
     private void Step(Entity e, float dt)
     {
         var weapons = new WeaponView(e);
@@ -130,7 +152,7 @@ public sealed class CombatActionSystem : EntitySystem
         bool pressing = intent.Attack || intent.Heavy;
         // Only from neutral: every pose of the graph is full body, so a guard that claimed a limb mid-move would override the strike's own animation.
         bool defendState = a.State == CombatActionState.Idle && !pressing;
-        _defense.StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, _blocks.BusyLimbs(a, weapon));
+        _defense.StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, _blocks.BusyLimbs(a, weapon, e));
         bool wasBlocking = a.Blocking;
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && CombatRules.DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.

@@ -19,6 +19,10 @@ public sealed class WieldSystem : EntitySystem
         return item != Entity.Null ? item.Get<WeaponItemComponent>().Weapon : null;
     }
 
+    internal static float HandlingSeconds(Entity item, CombatWeaponPrototype? weapon, float fallback) =>
+        item.Has<ItemComponent>() ? Asswipe.Shared.Items.ItemRules.HandlingSeconds(item.Get<ItemComponent>().Size)
+            : weapon?.DrawTime ?? fallback;
+
     public bool IsArmed(Entity e) => WieldedId(e) != null;
 
     /// <summary>The weapons the fighter carries and can still draw: id, draw time (s), and ammunition left.</summary>
@@ -30,7 +34,8 @@ public sealed class WieldSystem : EntitySystem
         {
             if (l.ThrownAt(i)) continue;
             if (l.IdAt(i) == null || Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(i)!) is not { } w) continue;
-            carried.Add((w.ID, w.DrawTime, l.AmmoAt(i)));
+            if (l.ItemAt(i) is { } item)
+                carried.Add((w.ID, HandlingSeconds(item, w, w.DrawTime), l.AmmoAt(i)));
         }
         return carried;
     }

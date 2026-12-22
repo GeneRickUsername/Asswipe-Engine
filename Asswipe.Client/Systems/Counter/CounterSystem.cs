@@ -34,7 +34,7 @@ public sealed class CounterSystem : EntitySystem
         if (!open) return false;
         w.ResolveGraph();
         int guard = _graphs.GuardOf(e, ref a, w);
-        int pick = CounterMove(w, guard, a.CounterHand);
+        int pick = CounterMove(w, guard, CombatRules.PhysicalLimb(e, a.CounterHand));
         if (pick < 0) return false;
 
         // Throw from the guard.
@@ -51,7 +51,7 @@ public sealed class CounterSystem : EntitySystem
         a.AimOverride = atLimb ? limb : null;
         a.CounterWindow = 0f;
         var node = w.PoseGraph[pick];
-        LastCounter = (e, from, node.Limb, node.Name, a.AimOverride ?? _vitals.AimSpot(node));
+        LastCounter = (e, from, CombatRules.PhysicalLimb(e, node.Limb), node.Name, a.AimOverride ?? _vitals.AimSpot(node));
         CounterCount++;
         return true;
     }
