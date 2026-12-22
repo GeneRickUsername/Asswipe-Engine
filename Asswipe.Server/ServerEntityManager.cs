@@ -1,6 +1,9 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
@@ -68,6 +71,7 @@ public class ServerEntityManager : EngineClass
 
         // 6. Register in the global NetworkEntityRegistry for reverse lookups
         _netEntityRegistry.Register(entity, netEntity);
+        SeedRandom(entity);
 
         LogInfo($"Spawned replicated entity '{protoId}' with NetId {netEntity.Id}");
         return entity;
@@ -88,7 +92,20 @@ public class ServerEntityManager : EngineClass
         else entity.Add(netIdComp);
         if (!entity.Has<ReplicatedTag>()) entity.Add(new ReplicatedTag());
         _netEntityRegistry.Register(entity, netEntity);
+        SeedRandom(entity);
         return netEntity;
+    }
+
+    /// <summary>The fighter's random streams start from the server's seeds, so every client draws the same numbers.</summary>
+    private static void SeedRandom(Entity entity)
+    {
+        if (entity.Has<CombatActionComponent>()) Seed(ref entity.Get<CombatActionComponent>().Random);
+        if (entity.Has<NerveComponent>()) Seed(ref entity.Get<NerveComponent>().Random);
+
+        static void Seed(ref SharedRandom random)
+        {
+            if (random.Seed == 0) random.Seed = (uint)Random.Shared.NextInt64(1, 1L + uint.MaxValue);
+        }
     }
 
     /// <summary>

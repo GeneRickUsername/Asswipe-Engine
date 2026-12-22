@@ -6,13 +6,11 @@ namespace Asswipe.Shared.Combat;
 
 /// <summary>
 /// An opposed contest on an ability (strength or agility), from the Rolls and skills design: each side's roll is a d20p plus
-/// the modifier its ability score gives plus whatever <see cref="AbilityModifierEvent"/> subscribers add, and the defender
-/// gets a flat <see cref="DefenderBonus"/>. The higher roll wins; the difference is the margin.
+/// the modifier its ability score gives plus whatever <see cref="AbilityModifierEvent"/> subscribers add. The higher roll
+/// wins; the difference is the margin.
 /// </summary>
 public static class AbilityContest
 {
-    public const int DefenderBonus = 6;
-
     /// <summary>The modifier an ability gives the fighter's roll: the score's own plus what the event's subscribers add.</summary>
     public static int ModifierOf(Entity e, Ability ability)
     {
@@ -31,7 +29,7 @@ public static class AbilityContest
     public static ContestResult Roll(ref SharedRandom random, Entity actor, Entity defender, Ability ability)
     {
         int actorRoll = RollSystem.RollPenetrating(ref random, 20, out _) + ModifierOf(actor, ability);
-        int defenderRoll = RollSystem.RollPenetrating(ref random, 20, out _) + ModifierOf(defender, ability) + DefenderBonus;
+        int defenderRoll = RollSystem.RollPenetrating(ref random, 20, out _) + ModifierOf(defender, ability);
         return new ContestResult(actorRoll, defenderRoll);
     }
 }

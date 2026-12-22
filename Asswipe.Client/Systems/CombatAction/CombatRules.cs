@@ -119,7 +119,7 @@ public static class CombatRules
     public static bool CurrentAttackerActive(Entity attacker) =>
         attacker.Has<CombatActionComponent>() && attacker.Get<CombatActionComponent>().State == CombatActionState.Active;
 
-    /// <summary>The seed a fighter draws from: the replicated one, or one made from the entity when nothing has seeded it yet.</summary>
+    /// <summary>The seed a fighter draws from: the server's, or one made from the entity in single player.</summary>
     public static void EnsureSeed(Entity e, ref CombatActionComponent a)
     {
         if (a.Random.Seed != 0) return;
