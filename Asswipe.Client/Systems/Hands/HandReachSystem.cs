@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Shared.Items;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -75,7 +76,7 @@ public sealed class HandReachSystem : EntitySystem
 
     public bool Grab(Entity e, Entity item, PickupSource? source = null)
     {
-        if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>()) return false;
+        if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>() || !ActRules.CanAct(e)) return false;
         Vector3D<double> target;
         float duration = Config(e).ReachSeconds;
         if (source is { } from)
@@ -92,7 +93,7 @@ public sealed class HandReachSystem : EntitySystem
                 _ => ItemRules.HandlingSeconds(item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Small)
             };
             if (from.Action == PickupAction.GridTake && !BagGridSystem.MayView(e, from.Owner, from.Bag)) return false;
-            if (from.Owner != e) duration += ItemRules.PickpocketSeconds;
+            if (from.Owner != e) duration *= ItemRules.PickpocketTimeScale;
         }
         else
         {
@@ -116,7 +117,7 @@ public sealed class HandReachSystem : EntitySystem
 
     public bool DropHeld(Entity e, Vector3D<double> ground)
     {
-        if (!SkeletonHierarchy.IsAlive(e) || Busy(e) || !WithinReach(e, ground)) return false;
+        if (!SkeletonHierarchy.IsAlive(e) || Busy(e) || !WithinReach(e, ground) || !ActRules.CanAct(e)) return false;
         var item = HandsSystem.Held(HandsSystem.Active(e));
         if (item == Entity.Null || !SkeletonHierarchy.TryGetParent(item, out var primary)) return false;
         var grips = HandsSystem.All(e).Where(h => HandsSystem.Held(h) == item).OrderByDescending(h => h == primary).ToArray();
@@ -135,6 +136,12 @@ public sealed class HandReachSystem : EntitySystem
 
     private void Step(Entity e, float dt)
     {
+        // Pain, a knockout or death in the middle of a reach lets it go.
+        if (!ActRules.CanAct(e))
+        {
+            e.Get<HandReachComponent>() = default;
+            return;
+        }
         var config = Config(e);
         var reach = e.Get<HandReachComponent>();
         if (reach.Returning)

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Events.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -227,6 +228,13 @@ public sealed class BodySystem : EntitySystem
     // =========================================================================================================
     // Damage routing
     // =========================================================================================================
+
+    [Event]
+    public void OnCanAct(Entity<DeadComponent> ent, ref CanActEvent ev)
+    {
+        if (ev.Cancelled) return;
+        ev.Cancelled = true;
+    }
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)

@@ -1,5 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
@@ -41,7 +42,7 @@ public sealed class HandsSystem : EntitySystem
     public bool SwitchHand(Entity owner)
     {
         var hands = All(owner);
-        if (hands.Length == 0) return false;
+        if (hands.Length == 0 || !ActRules.CanAct(owner)) return false;
         var previous = Active(owner);
         int at = Array.IndexOf(hands, previous);
         for (int i = 1; i <= hands.Length; i++)

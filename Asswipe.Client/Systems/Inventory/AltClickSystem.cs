@@ -131,6 +131,7 @@ public sealed class AltClickSystem : EntitySystem
     public string Resolve(Entity player, Vector3D<double> origin, Vector3 dir, bool click)
     {
         var feet = player.Get<TransformComponent>().Position;
+        if (!ActRules.CanAct(player)) return "Can't act";
         var radius = HandReachSystem.Config(player).Reach;
         string Describe(string label, Vector3D<double> point)
         {
