@@ -28,8 +28,10 @@ public static class AbilityContest
     /// <summary>Rolls the contest: <paramref name="actor"/> against <paramref name="defender"/> on <paramref name="ability"/>.</summary>
     public static ContestResult Roll(ref SharedRandom random, Entity actor, Entity defender, Ability ability)
     {
-        int actorRoll = RollSystem.RollPenetrating(ref random, 20, out _) + ModifierOf(actor, ability);
-        int defenderRoll = RollSystem.RollPenetrating(ref random, 20, out _) + ModifierOf(defender, ability);
+        int actorRoll = RollRules.For(actor, defender, RollKind.AbilityContest, ModifierOf(actor, ability),
+            subject: ability.ToString()).Roll(ref random);
+        int defenderRoll = RollRules.For(defender, actor, RollKind.AbilityContest, ModifierOf(defender, ability),
+            subject: ability.ToString()).Roll(ref random);
         return new ContestResult(actorRoll, defenderRoll);
     }
 }

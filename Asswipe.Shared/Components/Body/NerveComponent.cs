@@ -59,6 +59,8 @@ public struct NerveComponent : IComponent
     /// wanders where its feet take it.
     /// </summary>
     [YamlIgnore] public float Dazed;
+    /// <summary>Too dazed to fight or steer (DazedSystem).</summary>
+    [YamlIgnore] public bool DazedOut;
     /// <summary>Seconds left of coming round after being knocked out cold (DazedSystem).</summary>
     [YamlIgnore] public float Groggy;
     [YamlIgnore] public bool Down;

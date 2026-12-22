@@ -161,10 +161,12 @@ public sealed partial class NerveSystem : EntitySystem
 
         var lineEvent = new PainLineEvent { Target = rig, Line = constitution * PainRule.LinePerConstitution };
         EventBus.Send(ref lineEvent);
+        var dice = RollRules.For(rig, default, RollKind.Oxygen);
         ref var n = ref rig.Get<NerveComponent>();
         n.OxygenTimer = timer;
         var random = n.Random;
-        float roll = RollSystem.RollPenetrating(ref random, 20, 6, out bool penetrated, SeedOf(rig));
+        float roll = dice.Roll(ref random, out _, out int natural, SeedOf(rig));
+        bool penetrated = dice.IsCrit(natural);
         n.Random = random;
         float difference = roll - lineEvent.Line;
         var oxygenContest = new ContestRollEvent { Kind = ContestKind.Attribute, First = rig, FirstValue = roll, SecondValue = lineEvent.Line };
@@ -194,10 +196,11 @@ public sealed partial class NerveSystem : EntitySystem
         if (damage <= thresholdEvent.Threshold) return new PainResult(PainOutcome.None, 0f, 0f, 0f, false);
         var lineEvent = new PainLineEvent { Target = rig, Line = constitution * PainRule.LinePerConstitution };
         EventBus.Send(ref lineEvent);
+        var dice = RollRules.For(rig, default, RollKind.Pain);
 
         ref var n = ref rig.Get<NerveComponent>();
         var random = n.Random;
-        var result = PainRule.Resolve(damage, thresholdEvent.Threshold, lineEvent.Line, ref random, SeedOf(rig));
+        var result = PainRule.Resolve(damage, thresholdEvent.Threshold, lineEvent.Line, ref random, SeedOf(rig), dice);
         n.Random = random;
         PainRolls++;
         LastPain = result;
