@@ -138,34 +138,37 @@ public sealed class LogicBoardTests
     }
 
     [Fact]
-    public void ABoardBuiltByHandWorksAndCanBeCutAgain()
+    public void JoinedWiresAreOneNodeAndCuttingSplitsIt()
     {
         var parts = new List<BoardPart>();
-        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.And }, 0, 0));
-        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Actuator, Id = "vend" }, 1, 0));
-        Assert.False(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Not }, 1, 0));
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Actuator, Id = "vend" }, 0, 0));
+        Assert.False(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Not }, 0, 0));
 
         var sources = new[] { "key" };
-        var sinks = new[] { "lamp" };
-        BoardPin Pin(BoardPinKind kind, string part = "", int index = 0) => BoardEditing.Pins(parts, sources, sinks)
-            .Single(p => p.Kind == kind && p.Part == part && p.Index == index);
+        var sinks = new[] { "lamp", "gauge" };
+        var wires = new List<BoardWire>();
+        BoardPin Pin(BoardPinKind kind, string net = "", string part = "") => BoardEditing.Pins(parts, wires, sources, sinks)
+            .Single(p => p.Kind == kind && p.Net == net && p.Part == part);
+        LogicBoard Run()
+        {
+            var (compiled, aliases) = BoardEditing.Compile(parts, wires);
+            var board = new LogicBoard(compiled, aliases);
+            board.Step(Levels(("key", 1.2f)));
+            return board;
+        }
 
-        Assert.Null(BoardEditing.Solder(ref parts, Pin(BoardPinKind.Source), Pin(BoardPinKind.In, "and")));
-        Assert.Null(BoardEditing.Solder(ref parts, Pin(BoardPinKind.In, "vend"), Pin(BoardPinKind.Out, "and")));
-        Assert.NotNull(BoardEditing.Solder(ref parts, Pin(BoardPinKind.Source), Pin(BoardPinKind.Sink)));
-        Assert.Null(BoardEditing.Solder(ref parts, Pin(BoardPinKind.Out, "and"), Pin(BoardPinKind.Sink)));
+        // key - lamp - gauge - vend, joined end to end in either direction.
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Source, "key")));
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Sink, "gauge")));
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.In, part: "vend"), Pin(BoardPinKind.Sink, "gauge")));
 
-        var fired = new List<BoardPart>();
-        var board = new LogicBoard(parts);
-        board.Step(Levels(("key", 1.2f)), fired: fired);
-        Assert.Equal("vend", Assert.Single(fired).Id);
-        Assert.Equal(1.2f, board.Level("lamp"));
+        Assert.Equal(1.2f, Run().Level("lamp"));
+        Assert.Equal(1.2f, Run().Level("gauge"));
 
-        Assert.True(BoardEditing.Cut(ref parts, Pin(BoardPinKind.In, "vend")));
-        fired.Clear();
-        new LogicBoard(parts).Step(Levels(("key", 1.2f)), fired: fired);
-        Assert.Empty(fired);
-        Assert.Equal("and", BoardEditing.Take(ref parts, "and")!.Id);
-        Assert.Single(parts);
+        Assert.True(BoardEditing.CutPin(ref wires, Pin(BoardPinKind.Sink, "gauge")));
+        Assert.Equal(1.2f, Run().Level("lamp"));
+        Assert.Equal(0f, Run().Level("gauge"));
+        Assert.Equal("vend", BoardEditing.Take(ref parts, ref wires, "vend")!.Id);
+        Assert.Empty(parts);
     }
 }

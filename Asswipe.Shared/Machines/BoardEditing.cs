@@ -15,7 +15,7 @@ public readonly record struct BoardPin(BoardPinKind Kind, string Part, int Index
 
 /// <summary>
 /// Changes to a logic board made with hands and tools. Every change returns a new list and leaves the old one alone.
-/// Terminals are the machine's doodads: sources (controls, readers) on the left, sinks (lamps, gauges) on the right.
+/// Wires join any two pins, and everything joined is one node (<see cref="WireNodes"/>). Terminals are the machine's doodads: sources (controls, readers) on the left, sinks (lamps, gauges) on the right.
 /// </summary>
 public static class BoardEditing
 {
@@ -35,6 +35,9 @@ public static class BoardEditing
         int y = (int)MathF.Floor(Rows / 2f - at.Y / CellSize.Y);
         return x is >= 0 and < Columns && y is >= 0 and < Rows ? (x, y) : null;
     }
+
+    /// <summary>How near (m) a click must be to a wire.</summary>
+    public const float WireRadius = 0.008f;
 
     private static bool Takes(BoardPartKind kind) => kind != BoardPartKind.Source;
     private static bool Many(BoardPartKind kind) => kind is BoardPartKind.And or BoardPartKind.Or;
@@ -57,7 +60,20 @@ public static class BoardEditing
 
     public static BoardPart? PartAt(IEnumerable<BoardPart> parts, int x, int y) => parts.FirstOrDefault(p => p.X == x && p.Y == y);
 
-    public static List<BoardPin> Pins(IEnumerable<BoardPart> parts, IReadOnlyList<string> sources, IReadOnlyList<string> sinks)
+    /// <summary>The name a pin goes by in <see cref="BoardWire"/>.</summary>
+    public static string Point(in BoardPin pin) => pin.Kind switch
+    {
+        BoardPinKind.Source => "src:" + pin.Net,
+        BoardPinKind.Sink => "sink:" + pin.Net,
+        BoardPinKind.In => $"part:{pin.Part}:in:{pin.Index}",
+        BoardPinKind.Power => $"part:{pin.Part}:pw",
+        _ => $"part:{pin.Part}:out"
+    };
+
+    private static string In(BoardPart p, int i) => $"part:{p.Id}:in:{i}";
+
+    public static List<BoardPin> Pins(IEnumerable<BoardPart> parts, IReadOnlyList<BoardWire> wires,
+        IReadOnlyList<string> sources, IReadOnlyList<string> sinks)
     {
         var pins = new List<BoardPin>();
         void Terminals(IReadOnlyList<string> nets, BoardPinKind kind, float u)
@@ -68,14 +84,16 @@ public static class BoardEditing
         Terminals(sources, BoardPinKind.Source, -TerminalU);
         Terminals(sinks, BoardPinKind.Sink, TerminalU);
 
+        var used = wires.SelectMany(w => new[] { w.A, w.B }).ToHashSet();
         foreach (var p in parts)
         {
             if (p.X < 0 || p.Y < 0) continue;
             var c = CellCenter(p.X, p.Y);
-            int inputs = !Takes(p.Kind) ? 0
-                : p.Kind is BoardPartKind.Latch or BoardPartKind.Comparator ? 2
-                : Many(p.Kind) ? Math.Min(4, p.In.Count + 1)
-                : 1;
+            int inputs = !Takes(p.Kind) ? 0 : p.Kind is BoardPartKind.Latch or BoardPartKind.Comparator ? 2 : 1;
+            // And and Or show their wired inputs and one more.
+            if (Many(p.Kind))
+                for (int i = 0; i < 4; i++)
+                    if (used.Contains(In(p, i))) inputs = Math.Min(4, i + 2);
             for (int i = 0; i < inputs; i++)
                 pins.Add(new BoardPin(BoardPinKind.In, p.Id, i, "",
                     c + new Vector2(-0.048f, ((inputs - 1) / 2f - i) * Math.Min(0.028f, 0.07f / inputs))));
@@ -97,22 +115,87 @@ public static class BoardEditing
         return best;
     }
 
-    /// <summary>The net on a pin; empty when nothing is connected to it.</summary>
-    public static string NetOn(IEnumerable<BoardPart> parts, in BoardPin pin)
+    /// <summary>The wire passing under a point, or null.</summary>
+    public static BoardWire? WireAt(IReadOnlyList<BoardPin> pins, IEnumerable<BoardWire> wires, Vector2 at)
     {
-        if (pin.Kind is BoardPinKind.Source or BoardPinKind.Sink) return pin.Net;
-        string id = pin.Part;
-        var part = parts.FirstOrDefault(p => p.Id == id);
-        if (part == null) return "";
-        return pin.Kind switch
+        var places = pins.ToDictionary(p => Point(in p), p => p.At);
+        BoardWire? best = null;
+        float near = WireRadius;
+        foreach (var wire in wires)
         {
-            BoardPinKind.Out => part.Out,
-            BoardPinKind.Power => part.Power,
-            _ => pin.Index < part.In.Count ? part.In[pin.Index] : ""
-        };
+            if (!places.TryGetValue(wire.A, out var a) || !places.TryGetValue(wire.B, out var b)) continue;
+            var along = b - a;
+            float f = Math.Clamp(Vector2.Dot(at - a, along) / MathF.Max(1e-9f, along.LengthSquared()), 0f, 1f);
+            float distance = Vector2.Distance(a + along * f, at);
+            if (distance <= near) (best, near) = (wire, distance);
+        }
+        return best;
     }
 
-    /// <summary>Puts a new part in a cell, under its own name if that is free.</summary>
+    /// <summary>The board's wires; one wired only by net names gets the wires those names mean.</summary>
+    public static List<BoardWire> Wires(IEnumerable<BoardPart> parts, List<BoardWire>? wires,
+        IReadOnlyList<string> sources, IReadOnlyList<string> sinks)
+    {
+        if (wires != null) return wires;
+        var nets = new Dictionary<string, List<string>>();
+        void On(string net, string point)
+        {
+            if (net.Length == 0) return;
+            if (!nets.TryGetValue(net, out var points)) nets[net] = points = new();
+            points.Add(point);
+        }
+        foreach (var net in sources) On(net, "src:" + net);
+        foreach (var net in sinks) On(net, "sink:" + net);
+        foreach (var p in parts)
+        {
+            On(p.Out, $"part:{p.Id}:out");
+            On(p.Power, $"part:{p.Id}:pw");
+            for (int i = 0; i < p.In.Count; i++) On(p.In[i], In(p, i));
+        }
+        return nets.Values.SelectMany(points => points.Skip(1).Select(b => new BoardWire { A = points[0], B = b })).ToList();
+    }
+
+    /// <summary>What the node on each point is called; empty for a point nothing is wired to.</summary>
+    public static Func<string, string> Nets(IReadOnlyList<BoardWire> wires)
+    {
+        var nodes = new WireNodes(wires.Select(w => (w.A, w.B)));
+        var points = wires.SelectMany(w => new[] { w.A, w.B }).ToHashSet();
+
+        // A node goes by a control's name if one is on it, else a lamp's, else its own.
+        var names = new Dictionary<string, string>();
+        foreach (var prefix in new[] { "src:", "sink:" })
+            foreach (var point in points.Where(p => p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+                names.TryAdd(nodes.Root(point), point[prefix.Length..]);
+        return point => !points.Contains(point) ? ""
+            : names.TryGetValue(nodes.Root(point), out var name) ? name : "node " + nodes.Root(point);
+    }
+
+    /// <summary>
+    /// The wiring as <see cref="LogicBoard"/> reads it: the parts with each pin's node written in as its net, and which
+    /// node each terminal is wired into.
+    /// </summary>
+    public static (List<BoardPart> Parts, Dictionary<string, string> Aliases) Compile(IEnumerable<BoardPart>? parts,
+        IReadOnlyList<BoardWire> wires)
+    {
+        var net = Nets(wires);
+        var aliases = new Dictionary<string, string>();
+        foreach (var point in wires.SelectMany(w => new[] { w.A, w.B }))
+            if (!point.StartsWith("part:", StringComparison.Ordinal))
+                aliases.TryAdd(point[(point.IndexOf(':') + 1)..], net(point));
+
+        var compiled = (parts ?? Array.Empty<BoardPart>()).Select(p => p.Copy()).ToList();
+        foreach (var p in compiled)
+        {
+            p.Out = net($"part:{p.Id}:out");
+            p.Power = net($"part:{p.Id}:pw");
+            p.In = Enumerable.Range(0, 4).Select(i => net(In(p, i))).ToList();
+            if (Many(p.Kind)) p.In.RemoveAll(n => n.Length == 0);
+            else while (p.In.Count > 0 && p.In[^1].Length == 0) p.In.RemoveAt(p.In.Count - 1);
+        }
+        return (compiled, aliases);
+    }
+
+    /// <summary>Puts a new, unwired part in a cell, under its own name if that is free.</summary>
     public static bool Place(ref List<BoardPart> parts, BoardPart part, int x, int y)
     {
         var list = Laid(parts);
@@ -129,122 +212,38 @@ public static class BoardEditing
         return true;
     }
 
-    /// <summary>Takes a part off the board; wires from its output go with it.</summary>
-    public static BoardPart? Take(ref List<BoardPart> parts, string id)
+    /// <summary>Takes a part off the board, with the wires on its pins.</summary>
+    public static BoardPart? Take(ref List<BoardPart> parts, ref List<BoardWire> wires, string id)
     {
         var list = Laid(parts);
         var part = list.FirstOrDefault(p => p.Id == id);
         if (part == null) return null;
         list.Remove(part);
-        if (part.Out.Length > 0 && !list.Any(p => p.Out == part.Out)) Rename(list, part.Out, "");
+        string prefix = $"part:{id}:";
+        wires = wires.Where(w => !w.A.StartsWith(prefix, StringComparison.Ordinal) && !w.B.StartsWith(prefix, StringComparison.Ordinal)).ToList();
         parts = list;
         return part;
     }
 
-    /// <summary>
-    /// Wires two pins: one must give a signal (an output or a source terminal) and the other take one. A lamp or gauge
-    /// can only be fed by a part's output. Returns why not, or null.
-    /// </summary>
-    public static string? Solder(ref List<BoardPart> parts, BoardPin a, BoardPin b)
+    /// <summary>Runs a wire between two pins, making their nodes one. False if it is already there.</summary>
+    public static bool Solder(ref List<BoardWire> wires, BoardPin a, BoardPin b)
     {
-        static bool Gives(BoardPin p) => p.Kind is BoardPinKind.Out or BoardPinKind.Source;
-        if (Gives(a) == Gives(b)) return "A wire runs from an output to an input.";
-        var (from, to) = Gives(a) ? (a, b) : (b, a);
-
-        var list = Laid(parts);
-        var driver = list.FirstOrDefault(p => p.Id == from.Part);
-        if (from.Kind == BoardPinKind.Out && driver == null) return "That part is gone.";
-
-        if (to.Kind == BoardPinKind.Sink)
-        {
-            if (driver == null) return "A lamp or gauge needs a part between it and the control.";
-            // The driver's wire takes the terminal's name, so everything already on it follows.
-            if (driver.Out.Length > 0) Rename(list, driver.Out, to.Net);
-            driver.Out = to.Net;
-            parts = list;
-            return null;
-        }
-
-        var target = list.FirstOrDefault(p => p.Id == to.Part);
-        if (target == null) return "That part is gone.";
-        string net = from.Net;
-        if (driver != null)
-        {
-            if (driver.Out.Length == 0) driver.Out = driver.Id;
-            net = driver.Out;
-        }
-
-        if (to.Kind == BoardPinKind.Power) target.Power = net;
-        else if (Many(target.Kind))
-        {
-            if (to.Index < target.In.Count) target.In[to.Index] = net;
-            else target.In.Add(net);
-        }
-        else
-        {
-            while (target.In.Count <= to.Index) target.In.Add("");
-            target.In[to.Index] = net;
-        }
-        parts = list;
-        return null;
-    }
-
-    /// <summary>Cuts the wires at a pin.</summary>
-    public static bool Cut(ref List<BoardPart> parts, BoardPin pin)
-    {
-        var list = Laid(parts);
-        string net = NetOn(list, in pin);
-        if (net.Length == 0) return false;
-        var part = list.FirstOrDefault(p => p.Id == pin.Part);
-        switch (pin.Kind)
-        {
-            case BoardPinKind.In:
-                if (Many(part!.Kind)) part.In.RemoveAt(pin.Index);
-                else { part.In[pin.Index] = ""; Trim(part); }
-                break;
-            case BoardPinKind.Power:
-                part!.Power = "";
-                break;
-            case BoardPinKind.Out:
-                part!.Out = "";
-                if (!list.Any(p => p.Out == net)) Rename(list, net, "");
-                break;
-            case BoardPinKind.Source:
-                if (!list.Any(p => p.Power == net || p.In.Contains(net))) return false;
-                Rename(list, net, "");
-                break;
-            case BoardPinKind.Sink:
-                var drivers = list.Where(p => p.Out == net).ToList();
-                if (drivers.Count == 0) return false;
-                foreach (var driver in drivers) driver.Out = driver.Id;
-                // Whatever else read the lamp's wire now reads the first of them.
-                foreach (var p in list)
-                {
-                    for (int i = 0; i < p.In.Count; i++)
-                        if (p.In[i] == net) p.In[i] = drivers[0].Id;
-                    if (p.Power == net) p.Power = drivers[0].Id;
-                }
-                break;
-        }
-        parts = list;
+        string from = Point(in a), to = Point(in b);
+        if (from == to || wires.Any(w => w.A == from && w.B == to || w.A == to && w.B == from)) return false;
+        wires = new List<BoardWire>(wires) { new() { A = from, B = to } };
         return true;
     }
 
-    private static void Rename(List<BoardPart> parts, string from, string to)
+    /// <summary>Cuts every wire on a pin.</summary>
+    public static bool CutPin(ref List<BoardWire> wires, BoardPin pin)
     {
-        foreach (var p in parts)
-        {
-            if (p.Out == from) p.Out = to;
-            if (p.Power == from) p.Power = to;
-            if (to.Length == 0 && Many(p.Kind)) p.In.RemoveAll(n => n == from);
-            for (int i = 0; i < p.In.Count; i++)
-                if (p.In[i] == from) p.In[i] = to;
-            Trim(p);
-        }
+        string point = Point(in pin);
+        var left = wires.Where(w => w.A != point && w.B != point).ToList();
+        if (left.Count == wires.Count) return false;
+        wires = left;
+        return true;
     }
 
-    private static void Trim(BoardPart p)
-    {
-        while (p.In.Count > 0 && p.In[^1].Length == 0) p.In.RemoveAt(p.In.Count - 1);
-    }
+    /// <summary>Cuts one wire.</summary>
+    public static void CutWire(ref List<BoardWire> wires, BoardWire wire) => wires = wires.Where(w => w != wire).ToList();
 }

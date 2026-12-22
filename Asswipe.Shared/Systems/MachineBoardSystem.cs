@@ -89,7 +89,13 @@ public sealed class MachineBoardSystem : EntitySystem
             var logic = machine.Get<BoardComponent>().Logic;
             if (logic == null)
             {
-                logic = new LogicBoard(machine.Get<BoardComponent>().Parts);
+                var board = machine.Get<BoardComponent>();
+                if (board.Wires == null) logic = new LogicBoard(board.Parts);
+                else
+                {
+                    var (parts, aliases) = BoardEditing.Compile(board.Parts, board.Wires);
+                    logic = new LogicBoard(parts, aliases);
+                }
                 machine.Get<BoardComponent>().Logic = logic;
                 if (logic.HasUnlatchedLoop) LogWarning($"Machine #{machine.Id}: its board has a loop with no latch.");
             }

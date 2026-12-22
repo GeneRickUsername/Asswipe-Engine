@@ -1,5 +1,11 @@
 namespace Asswipe.Shared.Components.Machines;
 
+/// <summary>A wire between two points on a board: "src:net", "sink:net" (terminals) or "part:id:in:0", "part:id:pw", "part:id:out".</summary>
+public sealed class BoardWire
+{
+    public string A = string.Empty, B = string.Empty;
+}
+
 public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse }
 
 /// <summary>One part on a logic board (a pulse is true for one tick each time its input becomes true). A net is just a name; a net nothing drives reads 0.</summary>

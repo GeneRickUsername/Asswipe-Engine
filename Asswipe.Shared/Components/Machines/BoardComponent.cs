@@ -13,6 +13,11 @@ namespace Asswipe.Shared.Components.Machines;
 public struct BoardComponent : IComponent
 {
     public List<BoardPart> Parts;
+    /// <summary>
+    /// Once a board has been worked on by hand, its wiring: joined wires make one node. Null = wired by the net names
+    /// on the parts.
+    /// </summary>
+    public List<BoardWire>? Wires;
 
     /// <summary>Net levels and part memory, made on the first tick.</summary>
     [YamlIgnore] public LogicBoard? Logic { get; set; }

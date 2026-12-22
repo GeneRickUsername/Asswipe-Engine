@@ -50,7 +50,8 @@ public sealed class BoardSaveSystem : EntitySystem
         {
             Directory.CreateDirectory(Folder);
             string path = Path.Combine(Folder, name + ".yml");
-            File.WriteAllText(path, BoardYaml.Write(nearest.Get<BoardComponent>().Parts ?? new()));
+            File.WriteAllText(path, BoardYaml.Write(nearest.Get<BoardComponent>().Parts ?? new(),
+                nearest.Get<BoardComponent>().Wires));
             ctx.Success($"Saved the board of machine #{nearest.Id} ({best:F1} m away) to {path}");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -116,14 +116,16 @@ public sealed class BoardToolSystem : EntitySystem
         return (sources.ToList(), sinks.ToList());
     }
 
-    private static string Describe(List<BoardPart> parts, in BoardPin pin)
+    private static string Describe(List<BoardWire> wires, in BoardPin pin)
     {
-        string net = BoardEditing.NetOn(parts, in pin);
-        string wire = net.Length > 0 ? $"on '{net}'" : "not wired";
+        var nodes = new WireNodes(wires.Select(w => (w.A, w.B)));
+        string point = BoardEditing.Point(in pin);
+        int others = wires.SelectMany(w => new[] { w.A, w.B }).Distinct().Count(p => p != point && nodes.Joined(p, point));
+        string wire = others > 0 ? $"joined to {others} other pin{(others == 1 ? "" : "s")}" : "not wired";
         return pin.Kind switch
         {
-            BoardPinKind.Source => $"terminal '{pin.Net}' (from a control)",
-            BoardPinKind.Sink => $"terminal '{pin.Net}' (to a lamp or gauge)",
+            BoardPinKind.Source => $"terminal '{pin.Net}' (from a control), {wire}",
+            BoardPinKind.Sink => $"terminal '{pin.Net}' (to a lamp or gauge), {wire}",
             BoardPinKind.In => $"{pin.Part} input {pin.Index + 1}, {wire}",
             BoardPinKind.Power => $"{pin.Part} power, {wire}",
             _ => $"{pin.Part} output, {wire}"
@@ -141,11 +143,15 @@ public sealed class BoardToolSystem : EntitySystem
         var item = HandsSystem.Held(HandsSystem.Active(actor));
         var parts = BoardEditing.Laid(machine.Get<BoardComponent>().Parts);
         var (sources, sinks) = Terminals(machine);
-        var pin = BoardEditing.PinAt(BoardEditing.Pins(parts, sources, sinks), at);
+        var wires = BoardEditing.Wires(parts, machine.Get<BoardComponent>().Wires, sources, sinks);
+        var pins = BoardEditing.Pins(parts, wires, sources, sinks);
+        var pin = BoardEditing.PinAt(pins, at);
+        var run = pin == null ? BoardEditing.WireAt(pins, wires, at) : null;
         var cell = BoardEditing.CellAt(at);
         var part = cell is { } c ? BoardEditing.PartAt(parts, c.X, c.Y) : null;
 
-        message = pin is { } p ? Describe(parts, in p)
+        message = pin is { } p ? Describe(wires, in p)
+            : run != null ? "wire"
             : part != null ? $"{part.Id} ({part.Kind})"
             : cell != null ? "empty slot" : "board";
         if (!click) return true;
@@ -171,12 +177,19 @@ public sealed class BoardToolSystem : EntitySystem
                 return true;
             }
             DespawnEntity(item);
-            Commit(machine, parts);
+            Commit(machine, parts, wires);
         }
         else if (item != Entity.Null && item.Has<BoardToolComponent>())
         {
+            var tool = item.Get<BoardToolComponent>().Tool;
+            if (tool == BoardTool.Cutter && pin == null && run != null)
+            {
+                BoardEditing.CutWire(ref wires, run);
+                Commit(machine, parts, wires);
+                return true;
+            }
             if (pin is not { } target) return true;
-            switch (item.Get<BoardToolComponent>().Tool)
+            switch (tool)
             {
                 case BoardTool.Solder:
                     if (_selected is not { } first || _selectedOn != machine)
@@ -186,16 +199,18 @@ public sealed class BoardToolSystem : EntitySystem
                         return true;
                     }
                     _selected = null;
-                    var why = BoardEditing.Solder(ref parts, first, target);
-                    if (why != null) { message = why; return true; }
-                    Commit(machine, parts);
+                    if (BoardEditing.Solder(ref wires, first, target)) Commit(machine, parts, wires);
+                    else message += ": already wired";
                     break;
                 case BoardTool.Cutter:
-                    if (BoardEditing.Cut(ref parts, target)) Commit(machine, parts);
+                    if (BoardEditing.CutPin(ref wires, target)) Commit(machine, parts, wires);
                     else message += ": nothing to cut";
                     break;
                 case BoardTool.Pulser:
-                    var net = BoardEditing.NetOn(parts, in target);
+                    // A terminal is driven by its own name; a part's pin by its node's.
+                    var net = target.Kind is BoardPinKind.Source or BoardPinKind.Sink
+                        ? target.Net
+                        : BoardEditing.Nets(wires)(BoardEditing.Point(in target));
                     if (net.Length == 0) message += ": nothing to pulse";
                     else
                     {
@@ -212,17 +227,18 @@ public sealed class BoardToolSystem : EntitySystem
             if (taken == Entity.Null) { message = $"No item for a {part.Kind}."; return true; }
             var grips = HandsSystem.SelectFree(actor, taken);
             if (grips.Length == 0 || !_hands.Grip(actor, taken, grips)) { DespawnEntity(taken); return true; }
-            BoardEditing.Take(ref parts, part.Id);
+            BoardEditing.Take(ref parts, ref wires, part.Id);
             _selected = null;
-            Commit(machine, parts);
+            Commit(machine, parts, wires);
         }
         return true;
     }
 
-    private static void Commit(Entity machine, List<BoardPart> parts)
+    private static void Commit(Entity machine, List<BoardPart> parts, List<BoardWire> wires)
     {
         ref var board = ref machine.Get<BoardComponent>();
-        board.Parts = parts;
+        board.Parts = BoardEditing.Compile(parts, wires).Parts; // the net names follow the wires
+        board.Wires = wires;
         board.Logic = null; // rebuilt on the next tick; latches start over
     }
 
@@ -269,8 +285,9 @@ public sealed class BoardToolSystem : EntitySystem
         var parts = BoardEditing.Laid(nearest.Get<BoardComponent>().Parts);
         var (sources, sinks) = Terminals(nearest);
         if (_selectedOn != nearest) _selected = null;
-        string signature = $"{BoardYaml.Write(parts)}|{string.Join(",", sources)}|{string.Join(",", sinks)}|{_selected}";
-        if (nearest != _shown || signature != _drawn) Draw(nearest, parts, sources, sinks, signature);
+        var wires = BoardEditing.Wires(parts, nearest.Get<BoardComponent>().Wires, sources, sinks);
+        string signature = $"{BoardYaml.Write(parts, wires)}|{string.Join(",", sources)}|{string.Join(",", sinks)}|{_selected}";
+        if (nearest != _shown || signature != _drawn) Draw(nearest, parts, wires, sources, sinks, signature);
 
         if (_hint.IsAlive() && EditorViewport.TryMouseRay(out var origin, out var dir))
         {
@@ -290,7 +307,7 @@ public sealed class BoardToolSystem : EntitySystem
         _hint = Entity.Null;
     }
 
-    private void Draw(Entity machine, List<BoardPart> parts, List<string> sources, List<string> sinks, string signature)
+    private void Draw(Entity machine, List<BoardPart> parts, List<BoardWire> wires, List<string> sources, List<string> sinks, string signature)
     {
         Clear();
         _shown = machine;
@@ -331,7 +348,7 @@ public sealed class BoardToolSystem : EntitySystem
             Box(block, BoardEditing.CellCenter(part.X, part.Y), 0f, new Vector3(size.X, size.Y, 0.014f));
         }
 
-        var pins = BoardEditing.Pins(parts, sources, sinks);
+        var pins = BoardEditing.Pins(parts, wires, sources, sinks);
         foreach (var pin in pins)
         {
             string look = _selected is { } s && s.Kind == pin.Kind && s.Part == pin.Part && s.Index == pin.Index && s.Net == pin.Net
@@ -340,17 +357,12 @@ public sealed class BoardToolSystem : EntitySystem
             Box(look, pin.At, 0.008f, new Vector3(0.014f, 0.014f, 0.012f));
         }
 
-        foreach (var to in pins)
+        var places = pins.ToDictionary(p => BoardEditing.Point(in p), p => p.At);
+        foreach (var wire in wires)
         {
-            if (to.Kind is BoardPinKind.Out or BoardPinKind.Source) continue;
-            string net = BoardEditing.NetOn(parts, in to);
-            if (net.Length == 0) continue;
-            foreach (var from in pins)
-            {
-                if (from.Kind is not (BoardPinKind.Out or BoardPinKind.Source) || BoardEditing.NetOn(parts, in from) != net) continue;
-                var line = to.At - from.At;
-                Box("BoardWire", (from.At + to.At) / 2f, 0.012f, new Vector3(line.Length(), 0.004f, 0.004f), MathF.Atan2(line.Y, line.X));
-            }
+            if (!places.TryGetValue(wire.A, out var from) || !places.TryGetValue(wire.B, out var to)) continue;
+            var line = to - from;
+            Box("BoardWire", (from + to) / 2f, 0.012f, new Vector3(line.Length(), 0.004f, 0.004f), MathF.Atan2(line.Y, line.X));
         }
     }
 }

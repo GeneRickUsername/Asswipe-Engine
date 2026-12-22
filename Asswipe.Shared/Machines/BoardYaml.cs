@@ -7,7 +7,7 @@ namespace Asswipe.Shared.Machines;
 /// <summary>Writes a logic board the way machine prototypes hold one, so a saved board can be pasted straight in.</summary>
 public static class BoardYaml
 {
-    public static string Write(IEnumerable<BoardPart> parts)
+    public static string Write(IEnumerable<BoardPart> parts, IEnumerable<BoardWire>? wires = null)
     {
         var defaults = new BoardPart();
         var text = new StringBuilder("  - type: Board\n    parts:\n");
@@ -28,6 +28,12 @@ public static class BoardYaml
             if (p.Power.Length > 0) fields.Add($"power: {Quote(p.Power)}");
             if (p.X >= 0 && p.Y >= 0) fields.Add($"x: {p.X}, y: {p.Y}");
             text.Append("    - { ").AppendJoin(", ", fields).Append(" }\n");
+        }
+        if (wires != null)
+        {
+            var runs = wires.ToList();
+            text.Append(runs.Count == 0 ? "    wires: []\n" : "    wires:\n");
+            foreach (var w in runs) text.Append($"    - {{ a: {Quote(w.A)}, b: {Quote(w.B)} }}\n");
         }
         return text.ToString();
     }
