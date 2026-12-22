@@ -16,4 +16,7 @@ public struct BoardComponent : IComponent
 
     /// <summary>Net levels and part memory, made on the first tick.</summary>
     [YamlIgnore] public LogicBoard? Logic { get; set; }
+
+    /// <summary>Nets being driven by a pulser, with the time left (s).</summary>
+    [YamlIgnore] public Dictionary<string, float>? Probes { get; set; }
 }

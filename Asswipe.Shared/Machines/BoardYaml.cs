@@ -26,6 +26,7 @@ public static class BoardYaml
             Number("threshold", p.Threshold, defaults.Threshold);
             Number("high", p.High, defaults.High);
             if (p.Power.Length > 0) fields.Add($"power: {Quote(p.Power)}");
+            if (p.X >= 0 && p.Y >= 0) fields.Add($"x: {p.X}, y: {p.Y}");
             text.Append("    - { ").AppendJoin(", ", fields).Append(" }\n");
         }
         return text.ToString();

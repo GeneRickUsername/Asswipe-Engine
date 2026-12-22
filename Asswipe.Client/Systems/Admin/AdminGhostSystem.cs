@@ -87,18 +87,22 @@ public sealed class AdminGhostSystem : EntitySystem
 
         var parts = new AdminGhostComponent
         {
-            Bag = Proto.SpawnFromPrototype("AdminGhostBag"),
+            Bag = Proto.SpawnFromPrototype("AdminGhostBag")
+        };
+        var hands = new GhostHandsComponent
+        {
             LeftHand = SpawnEntity(), RightHand = SpawnEntity(),
             LeftGlove = Proto.SpawnFromPrototype("AdminGhostGlove"), RightGlove = Proto.SpawnFromPrototype("AdminGhostGlove")
         };
-        foreach (var (hand, left) in new[] { (parts.LeftHand, true), (parts.RightHand, false) })
+        foreach (var (hand, left) in new[] { (hands.LeftHand, true), (hands.RightHand, false) })
         {
             AddComponent(hand, new TransformComponent { Rotation = Quaternion.Identity, Scale = Vector3.One });
             AddComponent(hand, new HandComponent { Left = left });
         }
         ghost.Get<AdminGhostComponent>() = parts;
-        AddComponent(ghost, new HandsComponent { Hands = new[] { parts.RightHand, parts.LeftHand } });
-        AddComponent(ghost, new ActiveHandComponent { Hand = parts.RightHand });
+        AddComponent(ghost, hands);
+        AddComponent(ghost, new HandsComponent { Hands = new[] { hands.RightHand, hands.LeftHand } });
+        AddComponent(ghost, new ActiveHandComponent { Hand = hands.RightHand });
         _altFreed = false;
         _map = _maps.Current;
         Input.SetCursorMode(EngineCursorMode.Raw);
@@ -141,9 +145,10 @@ public sealed class AdminGhostSystem : EntitySystem
     private void Dissolve(Entity ghost)
     {
         var parts = ghost.Get<AdminGhostComponent>();
+        var hands = ghost.Get<GhostHandsComponent>();
         var position = ghost.Get<TransformComponent>().Position;
         // What the hands hold falls to the floor; what the bag holds goes with the ghost.
-        foreach (var hand in new[] { parts.LeftHand, parts.RightHand })
+        foreach (var hand in new[] { hands.LeftHand, hands.RightHand })
         {
             var held = HandsSystem.Held(hand);
             if (held == Entity.Null || !_hands.LetGo(ghost, held)) continue;
@@ -153,7 +158,7 @@ public sealed class AdminGhostSystem : EntitySystem
         if (parts.Bag.IsAlive())
             foreach (var entry in parts.Bag.Get<InventoryGridComponent>().Entries?.ToArray() ?? [])
                 DespawnEntity(entry.Item);
-        foreach (var e in new[] { parts.Bag, parts.LeftHand, parts.RightHand, parts.LeftGlove, parts.RightGlove, ghost })
+        foreach (var e in new[] { parts.Bag, hands.LeftHand, hands.RightHand, hands.LeftGlove, hands.RightGlove, ghost })
             DespawnEntity(e);
     }
 
@@ -189,8 +194,9 @@ public sealed class AdminGhostSystem : EntitySystem
             grid.IsOpen = !grid.IsOpen;
         }
 
+        var hands = ghost.Get<GhostHandsComponent>();
         // The hands float low in front of the camera (which looks down -Z); the bag rides along.
-        foreach (var (hand, glove, side) in new[] { (parts.LeftHand, parts.LeftGlove, -1f), (parts.RightHand, parts.RightGlove, 1f) })
+        foreach (var (hand, glove, side) in new[] { (hands.LeftHand, hands.LeftGlove, -1f), (hands.RightHand, hands.RightGlove, 1f) })
         {
             var at = eye.Position + Vector3.Transform(new Vector3(0.28f * side, -0.22f, -0.6f), eye.Rotation).ToDouble();
             Move(hand, at, eye.Rotation);

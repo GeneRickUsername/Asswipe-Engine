@@ -1,0 +1,12 @@
+# What the cursor is on while working on a machine's board (BoardToolSystem).
+- type: widget
+  id: BoardHint
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 1.0]
+    anchorMax: [0.5, 1.0]
+    pivot: [0.5, 1.0]
+    position: [0, -90]
+    size: [520, 30]
+  - type: WidgetText
+    text: ""

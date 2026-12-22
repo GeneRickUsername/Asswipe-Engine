@@ -136,4 +136,36 @@ public sealed class LogicBoardTests
 
         Assert.Equal(saved, BoardYaml.Write(((BoardComponent)again!).Parts));
     }
+
+    [Fact]
+    public void ABoardBuiltByHandWorksAndCanBeCutAgain()
+    {
+        var parts = new List<BoardPart>();
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.And }, 0, 0));
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Actuator, Id = "vend" }, 1, 0));
+        Assert.False(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Not }, 1, 0));
+
+        var sources = new[] { "key" };
+        var sinks = new[] { "lamp" };
+        BoardPin Pin(BoardPinKind kind, string part = "", int index = 0) => BoardEditing.Pins(parts, sources, sinks)
+            .Single(p => p.Kind == kind && p.Part == part && p.Index == index);
+
+        Assert.Null(BoardEditing.Solder(ref parts, Pin(BoardPinKind.Source), Pin(BoardPinKind.In, "and")));
+        Assert.Null(BoardEditing.Solder(ref parts, Pin(BoardPinKind.In, "vend"), Pin(BoardPinKind.Out, "and")));
+        Assert.NotNull(BoardEditing.Solder(ref parts, Pin(BoardPinKind.Source), Pin(BoardPinKind.Sink)));
+        Assert.Null(BoardEditing.Solder(ref parts, Pin(BoardPinKind.Out, "and"), Pin(BoardPinKind.Sink)));
+
+        var fired = new List<BoardPart>();
+        var board = new LogicBoard(parts);
+        board.Step(Levels(("key", 1.2f)), fired: fired);
+        Assert.Equal("vend", Assert.Single(fired).Id);
+        Assert.Equal(1.2f, board.Level("lamp"));
+
+        Assert.True(BoardEditing.Cut(ref parts, Pin(BoardPinKind.In, "vend")));
+        fired.Clear();
+        new LogicBoard(parts).Step(Levels(("key", 1.2f)), fired: fired);
+        Assert.Empty(fired);
+        Assert.Equal("and", BoardEditing.Take(ref parts, "and")!.Id);
+        Assert.Single(parts);
+    }
 }

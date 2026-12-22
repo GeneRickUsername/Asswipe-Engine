@@ -1,4 +1,5 @@
 using Asswipe.Client.Systems.Admin;
+using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Engine;
 using Silk.NET.Input;
 using Asswipe.Client.Systems.Hands;
@@ -43,6 +44,7 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private BoardToolSystem _boards = default!;
 
     private Entity LocalPlayer()
     {
@@ -142,6 +144,9 @@ public sealed class AltClickSystem : EntitySystem
             InRange = (point - feet).Length <= radius;
             return $"{label}   {XYZ(point)}   {(point - feet).Length:F2}/{radius:F2} m";
         }
+
+        // Holding a board tool or part, a machine's board takes the click.
+        if (_boards.Use(player, origin, dir, click, out var board)) return board;
 
         if (!player.Has<AdminGhostComponent>() && MachineUnderCursor(player, origin, dir, out var machine))
         {

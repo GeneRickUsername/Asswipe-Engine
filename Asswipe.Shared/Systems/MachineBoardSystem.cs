@@ -61,6 +61,19 @@ public sealed class MachineBoardSystem : EntitySystem
             levels[slot.Pin] = 1.2f;
         });
 
+        // A pulser drives its net while its pulse lasts.
+        Core.World.Query(in Boards, (Entity machine) =>
+        {
+            var probes = machine.Get<BoardComponent>().Probes;
+            if (probes == null || probes.Count == 0) return;
+            if (!_inputs.TryGetValue(machine, out var levels)) _inputs[machine] = levels = new();
+            foreach (var net in probes.Keys.ToArray())
+            {
+                levels[net] = 1.2f;
+                if ((probes[net] -= Tick) <= 0f) probes.Remove(net);
+            }
+        });
+
         _nets.Clear();
         Core.World.Query(in Indicators, (Entity e) =>
         {

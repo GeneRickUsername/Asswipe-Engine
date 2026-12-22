@@ -22,4 +22,13 @@ public sealed class BoardPart
     public float High = 1.2f;
     /// <summary>Net that powers the part: below 1 it outputs nothing and forgets. Empty = needs no power.</summary>
     public string Power = string.Empty;
+    /// <summary>Where it sits on the board (column, row); below 0 = wherever there is room.</summary>
+    public int X = -1, Y = -1;
+
+    public BoardPart Copy()
+    {
+        var copy = (BoardPart)MemberwiseClone();
+        copy.In = new List<string>(In);
+        return copy;
+    }
 }
