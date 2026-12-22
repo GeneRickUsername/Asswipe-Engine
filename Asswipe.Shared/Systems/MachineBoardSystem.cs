@@ -24,6 +24,7 @@ public sealed class MachineBoardSystem : EntitySystem
     private readonly Dictionary<Entity, Dictionary<string, float>> _inputs = new();
     private readonly List<(string Net, float Level, float Previous)> _changed = new();
     private readonly List<BoardPart> _fired = new();
+    private static readonly QueryDescription Slots = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
     private float _pending;
@@ -47,6 +48,17 @@ public sealed class MachineBoardSystem : EntitySystem
             if (!_inputs.TryGetValue(control.Machine, out var levels)) _inputs[control.Machine] = levels = new();
             float level = LogicBoard.Map(output.Map, LogicBoard.Position(in control));
             levels[output.Pin] = levels.TryGetValue(output.Pin, out float other) ? MathF.Max(other, level) : level;
+        });
+
+        // A reader drives its net while its pulse lasts.
+        Core.World.Query(in Slots, (Entity e) =>
+        {
+            var machine = e.Get<MachineControlComponent>().Machine;
+            var slot = e.Get<MachineSlotComponent>();
+            if (machine == Entity.Null || string.IsNullOrEmpty(slot.Pin) || slot.Remaining <= 0f) return;
+            e.Get<MachineSlotComponent>().Remaining = slot.Remaining - Tick;
+            if (!_inputs.TryGetValue(machine, out var levels)) _inputs[machine] = levels = new();
+            levels[slot.Pin] = 1.2f;
         });
 
         _nets.Clear();

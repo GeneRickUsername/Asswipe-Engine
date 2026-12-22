@@ -1,4 +1,7 @@
+using Arch.Core;
+using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Systems;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.YAML;
@@ -50,6 +53,19 @@ public sealed class LogicBoardTests
         Assert.Equal(0f, board.Level("out"));
         board.Step(Levels(("power", 5f)));
         Assert.Equal(1.2f, board.Level("out"));
+    }
+
+    [Fact]
+    public void AReaderTakesOnlyItsTokenInAHand()
+    {
+        var world = World.Create();
+        var card = world.Create(new TokenComponent { Kind = "console_key" });
+        var hand = world.Create(new HandComponent { Held = card });
+        var who = world.Create(new HandsComponent { Hands = new[] { hand } });
+
+        Assert.True(MachineSlotSystem.Holds(who, "console_key"));
+        Assert.False(MachineSlotSystem.Holds(who, "coin"));
+        World.Destroy(world);
     }
 
     [Fact]

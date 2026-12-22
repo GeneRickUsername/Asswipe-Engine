@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 33 }
+meta: { format: 3, nextUid: 34 }
 entities:
 - proto: MapSettings
   entities:
@@ -175,3 +175,9 @@ entities:
     components:
     - { type: MapName, name: vending1Ledge }
     - { type: Transform, position: [-16.62, 0.42, 1.3], rotation: [0, 90, 0], scale: [0.6, 0.03, 0.2] }
+- proto: ConsoleKeyCard
+  entities:
+  - uid: 33
+    components:
+    - { type: MapName, name: consoleKey }
+    - { type: Transform, position: [-16, 0.01, -2.4], rotation: [0, 30, 0] }
