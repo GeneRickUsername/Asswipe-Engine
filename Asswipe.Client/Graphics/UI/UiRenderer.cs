@@ -152,6 +152,20 @@ public sealed unsafe class UiRenderer : EngineClass, IFontStashRenderer2, IDispo
         WriteVertex(baseVertex + 3, position + size, Vector2.Zero, linColor, linBorder, new Vector4(half.X, half.Y, half.X, half.Y), shapeParams);
     }
 
+    /// <summary>Whether the target is sRGB, so texels handed to it are read as linear.</summary>
+    public bool LinearizesColors => _linearizeColors;
+
+    /// <summary>A part of a texture, straight alpha, stretched over a rectangle.</summary>
+    public void DrawImage(UiTexture texture, Vector2 position, Vector2 size, Vector2 uv0, Vector2 uv1)
+    {
+        if (size.X <= 0f || size.Y <= 0f || !TryAllocateQuad(texture, out int baseVertex)) return;
+        Vector4 shapeParams = new(0f, 0f, UiVertex.ModeTextured, 0f);
+        WriteVertex(baseVertex + 0, position, uv0, Vector4.One, default, default, shapeParams);
+        WriteVertex(baseVertex + 1, position + new Vector2(size.X, 0), new Vector2(uv1.X, uv0.Y), Vector4.One, default, default, shapeParams);
+        WriteVertex(baseVertex + 2, position + new Vector2(0, size.Y), new Vector2(uv0.X, uv1.Y), Vector4.One, default, default, shapeParams);
+        WriteVertex(baseVertex + 3, position + size, uv1, Vector4.One, default, default, shapeParams);
+    }
+
     /// <summary>
     /// Anti-aliased line of <paramref name="thickness"/> px from <paramref name="a"/> to <paramref name="b"/> with round caps:
     /// a rotated quad through the same rounded-box SDF as <see cref="DrawRect"/>, padded by a pixel so the edge can fade.

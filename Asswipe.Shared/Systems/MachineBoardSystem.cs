@@ -61,6 +61,19 @@ public sealed class MachineBoardSystem : EntitySystem
             levels[slot.Pin] = 1.2f;
         });
 
+        // A pulser drives its net while its pulse lasts.
+        Core.World.Query(in Boards, (Entity machine) =>
+        {
+            var probes = machine.Get<BoardComponent>().Probes;
+            if (probes == null || probes.Count == 0) return;
+            if (!_inputs.TryGetValue(machine, out var levels)) _inputs[machine] = levels = new();
+            foreach (var net in probes.Keys.ToArray())
+            {
+                levels[net] = 1.2f;
+                if ((probes[net] -= Tick) <= 0f) probes.Remove(net);
+            }
+        });
+
         _nets.Clear();
         Core.World.Query(in Indicators, (Entity e) =>
         {
@@ -76,7 +89,13 @@ public sealed class MachineBoardSystem : EntitySystem
             var logic = machine.Get<BoardComponent>().Logic;
             if (logic == null)
             {
-                logic = new LogicBoard(machine.Get<BoardComponent>().Parts);
+                var board = machine.Get<BoardComponent>();
+                if (board.Wires == null) logic = new LogicBoard(board.Parts);
+                else
+                {
+                    var (parts, aliases) = BoardEditing.Compile(board.Parts, board.Wires);
+                    logic = new LogicBoard(parts, aliases);
+                }
                 machine.Get<BoardComponent>().Logic = logic;
                 if (logic.HasUnlatchedLoop) LogWarning($"Machine #{machine.Id}: its board has a loop with no latch.");
             }

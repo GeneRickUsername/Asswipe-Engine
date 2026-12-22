@@ -1,3 +1,5 @@
+using Asswipe.Client.Systems.Admin;
+using Asswipe.Shared.Components;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -32,6 +34,7 @@ public sealed class BagGridSystem : EntitySystem
     public static bool Accessible(Entity owner, Entity bag) =>
         SkeletonHierarchy.IsAlive(bag) && bag.Has<InventoryGridComponent>() && bag.Get<InventoryGridComponent>().IsOpen &&
         (bag.Has<ArmorPieceComponent>() && bag.Get<ArmorPieceComponent>().Wearer == owner ||
+         owner.Has<AdminGhostComponent>() && owner.Get<AdminGhostComponent>().Bag == bag ||
          HandsSystem.All(owner).Any(hand => HandsSystem.Held(hand) == bag));
 
     public static bool MayView(Entity actor, Entity owner, Entity bag) => Accessible(owner, bag) &&
@@ -80,9 +83,15 @@ public sealed class BagGridSystem : EntitySystem
         if (Input.IsGameplayBlockedByUi) return;
         var actor = Entity.Null;
         Core.World.Query(in _players, (Entity e) => { if (ConditionTagSystem.IsLocalPlayer(e)) actor = e; });
+        var ghost = AdminGhostSystem.Find(Core.World);
+        if (ghost != Entity.Null) actor = ghost;
         if (actor == Entity.Null) return;
         var bag = Entity.Null;
         var owner = Entity.Null;
+        // The ghost's bag isn't worn armour; it is simply its own.
+        if (ghost != Entity.Null && ghost.Get<AdminGhostComponent>().Bag is var own && MayView(ghost, ghost, own) &&
+            own.Get<InventoryGridComponent>().IsOpen)
+            (bag, owner) = (own, ghost);
         Core.World.Query(in _bags, (Entity candidate, ref InventoryGridComponent grid, ref ArmorPieceComponent armor) =>
         {
             if (!grid.IsOpen) return;
@@ -118,7 +127,12 @@ public sealed class BagGridSystem : EntitySystem
             string label = "+";
             if (entry is { } slot && SkeletonHierarchy.IsAlive(slot.Item))
                 label = slot.Item.Has<WeaponItemComponent>() ? slot.Item.Get<WeaponItemComponent>().Weapon : $"#{slot.Item.Id}";
-            _cells[i].Get<WidgetTextComponent>().Text = label;
+            // An item with an icon is shown by it instead of by name.
+            string icon = entry is { } held && SkeletonHierarchy.IsAlive(held.Item) && held.Item.Has<SpawnedFromComponent>()
+                ? held.Item.Get<SpawnedFromComponent>().Prototype : string.Empty;
+            if (!_cells[i].Has<WidgetImageComponent>()) _cells[i].Add(new WidgetImageComponent { Inset = 2 });
+            _cells[i].Get<WidgetImageComponent>().Icon = icon;
+            _cells[i].Get<WidgetTextComponent>().Text = icon.Length > 0 ? string.Empty : label;
         }
     }
 }

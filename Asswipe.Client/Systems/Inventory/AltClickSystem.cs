@@ -1,3 +1,5 @@
+using Asswipe.Client.Systems.Admin;
+using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Engine;
 using Silk.NET.Input;
 using Asswipe.Client.Systems.Hands;
@@ -42,10 +44,13 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private BoardToolSystem _boards = default!;
 
     private Entity LocalPlayer()
     {
-        Entity found = Entity.Null;
+        // The admin ghost, while there is one, is who is clicking.
+        Entity found = AdminGhostSystem.Find(Core.World);
+        if (found != Entity.Null) return found;
         Core.World.Query(in Players, (Entity e, ref CombatMovementComponent m) =>
         {
             if (found == Entity.Null && m.PlayerControlled) found = e;
@@ -140,7 +145,10 @@ public sealed class AltClickSystem : EntitySystem
             return $"{label}   {XYZ(point)}   {(point - feet).Length:F2}/{radius:F2} m";
         }
 
-        if (MachineUnderCursor(player, origin, dir, out var machine))
+        // Holding a board tool or part, a machine's board takes the click.
+        if (_boards.Use(player, origin, dir, click, out var board)) return board;
+
+        if (!player.Has<AdminGhostComponent>() && MachineUnderCursor(player, origin, dir, out var machine))
         {
             string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
             if (!click) return label;
@@ -204,7 +212,7 @@ public sealed class AltClickSystem : EntitySystem
             if (click) _wield.RequestStow(player);
             return label + (click ? "   stow requested" : "   stow");
         }
-        if (BagUnderCursor(origin, dir, out var bag))
+        if (BagUnderCursor(origin, dir, out var bag) && !(player.Has<AdminGhostComponent>() && player.Get<AdminGhostComponent>().Bag == bag))
             return Describe($"Bag #{bag.Id}", bag.Get<TransformComponent>().Position) + "   no visible item";
         if (BodyUnderCursor(player, origin, dir, out var body))
             return Describe($"Body #{body.Id}", body.Get<TransformComponent>().Position + new Vector3D<double>(0, .9, 0)) + "   no visible item";
@@ -275,6 +283,7 @@ public sealed class AltClickSystem : EntitySystem
         point = default;
         if (!player.Has<TransformComponent>() || dir.Y > -1e-3f) return false;
         var feet = player.Get<TransformComponent>().Position;
+        if (player.Has<AdminGhostComponent>()) feet.Y = 0; // a ghost has no feet: the floor
         double t = (feet.Y - origin.Y) / dir.Y;
         if (t <= 0) return false;
         point = new Vector3D<double>(origin.X + dir.X * t, feet.Y, origin.Z + dir.Z * t);

@@ -3,10 +3,10 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Machines;
 
-public enum IndicatorKind : byte { Lamp, Needle }
+public enum IndicatorKind : byte { Lamp, Needle, Screen }
 
 /// <summary>
-/// An output a player reads (<c>- type: MachineIndicator</c>): a lamp or a needle gauge showing one net of its machine's
+/// An output a player reads (<c>- type: MachineIndicator</c>): a lamp, a needle gauge or a text screen showing one net of its machine's
 /// board. Spawned with the machine (<see cref="MachineComponent.Indicators"/>); never picked by the hand.
 /// </summary>
 public struct MachineIndicatorComponent : IComponent
@@ -26,6 +26,9 @@ public struct MachineIndicatorComponent : IComponent
     public float Threshold;
     public Vector3 OffColor, OnColor;
 
+    /// <summary>Screen: what it says at or above <see cref="Threshold"/> and below it; {0} is the level.</summary>
+    public string OnText, OffText;
+
     [YamlIgnore] public Entity Machine;
     [YamlIgnore] public int Index;
     [YamlIgnore] public float Angle, Velocity;
@@ -39,6 +42,7 @@ public struct MachineIndicatorComponent : IComponent
         MinLevel = 0f; MaxLevel = 3f; MinAngle = 60f; MaxAngle = -60f;
         Spring = 120f; Damping = 12f; Threshold = 1f;
         OffColor = new Vector3(0.04f); OnColor = new Vector3(0.1f, 1f, 0.15f);
+        OnText = OffText = string.Empty;
         Machine = Entity.Null; Index = 0; Angle = 0f; Velocity = 0f; Shown = 0;
     }
 }

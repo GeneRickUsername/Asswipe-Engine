@@ -18,17 +18,21 @@ public sealed class LogicBoard
     private readonly BoardPart[] _order;
     private readonly HashSet<BoardPart> _on = new(); // latches that are set, actuators and pulses whose input is true
     private Dictionary<string, float> _levels = new();
+    private readonly IReadOnlyDictionary<string, string>? _aliases; // a terminal's name -> the node it is wired into
 
     /// <summary>A loop with no latch in it was found (it still runs, a tick late).</summary>
     public bool HasUnlatchedLoop { get; private set; }
 
-    public LogicBoard(IEnumerable<BoardPart>? parts)
+    public LogicBoard(IEnumerable<BoardPart>? parts, IReadOnlyDictionary<string, string>? aliases = null)
     {
+        _aliases = aliases;
         _parts = parts?.ToArray() ?? Array.Empty<BoardPart>();
         _order = Order();
     }
 
-    public float Level(string net) => _levels.GetValueOrDefault(net);
+    public float Level(string net) => _levels.GetValueOrDefault(Node(net));
+
+    private string Node(string net) => _aliases != null && _aliases.TryGetValue(net, out var node) ? node : net;
 
     /// <summary>
     /// One tick. <paramref name="inputs"/> are the levels the doodads drive. Adds the nets that changed to
@@ -39,10 +43,15 @@ public sealed class LogicBoard
     {
         var next = new Dictionary<string, float>(_levels);
         var written = new HashSet<string>();
-        foreach (var (net, level) in inputs) Drive(next, written, net, level);
+        var driven = new HashSet<string>();
+        foreach (var (net, level) in inputs)
+        {
+            driven.Add(Node(net));
+            Drive(next, written, Node(net), level);
+        }
         // A net no doodad or part drives any more falls to 0.
         foreach (var net in _levels.Keys)
-            if (!inputs.ContainsKey(net) && !_parts.Any(p => p.Out == net)) next.Remove(net);
+            if (!driven.Contains(net) && !_parts.Any(p => p.Out == net)) next.Remove(net);
 
         foreach (var part in _order)
         {

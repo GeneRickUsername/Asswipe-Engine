@@ -290,6 +290,20 @@ public sealed class SinglePlayerSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Puts a new player body at the loaded map's player spawn and gives it the camera (the respawn command).</summary>
+    public bool SpawnBody(out string error)
+    {
+        error = string.Empty;
+        var site = _maps.FindSpawn(SpawnKind.Player);
+        string proto = site.Prototype.Length > 0 ? site.Prototype : MapSystem.DefaultPlayerPrototype;
+        var body = _maps.SpawnCharacter(proto, site.Position, site.YawDegrees, playerControlled: true);
+        if (body == Entity.Null) { error = $"Could not spawn the player prototype '{proto}'."; return false; }
+        PlayerEntity = body;
+        if (body.Has<CharacterRigComponent>()) _aimCamera.Enable();
+        else if (!_combatCamera.IsActive && !_combatCamera.Activate(out error)) return false;
+        return true;
+    }
+
     /// <summary>Unloads the single-player map and hands the camera back.</summary>
     public void Leave()
     {

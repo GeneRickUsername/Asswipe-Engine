@@ -1,0 +1,46 @@
+# The admin ghost (AdminGhostSystem): a free camera with floating hands that reach anywhere, and its own 10 by 10 bag.
+- type: entity
+  id: AdminGhost
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Camera
+    fieldOfView: 60.0
+    nearClip: 0.1
+    farClip: 10000
+    isActive: true
+  - type: Player
+  - type: AdminGhost
+  - type: HandRig
+    reach: 100000
+    reachSeconds: 0.15
+    returnSeconds: 0.1
+
+# A hand is an unscaled point that holds things; its glove is drawn separately so it doesn't stretch what is held.
+- type: entity
+  id: AdminGhostGlove
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.035, 0.11]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.75, 0.9]
+      colorB: [0.45, 0.65, 0.85]
+      colorC: [0.35, 0.55, 0.75]
+
+- type: entity
+  id: AdminGhostBag
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: InventoryGrid
+    width: 10
+    height: 10
+    openSize: Small
+    isOpen: false

@@ -1,0 +1,91 @@
+# The entity spawn menu (SpawnMenuSystem): F7 or the 'spawnmenu' command.
+- type: widget
+  id: SpawnMenu
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 0.5]
+    anchorMax: [0.5, 0.5]
+    pivot: [0.5, 0.5]
+    size: [820, 620]
+  - type: WidgetPanel
+    color: [0.035, 0.043, 0.058, 0.97]
+    cornerRadius: 8
+  - type: WidgetInteractable
+  - type: UiScreen
+    screenId: SpawnMenu
+  children:
+  - widget: Label
+    components:
+    - type: WidgetRect
+      position: [14, 10]
+      size: [300, 30]
+    - type: WidgetText
+      text: "SPAWN    pick one, then left click to place it"
+  - widget: TextField
+    name: SpawnSearch
+    components:
+    - type: WidgetRect
+      position: [430, 8]
+      size: [280, 34]
+    - type: WidgetTextInput
+      placeholder: search
+  - widget: Button
+    components:
+    - type: WidgetRect
+      position: [724, 8]
+      size: [82, 34]
+    - type: WidgetText
+      text: Close
+    - type: WidgetClickAction
+      action: spawn:close
+  - widget: SpawnArea
+    name: SpawnGrid
+  - widget: Button
+    components:
+    - type: WidgetRect
+      position: [14, 570]
+      size: [110, 36]
+    - type: WidgetText
+      text: Previous
+    - type: WidgetClickAction
+      action: spawn:prev
+  - widget: Button
+    components:
+    - type: WidgetRect
+      position: [696, 570]
+      size: [110, 36]
+    - type: WidgetText
+      text: Next
+    - type: WidgetClickAction
+      action: spawn:next
+  - widget: Label
+    name: SpawnStatus
+    components:
+    - type: WidgetRect
+      position: [300, 576]
+      size: [240, 26]
+
+- type: widget
+  id: SpawnArea
+  components:
+  - type: WidgetRect
+    position: [12, 56]
+    size: [800, 500]
+
+- type: widget
+  id: SpawnCell
+  parent: Button
+  components:
+  - type: WidgetRect
+    size: [96, 96]
+  - type: WidgetImage
+    icon: ""
+    inset: 14
+  - type: WidgetText
+    text: ""
+    fontSize: 11
+    verticalAlignment: End
+    horizontalAlignment: Center
+    padding: [2, 2, 2, 2]
+  - type: WidgetClickAction
+    action: spawn:cell

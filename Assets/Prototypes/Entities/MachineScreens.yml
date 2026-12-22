@@ -1,0 +1,57 @@
+# Machine screens (indicators of kind Screen, written by MachineScreenSystem in small lit blocks).
+- type: entity
+  id: MachineScreenPixel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.008, 0.008, 0.003]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 1.0, 0.3]
+      colorB: [0.1, 1.0, 0.3]
+      colorC: [0.1, 1.0, 0.3]
+
+- type: entity
+  id: MachineConsoleScreen
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.36, 0.11, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.03, 0.02]
+      colorB: [0.02, 0.03, 0.02]
+      colorC: [0.02, 0.03, 0.02]
+  - type: MachineIndicator
+    kind: Screen
+    net: armed
+    pivot: [0.0, 1.68, -0.1]
+    onText: ARMED
+    offText: SAFE
+
+- type: entity
+  id: VendScreen
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.5, 0.09, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.03, 0.02]
+      colorB: [0.02, 0.03, 0.02]
+      colorC: [0.02, 0.03, 0.02]
+  - type: MachineIndicator
+    kind: Screen
+    net: paid
+    pivot: [0.05, 1.56, 0.31]
+    onText: PICK A OR B
+    offText: INSERT COIN

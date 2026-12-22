@@ -117,4 +117,68 @@ public sealed class LogicBoardTests
         board.Step(Levels(("lever", 1.5f)), fired: fired);
         Assert.Equal("vend", Assert.Single(fired).Id);
     }
+
+    [Fact]
+    public void ASavedBoardLoadsBackAsItWas()
+    {
+        var prototypes = new Core().PrototypeManager;
+        prototypes.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
+        var console = prototypes.TryGetEntityPrototype("MachineConsole")!;
+        Assert.True(prototypes.TryCreateComponent("Board", console.Components["Board"], "test", out var built));
+        string saved = BoardYaml.Write(((BoardComponent)built!).Parts);
+
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(folder, "Saved.yml"),
+            "- type: entity\n  id: SavedBoard\n  components:\n" + saved);
+        prototypes.LoadPrototypesFromDirectory(folder);
+        var copy = prototypes.TryGetEntityPrototype("SavedBoard")!;
+        Assert.True(prototypes.TryCreateComponent("Board", copy.Components["Board"], "test", out var again));
+
+        Assert.Equal(saved, BoardYaml.Write(((BoardComponent)again!).Parts));
+    }
+
+    [Fact]
+    public void JoinedWiresAreOneNodeAndCuttingSplitsIt()
+    {
+        var parts = new List<BoardPart>();
+        Assert.True(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Actuator, Id = "vend" }, 0, 0));
+        Assert.False(BoardEditing.Place(ref parts, new BoardPart { Kind = BoardPartKind.Not }, 0, 0));
+
+        var sources = new[] { "key" };
+        var sinks = new[] { "lamp", "gauge" };
+        var wires = new List<BoardWire>();
+        BoardPin Pin(BoardPinKind kind, string net = "", string part = "") => BoardEditing.Pins(parts, wires, sources, sinks)
+            .Single(p => p.Kind == kind && p.Net == net && p.Part == part);
+        LogicBoard Run()
+        {
+            var (compiled, aliases) = BoardEditing.Compile(parts, wires);
+            var board = new LogicBoard(compiled, aliases);
+            board.Step(Levels(("key", 1.2f)));
+            return board;
+        }
+
+        // key - lamp - gauge - vend, joined end to end in either direction.
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Source, "key")));
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.Sink, "lamp"), Pin(BoardPinKind.Sink, "gauge")));
+        Assert.True(BoardEditing.Solder(ref wires, Pin(BoardPinKind.In, part: "vend"), Pin(BoardPinKind.Sink, "gauge")));
+
+        Assert.Equal(1.2f, Run().Level("lamp"));
+        Assert.Equal(1.2f, Run().Level("gauge"));
+
+        Assert.True(BoardEditing.CutPin(ref wires, Pin(BoardPinKind.Sink, "gauge")));
+        Assert.Equal(1.2f, Run().Level("lamp"));
+        Assert.Equal(0f, Run().Level("gauge"));
+        Assert.Equal("vend", BoardEditing.Take(ref parts, ref wires, "vend")!.Id);
+        Assert.Empty(parts);
+    }
+
+    [Fact]
+    public void ScreenTextFitsItsColumns()
+    {
+        var lit = PixelFont.Lit("ab 1").ToList();
+
+        Assert.Equal(15, PixelFont.Columns("ab 1"));
+        Assert.All(lit, p => Assert.True(p.X >= 0 && p.X < 15 && p.Y >= 0 && p.Y < PixelFont.Height));
+        Assert.DoesNotContain(lit, p => p.X >= 7 && p.X < 12); // the space
+    }
 }

@@ -17,6 +17,7 @@ namespace Asswipe.Client.Systems.UI;
 public sealed class WidgetRenderSystem : EntitySystem
 {
     [Dependency] private UiRenderer _renderer = default!;
+    [Dependency] private EntityIconSystem _icons = default!;
     [Dependency] private FontManager _fonts = default!;
     [Dependency] private VulkanContext _vulkan = default!;
 
@@ -47,6 +48,14 @@ public sealed class WidgetRenderSystem : EntitySystem
         {
             var panel = widget.Get<WidgetPanelComponent>();
             _renderer.DrawRect(rect.ComputedPosition, rect.ComputedSize, panel.Color, panel.CornerRadius, panel.BorderThickness, panel.BorderColor);
+        }
+
+        if (widget.Has<WidgetImageComponent>())
+        {
+            var image = widget.Get<WidgetImageComponent>();
+            float side = MathF.Min(rect.ComputedSize.X, rect.ComputedSize.Y) - 2f * image.Inset;
+            if (!string.IsNullOrEmpty(image.Icon) && _icons.TryGet(image.Icon, out var page, out var uv0, out var uv1))
+                _renderer.DrawImage(page, rect.ComputedPosition + (rect.ComputedSize - new Vector2(side)) * 0.5f, new Vector2(side), uv0, uv1);
         }
 
         if (widget.Has<WidgetGraphComponent>())
