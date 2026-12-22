@@ -16,7 +16,7 @@ public sealed class LogicBoard
 
     private readonly BoardPart[] _parts;
     private readonly BoardPart[] _order;
-    private readonly HashSet<BoardPart> _on = new(); // latches that are set, actuators that are firing
+    private readonly HashSet<BoardPart> _on = new(); // latches that are set, actuators and pulses whose input is true
     private Dictionary<string, float> _levels = new();
 
     /// <summary>A loop with no latch in it was found (it still runs, a tick late).</summary>
@@ -71,6 +71,10 @@ public sealed class LogicBoard
                     if (!powered || In(next, part, 1) >= part.Threshold) _on.Remove(part); // reset wins
                     else if (high) _on.Add(part);
                     level = _on.Contains(part) ? part.High : 0f;
+                    break;
+                case BoardPartKind.Pulse:
+                    if (!powered || !high) _on.Remove(part);
+                    else if (_on.Add(part)) level = part.High;
                     break;
                 case BoardPartKind.Actuator:
                     if (!powered || !high) _on.Remove(part);

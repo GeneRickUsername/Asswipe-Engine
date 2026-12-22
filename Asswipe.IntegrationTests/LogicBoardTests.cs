@@ -53,6 +53,34 @@ public sealed class LogicBoardTests
     }
 
     [Fact]
+    public void TheVendingMachineSellsOneItemPerPullOfTheCoinLever()
+    {
+        var prototypes = new Core().PrototypeManager;
+        prototypes.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
+        var machine = prototypes.TryGetEntityPrototype("VendingMachine")!;
+        Assert.True(prototypes.TryCreateComponent("Board", machine.Components["Board"], "test", out var built));
+        var board = new LogicBoard(((BoardComponent)built!).Parts);
+        var fired = new List<BoardPart>();
+        void Run(params (string, float)[] levels)
+        {
+            for (int i = 0; i < 4; i++) board.Step(Levels(levels), fired: fired);
+        }
+
+        Run(("key_a", 1.2f));
+        Assert.Empty(fired); // nothing without a coin
+        Run(("coin_lever", 1.2f)); // held down: one coin only
+        Run(("coin_lever", 1.2f), ("key_a", 1.2f), ("key_b", 1.2f));
+        Run(("coin_lever", 1.2f));
+        Run(("coin_lever", 1.2f), ("key_b", 1.2f));
+        Assert.Equal("vend_a", Assert.Single(fired).Id);
+        Run();
+        Run(("coin_lever", 1.2f));
+        Run(("key_b", 1.2f));
+        Assert.Equal(new[] { "vend_a", "vend_b" }, fired.Select(p => p.Id));
+        Assert.False(board.HasUnlatchedLoop);
+    }
+
+    [Fact]
     public void TheConsoleVendsWhenArmedAndPulled()
     {
         var prototypes = new Core().PrototypeManager;

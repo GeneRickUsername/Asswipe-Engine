@@ -1,0 +1,180 @@
+# A vending machine (machine-interaction/DESIGN.md sections 5 and 18). There is no model yet: the map builds its body and
+# tray ledge from stand-in boxes. Pull the coin lever all the way down (no money is asked for yet), then press a button:
+# the left one drops a canteen, the right one a knife. The machine's own space has +Z out of its front.
+- type: entity
+  id: VendingMachine
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Machine
+    interactRange: 1.8
+    pickCenter: [0.05, 1.25, 0.3]
+    pickRadius: 0.5
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.4, 0.25]
+    controls: [VendKeyA, VendKeyB, VendCoinLever]
+  - type: Vending
+    tray: [0.0, 0.5, 0.38]
+    slots:
+    - { actuator: vend_a, item: VendedCanteen, stock: 6 }
+    - { actuator: vend_b, item: VendedKnife, stock: 3 }
+  # A coin pulls in "paid", which lets one button sell one item and then clears.
+  - type: Board
+    parts:
+    - { id: down, kind: Comparator, in: [coin_lever], value: 1.0, out: coin_down }
+    - { id: edge, kind: Pulse, in: [coin_down], out: coin }
+    - { id: paid, kind: Latch, in: [coin, sold], out: paid }
+    - { id: gate_a, kind: And, in: [paid, key_a], out: go_a }
+    - { id: not_a, kind: Not, in: [go_a], out: only_b }
+    - { id: gate_b, kind: And, in: [paid, key_b, only_b], out: go_b }
+    - { id: sold, kind: Or, in: [go_a, go_b], out: sold }
+    - { id: vend_a, kind: Actuator, in: [go_a] }
+    - { id: vend_b, kind: Actuator, in: [go_b] }
+
+- type: entity
+  id: VendKeyA
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.06, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.25, 0.6]
+      colorB: [0.05, 0.25, 0.6]
+      colorC: [0.05, 0.25, 0.6]
+  - type: MachineControl
+    id: key_a
+    kind: Button
+    pivot: [-0.14, 1.25, 0.31]
+    axis: [0.0, 0.0, -1.0]
+    handle: [-0.14, 1.25, 0.325]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_a
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: VendKeyB
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.06, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.6, 0.45, 0.03]
+      colorB: [0.6, 0.45, 0.03]
+      colorC: [0.6, 0.45, 0.03]
+  - type: MachineControl
+    id: key_b
+    kind: Button
+    pivot: [0.0, 1.25, 0.31]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 1.25, 0.325]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_b
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: VendCoinLever
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/lever_handle.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+  - type: MachineControl
+    id: coin_lever
+    kind: Lever
+    pivot: [0.25, 1.2, 0.3]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.25, 1.35, 0.5]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: 0
+    max: 35
+    spring: 60
+    damping: 30
+    grabStiffness: 800
+  - type: DoodadOutput
+    pin: coin_lever
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: VendingBody
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.35, 0.05, 0.04]
+      colorB: [0.35, 0.05, 0.04]
+      colorC: [0.2, 0.14, 0.09]
+      dirty: 0.15
+      damage: 0.1
+
+- type: entity
+  id: VendingLedge
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.1, 0.1, 0.11]
+      colorB: [0.1, 0.1, 0.11]
+      colorC: [0.2, 0.14, 0.09]
+      dirty: 0.15
+      damage: 0.1
+
+# What it sells: ordinary items, shown as stand-in boxes until they have models.
+- type: entity
+  id: VendedCanteen
+  parent: Canteen
+  components:
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Item
+    size: Small
+  - type: FloorItem
+
+- type: entity
+  id: VendedKnife
+  parent: KnifeItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.03, 0.04, 0.22]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: FloorItem

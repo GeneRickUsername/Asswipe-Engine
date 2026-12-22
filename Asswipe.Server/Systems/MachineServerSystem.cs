@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
@@ -17,6 +18,7 @@ public sealed class MachineServerSystem : EntitySystem
 {
     [Dependency] private NetworkDirtyManager _dirty = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
+    [Dependency] private ServerEntityManager _entities = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 101;
@@ -33,6 +35,10 @@ public sealed class MachineServerSystem : EntitySystem
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<Entity> _scratch = new();
     private readonly Dictionary<Entity, double> _changed = new();
+
+    /// <summary>A sold item is streamed to clients like any other entity.</summary>
+    [Event]
+    private void OnVended(ref ItemVendedEvent ev) => _entities.RegisterReplicated(ev.Item);
 
     public void Receive(Entity character, in MachineInputMessage msg)
     {

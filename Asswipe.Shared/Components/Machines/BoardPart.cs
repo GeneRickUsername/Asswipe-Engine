@@ -1,8 +1,8 @@
 namespace Asswipe.Shared.Components.Machines;
 
-public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator }
+public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse }
 
-/// <summary>One part on a logic board. A net is just a name; a net nothing drives reads 0.</summary>
+/// <summary>One part on a logic board (a pulse is true for one tick each time its input becomes true). A net is just a name; a net nothing drives reads 0.</summary>
 public sealed class BoardPart
 {
     /// <summary>Stable name; an <see cref="BoardPartKind.Actuator"/>'s is what gameplay listens for.</summary>
