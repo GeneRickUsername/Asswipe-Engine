@@ -15,7 +15,7 @@
     panelNormal: [0.0, 0.6, 0.8]
     panelHalfSize: [0.82, 0.25]
     controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob, MachineConsoleReader]
-    indicators: [MachineConsoleArmedLamp, MachineConsoleGauge]
+    indicators: [MachineConsoleArmedLamp, MachineConsoleGauge, MachineConsoleScreen]
   # One hand is enough: press button 1, then button 2 to arm, or press the reader while holding the console's key card (button 4 disarms), then pull the lever to fire "vend".
   - type: Board
     parts:
