@@ -47,8 +47,8 @@ public class GameServer : EngineClass
         Maps.EntitySpawned = e => EntityManager.RegisterReplicated(e);
         if (!Maps.Load(mapId, mapInit: true, out string error))
         {
-            LogError($"{error} Falling back to the test map.");
-            foreach (var e in Core.SpawnMapFromFilePath("Assets/Maps/test.yml").Values) EntityManager.RegisterReplicated(e);
+            LogError($"{error} Falling back to {DefaultMap}.");
+            if (!Maps.Load(DefaultMap, mapInit: true, out error)) LogError(error);
         }
         else LogInfo($"Loaded map '{Maps.CurrentMapId}'");
     }

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Components.Networking;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Movement;
@@ -17,7 +16,7 @@ namespace Asswipe.Client.Systems.UI.Screens;
 /// <summary>
 /// Single Player: the "SinglePlayer" screen lists the maps in <c>Assets/Maps</c> (the folder is created when missing;
 /// unreadable files show their error), and Play loads the selected one locally with this client as the authority:
-/// the standalone background map is dropped, <see cref="MapSystem"/> instantiates the map and its enemies, the player
+/// <see cref="MapSystem"/> instantiates the map and its enemies, the player
 /// character is spawned at a player spawn under keyboard control and the combat camera takes over.
 ///
 /// <para>Escape in game opens "SinglePlayerPause" (resume, restart, options, back to the main menu, which unloads the map).
@@ -54,7 +53,6 @@ public sealed class SinglePlayerSystem : EntitySystem
     private bool _dirty = true;
     private readonly Stopwatch _lastRowClick = Stopwatch.StartNew();
     private readonly Queue<(string Action, Entity Widget)> _pending = new();
-    private static readonly QueryDescription LocalMap = new QueryDescription().WithAll<LocalMapEntityComponent>();
 
     /// <summary>Map id of the running single-player session, empty when none.</summary>
     public string ActiveMap { get; private set; } = string.Empty;
@@ -265,7 +263,6 @@ public sealed class SinglePlayerSystem : EntitySystem
         _aimCamera.Disable();
         if (_network.IsConnected || _network.IsConnecting) _network.Disconnect();
 
-        DropStandaloneMap();
         if (!_maps.Load(mapId, mapInit: true, out string error))
         {
             LastError = error;
@@ -319,15 +316,6 @@ public sealed class SinglePlayerSystem : EntitySystem
         _combatCamera.Deactivate();
         ActiveMap = string.Empty;
         PlayerEntity = Entity.Null;
-    }
-
-    /// <summary>The standalone client's background copy of test.yml (and anything else marked local) goes away.</summary>
-    private void DropStandaloneMap()
-    {
-        var local = new List<Entity>();
-        Core.World.Query(in LocalMap, (Entity e) => local.Add(e));
-        foreach (var e in local)
-            if (e.IsAlive()) DespawnEntity(e);
     }
 
     [Event]

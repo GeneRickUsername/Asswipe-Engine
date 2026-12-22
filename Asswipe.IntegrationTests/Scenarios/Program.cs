@@ -32,7 +32,7 @@ public static class Program
             return 2;
         }
         using var app = new ScenarioApp();
-        app.InitializeAndRun(standalone: false);
+        app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }
 
