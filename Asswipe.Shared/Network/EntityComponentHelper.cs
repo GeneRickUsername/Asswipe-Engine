@@ -24,6 +24,7 @@ public static class EntityComponentHelper
                 catch { return Type.EmptyTypes; }
             })
             .Where(t => t.IsValueType && !t.IsEnum && typeof(IComponent).IsAssignableFrom(t))
+            .Where(t => !t.IsDefined(typeof(NotReplicatedAttribute), false))
             .ToList();
 
         // 2. Cache internal helper method templates

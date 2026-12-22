@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Components.Graphics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
@@ -244,16 +245,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                     uint slotOffset = 0, slotCount = 0;
                     if (e.Has<MaterialComponent>())
                     {
-                        MaterialSlot[]? slots = e.Get<MaterialComponent>().Slots;
-                        if (slots is { Length: > 0 })
+                        List<MaterialSlot>? slots = e.Get<MaterialComponent>().Slots;
+                        if (slots is { Count: > 0 })
                         {
-                            if (materialSlotsUsed + slots.Length <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
+                            if (materialSlotsUsed + slots.Count <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
                             {
                                 slotOffset = (uint)(materialSlotRegionBase + materialSlotsUsed);
-                                slotCount = (uint)slots.Length;
-                                for (int s = 0; s < slots.Length; s++)
+                                slotCount = (uint)slots.Count;
+                                for (int s = 0; s < slots.Count; s++)
                                     mappedMaterialSlots[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s], _lut.Defaults(slots[s].Type));
-                                materialSlotsUsed += slots.Length;
+                                materialSlotsUsed += slots.Count;
                             }
                             else if (!_materialSlotOverflowWarned)
                             {

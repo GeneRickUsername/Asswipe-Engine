@@ -22,8 +22,10 @@ public sealed class MachineControlSpawnSystem : EntitySystem
         foreach (var machine in _scratch)
         {
             machine.Get<MachineComponent>().ControlsSpawned = true;
-            foreach (var id in machine.Get<MachineComponent>().Controls ?? Array.Empty<string>())
+            int index = -1;
+            foreach (var id in machine.Get<MachineComponent>().Controls ?? new List<string>())
             {
+                index++;
                 var control = Proto.SpawnFromPrototype(id);
                 if (!Core.World.IsAlive(control) || !control.Has<MachineControlComponent>())
                 {
@@ -31,6 +33,7 @@ public sealed class MachineControlSpawnSystem : EntitySystem
                     continue;
                 }
                 control.Get<MachineControlComponent>().Machine = machine;
+                control.Get<MachineControlComponent>().Index = index;
             }
         }
 

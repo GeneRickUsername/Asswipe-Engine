@@ -23,6 +23,8 @@ public struct MachineControlComponent : IComponent
     public System.Numerics.Vector3 MountDegrees;
     /// <summary>The machine it belongs to (set when the machine spawns it).</summary>
     [YamlIgnore] public Entity Machine;
+    /// <summary>Its place in the machine's control list: how both sides of a connection name it.</summary>
+    [YamlIgnore] public int Index;
 
     /// <summary>Travel limits. A multiturn rotary ignores them.</summary>
     public float Min, Max;
