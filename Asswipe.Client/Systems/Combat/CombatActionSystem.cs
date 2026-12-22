@@ -107,8 +107,15 @@ public sealed class CombatActionSystem : EntitySystem
         a.Intent.SwapStep = 0;
         var cfg = Config(e);
 
-        if (_posture.Disabled(e))
+        // Off the floor (ragdolled, knocked down, dead) or unable to act (pain, a knockout): back to idle, no guard.
+        if (_posture.Disabled(e) || !ActRules.CanAct(e))
         {
+            if (a.State is CombatActionState.Windup or CombatActionState.Active)
+            {
+                CombatRules.EndChain(ref a);
+                _contact.Clear(e);
+                _sweep.ForgetTips(e);
+            }
             a.BlockedLockout = _dynamics.OnLine(e) ? 0f : cfg.OffLineLockout;
             a.Defense = AutoDefense.None; a.DefendWeight = a.DefendVelocity = 0f; a.DefendFrom = Entity.Null; a.DefendTimer = -1f;
             a.QueuedStart = false; a.GuardRaise = 0f; a.State = CombatActionState.Idle; a.DrawAmount = 0f;

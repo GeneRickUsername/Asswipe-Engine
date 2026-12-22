@@ -1,3 +1,4 @@
+using Asswipe.Shared.Events.Body;
 using Asswipe.Shared.Events.Roll;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -225,6 +226,15 @@ public sealed partial class NerveSystem : EntitySystem
     // =========================================================================================================
     // Pain sources
     // =========================================================================================================
+
+    /// <summary>In pain or out cold, a body can't act.</summary>
+    [Event]
+    public void OnCanAct(Entity<NerveComponent> ent, ref CanActEvent ev)
+    {
+        if (ev.Cancelled) return;
+        ref readonly var n = ref ent.Comp;
+        ev.Cancelled = n.InPain || n.Unconscious;
+    }
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)

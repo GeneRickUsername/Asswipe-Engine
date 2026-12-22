@@ -5,6 +5,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
@@ -42,7 +43,7 @@ public sealed class BagGridSystem : EntitySystem
 
     public bool UseCell(Entity actor, Entity owner, Entity bag, int x, int y)
     {
-        if (HandReachSystem.Busy(actor) || !MayView(actor, owner, bag)) return false;
+        if (HandReachSystem.Busy(actor) || !ActRules.CanAct(actor) || !MayView(actor, owner, bag)) return false;
         ref var grid = ref bag.Get<InventoryGridComponent>();
         if (grid.At(x, y) is { } stored)
             return _reach.Grab(actor, stored.Item, new PickupSource(owner, Entity.Null, null, PickupAction.GridTake, bag));

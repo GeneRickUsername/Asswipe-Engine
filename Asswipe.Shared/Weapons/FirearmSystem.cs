@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
@@ -79,7 +80,8 @@ public sealed class FirearmSystem : EntitySystem
             FirearmMechanics.Initialize(ref f);
         }
 
-        var intent = f.Intent;
+        // Unable to act: the finger stays off the trigger and no handling step starts.
+        var intent = ActRules.CanAct(e) ? f.Intent : new FirearmIntent { Drawn = f.Intent.Drawn };
         f.Intent.Step = FirearmStep.None; // edges consumed
         f.Intent.Pull = false;
 
