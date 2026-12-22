@@ -95,7 +95,7 @@ public sealed class AdminGhostSystem : EntitySystem
 
     private void BecomeGhost(ConsoleContext ctx, bool admin)
     {
-        if (admin && !_admin.IsAdmin) { ctx.Error("Admins only (adminlogin)."); return; }
+        if (admin && !_admin.IsAdmin) { ctx.Error("Admins only."); return; }
         if (_network.IsConnected) { Ask(ctx, admin ? RoleRequest.AdminGhost : RoleRequest.Ghost); return; }
         var old = FindGhost(Core.World);
         if (old != Entity.Null && old.Has<AdminGhostComponent>() == admin) { ctx.Error("You already are one."); return; }

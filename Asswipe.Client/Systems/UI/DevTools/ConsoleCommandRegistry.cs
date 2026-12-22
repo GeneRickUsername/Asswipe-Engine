@@ -19,6 +19,16 @@ public sealed class ConsoleCommandRegistry
             _byName[alias] = command;
     }
 
+    /// <summary>Makes an already registered command <see cref="ConsoleCommand.Secret"/>.</summary>
+    public void HideArguments(string name)
+    {
+        var command = _byName[name];
+        var secret = command with { Secret = true };
+        _commands[_commands.IndexOf(command)] = secret;
+        _byName[name] = secret;
+        foreach (var alias in secret.Aliases) _byName[alias] = secret;
+    }
+
     public bool TryGet(string name, out ConsoleCommand command) => _byName.TryGetValue(name, out command!);
 
     /// <summary>Names and aliases starting with <paramref name="prefix"/>, sorted.</summary>

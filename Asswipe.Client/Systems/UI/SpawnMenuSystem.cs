@@ -53,7 +53,7 @@ public sealed class SpawnMenuSystem : EntitySystem
     {
         if (_screens.CurrentScreen == Screen) _screens.Show(string.Empty);
         else if (_admin.IsAdmin) _screens.Show(Screen);
-        else LogWarning("The spawn menu is for admins (adminlogin <password>).");
+        else LogWarning("The spawn menu is for admins.");
     }
 
     [Event]

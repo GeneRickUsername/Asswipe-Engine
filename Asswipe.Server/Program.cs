@@ -16,9 +16,8 @@ public class Program
 
         var server = new GameServer(map);
         server.Start();
-        Console.WriteLine(server.NetworkManager.Admins.Enabled
-            ? "[Server] Admin logins are on."
-            : $"[Server] No admins: set {GameServer.AdminPasswordVariable} to allow adminlogin.");
+        Console.WriteLine($"[Server] Accounts: {GameServer.AccountsPath}");
+        Console.WriteLine("[Server] Console commands: " + ServerNetworkManager.CommandList);
 
         // 2. Setup graceful shutdown synchronization
         using var shutdownEvent = new ManualResetEventSlim(false);
@@ -44,6 +43,7 @@ public class Program
                     shutdownEvent.Set();
                     break;
                 }
+                if (!string.IsNullOrWhiteSpace(input)) server.NetworkManager.QueueCommand(input);
             }
         })
         {
