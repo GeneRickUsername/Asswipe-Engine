@@ -14,7 +14,8 @@ public class ClientSession
     public System.Security.Cryptography.ECDiffieHellman Exchange { get; } = LoginChannel.NewExchange();
     /// <summary>A password is being checked; further logins wait.</summary>
     public bool LoginPending { get; set; }
-    public DateTime ConnectedAt { get; } = DateTime.UtcNow;
+    /// <summary>When the server drops this connection: the time to log in by, or shortly after a refusal or ban. Null = never.</summary>
+    public DateTime? DropAt { get; set; }
     public DateTime LoggedInAt { get; set; }
     public bool IsAdmin => Account?.Admin == true;
     /// <summary>The character spawned for this session; it leaves with the session if the session is still in it.</summary>

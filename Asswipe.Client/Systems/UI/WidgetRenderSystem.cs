@@ -96,6 +96,7 @@ public sealed class WidgetRenderSystem : EntitySystem
     {
         var field = widget.Get<WidgetTextInputComponent>();
         bool focused = widget.Has<WidgetInteractableComponent>() && widget.Get<WidgetInteractableComponent>().IsFocused;
+        if (field.Masked && text.Text != null) text.Text = new string('*', text.Text.Length);
 
         if (string.IsNullOrEmpty(text.Text))
         {

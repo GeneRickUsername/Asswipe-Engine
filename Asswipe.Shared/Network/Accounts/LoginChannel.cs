@@ -5,7 +5,7 @@ using Asswipe.Shared.Network.Messages;
 
 namespace Asswipe.Shared.Network.Accounts;
 
-public sealed record Credentials(bool Register, string Username, string Password);
+public sealed record Credentials(string Username, string Password);
 
 /// <summary>
 /// Gets a username and password to the server unreadable by anyone in between. Each side makes a one-time ECDH key, and

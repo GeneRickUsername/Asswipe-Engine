@@ -235,6 +235,62 @@
     screenId: ServerBrowser
     back: MainMenu
   children:
+  - name: LoginColumn            # left of the 640 wide server list
+    components:
+    - type: WidgetRect
+      anchorMin: [0.5, 0.5]
+      anchorMax: [0.5, 0.5]
+      pivot: [1, 0.5]
+      position: [-332, 0]
+      size: [270, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 8
+    children:
+    - widget: MenuPanel
+      name: LoginPanel
+      components:
+      - type: WidgetLayout
+        spacing: 8
+        padding: [16, 14, 16, 16]
+      children:
+      - widget: Label
+        components:
+        - type: WidgetText
+          text: Login
+          fontSize: 22
+          color: [1.0, 0.78, 0.25, 1.0]
+      - widget: TextField
+        name: UsernameInput
+        components:
+        - type: WidgetTextInput
+          placeholder: Username
+          action: server:connect
+          maxLength: 24
+      - widget: TextField
+        name: PasswordInput
+        components:
+        - type: WidgetTextInput
+          placeholder: Password
+          action: server:connect
+          maxLength: 128
+          masked: true
+      - widget: Label
+        components:
+        - type: WidgetText
+          text: "A new username is registered\nwhen you join."
+          fontSize: 14
+          color: [0.62, 0.62, 0.66, 1.0]
+    - widget: Label
+      name: LoginError           # filled by ServerBrowserSystem; fixed height so the panel doesn't move
+      components:
+      - type: WidgetRect
+        size: [0, 110]
+      - type: WidgetText
+        text: ""
+        fontSize: 15
+        verticalAlignment: Start
+        color: [0.95, 0.25, 0.22, 1.0]
   - widget: MenuPanel
     components:
     - type: WidgetRect

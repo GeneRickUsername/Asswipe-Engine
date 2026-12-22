@@ -10,6 +10,10 @@ public sealed class Account
     public string Name { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public bool Admin { get; set; }
+    public bool Banned { get; set; }
+    public string BanReason { get; set; } = "";
+    /// <summary>Where they last joined from; while they are banned, no new account can be made from there.</summary>
+    public string LastAddress { get; set; } = "";
     public DateTime Created { get; set; }
     public DateTime LastSeen { get; set; }
     public double SecondsPlayed { get; set; }
@@ -49,13 +53,20 @@ public sealed class AccountStore
     }
 
     /// <summary>A new account, or null if the name is taken (ignoring case).</summary>
-    public Account? Register(string username, string passwordHash, DateTime now)
+    public Account? Register(string username, string passwordHash, string address, DateTime now)
     {
         if (Find(username) != null) return null;
-        var account = new Account { Id = "local:" + Guid.NewGuid().ToString("N"), Name = username, PasswordHash = passwordHash, Created = now, LastSeen = now };
+        var account = new Account { Id = "local:" + Guid.NewGuid().ToString("N"), Name = username, PasswordHash = passwordHash, LastAddress = address, Created = now, LastSeen = now };
         _accounts[account.Id] = account;
         Save();
         return account;
+    }
+
+    public void Login(Account account, string address, DateTime now)
+    {
+        account.LastAddress = address;
+        account.LastSeen = now;
+        Save();
     }
 
     public void Logout(Account account, DateTime since, DateTime now)
@@ -67,6 +78,19 @@ public sealed class AccountStore
 
     public Account? Find(string username) =>
         _accounts.Values.FirstOrDefault(a => a.Name.Equals(username, StringComparison.OrdinalIgnoreCase));
+
+    public void SetBan(Account account, bool banned, string reason = "")
+    {
+        account.Banned = banned;
+        account.BanReason = reason;
+        Save();
+    }
+
+    /// <summary>The banned account that stops this login, if any: their own, or for a new player one last seen at their address.</summary>
+    public Account? BanAgainst(Account? account, string address) =>
+        account != null
+            ? account.Banned ? account : null
+            : _accounts.Values.FirstOrDefault(a => a.Banned && a.LastAddress == address);
 
     public void SetAdmin(Account account, bool admin)
     {
