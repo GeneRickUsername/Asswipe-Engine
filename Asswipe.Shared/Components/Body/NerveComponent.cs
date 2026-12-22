@@ -10,7 +10,7 @@ namespace Asswipe.Shared.Components.Body;
 /// (<see cref="Asswipe.Shared.Combat.PainRule"/>): the body is then in pain for a while, or knocked out. Low blood oxygen
 /// rolls too (every 10 s). There is no pain scale, only the three states: no pain, in pain (<see cref="PainLeft"/> seconds
 /// left), unconscious (<see cref="UnconsciousLeft"/> seconds left). NerveSystem keeps the timers and drives the reactions:
-/// the hands hold the hurt place while in pain, the muscle fades out while unconscious, and a body that falls stays down
+/// the hands hold the hurt place while in pain, the muscle fades out in pain or unconscious, and a body that falls stays down
 /// until both are over.
 /// </summary>
 public struct NerveComponent : IComponent
@@ -20,10 +20,11 @@ public struct NerveComponent : IComponent
 
     /// <summary>Seconds of pain left (0 = no pain). A new result only lengthens it.</summary>
     [YamlIgnore] public float PainLeft;
-    /// <summary>Seconds of being knocked out left, and how long this knockout is in all (the muscle ramps down over the
-    /// Constitution Ã— 0.01 seconds after it starts, see <see cref="UnconsciousElapsed"/>).</summary>
+    /// <summary>Seconds of being knocked out left.</summary>
     [YamlIgnore] public float UnconsciousLeft;
-    [YamlIgnore] public float UnconsciousElapsed;
+    /// <summary>Seconds the body has been in pain or out cold without a break: its muscle ramps down over the
+    /// Constitution x 0.01 seconds after that starts.</summary>
+    [YamlIgnore] public float FailingElapsed;
     /// <summary>Damage worth of pain from sources that are not hits (a fluid that hurts); NerveSystem rolls it as one blow.</summary>
     [YamlIgnore] public float PendingPain;
     /// <summary>Seconds to the next oxygen roll while the oxygen is under its line.</summary>

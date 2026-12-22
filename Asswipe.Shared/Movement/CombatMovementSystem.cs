@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
@@ -941,7 +942,7 @@ public sealed class CombatMovementSystem : EntitySystem
     {
         if (e.Has<RagdollComponent>() && e.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return true;
         if (e.Has<HitReactionComponent>() && (e.Get<HitReactionComponent>().KnockedDown || e.Get<HitReactionComponent>().Dead || e.Get<HitReactionComponent>().Dying)) return true;
-        if (e.Has<DeadComponent>()) return true;
+        if (e.Has<DeadComponent>() || !ActRules.CanAct(e)) return true;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().Staggered) return true;
         return false;
     }

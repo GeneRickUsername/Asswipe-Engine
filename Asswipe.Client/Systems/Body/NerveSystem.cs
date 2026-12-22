@@ -43,7 +43,7 @@ public sealed partial class NerveSystem : EntitySystem
     /// <summary>Muscle of a requested ragdoll (RequestRagdoll).</summary>
     public float PainRagdollMuscle { get; set; } = 0.25f;
     /// <summary>Muscle an unconscious body starts with (share of full), which ramps down to nothing over Constitution × 0.01 s.</summary>
-    public float UnconsciousMuscle { get; set; } = 0.8f;
+    public float FailingMuscle { get; set; } = 0.8f;
     /// <summary>Oxygen under which the oxygen roll runs (at baseline Constitution; a tougher body has a lower line), and
     /// seconds between those rolls.</summary>
     public float OxygenLine { get; set; } = 0.2f;
@@ -86,12 +86,8 @@ public sealed partial class NerveSystem : EntitySystem
         n.ForcedDown = MathF.Max(0f, n.ForcedDown - dt);
         if (dead) { n.PainLeft = 0f; n.UnconsciousLeft = 0f; }
         n.PainLeft = MathF.Max(0f, n.PainLeft - dt);
-        if (n.UnconsciousLeft > 0f)
-        {
-            n.UnconsciousLeft = MathF.Max(0f, n.UnconsciousLeft - dt);
-            n.UnconsciousElapsed += dt;
-        }
-        else n.UnconsciousElapsed = 0f;
+        n.UnconsciousLeft = MathF.Max(0f, n.UnconsciousLeft - dt);
+        n.FailingElapsed = n.InPain || n.Unconscious ? n.FailingElapsed + dt : 0f;
         n.Consciousness = dead || n.Unconscious ? 0f : 1f;
         // Maneuverability: pain takes 20% off movement and 50% off limb speed, and the brain's integrity (1 whole, no
         // minimum) multiplies both. Everything multiplies.
@@ -108,10 +104,12 @@ public sealed partial class NerveSystem : EntitySystem
 
         bool unconscious = n.Unconscious;
         float ramp = MathF.Max(0.1f, AttributesComponent.ConstitutionScoreOf(rig) * PainRule.LinePerConstitution);
-        float muscle = dead ? 0f : unconscious ? UnconsciousMuscle * MathF.Max(0f, 1f - n.UnconsciousElapsed / ramp) : 1f;
+        // Pain and a knockout alike: the body balances on muscle that fades out, and goes down.
+        bool failing = n.InPain || unconscious;
+        float muscle = dead ? 0f : failing ? FailingMuscle * MathF.Max(0f, 1f - n.FailingElapsed / ramp) : 1f;
         bool wantDown = !dead && n.ForcedDown > 0f;
         bool hold = !dead && (n.InPain || unconscious || n.ForcedDown > 0f);
-        bool balance = unconscious && !dead;
+        bool balance = failing && !dead;
         bool knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
 
         if (wantDown && !knockedDown)
@@ -122,7 +120,7 @@ public sealed partial class NerveSystem : EntitySystem
         }
         else if (balance && !knockedDown && rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode == RagdollMode.Animated)
         {
-            // Out cold on its feet: it goes straight into balancing, and falls when the muscle runs out.
+            // In pain or out cold on its feet: it goes straight into balancing, and falls when the muscle runs out.
             _reactions.BeginBalancing(rig);
             knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         }
@@ -168,7 +166,6 @@ public sealed partial class NerveSystem : EntitySystem
 
     private static void Knockout(ref NerveComponent n, float seconds)
     {
-        if (!n.Unconscious) n.UnconsciousElapsed = 0f;
         n.UnconsciousLeft = MathF.Max(n.UnconsciousLeft, seconds);
     }
 
@@ -215,7 +212,7 @@ public sealed partial class NerveSystem : EntitySystem
     {
         if (!rig.Has<NerveComponent>()) return;
         ref var n = ref rig.Get<NerveComponent>();
-        n.PainLeft = 0f; n.UnconsciousLeft = 0f; n.UnconsciousElapsed = 0f; n.PendingPain = 0f; n.OxygenTimer = 0f;
+        n.PainLeft = 0f; n.UnconsciousLeft = 0f; n.FailingElapsed = 0f; n.PendingPain = 0f; n.OxygenTimer = 0f;
         n.Daze = 0f; n.Consciousness = 1f; n.ForcedDown = 0f; n.Dazed = 0f; n.Groggy = 0f;
         n.Down = false;
         n.Clutch = ClutchHands.None; n.ClutchHold = 0f; n.ClutchWeight = 0f;
