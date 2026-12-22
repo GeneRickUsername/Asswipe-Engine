@@ -1,0 +1,46 @@
+# A machine console (machine-interaction/DESIGN.md): a grey metal cabinet with a control panel on its +Z face.
+# Alt-click the panel to operate it. Its doodads are part of the model for now and do not move yet.
+# Collision is the map's job (an invisible box where it is placed).
+- type: entity
+  id: MachineConsole
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/console.gltf"
+  - type: Machine
+    interactRange: 1.8
+    pickCenter: [0.0, 1.22, 0.16]
+    pickRadius: 0.45
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.43, 0.31]
+  # One slot per part of the model (UV1.x): casing, panel, screen, red, yellow, green. Colours are linear RGB.
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.32, 0.33, 0.35]
+      colorB: [0.24, 0.24, 0.25]
+      colorC: [0.22, 0.15, 0.09]
+      dirty: 0.15
+      damage: 0.15
+    - type: Metal
+      colorA: [0.07, 0.075, 0.085]
+      colorB: [0.05, 0.05, 0.06]
+      colorC: [0.12, 0.09, 0.06]
+    - type: Plastic
+      colorA: [0.01, 0.12, 0.06]
+      colorB: [0.01, 0.09, 0.05]
+      colorC: [0.01, 0.10, 0.05]
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+    - type: Plastic
+      colorA: [0.75, 0.55, 0.03]
+      colorB: [0.60, 0.42, 0.02]
+      colorC: [0.45, 0.30, 0.02]
+    - type: Plastic
+      colorA: [0.03, 0.50, 0.08]
+      colorB: [0.02, 0.40, 0.06]
+      colorC: [0.02, 0.30, 0.05]
