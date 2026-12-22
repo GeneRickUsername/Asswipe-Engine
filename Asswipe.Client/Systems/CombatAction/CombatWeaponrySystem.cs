@@ -47,9 +47,13 @@ public sealed class CombatWeaponrySystem : EntitySystem
         return ev;
     }
 
-    /// <summary>Rolls an attack against a defense, asking both fighters for their flat roll modifiers first.</summary>
+    /// <summary>Rolls an attack against a defense, asking both fighters for their flat bonuses and their dice first.</summary>
     public CombatRollResult RollAttack(ref SharedRandom random, Entity attacker, Entity defender) =>
-        CombatRoll.Resolve(ref random, ModifiersOf(attacker).AttackRoll, ModifiersOf(defender).DefenseRoll);
+        CombatRoll.Resolve(ref random,
+            RollRules.For(attacker, defender, RollKind.Attack, ModifiersOf(attacker).AttackRoll),
+            RollRules.For(defender, attacker, RollKind.Defense, ModifiersOf(defender).DefenseRoll),
+            RollRules.For(attacker, defender, RollKind.Fumble),
+            RollRules.For(defender, attacker, RollKind.Fumble));
 
     [Dependency] private WeaponGripSystem _grips = default!;
 

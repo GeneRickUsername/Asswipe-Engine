@@ -141,6 +141,7 @@ public sealed partial class KnockoutSystem
 
         bool wasDazed = s.Dazed;
         s.Dazed = dazedNow >= (wasDazed ? DazedUntil : DazedAt) && !dead;
+        n.DazedOut = s.Dazed;
         if (wasDazed && !s.Dazed && e.Has<CombatActionComponent>()) e.Get<CombatActionComponent>().AutoDefend = s.SavedAutoDefend;
         if (!wasDazed && s.Dazed)
         {

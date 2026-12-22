@@ -13,10 +13,11 @@ public static class PainRule
     public const float PainSecondsPerPoint = 5f;
     public const float UnconsciousSecondsPerPoint = 10f;
 
-    public static PainResult Resolve(float damage, float threshold, float line, ref SharedRandom random, uint fallbackSeed = 0x2D1CEu)
+    public static PainResult Resolve(float damage, float threshold, float line, ref SharedRandom random, uint fallbackSeed = 0x2D1CEu,
+        DiceRoll? dice = null)
     {
         if (damage <= threshold) return new PainResult(PainOutcome.None, 0f, 0f, line, false);
-        float roll = RollSystem.RollPenetrating(ref random, 20, 6, out bool penetrated, fallbackSeed) + (damage - threshold);
+        float roll = (dice ?? new DiceRoll(Die.Pain)).Roll(ref random, out _, out bool penetrated, fallbackSeed) + (damage - threshold);
         float difference = roll - line;
         if (difference <= 0f) return new PainResult(PainOutcome.None, 0f, roll, line, penetrated);
         return penetrated
