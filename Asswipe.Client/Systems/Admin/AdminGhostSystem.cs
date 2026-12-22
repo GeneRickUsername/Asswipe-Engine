@@ -4,6 +4,7 @@ using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Inventory;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
@@ -42,6 +43,7 @@ public sealed class AdminGhostSystem : EntitySystem
     [Dependency] private CombatCameraSystem _combatCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private BagGridSystem _bags = default!;
     [Dependency] private AdminSystem _admin = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -339,11 +341,7 @@ public sealed class AdminGhostSystem : EntitySystem
                 // What the server owns isn't ours to delete: it goes to the floor.
                 var item = entry.Item;
                 if (!item.Has<NetworkIdComponent>()) { DespawnEntity(item); continue; }
-                if (item.Has<StoredMeshComponent>())
-                {
-                    AddComponent(item, item.Get<StoredMeshComponent>().Mesh);
-                    RemoveComponent<StoredMeshComponent>(item);
-                }
+                _bags.Show(item);
                 item.Get<TransformComponent>().Position = position;
                 AddComponent(item, new FloorItemComponent { Falling = true, Ground = 0, Gravity = 9.81f });
             }

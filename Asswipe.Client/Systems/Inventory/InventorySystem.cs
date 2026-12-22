@@ -8,7 +8,9 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Inventory;
@@ -79,9 +81,9 @@ public sealed class InventorySystem : EntitySystem
         TryLoadKit(e); // the skeleton is usually not up yet; Update retries
     }
 
-    /// <summary>True while <paramref name="e"/> has a LoadKit it has not been dressed from yet (spawned, rig loading).</summary>
+    /// <summary>True while <paramref name="e"/> has a LoadKit it has not been dressed from yet (spawned, rig loading). A server dresses its own bodies.</summary>
     public bool KitPending(Entity e) =>
-        SkeletonHierarchy.IsAlive(e) && e.Has<LoadKitComponent>() && e.Get<LoadKitComponent>().Inventory is { IsValid: true } id
+        SkeletonHierarchy.IsAlive(e) && e.Has<LoadKitComponent>() && !e.Has<NetworkIdComponent>() && e.Get<LoadKitComponent>().Inventory is { IsValid: true } id
         && (!_loaded.TryGetValue(e, out var done) || done != id.Id);
 
     /// <summary>Dresses <paramref name="e"/> from its LoadKit if it has not been yet and its rig is ready.</summary>
@@ -181,10 +183,12 @@ public sealed class InventorySystem : EntitySystem
             var slots = container.Get<ContainerComponent>().Slots;
             int slot = slots.FindIndex(s => s.Name == item.Slot);
             if (slot < 0) { a.Problems.Add($"'{item.Item}': container at '{item.Container}' has no slot '{item.Slot}'"); continue; }
-            var weapon = Proto.TryIndex<CombatWeaponPrototype>(item.Item) ?? WeaponOfItemEntity(item.Item);
+            var weapon = ItemFactory.WeaponOf(Proto, item.Item);
             if (!slots[slot].Takes(item.Item, weapon)) a.Problems.Add($"slot '{item.Slot}' does not take '{item.Item}' (stored anyway)");
-            if (weapon != null) StowWeapon(e, a, weapon, item.Count, container, slot, slots[slot]);
-            else AttachItem(e, a, item.Item, container, slot);
+            if (weapon != null) AttachWeapon(e, a, ItemFactory.SpawnWeapon(Proto, Core.World, weapon, item.Count), weapon, container, slot);
+            else if (Proto.TryGetEntityPrototype(item.Item) == null) a.Problems.Add($"'{item.Item}' is neither a weapon nor an entity");
+            else if (Proto.SpawnFromPrototype(item.Item) is var stored && SkeletonHierarchy.IsAlive(stored)) AttachItem(a, stored, container, slot);
+            else a.Problems.Add($"'{item.Item}' did not spawn");
         }
 
         Follow(e, a);
@@ -192,24 +196,47 @@ public sealed class InventorySystem : EntitySystem
         return a;
     }
 
-    /// <summary>The combat weapon an item entity (<c>WeaponItem</c> component) stands for, or null.</summary>
-    private CombatWeaponPrototype? WeaponOfItemEntity(string entityId)
+    /// <summary>Puts an existing piece on the body at its armor socket of that name. False while the rig is loading.</summary>
+    public bool WearPiece(Entity body, Entity piece, string socketName)
     {
-        var proto = Proto.TryGetEntityPrototype(entityId);
-        if (proto == null || !proto.Components.TryGetValue("WeaponItem", out var c)) return null;
-        return c.TryGetValue("weapon", out var w) && w is string id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
+        if (!SkeletonReady(body)) return false;
+        if (!_applied.TryGetValue(body, out var a)) _applied[body] = a = new Applied();
+        var socket = body.Has<ArmorSocketsComponent>() ? body.Get<ArmorSocketsComponent>().Find(socketName) : null;
+        if (socket != null) _pieces.Wear(body, piece, socket.Bone, socket.Offset, socket.SafeRotation, socket.SafeScale);
+        else _pieces.Wear(body, piece);
+        a.PiecesBySocket[socketName] = piece;
+        return true;
     }
 
-    private void StowWeapon(Entity e, Applied a, CombatWeaponPrototype weapon, int count, Entity container, int slot, ContainerSlot def)
+    /// <summary>Puts an existing item in a slot of a piece the body wears. False when it can't go there (yet).</summary>
+    public bool StoreInSlot(Entity body, Entity container, string slotName, Entity item)
     {
-        var id = weapon.ID + "Item";
-        var item = Proto.TryGetEntityPrototype(id) != null ? Proto.SpawnFromPrototype(id) : SpawnEntity();
-        if (!item.Has<ItemComponent>()) AddComponent(item, new ItemComponent());
-        AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : Asswipe.Client.Systems.Combat.WieldSystem.StartingAmmo(weapon) });
-        def.Item = item;
+        if (AppliedTo(body) is not { } a || !a.PiecesBySocket.ContainsValue(container)) return false;
+        var slots = container.Get<ContainerComponent>().Slots;
+        int slot = slots.FindIndex(s => s.Name == slotName);
+        if (slot < 0 || SkeletonHierarchy.IsAlive(slots[slot].Item)) return false;
+        if (item.Has<WeaponItemComponent>() && Proto.TryIndex<CombatWeaponPrototype>(item.Get<WeaponItemComponent>().Weapon) is { } weapon)
+            AttachWeapon(body, a, item, weapon, container, slot);
+        else AttachItem(a, item, container, slot);
+        Follow(body, a);
+        return true;
+    }
 
+    private void AttachWeapon(Entity e, Applied a, Entity item, CombatWeaponPrototype weapon, Entity container, int slot)
+    {
+        var def = container.Get<ContainerComponent>().Slots[slot];
+        def.Item = item;
         if (!e.Has<HolsterComponent>()) AddComponent(e, new HolsterComponent());
         ref var h = ref e.Get<HolsterComponent>();
+        // The slot may have its holster from a weapon it held before.
+        int before = a.Holsters.FindIndex(entry => entry.Container == container && entry.Slot == slot);
+        if (before >= 0)
+        {
+            var old = a.Holsters[before].Holster;
+            if (old.Storage == def && old.Takes(weapon) && h.Slots.Contains(old)) return;
+            h.Slots.Remove(old);
+            a.Holsters.RemoveAt(before);
+        }
         var holster = new HolsterSlot
         {
             Name = $"{container.Get<ArmorPieceComponent>().Name}/{def.Name}",
@@ -243,11 +270,8 @@ public sealed class InventorySystem : EntitySystem
         AppliedTo(owner)?.Attached.RemoveAll(entry => entry.Item == item);
     }
 
-    private void AttachItem(Entity e, Applied a, string itemId, Entity container, int slot)
+    private void AttachItem(Applied a, Entity item, Entity container, int slot)
     {
-        if (Proto.TryGetEntityPrototype(itemId) == null) { a.Problems.Add($"'{itemId}' is neither a weapon nor an entity"); return; }
-        var item = Proto.SpawnFromPrototype(itemId);
-        if (!SkeletonHierarchy.IsAlive(item)) { a.Problems.Add($"'{itemId}' did not spawn"); return; }
         if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent { Scale = Vector3.One });
         // An item without a model is shown as a box of its Transform scale.
         if (!item.Has<RenderMeshComponent>() && !item.Has<LoadMeshComponent>() && _brushes.CubeMesh(PlaceholderColor) is var mesh && mesh != 0)
@@ -286,8 +310,9 @@ public sealed class InventorySystem : EntitySystem
     private void Forget(Entity e)
     {
         if (!_applied.TryGetValue(e, out var a)) return;
-        foreach (var piece in a.PiecesBySocket.Values) if (SkeletonHierarchy.IsAlive(piece)) DespawnEntity(piece);
-        foreach (var (item, _, _) in a.Attached) if (SkeletonHierarchy.IsAlive(item)) DespawnEntity(item);
+        // A server's items come and go when it says so.
+        foreach (var gone in a.PiecesBySocket.Values.Concat(a.Attached.Select(entry => entry.Item)))
+            if (SkeletonHierarchy.IsAlive(gone) && !gone.Has<NetworkIdComponent>()) DespawnEntity(gone);
         _applied.Remove(e);
     }
 

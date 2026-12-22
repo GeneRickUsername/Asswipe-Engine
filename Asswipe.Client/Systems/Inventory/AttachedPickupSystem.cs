@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Networking;
 using Asswipe.Client.Systems.Roll;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -22,10 +23,11 @@ public sealed class AttachedPickupSystem : EntitySystem
     [Dependency] private SkillContestSystem _rolls = default!;
     [Dependency] private HandsSystem _hands = default!;
     private readonly QueryDescription _bodies = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
-    public const int ActiveHandBonus = 20;
+    [Dependency] private BagGridSystem _bags = default!;
+    [Dependency] private ItemSyncSystem _sync = default!;
 
-    public static int ObservationBonus(PickupSource source, Entity item) =>
-        source.FromHand && HandsSystem.Held(HandsSystem.Active(source.Owner)) == item ? ActiveHandBonus : 0;
+    public static bool InActiveHand(PickupSource source, Entity item) =>
+        source.FromHand && HandsSystem.Held(HandsSystem.Active(source.Owner)) == item;
 
     private static PickupAction? WornAction(Entity owner, Entity piece)
     {
@@ -128,7 +130,7 @@ public sealed class AttachedPickupSystem : EntitySystem
 
     public bool Take(Entity actor, PickupSource source, Entity item, Entity[] grips)
     {
-        if (actor != source.Owner && !_rolls.Opposed(actor, "Pickpocket", source.Owner, "Observation", ObservationBonus(source, item), hideDefense: true, covert: true))
+        if (actor != source.Owner && !_rolls.Pickpocket(actor, source.Owner, InActiveHand(source, item), _sync.PickpocketRandom(actor, item)))
             return false;
         if (!Locate(source, item, out _)) return false;
         if (source.Action == PickupAction.Open)
@@ -141,11 +143,7 @@ public sealed class AttachedPickupSystem : EntitySystem
         {
             if (!_hands.Grip(actor, item, grips)) return false;
             source.Bag.Get<InventoryGridComponent>().Remove(item);
-            if (item.Has<StoredMeshComponent>())
-            {
-                AddComponent(item, item.Get<StoredMeshComponent>().Mesh);
-                RemoveComponent<StoredMeshComponent>(item);
-            }
+            _bags.Show(item);
             return true;
         }
         if (source.Action == PickupAction.RemoveWear)

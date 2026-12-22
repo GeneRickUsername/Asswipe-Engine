@@ -1,9 +1,9 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Skills;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Roll;
+using Asswipe.Shared.Items;
 
 namespace Asswipe.Client.Systems.Roll;
 
@@ -11,20 +11,24 @@ public sealed class SkillContestSystem : EntitySystem
 {
     private SharedRandom _fallback = new((uint)Random.Shared.Next());
 
-    private static int Mastery(Entity e, string skill) =>
-        e.Has<SkillsComponent>() ? e.Get<SkillsComponent>().MasteryOf(skill) : 0;
-
-    public bool Opposed(Entity actor, string skill, Entity defender, string defense, int bonus, bool hideDefense, bool covert = false)
+    /// <summary>
+    /// Pickpocket against Observation, and shows the rolls. <paramref name="shared"/>: the random the server will roll with too
+    /// (none offline: the thief's own). Returns whether the thief gets the item.
+    /// </summary>
+    public bool Pickpocket(Entity thief, Entity owner, bool inActiveHand, SharedRandom? shared)
     {
-        // bonus: the resisting side's default modifier (an item in the active hand), which events can change.
-        var acting = RollRules.For(actor, defender, RollKind.Skill, Mastery(actor, skill), subject: skill);
-        var resisting = RollRules.For(defender, actor, RollKind.SkillResist, Mastery(defender, defense), modifier: bonus, subject: defense);
-        ref var random = ref (actor.Has<CombatActionComponent>() ? ref actor.Get<CombatActionComponent>().Random : ref _fallback);
-        bool success = SkillRules.Opposed(ref random, acting, resisting, out int first, out int second);
+        int first, second;
+        bool success;
+        if (shared is { } random) success = ItemContests.Pickpocket(ref random, thief, owner, inActiveHand, out first, out second);
+        else
+        {
+            ref var own = ref (thief.Has<CombatActionComponent>() ? ref thief.Get<CombatActionComponent>().Random : ref _fallback);
+            success = ItemContests.Pickpocket(ref own, thief, owner, inActiveHand, out first, out second);
+        }
         var shown = new ContestRollEvent
         {
-            Kind = ContestKind.Skill, First = actor, Second = defender,
-            FirstValue = first, SecondValue = second, HideSecond = hideDefense, HideFromDefender = covert && success
+            Kind = ContestKind.Skill, First = thief, Second = owner,
+            FirstValue = first, SecondValue = second, HideSecond = true, HideFromDefender = success
         };
         EventBus.Send(ref shown);
         return success;

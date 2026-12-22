@@ -13,6 +13,7 @@ using LiteNetLib.Utils;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Weapons;
 
@@ -347,6 +348,11 @@ public class ServerNetworkManager : EngineClass
             !target.Has<TransformComponent>() || !target.Has<SpawnedFromComponent>() || target.Has<NotPossessableComponent>())
         {
             Refuse(peer, "That can't be possessed.");
+            return;
+        }
+        if (target.Has<ItemPlacementComponent>() && target.Get<ItemPlacementComponent>().Kind != PlacementKind.Floor)
+        {
+            Refuse(peer, "Someone is carrying that.");
             return;
         }
         if (_sessions.Values.Any(other => other != session && other.PlayerEntity == target))
