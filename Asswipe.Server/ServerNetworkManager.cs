@@ -96,6 +96,7 @@ public class ServerNetworkManager : EngineClass
         };
         _message.Subscribe<PlayerInputMessage>(OnPlayerInput);
         _message.Subscribe<ParryContactMessage>(OnParryContact);
+        _message.Subscribe<MachineInputMessage>(OnMachineInput);
 
         // 5. Handle LAN server discovery broadcasts
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
@@ -166,6 +167,12 @@ public class ServerNetworkManager : EngineClass
         PlayerInputApplier.Apply(e, input);
         if (e.Has<InputAckComponent>())
             e.Get<InputAckComponent>().Received = input.Sequence; // acked after the tick simulates it
+    }
+
+    private void OnMachineInput(NetPeer? peer, MachineInputMessage input)
+    {
+        if (peer == null || !_sessions.TryGetValue(peer, out var session) || !session.PlayerEntity.IsAlive()) return;
+        _core.SystemRegistry.GetSystem<Systems.MachineServerSystem>().Receive(session.PlayerEntity, input);
     }
 
     /// <summary>

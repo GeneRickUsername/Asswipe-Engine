@@ -1,0 +1,85 @@
+using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Machines;
+using Asswipe.Shared.Network.Messages;
+using Silk.NET.Maths;
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>What the server accepts from a client at a machine (no sockets, physics or GPU).</summary>
+public sealed class MachineAuthorityTests : IDisposable
+{
+    private readonly World _world = World.Create();
+    private readonly MachineAuthority _authority = new();
+    private readonly Entity _machine, _lever, _button, _me;
+
+    public MachineAuthorityTests()
+    {
+        _machine = _world.Create(At(0), new MachineComponent());
+        _lever = _world.Create(new MachineControlComponent { Machine = _machine, Index = 0, Min = -20f, Max = 20f });
+        _button = _world.Create(new MachineControlComponent { Machine = _machine, Index = 1, Kind = ControlKind.Button, Min = 0f, Max = 0.01f });
+        _me = _world.Create(At(1));
+    }
+
+    public void Dispose() => World.Destroy(_world);
+
+    private static TransformComponent At(double x) =>
+        new() { Position = new Vector3D<double>(x, 0, 0), Rotation = Quaternion.Identity, Scale = Vector3.One };
+
+    private static MachineInputMessage Holding(sbyte control, float target) =>
+        new() { MachineNetId = 1, Grab = control, Hover = control, Target = target };
+
+    private float Target(Entity control) => control.Get<MachineControlComponent>().Target;
+    private bool Grabbed(Entity control) => control.Get<MachineControlComponent>().Grabbed;
+
+    [Fact]
+    public void AWildTargetIsClampedAndCannotTeleportTheControl()
+    {
+        _authority.Apply(_world, _me, _machine, Holding(0, 1e9f), 1.0);
+        Assert.True(Grabbed(_lever));
+        Assert.InRange(Target(_lever), 0.1f, 8f); // one message's worth of travel
+        _authority.Apply(_world, _me, _machine, Holding(0, float.NaN), 1.1);
+        Assert.True(float.IsFinite(Target(_lever)));
+        _authority.Apply(_world, _me, _machine, Holding(0, 1e9f), 2.0);
+        Assert.Equal(20f, Target(_lever));
+    }
+
+    [Fact]
+    public void AClickShorterThanATickStillPressesTheButton()
+    {
+        _authority.Apply(_world, _me, _machine, Holding(1, 0.01f), 1.0);
+        _authority.Apply(_world, _me, _machine, Holding(-1, 0f), 1.0);
+        Assert.True(Grabbed(_button));
+        _authority.Tick(_world, 1.0 + MachineAuthority.MinimumHold);
+        Assert.False(Grabbed(_button));
+    }
+
+    [Fact]
+    public void SomeoneOutOfReachIsRefusedAndASecondHandCannotTakeAHeldControl()
+    {
+        var far = _world.Create(At(9));
+        _authority.Apply(_world, far, _machine, Holding(0, 5f), 1.0);
+        Assert.False(far.Has<MachineOperatorComponent>());
+        Assert.False(Grabbed(_lever));
+
+        _machine.Get<MachineComponent>().Exclusive = false;
+        var other = _world.Create(At(-1));
+        _authority.Apply(_world, _me, _machine, Holding(0, 5f), 1.0);
+        _authority.Apply(_world, other, _machine, Holding(0, -5f), 1.0);
+        Assert.Equal(Entity.Null, other.Get<MachineOperatorComponent>().Grab);
+        Assert.True(Target(_lever) > 0f);
+    }
+
+    [Fact]
+    public void LeavingLetsGo()
+    {
+        _authority.Apply(_world, _me, _machine, Holding(0, 5f), 1.0);
+        _authority.Apply(_world, _me, Entity.Null, new MachineInputMessage { Grab = -1, Hover = -1 }, 1.5);
+        Assert.False(_me.Has<MachineOperatorComponent>());
+        Assert.False(Grabbed(_lever));
+    }
+}

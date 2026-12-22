@@ -1,8 +1,10 @@
 ﻿using System.Numerics;
+using Asswipe.Shared.Network;
 
 namespace Asswipe.Shared.Components.Machines;
 
 /// <summary>On a character while it operates a machine (added on entering, removed on leaving).</summary>
+[NotReplicated]
 public struct MachineOperatorComponent : IComponent
 {
     public Entity Machine;

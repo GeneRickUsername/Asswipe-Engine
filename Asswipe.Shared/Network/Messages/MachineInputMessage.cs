@@ -1,0 +1,40 @@
+using LiteNetLib.Utils;
+
+namespace Asswipe.Shared.Network.Messages;
+
+/// <summary>
+/// What a client's character is doing at a machine, as a whole state: which machine (0 = none), the control it holds and
+/// where the hand wants it, and the cursor. Sent reliable-ordered when it changes, and steadily while a control is held.
+/// </summary>
+public struct MachineInputMessage : INetworkMessage
+{
+    public uint Sequence;
+    public uint MachineNetId;
+    /// <summary>Held and hovered controls by index in the machine's list (-1 = none).</summary>
+    public sbyte Grab, Hover;
+    /// <summary>The held control's target, in its own units.</summary>
+    public float Target;
+    public float CursorU, CursorV;
+
+    public void Serialize(NetDataWriter writer)
+    {
+        writer.Put(Sequence);
+        writer.Put(MachineNetId);
+        writer.Put(Grab);
+        writer.Put(Hover);
+        writer.Put(Target);
+        writer.Put(CursorU);
+        writer.Put(CursorV);
+    }
+
+    public void Deserialize(NetDataReader reader)
+    {
+        Sequence = reader.GetUInt();
+        MachineNetId = reader.GetUInt();
+        Grab = reader.GetSByte();
+        Hover = reader.GetSByte();
+        Target = reader.GetFloat();
+        CursorU = reader.GetFloat();
+        CursorV = reader.GetFloat();
+    }
+}
