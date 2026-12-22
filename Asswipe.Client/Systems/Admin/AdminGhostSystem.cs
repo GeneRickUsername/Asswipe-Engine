@@ -9,6 +9,9 @@ using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using LiteNetLib;
+using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Combat;
@@ -27,7 +30,8 @@ namespace Asswipe.Client.Systems.Admin;
 /// <summary>
 /// Who the player is: the <c>ghost</c>, <c>aghost</c>, <c>possess</c> and <c>respawn</c> commands. Ghosts fly with the
 /// fly camera's controls; the admin ghost's hands use the ordinary Alt-click pickup and drop (with reach to anywhere)
-/// and B opens its bag. Leaving a body leaves it in the world; becoming something else deletes the ghost. Offline only.
+/// and B opens its bag. Leaving a body leaves it in the world; becoming something else deletes the ghost. On a server the
+/// commands only ask: the server decides and answers, and <see cref="Haunt"/> or <see cref="Enter"/> follows.
 /// </summary>
 public sealed class AdminGhostSystem : EntitySystem
 {
@@ -60,12 +64,13 @@ public sealed class AdminGhostSystem : EntitySystem
     private bool _altFreed;
     private object? _map;
     private Entity _body = Entity.Null, _orbit = Entity.Null;
-    private bool _diedInIt, _wasAdmin;
+    private bool _wasAdmin;
     private float _yaw, _pitch;
     private Vector3D<double> _lastSeen;
 
     public override void RegisterSystem()
     {
+        Core.NetworkMessageManager.Subscribe<RoleRefusedMessage>((_, m) => LogWarning(m.Reason));
         _console.Commands.Register("ghost", "ghost", "Leave your body as a ghost: fly and look.", ctx => BecomeGhost(ctx, admin: false));
         _console.Commands.Register("aghost", "aghost", "Admins: become a ghost with hands (reach anything) and a 10x10 bag.", ctx => BecomeGhost(ctx, admin: true));
         _console.Commands.Register("possess", "possess", "As a ghost: take control of what is in the middle of your view.", Possess);
@@ -91,7 +96,7 @@ public sealed class AdminGhostSystem : EntitySystem
     private void BecomeGhost(ConsoleContext ctx, bool admin)
     {
         if (admin && !_admin.IsAdmin) { ctx.Error("Admins only (adminlogin)."); return; }
-        if (_network.IsConnected) { ctx.Error("Ghosts only work offline for now."); return; }
+        if (_network.IsConnected) { Ask(ctx, admin ? RoleRequest.AdminGhost : RoleRequest.Ghost); return; }
         var old = FindGhost(Core.World);
         if (old != Entity.Null && old.Has<AdminGhostComponent>() == admin) { ctx.Error("You already are one."); return; }
         if (!Haunt(admin, out var error)) { ctx.Error(error); return; }
@@ -101,7 +106,7 @@ public sealed class AdminGhostSystem : EntitySystem
     }
 
     /// <summary>Leaves whatever the player is now for a new ghost where the view is.</summary>
-    private bool Haunt(bool admin, out string error)
+    public bool Haunt(bool admin, out string error)
     {
         error = string.Empty;
         var at = View();
@@ -162,7 +167,6 @@ public sealed class AdminGhostSystem : EntitySystem
 
     private void Possess(ConsoleContext ctx)
     {
-        if (_network.IsConnected) { ctx.Error("Possession only works offline for now."); return; }
         var ghost = FindGhost(Core.World);
         if (ghost == Entity.Null) { ctx.Error("Become a ghost first (ghost)."); return; }
 
@@ -170,8 +174,10 @@ public sealed class AdminGhostSystem : EntitySystem
         Vector3 forward = Vector3.Transform(-Vector3.UnitZ, eye.Rotation);
         var target = Entity.Null;
         float best = PossessRadius;
+        bool online = _network.IsConnected;
         Core.World.Query(in Targets, (Entity e, ref TransformComponent t) =>
         {
+            if (online && !e.Has<NetworkIdComponent>()) return; // only what the server knows
             var middle = e.Has<CombatMovementComponent>() ? t.Position + new Vector3D<double>(0, 0.9, 0) : t.Position;
             Vector3 rel = (middle - eye.Position).ToFloat();
             if (Vector3.Dot(rel, forward) <= 0f) return;
@@ -180,14 +186,27 @@ public sealed class AdminGhostSystem : EntitySystem
         });
         if (target == Entity.Null) { ctx.Error("Nothing in the middle of your view to possess."); return; }
 
-        _wasAdmin = ghost.Has<AdminGhostComponent>();
-        Dissolve(ghost);
+        var name = target.Get<SpawnedFromComponent>().Prototype;
+        if (online) { Ask(ctx, RoleRequest.Possess, target.Get<NetworkIdComponent>().NetId.Id); return; }
+        if (!Enter(target, out var error)) ctx.Error(error);
+        ctx.Success($"You are now {name}. Type ghost or aghost to leave it.");
+    }
+
+    /// <summary>Puts the player into an entity: what moves is steered, anything else gets a camera around it.</summary>
+    public bool Enter(Entity target, out string error)
+    {
+        error = string.Empty;
+        var ghost = FindGhost(Core.World);
+        if (ghost != Entity.Null)
+        {
+            _wasAdmin = ghost.Has<AdminGhostComponent>();
+            Dissolve(ghost);
+        }
+        ReleaseBody();
         AddComponent(target, new PossessedComponent());
         _body = target;
-        _diedInIt = Dead(target);
         _map = _maps.Current;
         _lastSeen = target.Get<TransformComponent>().Position;
-        var name = target.Get<SpawnedFromComponent>().Prototype;
 
         if (target.Has<CombatMovementComponent>())
         {
@@ -196,21 +215,49 @@ public sealed class AdminGhostSystem : EntitySystem
             movement.Intent = default;
             RestoreCameras();
             if (target.Has<CharacterRigComponent>()) _aimCamera.Enable();
-            else if (!_combatCamera.IsActive && !_combatCamera.Activate(out var error)) ctx.Error(error);
+            else if (!_combatCamera.IsActive && !_combatCamera.Activate(out error)) return false;
+            Input.SetCursorMode(EngineCursorMode.Normal);
         }
         else
         {
             // Nothing to walk with or see through: a camera circles it.
+            _aimCamera.Disable();
+            _combatCamera.Deactivate();
+            Core.World.Query(in Cameras, (Entity e, ref CameraComponent c) =>
+            {
+                if (!c.IsActive) return;
+                c.IsActive = false;
+                _suspended.Add(e);
+            });
             _orbit = Proto.SpawnFromPrototype("PossessCamera");
             (_yaw, _pitch) = (0f, -0.3f);
+            Input.SetCursorMode(EngineCursorMode.Raw);
             Orbit();
         }
-        Input.SetCursorMode(EngineCursorMode.Raw);
-        ctx.Success($"You are now {name}. Type ghost or aghost to leave it.");
+        return true;
     }
 
-    private static bool Dead(Entity e) =>
-        e.Has<DeadComponent>() || e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().Dead;
+    /// <summary>Forgets ghost and body (the server's world is going away).</summary>
+    public void Reset()
+    {
+        var ghost = FindGhost(Core.World);
+        if (ghost != Entity.Null) Dissolve(ghost);
+        ReleaseBody();
+        RestoreCameras();
+    }
+
+    private void Ask(ConsoleContext ctx, RoleRequest request, uint target = 0)
+    {
+        if (!Send(request, target)) { ctx.Error("Not connected."); return; }
+        ctx.Success("Asked the server.");
+    }
+
+    private bool Send(RoleRequest request, uint target = 0)
+    {
+        if (_network.Connection.ServerPeer is not { } peer) return false;
+        Core.NetworkMessageManager.SendMessage(peer, new RoleRequestMessage { Request = request, Target = target }, DeliveryMethod.ReliableOrdered);
+        return true;
+    }
 
     private void Orbit()
     {
@@ -229,7 +276,7 @@ public sealed class AdminGhostSystem : EntitySystem
 
     private void Respawn(ConsoleContext ctx)
     {
-        if (_network.IsConnected) { ctx.Error("Respawn only works offline."); return; }
+        if (_network.IsConnected) { Ask(ctx, RoleRequest.Respawn); return; }
         if (_maps.Current == null) { ctx.Error("No map is loaded."); return; }
 
         var ghost = FindGhost(Core.World);
@@ -288,12 +335,23 @@ public sealed class AdminGhostSystem : EntitySystem
         }
         if (parts.Bag.IsAlive())
             foreach (var entry in parts.Bag.Get<InventoryGridComponent>().Entries?.ToArray() ?? [])
-                DespawnEntity(entry.Item);
+            {
+                // What the server owns isn't ours to delete: it goes to the floor.
+                var item = entry.Item;
+                if (!item.Has<NetworkIdComponent>()) { DespawnEntity(item); continue; }
+                if (item.Has<StoredMeshComponent>())
+                {
+                    AddComponent(item, item.Get<StoredMeshComponent>().Mesh);
+                    RemoveComponent<StoredMeshComponent>(item);
+                }
+                item.Get<TransformComponent>().Position = position;
+                AddComponent(item, new FloorItemComponent { Falling = true, Ground = 0, Gravity = 9.81f });
+            }
         foreach (var e in new[] { parts.Bag, hands.LeftHand, hands.RightHand, hands.LeftGlove, hands.RightGlove, ghost })
             DespawnEntity(e);
     }
 
-    /// <summary>While in a body: follow it, and be thrown out as a ghost if it dies or is destroyed.</summary>
+    /// <summary>While in a body: follow it, and be thrown out as a ghost if it is destroyed. (Death has its own ghost camera.)</summary>
     private void Inhabit()
     {
         if (!ReferenceEquals(_map, _maps.Current))
@@ -302,8 +360,14 @@ public sealed class AdminGhostSystem : EntitySystem
             RestoreCameras();
             return;
         }
-        if (!_body.IsAlive() || !_diedInIt && Dead(_body))
+        if (!_body.IsAlive())
         {
+            if (_network.IsConnected)
+            {
+                _body = Entity.Null; // ask once
+                Send(_wasAdmin ? RoleRequest.AdminGhost : RoleRequest.Ghost);
+                return;
+            }
             // The camera is gone with the body; start the ghost where it was last seen.
             var last = _lastSeen;
             if (Haunt(_wasAdmin, out var error)) Move(FindGhost(Core.World), last + new Vector3D<double>(0, 1.5, 0), Quaternion.Identity);

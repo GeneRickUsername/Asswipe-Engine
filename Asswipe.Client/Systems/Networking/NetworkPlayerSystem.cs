@@ -1,5 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Admin;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
@@ -38,6 +39,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
     [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private AdminGhostSystem _ghosts = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -85,8 +87,14 @@ public sealed class NetworkPlayerSystem : EntitySystem
 
     private void OnAssigned(NetPeer? peer, AssignedPlayerEntityMessage msg)
     {
+        Unbind();
         AssignedNetId = msg.NetEntityId;
-        LocalPlayer = Entity.Null;
+        Array.Clear(_history);
+        if (msg.Role != PlayerRole.Body)
+        {
+            if (!_ghosts.Haunt(msg.Role == PlayerRole.AdminGhost, out var error)) LogWarning(error);
+            return;
+        }
         LogInfo($"Server assigned player entity NetId {msg.NetEntityId}.");
         if (_registry.TryGetEntity(new NetEntity(msg.NetEntityId), out var e) && e.IsAlive())
             Bind(e);
@@ -109,19 +117,26 @@ public sealed class NetworkPlayerSystem : EntitySystem
 
     private void Bind(Entity e)
     {
-        if (!e.Has<PredictedLocallyComponent>())
-            AddComponent(e, new PredictedLocallyComponent());
+        if (e == LocalPlayer) return;
+        // Only what moves is predicted; anything else just follows the server.
         if (e.Has<CombatMovementComponent>())
         {
-            ref var move = ref e.Get<CombatMovementComponent>();
-            move.PlayerControlled = true;
-            move.TankLaneControls = true;
+            if (!e.Has<PredictedLocallyComponent>()) AddComponent(e, new PredictedLocallyComponent());
+            e.Get<CombatMovementComponent>().TankLaneControls = true;
         }
         LocalPlayer = e;
         _network.Connection.LocalPlayerEntity = e;
-        if (e.Has<CharacterRigComponent>())
-            _aimCamera.Enable();
-        LogInfo($"Local player is entity #{e.Id} (NetId {AssignedNetId}); predicting it locally.");
+        if (!_ghosts.Enter(e, out var error)) LogWarning(error);
+        LogInfo($"Local player is entity #{e.Id} (NetId {AssignedNetId}).");
+    }
+
+    /// <summary>Stops predicting the body we had, so the server's copy of it applies again.</summary>
+    private void Unbind()
+    {
+        if (LocalPlayer != Entity.Null && LocalPlayer.IsAlive() && LocalPlayer.Has<PredictedLocallyComponent>())
+            RemoveComponent<PredictedLocallyComponent>(LocalPlayer);
+        LocalPlayer = Entity.Null;
+        _network.Connection.LocalPlayerEntity = Entity.Null;
     }
 
     private float _frameDt = 1f / 60f;
@@ -241,6 +256,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
 
     private void DropReplicatedWorld()
     {
+        _ghosts.Reset();
         if (LocalPlayer != Entity.Null) _aimCamera.Disable();
         AssignedNetId = 0;
         LocalPlayer = Entity.Null;

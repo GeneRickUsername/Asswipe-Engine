@@ -36,12 +36,8 @@ public sealed class ServerPvsSystem : EntitySystem
         foreach (var session in _net.ActiveSessions)
         {
             var camEnt = GetEntity(session.CameraEntity);
-            if (!camEnt.IsAlive())
-                continue;
-
-            // Arch: entity.Get<T>() returns a direct reference
-            ref var camTransform = ref camEnt.Get<TransformComponent>();
-            Vector3 camPos = camTransform.Position.ToFloat();
+            // A ghost's last body may be gone; the ghost itself is only on its client, and must keep getting the world.
+            Vector3 camPos = camEnt.IsAlive() ? camEnt.Get<TransformComponent>().Position.ToFloat() : Vector3.Zero;
 
             HashSet<uint> currentTickVisible = new();
             List<Entity> enteringEntities = new();
