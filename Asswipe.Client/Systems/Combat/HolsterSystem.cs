@@ -13,6 +13,7 @@ using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Systems.IK;
 using Silk.NET.Maths;
 using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.Machines;
 
 namespace Asswipe.Client.Systems.Combat;
 
@@ -37,6 +38,7 @@ public sealed class HolsterSystem : EntitySystem
 {
     [Dependency] private FirearmViewSystem _firearm = default!;
     [Dependency] private NerveSystem _nerve = default!;
+    [Dependency] private MachineHandSystem _machineHand = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 22;
@@ -83,7 +85,7 @@ public sealed class HolsterSystem : EntitySystem
             foreach (var dead in _states.Keys.Where(k => !SkeletonHierarchy.IsAlive(k)).ToList()) _states.Remove(dead);
     }
 
-    /// <summary>The hand layers in order: gun, holsters and guard zones, then a chosen wound press.</summary>
+    /// <summary>The hand layers in order: gun, holsters and guard zones, a machine panel, then a chosen wound press.</summary>
     [Event]
     public void OnPoseEvaluation(ref PoseEvaluationEvent ev)
     {
@@ -96,6 +98,7 @@ public sealed class HolsterSystem : EntitySystem
             if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
             Drive(e, st, Math.Clamp(ev.DeltaTime, 0f, 0.05f));
         }
+        _machineHand.PoseRig(e); // at a machine the right hand leaves its weapon pose for the panel
         _nerve.PlacePressHands(in ev);
     }
 
