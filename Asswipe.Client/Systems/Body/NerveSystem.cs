@@ -165,7 +165,8 @@ public sealed partial class NerveSystem : EntitySystem
         ref var n = ref rig.Get<NerveComponent>();
         n.OxygenTimer = timer;
         var random = n.Random;
-        float roll = dice.Roll(ref random, out _, out bool penetrated, SeedOf(rig));
+        float roll = dice.Roll(ref random, out _, out int natural, SeedOf(rig));
+        bool penetrated = dice.IsCrit(natural);
         n.Random = random;
         float difference = roll - lineEvent.Line;
         var oxygenContest = new ContestRollEvent { Kind = ContestKind.Attribute, First = rig, FirstValue = roll, SecondValue = lineEvent.Line };

@@ -10,5 +10,7 @@ namespace Asswipe.Shared.Events.Roll;
 /// </summary>
 public record struct RollEvent(Entity Roller, Entity Other, RollKind Kind, Die Die, int Modifier, int Bonus, string? Subject)
 {
-    public readonly DiceRoll Dice => new(Die, Modifier, Bonus);
+    /// <summary>What the dice must show to crit (one less is a near crit): the original die's top face.</summary>
+    public int CritOn { get; set; } = Die.Sides;
+    public readonly DiceRoll Dice => new(Die, Modifier, Bonus, CritOn);
 }

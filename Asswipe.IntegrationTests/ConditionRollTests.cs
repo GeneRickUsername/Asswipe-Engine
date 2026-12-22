@@ -23,10 +23,14 @@ public sealed class ConditionRollTests
         var pained = world.Create(new NerveComponent { PainLeft = 1f });
         var helpless = world.Create(new NerveComponent { PainLeft = 1f, UnconsciousLeft = 1f });
         var thing = world.Create();
-        Assert.Equal(new DiceRoll(Die.D20, -CombatRoll.DefenseHandicap, 2), Defense(well));
-        Assert.Equal(new DiceRoll(Die.D12, 0, 2), Defense(pained));
-        Assert.Equal(new DiceRoll(Die.D10, 0, 2), Defense(helpless));
-        Assert.Equal(new DiceRoll(Die.D10, 0, 2), Defense(thing));
+        Assert.Equal(new DiceRoll(Die.D20, -CombatRoll.DefenseHandicap, 2, 20), Defense(well));
+        Assert.Equal(new DiceRoll(Die.D12, 0, 2, 20), Defense(pained));
+        Assert.Equal(new DiceRoll(Die.D10, 0, 2, 20), Defense(helpless));
+        Assert.Equal(new DiceRoll(Die.D10, 0, 2, 20), Defense(thing));
+        var lesser = Defense(helpless);
+        Assert.False(lesser.IsCrit(10));
+        Assert.True(lesser.IsNearCrit(19));
+        Assert.True(lesser.IsCrit(20));
         World.Destroy(world);
     }
 }

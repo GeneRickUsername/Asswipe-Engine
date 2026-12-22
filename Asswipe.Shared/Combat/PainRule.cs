@@ -17,7 +17,9 @@ public static class PainRule
         DiceRoll? dice = null)
     {
         if (damage <= threshold) return new PainResult(PainOutcome.None, 0f, 0f, line, false);
-        float roll = (dice ?? new DiceRoll(Die.Pain)).Roll(ref random, out _, out bool penetrated, fallbackSeed) + (damage - threshold);
+        var die = dice ?? new DiceRoll(Die.Pain);
+        float roll = die.Roll(ref random, out _, out int natural, fallbackSeed) + (damage - threshold);
+        bool penetrated = die.IsCrit(natural);
         float difference = roll - line;
         if (difference <= 0f) return new PainResult(PainOutcome.None, 0f, roll, line, penetrated);
         return penetrated
