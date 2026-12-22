@@ -2,6 +2,9 @@ using System.Numerics;
 using Arch.Core;
 using Asswipe.Client.Audio;
 using Asswipe.Client.Audio.Voice;
+using Asswipe.Client.Systems.Audio;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Audio;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
@@ -62,6 +65,18 @@ public sealed class VoiceChatTests
         world.Add(body, new DeadComponent("test"));
         Assert.True(GhostRules.IsGhost(body));
         Assert.True(GhostRules.IsGhost(Entity.Null));
+        World.Destroy(world);
+    }
+
+    [Fact]
+    public void AVoiceComesFromTheSpeakerSetToItsBody()
+    {
+        var world = World.Create();
+        var body = world.Create(new TransformComponent());
+        var other = world.Create(new TransformComponent());
+        var camera = world.Create(new TransformComponent(), new SpeakerComponent { Voice = body });
+        Assert.Equal(camera, VoicePlaybackSystem.OutletOf(world, body));
+        Assert.Equal(Entity.Null, VoicePlaybackSystem.OutletOf(world, other));
         World.Destroy(world);
     }
 

@@ -23,7 +23,7 @@ public sealed class VoiceChatPrototype : IPrototype
     public float Volume = 1f;
     /// <summary>Against other sounds when every mixer voice is busy.</summary>
     public float Priority = 20f;
-    /// <summary>The bone a voice comes from; without it, this far (m) above the origin.</summary>
+    /// <summary>Where a voice comes from when nothing has a Speaker for it: this bone, or without it this far (m) above the origin.</summary>
     public string MouthBone = "head";
     public float BonelessHeight = 0.8f;
 

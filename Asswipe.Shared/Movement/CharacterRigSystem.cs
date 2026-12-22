@@ -2,6 +2,7 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Audio;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
@@ -76,6 +77,7 @@ public sealed class CharacterRigSystem : EntitySystem
             rig.Camera = SpawnEntity();
             AddComponent(rig.Camera, new TransformComponent());
             AddComponent(rig.Camera, new RigCameraComponent { Owner = e });
+            AddComponent(rig.Camera, new SpeakerComponent { Voice = e });
             AddComponent(rig.Camera, new CameraComponent { FieldOfView = rig.FieldOfView, NearClip = 0.05f, FarClip = 10000f, IsActive = false });
         }
         // Structural changes above moved e's archetype? No (only new entities), but re-fetch to be safe.
