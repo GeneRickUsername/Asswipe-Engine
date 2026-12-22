@@ -108,12 +108,20 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         if (!InRange(position, sound)) return null;
         foreach (var other in _active)
             if (other.Sound == sound && _time - other.StartedAt < sound.MinInterval && Vector3.Distance(other.Position, position) < SameSpot) return null;
-        if (_factory.Build(sound, volume, pitch) is not { } generator) return null;
+        return _factory.Build(sound, volume, pitch) is { } generator ? Start(generator, sound, position, follow, offset, volume) : null;
+    }
 
+    /// <summary>Plays a signal made elsewhere (a player's voice) as a sound in the world, moving with <paramref name="follow"/> if that is alive.</summary>
+    /// <param name="heardAs">How loud and how far it is heard; its layers are not used.</param>
+    public ActiveSound? PlayStream(ISoundGenerator source, SoundPrototype heardAs, Vector3 position, Entity follow, Vector3 offset) =>
+        Running && InRange(position, heardAs) ? Start(source, heardAs, position, follow, offset, 1f) : null;
+
+    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3 position, Entity follow, Vector3 offset, float volume)
+    {
         var active = new ActiveSound { Sound = sound, Position = position, Follow = follow, Offset = offset, StartedAt = _time };
         Solve(active);
         Place(active);
-        active.Voice = Mixer.Play(generator, _mix, active.Acoustics.Loudness * sound.Volume * volume, sound.Priority);
+        active.Voice = Mixer.Play(source, _mix, active.Acoustics.Loudness * sound.Volume * volume, sound.Priority);
         if (!active.Voice.IsValid) return null;
         _active.Add(active);
         return active;

@@ -735,7 +735,7 @@
         name: TabMovement
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Movement
         - type: WidgetClickAction
@@ -744,7 +744,7 @@
         name: TabManeuvers
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Maneuvers
         - type: WidgetClickAction
@@ -753,7 +753,7 @@
         name: TabCombat
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Combat
         - type: WidgetClickAction
@@ -762,7 +762,7 @@
         name: TabFirearm
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Firearm
         - type: WidgetClickAction
@@ -771,11 +771,20 @@
         name: TabCamera
         components:
         - type: WidgetRect
-          size: [146, 36]
+          size: [120, 36]
         - type: WidgetText
           text: Camera
         - type: WidgetClickAction
           action: keys:tab:Camera
+      - widget: Button
+        name: TabVoice
+        components:
+        - type: WidgetRect
+          size: [120, 36]
+        - type: WidgetText
+          text: Voice
+        - type: WidgetClickAction
+          action: keys:tab:Voice
     - widget: HRow
       name: Header
       components:

@@ -12,9 +12,9 @@ public sealed class ActiveSound
     public VoiceHandle Voice { get; internal set; }
     public Vector3 Position { get; internal set; }
     /// <summary>The entity it moves with, or <see cref="Entity.Null"/>.</summary>
-    public Entity Follow { get; init; } = Entity.Null;
+    public Entity Follow { get; internal set; } = Entity.Null;
     /// <summary>Where on that entity (world axes).</summary>
-    public Vector3 Offset { get; init; }
+    public Vector3 Offset { get; internal set; }
     public SourceAcoustics Acoustics { get; } = new();
     internal double StartedAt, SolvedAt;
 }
