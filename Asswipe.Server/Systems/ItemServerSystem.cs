@@ -59,8 +59,15 @@ public sealed class ItemServerSystem : EntitySystem
         // Carried items go where their carrier goes, so they stay in view with it.
         Core.World.Query(in Placed, (Entity item, ref ItemPlacementComponent placement, ref TransformComponent transform) =>
         {
-            if (placement.Kind != PlacementKind.Floor && ItemPlacements.Root(item) is var root && root != item && root.Has<TransformComponent>())
-                transform.Position = root.Get<TransformComponent>().Position;
+            if (placement.Kind == PlacementKind.Floor || ItemPlacements.Root(item) is var root && (root == item || !root.Has<TransformComponent>())) return;
+            var at = root.Get<TransformComponent>();
+            if (placement.Kind == PlacementKind.Hand && root.Has<GhostBodyComponent>())
+            {
+                // The living can't see whose hand it is in, so they are told where it is.
+                at.Position = GhostBodyComponent.HandAt(at, BitOperations.TrailingZeroCount(placement.Hands));
+                if (transform.Position != at.Position) Dirty<TransformComponent>(item);
+            }
+            transform.Position = at.Position;
         });
 
         if (_grabs.Count == 0) return;
@@ -173,7 +180,7 @@ public sealed class ItemServerSystem : EntitySystem
         }
     }
 
-    /// <summary>A holder is going: what its hands hold drops where it stood, the rest goes with it.</summary>
+    /// <summary>A holder is going: what its hands hold drops where it stood, the rest goes with it. A ghost's bag is emptied out too.</summary>
     [Event]
     public void OnHolderDeleted(ref EntityBeforeDeletedEvent ev)
     {
@@ -181,9 +188,12 @@ public sealed class ItemServerSystem : EntitySystem
         var holder = ev.Entity;
         var root = ItemPlacements.Root(holder);
         var at = root.Has<TransformComponent>() ? root.Get<TransformComponent>().Position : default;
+        bool ghost = root.Has<GhostBodyComponent>();
+        double ground = ghost ? Math.Min(0, at.Y) : at.Y; // a ghost has no feet: the floor
         foreach (var item in ItemPlacements.In(Core.World, holder))
         {
-            if (item.Get<ItemPlacementComponent>().Kind == PlacementKind.Hand) PlaceOnFloor(item, at + new Vector3D<double>(0, 1, 0), at.Y);
+            if (item.Get<ItemPlacementComponent>().Kind == PlacementKind.Hand || ghost && holder != root)
+                PlaceOnFloor(item, ghost ? at : at + new Vector3D<double>(0, 1, 0), ground);
             else _entities.DespawnReplicated(this, item);
         }
     }
@@ -191,18 +201,21 @@ public sealed class ItemServerSystem : EntitySystem
     // ------------------------------------------------------------------ what clients do
 
     private ClientSession? SessionOf(NetPeer? peer) => peer == null ? null : _network.ActiveSessions.FirstOrDefault(s => s.Peer == peer);
+    /// <summary>What moves items for the player: its body, or its ghost if that has hands.</summary>
+    private static Entity ActorOf(ClientSession session) => SkeletonHierarchy.IsAlive(session.PlayerEntity) ? session.PlayerEntity
+        : SkeletonHierarchy.IsAlive(session.GhostEntity) && session.GhostEntity.Get<GhostBodyComponent>().Admin ? session.GhostEntity : Entity.Null;
     private uint IdOf(Entity e) => _registry.TryGetNetId(e, out var id) ? id.Id : 0u;
     private Entity Find(uint id) => id != 0 && _registry.TryGetEntity(new NetEntity(id), out var e) && e.IsAlive() ? e : Entity.Null;
 
     private void OnActiveHand(NetPeer? peer, ActiveHandMessage message)
     {
-        if (SessionOf(peer) is not { } session || !session.PlayerEntity.IsAlive() || message.Index >= ItemPlacements.HandCount(session.PlayerEntity)) return;
+        if (SessionOf(peer) is not { } session || ActorOf(session) is var body && (body == Entity.Null || message.Index >= ItemPlacements.HandCount(body))) return;
         var state = new ActiveHandStateComponent { Index = message.Index };
-        if (!session.PlayerEntity.Has<ActiveHandStateComponent>()) AddComponent(session.PlayerEntity, state);
+        if (!body.Has<ActiveHandStateComponent>()) AddComponent(body, state);
         else
         {
-            session.PlayerEntity.Set(state);
-            DirtyReliable<ActiveHandStateComponent>(session.PlayerEntity);
+            body.Set(state);
+            DirtyReliable<ActiveHandStateComponent>(body);
         }
     }
 
@@ -224,7 +237,7 @@ public sealed class ItemServerSystem : EntitySystem
     /// <summary>Makes the move, or says why not.</summary>
     private string Decide(ClientSession session, Entity item, in ItemActionMessage message)
     {
-        var actor = session.PlayerEntity;
+        var actor = ActorOf(session);
         if (!SkeletonHierarchy.IsAlive(item) || !item.Has<ItemPlacementComponent>()) return "It's gone.";
         if (!NetworkClock.Plausible(message.At, Clock.Now, TimeSpan.FromMilliseconds(session.Peer.Ping * 2))) return "Your clock is off.";
         if (_network.ActiveSessions.Any(s => s.PlayerEntity == item)) return "Someone is in that.";
@@ -246,6 +259,7 @@ public sealed class ItemServerSystem : EntitySystem
         else if (IdOf(carrier) != message.From) return "It isn't there any more.";
         else if (carrier != Entity.Null && carrier != actor)
         {
+            if (carrier.Has<GhostBodyComponent>() && !actor.Has<GhostBodyComponent>()) return "A ghost has it.";
             var random = SharedRolls.For(Clock.RollSeed, message.At, IdOf(actor), message.Item, RollPurpose.Pickpocket);
             bool active = item.Get<ItemPlacementComponent>() is { Kind: PlacementKind.Hand } held && (held.Hands >> ItemPlacements.ActiveHand(carrier) & 1) != 0;
             if (!ItemContests.Pickpocket(ref random, actor, carrier, active, out _, out _)) return "They noticed.";

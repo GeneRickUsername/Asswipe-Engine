@@ -28,6 +28,7 @@ public class ServerNetworkManager : EngineClass
     [Dependency] private readonly PrototypeManager _proto = default!;
     // Systems register after this manager is constructed (and injected), so look MapSystem up when needed.
     private MapSystem _maps => _core.SystemRegistry.GetSystem<MapSystem>();
+    private Systems.GhostServerSystem _ghosts => _core.SystemRegistry.GetSystem<Systems.GhostServerSystem>();
 
     // Arch World reference (injected or assigned during server initialization)
     private NetManager? _netServer;
@@ -98,6 +99,7 @@ public class ServerNetworkManager : EngineClass
             if (_sessions.TryRemove(peer, out var session))
             {
                 Logout(session);
+                _ghosts.Remove(session);
                 if (session.PlayerEntity.IsAlive())
                 {
                     if (session.PlayerEntity == session.SpawnedBody) _entity.DespawnReplicated(_maps, session.PlayerEntity);
@@ -330,13 +332,15 @@ public class ServerNetworkManager : EngineClass
                 bool admin = m.Request == RoleRequest.AdminGhost;
                 if (admin && !session.IsAdmin) { Refuse(peer, "Admins only."); return; }
                 Release(session);
-                Assign(peer, 0, admin ? PlayerRole.AdminGhost : PlayerRole.Ghost);
+                var (ghost, bag) = _ghosts.Spawn(session, admin);
+                Assign(peer, ghost, admin ? PlayerRole.AdminGhost : PlayerRole.Ghost, bag);
                 break;
             case RoleRequest.Possess:
                 Possess(peer, session, m.Target);
                 break;
             case RoleRequest.Respawn:
                 Release(session);
+                _ghosts.Remove(session);
                 SpawnPlayer(session);
                 break;
         }
@@ -361,6 +365,7 @@ public class ServerNetworkManager : EngineClass
             return;
         }
         Release(session);
+        _ghosts.Remove(session);
         if (!target.Has<InputAckComponent>()) target.Add(new InputAckComponent());
         session.PlayerEntity = target;
         session.CameraEntity = new NetEntity(netId);
@@ -379,8 +384,8 @@ public class ServerNetworkManager : EngineClass
         if (body.Has<FirearmComponent>()) body.Get<FirearmComponent>().Intent = default;
     }
 
-    private void Assign(NetPeer peer, uint netId, PlayerRole role) =>
-        _message.SendMessage(_netServer!, peer, new AssignedPlayerEntityMessage { NetEntityId = netId, Role = role }, DeliveryMethod.ReliableOrdered);
+    private void Assign(NetPeer peer, uint netId, PlayerRole role, uint bag = 0) =>
+        _message.SendMessage(_netServer!, peer, new AssignedPlayerEntityMessage { NetEntityId = netId, Role = role, Bag = bag }, DeliveryMethod.ReliableOrdered);
 
     private void Refuse(NetPeer peer, string reason) =>
         _message.SendMessage(_netServer!, peer, new RoleRefusedMessage { Reason = reason }, DeliveryMethod.ReliableOrdered);

@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Client.Components;
 using Asswipe.Client.Systems.Inventory;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Combat;
@@ -33,7 +34,7 @@ public sealed class HandReachSystem : EntitySystem
 
     private readonly QueryDescription _holsters = new QueryDescription().WithAll<HolsterComponent>();
 
-    private static bool WorldItem(Entity item) =>
+    private static bool WorldItem(Entity item) => !item.Has<CarriedUnseenComponent>() &&
         (!item.Has<ArmorPieceComponent>() || !SkeletonHierarchy.IsAlive(item.Get<ArmorPieceComponent>().Wearer)) &&
         item.Has<TransformComponent>() && !item.Has<ParentComponent>() &&
         (item.Has<FloorItemComponent>() ? !item.Get<FloorItemComponent>().Falling : item.Has<ItemComponent>());

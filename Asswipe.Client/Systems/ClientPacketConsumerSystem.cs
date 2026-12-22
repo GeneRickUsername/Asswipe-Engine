@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Networking;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
@@ -239,6 +240,13 @@ public class ClientPacketConsumerSystem : EntitySystem
             if (predicted && type == typeof(TransformComponent))
             {
                 serverTransform = (TransformComponent)EntityComponentHelper.ReadComponentBoxed(type, reader);
+                continue;
+            }
+
+            // In a hand here, an item's transform is relative to that hand.
+            if (type == typeof(TransformComponent) && entity.Has<ItemPlacementComponent>() && entity.Has<ParentComponent>())
+            {
+                EntityComponentHelper.ReadComponentBoxed(type, reader);
                 continue;
             }
 

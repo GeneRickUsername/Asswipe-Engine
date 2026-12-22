@@ -22,6 +22,8 @@ public class ClientSession
     public Entity SpawnedBody { get; set; } = Entity.Null;
     /// <summary>The character the server spawned for this client (with its pole and camera rig).</summary>
     public Entity PlayerEntity { get; set; } = Entity.Null;
+    /// <summary>The player's ghost, while it is one.</summary>
+    public Entity GhostEntity { get; set; } = Entity.Null;
     /// <summary>Sequence of the last PlayerInputMessage applied.</summary>
     public uint LastInputSequence { get; set; }
     public HashSet<uint> VisibleEntities { get; } = new();

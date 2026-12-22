@@ -88,11 +88,12 @@ public sealed class NetworkPlayerSystem : EntitySystem
     private void OnAssigned(NetPeer? peer, AssignedPlayerEntityMessage msg)
     {
         Unbind();
-        AssignedNetId = msg.NetEntityId;
+        AssignedNetId = msg.Role == PlayerRole.Body ? msg.NetEntityId : 0;
         Array.Clear(_history);
         if (msg.Role != PlayerRole.Body)
         {
             if (!_ghosts.Haunt(msg.Role == PlayerRole.AdminGhost, out var error)) LogWarning(error);
+            else _ghosts.Adopt(msg.NetEntityId, msg.Bag);
             return;
         }
         LogInfo($"Server assigned player entity NetId {msg.NetEntityId}.");
