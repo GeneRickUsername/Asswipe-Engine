@@ -14,6 +14,16 @@ public struct MachineControlComponent : IComponent
     public string Id;
     public ControlKind Kind;
 
+    /// <summary>Geometry, in the machine's space (m). <see cref="Pivot"/> is where the control sits at value 0;
+    /// <see cref="Axis"/> is the press or travel direction (button, slider) or the turning axis (lever, rotary);
+    /// <see cref="Handle"/> is where the hand takes hold at value 0, and <see cref="Radius"/> how near the cursor must be.</summary>
+    public System.Numerics.Vector3 Pivot, Axis, Handle;
+    public float Radius;
+    /// <summary>How the control's model is turned on the machine: [pitch, yaw, roll] in degrees.</summary>
+    public System.Numerics.Vector3 MountDegrees;
+    /// <summary>The machine it belongs to (set when the machine spawns it).</summary>
+    [YamlIgnore] public Entity Machine;
+
     /// <summary>Travel limits. A multiturn rotary ignores them.</summary>
     public float Min, Max;
     /// <summary>The value it springs back to (and starts at).</summary>
@@ -62,6 +72,8 @@ public struct MachineControlComponent : IComponent
         DetentStrength = 60f; DetentBand = 0f;
         Latching = false; Steps = 0; Multiturn = false;
         GrabStiffness = 400f;
+        Pivot = default; Axis = System.Numerics.Vector3.UnitX; Handle = default; Radius = 0.04f; MountDegrees = default;
+        Machine = Entity.Null;
         Value = 0f; Velocity = 0f; Target = 0f;
         Grabbed = false; Pressed = false; CapDown = false; StepIndex = 0; Initialized = false;
     }

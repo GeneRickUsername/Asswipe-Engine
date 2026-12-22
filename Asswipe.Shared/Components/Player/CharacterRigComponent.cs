@@ -1,4 +1,5 @@
-﻿using YamlDotNet.Serialization;
+﻿using System.Numerics;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Player;
 
@@ -45,6 +46,15 @@ public struct CharacterRigComponent : IComponent
     /// <summary>0 = shoulder framing .. 1 = arena framing (eases while moving between lanes and the arena).</summary>
     [YamlIgnore] public float ArenaBlend;
 
+    /// <summary>0 = normal framing .. 1 = framing the panel of the machine being operated (see <see cref="Asswipe.Shared.Machines.MachineView"/>).</summary>
+    [YamlIgnore] public float MachineBlend;
+    /// <summary>The last machine framing, kept so the camera can ease back out after leaving.</summary>
+    [YamlIgnore] public Vector3 MachineCameraPosition;
+    [YamlIgnore] public Quaternion MachineCameraRotation;
+    [YamlIgnore] public float MachineCameraFov;
+    /// <summary>Width over height of the screen, set by the client so a panel is framed to fit it.</summary>
+    [YamlIgnore] public float ViewAspect;
+
     [YamlIgnore] public Entity Pole;
     [YamlIgnore] public Entity Camera;
 
@@ -54,6 +64,7 @@ public struct CharacterRigComponent : IComponent
         FieldOfView = 70f; AdsFieldOfView = 48f; MinPitch = -70f; MaxPitch = 75f; AimRange = 300f; LookSensitivity = 0.0025f;
         ShoulderHeight = 1.42f;
         ArenaShoulderOffset = 0f; ArenaCameraLift = 0.6f; ArenaPoleLength = 3.1f; ArenaBlend = 0f;
+        MachineBlend = 0f; MachineCameraPosition = default; MachineCameraRotation = Quaternion.Identity; MachineCameraFov = 0f; ViewAspect = 16f / 9f;
         Pole = Entity.Null; Camera = Entity.Null;
     }
 }

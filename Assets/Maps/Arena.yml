@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 24 }
+meta: { format: 3, nextUid: 28 }
 entities:
 - proto: MapSettings
   entities:
@@ -64,6 +64,11 @@ entities:
     - { type: MapName, name: wall2 }
     - { type: Transform, position: [0, 7, 2] }
     - { type: MapBrush, tag: Wall, size: [30, 17, 0.5], color: [0.55, 0.5, 0.45, 1] }
+  - uid: 24
+    components:
+    - { type: MapName, name: consoleBody }
+    - { type: Transform, position: [-16.95, 0.8, -0.8], rotation: [0, 90, 0] }
+    - { type: MapBrush, tag: Cover, size: [2.6, 1.6, 1.2], color: [0.3, 0.3, 0.32, 1], visible: false }
 - proto: MapLane
   entities:
   - uid: 13
@@ -125,3 +130,21 @@ entities:
     components:
     - { type: MapName, name: prop1 }
     - { type: Transform, position: [-5, 7, -2] }
+- proto: MachineConsole
+  entities:
+  - uid: 25
+    components:
+    - { type: MapName, name: console1 }
+    - { type: Transform, position: [-17, 0, -0.8], rotation: [0, 90, 0] }
+- proto: MachineLeverBase
+  entities:
+  - uid: 26
+    components:
+    - { type: MapName, name: console1LeverBase }
+    - { type: Transform, position: [-16.638, 1.384, -1.35], rotation: [53.13, 90, 0], scale: [0.1, 0.1, 0.1] }
+- proto: MachinePlaceholderBox
+  entities:
+  - uid: 27
+    components:
+    - { type: MapName, name: console1Screen }
+    - { type: Transform, position: [-16.654, 1.422, -0.4], rotation: [-36.87, 90, 0], scale: [0.6, 0.36, 0.02] }

@@ -1,0 +1,190 @@
+# A machine console (machine-interaction/DESIGN.md): the frame from Assets/Models/Machines/ConsoleFrame.blend, its
+# slanted panel facing +Z. Alt-click the panel to operate it. Collision is the map's job (an invisible box).
+- type: entity
+  id: MachineConsole
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/console_frame.obj"
+  - type: Machine
+    interactRange: 1.8
+    pickCenter: [0.0, 1.4, 0.35]
+    pickRadius: 0.6
+    panelNormal: [0.0, 0.6, 0.8]
+    panelHalfSize: [0.82, 0.25]
+    controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.32, 0.33, 0.35]
+      colorB: [0.24, 0.24, 0.25]
+      colorC: [0.22, 0.15, 0.09]
+      dirty: 0.15
+      damage: 0.15
+
+# The two halves of Assets/Models/Machines/Lever.blend. It turns about its local X axis at the origin.
+# Modelled about 3.4 units tall: placed at 0.1 scale.
+- type: entity
+  id: MachineLeverBase
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/lever_base.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.07, 0.075, 0.085]
+      colorB: [0.05, 0.05, 0.06]
+      colorC: [0.12, 0.09, 0.06]
+
+# The console's controls, spawned by it. Positions are in the console's space; units are degrees (lever, knob) and m
+# (buttons). The lever and buttons move; the buttons and knob are stand-in boxes.
+- type: entity
+  id: MachineConsoleLever
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/lever_handle.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+  - type: MachineControl
+    id: lever
+    kind: Lever
+    pivot: [0.55, 1.384, 0.362]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.55, 1.534, 0.562]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: -20
+    max: 35
+    damping: 14
+    grabStiffness: 200
+
+- type: entity
+  id: MachineConsoleButton1
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: MachineControl
+    id: button_1
+    kind: Button
+    pivot: [0.02, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.02, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+
+- type: entity
+  id: MachineConsoleButton2
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: MachineControl
+    id: button_2
+    kind: Button
+    pivot: [0.11, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.11, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+
+- type: entity
+  id: MachineConsoleButton3
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: MachineControl
+    id: button_3
+    kind: Button
+    pivot: [0.2, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.2, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+
+- type: entity
+  id: MachineConsoleButton4
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: MachineControl
+    id: button_4
+    kind: Button
+    pivot: [0.29, 1.329, 0.422]
+    axis: [0.0, -0.6, -0.8]
+    handle: [0.29, 1.338, 0.434]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.035
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+
+- type: entity
+  id: MachineConsoleKnob
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.08, 0.08, 0.04]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: MachineControl
+    id: knob
+    kind: Rotary
+    pivot: [0.15, 1.484, 0.312]
+    axis: [0.0, 0.6, 0.8]
+    handle: [0.15, 1.496, 0.328]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    radius: 0.06
+    min: -135
+    max: 135
+    damping: 14
+    grabStiffness: 200
+
+# Stand-in for a doodad that has no model yet: a plain box, sized by its placement's scale (m).
+- type: entity
+  id: MachinePlaceholderBox
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
