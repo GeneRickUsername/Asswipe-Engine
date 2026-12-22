@@ -15,11 +15,12 @@
     panelNormal: [0.0, 0.6, 0.8]
     panelHalfSize: [0.82, 0.25]
     controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob]
-  # Hold buttons 1 and 2 to arm (button 4 disarms), then pull the lever most of the way to fire "vend".
+  # One hand is enough: press button 1, then button 2 to arm (button 4 disarms), then pull the lever to fire "vend".
   - type: Board
     parts:
-    - { id: both, kind: And, in: [key_1, key_2], out: both }
-    - { id: armed, kind: Latch, in: [both, key_4], out: armed }
+    - { id: first, kind: Latch, in: [key_1, key_4], out: first }
+    - { id: second, kind: And, in: [first, key_2], out: second }
+    - { id: armed, kind: Latch, in: [second, key_4], out: armed }
     - { id: boost, kind: Amplifier, in: [lever], value: 2.0, out: boosted }
     - { id: pulled, kind: Comparator, in: [boosted], value: 2.0, out: pulled }
     - { id: go, kind: And, in: [armed, pulled], out: go }

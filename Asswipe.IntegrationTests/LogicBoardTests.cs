@@ -64,8 +64,13 @@ public sealed class LogicBoardTests
 
         board.Step(Levels(("lever", 1.5f)), fired: fired);
         Assert.Empty(fired);
-        board.Step(Levels(("key_1", 1.2f), ("key_2", 1.2f), ("key_4", 0.3f)), fired: fired);
-        board.Step(Levels(("key_1", 0.3f), ("key_2", 0.3f), ("lever", 1.5f)), fired: fired);
+        // One hand: one button at a time, then the lever. Button 2 first does nothing.
+        board.Step(Levels(("key_2", 1.2f)), fired: fired);
+        board.Step(Levels(("lever", 1.5f)), fired: fired);
+        Assert.Empty(fired);
+        board.Step(Levels(("key_1", 1.2f)), fired: fired);
+        board.Step(Levels(("key_2", 1.2f)), fired: fired);
+        board.Step(Levels(("lever", 1.5f)), fired: fired);
         Assert.Equal("vend", Assert.Single(fired).Id);
     }
 }
