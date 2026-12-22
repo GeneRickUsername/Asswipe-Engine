@@ -4,13 +4,14 @@ using Asswipe.Shared.Engine;
 
 namespace Asswipe.Shared.Systems;
 
-/// <summary>Spawns each machine's controls once, and despawns controls whose machine is gone.</summary>
+/// <summary>Spawns each machine's controls and indicators once, and despawns those whose machine is gone.</summary>
 public sealed class MachineControlSpawnSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
     private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent>();
     private static readonly QueryDescription Controls = new QueryDescription().WithAll<MachineControlComponent>();
+    private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly List<Entity> _scratch = new();
 
     public override void RegisterSystem() { }
@@ -35,6 +36,20 @@ public sealed class MachineControlSpawnSystem : EntitySystem
                 control.Get<MachineControlComponent>().Machine = machine;
                 control.Get<MachineControlComponent>().Index = index;
             }
+
+            index = -1;
+            foreach (var id in machine.Get<MachineComponent>().Indicators ?? new List<string>())
+            {
+                index++;
+                var indicator = Proto.SpawnFromPrototype(id);
+                if (!Core.World.IsAlive(indicator) || !indicator.Has<MachineIndicatorComponent>())
+                {
+                    LogWarning($"Machine #{machine.Id}: '{id}' is not an indicator prototype.");
+                    continue;
+                }
+                indicator.Get<MachineIndicatorComponent>().Machine = machine;
+                indicator.Get<MachineIndicatorComponent>().Index = index;
+            }
         }
 
         // Only controls a machine spawned: a free-standing one (Entity.Null) is left alone.
@@ -42,6 +57,11 @@ public sealed class MachineControlSpawnSystem : EntitySystem
         Core.World.Query(in Controls, (Entity e) =>
         {
             var owner = e.Get<MachineControlComponent>().Machine;
+            if (owner != Entity.Null && (!owner.IsAlive() || !owner.Has<MachineComponent>())) _scratch.Add(e);
+        });
+        Core.World.Query(in Indicators, (Entity e) =>
+        {
+            var owner = e.Get<MachineIndicatorComponent>().Machine;
             if (owner != Entity.Null && (!owner.IsAlive() || !owner.Has<MachineComponent>())) _scratch.Add(e);
         });
         foreach (var e in _scratch) DespawnEntity(e);

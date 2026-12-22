@@ -14,6 +14,7 @@
     panelNormal: [0.0, 0.0, 1.0]
     panelHalfSize: [0.4, 0.25]
     controls: [VendKeyA, VendKeyB, VendCoinLever]
+    indicators: [VendPaidLamp]
   - type: Vending
     tray: [0.0, 0.5, 0.38]
     slots:
@@ -178,3 +179,25 @@
   - type: LoadMesh
     meshPath: "Assets/Models/cube.obj"
   - type: FloorItem
+
+# Lit while a coin is in.
+- type: entity
+  id: VendPaidLamp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.035, 0.035, 0.02]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: paid
+    pivot: [-0.07, 1.35, 0.31]
+    mountDegrees: [0.0, 0.0, 0.0]
+    onColor: [0.1, 1.0, 0.15]

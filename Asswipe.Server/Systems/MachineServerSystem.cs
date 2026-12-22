@@ -35,6 +35,7 @@ public sealed class MachineServerSystem : EntitySystem
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly List<Entity> _scratch = new();
     private readonly Dictionary<Entity, double> _changed = new();
+    private readonly Dictionary<Entity, (int Version, double At)> _shown = new();
 
     /// <summary>A sold item is streamed to clients like any other entity.</summary>
     [Event]
@@ -85,6 +86,13 @@ public sealed class MachineServerSystem : EntitySystem
         Core.World.Query(in Machines, (Entity e) => _scratch.Add(e));
         foreach (var machine in _scratch)
         {
+            if (machine.Has<MachineIndicatorStateComponent>())
+            {
+                int version = machine.Get<MachineIndicatorStateComponent>().Version;
+                if (!_shown.TryGetValue(machine, out var last) || last.Version != version) _shown[machine] = last = (version, now);
+                if (now - last.At < Resend) _dirty.MarkDirty<MachineIndicatorStateComponent>(machine);
+            }
+
             int count = machine.Get<MachineComponent>().Controls?.Count ?? 0;
             if (count == 0) continue;
             if (!machine.Has<MachineStateComponent>())

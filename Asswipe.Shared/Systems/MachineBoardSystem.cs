@@ -24,6 +24,8 @@ public sealed class MachineBoardSystem : EntitySystem
     private readonly Dictionary<Entity, Dictionary<string, float>> _inputs = new();
     private readonly List<(string Net, float Level, float Previous)> _changed = new();
     private readonly List<BoardPart> _fired = new();
+    private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
+    private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
     private float _pending;
 
     public override void RegisterSystem() { }
@@ -47,6 +49,13 @@ public sealed class MachineBoardSystem : EntitySystem
             levels[output.Pin] = levels.TryGetValue(output.Pin, out float other) ? MathF.Max(other, level) : level;
         });
 
+        _nets.Clear();
+        Core.World.Query(in Indicators, (Entity e) =>
+        {
+            var indicator = e.Get<MachineIndicatorComponent>();
+            if (indicator.Machine != Entity.Null) _nets[(indicator.Machine, indicator.Index)] = indicator.Net;
+        });
+
         _scratch.Clear();
         Core.World.Query(in Boards, (Entity e) => _scratch.Add(e));
         foreach (var machine in _scratch)
@@ -64,6 +73,8 @@ public sealed class MachineBoardSystem : EntitySystem
             _fired.Clear();
             logic.Step(_inputs.GetValueOrDefault(machine) ?? new Dictionary<string, float>(), _changed, _fired);
 
+            ShowLevels(machine, logic);
+
             foreach (var (net, level, previous) in _changed)
             {
                 var ev = new PinChangedEvent { Net = net, Level = level, Previous = previous };
@@ -76,6 +87,24 @@ public sealed class MachineBoardSystem : EntitySystem
                 var ev = new ActuatorFiredEvent { Id = part.Id, Operator = machine.Get<MachineComponent>().Operator };
                 RaiseLocalEvent(machine, ref ev, broadcast: true);
             }
+        }
+    }
+
+    /// <summary>Puts the levels the machine's indicators watch where they (and clients) can read them.</summary>
+    private void ShowLevels(Entity machine, LogicBoard logic)
+    {
+        var indicators = machine.Get<MachineComponent>().Indicators;
+        if (indicators == null || indicators.Count == 0) return;
+        if (!machine.Has<MachineIndicatorStateComponent>())
+            AddComponent(machine, new MachineIndicatorStateComponent { Levels = new List<float>(new float[indicators.Count]) });
+        ref var state = ref machine.Get<MachineIndicatorStateComponent>();
+        for (int i = 0; i < indicators.Count && i < state.Levels.Count; i++)
+        {
+            if (!_nets.TryGetValue((machine, i), out var net)) continue;
+            float level = logic.Level(net);
+            if (MathF.Abs(state.Levels[i] - level) < 1e-3f) continue;
+            state.Levels[i] = level;
+            state.Version++;
         }
     }
 }
