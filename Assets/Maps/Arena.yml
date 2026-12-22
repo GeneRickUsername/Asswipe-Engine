@@ -20,7 +20,7 @@ geometry:
 - { id: "pitWall", tag: Wall, position: [42.25, 2, 0], rotation: [0, 0, 0], size: [0.5, 4, 20], color: [0.55, 0.5, 0.45, 1], collide: true, visible: true }
 - { id: "wall1", tag: Wall, position: [-2, 7, 5], rotation: [0, 0, 0], size: [30, 17, 0.5], color: [0.55, 0.5, 0.45, 1], collide: true, visible: true }
 - { id: "wall2", tag: Wall, position: [0, 7, 2], rotation: [0, 0, 0], size: [30, 17, 0.5], color: [0.55, 0.5, 0.45, 1], collide: true, visible: true }
-- { id: "consoleBody", tag: Cover, position: [-17, 0.78, -0.8], rotation: [0, 90, 0], size: [0.94, 1.56, 0.32], color: [0.3, 0.3, 0.32, 1], collide: true, visible: false }
+- { id: "consoleBody", tag: Cover, position: [-16.95, 0.8, -0.8], rotation: [0, 90, 0], size: [2.6, 1.6, 1.2], color: [0.3, 0.3, 0.32, 1], collide: true, visible: false }
 lanes:
 - { id: "main", position: [2, 0, 4.6], yaw: 0, laneCount: 3, laneWidth: 1.3, halfLength: 8, endMin: Arena, endMax: Arena }
 zones:
@@ -37,6 +37,46 @@ props:
   position: [-17, 0, -0.8]
   rotation: [0, 90, 0]
   scale: [1, 1, 1]
+- id: "console1LeverBase"
+  proto: "MachineLeverBase"
+  position: [-16.638, 1.384, -1.35]
+  rotation: [53.13, 90, 0]
+  scale: [0.1, 0.1, 0.1]
+- id: "console1Lever"
+  proto: "MachineLeverHandle"
+  position: [-16.638, 1.384, -1.35]
+  rotation: [53.13, 90, 0]
+  scale: [0.1, 0.1, 0.1]
+- id: "console1Screen"
+  proto: "MachinePlaceholderBox"
+  position: [-16.654, 1.422, -0.4]
+  rotation: [-36.87, 90, 0]
+  scale: [0.6, 0.36, 0.02]
+- id: "console1Button1"
+  proto: "MachinePlaceholderBox"
+  position: [-16.578, 1.329, -0.82]
+  rotation: [-36.87, 90, 0]
+  scale: [0.05, 0.05, 0.03]
+- id: "console1Button2"
+  proto: "MachinePlaceholderBox"
+  position: [-16.578, 1.329, -0.91]
+  rotation: [-36.87, 90, 0]
+  scale: [0.05, 0.05, 0.03]
+- id: "console1Button3"
+  proto: "MachinePlaceholderBox"
+  position: [-16.578, 1.329, -1.0]
+  rotation: [-36.87, 90, 0]
+  scale: [0.05, 0.05, 0.03]
+- id: "console1Button4"
+  proto: "MachinePlaceholderBox"
+  position: [-16.578, 1.329, -1.09]
+  rotation: [-36.87, 90, 0]
+  scale: [0.05, 0.05, 0.03]
+- id: "console1Knob"
+  proto: "MachinePlaceholderBox"
+  position: [-16.688, 1.484, -0.95]
+  rotation: [-36.87, 90, 0]
+  scale: [0.08, 0.08, 0.04]
 - id: "sun"
   proto: "LightSun"
   position: [0, 20, 0]
