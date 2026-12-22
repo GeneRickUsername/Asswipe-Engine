@@ -15,6 +15,12 @@ public struct MachineComponent : IComponent
     /// <summary>Where Alt-click aims, machine-local (the middle of the control panel), and how near (m) the cursor's line must pass.</summary>
     public Vector3 PickCenter;
     public float PickRadius;
+    /// <summary>Operating camera: the way the panel faces (machine-local, towards the player) and half its width and height (m).
+    /// The panel is centred on <see cref="PickCenter"/>.</summary>
+    public Vector3 PanelNormal;
+    public Vector2 PanelHalfSize;
+    /// <summary>Operating camera: vertical field of view (degrees) and the air left around the panel (1.15 = 15 percent).</summary>
+    public float ViewFov, FrameMargin;
     /// <summary>One operator at a time.</summary>
     public bool Exclusive;
 
@@ -26,6 +32,10 @@ public struct MachineComponent : IComponent
         InteractRange = 1.8f;
         PickCenter = new Vector3(0f, 1.2f, 0f);
         PickRadius = 0.6f;
+        PanelNormal = Vector3.UnitZ;
+        PanelHalfSize = new Vector2(0.45f, 0.4f);
+        ViewFov = 48f;
+        FrameMargin = 1.15f;
         Exclusive = true;
         Operator = Entity.Null;
     }
