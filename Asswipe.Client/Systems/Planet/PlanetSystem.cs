@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Graphics;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
@@ -85,7 +86,7 @@ public sealed partial class PlanetSystem : EntitySystem
         var materialComp = new MaterialComponent
         {
             DescriptorSetPrototype = new ProtoId<DescriptorSetPrototype>("terrainMaterial"),
-            ResourcePaths = new string[]
+            ResourcePaths = new List<string>
             {
                 $"Planet_{entity.Id}_ErodedHeight.hdr",
                 "TerrainInstanceSSBO",

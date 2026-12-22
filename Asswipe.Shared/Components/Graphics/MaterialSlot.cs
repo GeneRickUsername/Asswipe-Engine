@@ -1,6 +1,6 @@
 ﻿using System.Numerics;
 
-namespace Asswipe.Client.Components.Graphics;
+namespace Asswipe.Shared.Components.Graphics;
 
 /// <summary>
 /// One material slot of a mesh. Triangles pick a slot through UV1.x; the shader resolves the surface type and blends
