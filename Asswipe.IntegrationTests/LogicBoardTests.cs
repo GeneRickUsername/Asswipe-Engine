@@ -117,4 +117,23 @@ public sealed class LogicBoardTests
         board.Step(Levels(("lever", 1.5f)), fired: fired);
         Assert.Equal("vend", Assert.Single(fired).Id);
     }
+
+    [Fact]
+    public void ASavedBoardLoadsBackAsItWas()
+    {
+        var prototypes = new Core().PrototypeManager;
+        prototypes.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
+        var console = prototypes.TryGetEntityPrototype("MachineConsole")!;
+        Assert.True(prototypes.TryCreateComponent("Board", console.Components["Board"], "test", out var built));
+        string saved = BoardYaml.Write(((BoardComponent)built!).Parts);
+
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(folder, "Saved.yml"),
+            "- type: entity\n  id: SavedBoard\n  components:\n" + saved);
+        prototypes.LoadPrototypesFromDirectory(folder);
+        var copy = prototypes.TryGetEntityPrototype("SavedBoard")!;
+        Assert.True(prototypes.TryCreateComponent("Board", copy.Components["Board"], "test", out var again));
+
+        Assert.Equal(saved, BoardYaml.Write(((BoardComponent)again!).Parts));
+    }
 }
