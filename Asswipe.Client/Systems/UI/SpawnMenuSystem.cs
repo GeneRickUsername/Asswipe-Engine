@@ -3,6 +3,9 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Admin;
+using Asswipe.Shared.Network.Messages;
+using LiteNetLib;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.Machines;
 using Asswipe.Client.Systems.UI.DevTools;
@@ -19,13 +22,15 @@ namespace Asswipe.Client.Systems.UI;
 
 /// <summary>
 /// The entity spawn menu (F7 or <c>spawnmenu</c>): every entity prototype with its icon, searchable. Picking one closes
-/// the menu; each left click then puts one in the world, until right click or Escape. Offline only.
+/// the menu; each left click then puts one in the world, until right click or Escape. Admins only: on a server the
+/// server does the spawning.
 /// </summary>
 public sealed class SpawnMenuSystem : EntitySystem
 {
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private ClientNetworkManager _network = default!;
+    [Dependency] private AdminSystem _admin = default!;
 
     private const string Screen = "SpawnMenu";
     private const int Columns = 8, Rows = 5;
@@ -44,7 +49,12 @@ public sealed class SpawnMenuSystem : EntitySystem
     public override void RegisterSystem() =>
         _console.Commands.Register("spawnmenu", "spawnmenu", "Open or close the entity spawn menu (also F7).", _ => Toggle());
 
-    private void Toggle() => _screens.Show(_screens.CurrentScreen == Screen ? string.Empty : Screen);
+    private void Toggle()
+    {
+        if (_screens.CurrentScreen == Screen) _screens.Show(string.Empty);
+        else if (_admin.IsAdmin) _screens.Show(Screen);
+        else LogWarning("The spawn menu is for admins (adminlogin <password>).");
+    }
 
     [Event]
     public void OnClick(ref WidgetClickedEvent ev)
@@ -132,13 +142,21 @@ public sealed class SpawnMenuSystem : EntitySystem
 
         if (Input.IsKeyPressedRaw(Key.Escape) || Input.IsMouseButtonPressed(MouseButton.Right)) { _placing = string.Empty; return; }
         if (!Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseCapturedByUi || Input.IsGameplayBlockedByUi) return;
-        if (_network.IsConnected) { LogWarning("The spawn menu only spawns offline."); _placing = string.Empty; return; }
         if (!EditorViewport.TryMouseRay(out var origin, out var direction)) return;
 
         // Onto the floor the player stands on (else y = 0).
         double floor = player != Entity.Null ? player.Get<TransformComponent>().Position.Y : 0.0;
         double t = Math.Abs(direction.Y) > 1e-4f ? (floor - origin.Y) / direction.Y : -1.0;
         if (t <= 0.0 || t > 200.0) return;
+        if (_network.IsConnected)
+        {
+            if (_network.Connection.ServerPeer is { } peer)
+                Core.NetworkMessageManager.SendMessage(peer, new AdminSpawnMessage
+                {
+                    Prototype = _placing, X = (float)(origin.X + direction.X * t), Y = (float)floor, Z = (float)(origin.Z + direction.Z * t)
+                }, DeliveryMethod.ReliableOrdered);
+            return;
+        }
         var point = new List<object> { origin.X + direction.X * t, floor, origin.Z + direction.Z * t };
 
         var entity = Core.SpawnFromPrototype(_placing, new Dictionary<Type, Dictionary<string, object>>

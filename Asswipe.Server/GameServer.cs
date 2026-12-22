@@ -16,6 +16,8 @@ public class GameServer : EngineClass
     public string MapId { get; }
 
     public const string DefaultMap = "Arena";
+    /// <summary>The environment variable holding the admin password; unset = no admins.</summary>
+    public const string AdminPasswordVariable = "ASSWIPE_ADMIN_PASSWORD";
 
     /// <param name="mapId">Map in Assets/Maps (file name without extension) or a path.</param>
     public GameServer(string mapId = DefaultMap)
@@ -25,6 +27,7 @@ public class GameServer : EngineClass
         Core.NetworkDirtyManager.IsServer = true; // component dirtying only replicates on the server
         EntityManager = new ServerEntityManager();
         NetworkManager = new ServerNetworkManager();
+        NetworkManager.Admins = new Asswipe.Shared.Network.AdminGate(Environment.GetEnvironmentVariable(AdminPasswordVariable));
         Core.RegisterSystems();
         IoCManager.InjectAllRegistered();
         Core.Initialize();

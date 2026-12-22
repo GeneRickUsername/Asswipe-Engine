@@ -25,6 +25,8 @@ public class ServerNetworkManager : EngineClass
 
     // Arch World reference (injected or assigned during server initialization)
     private NetManager? _netServer;
+    /// <summary>The admin password check; set from the command line or environment before <see cref="Start"/>.</summary>
+    public AdminGate Admins { get; set; } = new(null);
     private const int Port = 7777;
     private const string AppConnectionKey = "AsswipeEngine_Key";
 
@@ -97,6 +99,8 @@ public class ServerNetworkManager : EngineClass
         _message.Subscribe<PlayerInputMessage>(OnPlayerInput);
         _message.Subscribe<ParryContactMessage>(OnParryContact);
         _message.Subscribe<MachineInputMessage>(OnMachineInput);
+        _message.Subscribe<AdminLoginMessage>(OnAdminLogin);
+        _message.Subscribe<AdminSpawnMessage>(OnAdminSpawn);
 
         // 5. Handle LAN server discovery broadcasts
         listener.NetworkReceiveUnconnectedEvent += (remoteEndPoint, reader, messageType) =>
@@ -173,6 +177,30 @@ public class ServerNetworkManager : EngineClass
     {
         if (peer == null || !_sessions.TryGetValue(peer, out var session) || !session.PlayerEntity.IsAlive()) return;
         _core.SystemRegistry.GetSystem<Systems.MachineServerSystem>().Receive(session.PlayerEntity, input);
+    }
+
+    private void OnAdminLogin(NetPeer? peer, AdminLoginMessage login)
+    {
+        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
+        session.IsAdmin = Admins.TryLogin(peer.Address.ToString(), login.Password);
+        LogInfo($"Admin login from {peer.Address}: {(session.IsAdmin ? "accepted" : "refused")}.");
+        _message.SendMessage(_netServer!, peer, new AdminStatusMessage { Admin = session.IsAdmin }, DeliveryMethod.ReliableOrdered);
+    }
+
+    private void OnAdminSpawn(NetPeer? peer, AdminSpawnMessage spawn)
+    {
+        if (peer == null || !_sessions.TryGetValue(peer, out var session)) return;
+        if (!session.IsAdmin) { LogWarning($"Spawn refused: {peer.Address} is not an admin."); return; }
+        var at = new System.Numerics.Vector3(spawn.X, spawn.Y, spawn.Z);
+        if (!float.IsFinite(at.X) || !float.IsFinite(at.Y) || !float.IsFinite(at.Z)) return;
+        if (string.IsNullOrEmpty(spawn.Prototype) || _proto.TryGetEntityPrototype(spawn.Prototype) is not { } prototype) return;
+        if (prototype.Components.ContainsKey("CombatMovement"))
+        {
+            var character = _maps.SpawnCharacter(spawn.Prototype, at, 0f, playerControlled: false);
+            if (character.IsAlive()) _entity.RegisterReplicated(character);
+        }
+        else _entity.SpawnReplicated(_core.World, spawn.Prototype, at);
+        LogInfo($"Admin {peer.Address} spawned '{spawn.Prototype}' at {at}.");
     }
 
     /// <summary>

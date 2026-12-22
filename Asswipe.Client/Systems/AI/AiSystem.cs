@@ -59,7 +59,8 @@ public sealed class AiSystem : EntitySystem
     public float EyeHeight = 1.6f;
     public float ChestHeight = 1.2f;
 
-    private readonly QueryDescription _brains = new QueryDescription().WithAll<AiComponent, CombatMovementComponent, TransformComponent>();
+    private readonly QueryDescription _brains = new QueryDescription().WithAll<AiComponent, CombatMovementComponent, TransformComponent>()
+        .WithNone<Asswipe.Shared.Components.PossessedComponent>();
     private readonly QueryDescription _characters = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
     private readonly List<Entity> _list = new();
     private readonly List<(Entity E, Vector3D<double> Pos, int Team, bool Alive, bool Down)> _all = new();

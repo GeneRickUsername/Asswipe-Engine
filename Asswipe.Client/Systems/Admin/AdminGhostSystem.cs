@@ -9,6 +9,10 @@ using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
@@ -21,8 +25,9 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Admin;
 
 /// <summary>
-/// The <c>aghost</c> and <c>respawn</c> commands. The ghost flies with the fly camera's controls; its hands use the
-/// ordinary Alt-click pickup and drop (with reach to anywhere) and B opens its bag. Offline only.
+/// Who the player is: the <c>ghost</c>, <c>aghost</c>, <c>possess</c> and <c>respawn</c> commands. Ghosts fly with the
+/// fly camera's controls; the admin ghost's hands use the ordinary Alt-click pickup and drop (with reach to anywhere)
+/// and B opens its bag. Leaving a body leaves it in the world; becoming something else deletes the ghost. Offline only.
 /// </summary>
 public sealed class AdminGhostSystem : EntitySystem
 {
@@ -33,47 +38,79 @@ public sealed class AdminGhostSystem : EntitySystem
     [Dependency] private CombatCameraSystem _combatCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private AdminSystem _admin = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 5; // after the fly camera has moved
 
-    private static readonly QueryDescription Ghosts = new QueryDescription().WithAll<AdminGhostComponent, TransformComponent>();
+    private static readonly QueryDescription Ghosts = new QueryDescription().WithAll<GhostComponent, TransformComponent>();
+    private static readonly QueryDescription AdminGhosts = new QueryDescription().WithAll<AdminGhostComponent, TransformComponent>();
+    private static readonly QueryDescription Possessed = new QueryDescription().WithAll<PossessedComponent>();
+    private static readonly QueryDescription Targets = new QueryDescription()
+        .WithAll<SpawnedFromComponent, TransformComponent>()
+        .WithNone<NotPossessableComponent, GhostComponent, ParentComponent, StoredMeshComponent>();
+
+    /// <summary>How near (m) the middle of the view must pass to something to possess it.</summary>
+    public const float PossessRadius = 0.8f;
+    private const float OrbitDistance = 2.5f;
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
     private static readonly QueryDescription Cameras = new QueryDescription().WithAll<CameraComponent>();
 
     private readonly List<Entity> _suspended = new();
     private bool _altFreed;
     private object? _map;
+    private Entity _body = Entity.Null, _orbit = Entity.Null;
+    private bool _diedInIt, _wasAdmin;
+    private float _yaw, _pitch;
+    private Vector3D<double> _lastSeen;
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("aghost", "aghost", "Leave your body as an admin ghost: fly, reach anything, carry a 10x10 bag.", BecomeGhost);
+        _console.Commands.Register("ghost", "ghost", "Leave your body as a ghost: fly and look.", ctx => BecomeGhost(ctx, admin: false));
+        _console.Commands.Register("aghost", "aghost", "Admins: become a ghost with hands (reach anything) and a 10x10 bag.", ctx => BecomeGhost(ctx, admin: true));
+        _console.Commands.Register("possess", "possess", "As a ghost: take control of what is in the middle of your view.", Possess);
         _console.Commands.Register("respawn", "respawn", "Come back as a human body at the map's player spawn.", Respawn);
     }
 
-    /// <summary>The ghost, or <see cref="Entity.Null"/>.</summary>
+    /// <summary>The admin ghost, or <see cref="Entity.Null"/>.</summary>
     public static Entity Find(World world)
+    {
+        var found = Entity.Null;
+        world.Query(in AdminGhosts, (Entity e) => found = e);
+        return found;
+    }
+
+    /// <summary>The ghost of either kind, or <see cref="Entity.Null"/>.</summary>
+    public static Entity FindGhost(World world)
     {
         var found = Entity.Null;
         world.Query(in Ghosts, (Entity e) => found = e);
         return found;
     }
 
-    private void BecomeGhost(ConsoleContext ctx)
+    private void BecomeGhost(ConsoleContext ctx, bool admin)
     {
-        if (_network.IsConnected) { ctx.Error("The admin ghost only works offline."); return; }
-        if (Find(Core.World) != Entity.Null) { ctx.Error("You are already a ghost."); return; }
+        if (admin && !_admin.IsAdmin) { ctx.Error("Admins only (adminlogin)."); return; }
+        if (_network.IsConnected) { ctx.Error("Ghosts only work offline for now."); return; }
+        var old = FindGhost(Core.World);
+        if (old != Entity.Null && old.Has<AdminGhostComponent>() == admin) { ctx.Error("You already are one."); return; }
+        if (!Haunt(admin, out var error)) { ctx.Error(error); return; }
+        ctx.Success(admin
+            ? "You are an admin ghost. Fly with the movement keys, hold Alt for the mouse (click to take or drop), B for the bag."
+            : "You are a ghost. Fly with the movement keys.");
+    }
 
-        // Start where the view is.
-        var at = new TransformComponent { Position = new Vector3D<double>(0, 2, 0), Rotation = Quaternion.Identity };
-        Core.World.Query(in Cameras, (Entity e, ref CameraComponent c) =>
-        {
-            if (c.IsActive && e.Has<TransformComponent>()) at = e.Get<TransformComponent>();
-        });
+    /// <summary>Leaves whatever the player is now for a new ghost where the view is.</summary>
+    private bool Haunt(bool admin, out string error)
+    {
+        error = string.Empty;
+        var at = View();
+        var old = FindGhost(Core.World);
+        if (old != Entity.Null) Dissolve(old);
         ReleaseBody();
         _aimCamera.Disable();
         _combatCamera.Deactivate();
-        _suspended.Clear();
+        // Cameras already set aside stay remembered.
         Core.World.Query(in Cameras, (Entity e, ref CameraComponent c) =>
         {
             if (!c.IsActive) return;
@@ -81,10 +118,28 @@ public sealed class AdminGhostSystem : EntitySystem
             _suspended.Add(e);
         });
 
-        var ghost = Proto.SpawnFromPrototype("AdminGhost");
-        if (ghost == Entity.Null) { RestoreCameras(); ctx.Error("No 'AdminGhost' prototype."); return; }
+        var ghost = Proto.SpawnFromPrototype(admin ? "AdminGhost" : "Ghost");
+        if (ghost == Entity.Null) { RestoreCameras(); error = "The ghost prototype is missing."; return false; }
         Move(ghost, at.Position, at.Rotation);
+        if (admin) GiveHands(ghost);
+        _altFreed = false;
+        _map = _maps.Current;
+        Input.SetCursorMode(EngineCursorMode.Raw);
+        return true;
+    }
 
+    private TransformComponent View()
+    {
+        var at = new TransformComponent { Position = new Vector3D<double>(0, 2, 0), Rotation = Quaternion.Identity };
+        Core.World.Query(in Cameras, (Entity e, ref CameraComponent c) =>
+        {
+            if (c.IsActive && e.Has<TransformComponent>()) at = e.Get<TransformComponent>();
+        });
+        return at;
+    }
+
+    private void GiveHands(Entity ghost)
+    {
         var parts = new AdminGhostComponent
         {
             Bag = Proto.SpawnFromPrototype("AdminGhostBag")
@@ -103,10 +158,73 @@ public sealed class AdminGhostSystem : EntitySystem
         AddComponent(ghost, hands);
         AddComponent(ghost, new HandsComponent { Hands = new[] { hands.RightHand, hands.LeftHand } });
         AddComponent(ghost, new ActiveHandComponent { Hand = hands.RightHand });
-        _altFreed = false;
+    }
+
+    private void Possess(ConsoleContext ctx)
+    {
+        if (_network.IsConnected) { ctx.Error("Possession only works offline for now."); return; }
+        var ghost = FindGhost(Core.World);
+        if (ghost == Entity.Null) { ctx.Error("Become a ghost first (ghost)."); return; }
+
+        var eye = ghost.Get<TransformComponent>();
+        Vector3 forward = Vector3.Transform(-Vector3.UnitZ, eye.Rotation);
+        var target = Entity.Null;
+        float best = PossessRadius;
+        Core.World.Query(in Targets, (Entity e, ref TransformComponent t) =>
+        {
+            var middle = e.Has<CombatMovementComponent>() ? t.Position + new Vector3D<double>(0, 0.9, 0) : t.Position;
+            Vector3 rel = (middle - eye.Position).ToFloat();
+            if (Vector3.Dot(rel, forward) <= 0f) return;
+            float miss = Vector3.Cross(forward, rel).Length();
+            if (miss < best) (target, best) = (e, miss);
+        });
+        if (target == Entity.Null) { ctx.Error("Nothing in the middle of your view to possess."); return; }
+
+        _wasAdmin = ghost.Has<AdminGhostComponent>();
+        Dissolve(ghost);
+        AddComponent(target, new PossessedComponent());
+        _body = target;
+        _diedInIt = Dead(target);
         _map = _maps.Current;
+        _lastSeen = target.Get<TransformComponent>().Position;
+        var name = target.Get<SpawnedFromComponent>().Prototype;
+
+        if (target.Has<CombatMovementComponent>())
+        {
+            ref var movement = ref target.Get<CombatMovementComponent>();
+            movement.PlayerControlled = true;
+            movement.Intent = default;
+            RestoreCameras();
+            if (target.Has<CharacterRigComponent>()) _aimCamera.Enable();
+            else if (!_combatCamera.IsActive && !_combatCamera.Activate(out var error)) ctx.Error(error);
+        }
+        else
+        {
+            // Nothing to walk with or see through: a camera circles it.
+            _orbit = Proto.SpawnFromPrototype("PossessCamera");
+            (_yaw, _pitch) = (0f, -0.3f);
+            Orbit();
+        }
         Input.SetCursorMode(EngineCursorMode.Raw);
-        ctx.Success("You are a ghost. Fly with the movement keys, hold Alt for the mouse (click to take or drop), B for the bag.");
+        ctx.Success($"You are now {name}. Type ghost or aghost to leave it.");
+    }
+
+    private static bool Dead(Entity e) =>
+        e.Has<DeadComponent>() || e.Has<HitReactionComponent>() && e.Get<HitReactionComponent>().Dead;
+
+    private void Orbit()
+    {
+        if (!_orbit.IsAlive() || !_body.IsAlive()) return;
+        if (Input.CursorMode == EngineCursorMode.Raw)
+        {
+            _yaw -= Input.MouseDelta.X * 0.003f;
+            _pitch = Math.Clamp(_pitch - Input.MouseDelta.Y * 0.003f, -1.4f, 1.4f);
+        }
+        var turn = Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0f);
+        // Where it is in the world, even if something is holding it.
+        var t = _body.Get<TransformComponent>();
+        var at = _body.Has<ParentComponent>() ? t.WorldMatrix.GetTranslation() : t.Position;
+        Move(_orbit, at - (Vector3.Transform(-Vector3.UnitZ, turn) * -OrbitDistance).ToDouble(), turn);
     }
 
     private void Respawn(ConsoleContext ctx)
@@ -114,7 +232,7 @@ public sealed class AdminGhostSystem : EntitySystem
         if (_network.IsConnected) { ctx.Error("Respawn only works offline."); return; }
         if (_maps.Current == null) { ctx.Error("No map is loaded."); return; }
 
-        var ghost = Find(Core.World);
+        var ghost = FindGhost(Core.World);
         if (ghost != Entity.Null) Dissolve(ghost);
         ReleaseBody();
         _aimCamera.Disable();
@@ -126,12 +244,20 @@ public sealed class AdminGhostSystem : EntitySystem
     /// <summary>Whatever body is being steered stays where it is, unsteered.</summary>
     private void ReleaseBody()
     {
+        var possessed = new List<Entity>();
+        Core.World.Query(in Possessed, (Entity e) => possessed.Add(e));
+        foreach (var e in possessed) RemoveComponent<PossessedComponent>(e);
+        _body = Entity.Null;
+        if (_orbit != Entity.Null && _orbit.IsAlive()) DespawnEntity(_orbit);
+        _orbit = Entity.Null;
+
         Core.World.Query(in Bodies, (Entity e) =>
         {
             ref var movement = ref e.Get<CombatMovementComponent>();
             if (!movement.PlayerControlled) return;
             movement.PlayerControlled = false;
             movement.Intent = default;
+            if (e.Has<CombatActionComponent>()) e.Get<CombatActionComponent>().Intent = default;
         });
     }
 
@@ -144,6 +270,11 @@ public sealed class AdminGhostSystem : EntitySystem
 
     private void Dissolve(Entity ghost)
     {
+        if (!ghost.Has<AdminGhostComponent>())
+        {
+            DespawnEntity(ghost);
+            return;
+        }
         var parts = ghost.Get<AdminGhostComponent>();
         var hands = ghost.Get<GhostHandsComponent>();
         var position = ghost.Get<TransformComponent>().Position;
@@ -162,9 +293,31 @@ public sealed class AdminGhostSystem : EntitySystem
             DespawnEntity(e);
     }
 
+    /// <summary>While in a body: follow it, and be thrown out as a ghost if it dies or is destroyed.</summary>
+    private void Inhabit()
+    {
+        if (!ReferenceEquals(_map, _maps.Current))
+        {
+            ReleaseBody();
+            RestoreCameras();
+            return;
+        }
+        if (!_body.IsAlive() || !_diedInIt && Dead(_body))
+        {
+            // The camera is gone with the body; start the ghost where it was last seen.
+            var last = _lastSeen;
+            if (Haunt(_wasAdmin, out var error)) Move(FindGhost(Core.World), last + new Vector3D<double>(0, 1.5, 0), Quaternion.Identity);
+            else LogWarning(error);
+            return;
+        }
+        _lastSeen = _body.Get<TransformComponent>().Position;
+        Orbit();
+    }
+
     public override void Update(float deltaTime)
     {
-        var ghost = Find(Core.World);
+        if (_body != Entity.Null) Inhabit();
+        var ghost = FindGhost(Core.World);
         if (ghost == Entity.Null) return;
         if (!ReferenceEquals(_map, _maps.Current))
         {
@@ -174,6 +327,7 @@ public sealed class AdminGhostSystem : EntitySystem
             return;
         }
 
+        if (!ghost.Has<AdminGhostComponent>()) return;
         var parts = ghost.Get<AdminGhostComponent>();
         var eye = ghost.Get<TransformComponent>();
         // Holding Interact (Alt) lends the mouse to the cursor, so things can be clicked without stopping to unlock it.

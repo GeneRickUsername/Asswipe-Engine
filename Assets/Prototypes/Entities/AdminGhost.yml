@@ -11,6 +11,7 @@
     farClip: 10000
     isActive: true
   - type: Player
+  - type: Ghost
   - type: AdminGhost
   - type: HandRig
     reach: 100000
@@ -21,6 +22,7 @@
 - type: entity
   id: AdminGhostGlove
   components:
+  - type: NotPossessable
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.07, 0.035, 0.11]
@@ -36,6 +38,7 @@
 - type: entity
   id: AdminGhostBag
   components:
+  - type: NotPossessable
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
@@ -44,3 +47,32 @@
     height: 10
     openSize: Small
     isOpen: false
+
+# The plain ghost (the ghost command): it can fly and look, not touch.
+- type: entity
+  id: Ghost
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Camera
+    fieldOfView: 60.0
+    nearClip: 0.1
+    farClip: 10000
+    isActive: true
+  - type: Player
+  - type: Ghost
+
+# Circles a possessed thing that has no way of its own to see (AdminGhostSystem).
+- type: entity
+  id: PossessCamera
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Camera
+    fieldOfView: 60.0
+    nearClip: 0.05
+    farClip: 10000
+    isActive: true
