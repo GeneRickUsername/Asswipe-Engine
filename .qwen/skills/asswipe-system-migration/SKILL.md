@@ -1,6 +1,6 @@
 ---
 name: "asswipe-system-migration"
-description: "Safe step-by-step workflow for refactoring and splitting large (700+ line or multi-partial) systems and bloated components in Asswipe Engine into focused components, standalone systems, and targeted EventBus.Raise handlers without breaking runtime behavior."
+description: "Safe step-by-step workflow for refactoring and splitting large (700+ line, or multi-partial with files over 300 lines) systems and bloated components in Asswipe Engine into focused components, standalone systems, and targeted EventBus.Raise handlers without breaking runtime behavior."
 ---
 
 # Asswipe Engine System Migration
@@ -29,6 +29,7 @@ Use this skill only when decomposing an existing large system, `partial`-file cl
 
 ### 4. Remove Dead State & Verify
 - Delete fields from the old mega-component once no system reads or writes them.
+- Keep any remaining `partial` file to 300 lines or fewer.
 - Delete emptied `partial` files and consolidate any leftover per-rig caches with proper entity-lifetime cleanup.
 - Run the integration tests (`dotnet test Asswipe.IntegrationTests/Asswipe.IntegrationTests.csproj`) instead of launching the game, taking screenshots, or writing a custom harness. If they cannot run, say the change is untested.
 - Confirm:

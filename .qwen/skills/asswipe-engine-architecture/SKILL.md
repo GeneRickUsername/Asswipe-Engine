@@ -1,6 +1,6 @@
 ---
 name: "asswipe-engine-architecture"
-description: "Core authoring conventions for Asswipe Engine (C#, Arch ECS, BepuPhysics). Enforces component-first decomposition, small single-purpose systems (no 700+ line or sprawling partial files), targeted EventBus.Raise events, cancellable event structs, and clean animation/physics boundaries."
+description: "Core authoring conventions for Asswipe Engine (C#, Arch ECS, BepuPhysics). Enforces component-first decomposition, small single-purpose systems (no 700+ line files, no partial-class file over 300 lines), targeted EventBus.Raise events, cancellable event structs, and clean animation/physics boundaries."
 ---
 
 # Asswipe Engine Architecture
@@ -14,7 +14,7 @@ Use this skill whenever creating, editing, or reviewing components, systems, eve
    - Keep components pure data structs where possible so ECS queries stay narrow and composable.
 
 2. **Keep systems small and cohesive**
-   - Avoid growing any system past ~700 lines or scattering one god-system across multiple `partial` files. The `partial` keyword on a single-file class is fine.
+   - Avoid growing any system past ~700 lines or scattering one god-system across multiple `partial` files. If a class is split across `partial` files, keep each of those files to 300 lines or fewer. The `partial` keyword on a single-file class is fine, and the 700-line limit applies to it.
    - Separate distinct domain behaviors (e.g., climb, wall-run, defense, organ circulation, hit reactions, ragdoll motors) into standalone systems or focused helpers.
 
 3. **Default to targeted entity events (`EventBus.Raise`)**
@@ -100,7 +100,7 @@ The links are private. If you cannot open one, ask the user for the relevant par
 ## Authoring Checklist
 
 - [ ] State is split into focused components (no monolithic catch-all component).
-- [ ] System stays concise and single-purpose (no 700+ line files or partial-file sprawl).
+- [ ] System stays concise and single-purpose (no 700+ line files, no `partial` file over 300 lines, no partial-file sprawl).
 - [ ] Entity-known events use `EventBus.Raise(ent, ref ev)` with `(Entity<T> ent, ref TEvent args)`.
 - [ ] Global broadcasts (`EventBus.Send(ref ev)`) are used only when the entity is unknown/global.
 - [ ] Cancellable events include `bool Cancelled = false` and guard with `if (args.Cancelled) return;`.
