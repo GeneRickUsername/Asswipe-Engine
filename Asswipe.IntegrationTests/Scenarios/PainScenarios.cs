@@ -19,7 +19,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 
 /// <summary>
 /// Pain, knockouts and oxygen in the Arena: a foe is hurt by a controlled roll (a seed is picked offline so the dice give
-/// the wanted result). In pain it keeps its feet but is slower; knocked out it goes into balancing on fading muscle, falls,
+/// the wanted result). In pain it can't act and its muscle fades to 80% and it goes down; knocked out it goes into balancing on fading muscle, falls,
 /// and stays down until it wakes; low oxygen rolls every 10 s. Every check prints a RESULT line (see <see cref="PainTests"/>).
 /// </summary>
 public static class PainScenarios
@@ -76,7 +76,7 @@ public static class PainScenarios
         Report.Check("small.no-roll", none.Outcome == PainOutcome.None && nerves.PainRolls == rollsBefore && !foe.Get<NerveComponent>().InPain,
             $"outcome {none.Outcome}, rolls {rollsBefore} -> {nerves.PainRolls}");
 
-        // ------------------------------------------------------------------ in pain: keeps its feet, slower
+        // ------------------------------------------------------------------ in pain: slower, and it goes down
         uint seed = SeedFor(30f, PainOutcome.InPain);
         foe.Get<NerveComponent>().Random = new SharedRandom(seed);
         var hurt = nerves.RollPain(foe, 30f, null);
@@ -87,17 +87,25 @@ public static class PainScenarios
         var n1 = foe.Get<NerveComponent>();
         Report.Check("pain.slower", n1.InPain && MathF.Abs(n1.MoveScale - 0.8f) < 0.01f && MathF.Abs(n1.LimbSpeedScale - 0.5f) < 0.01f,
             $"move {n1.MoveScale:0.00}, limbs {n1.LimbSpeedScale:0.00}");
-        Report.Check("pain.stays-up", foe.Get<RagdollComponent>().Mode == RagdollMode.Animated && !foe.Get<HitReactionComponent>().KnockedDown,
-            $"mode {foe.Get<RagdollComponent>().Mode}");
-        // The timer runs down; end it.
+        float fade = Math.Clamp(20f - (hurt.Roll - hurt.Line), 2f, 20f);
+        float share = foe.Get<RagdollComponent>().Consciousness;
+        Report.Check("pain.weakens", MathF.Abs(n1.PainFadeSeconds - fade) < 0.01f && share < 1f && share >= 0.8f,
+            $"fade {n1.PainFadeSeconds:0.0} s (want {fade:0.0}), muscle share {share:0.00}");
+        foe.Get<NerveComponent>().PainLeft = 60f; // long enough to see it give out
+        for (float t = 0; t < fade + 2f; t += ScenarioApp.LastDelta) { Hold(); yield return null; }
+        var down = foe.Get<HitReactionComponent>();
+        share = foe.Get<RagdollComponent>().Consciousness;
+        Report.Check("pain.goes-down", down.KnockedDown && !down.Stumbling && down.HeldDown && MathF.Abs(share - 0.8f) < 0.01f,
+            $"down {down.KnockedDown}, stumbling {down.Stumbling}, held {down.HeldDown}, muscle share {share:0.00}");
         // In pain it can't act: no blow starts and it can't switch hands.
         foe.Get<CombatActionComponent>().Intent = new CombatActionIntent { Attack = true };
         for (int i = 0; i < 3; i++) { Hold(); yield return null; }
         bool refused = !ActRules.CanAct(foe) && foe.Get<CombatActionComponent>().State == CombatActionState.Idle &&
             !Sys<HandsSystem>().SwitchHand(foe);
         Report.Check("pain.cannot-act", refused, $"state {foe.Get<CombatActionComponent>().State}");
+        // End the pain and let it get up.
         foe.Get<NerveComponent>().PainLeft = 0.2f;
-        for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(); yield return null; }
+        for (float t = 0; t < 25f && (t < 1f || foe.Get<RagdollComponent>().Mode != RagdollMode.Animated || foe.Get<HitReactionComponent>().KnockedDown); t += ScenarioApp.LastDelta) { Hold(); yield return null; }
         var n2 = foe.Get<NerveComponent>();
         Report.Check("pain.ends", !n2.InPain && ActRules.CanAct(foe) && n2.MoveScale > 0.99f && n2.LimbSpeedScale > 0.99f, $"pain {n2.PainLeft:0.0} s, move {n2.MoveScale:0.00}");
 
