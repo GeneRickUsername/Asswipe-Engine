@@ -10,6 +10,7 @@ namespace Asswipe.Client.Systems.Audio;
 public sealed class VoiceIndicatorSystem : EntitySystem
 {
     [Dependency] private VoiceSendSystem _voice = default!;
+    [Dependency] private AudioSettingsSystem _options = default!;
 
     public const string Widget = "VoiceIndicator";
     /// <summary>With the firearm HUD, under every screen.</summary>
@@ -35,10 +36,10 @@ public sealed class VoiceIndicatorSystem : EntitySystem
         ref var text = ref _label.Get<WidgetTextComponent>();
         (text.Text, text.Color) = this switch
         {
-            _ when _voice.Settings.Muted => ($"Muted ({InputActions.Short(GameAction.MuteVoice)})", Off),
+            _ when _options.Current.Muted && !_voice.Echo => ($"Muted ({InputActions.Short(GameAction.MuteVoice)})", Off),
             _ when _voice.Failed => ("No microphone", Off),
             _ when _voice.Talking => (_voice.Echo ? "Hearing yourself" : "Talking", Live),
-            _ when _voice.Settings.PushToTalk => ($"Hold {InputActions.Short(GameAction.Talk)} to talk", Idle),
+            _ when _options.Current.PushToTalk => ($"Hold {InputActions.Short(GameAction.Talk)} to talk", Idle),
             _ => ("Mic on", Idle),
         };
     }

@@ -4,7 +4,7 @@ using Silk.NET.OpenAL;
 namespace Asswipe.Client.Audio;
 
 /// <summary>
-/// Plays the mixer through the default sound device. OpenAL only carries the finished stereo mix; the 3D is all in
+/// Plays the mixer through a sound device. OpenAL only carries the finished stereo mix; the 3D is all in
 /// <see cref="AudioMixer"/>. Everything runs on one thread of its own. Without a device it just never starts.
 /// </summary>
 public sealed unsafe class AudioOutput : IDisposable
@@ -14,6 +14,7 @@ public sealed unsafe class AudioOutput : IDisposable
     private const int PollMs = 3;
 
     private readonly AudioMixer _mixer;
+    private readonly string _device;
     private readonly Action<string> _log;
     private readonly Thread _thread;
     private readonly float[] _mix = new float[BufferFrames * 2];
@@ -23,9 +24,11 @@ public sealed unsafe class AudioOutput : IDisposable
     /// <summary>A device is open and being fed.</summary>
     public bool Running => _running;
 
-    public AudioOutput(AudioMixer mixer, Action<string> log)
+    /// <param name="device">A name from <see cref="AudioDevices.Outputs"/>, or empty for the system's default (also used when it is gone).</param>
+    public AudioOutput(AudioMixer mixer, string device, Action<string> log)
     {
         _mixer = mixer;
+        _device = device;
         _log = log;
         _thread = new Thread(Run) { IsBackground = true, Name = "Asswipe_Audio", Priority = ThreadPriority.AboveNormal };
         _thread.Start();
@@ -37,7 +40,12 @@ public sealed unsafe class AudioOutput : IDisposable
         {
             using var contexts = ALContext.GetApi(true);
             using var al = AL.GetApi(true);
-            Device* device = contexts.OpenDevice(string.Empty);
+            Device* device = contexts.OpenDevice(_device);
+            if (device == null && _device.Length > 0)
+            {
+                _log($"Speakers '{_device}' can't be opened: using the default.");
+                device = contexts.OpenDevice(string.Empty);
+            }
             if (device == null)
             {
                 _log("No sound device: running silent.");

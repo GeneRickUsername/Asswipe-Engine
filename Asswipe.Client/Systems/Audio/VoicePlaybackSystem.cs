@@ -46,7 +46,6 @@ public sealed class VoicePlaybackSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 49; // just before SoundSystem moves the sounds
 
-    public float Volume { get; set; } = 1f;
     public VoiceChatPrototype Tuning => _tuning ??= Proto.TryIndex<VoiceChatPrototype>(VoiceChatPrototype.DefaultId) ?? new VoiceChatPrototype();
     /// <summary>How many have been heard in the last seconds (console).</summary>
     public int Speakers => _speakers.Count;
@@ -74,7 +73,6 @@ public sealed class VoicePlaybackSystem : EntitySystem
         foreach (var (id, speaker) in _speakers)
         {
             if (_time - speaker.HeardAt > Forget) { _speakers.Remove(id); continue; }
-            speaker.Stream.Volume = Volume;
             var (follow, offset, position) = Source(speaker);
             if (speaker.Sound is { } sound && !speaker.Stream.Finished && _sound.IsPlaying(sound))
             {

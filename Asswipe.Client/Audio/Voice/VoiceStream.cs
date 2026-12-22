@@ -21,12 +21,10 @@ public sealed class VoiceStream : ISoundGenerator
     private int _at = VoiceFrame.Samples, _waited, _idle, _guesses;
     private ushort _next;
     private bool _started, _playing;
-    private float _volume = 1f;
 
     /// <summary>It has gone quiet and left the mixer; <see cref="Resume"/> and play it again when there is more.</summary>
     public bool Finished { get; private set; } = true;
     public bool HasFrames { get { lock (_sync) return _waiting.Count > 0; } }
-    public float Volume { set => Volatile.Write(ref _volume, value); }
 
     static VoiceStream() => OpusCodecFactory.AttemptToUseNativeLibrary = false;
 
@@ -71,7 +69,6 @@ public sealed class VoiceStream : ISoundGenerator
     {
         lock (_sync)
         {
-            float volume = Volatile.Read(ref _volume);
             while (output.Length > 0)
             {
                 if (_at == VoiceFrame.Samples && !NextFrame())
@@ -82,7 +79,7 @@ public sealed class VoiceStream : ISoundGenerator
                     return !Finished;
                 }
                 int count = Math.Min(output.Length, VoiceFrame.Samples - _at);
-                for (int i = 0; i < count; i++) output[i] += _pcm[_at + i] * volume;
+                for (int i = 0; i < count; i++) output[i] += _pcm[_at + i];
                 _at += count;
                 output = output[count..];
             }

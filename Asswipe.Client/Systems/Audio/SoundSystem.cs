@@ -27,6 +27,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 {
     [Dependency] private AcousticSurfaceSystem _scene = default!;
     [Dependency] private CameraSystem _camera = default!;
+    [Dependency] private AudioSettingsSystem _options = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 50;
@@ -41,16 +42,19 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     private AcousticSolver _solver = default!;
     private SoundFactory _factory = default!;
     private AudioOutput? _output;
+    private string _device = string.Empty;
     private readonly EarMix _mix = new();
     private readonly List<ActiveSound> _active = new();
     private Vector3 _listener, _forward = -Vector3.UnitZ, _right = Vector3.UnitX;
-    private bool _hasListener;
     private double _time;
     private int _next;
 
     public AudioMixer Mixer { get; private set; } = default!;
     public ListenerFan Fan => _fan;
     public IReadOnlyList<ActiveSound> Active => _active;
+    /// <summary>Where the listener is and looks; the world's origin until there has been a camera.</summary>
+    public Vector3 Listener => _listener;
+    public Vector3 Forward => _forward;
     /// <summary>A sound device is open.</summary>
     public bool Running => _output?.Running == true;
 
@@ -59,11 +63,11 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         _settings = _scene.Settings;
         _fan = new ListenerFan(_settings);
         _solver = new AcousticSolver(_settings);
-        Mixer = new AudioMixer(_settings.MaxVoices) { MasterVolume = _settings.MasterVolume };
+        Mixer = new AudioMixer(_settings.MaxVoices);
         var clips = new ClipLibrary(LogWarning);
         clips.Preload(Proto.EnumeratePrototypes<SoundPrototype>().SelectMany(s => s.Layers).OfType<FileLayer>().SelectMany(l => l.Files));
         _factory = new SoundFactory(clips);
-        _output = new AudioOutput(Mixer, LogInfo);
+        ApplyOptions();
     }
 
     // ------------------------------------------------------------------ playing
@@ -92,7 +96,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     public bool IsPlaying(ActiveSound sound) => Mixer.IsPlaying(sound.Voice);
 
     /// <summary>Whether a sound at this spot would be close enough to play.</summary>
-    public bool InRange(Vector3 position, SoundPrototype sound) => _hasListener && Vector3.Distance(position, _listener) < sound.MaxDistance;
+    public bool InRange(Vector3 position, SoundPrototype sound) => Vector3.Distance(position, _listener) < sound.MaxDistance;
 
     public static Vector3 PositionOf(Entity entity) => SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation().ToFloat();
 
@@ -114,11 +118,11 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     /// <summary>Plays a signal made elsewhere (a player's voice) as a sound in the world, moving with <paramref name="follow"/> if that is alive.</summary>
     /// <param name="heardAs">How loud and how far it is heard; its layers are not used.</param>
     public ActiveSound? PlayStream(ISoundGenerator source, SoundPrototype heardAs, Vector3 position, Entity follow, Vector3 offset) =>
-        Running && InRange(position, heardAs) ? Start(source, heardAs, position, follow, offset, 1f) : null;
+        Running && InRange(position, heardAs) ? Start(source, heardAs, position, follow, offset, 1f, speech: true) : null;
 
-    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3 position, Entity follow, Vector3 offset, float volume)
+    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3 position, Entity follow, Vector3 offset, float volume, bool speech = false)
     {
-        var active = new ActiveSound { Sound = sound, Position = position, Follow = follow, Offset = offset, StartedAt = _time };
+        var active = new ActiveSound { IsSpeech = speech, Sound = sound, Position = position, Follow = follow, Offset = offset, StartedAt = _time };
         Solve(active);
         Place(active);
         active.Voice = Mixer.Play(source, _mix, active.Acoustics.Loudness * sound.Volume * volume, sound.Priority);
@@ -132,7 +136,9 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     public override void Update(float deltaTime)
     {
         _time += deltaTime;
-        if (!Running || !UpdateListener()) return;
+        ApplyOptions();
+        if (!Running) return;
+        UpdateListener();
         _fan.Update(_scene, _listener);
         Mixer.SetReverb(_fan.Room.DecayTime);
 
@@ -153,16 +159,25 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         }
     }
 
-    private bool UpdateListener()
+    private void ApplyOptions()
     {
-        if (_camera.GetCamera().transform is not { } camera) return _hasListener;
+        var options = _options.Current;
+        Mixer.MasterVolume = _settings.MasterVolume * options.Master;
+        if (_output != null && _device == options.OutputDevice) return;
+        _output?.Dispose();
+        _device = options.OutputDevice;
+        _output = new AudioOutput(Mixer, _device, LogInfo);
+    }
+
+    private void UpdateListener()
+    {
+        if (_camera.GetCamera().transform is not { } camera) return;
         var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, camera.WorldMatrix).ToFloat();
         var right = Vector3D.TransformNormal(Vector3D<double>.UnitX, camera.WorldMatrix).ToFloat();
-        if (forward.LengthSquared() < 1e-6f || right.LengthSquared() < 1e-6f) return _hasListener;
+        if (forward.LengthSquared() < 1e-6f || right.LengthSquared() < 1e-6f) return;
         _listener = camera.WorldMatrix.GetTranslation().ToFloat();
         _forward = Vector3.Normalize(forward);
         _right = Vector3.Normalize(right);
-        return _hasListener = true;
     }
 
     private void Solve(ActiveSound sound)
@@ -175,7 +190,8 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     {
         float range = MathF.Max(sound.Sound.MaxDistance, 0.1f);
         float fade = Math.Clamp((range - Vector3.Distance(sound.Position, _listener)) / (range * RangeFade), 0f, 1f);
-        EarPlacement.Place(sound.Acoustics, _fan.Room, _forward, _right, fade, _settings, _mix);
+        float volume = sound.IsSpeech ? _options.Current.Voices : _options.Current.Effects;
+        EarPlacement.Place(sound.Acoustics, _fan.Room, _forward, _right, fade * volume, _settings, _mix);
     }
 
     [Event]

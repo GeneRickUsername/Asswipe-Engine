@@ -20,6 +20,8 @@ public sealed class VoiceEncoder
     private readonly byte[] _packet;
     private float _boost;
 
+    /// <summary>On top of the evening out.</summary>
+    public float Volume { get; set; } = 1f;
     /// <summary>What it makes is being heard.</summary>
     public bool Talking { get; private set; }
 
@@ -63,7 +65,7 @@ public sealed class VoiceEncoder
 
     private void Send(ReadOnlySpan<float> samples, bool starts, bool ends, Action<VoiceFrame> send)
     {
-        float gain = MathF.Pow(10f, _boost / 20f);
+        float gain = Volume * MathF.Pow(10f, _boost / 20f);
         for (int i = 0; i < _work.Length; i++)
         {
             float fade = starts && i < Ramp ? (float)i / Ramp : 1f;
