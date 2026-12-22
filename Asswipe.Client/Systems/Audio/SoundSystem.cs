@@ -1,0 +1,181 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Audio;
+using Asswipe.Client.Audio.Acoustics;
+using Asswipe.Client.Audio.Mixing;
+using Asswipe.Client.Audio.Synth;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Audio;
+using Asswipe.Shared.Maps;
+using Asswipe.Shared.Prototypes.Audio;
+using Asswipe.Shared.YAML;
+using Silk.NET.Maths;
+
+namespace Asswipe.Client.Systems.Audio;
+
+/// <summary>
+/// Plays sounds in the world. The camera is the listener: a fan of rays bounces around it (<see cref="ListenerFan"/>), each
+/// playing sound is matched against those bounces a few times a second (<see cref="AcousticSolver"/>), and the paths found go
+/// to the mixer. Shared code plays a sound by raising <see cref="PlaySoundEvent"/> on an entity or sending
+/// <see cref="PlaySoundAtEvent"/>.
+///
+/// PostPhysics / 50: after this frame's movement, poses and camera.
+/// </summary>
+public sealed class SoundSystem : EntitySystem, IDisposable
+{
+    [Dependency] private AcousticSurfaceSystem _scene = default!;
+    [Dependency] private CameraSystem _camera = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 50;
+
+    /// <summary>Share of a sound's range over which it fades to nothing at the far end.</summary>
+    private const float RangeFade = 0.2f;
+    /// <summary>Metres within which two of the same sound count as one spot (<see cref="SoundPrototype.MinInterval"/>).</summary>
+    private const float SameSpot = 1f;
+
+    private AcousticsPrototype _settings = default!;
+    private ListenerFan _fan = default!;
+    private AcousticSolver _solver = default!;
+    private SoundFactory _factory = default!;
+    private AudioOutput? _output;
+    private readonly EarMix _mix = new();
+    private readonly List<ActiveSound> _active = new();
+    private Vector3 _listener, _forward = -Vector3.UnitZ, _right = Vector3.UnitX;
+    private bool _hasListener;
+    private double _time;
+    private int _next;
+
+    public AudioMixer Mixer { get; private set; } = default!;
+    public ListenerFan Fan => _fan;
+    public IReadOnlyList<ActiveSound> Active => _active;
+    /// <summary>A sound device is open.</summary>
+    public bool Running => _output?.Running == true;
+
+    public override void RegisterSystem()
+    {
+        _settings = _scene.Settings;
+        _fan = new ListenerFan(_settings);
+        _solver = new AcousticSolver(_settings);
+        Mixer = new AudioMixer(_settings.MaxVoices) { MasterVolume = _settings.MasterVolume };
+        var clips = new ClipLibrary(LogWarning);
+        clips.Preload(Proto.EnumeratePrototypes<SoundPrototype>().SelectMany(s => s.Layers).OfType<FileLayer>().SelectMany(l => l.Files));
+        _factory = new SoundFactory(clips);
+        _output = new AudioOutput(Mixer, LogInfo);
+    }
+
+    // ------------------------------------------------------------------ playing
+
+    [Event]
+    public void OnPlay(Entity uid, ref PlaySoundEvent ev) => PlayOn(uid, ev.Sound, ev.Volume, ev.Pitch);
+
+    [Event]
+    public void OnPlayAt(ref PlaySoundAtEvent ev) => PlayAt(ev.Position, ev.Sound, ev.Volume, ev.Pitch);
+
+    /// <summary>Plays a sound that stays where it was made. Null when it can't be heard, or there is nothing to play it on.</summary>
+    public ActiveSound? PlayAt(Vector3D<double> position, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f) =>
+        Play(sound, position.ToFloat(), Entity.Null, Vector3.Zero, volume, pitch);
+
+    /// <summary>Plays a sound in front of the camera (console).</summary>
+    public bool PlayAhead(float metres, ProtoId<SoundPrototype> sound) =>
+        Play(sound, _listener + _forward * metres, Entity.Null, Vector3.Zero, 1f, 1f) != null;
+
+    /// <summary>Plays a sound that moves with an entity.</summary>
+    public ActiveSound? PlayOn(Entity entity, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f, Vector3 offset = default) =>
+        SkeletonHierarchy.IsAlive(entity) && entity.Has<TransformComponent>()
+            ? Play(sound, PositionOf(entity) + offset, entity, offset, volume, pitch) : null;
+
+    public void Stop(ActiveSound sound, float fadeSeconds = 0.15f) => Mixer.Stop(sound.Voice, fadeSeconds);
+
+    public bool IsPlaying(ActiveSound sound) => Mixer.IsPlaying(sound.Voice);
+
+    /// <summary>Whether a sound at this spot would be close enough to play.</summary>
+    public bool InRange(Vector3 position, SoundPrototype sound) => _hasListener && Vector3.Distance(position, _listener) < sound.MaxDistance;
+
+    public static Vector3 PositionOf(Entity entity) => SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation().ToFloat();
+
+    private ActiveSound? Play(ProtoId<SoundPrototype> id, Vector3 position, Entity follow, Vector3 offset, float volume, float pitch)
+    {
+        if (!Running || !id.IsValid || volume <= 0f) return null;
+        var sound = Proto.TryIndex<SoundPrototype>(id.Id!);
+        if (sound == null)
+        {
+            LogWarning($"No sound '{id}'.");
+            return null;
+        }
+        if (!InRange(position, sound)) return null;
+        foreach (var other in _active)
+            if (other.Sound == sound && _time - other.StartedAt < sound.MinInterval && Vector3.Distance(other.Position, position) < SameSpot) return null;
+        if (_factory.Build(sound, volume, pitch) is not { } generator) return null;
+
+        var active = new ActiveSound { Sound = sound, Position = position, Follow = follow, Offset = offset, StartedAt = _time };
+        Solve(active);
+        Place(active);
+        active.Voice = Mixer.Play(generator, _mix, active.Acoustics.Loudness * sound.Volume * volume, sound.Priority);
+        if (!active.Voice.IsValid) return null;
+        _active.Add(active);
+        return active;
+    }
+
+    // ------------------------------------------------------------------ each frame
+
+    public override void Update(float deltaTime)
+    {
+        _time += deltaTime;
+        if (!Running || !UpdateListener()) return;
+        _fan.Update(_scene, _listener);
+        Mixer.SetReverb(_fan.Room.DecayTime);
+
+        _active.RemoveAll(s => !Mixer.IsPlaying(s.Voice));
+        foreach (var sound in _active)
+            if (SkeletonHierarchy.IsAlive(sound.Follow)) sound.Position = PositionOf(sound.Follow) + sound.Offset;
+
+        for (int i = Math.Min(_settings.SolvesPerFrame, _active.Count); i > 0; i--)
+        {
+            _next = (_next + 1) % _active.Count;
+            Solve(_active[_next]);
+        }
+        // Every sound is placed every frame, so turning the camera is smooth between solves.
+        foreach (var sound in _active)
+        {
+            Place(sound);
+            Mixer.Aim(sound.Voice, _mix);
+        }
+    }
+
+    private bool UpdateListener()
+    {
+        if (_camera.GetCamera().transform is not { } camera) return _hasListener;
+        var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, camera.WorldMatrix).ToFloat();
+        var right = Vector3D.TransformNormal(Vector3D<double>.UnitX, camera.WorldMatrix).ToFloat();
+        if (forward.LengthSquared() < 1e-6f || right.LengthSquared() < 1e-6f) return _hasListener;
+        _listener = camera.WorldMatrix.GetTranslation().ToFloat();
+        _forward = Vector3.Normalize(forward);
+        _right = Vector3.Normalize(right);
+        return _hasListener = true;
+    }
+
+    private void Solve(ActiveSound sound)
+    {
+        _solver.Solve(_scene, _fan, _listener, sound.Position, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
+        sound.SolvedAt = _time;
+    }
+
+    private void Place(ActiveSound sound)
+    {
+        float range = MathF.Max(sound.Sound.MaxDistance, 0.1f);
+        float fade = Math.Clamp((range - Vector3.Distance(sound.Position, _listener)) / (range * RangeFade), 0f, 1f);
+        EarPlacement.Place(sound.Acoustics, _fan.Room, _forward, _right, fade, _settings, _mix);
+    }
+
+    [Event]
+    public void OnMapUnloaded(ref MapUnloadedEvent ev)
+    {
+        Mixer.StopAll();
+        _fan.Reset();
+    }
+
+    public void Dispose() => _output?.Dispose();
+}

@@ -1,0 +1,374 @@
+# Every sound here is synthesised. To use a recording, add a layer (alone or next to the others):
+#   - { type: FileLayer, files: [Assets/Sounds/shot1.ogg, Assets/Sounds/shot2.wav], gain: 1 }
+# One file is picked at random each time. referenceDistance: metres at which it is heard at full volume.
+
+# ---- walking
+- type: sound
+  id: StepConcrete
+  volume: 0.35
+  pitchVariance: 0.12
+  volumeVariance: 0.2
+  maxDistance: 30
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 900, endCutoff: 250, sweepTime: 0.05, attack: 0.002, decay: 0.09, gain: 1.2 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 3200, resonance: 1.2, attack: 0.001, decay: 0.03, gain: 0.5 }
+  - { type: ToneLayer, frequency: 110, endFrequency: 60, sweepTime: 0.04, decay: 0.08, gain: 0.6 }
+
+- type: sound
+  id: StepMetal
+  volume: 0.35
+  pitchVariance: 0.1
+  volumeVariance: 0.2
+  maxDistance: 40
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 1200, endCutoff: 400, sweepTime: 0.04, decay: 0.06, gain: 0.8 }
+  - type: ModalLayer
+    gain: 0.5
+    jitter: 0.06
+    modes:
+    - { frequency: 210, gain: 0.7, decay: 0.35 }
+    - { frequency: 547, gain: 0.45, decay: 0.28 }
+    - { frequency: 1130, gain: 0.25, decay: 0.2 }
+    - { frequency: 2310, gain: 0.12, decay: 0.12 }
+
+- type: sound
+  id: StepWood
+  volume: 0.35
+  pitchVariance: 0.12
+  volumeVariance: 0.2
+  maxDistance: 30
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 800, endCutoff: 300, sweepTime: 0.04, decay: 0.05, gain: 0.8 }
+  - type: ModalLayer
+    gain: 0.8
+    jitter: 0.08
+    modes:
+    - { frequency: 130, gain: 0.8, decay: 0.12 }
+    - { frequency: 285, gain: 0.5, decay: 0.09 }
+    - { frequency: 610, gain: 0.25, decay: 0.05 }
+
+- type: sound
+  id: StepSoil
+  volume: 0.3
+  pitchVariance: 0.15
+  volumeVariance: 0.25
+  maxDistance: 25
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 500, endCutoff: 180, sweepTime: 0.08, attack: 0.006, decay: 0.14, gain: 1.4 }
+  - { type: GrainLayer, rate: 220, minFrequency: 1200, maxFrequency: 4200, slide: 0.7, grainLength: 0.005, attack: 0.01, decay: 0.12, gain: 0.15 }
+
+- type: sound
+  id: Land
+  volume: 0.5
+  pitchVariance: 0.1
+  maxDistance: 40
+  layers:
+  - { type: ToneLayer, frequency: 95, endFrequency: 42, sweepTime: 0.09, decay: 0.2, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 600, endCutoff: 150, sweepTime: 0.1, decay: 0.16, gain: 1 }
+
+# ---- guns
+- type: sound
+  id: ShotPistol
+  volume: 0.9
+  pitchVariance: 0.04
+  referenceDistance: 6
+  maxDistance: 400
+  priority: 3
+  layers:
+  - { type: NoiseLayer, filter: Highpass, cutoff: 1800, attack: 0.0002, decay: 0.05, gain: 0.8 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 7000, endCutoff: 350, sweepTime: 0.12, attack: 0.0003, hold: 0.006, decay: 0.28, gain: 1.1 }
+  - { type: ToneLayer, frequency: 170, endFrequency: 45, sweepTime: 0.06, attack: 0.0005, decay: 0.16, gain: 0.9 }
+
+- type: sound
+  id: ShotRifle
+  volume: 1
+  pitchVariance: 0.03
+  referenceDistance: 10
+  maxDistance: 450
+  priority: 3
+  layers:
+  - { type: NoiseLayer, filter: Highpass, cutoff: 2400, attack: 0.0001, decay: 0.045, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 9000, endCutoff: 220, sweepTime: 0.2, attack: 0.0002, hold: 0.01, decay: 0.45, gain: 1.2 }
+  - { type: ToneLayer, frequency: 130, endFrequency: 32, sweepTime: 0.09, attack: 0.0005, decay: 0.25, gain: 1 }
+
+- type: sound
+  id: BowRelease
+  volume: 0.5
+  pitchVariance: 0.06
+  maxDistance: 40
+  layers:
+  - { type: ToneLayer, wave: Triangle, frequency: 190, endFrequency: 120, sweepTime: 0.08, vibratoRate: 38, vibratoDepth: 0.12, decay: 0.22, gain: 0.7 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, endCutoff: 3500, sweepTime: 0.12, resonance: 1.5, attack: 0.01, decay: 0.15, gain: 0.5 }
+
+- type: sound
+  id: GunClick
+  volume: 0.35
+  pitchVariance: 0.05
+  maxDistance: 20
+  layers:
+  - { type: NoiseLayer, filter: Highpass, cutoff: 2500, attack: 0.0002, decay: 0.012, gain: 0.7 }
+  - type: ModalLayer
+    gain: 0.5
+    modes:
+    - { frequency: 2350, gain: 0.6, decay: 0.05 }
+    - { frequency: 4120, gain: 0.4, decay: 0.03 }
+
+- type: sound
+  id: SlideBack
+  volume: 0.4
+  pitchVariance: 0.05
+  maxDistance: 25
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1800, endCutoff: 3600, sweepTime: 0.09, resonance: 1.5, attack: 0.02, hold: 0.03, decay: 0.06, gain: 0.7 }
+  - { type: NoiseLayer, filter: Highpass, cutoff: 2200, attack: 0.0002, decay: 0.02, delay: 0.1, gain: 0.7 }
+
+- type: sound
+  id: SlideForward
+  volume: 0.5
+  pitchVariance: 0.05
+  maxDistance: 25
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 5000, attack: 0.0003, decay: 0.035, gain: 0.9 }
+  - type: ModalLayer
+    gain: 0.6
+    modes:
+    - { frequency: 1280, gain: 0.6, decay: 0.09 }
+    - { frequency: 2790, gain: 0.45, decay: 0.07 }
+    - { frequency: 4650, gain: 0.25, decay: 0.04 }
+
+- type: sound
+  id: MagazineOut
+  volume: 0.4
+  pitchVariance: 0.05
+  maxDistance: 20
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2600, endCutoff: 1300, sweepTime: 0.08, resonance: 1.4, attack: 0.004, decay: 0.09, gain: 0.8 }
+
+- type: sound
+  id: MagazineIn
+  volume: 0.45
+  pitchVariance: 0.05
+  maxDistance: 20
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1300, endCutoff: 2400, sweepTime: 0.06, resonance: 1.4, attack: 0.01, decay: 0.05, gain: 0.6 }
+  - type: ModalLayer
+    gain: 0.7
+    delay: 0.05
+    modes:
+    - { frequency: 720, gain: 0.6, decay: 0.05 }
+    - { frequency: 1910, gain: 0.5, decay: 0.05 }
+
+# ---- fighting
+- type: sound
+  id: Swing
+  volume: 0.3
+  pitchVariance: 0.15
+  maxDistance: 20
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 500, endCutoff: 1600, sweepTime: 0.12, resonance: 1.6, attack: 0.05, decay: 0.14, gain: 1 }
+
+- type: sound
+  id: SwingHeavy
+  volume: 0.4
+  pitchVariance: 0.12
+  maxDistance: 25
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 260, endCutoff: 950, sweepTime: 0.18, resonance: 1.6, attack: 0.08, decay: 0.22, gain: 1.3 }
+
+- type: sound
+  id: HitBlunt
+  volume: 0.7
+  pitchVariance: 0.12
+  referenceDistance: 1.5
+  maxDistance: 45
+  priority: 2
+  layers:
+  - { type: ToneLayer, frequency: 150, endFrequency: 55, sweepTime: 0.05, decay: 0.14, gain: 1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 1800, endCutoff: 300, sweepTime: 0.05, attack: 0.0008, decay: 0.09, gain: 1 }
+
+- type: sound
+  id: HitCut
+  volume: 0.6
+  pitchVariance: 0.12
+  referenceDistance: 1.5
+  maxDistance: 40
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 4500, endCutoff: 1200, sweepTime: 0.09, resonance: 1.1, attack: 0.002, decay: 0.12, gain: 0.8 }
+  - { type: GrainLayer, rate: 130, minFrequency: 250, maxFrequency: 1100, slide: 1.8, grainLength: 0.018, attack: 0.01, decay: 0.28, gain: 0.35 }
+  - { type: ToneLayer, frequency: 120, endFrequency: 60, sweepTime: 0.05, decay: 0.09, gain: 0.6 }
+
+- type: sound
+  id: HitPierce
+  volume: 0.6
+  pitchVariance: 0.12
+  referenceDistance: 1.5
+  maxDistance: 40
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 3000, endCutoff: 400, sweepTime: 0.03, attack: 0.0005, decay: 0.06, gain: 1 }
+  - { type: GrainLayer, rate: 90, minFrequency: 300, maxFrequency: 900, slide: 1.6, grainLength: 0.02, attack: 0.005, decay: 0.18, gain: 0.35 }
+
+- type: sound
+  id: Parry
+  volume: 0.7
+  pitchVariance: 0.08
+  referenceDistance: 2
+  maxDistance: 80
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Highpass, cutoff: 3000, attack: 0.0002, decay: 0.03, gain: 0.7 }
+  - type: ModalLayer
+    gain: 0.6
+    jitter: 0.05
+    modes:
+    - { frequency: 1420, gain: 0.5, decay: 0.7 }
+    - { frequency: 2380, gain: 0.45, decay: 0.9 }
+    - { frequency: 3910, gain: 0.35, decay: 0.6 }
+    - { frequency: 5730, gain: 0.22, decay: 0.4 }
+    - { frequency: 8150, gain: 0.12, decay: 0.25 }
+
+- type: sound
+  id: Block
+  volume: 0.65
+  pitchVariance: 0.1
+  referenceDistance: 1.5
+  maxDistance: 55
+  priority: 2
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 2500, endCutoff: 500, sweepTime: 0.04, attack: 0.0005, decay: 0.07, gain: 0.9 }
+  - type: ModalLayer
+    gain: 0.5
+    jitter: 0.06
+    modes:
+    - { frequency: 480, gain: 0.6, decay: 0.12 }
+    - { frequency: 1190, gain: 0.45, decay: 0.16 }
+    - { frequency: 2640, gain: 0.25, decay: 0.14 }
+
+- type: sound
+  id: GuardBreak
+  volume: 0.8
+  pitchVariance: 0.08
+  referenceDistance: 2
+  maxDistance: 70
+  priority: 2
+  layers:
+  - { type: ToneLayer, frequency: 140, endFrequency: 48, sweepTime: 0.08, decay: 0.2, gain: 0.9 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 4000, endCutoff: 400, sweepTime: 0.1, attack: 0.0005, decay: 0.16, gain: 1 }
+  - type: ModalLayer
+    gain: 0.4
+    modes:
+    - { frequency: 890, gain: 0.5, decay: 0.3 }
+    - { frequency: 2070, gain: 0.4, decay: 0.35 }
+
+- type: sound
+  id: BodySlam
+  volume: 0.7
+  pitchVariance: 0.12
+  referenceDistance: 1.5
+  maxDistance: 45
+  minInterval: 0.08
+  layers:
+  - { type: ToneLayer, frequency: 85, endFrequency: 38, sweepTime: 0.08, attack: 0.002, decay: 0.2, gain: 1.1 }
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 450, endCutoff: 150, sweepTime: 0.08, attack: 0.002, decay: 0.15, gain: 1.3 }
+
+- type: sound
+  id: ImpactStone
+  volume: 0.4
+  pitchVariance: 0.12
+  maxDistance: 35
+  minInterval: 0.08
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1500, resonance: 0.9, attack: 0.0005, decay: 0.05, gain: 0.9 }
+
+- type: sound
+  id: ImpactMetal
+  volume: 0.55
+  pitchVariance: 0.1
+  referenceDistance: 1.5
+  maxDistance: 70
+  minInterval: 0.08
+  layers:
+  - type: ModalLayer
+    gain: 0.7
+    jitter: 0.06
+    modes:
+    - { frequency: 142, gain: 0.8, decay: 0.7 }
+    - { frequency: 391, gain: 0.5, decay: 0.6 }
+    - { frequency: 763, gain: 0.35, decay: 0.45 }
+    - { frequency: 1570, gain: 0.2, decay: 0.3 }
+
+- type: sound
+  id: ImpactWood
+  volume: 0.55
+  pitchVariance: 0.12
+  maxDistance: 45
+  minInterval: 0.08
+  layers:
+  - type: ModalLayer
+    gain: 0.9
+    jitter: 0.08
+    modes:
+    - { frequency: 95, gain: 0.9, decay: 0.18 }
+    - { frequency: 215, gain: 0.55, decay: 0.12 }
+    - { frequency: 470, gain: 0.3, decay: 0.08 }
+
+# ---- things and machines
+- type: sound
+  id: ItemPickup
+  volume: 0.25
+  pitchVariance: 0.12
+  maxDistance: 15
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 1400, endCutoff: 2600, sweepTime: 0.07, attack: 0.015, decay: 0.08, gain: 0.9 }
+
+- type: sound
+  id: ItemDrop
+  volume: 0.35
+  pitchVariance: 0.12
+  maxDistance: 25
+  layers:
+  - { type: NoiseLayer, filter: Lowpass, cutoff: 1600, endCutoff: 400, sweepTime: 0.04, decay: 0.06, gain: 0.9 }
+  - type: ModalLayer
+    gain: 0.5
+    jitter: 0.08
+    modes:
+    - { frequency: 340, gain: 0.6, decay: 0.09 }
+    - { frequency: 910, gain: 0.35, decay: 0.07 }
+
+- type: sound
+  id: ButtonPress
+  volume: 0.3
+  pitchVariance: 0.03
+  maxDistance: 15
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 2200, resonance: 1.5, attack: 0.0003, decay: 0.018, gain: 1 }
+  - { type: ToneLayer, frequency: 320, endFrequency: 210, sweepTime: 0.015, decay: 0.025, gain: 0.5 }
+
+- type: sound
+  id: ButtonRelease
+  volume: 0.2
+  pitchVariance: 0.03
+  maxDistance: 15
+  layers:
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 3000, resonance: 1.5, attack: 0.0003, decay: 0.014, gain: 1 }
+
+- type: sound
+  id: Detent
+  volume: 0.25
+  pitchVariance: 0.05
+  maxDistance: 15
+  layers:
+  - { type: NoiseLayer, filter: Highpass, cutoff: 2800, attack: 0.0002, decay: 0.01, gain: 0.8 }
+  - { type: ToneLayer, frequency: 850, decay: 0.012, gain: 0.4 }
+
+- type: sound
+  id: MachineHum
+  volume: 0.12
+  loop: true
+  maxDistance: 14
+  priority: 0.5
+  layers:
+  - { type: ToneLayer, frequency: 60, attack: 0.5, gain: 0.8 }
+  - { type: ToneLayer, wave: Triangle, frequency: 120, vibratoRate: 0.7, vibratoDepth: 0.004, attack: 0.5, gain: 0.5 }
+  - { type: NoiseLayer, filter: Bandpass, cutoff: 700, resonance: 0.8, attack: 0.5, gain: 0.12 }

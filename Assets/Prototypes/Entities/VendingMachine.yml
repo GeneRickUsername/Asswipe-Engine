@@ -15,6 +15,9 @@
     panelHalfSize: [0.4, 0.25]
     controls: [VendKeyA, VendKeyB, VendCoinLever]
     indicators: [VendPaidLamp, VendScreen]
+  - type: SoundEmitter
+    sound: MachineHum
+    height: 1.0
   - type: Vending
     tray: [0.0, 0.5, 0.38]
     slots:

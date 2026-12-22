@@ -516,6 +516,7 @@ public sealed partial class BepuPhysicsSystem
 
     public void RemoveStatic(StaticHandle handle)
     {
+        _staticOwners.Remove(handle);
         if (!_physics.Simulation.Statics.StaticExists(handle)) return;
         var shape = _physics.Simulation.Statics[handle].Shape;
         _physics.Simulation.Statics.Remove(handle);
