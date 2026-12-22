@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -118,7 +119,12 @@ public sealed class BagGridSystem : EntitySystem
             string label = "+";
             if (entry is { } slot && SkeletonHierarchy.IsAlive(slot.Item))
                 label = slot.Item.Has<WeaponItemComponent>() ? slot.Item.Get<WeaponItemComponent>().Weapon : $"#{slot.Item.Id}";
-            _cells[i].Get<WidgetTextComponent>().Text = label;
+            // An item with an icon is shown by it instead of by name.
+            string icon = entry is { } held && SkeletonHierarchy.IsAlive(held.Item) && held.Item.Has<SpawnedFromComponent>()
+                ? held.Item.Get<SpawnedFromComponent>().Prototype : string.Empty;
+            if (!_cells[i].Has<WidgetImageComponent>()) _cells[i].Add(new WidgetImageComponent { Inset = 2 });
+            _cells[i].Get<WidgetImageComponent>().Icon = icon;
+            _cells[i].Get<WidgetTextComponent>().Text = icon.Length > 0 ? string.Empty : label;
         }
     }
 }

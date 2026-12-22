@@ -1,5 +1,6 @@
 using System.Reflection;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
@@ -45,6 +46,9 @@ public sealed partial class PrototypeManager
 
         // 2. Apply runtime component overrides if provided
         ApplyOverrides(componentsToInstantiate, componentOverrides, protoName.Id ?? string.Empty);
+
+        componentsToInstantiate.RemoveAll(c => c is SpawnedFromComponent);
+        componentsToInstantiate.Add(new SpawnedFromComponent { Prototype = protoName.Id ?? string.Empty });
 
         // 3. Create entity in Arch with all components and fire spawn/component events
         return CreateEntityWithComponents(componentsToInstantiate);
