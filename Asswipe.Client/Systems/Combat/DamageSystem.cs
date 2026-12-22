@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Events.Body;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
@@ -454,7 +455,7 @@ public sealed class DamageSystem : EntitySystem
             ref var action = ref target.Get<CombatActionComponent>();
             state.Ducking |= action.Ducking;
             // The guard counts once it is up (it rises at the defender's agility), so a slow guard can be too late.
-            state.Blocking = action.Blocking && !action.Staggered && action.GuardRaise >= 0.999f;
+            state.Blocking = action.Blocking && !action.Staggered && action.GuardRaise >= 0.999f && ActRules.CanAct(target, ActKind.Guard);
             state.BlockTime = action.BlockTime;
         }
         if (target.Has<NaturalWeaponsComponent>())
