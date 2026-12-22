@@ -281,29 +281,4 @@ public sealed partial class PrototypeManager : EngineClass
         }
         return null;
     }
-
-    /// <summary>Spawns a map file's entities without tracking them as the loaded map (the client's standalone background,
-    /// the server's fallback), keyed by uid.</summary>
-    public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
-    {
-        var spawned = new Dictionary<int, Entity>();
-        if (!MapSerializer.TryLoad(mapFilePath, out var doc, out string error))
-        {
-            LogError(error);
-            return spawned;
-        }
-
-        foreach (var entry in doc.Entities)
-        {
-            var e = SpawnMapEntity(entry);
-            if (e != Entity.Null) spawned[entry.Uid] = e;
-        }
-
-        foreach (var e in spawned.Values)
-        {
-            var init = new MapInitEvent(Path.GetFileNameWithoutExtension(mapFilePath));
-            EventBus.Raise(e, ref init);
-        }
-        return spawned;
-    }
 }

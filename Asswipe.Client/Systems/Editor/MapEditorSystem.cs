@@ -1,7 +1,6 @@
 ﻿using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Components.Networking;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
@@ -187,12 +186,8 @@ public sealed class MapEditorSystem : EntitySystem
                 _characterProtos.Add(id);
         }
 
-        // The editor owns the world while open: no single-player session, no standalone background map.
+        // The editor owns the world while open: no single-player session.
         _singlePlayer.Leave();
-        var local = new List<Entity>();
-        var q = new QueryDescription().WithAll<LocalMapEntityComponent>();
-        Core.World.Query(in q, (Entity e) => local.Add(e));
-        foreach (var e in local) if (e.IsAlive()) DespawnEntity(e);
 
         _view.EnsureCamera();
         _view.Distance = 28f;
