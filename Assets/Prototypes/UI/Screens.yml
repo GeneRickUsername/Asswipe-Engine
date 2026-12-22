@@ -5,6 +5,7 @@
 #   visualizer:toggle:<Id>      open/close a debug window (SystemProfiler, EntityProfiler, FrameGraph)
 #   server:*                    server browser actions (ServerBrowserSystem)
 #   sp:*                        single player map list and pause menu (SinglePlayerSystem)
+#   online:*                    the menu on a server (OnlinePauseSystem)
 
 # --- Shared pieces --------------------------------------------------------------------------------
 
@@ -607,6 +608,43 @@
       - type: WidgetClickAction
         action: sp:quit
 
+# The same menu on a server (OnlinePauseSystem). The world keeps running behind it.
+- type: widget
+  id: OnlinePause
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: OnlinePause
+  children:
+  - widget: MenuPanel
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: MENU
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Resume
+      - type: WidgetClickAction
+        action: online:resume
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Options
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+    - widget: MenuButton
+      components:
+      - type: WidgetText
+        text: Disconnect
+      - type: WidgetStateColors
+        normal: [0.40, 0.13, 0.13, 1.0]
+        hovered: [0.52, 0.17, 0.17, 1.0]
+        pressed: [0.30, 0.10, 0.10, 1.0]
+      - type: WidgetClickAction
+        action: online:disconnect
+
 # --- Options --------------------------------------------------------------------------------------------
 
 - type: widget
@@ -652,7 +690,7 @@
         text: Toggle entity profiler
       - type: WidgetClickAction
         action: visualizer:toggle:EntityProfiler
-    # Back goes to the main menu; opened from the pause menu in game, SinglePlayerSystem points it (and Escape) back there.
+    # Back goes to the main menu; opened from the pause menu in game, it (and Escape) points back there.
     - widget: BackButton
       name: OptionsBackButton
 

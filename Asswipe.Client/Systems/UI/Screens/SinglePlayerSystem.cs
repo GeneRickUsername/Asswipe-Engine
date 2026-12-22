@@ -117,16 +117,22 @@ public sealed class SinglePlayerSystem : EntitySystem
     [Event]
     public void OnScreenChanged(ref UiScreenChangedEvent ev)
     {
-        if (ActiveMap.Length == 0 || ev.ScreenId != OptionsScreenId || !ev.Root.IsAlive()) return;
-        if (ev.Root.Has<UiScreenComponent>())
+        if (ActiveMap.Length > 0 && ev.ScreenId == OptionsScreenId) PointOptionsBack(ev.Root, PauseScreenId);
+    }
+
+    /// <summary>Points the Options screen's Back button and Escape at <paramref name="screenId"/>.</summary>
+    internal void PointOptionsBack(Entity root, string screenId)
+    {
+        if (!root.IsAlive()) return;
+        if (root.Has<UiScreenComponent>())
         {
-            var screen = ev.Root.Get<UiScreenComponent>();
-            screen.Back = PauseScreenId;
-            ev.Root.Set(screen);
+            var screen = root.Get<UiScreenComponent>();
+            screen.Back = screenId;
+            root.Set(screen);
         }
-        var back = Proto.FindWidget(ev.Root, "OptionsBackButton");
+        var back = Proto.FindWidget(root, "OptionsBackButton");
         if (back != Entity.Null && back.Has<WidgetClickActionComponent>())
-            back.Set(new WidgetClickActionComponent { Action = "screen:" + PauseScreenId });
+            back.Set(new WidgetClickActionComponent { Action = "screen:" + screenId });
     }
 
     private void HandleEscape()
