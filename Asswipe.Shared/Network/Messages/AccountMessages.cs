@@ -2,34 +2,50 @@ using LiteNetLib.Utils;
 
 namespace Asswipe.Shared.Network.Messages;
 
-/// <summary>Server to client, on connect: sign these bytes to log in.</summary>
-public struct AccountChallengeMessage : INetworkMessage
+/// <summary>Server to client, on connect: the server's identity and a signed one-time key (see LoginChannel).</summary>
+public struct AccountHelloMessage : INetworkMessage
 {
-    public byte[] Challenge;
-
-    public void Serialize(NetDataWriter writer) => writer.PutBytesWithLength(Challenge);
-    public void Deserialize(NetDataReader reader) => Challenge = reader.GetBytesWithLength();
-}
-
-/// <summary>Client to server: the account's public key, the signed challenge and the name to go by.</summary>
-public struct AccountLoginMessage : INetworkMessage
-{
-    public byte[] PublicKey;
+    public byte[] IdentityKey;
+    public byte[] ExchangeKey;
     public byte[] Signature;
-    public string Name;
 
     public void Serialize(NetDataWriter writer)
     {
-        writer.PutBytesWithLength(PublicKey);
+        writer.PutBytesWithLength(IdentityKey);
+        writer.PutBytesWithLength(ExchangeKey);
         writer.PutBytesWithLength(Signature);
-        writer.Put(Name);
     }
 
     public void Deserialize(NetDataReader reader)
     {
-        PublicKey = reader.GetBytesWithLength();
+        IdentityKey = reader.GetBytesWithLength();
+        ExchangeKey = reader.GetBytesWithLength();
         Signature = reader.GetBytesWithLength();
-        Name = reader.GetString(128);
+    }
+}
+
+/// <summary>Client to server: the sealed username and password.</summary>
+public struct AccountLoginMessage : INetworkMessage
+{
+    public byte[] ExchangeKey;
+    public byte[] Nonce;
+    public byte[] Sealed;
+    public byte[] Tag;
+
+    public void Serialize(NetDataWriter writer)
+    {
+        writer.PutBytesWithLength(ExchangeKey);
+        writer.PutBytesWithLength(Nonce);
+        writer.PutBytesWithLength(Sealed);
+        writer.PutBytesWithLength(Tag);
+    }
+
+    public void Deserialize(NetDataReader reader)
+    {
+        ExchangeKey = reader.GetBytesWithLength();
+        Nonce = reader.GetBytesWithLength();
+        Sealed = reader.GetBytesWithLength();
+        Tag = reader.GetBytesWithLength();
     }
 }
 

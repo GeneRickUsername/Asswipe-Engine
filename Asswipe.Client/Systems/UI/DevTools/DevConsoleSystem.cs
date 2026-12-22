@@ -151,13 +151,17 @@ public sealed partial class DevConsoleSystem : EntitySystem
         line = line.Trim();
         if (line.Length == 0) return;
 
-        Print("> " + line, ConsoleLineKind.Input);
-        AddHistory(line);
-
         var tokens = ConsoleCommandRegistry.Tokenize(line);
         if (tokens.Count == 0) return;
 
-        if (!Commands.TryGet(tokens[0], out var command))
+        bool found = Commands.TryGet(tokens[0], out var command);
+        string shown = line;
+        if (found && command.Secret && tokens.Count > 2) shown = $"{tokens[0]} {tokens[1]} ********";
+
+        Print("> " + shown, ConsoleLineKind.Input);
+        if (shown == line) AddHistory(line);
+
+        if (!found)
         {
             Print($"Unknown command '{tokens[0]}'. Type 'help' for a list.", ConsoleLineKind.Error);
             return;
@@ -171,7 +175,7 @@ public sealed partial class DevConsoleSystem : EntitySystem
         catch (Exception ex)
         {
             Print($"{command.Name} failed: {ex.Message}", ConsoleLineKind.Error);
-            LogError($"Console command '{line}' threw: {ex}");
+            LogError($"Console command '{shown}' threw: {ex}");
         }
     }
 

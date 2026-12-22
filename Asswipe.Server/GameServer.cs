@@ -19,11 +19,12 @@ public class GameServer : EngineClass
     /// <summary>The environment variable naming the folder for saved server data.</summary>
     public const string DataFolderVariable = "ASSWIPE_DATA_DIR";
 
-    public static string AccountsPath => Path.Combine(
+    public static string DataFolder =>
         Environment.GetEnvironmentVariable(DataFolderVariable) is { Length: > 0 } folder
             ? folder
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "AsswipeEngine", "server"),
-        "accounts.json");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "AsswipeEngine", "server");
+
+    public static string AccountsPath => Path.Combine(DataFolder, "accounts.json");
 
     /// <param name="mapId">Map in Assets/Maps (file name without extension) or a path.</param>
     public GameServer(string mapId = DefaultMap)
@@ -34,6 +35,7 @@ public class GameServer : EngineClass
         EntityManager = new ServerEntityManager();
         NetworkManager = new ServerNetworkManager();
         NetworkManager.Accounts = new Asswipe.Shared.Network.Accounts.AccountStore(AccountsPath);
+        NetworkManager.Key = Asswipe.Shared.Network.Accounts.ServerKey.LoadOrCreate(Path.Combine(DataFolder, "server.key"));
         Core.RegisterSystems();
         IoCManager.InjectAllRegistered();
         Core.Initialize();

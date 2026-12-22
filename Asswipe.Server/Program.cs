@@ -17,7 +17,7 @@ public class Program
         var server = new GameServer(map);
         server.Start();
         Console.WriteLine($"[Server] Accounts: {GameServer.AccountsPath}");
-        Console.WriteLine("[Server] Console commands: accounts, admin <name|id>, unadmin <name|id>, exit.");
+        Console.WriteLine("[Server] Console commands: accounts, admin <name>, unadmin <name>, exit.");
 
         // 2. Setup graceful shutdown synchronization
         using var shutdownEvent = new ManualResetEventSlim(false);

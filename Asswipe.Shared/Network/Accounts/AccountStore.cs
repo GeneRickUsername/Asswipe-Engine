@@ -6,7 +6,9 @@ namespace Asswipe.Shared.Network.Accounts;
 public sealed class Account
 {
     public string Id { get; set; } = "";
+    /// <summary>The username, and the player's name in game.</summary>
     public string Name { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
     public bool Admin { get; set; }
     public DateTime Created { get; set; }
     public DateTime LastSeen { get; set; }
@@ -19,7 +21,7 @@ public sealed class Account
 /// </summary>
 public sealed class AccountStore
 {
-    public const int MaxNameLength = 24;
+    public const int MinNameLength = 3, MaxNameLength = 24, MinPasswordLength = 8, MaxPasswordLength = 128;
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
     private readonly string _path;
@@ -36,15 +38,22 @@ public sealed class AccountStore
             _accounts[account.Id] = account;
     }
 
-    /// <summary>The account for a verified <paramref name="id"/>, made on first sight. An empty name keeps the old one.</summary>
-    public Account Login(string id, string? name, DateTime now)
+    /// <summary>Why these can't make an account, or null if they can.</summary>
+    public static string? Problem(string username, string password)
     {
-        if (!_accounts.TryGetValue(id, out var account))
-            _accounts[id] = account = new Account { Id = id, Created = now };
-        string wanted = CleanName(name);
-        if (wanted.Length == 0 && account.Name.Length == 0) wanted = "Player-" + ShortId(id);
-        if (wanted.Length > 0) account.Name = Unused(wanted, account);
-        account.LastSeen = now;
+        if (username.Length is < MinNameLength or > MaxNameLength || !username.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+            return $"A username is {MinNameLength} to {MaxNameLength} letters, digits, _ or -.";
+        if (password.Length is < MinPasswordLength or > MaxPasswordLength)
+            return $"A password is {MinPasswordLength} to {MaxPasswordLength} characters.";
+        return null;
+    }
+
+    /// <summary>A new account, or null if the name is taken (ignoring case).</summary>
+    public Account? Register(string username, string passwordHash, DateTime now)
+    {
+        if (Find(username) != null) return null;
+        var account = new Account { Id = "local:" + Guid.NewGuid().ToString("N"), Name = username, PasswordHash = passwordHash, Created = now, LastSeen = now };
+        _accounts[account.Id] = account;
         Save();
         return account;
     }
@@ -56,35 +65,13 @@ public sealed class AccountStore
         Save();
     }
 
-    /// <summary>By name, or by the start (8 characters or more) of the id's hex. Null if nothing or more than one matches.</summary>
-    public Account? Find(string query)
-    {
-        var byName = _accounts.Values.FirstOrDefault(a => a.Name.Equals(query, StringComparison.OrdinalIgnoreCase));
-        if (byName != null || query.Length < 8) return byName;
-        var byId = _accounts.Values.Where(a => a.Id.StartsWith("key:" + query, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-        return byId.Count == 1 ? byId[0] : null;
-    }
+    public Account? Find(string username) =>
+        _accounts.Values.FirstOrDefault(a => a.Name.Equals(username, StringComparison.OrdinalIgnoreCase));
 
     public void SetAdmin(Account account, bool admin)
     {
         account.Admin = admin;
         Save();
-    }
-
-    public static string ShortId(string id) => id.Substring(id.IndexOf(':') + 1, 8);
-
-    private static string CleanName(string? name)
-    {
-        string clean = new string((name ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
-        return clean.Length > MaxNameLength ? clean[..MaxNameLength].TrimEnd() : clean;
-    }
-
-    private string Unused(string name, Account owner)
-    {
-        string candidate = name;
-        for (int n = 2; _accounts.Values.Any(a => a != owner && a.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase)); n++)
-            candidate = $"{name}-{n}";
-        return candidate;
     }
 
     private void Save()

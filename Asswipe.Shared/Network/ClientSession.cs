@@ -10,8 +10,10 @@ public class ClientSession
     public NetEntity CameraEntity { get; set; }
     /// <summary>The logged-in account; null until the challenge is answered, and until then the session gets nothing.</summary>
     public Account? Account { get; set; }
-    /// <summary>The random bytes this connection must sign to log in.</summary>
-    public byte[] Challenge { get; } = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    /// <summary>This connection's one-time key, for reading its login.</summary>
+    public System.Security.Cryptography.ECDiffieHellman Exchange { get; } = LoginChannel.NewExchange();
+    /// <summary>A password is being checked; further logins wait.</summary>
+    public bool LoginPending { get; set; }
     public DateTime ConnectedAt { get; } = DateTime.UtcNow;
     public DateTime LoggedInAt { get; set; }
     public bool IsAdmin => Account?.Admin == true;

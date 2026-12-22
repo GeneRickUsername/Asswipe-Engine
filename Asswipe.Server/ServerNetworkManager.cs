@@ -32,7 +32,11 @@ public class ServerNetworkManager : EngineClass
     private NetManager? _netServer;
     /// <summary>The players this server knows; set before <see cref="Start"/>.</summary>
     public AccountStore Accounts { get; set; } = null!;
-    private static readonly TimeSpan LoginTimeout = TimeSpan.FromSeconds(10);
+    /// <summary>This server's identity; set before <see cref="Start"/>.</summary>
+    public ServerKey Key { get; set; } = null!;
+    private static readonly TimeSpan LoginTimeout = TimeSpan.FromMinutes(2); // long enough to type a password
+    private readonly LoginLimiter _logins = new();
+    private readonly ConcurrentQueue<Action> _hashed = new(); // password checks finished off the server thread
     private readonly ConcurrentQueue<string> _commands = new();
     private const int Port = 7777;
     private const string AppConnectionKey = "AsswipeEngine_Key";
@@ -81,7 +85,7 @@ public class ServerNetworkManager : EngineClass
             var session = new ClientSession(peer);
             _sessions[peer] = session;
             LogInfo($"Session created for peer: {peer.Address}");
-            _message.SendMessage(_netServer!, peer, new AccountChallengeMessage { Challenge = session.Challenge }, DeliveryMethod.ReliableOrdered);
+            _message.SendMessage(_netServer!, peer, LoginChannel.Hello(Key, session.Exchange), DeliveryMethod.ReliableOrdered);
         };
 
         // 3. Client gone: its character (and rig) goes too; PVS tells the other clients.
@@ -198,21 +202,52 @@ public class ServerNetworkManager : EngineClass
 
     private void OnAccountLogin(NetPeer? peer, AccountLoginMessage login)
     {
-        if (peer == null || !_sessions.TryGetValue(peer, out var session) || session.Account != null) return;
-        if (!AccountIdentity.Verify(login.PublicKey, session.Challenge, login.Signature))
+        if (peer == null || !_sessions.TryGetValue(peer, out var session) || session.Account != null || session.LoginPending) return;
+        if (LoginChannel.Open(session.Exchange, login) is not { } credentials) { Reject(peer, "Your login could not be read."); return; }
+        var (register, username, password) = credentials;
+        if (register && AccountStore.Problem(username, password) is { } problem) { Reject(peer, problem); return; }
+        if (!register && (username.Length > AccountStore.MaxNameLength || password.Length > AccountStore.MaxPasswordLength))
         {
-            Reject(peer, "Your login did not check out.");
+            Reject(peer, "Wrong username or password.");
             return;
         }
-        string id = AccountIdentity.IdOf(login.PublicKey);
-        if (ActiveSessions.Any(other => other.Account!.Id == id))
+        string address = peer.Address.ToString();
+        if (!_logins.TryBegin(address, DateTime.UtcNow)) { Reject(peer, "Too many attempts. Try again in a few minutes."); return; }
+
+        // Hashing takes a good fraction of a second, so it runs off the server thread and the answer comes back to it.
+        session.LoginPending = true;
+        string? stored = Accounts.Find(username)?.PasswordHash;
+        Task.Run(() =>
         {
-            Reject(peer, "That account is already playing here.");
-            return;
+            string? created = register ? PasswordHash.Create(password) : null;
+            bool right = !register && PasswordHash.Verify(password, stored);
+            _hashed.Enqueue(() => FinishLogin(session, address, username, created, right));
+        });
+    }
+
+    private void FinishLogin(ClientSession session, string address, string username, string? created, bool right)
+    {
+        session.LoginPending = false;
+        NetPeer peer = session.Peer;
+        if (!_sessions.TryGetValue(peer, out var current) || current != session) return; // left while we were hashing
+
+        Account? account;
+        if (created != null)
+        {
+            account = Accounts.Register(username, created, DateTime.UtcNow);
+            if (account == null) { Reject(peer, "That username is taken."); return; }
         }
-        session.Account = Accounts.Login(id, login.Name, DateTime.UtcNow);
+        else
+        {
+            account = right ? Accounts.Find(username) : null;
+            if (account == null) { Reject(peer, "Wrong username or password."); return; }
+            _logins.Succeeded(address);
+        }
+        if (ActiveSessions.Any(other => other.Account == account)) { Reject(peer, "That account is already playing here."); return; }
+
+        session.Account = account;
         session.LoggedInAt = DateTime.UtcNow;
-        LogInfo($"{peer.Address} logged in as {session.Account.Name} ({AccountStore.ShortId(id)}){(session.IsAdmin ? ", admin" : "")}.");
+        LogInfo($"{peer.Address} {(created != null ? "registered" : "logged in")} as {account.Name}{(session.IsAdmin ? ", admin" : "")}.");
         SendStatus(session);
         SpawnPlayer(session);
     }
@@ -220,7 +255,7 @@ public class ServerNetworkManager : EngineClass
     private void SendStatus(ClientSession session) =>
         _message.SendMessage(_netServer!, session.Peer, new AccountStatusMessage { Name = session.Account!.Name, Admin = session.IsAdmin }, DeliveryMethod.ReliableOrdered);
 
-    // The client disconnects itself on this, so the reason arrives; the timeout drops one that doesn't.
+    // The connection stays open for another try, until the login timeout.
     private void Reject(NetPeer peer, string reason)
     {
         LogWarning($"Login refused for {peer.Address}: {reason}");
@@ -244,16 +279,16 @@ public class ServerNetworkManager : EngineClass
         if (command == "accounts")
         {
             foreach (var a in Accounts.All.OrderByDescending(a => a.LastSeen))
-                LogInfo($"{AccountStore.ShortId(a.Id)}  {a.Name}{(a.Admin ? "  [admin]" : "")}  last seen {a.LastSeen:u}  {a.SecondsPlayed / 3600:0.0} h");
+                LogInfo($"{a.Name}{(a.Admin ? "  [admin]" : "")}  last seen {a.LastSeen:u}  {a.SecondsPlayed / 3600:0.0} h");
         }
         else if (command is "admin" or "unadmin")
         {
-            if (Accounts.Find(who) is not { } account) { LogWarning($"No account '{who}'. They have to connect once first; see 'accounts'."); return; }
+            if (Accounts.Find(who) is not { } account) { LogWarning($"No account '{who}'. They have to register first; see 'accounts'."); return; }
             Accounts.SetAdmin(account, command == "admin");
             foreach (var session in ActiveSessions.Where(s => s.Account == account)) SendStatus(session);
             LogInfo($"{account.Name} is {(account.Admin ? "now" : "no longer")} an admin.");
         }
-        else LogWarning("Commands: accounts, admin <name|id>, unadmin <name|id>, exit.");
+        else LogWarning("Commands: accounts, admin <name>, unadmin <name>, exit.");
     }
 
     private void OnAdminSpawn(NetPeer? peer, AdminSpawnMessage spawn)
@@ -357,6 +392,11 @@ public class ServerNetworkManager : EngineClass
     public void PollEvents()
     {
         _netServer?.PollEvents();
+        while (_hashed.TryDequeue(out var finish))
+        {
+            try { finish(); }
+            catch (Exception ex) { LogError($"Login failed: {ex.Message}"); }
+        }
         while (_commands.TryDequeue(out var line))
         {
             try { RunCommand(line); }
