@@ -97,13 +97,13 @@ public static class PainScenarios
         share = foe.Get<RagdollComponent>().Consciousness;
         Report.Check("pain.goes-down", down.KnockedDown && !down.Stumbling && down.HeldDown && MathF.Abs(share - 0.8f) < 0.01f,
             $"down {down.KnockedDown}, stumbling {down.Stumbling}, held {down.HeldDown}, muscle share {share:0.00}");
-        // End the pain and let it get up.
         // In pain it can't act: no blow starts and it can't switch hands.
         foe.Get<CombatActionComponent>().Intent = new CombatActionIntent { Attack = true };
         for (int i = 0; i < 3; i++) { Hold(); yield return null; }
         bool refused = !ActRules.CanAct(foe) && foe.Get<CombatActionComponent>().State == CombatActionState.Idle &&
             !Sys<HandsSystem>().SwitchHand(foe);
         Report.Check("pain.cannot-act", refused, $"state {foe.Get<CombatActionComponent>().State}");
+        // End the pain and let it get up.
         foe.Get<NerveComponent>().PainLeft = 0.2f;
         for (float t = 0; t < 25f && (t < 1f || foe.Get<RagdollComponent>().Mode != RagdollMode.Animated || foe.Get<HitReactionComponent>().KnockedDown); t += ScenarioApp.LastDelta) { Hold(); yield return null; }
         var n2 = foe.Get<NerveComponent>();

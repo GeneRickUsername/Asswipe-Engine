@@ -126,8 +126,7 @@ public sealed partial class NerveSystem : EntitySystem
         if (wantDown && !knockedDown)
         {
             // KnockDown may add components (storage moves): no NerveComponent ref after this call.
-            // Given out from pain: down with its strength still there, to clutch and thrash with.
-            _reactions.KnockDown(rig, givenOut ? PainMuscle : PainRagdollMuscle);
+            _reactions.KnockDown(rig, PainRagdollMuscle);
             knockedDown = rig.Has<HitReactionComponent>() && rig.Get<HitReactionComponent>().KnockedDown;
         }
         else if (balance && !knockedDown && rig.Has<RagdollComponent>() && rig.Get<RagdollComponent>().Mode == RagdollMode.Animated)

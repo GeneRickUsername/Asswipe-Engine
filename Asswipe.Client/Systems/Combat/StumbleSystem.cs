@@ -241,8 +241,6 @@ public sealed class StumbleSystem : EntitySystem
             LastStumbleLoss = weak ? "too weak" : $"collapsed: hips {m.PelvisHeightRatio:0.00} of standing, lean {m.PelvisTiltAngle:0}°, capture point {m.CaptureDistance:0.00} m out";
             EndBalance(entity);
             LoseStumble(ref reaction, ref ragdoll);
-            // Pain leaves it the strength to clutch and thrash on the floor.
-            if (givenOut) ragdoll.Muscle = MathF.Max(ragdoll.Muscle, ragdoll.Consciousness);
             return false;
         }
 
