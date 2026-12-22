@@ -4,9 +4,9 @@
 public struct ProficienciesComponent : IComponent
 {
     /// <summary>Movesets or weapons the fighter is proficient in (no penalty).</summary>
-    public List<string> Proficient { get; set; } = new();
+    public List<string> Proficient = new();
     /// <summary>Specializations by moveset or weapon (a fighter must be proficient to buy one).</summary>
-    public Dictionary<string, Specialization> Specializations { get; set; } = new();
+    public Dictionary<string, Specialization> Specializations = new();
     public ProficienciesComponent() { }
 
     public readonly bool IsProficient(string moveset) => Proficient != null && Proficient.Contains(moveset);
