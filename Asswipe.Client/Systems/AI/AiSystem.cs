@@ -339,16 +339,16 @@ public sealed class AiSystem : EntitySystem
 
     /// <summary>
     /// Going for a target on its feet with empty hands (nothing drawn, or the drawn weapon thrown away): draws the best weapon
-    /// it carries, the way the player does with a number key (a swap through the loadout, so the hand travels to the holster).
+    /// it carries, the way the player does with a number key (the hand reaches for the holster).
     /// Melee weapons first (blades, then blunt), then bows and guns; throwables and shields are not drawn. A beatdown keeps
     /// the fists (the kick), and nothing is drawn mid-swing.
     /// </summary>
     private void DrawWeapon(Entity e, ref AiComponent ai)
     {
-        if (!ai.DrawWeapons || !e.Has<HandsComponent>()) return;
+        if (!ai.DrawWeapons || !e.Has<NaturalWeaponsComponent>()) return;
         ref var a = ref e.Get<CombatActionComponent>();
         if (a.State is not (CombatActionState.Idle or CombatActionState.Recovery)) return;
-        if (!e.Get<HandsComponent>().Initialized) return;
+        if (e.Has<StartingWeaponComponent>()) return;
         if (_wield.IsArmed(e)) return; // already armed
         string? best = null;
         int bestRank = int.MaxValue;
@@ -374,7 +374,8 @@ public sealed class AiSystem : EntitySystem
     /// </summary>
     private void SeekWeapon(Entity e, ref AiComponent ai, ref CombatMovementComponent move, in TransformComponent t, Vector3 up, float dt)
     {
-        if (!ai.DrawWeapons || !e.Has<HandsComponent>() || _wield.IsArmed(e) || _wield.CarriedWeapons(e).Count > 0) return;
+        if (!ai.DrawWeapons || !e.Has<NaturalWeaponsComponent>() || _wield.IsArmed(e) || _wield.CarriedWeapons(e).Count > 0) return;
+        if (Hands.HandReachSystem.Busy(e)) return;
         if (!_wield.NearestFloorWeapon(e, ai.ViewDistance, out var item, out _)) return;
         if (_wield.TryPickUp(e, item)) return;
         Vector3 to = (item.Get<TransformComponent>().Position - t.Position).ToFloat();

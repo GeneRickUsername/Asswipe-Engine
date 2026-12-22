@@ -3,6 +3,8 @@
 /// <summary>Handling times and interaction rules from the Items and inventory design.</summary>
 public static class ItemRules
 {
+    public const float PickpocketSeconds = 2f;
+
     /// <summary>Seconds to draw or stow an item: 0.5 small (pistol, knife), 1 medium, 2 large, more for bigger.</summary>
     public static float HandlingSeconds(ItemSize size) => size switch
     {

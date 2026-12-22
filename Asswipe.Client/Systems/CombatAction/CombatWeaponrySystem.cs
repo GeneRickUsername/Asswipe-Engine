@@ -12,7 +12,7 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// What a fighter holds and how it handles it: the current weapon and its modifiers, the attack roll, loadout setup and
+/// What a fighter holds and how it handles it: the current weapon and its modifiers, the attack roll,
 /// swapping, the guard weapon, starting and releasing throws, and firing ranged weapons. Tuned by the fighter's
 /// <see cref="CombatWeaponryConfigComponent"/>.
 /// </summary>
@@ -26,11 +26,9 @@ public sealed class CombatWeaponrySystem : EntitySystem
 
     public CombatWeaponPrototype? CurrentWeapon(Entity e)
     {
-        if (!e.Has<HandsComponent>()) return Proto.TryIndex<CombatWeaponPrototype>("Fists");
-        ref var l = ref e.Get<HandsComponent>();
-        if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
-            return Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
-        var un = HandsComponent.UnarmedOf(e);
+        var held = new WeaponView(e).Held;
+        if (held != Entity.Null) return Proto.TryIndex<CombatWeaponPrototype>(held.Get<WeaponItemComponent>().Weapon);
+        var un = NaturalWeaponsComponent.UnarmedOf(e);
         return un.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(un.Id!) : null;
     }
 
@@ -53,26 +51,17 @@ public sealed class CombatWeaponrySystem : EntitySystem
     public CombatRollResult RollAttack(ref SharedRandom random, Entity attacker, Entity defender) =>
         CombatRoll.Resolve(ref random, ModifiersOf(attacker).AttackRoll, ModifiersOf(defender).DefenseRoll);
 
-    public void InitLoadout(ref HandsComponent l)
-    {
-        l.Current = -1;
-        for (int i = 0; i < l.Count && !string.IsNullOrEmpty(l.Wield); i++) if (l.IdAt(i) == l.Wield) { l.Current = i; break; }
-        l.Initialized = true;
-    }
+    [Dependency] private WeaponGripSystem _grips = default!;
 
-    /// <summary>The weapon (or shield, or fists) a character guards with.</summary>
     public CombatWeaponPrototype? DefenderGuard(Entity e)
     {
-        if (!e.Has<HandsComponent>()) return null;
-        ref var l = ref e.Get<HandsComponent>();
-        CombatWeaponPrototype? inHand = null;
-        if (l.Current >= 0 && l.Current < l.Count && !l.ThrownAt(l.Current) && l.IdAt(l.Current) != null)
-            inHand = Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(l.Current)!);
+        var held = new WeaponView(e).Held;
+        var inHand = held == Entity.Null ? null : Proto.TryIndex<CombatWeaponPrototype>(held.Get<WeaponItemComponent>().Weapon);
         CombatWeaponPrototype? guard = null;
-        var off = HandsComponent.OffhandOf(e);
+        var off = NaturalWeaponsComponent.OffhandOf(e);
         if (off.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(off.Id!);
         guard ??= inHand;
-        var un = HandsComponent.UnarmedOf(e);
+        var un = NaturalWeaponsComponent.UnarmedOf(e);
         if (guard == null && un.IsValid) guard = Proto.TryIndex<CombatWeaponPrototype>(un.Id!);
         return guard;
     }
@@ -99,18 +88,23 @@ public sealed class CombatWeaponrySystem : EntitySystem
         CombatRules.Enter(ref a, CombatActionState.Throwing, chained ? tc.ChainedWindup : tc.Windup);
     }
 
-    public void StartSwap(Entity e, ref CombatActionComponent a, ref HandsComponent l, in CombatActionIntent intent)
+    public void StartSwap(Entity e, ref CombatActionComponent a, in WeaponView l, in CombatActionIntent intent)
     {
         int target = intent.SwapTo ?? NextSlot(l, l.Current, intent.SwapStep);
         if (target >= l.Count) return;
         if (target == l.Current) return;
         var w = target >= 0 && l.IdAt(target) != null ? Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(target)!) : null;
+        a.SwapFromItem = l.Held;
+        a.SwapToItem = l.ItemAt(target) ?? Entity.Null;
         a.SwapTarget = target;
         a.DrawAmount = 0f;
-        CombatRules.Enter(ref a, CombatActionState.Swapping, w?.DrawTime ?? Config(e).DefaultSwapDrawTime);
+        var seconds = w?.DrawTime ?? Config(e).DefaultSwapDrawTime;
+        if (a.SwapToItem != Entity.Null && a.SwapToItem.Has<Asswipe.Shared.Components.Inventory.ItemComponent>())
+            seconds = Asswipe.Shared.Items.ItemRules.HandlingSeconds(a.SwapToItem.Get<Asswipe.Shared.Components.Inventory.ItemComponent>().Size);
+        CombatRules.Enter(ref a, CombatActionState.Swapping, seconds);
     }
 
-    public static int NextSlot(in HandsComponent l, int from, int step)
+    public static int NextSlot(in WeaponView l, int from, int step)
     {
         int n = l.Count;
         if (n == 0) return -1;
@@ -124,7 +118,7 @@ public sealed class CombatWeaponrySystem : EntitySystem
         return -1;
     }
 
-    public void Release(Entity e, ref CombatActionComponent a, ref HandsComponent l)
+    public void Release(Entity e, ref CombatActionComponent a, in WeaponView l)
     {
         var w = CurrentWeapon(e);
         bool chained = a.HeavyAttack;
@@ -139,20 +133,12 @@ public sealed class CombatWeaponrySystem : EntitySystem
             l.SetAmmo(l.Current, l.AmmoAt(l.Current) - 1);
             if (l.AmmoAt(l.Current) <= 0)
             {
-                l.SetThrown(l.Current, true);
-                int next = NextSlot(l, l.Current, 1);
-                a.SwapTarget = next;
-                var nw = next >= 0 ? Proto.TryIndex<CombatWeaponPrototype>(l.IdAt(next) ?? string.Empty) : null;
-                CombatRules.Enter(ref a, CombatActionState.Swapping, nw?.DrawTime ?? Config(e).DefaultSwapDrawTime);
+                _grips.Consume(e, l.Held);
             }
-        }
-        else if (l.Current < 0)
-        {
-            // Unarmed "throw" (a rock picked up, a punch thrown) does not empty anything.
         }
     }
 
-    public void FireRanged(Entity e, ref CombatActionComponent a, ref HandsComponent l, CombatWeaponPrototype w, float speedScale)
+    public void FireRanged(Entity e, ref CombatActionComponent a, in WeaponView l, CombatWeaponPrototype w, float speedScale)
     {
         var ammo = w.Ammo.IsValid ? Proto.TryIndex<AmmoPrototype>(w.Ammo.Id!) : null;
         if (ammo == null || l.Current < 0 || l.AmmoAt(l.Current) <= 0) return;

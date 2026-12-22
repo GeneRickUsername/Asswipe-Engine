@@ -24,6 +24,12 @@ public sealed class SwordBeltTests : IClassFixture<SwordBeltRun>
 
     [Fact] public void UnarmedGuardIsUnchanged() { _run.Assert("player.guard"); _run.Assert("foe.guard"); }
 
+    [Fact] public void OwnBeltNeedsNoContest() => _run.Assert("belt.click");
+    [Fact] public void LeavingReachCancelsBeforeRolling() => _run.Assert("belt.cancel");
+    [Fact] public void OtherBeltUsesUnmodifiedObservation() => _run.Assert("belt.contest");
+    [Fact] public void PickpocketAgainstActiveHand() => _run.Assert("hands.contest");
+    [Fact] public void BeltTransfersSameSword() => _run.Assert("belt.transfer");
+
     [Fact] public void BugWearsNoBelt() => _run.Assert("bug.no-belt");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");

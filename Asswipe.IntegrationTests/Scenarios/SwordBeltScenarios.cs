@@ -1,3 +1,10 @@
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.UI;
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Hands;
+using Asswipe.Shared.Components.Skills;
+using Silk.NET.Maths;
 using System.Collections;
 using System.Globalization;
 using System.Numerics;
@@ -46,9 +53,9 @@ public static class SwordBeltScenarios
 
         var player = sp.PlayerEntity;
         Entity foe = Entity.Null, bug = Entity.Null;
-        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, HandsComponent>(), (Entity e) =>
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, NaturalWeaponsComponent>(), (Entity e) =>
         {
-            if (HandsComponent.UnarmedOf(e).Id == "Claws") { if (bug == Entity.Null) bug = e; }
+            if (NaturalWeaponsComponent.UnarmedOf(e).Id == "Claws") { if (bug == Entity.Null) bug = e; }
             // The draw-only training dummy starts with a sword already in hand.
             else if (foe == Entity.Null && !e.Get<AiComponent>().DrawOnly) foe = e;
         });
@@ -70,7 +77,7 @@ public static class SwordBeltScenarios
             Report.Check($"{who}.belt", worn, applied == null ? "no kit applied" : $"kit {applied.Inventory}, pieces [{string.Join(", ", applied.PiecesBySocket.Keys)}], problems [{string.Join("; ", applied.Problems)}]");
 
             // The sword joined the loadout, but the body still starts with its fists.
-            ref var l = ref e.Get<HandsComponent>();
+            var l = new WeaponView(e);
             int slot = l.IndexOf("Sword");
             var held = combat.CurrentWeapon(e);
             Report.Check($"{who}.sword-carried", slot >= 0 && l.Current < 0 && held?.ID == "Fists",
@@ -111,9 +118,113 @@ public static class SwordBeltScenarios
         if (bug != Entity.Null)
         {
             var applied = inventory.AppliedTo(bug);
-            var l = bug.Get<HandsComponent>();
+            var l = new WeaponView(bug);
             Report.Check("bug.no-belt", applied == null && l.IndexOf("Sword") < 0,
                 $"kit {applied?.Inventory ?? "none"}, slots [{string.Join(", ", l.Ids())}]");
         }
+
+        var weapons = new WeaponView(player);
+        var sword = weapons.ItemAt(weapons.IndexOf("Sword")) ?? Entity.Null;
+        var socket = player.Get<HolsterComponent>().Slots.First(s => s.Storage.Item == sword);
+        var wield = Sys<WieldSystem>();
+        bool requested = wield.RequestDraw(player, "Sword");
+        bool timed = false;
+        for (int i = 0; i < 180 && weapons.Held == Entity.Null; i++)
+        {
+            yield return null;
+            var action = player.Get<CombatActionComponent>();
+            timed |= action.State == CombatActionState.Swapping && action.StateLength == 1f && socket.Storage.Item == sword;
+        }
+        bool drawn = weapons.Held == sword && socket.Storage.Item == Entity.Null &&
+            SkeletonHierarchy.TryGetParent(sword, out var hand) && hand.Has<Asswipe.Shared.Components.Hands.HandComponent>();
+        wield.RequestStow(player);
+        for (int i = 0; i < 180 && weapons.Held != Entity.Null; i++) yield return null;
+        Report.Check("belt.transfer", requested && timed && drawn && socket.Storage.Item == sword && weapons.Held == Entity.Null,
+            $"request {requested}, medium timing {timed}, drawn {drawn}, stowed {socket.Storage.Item == sword}");
+
+        var attached = Sys<AttachedPickupSystem>();
+        var reach = Sys<HandReachSystem>();
+        var picker = Sys<AltClickSystem>();
+        var source = new PickupSource(player, Entity.Null, socket.Storage);
+        var numbers = Sys<DamageNumberSystem>();
+        int before = numbers.Popped;
+        bool located = attached.Locate(source, sword, out var pos);
+        var aim = picker.Resolve(player, pos + new Vector3D<double>(0, 2, 0), -Vector3.UnitY, true);
+        bool started = HandReachSystem.Busy(player) && player.Get<HandReachComponent>().Duration == 1f;
+        for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;
+        Report.Check("belt.click", located && started && weapons.Held == sword && socket.Storage.Item == Entity.Null &&
+            numbers.Popped == before, $"located {located}, started {started}, held {weapons.Held == sword}, {aim}");
+
+        // A nearby bare hand can contest the sword. Choose a seed where the active bonus reverses the outcome.
+        var world = ScenarioApp.C.World;
+        var thief = world.Create(new TransformComponent(), new HandsComponent(), new ActiveHandComponent(), new SkillsComponent());
+        var palm = world.Create(new TransformComponent(), new HandComponent());
+        var hierarchy = Sys<Asswipe.Client.Systems.EntityHierarchySystem>();
+        hierarchy.AttachChild(thief, palm);
+        thief.Add(new CombatActionComponent());
+        thief.Get<SkillsComponent>().Skills["Pickpocket"] = 37;
+        if (!player.Has<SkillsComponent>()) player.Add(new SkillsComponent());
+        player.Get<SkillsComponent>().Skills["Observation"] = 24;
+        var foeView = new WeaponView(foe);
+        var otherSword = foeView.ItemAt(foeView.IndexOf("Sword")) ?? Entity.Null;
+        var otherSlot = foe.Get<HolsterComponent>().Slots.First(s => s.Storage.Item == otherSword);
+        var otherSource = new PickupSource(foe, Entity.Null, otherSlot.Storage);
+        bool found = attached.Locate(otherSource, otherSword, out var beltPoint);
+        var near = foe.Get<TransformComponent>().Position;
+        thief.Get<TransformComponent>().Position = near;
+        int beforeCancel = numbers.Popped;
+        bool began = reach.Grab(thief, otherSword, otherSource);
+        reach.Update(1f);
+        thief.Get<TransformComponent>().Position = near + new Vector3D<double>(4, 0, 0);
+        reach.Update(0.1f);
+        bool cancelled = began && !HandReachSystem.Busy(thief) && numbers.Popped == beforeCancel &&
+            otherSlot.Storage.Item == otherSword && thief.Get<CombatActionComponent>().Random.Draws == 0;
+        Report.Check("belt.cancel", cancelled, $"began {began}, cancelled {cancelled}");
+        thief.Get<TransformComponent>().Position = near;
+        if (!foe.Has<SkillsComponent>()) foe.Add(new SkillsComponent());
+        foe.Get<SkillsComponent>().Skills["Observation"] = 24;
+        var expected = new SharedRandom(125);
+        thief.Get<CombatActionComponent>().Random = expected;
+        bool won = SkillRules.Opposed(ref expected, 37, 24, out int pick, out int observe);
+        bool attempted = reach.Grab(thief, otherSword, otherSource);
+        attempted &= thief.Get<HandReachComponent>().Duration == 3f;
+        reach.Update(2f);
+        reach.Update(0.1f);
+        attempted &= numbers.Popped == beforeCancel && otherSlot.Storage.Item == otherSword;
+        reach.Update(1f);
+        reach.Update(0.01f);
+        reach.Update(0.4f);
+        bool correct = numbers.Active.Any(n => n.Target == thief && n.Other == foe &&
+            n.FirstValue == pick && n.SecondValue == observe && n.HideSecond);
+        Report.Check("belt.contest", found && attempted && correct && (HandsSystem.Held(palm) == otherSword) == won &&
+            otherSlot.Storage.Item == (won ? Entity.Null : otherSword), $"found {found}, attempted {attempted}, totals {correct}, won {won}");
+        if (won) Sys<HandsSystem>().LetGo(thief, otherSword);
+        var primary = HandsSystem.Active(player);
+        var grip = new PickupSource(player, primary, null);
+        thief.Get<TransformComponent>().Position = player.Get<TransformComponent>().Position;
+        bool Contest(bool win)
+        {
+            for (uint seed = 1; seed <= 500; seed++)
+            {
+                var stream = new SharedRandom(seed);
+                if (SkillRules.Opposed(ref stream, 37, 24 + 20, out int a, out int b) != win || a <= b - 20) continue;
+                thief.Get<CombatActionComponent>().Random = new SharedRandom(seed);
+                if (!reach.Grab(thief, sword, grip)) return false;
+                int popped = numbers.Popped;
+                if (thief.Get<HandReachComponent>().Duration != 3f) return false;
+                reach.Update(3f);
+                if (numbers.Popped != popped || weapons.Held != sword) return false;
+                reach.Update(0.01f);
+                reach.Update(0.4f);
+                if (win) return numbers.Popped == popped && thief.Get<CombatActionComponent>().Random.Draws == stream.Draws;
+                return numbers.Popped == popped + 1 && numbers.Active.Any(n => n.Target == thief && n.Other == player &&
+                    n.FirstValue == a && n.SecondValue == b && n.HideSecond);
+            }
+            return false;
+        }
+        bool defended = Contest(false) && weapons.Held == sword && HandsSystem.Held(palm) == Entity.Null;
+        bool stolen = Contest(true) && weapons.Held == Entity.Null && HandsSystem.Held(palm) == sword &&
+            SkeletonHierarchy.TryGetParent(sword, out var newParent) && newParent == palm;
+        Report.Check("hands.contest", defended && stolen, $"defended {defended}, stolen {stolen}");
     }
 }

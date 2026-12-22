@@ -30,16 +30,9 @@
     runSpeed: 3.8
     jumpSpeed: 3.5
     wallRunMaxTime: 0
-  # Unarmed focus: sword and shield switched off; it fights with its fists.
-  # - type: Loadout
-  #   slots: [Sword]
-  #   offhand: RoundShield
-  #   unarmed: Fists
-  #   start: 0
-  - type: Hands
+  - type: NaturalWeapons
     unarmed: Fists
-    carry: []
-  # The sword starts sheathed. The arena's draw-only dummy has its own loadout.
+  # The sword starts sheathed.
   - type: LoadKit
     inventory: SwordBeltKit
   - type: CombatAction

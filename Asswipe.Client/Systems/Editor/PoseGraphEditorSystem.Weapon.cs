@@ -10,10 +10,10 @@ namespace Asswipe.Client.Systems.Editor;
 
 /// <summary>
 /// The weapon of the pose graph in the posing characters' hands, and the dummy opponent the stage fights. Every character
-/// (the graph's nodes and the stage) carries just this weapon in its loadout, drawn, so HeldWeaponViewSystem shows it in the
+/// (the graph's nodes and the stage) carries just this weapon in its preview, so HeldWeaponViewSystem shows it in the
 /// hand's grip socket as in game: a sword's poses are seen with the sword. Fists and claws have no model and show nothing.
 /// The stage faces a dummy a weapon's reach away, so the combat systems that look for an opponent (look target, guard
-/// zones, strike targeting) have one. The dummy is a plain stripped body: no AI, no loadout, nothing hits it.
+/// zones, strike targeting) have one. The dummy is a plain stripped body: no AI, no weapons, nothing hits it.
 /// </summary>
 public sealed partial class PoseGraphEditorSystem
 {
@@ -32,21 +32,24 @@ public sealed partial class PoseGraphEditorSystem
     private void Equip(Entity rig, CombatWeaponPrototype? weapon, List<FabrikChainSpec> chains)
     {
         if (!SkeletonHierarchy.IsAlive(rig)) return;
-        if (!rig.Has<HandsComponent>()) AddComponent(rig, new HandsComponent());
-        ref var l = ref rig.Get<HandsComponent>();
-        if (l.Carried != null) foreach (var old in l.Carried) if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
-        l.Clear();
-        if (!rig.Has<HandsComponent>()) AddComponent(rig, new HandsComponent());
-        rig.Get<HandsComponent>().Offhand = default;
+        if (!rig.Has<NaturalWeaponsComponent>()) AddComponent(rig, new NaturalWeaponsComponent());
+        if (!rig.Has<WeaponPreviewComponent>()) AddComponent(rig, new WeaponPreviewComponent { Item = Entity.Null });
+        var old = rig.Get<WeaponPreviewComponent>().Item;
+        if (SkeletonHierarchy.IsAlive(old)) DespawnEntity(old);
+        rig.Get<WeaponPreviewComponent>().Item = Entity.Null;
+        rig.Get<NaturalWeaponsComponent>().Offhand = default;
         var def = weapon != null ? Proto.TryIndex<WeaponDefinitionPrototype>(weapon.ID) : null;
         if (weapon != null && def != null)
         {
-            if (weapon.Kind == WeaponKind.Shield) rig.Get<HandsComponent>().Offhand = weapon.ID;
-            else l.Add(weapon.ID);
+            if (weapon.Kind == WeaponKind.Shield) rig.Get<NaturalWeaponsComponent>().Offhand = weapon.ID;
+            else
+            {
+                var item = SpawnEntity();
+                AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = 1 });
+                rig.Get<WeaponPreviewComponent>().Item = item;
+            }
         }
-        l.Wield = l.Count > 0 ? l.IdAt(0) ?? string.Empty : string.Empty;
-        l.Current = l.Count > 0 ? 0 : -1;
-        l.Initialized = true;
+
 
         // The rig's own chains are cleared for posing; the hands' grip sockets stay available for placing the weapon.
         foreach (var c in chains)

@@ -19,7 +19,7 @@ public sealed class HandednessSystem : EntitySystem
     [Event]
     public void OnCombatModifier(ref CombatModifierEvent ev)
     {
-        if (!HandsComponent.WieldsLeft(ev.Target)) return;
+        if (!NaturalWeaponsComponent.WieldsLeft(ev.Target)) return;
         ev.AttackRoll -= OffHandPenalty;
         ev.DefenseRoll -= OffHandPenalty;
         ev.Speed -= OffHandPenalty;

@@ -117,7 +117,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     private void Evaluate(ref PoseEvaluationEvent ev)
     {
         // A weapon held in the left hand plays its right-handed animations mirrored.
-        ev.MirrorPoses = HandsComponent.LeadsLeft(ev.RootEntity);
+        ev.MirrorPoses = NaturalWeaponsComponent.LeadsLeft(ev.RootEntity);
         try { EvaluateCore(ref ev); }
         finally { ev.MirrorPoses = false; }
     }
@@ -235,8 +235,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     public static AttackLimb LimbOf(Entity rig, AttackDefinition attack) =>
         attack.Limb switch
         {
-            AttackLimb.HandR when HandsComponent.LeadsLeft(rig) => AttackLimb.HandL,
-            AttackLimb.ElbowR when HandsComponent.LeadsLeft(rig) => AttackLimb.ElbowL,
+            AttackLimb.HandR when NaturalWeaponsComponent.LeadsLeft(rig) => AttackLimb.HandL,
+            AttackLimb.ElbowR when NaturalWeaponsComponent.LeadsLeft(rig) => AttackLimb.ElbowL,
             _ => attack.Limb,
         };
 
@@ -289,7 +289,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
         PoseMath.CopyInto(_strikeWorking, rest);
         float time = AttackChain.ChainTime(attack, action.State, action.StateTime);
         AttackChain.Sample(attack, time, out int from, out int to, out float w);
-        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, from, to, w);
+        BlendChain(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig)), attack, from, to, w);
         root = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, rootBone, _strikeWorking));
         tip = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, tipBone, _strikeWorking));
         LowerOntoDown(rig, attack, root, ref tip);
@@ -366,14 +366,14 @@ public sealed partial class AttackAnimationSystem : EntitySystem
                 if (fi >= 0 && fi < w.PoseGraph.Count && !ReferenceEquals(w.PoseGraph[fi], attack)) from = w.PoseGraph[fi];
                 from ??= CombatActionSystem.GuardNodeOf(w, act);
             }
-            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), from, 1f);
-            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig)), attack, strike);
+            if (from != null) BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig)), from, 1f);
+            BlendNode(_strikeWorking, new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig)), attack, strike);
         }
         else
             foreach (var (half, mask) in new[] { (attack.Upper, attack.Lower == null ? (Func<string, bool>)RigPoseMath.IsUpperBodyAndHips : RigPoseMath.IsUpperBody), (attack.Lower, RigPoseMath.IsLegsLayer) })
             {
                 if (half == null) continue;
-                var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), HandsComponent.LeadsLeft(rig));
+                var lookup = new PoseLookup(_poses, _evaluation.GetBakedPoses(rig), NaturalWeaponsComponent.LeadsLeft(rig));
                 if (half.Windup.IsValid && lookup.TryGet(half.Windup, out var w)) RigPoseMath.BlendMasked(_strikeWorking, w, half.Weight, mask);
                 if (half.Strike.IsValid && lookup.TryGet(half.Strike, out var s)) RigPoseMath.BlendMasked(_strikeWorking, s, strike * half.Weight, mask);
             }
@@ -431,7 +431,7 @@ public sealed partial class AttackAnimationSystem : EntitySystem
     {
         pole = default;
         if (!node.Pose.IsValid || node.Pose.Id is not { Length: > 0 } id) return false;
-        if (HandsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
+        if (NaturalWeaponsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
         _poses.TryGet(id, out _); // loads (and registers a mirror)
         var proto = Proto.TryIndex<PosePrototype>(id);
         var effector = proto?.Effectors.FirstOrDefault(x => x != null && x.Bone == foot && x.Pole.HasValue);

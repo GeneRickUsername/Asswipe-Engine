@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Shared.Events.Combat;
+﻿namespace Asswipe.Shared.Events.Roll;
 
 /// <summary>
 /// Raised when a contest is rolled so the floating numbers can show it. <see cref="Second"/> set means the fighters are opposed
@@ -14,5 +14,7 @@ public struct ContestRollEvent
     public float SecondValue;
     /// <summary>The second value is hidden from whoever sees the popup (it shows "??"): a pickpocket's roll against the owner's unseen observation.</summary>
     public bool HideSecond;
+    /// <summary>Suppress the entire popup on the defending character's client.</summary>
+    public bool HideFromDefender;
 }
 

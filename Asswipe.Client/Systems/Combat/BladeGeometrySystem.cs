@@ -26,17 +26,17 @@ public sealed class BladeGeometrySystem : EntitySystem
     {
         hand = string.Empty;
         blade = default;
-        if (!rig.Has<HandsComponent>()) return false;
-        var loadout = rig.Get<HandsComponent>();
+        if (!rig.Has<NaturalWeaponsComponent>()) return false;
+        var weapons = new WeaponView(rig);
         int slot = _holsters.HeldSlot(rig);
-        if (slot < 0 || slot >= loadout.Count || loadout.ThrownAt(slot) || loadout.IdAt(slot) is not { } id) return false;
+        if (slot < 0 || slot >= weapons.Count || weapons.ThrownAt(slot) || weapons.IdAt(slot) is not { } id) return false;
         var def = Proto.TryIndex<WeaponDefinitionPrototype>(id);
         if (def?.MeleeTip() is not { } tip) return false;
         var grip = def.FindSocket(WeaponSocketKind.Grip);
         Quaternion rotation = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip.Rotation) : Quaternion.Identity;
         blade = Vector3.Transform(tip - (grip?.Position ?? Vector3.Zero), Quaternion.Inverse(rotation));
-        if (HandsComponent.WieldsLeft(rig)) blade = HeldWeaponViewSystem.FlipX(blade);
-        hand = HandsComponent.HandBoneOf(rig, def.HandBone);
+        if (NaturalWeaponsComponent.WieldsLeft(rig)) blade = HeldWeaponViewSystem.FlipX(blade);
+        hand = NaturalWeaponsComponent.HandBoneOf(rig, def.HandBone);
         return blade.LengthSquared() > 1e-8f;
     }
 
@@ -71,7 +71,7 @@ public sealed class BladeGeometrySystem : EntitySystem
             var edge = def.HitShapes.FirstOrDefault(h => !h.IsPoint);
             if (edge != null) radius = MathF.Max(MinRadius, edge.Radius);
             else if (def.BlockRails.Count > 0) radius = MathF.Max(MinRadius, def.BlockRails.Max(r => r.Radius));
-            left = string.Equals(HandsComponent.HandBoneOf(e, def.HandBone), HandsComponent.DefaultLeftBone, StringComparison.Ordinal);
+            left = string.Equals(NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), NaturalWeaponsComponent.DefaultLeftBone, StringComparison.Ordinal);
             return (tip - grip).LengthSquared() > 1e-4f;
         }
         return false;
@@ -92,7 +92,7 @@ public sealed class BladeGeometrySystem : EntitySystem
             if (p.Where != HeldWeaponViewSystem.Where.InHand) continue;
             var def = Proto.TryIndex<WeaponDefinitionPrototype>(p.Weapon);
             if (def == null || def.HitShapes.Count == 0) continue;
-            bool left = string.Equals(HandsComponent.HandBoneOf(e, def.HandBone), HandsComponent.DefaultLeftBone, StringComparison.Ordinal);
+            bool left = string.Equals(NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), NaturalWeaponsComponent.DefaultLeftBone, StringComparison.Ordinal);
             foreach (var h in def.HitShapes)
             {
                 if (def.FindSocket(h.From) is not { } from) continue;

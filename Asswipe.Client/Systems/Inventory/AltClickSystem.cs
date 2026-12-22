@@ -1,3 +1,7 @@
+using Asswipe.Client.Engine;
+using Silk.NET.Input;
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Shared.Components.Hands;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine.Actions;
@@ -11,7 +15,7 @@ using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Events.Hands;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Machines;
 using Silk.NET.Maths;
@@ -19,12 +23,7 @@ using Asswipe.Client.Systems.Combat;
 
 namespace Asswipe.Client.Systems.Inventory;
 
-/// <summary>
-/// Alt takes the mouse: while it is held a click is an interaction, not an attack. Clicking a thing on the floor within
-/// arm's reach takes it in the active hand (a free hand is needed); a worn container (belt, holster) puts the weapon in hand away, or draws what it holds when the hand is empty; clicking
-/// the floor with something in hand drops it there; clicking a machine starts operating it (and Alt-click again steps away); clicking nothing else does nothing. X switches the active hand. The same operations the AI uses
-/// (<see cref="Asswipe.Client.Systems.Combat.CombatActionSystem.TryPickUp"/>, draw and stow), with no menu.
-/// </summary>
+/// <summary>Alt-click interacts with loose items and machines. Visible worn and held items use a timed reach.</summary>
 public sealed class AltClickSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -36,10 +35,11 @@ public sealed class AltClickSystem : EntitySystem
     /// <summary>How near (m) the cursor's line must pass to an item to pick it.</summary>
     public const float ClickRadius = 0.6f;
 
-    private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatActionComponent, CombatMovementComponent>();
-    private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<FloorItemComponent, TransformComponent>();
+    private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
+    private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<TransformComponent>().WithAny<FloorItemComponent, ItemComponent>();
 
-    [Dependency] private CombatActionSystem _combat = default!;
+    [Dependency] private AttachedPickupSystem _attached = default!;
+    [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
 
@@ -57,63 +57,152 @@ public sealed class AltClickSystem : EntitySystem
     public const float WornBagReach = 1.5f;
     /// <summary>How close (m) the cursor must pass to a body's centre line to pick it.</summary>
     public const float BodyClickRadius = 0.5f;
-    /// <summary>Pickpocketing takes this many times as long as taking from your own bag.</summary>
-    public const float PickpocketTimeScale = 2f;
-
     private static readonly QueryDescription Bags = new QueryDescription().WithAll<InventoryGridComponent, TransformComponent>();
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
 
-    private readonly HashSet<Entity> _open = new();
+    public bool Inspect;
+    public string Hover = "Waiting for input";
+    public string Last = "No click yet";
+    public Vector3D<double>? Marker, LastMarker, Feet, RayPoint;
+    public float Radius;
+    public bool InRange;
+    private Entity _pending = Entity.Null;
 
-    /// <summary>What the player is in the middle of: opening a bag, or taking an item out (the hands are busy until it is done).</summary>
-    private struct Pending { public Entity Bag, Item, Owner; public float Left; public bool Opening, FromBody; }
-    private Pending _pending;
+    [Event]
+    public void OnAttachedResult(Entity actor, ref AttachedPickupResultEvent ev)
+    {
+        if (_pending != ev.Item || actor != LocalPlayer()) return;
+        Last = Last.Replace("   started", ev.Taken ? "   taken" : "   failed");
+        _pending = Entity.Null;
+    }
+
+    private static string XYZ(Vector3D<double> p) => $"({p.X:F2}, {p.Y:F2}, {p.Z:F2})";
 
     public override void Update(float deltaTime)
     {
-        if (_pending.Left > 0f)
-        {
-            _pending.Left -= deltaTime;
-            if (_pending.Left <= 0f) FinishPending();
-        }
         bool switchHand = InputActions.IsPressed(GameAction.SwitchHand);
-        bool click = InputActions.IsDown(GameAction.Interact) && InputActions.IsPressed(GameAction.Attack);
-        if (!switchHand && !click) return;
-        if (_pending.Left > 0f) return;
+        bool alt = InputActions.IsDown(GameAction.Interact);
+        bool click = alt && InputActions.IsPressed(GameAction.Attack);
+        if (!switchHand && !click && !Inspect) return;
         var player = LocalPlayer();
-        if (player == Entity.Null) return;
-        if (switchHand) _hands.SwitchHand(player);
-        if (!click) return;
+        if (switchHand && player != Entity.Null) _hands.SwitchHand(player);
+        if (!click && !Inspect) return;
 
-        // Operating a machine: Alt-click steps away from it (plain click is the hand on the controls).
-        if (MachineInteraction.Operating(Core.World, player) != Entity.Null) { MachineInteraction.Exit(Core.World, player); return; }
+        if (_pending != Entity.Null && (player == Entity.Null || !HandReachSystem.Busy(player)))
+        {
+            Last = Last.Replace("   started", "   cancelled");
+            _pending = Entity.Null;
+        }
+        Marker = Feet = RayPoint = null;
+        var mouse = Input.MousePosition;
+        string input = $"Alt {(alt ? "down" : "up")}   pixel {mouse.X:F0}, {mouse.Y:F0}";
+        if (Input.IsGameplayBlockedByUi || Input.IsMouseCapturedByUi) input += "   UI blocked";
+        if (player == Entity.Null || !player.Has<TransformComponent>()) Hover = "No local player with hands";
+        else
+        {
+            Feet = player.Get<TransformComponent>().Position;
+            Radius = HandReachSystem.Config(player).Reach;
+            var machine = MachineInteraction.Operating(Core.World, player);
+            if (machine != Entity.Null)
+            {
+                Hover = $"Exit machine #{machine.Id}";
+                if (click) MachineInteraction.Exit(Core.World, player);
+            }
+            else if (EditorViewport.TryMouseRay(out var origin, out var dir))
+            {
+                Hover = Resolve(player, origin, dir, click);
+                if (Marker is { } hit)
+                    RayPoint = origin + dir.ToDouble() * Vector3.Dot((hit - origin).ToFloat(), dir);
+            }
+            else Hover = "No camera ray";
+        }
+        if (click || alt && Input.IsMouseButtonPressed(MouseButton.Left))
+        {
+            LastMarker = Marker;
+            Last = click ? Hover : $"Input blocked or attack unbound   {input}";
+        }
+        Hover = $"{input}\n{Hover}";
+    }
+
+    // Both hover and click use this exact pick order. Hover never sends gameplay events.
+    public string Resolve(Entity player, Vector3D<double> origin, Vector3 dir, bool click)
+    {
+        var feet = player.Get<TransformComponent>().Position;
+        var radius = HandReachSystem.Config(player).Reach;
+        string Describe(string label, Vector3D<double> point)
+        {
+            Marker = point;
+            InRange = (point - feet).Length <= radius;
+            return $"{label}   {XYZ(point)}   {(point - feet).Length:F2}/{radius:F2} m";
+        }
+
+        if (MachineUnderCursor(player, origin, dir, out var machine))
+        {
+            string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
+            if (!click) return label;
+            return label + (MachineInteraction.TryEnter(Core.World, player, machine, out var reason) ? "   entered" : $"   {reason}");
+        }
 
         Entity target = Entity.Null;
-        bool haveRay = EditorViewport.TryMouseRay(out var origin, out var dir);
-        // A machine under the cursor: start operating it.
-        if (haveRay && MachineUnderCursor(player, origin, dir, out var machine)) { MachineInteraction.TryEnter(Core.World, player, machine, out _); return; }
-        if (haveRay)
+        float best = ClickRadius;
+        Core.World.Query(in FloorItems, (Entity it, ref TransformComponent t) =>
         {
-            float best = ClickRadius;
-            Core.World.Query(in FloorItems, (Entity it, ref TransformComponent t) =>
-            {
-                Vector3 rel = (t.Position - origin).ToFloat();
-                float along = Vector3.Dot(rel, dir);
-                if (along < 0f) return;
-                float miss = Vector3.Cross(dir, rel).Length();
-                if (miss < best) { best = miss; target = it; }
-            });
+            Vector3 rel = (t.Position - origin).ToFloat();
+            if (Vector3.Dot(rel, dir) < 0f) return;
+            float miss = Vector3.Cross(dir, rel).Length();
+            if (miss >= best || !_reach.Loose(it)) return;
+            best = miss;
+            target = it;
+        });
+        if (_attached.Pick(player, origin, dir, out var source, out var worn, out var pos) &&
+            (target == Entity.Null || Vector3.Cross(dir, (pos - origin).ToFloat()).Length() <= best))
+        {
+            Marker = pos;
+            double distance = HandReachSystem.AttachedDistance(player, pos);
+            InRange = HandReachSystem.CloseEnough(player, source, pos);
+            string name = worn.Has<WeaponItemComponent>() ? worn.Get<WeaponItemComponent>().Weapon : source.Slot?.Name ?? "Item";
+            string mode = source.Owner == player ? "retrieve" : $"pickpocket vs #{source.Owner.Id}" +
+                (AttachedPickupSystem.ObservationBonus(source, worn) > 0 ? " (+20)" : "");
+            string label = $"{name} #{worn.Id}   {XYZ(pos)}   {distance:F2}/{radius:F2} m   {mode}";
+            if (!InRange) return label + "   too far";
+            if (HandReachSystem.Busy(player)) return label + "   busy";
+            if (_hands.FreeHands(player) == 0) return label + "   full";
+            if (!click) return label;
+            if (!_reach.Grab(player, worn, source)) return label + "   refused";
+            _pending = worn;
+            return label + "   started";
         }
-        if (target != Entity.Null) { _wield.TryPickUp(player, target); return; }
-        // A worn container (a belt slot, a holster): click it with a weapon in hand to put the weapon away, or with an empty
-        // hand to draw what it holds. Clicking nothing does nothing.
-        if (haveRay && WornSlotUnderCursor(player, origin, dir, out int slot)) { UseWornSlot(player, slot); return; }
-        // A worn bag: open it (a free hand and a short wait), then take its items out one at a time.
-        if (haveRay && BagUnderCursor(origin, dir, out var bag)) { UseBag(player, bag); return; }
-        // Another body: take what they carry (their wielded weapon first), as a pickpocket.
-        if (haveRay && BodyUnderCursor(player, origin, dir, out var body)) { UseBody(player, body); return; }
-        // The floor: with something in hand, clicking the ground within reach drops it there.
-        if (haveRay && GroundUnderCursor(player, origin, dir, out var ground)) _hands.DropHeld(player, ground);
+        if (target != Entity.Null)
+        {
+            var point = target.Get<TransformComponent>().Position;
+            string name = target.Has<WeaponItemComponent>() ? target.Get<WeaponItemComponent>().Weapon : "Item";
+            string label = Describe($"{name} #{target.Id}", point);
+            if ((point - feet).Length > radius) return label + "   out of reach";
+            if (HandReachSystem.Busy(player)) return label + "   reaching already";
+            int free = _hands.FreeHands(player);
+            if (free == 0) return label + "   hands full";
+            if (!click) return label + $"   free hands {free}";
+            return label + (_reach.Grab(player, target) ? "   pickup started" : "   grip refused");
+        }
+        if (WornSlotUnderCursor(player, origin, dir, out int index, out var socket))
+        {
+            var slot = player.Get<HolsterComponent>().Slots[index];
+            string label = Describe($"Slot {slot.Name}", socket);
+            if (!_wield.IsArmed(player)) return label + "   empty slot";
+            if (click) _wield.RequestStow(player);
+            return label + (click ? "   stow requested" : "   stow");
+        }
+        if (BagUnderCursor(origin, dir, out var bag))
+            return Describe($"Bag #{bag.Id}", bag.Get<TransformComponent>().Position) + "   no visible item";
+        if (BodyUnderCursor(player, origin, dir, out var body))
+            return Describe($"Body #{body.Id}", body.Get<TransformComponent>().Position + new Vector3D<double>(0, .9, 0)) + "   no visible item";
+        if (!GroundUnderCursor(player, origin, dir, out var ground)) return "No target or ground intersection";
+        string floor = Describe("Ground", ground);
+        if ((ground - feet).Length > radius) return floor + "   out of reach";
+        if (HandReachSystem.Busy(player)) return floor + "   reaching already";
+        if (!HandsSystem.All(player).Any(h => HandsSystem.Held(h) != Entity.Null)) return floor + "   empty hands";
+        if (!click) return floor + "   drop";
+        return floor + (_reach.DropHeld(player, ground) ? "   drop started" : "   drop refused");
     }
 
     private static readonly QueryDescription MachineQuery = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
@@ -149,20 +238,6 @@ public sealed class AltClickSystem : EntitySystem
         return found != Entity.Null;
     }
 
-    /// <summary>Whoever wears a bag: the nearest body within <see cref="WornBagReach"/> of it.</summary>
-    private Entity OwnerOf(Entity bag)
-    {
-        var at = bag.Get<TransformComponent>().Position;
-        Entity owner = Entity.Null;
-        double best = WornBagReach;
-        Core.World.Query(in Bodies, (Entity b, ref TransformComponent t) =>
-        {
-            double d = (t.Position - at).Length;
-            if (d < best) { best = d; owner = b; }
-        });
-        return owner;
-    }
-
     /// <summary>The nearest other body the cursor's line passes close to, within arm's reach of the player.</summary>
     private bool BodyUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Entity body)
     {
@@ -181,77 +256,6 @@ public sealed class AltClickSystem : EntitySystem
         return found != Entity.Null;
     }
 
-    private void UseBody(Entity player, Entity body)
-    {
-        if (_hands.FreeHands(player) == 0) return;
-        var item = _hands.StealableOf(body);
-        if (item == Entity.Null) return;
-        var size = item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Medium;
-        _pending = new Pending { Item = item, Owner = body, FromBody = true, Left = ItemRules.HandlingSeconds(size) * PickpocketTimeScale };
-    }
-
-    private void UseBag(Entity player, Entity bag)
-    {
-        // Hands must be free: nothing is opened or taken with a full hand (stow the weapon first).
-        if (_hands.FreeHands(player) == 0) return;
-        var owner = OwnerOf(bag);
-        bool theirs = owner != Entity.Null && owner != player;
-        float scale = theirs ? PickpocketTimeScale : 1f;
-        ref var grid = ref bag.Get<InventoryGridComponent>();
-        if (!_open.Contains(bag))
-        {
-            _pending = new Pending { Bag = bag, Owner = owner, Opening = true, Left = ItemRules.BagOpenSeconds(grid.OpenSize) * scale };
-            return;
-        }
-        if (grid.Entries == null) return;
-        foreach (var entry in grid.Entries)
-        {
-            if (!SkeletonHierarchy.IsAlive(entry.Item)) continue;
-            var size = entry.Item.Has<ItemComponent>() ? entry.Item.Get<ItemComponent>().Size : ItemSize.Small;
-            _pending = new Pending { Bag = bag, Item = entry.Item, Owner = owner, Left = ItemRules.HandlingSeconds(size) * scale };
-            return;
-        }
-    }
-
-    private void FinishPending()
-    {
-        var p = _pending;
-        _pending = default;
-        var player = LocalPlayer();
-        if (player == Entity.Null || (!p.FromBody && !SkeletonHierarchy.IsAlive(p.Bag))) return;
-        // Taking from someone else is pickpocketing: a hidden agility contest against the owner's observation, unless the owner
-        // is down (knocked out or dead), when nothing is noticed. A failed contest ends the attempt.
-        if (p.Owner != Entity.Null && p.Owner != player && !OwnerIsDown(p.Owner))
-        {
-            ref var random = ref player.Get<CombatActionComponent>().Random;
-            var contest = AbilityContest.Roll(ref random, player, p.Owner, Ability.Agility);
-            // The pickpocket sees their own roll against "??": the owner's observation stays hidden.
-            var shown = new ContestRollEvent { Kind = ContestKind.Skill, First = player, Second = p.Owner, FirstValue = contest.ActorRoll, SecondValue = contest.DefenderRoll, HideSecond = true };
-            EventBus.Send(ref shown);
-            if (!contest.ActorWins) return;
-        }
-        if (p.FromBody)
-        {
-            // The pickpocket landed: the item leaves the owner's hands and belt and is taken into the thief's.
-            if (!SkeletonHierarchy.IsAlive(p.Item) || _hands.StealableOf(p.Owner) != p.Item) return;
-            if (_hands.FreeHands(player) == 0) return;
-            _hands.Release(p.Owner, p.Item);
-            _wield.TakeIntoHand(player, p.Item);
-            return;
-        }
-        if (p.Opening) { _open.Add(p.Bag); return; }
-        if (!SkeletonHierarchy.IsAlive(p.Item) || !bagHas(p.Bag, p.Item)) return;
-        if (!_wield.TakeIntoHand(player, p.Item)) return;
-        ref var grid = ref p.Bag.Get<InventoryGridComponent>();
-        grid.Entries?.RemoveAll(x => x.Item == p.Item);
-        grid.Grid = null;
-        if (grid.Entries != null) foreach (var x in grid.Entries) grid.GridOf().Fill(x.X, x.Y, x.W, x.H, true);
-
-        static bool bagHas(Entity bag, Entity item) => bag.Get<InventoryGridComponent>().Entries?.Exists(x => x.Item == item) == true;
-    }
-
-    private static bool OwnerIsDown(Entity owner) =>
-        owner.Has<DeadComponent>() || (owner.Has<HitReactionComponent>() && owner.Get<HitReactionComponent>().KnockedDown);
 
     /// <summary>Where the cursor's line meets the ground (the plane at the feet), within arm's reach of the player.</summary>
     private static bool GroundUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Vector3D<double> point)
@@ -262,11 +266,12 @@ public sealed class AltClickSystem : EntitySystem
         double t = (feet.Y - origin.Y) / dir.Y;
         if (t <= 0) return false;
         point = new Vector3D<double>(origin.X + dir.X * t, feet.Y, origin.Z + dir.Z * t);
-        return (point - feet).Length <= Asswipe.Client.Systems.Combat.WieldSystem.PickupReach;
+        return true;
     }
 
-    private bool WornSlotUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out int slotIndex)
+    private bool WornSlotUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out int slotIndex, out Vector3D<double> socket)
     {
+        socket = default;
         slotIndex = -1;
         if (!player.Has<HolsterComponent>() || !player.Has<TransformComponent>()) return false;
         var rot = player.Get<TransformComponent>().Rotation;
@@ -280,27 +285,9 @@ public sealed class AltClickSystem : EntitySystem
             Vector3 rel = (at - origin).ToFloat();
             if (Vector3.Dot(rel, dir) < 0f) continue;
             float miss = Vector3.Cross(dir, rel).Length();
-            if (miss < best) { best = miss; slotIndex = i; }
+            if (miss < best) { best = miss; slotIndex = i; socket = at; }
         }
         return slotIndex >= 0;
     }
 
-    private void UseWornSlot(Entity player, int slotIndex)
-    {
-        if (_wield.IsArmed(player))
-        {
-            // A full container refuses: with no slot for the weapon in hand it stays in the hand.
-            var held = player.Get<HandsComponent>();
-            var slotOf = player.Get<HolsterComponent>().Assigned;
-            if (slotOf != null && held.Current >= 0 && held.Current < slotOf.Length && slotOf[held.Current] < 0) return;
-            _wield.RequestStow(player);
-            return;
-        }
-        // Empty hand: draw the weapon this slot holds.
-        ref var l = ref player.Get<HandsComponent>();
-        var assigned = player.Get<HolsterComponent>().Assigned;
-        if (assigned == null) return;
-        for (int i = 0; i < l.Count && i < assigned.Length; i++)
-            if (assigned[i] == slotIndex && l.IdAt(i) is { } id) { _wield.RequestDraw(player, id); return; }
-    }
 }

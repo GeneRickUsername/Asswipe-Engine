@@ -1,0 +1,108 @@
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Hands;
+using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Hands;
+
+namespace Asswipe.Client.Systems.Hands;
+
+public sealed class HandsSystem : EntitySystem
+{
+    [Dependency] private EntityHierarchySystem _hierarchy = default!;
+
+    public static bool Valid(Entity hand) => SkeletonHierarchy.IsAlive(hand) && hand.Has<HandComponent>();
+
+    public static Entity[] All(Entity owner) =>
+        SkeletonHierarchy.IsAlive(owner) && owner.Has<HandsComponent>() ? owner.Get<HandsComponent>().Hands ?? [] : [];
+
+    public static Entity Held(Entity hand)
+    {
+        if (!Valid(hand)) return Entity.Null;
+        ref var grip = ref hand.Get<HandComponent>();
+        if (!SkeletonHierarchy.IsAlive(grip.Held)) grip.Held = Entity.Null;
+        return grip.Held;
+    }
+
+    public int FreeHands(Entity owner) => All(owner).Count(h => Valid(h) && Held(h) == Entity.Null);
+
+    public Entity HeldIn(Entity owner, bool left) =>
+        Held(All(owner).FirstOrDefault(h => Valid(h) && h.Get<HandComponent>().Left == left, Entity.Null));
+
+    public static Entity Active(Entity owner)
+    {
+        var hands = All(owner);
+        if (hands.Length == 0) return Entity.Null;
+        var active = owner.Has<ActiveHandComponent>() ? owner.Get<ActiveHandComponent>().Hand : Entity.Null;
+        return Valid(active) && hands.Contains(active) ? active : hands.FirstOrDefault(Valid, Entity.Null);
+    }
+
+    public bool SwitchHand(Entity owner)
+    {
+        var hands = All(owner);
+        if (hands.Length == 0) return false;
+        int at = Array.IndexOf(hands, Active(owner));
+        for (int i = 1; i <= hands.Length; i++)
+        {
+            var next = hands[(at + i) % hands.Length];
+            if (!Valid(next)) continue;
+            if (!owner.Has<ActiveHandComponent>()) AddComponent(owner, new ActiveHandComponent());
+            owner.Get<ActiveHandComponent>().Hand = next;
+            return next.Get<HandComponent>().Left;
+        }
+        return false;
+    }
+
+    public static int Required(Entity item)
+    {
+        var ev = new GripRequirementEvent(1);
+        EventBus.Raise(item, ref ev);
+        return Math.Max(1, ev.Count);
+    }
+
+    public static Entity[] SelectFree(Entity owner, Entity item)
+    {
+        var active = Active(owner);
+        int need = Required(item);
+        var hands = All(owner).Where(h => Valid(h) && Held(h) == Entity.Null)
+            .OrderByDescending(h => h == active).Take(need).ToArray();
+        return hands.Length == need ? hands : [];
+    }
+
+    // The reach system handles world interactions. A completed reach or an equipment
+    // change can commit a grip without starting a second animation.
+    internal bool Grip(Entity owner, Entity item, Entity[] hands, Entity? previous = null)
+    {
+        if (!SkeletonHierarchy.IsAlive(item) || item == owner || (previous == null && item.Has<ParentComponent>()) ||
+            hands.Length == 0 || hands.Length != Required(item)) return false;
+        foreach (var hand in hands)
+            if (!Valid(hand) || !All(owner).Contains(hand) || Held(hand) != Entity.Null || hand == item) return false;
+        if (previous is { } from && !Unparent(from, item)) return false;
+        if (!item.Has<TransformComponent>()) AddComponent(item, new TransformComponent());
+        if (item.Has<FloorItemComponent>()) RemoveComponent<FloorItemComponent>(item);
+        _hierarchy.AttachChild(hands[0], item);
+        item.Get<TransformComponent>().Position = default;
+        foreach (var hand in hands) hand.Get<HandComponent>().Held = item;
+        return true;
+    }
+
+    public bool LetGo(Entity owner, Entity item)
+    {
+        if (!SkeletonHierarchy.TryGetParent(item, out var parent) || !Unparent(owner, item)) return false;
+        var ev = new ItemReleasedEvent(item, parent);
+        EventBus.Raise(owner, ref ev);
+        return true;
+    }
+
+    internal bool Unparent(Entity owner, Entity item)
+    {
+        if (!SkeletonHierarchy.TryGetParent(item, out var parent) || !All(owner).Contains(parent) || Held(parent) != item) return false;
+        var world = SkeletonHierarchy.ComputeWorldMatrix(item);
+        foreach (var hand in All(owner))
+            if (Held(hand) == item) hand.Get<HandComponent>().Held = Entity.Null;
+        _hierarchy.DetachChild(parent, item);
+        item.Get<TransformComponent>().Position = world.GetTranslation();
+        return true;
+    }
+}

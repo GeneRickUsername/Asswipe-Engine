@@ -1,4 +1,6 @@
 ﻿using System.Numerics;
+using Asswipe.Client.Systems.Inventory;
+using Asswipe.Shared.Components.UI;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Overlay;
 using Asswipe.Client.Systems.Animation;
@@ -39,6 +41,48 @@ public sealed class DebugOverlaySystem : EntitySystem
     public const string CanvasWidget = "DebugOverlayCanvas";
 
     public DebugOverlayLayers Layers;
+    [Dependency] private AltClickSystem _click = default!;
+    private Entity _clickPanel = Entity.Null;
+    public bool ClickPanelVisible => _clickPanel.IsAlive() && _clickPanel.Get<WidgetComponent>().Visible;
+
+    private void DrawClick()
+    {
+        bool enabled = (Layers & DebugOverlayLayers.Click) != 0;
+        _click.Inspect = enabled;
+        if (!enabled)
+        {
+            if (_clickPanel.IsAlive()) _clickPanel.Get<WidgetComponent>().Visible = false;
+            return;
+        }
+        if (!_clickPanel.IsAlive()) _clickPanel = Proto.SpawnWidget("DebugClickPanel", layer: 4);
+        if (!_clickPanel.IsAlive()) return;
+        _clickPanel.Get<WidgetComponent>().Visible = true;
+        void Row(string name, string value)
+        {
+            var row = Proto.FindWidget(_clickPanel, name);
+            if (row.IsAlive()) row.Get<WidgetTextComponent>().Text = value;
+        }
+        int split = _click.Hover.IndexOf('\n');
+        Row("Input", split < 0 ? _click.Hover : _click.Hover[..split]);
+        Row("Hover", "Aim    " + _click.Hover[(split + 1)..]);
+        Row("Last", "Last   " + _click.Last);
+        if (_click.Feet is { } feet && _click.Radius > 0)
+        {
+            Pen.Circle(feet, Vector3.UnitX, Vector3.UnitZ, _click.Radius, LaneColor, 48);
+            if (_click.Marker is { } point)
+            {
+                var color = _click.InRange ? SpringTargetColor : AimColor;
+                Pen.Line(feet, point, color);
+                Pen.Point(point, color, 10);
+                if (_click.RayPoint is { } ray)
+                {
+                    Pen.Line(ray, point, SkeletonColor);
+                    Pen.Point(ray, SkeletonColor, 5);
+                }
+            }
+        }
+        if (_click.LastMarker is { } last) Pen.Circle(last, Vector3.UnitX, Vector3.UnitZ, 0.09f, IkColor);
+    }
 
     public OverlayPen Pen { get; } = new();
     private Entity _canvas = Entity.Null;
@@ -85,7 +129,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     public override void RegisterSystem()
     {
         RegisterSweepRadius();
-        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|binds|strikes|all|off]",
+        _console.Commands.Register("overlay", "overlay [skeleton|ik|aim|lanes|trajectory|sweeps|springs|blades|click|strikes|all|off]",
             "Toggle debug drawing over the game (lines drawn on top, no occlusion tests).", ctx =>
             {
                 if (ctx.Args.Length == 0) { ctx.Print($"overlay: {Layers}"); return; }
@@ -125,6 +169,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     {
         if (Layers == DebugOverlayLayers.None)
         {
+            DrawClick();
             if (_canvas.IsAlive()) OverlayPen.Clear(_canvas);
             return;
         }
@@ -135,6 +180,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         }
 
         Pen.Begin(this, _canvas);
+        DrawClick();
 
         if ((Layers & DebugOverlayLayers.Lanes) != 0) DrawLanes();
         if ((Layers & (DebugOverlayLayers.Skeleton | DebugOverlayLayers.Ik)) != 0) DrawRigs();

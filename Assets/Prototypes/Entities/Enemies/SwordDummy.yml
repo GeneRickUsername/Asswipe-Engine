@@ -20,10 +20,10 @@
     runSpeed: 0
     jumpSpeed: 0
     wallRunMaxTime: 0
-  - type: Hands
+  - type: NaturalWeapons
     unarmed: Fists
-    carry: [Sword]
-    wield: Sword
+  - type: StartingWeapon
+    weapon: Sword
   - type: CombatAction
     staggerTime: 0.6
   - type: Ai

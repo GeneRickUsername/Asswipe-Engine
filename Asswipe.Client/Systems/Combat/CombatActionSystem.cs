@@ -29,8 +29,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// </summary>
 public sealed class CombatActionSystem : EntitySystem
 {
-    [Dependency] private HandsSystem _hands = default!;
-    [Dependency] private WieldSystem _wield = default!;
+    [Dependency] private WeaponGripSystem _grips = default!;
     [Dependency] private BlockSystem _blocks = default!;
     [Dependency] private StrikeContactSystem _contact = default!;
     [Dependency] private ThrowSystem _throws = default!;
@@ -69,7 +68,7 @@ public sealed class CombatActionSystem : EntitySystem
         foreach (var e in _entities)
         {
             if (!SkeletonHierarchy.IsAlive(e)) continue;
-            if (!e.Has<HandsComponent>()) AddComponent(e, new HandsComponent());
+            if (!e.Has<NaturalWeaponsComponent>()) AddComponent(e, new NaturalWeaponsComponent());
             Step(e, dt);
         }
         _throws.Step(dt);
@@ -77,10 +76,8 @@ public sealed class CombatActionSystem : EntitySystem
 
     private void Step(Entity e, float dt)
     {
-        ref var loadout = ref e.Get<HandsComponent>();
-        _wield.EnsureItems(ref loadout);
-        if (!loadout.Initialized) _weaponry.InitLoadout(ref loadout);
-        _hands.SyncWielded(e, _wield.WieldedId(e));
+        var weapons = new WeaponView(e);
+        _grips.Start(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var intent = a.Intent;
         a.Intent.Attack = a.Intent.Heavy = a.Intent.Throw = a.Intent.Reload = false;
@@ -170,15 +167,15 @@ public sealed class CombatActionSystem : EntitySystem
                 if (a.StateTime >= a.StateLength) a.State = CombatActionState.Idle;
                 return;
             case CombatActionState.Swapping:
-                if (a.StateTime >= a.StateLength) { loadout.Current = a.SwapTarget; a.State = CombatActionState.Idle; }
+                if (a.StateTime >= a.StateLength) { _grips.Swap(e, a.SwapFromItem, a.SwapToItem); a.State = CombatActionState.Idle; }
                 return;
             case CombatActionState.Reloading:
                 if (a.StateTime < a.StateLength) return;
-                if (weapon != null && loadout.Current >= 0) loadout.SetAmmo(loadout.Current, weapon.MagazineSize);
+                if (weapon != null && weapons.Current >= 0) weapons.SetAmmo(weapons.Current, weapon.MagazineSize);
                 a.State = CombatActionState.Idle;
                 return;
             case CombatActionState.Throwing:
-                if (a.StateTime >= a.StateLength) _weaponry.Release(e, ref a, ref loadout);
+                if (a.StateTime >= a.StateLength) _weaponry.Release(e, ref a, in weapons);
                 return;
             case CombatActionState.Windup:
                 if (a.StateTime < a.StateLength) return;
@@ -201,28 +198,28 @@ public sealed class CombatActionSystem : EntitySystem
                 return;
             }
             case CombatActionState.Recovery:
-                if (intent.SwapTo != null || intent.SwapStep != 0) { CombatRules.EndChain(ref a); _weaponry.StartSwap(e, ref a, ref loadout, intent); return; }
+                if (intent.SwapTo != null || intent.SwapStep != 0) { CombatRules.EndChain(ref a); _weaponry.StartSwap(e, ref a, in weapons, intent); return; }
                 if (a.ThrowQueued && CombatRules.CanThrow(weapon)) { a.ChainCount = a.ComboIndex + 2; _weaponry.StartThrow(e, ref a, chained: true); return; }
                 if (a.StateTime >= a.StateLength) CombatRules.EndChain(ref a);
                 return;
             case CombatActionState.Drawing:
                 if (intent.AttackHeld) { a.DrawAmount = MathF.Min(1f, a.DrawAmount + dt / _weaponry.DrawSeconds(e, weapon)); return; }
-                if (weapon != null) _weaponry.FireRanged(e, ref a, ref loadout, weapon, _weaponry.DrawSpeedScale(e, a.DrawAmount));
+                if (weapon != null) _weaponry.FireRanged(e, ref a, in weapons, weapon, _weaponry.DrawSpeedScale(e, a.DrawAmount));
                 a.DrawAmount = 0f; a.State = CombatActionState.Idle;
                 return;
         }
         // Idle.
-        if (intent.SwapTo != null || intent.SwapStep != 0) { _weaponry.StartSwap(e, ref a, ref loadout, intent); return; }
+        if (intent.SwapTo != null || intent.SwapStep != 0) { _weaponry.StartSwap(e, ref a, in weapons, intent); return; }
         if (weapon == null || (a.Blocking && intent.Block)) return;
         if (intent.Throw && CombatRules.CanThrow(weapon)) { _weaponry.StartThrow(e, ref a, chained: false); return; }
         // A Receiver-style firearm (FirearmComponent) is worked step by step by FirearmSystem instead.
         if (weapon.Kind == WeaponKind.Firearm && e.Has<FirearmComponent>()) return;
         if (weapon.IsRanged)
         {
-            int count = loadout.Current >= 0 ? loadout.AmmoAt(loadout.Current) : 0;
+            int count = weapons.Current >= 0 ? weapons.AmmoAt(weapons.Current) : 0;
             if (weapon.Kind == WeaponKind.Firearm && (intent.Reload || (intent.Attack && count <= 0))) { CombatRules.Enter(ref a, CombatActionState.Reloading, weapon.ReloadTime); return; }
             if (weapon.Kind == WeaponKind.Bow && (intent.AttackHeld || intent.Attack) && count > 0) { CombatRules.Enter(ref a, CombatActionState.Drawing, 0f); a.DrawAmount = 0f; return; }
-            if (weapon.Kind == WeaponKind.Firearm && intent.Attack && a.FireCooldown <= 0f && count > 0) _weaponry.FireRanged(e, ref a, ref loadout, weapon, 1f);
+            if (weapon.Kind == WeaponKind.Firearm && intent.Attack && a.FireCooldown <= 0f && count > 0) _weaponry.FireRanged(e, ref a, in weapons, weapon, 1f);
         }
         // Melee: every weapon fights from its pose graph or move map, which has already picked any move.
     }

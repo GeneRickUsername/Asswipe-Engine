@@ -1,3 +1,4 @@
+using Asswipe.Shared.Events.Roll;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;

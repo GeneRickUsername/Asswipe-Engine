@@ -1,3 +1,5 @@
+using static Asswipe.Client.Systems.Roll.ContestNumberSystem;
+using Asswipe.Shared.Events.Roll;
 using System.Globalization;
 using System.Numerics;
 using Arch.Core.Extensions;
@@ -126,51 +128,12 @@ public sealed class DamageNumberSystem : EntitySystem
         Pop(ev.Target, point, damage, ev.Result.Wound, stopped);
     }
 
-    [Event]
-    public void OnContestRoll(ref ContestRollEvent ev) => PopContest(ev.Kind, ev.First, ev.Second, ev.FirstValue, ev.SecondValue, ev.HideSecond);
-
-    /// <summary>Shows a contest roll as "first vs second": between the two bodies, or over <paramref name="first"/> when
-    /// <paramref name="second"/> is null.</summary>
-    public void PopContest(ContestKind kind, Entity first, Entity second, float firstValue, float secondValue, bool hideSecond = false)
-    {
-        if (!Enabled || !SkeletonHierarchy.IsAlive(first)) return;
-        if (!ContestPoint(first, second, out var point)) return;
-        if (_active.Count >= MaxNumbers) Release(0);
-        if (_active.Count == 0) _spread = 0;
-        int step = _spread++ % 6;
-        float jitter = (step % 2 == 0 ? -1f : 1f) * ((step / 2) + (step == 0 ? 0f : 0.5f)) * 14f;
-        _active.Add(new Number
-        {
-            Target = first,
-            Other = second,
-            Point = point,
-            Contest = kind,
-            Jitter = jitter,
-            FirstValue = firstValue,
-            SecondValue = secondValue,
-            HideSecond = hideSecond,
-        });
-        Popped++;
-    }
-
-    /// <summary>Over the head, or halfway between the two heads.</summary>
-    private static bool ContestPoint(Entity first, Entity second, out Vector3D<double> point)
-    {
-        point = default;
-        if (!first.Has<TransformComponent>()) return false;
-        var head = new Vector3D<double>(0, 2.1, 0);
-        point = first.Get<TransformComponent>().Position + head;
-        if (second != Entity.Null && SkeletonHierarchy.IsAlive(second) && second.Has<TransformComponent>())
-            point = (point + second.Get<TransformComponent>().Position + head) * 0.5;
-        return true;
-    }
-
     /// <summary>Shows a number at a world point (merging into a fresh one on the same spot of the same body).</summary>
     public void Pop(Entity target, Vector3D<double> point, float damage, WoundKind wound, bool stopped = false)
     {
         foreach (var n in _active)
         {
-            if (n.Target != target || n.Age > MergeTime || n.Stopped != stopped) continue;
+            if (n.Contest != null || n.Target != target || n.Age > MergeTime || n.Stopped != stopped) continue;
             if (Vector3D.Distance(n.Point, point) > MergeDistance) continue;
             n.Damage += damage;
             if (wound != WoundKind.Crushing) n.Wound = wound; // an open wound in the mix shows as one
@@ -178,12 +141,18 @@ public sealed class DamageNumberSystem : EntitySystem
             return;
         }
 
+        Enqueue(new Number { Target = target, Point = point, Damage = damage, Wound = wound, Stopped = stopped });
+    }
+
+    internal void Enqueue(Number number)
+    {
         if (_active.Count >= MaxNumbers) Release(0);
         // Spread numbers that land together: -1, +1, -2, +2 ... steps of 14 px, reset when the screen is quiet.
         if (_active.Count == 0) _spread = 0;
         int step = _spread++ % 6;
         float jitter = (step % 2 == 0 ? -1f : 1f) * ((step / 2) + (step == 0 ? 0f : 0.5f)) * 14f;
-        _active.Add(new Number { Target = target, Point = point, Damage = damage, Wound = wound, Stopped = stopped, Jitter = jitter });
+        number.Jitter = jitter;
+        _active.Add(number);
         Popped++;
     }
 
@@ -258,14 +227,6 @@ public sealed class DamageNumberSystem : EntitySystem
         rect.Size = Vector2.Zero;
         WorldLabels.MoveTo(n.Widget, topLeft, topLeft);
     }
-
-    private static string ContestText(Number n) =>
-        MathF.Round(n.FirstValue).ToString("0", Inv) + " vs " + (n.HideSecond ? "??" : MathF.Round(n.SecondValue).ToString("0", Inv));
-
-    /// <summary>Dark green for an attribute contest, dark blue for a skill contest.</summary>
-    public static (Vector4 Badge, Vector4 Ink) ContestColors(ContestKind kind) => kind == ContestKind.Skill
-        ? (new Vector4(0.05f, 0.14f, 0.45f, 0.92f), new Vector4(0.86f, 0.92f, 1f, 1f))
-        : (new Vector4(0.04f, 0.32f, 0.1f, 0.92f), new Vector4(0.88f, 1f, 0.9f, 1f));
 
     private static string Format(float damage) =>
         damage >= 9.5f ? damage.ToString("0", Inv) : damage >= 0.95f ? damage.ToString("0", Inv) : damage.ToString("0.0", Inv);

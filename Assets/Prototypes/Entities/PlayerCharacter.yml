@@ -47,9 +47,8 @@
   # jab-cross-hook combo up close, the kick (its longer reach and lunge) when the opponent is further out. Right mouse
   # holds the guard (Atk_Guard key), or grabs and climbs a wall the keys push into. No weapon slots of its own: the
   # sword belt's kit adds the Sword (and its scabbard as the holster) once the body is up.
-  - type: Hands
+  - type: NaturalWeapons
     unarmed: Fists
-    carry: []
   - type: CombatAction
   # Guard zones (rig frame: +X left, +Y up, +Z forward): hits landing in the zone the guard covers are blocked.
   - type: BlockZones

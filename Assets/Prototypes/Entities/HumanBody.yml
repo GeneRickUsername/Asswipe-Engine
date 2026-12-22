@@ -4,6 +4,18 @@
 - type: entity
   id: HumanBody
   components:
+  - type: Hands
+  - type: ActiveHand
+  - type: HandReach
+  - type: HandRig
+    bones: [hand.R, hand.L]
+    left: [hand.L]
+    hips: hips
+    reach: 1.2
+    reachSeconds: 0.45
+    returnSeconds: 0.3
+    dropHeight: 0.35
+    crouch: 0.65
   - type: Transform
     position: [0.0, 1.0, 0.0]
     # The mesh loader converts FBX units to metres (character.fbx is ~2.06 m tall), so no scale is needed here.

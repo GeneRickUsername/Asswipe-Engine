@@ -423,7 +423,7 @@ public sealed class DamageSystem : EntitySystem
         return applied;
     }
 
-    /// <summary>Guard, duck and evasion state of a character (from CombatAction, CombatMovement and Loadout).</summary>
+    /// <summary>Guard, duck and evasion state of a character (from CombatAction, CombatMovement and hands).</summary>
     public DefenderState DefenderOf(Entity target, out CombatWeaponPrototype? guard, Vector3? hitPoint = null)
     {
         guard = null;
@@ -457,16 +457,16 @@ public sealed class DamageSystem : EntitySystem
             state.Blocking = action.Blocking && !action.Staggered && action.GuardRaise >= 0.999f;
             state.BlockTime = action.BlockTime;
         }
-        if (target.Has<HandsComponent>())
+        if (target.Has<NaturalWeaponsComponent>())
         {
-            ref var loadout = ref target.Get<HandsComponent>();
+            var weapons = new WeaponView(target);
             CombatWeaponPrototype? inHand = null;
-            if (loadout.Current >= 0 && loadout.Current < loadout.Count && !loadout.ThrownAt(loadout.Current))
-                inHand = Proto.TryIndex<CombatWeaponPrototype>(loadout.IdAt(loadout.Current) ?? string.Empty);
-            var off = HandsComponent.OffhandOf(target);
+            if (weapons.Current >= 0 && weapons.Current < weapons.Count && !weapons.ThrownAt(weapons.Current))
+                inHand = Proto.TryIndex<CombatWeaponPrototype>(weapons.IdAt(weapons.Current) ?? string.Empty);
+            var off = NaturalWeaponsComponent.OffhandOf(target);
             if (off.IsValid && !(inHand?.TwoHanded ?? false)) guard = Proto.TryIndex<CombatWeaponPrototype>(off.Id!);
             guard ??= inHand;
-            var un = HandsComponent.UnarmedOf(target);
+            var un = NaturalWeaponsComponent.UnarmedOf(target);
             if (guard == null && un.IsValid) guard = Proto.TryIndex<CombatWeaponPrototype>(un.Id!);
         }
         state.Guard = guard;

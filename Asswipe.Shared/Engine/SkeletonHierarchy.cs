@@ -78,6 +78,8 @@ public static class SkeletonHierarchy
 
     private static readonly Dictionary<Entity, CachedBoneMap> BoneMaps = new();
 
+    public static void InvalidateBoneMap(Entity rig) => BoneMaps.Remove(rig);
+
     /// <summary>
     /// Bone name -> bone entity for <paramref name="rig"/> (as <see cref="BuildBoneNameMap"/>), cached per rig and shared by
     /// every caller, so pose layers no longer walk the whole hierarchy (with its allocations) for each lookup. Rebuilt when

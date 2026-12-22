@@ -98,11 +98,11 @@ public sealed class CombatInputSystem : EntitySystem
         move.Intent = intent;
     }
 
-    /// <summary>The character's current loadout slot is a firearm and it is not mid-swap.</summary>
+    /// <summary>The character's held weapon is a firearm and it is not mid-swap.</summary>
     public bool FirearmInHand(Entity e)
     {
-        if (!e.Has<HandsComponent>()) return true; // a firearm without a loadout is always in hand
-        var l = e.Get<HandsComponent>();
+        if (!e.Has<NaturalWeaponsComponent>()) return true; // a standalone firearm is always in hand
+        var l = new WeaponView(e);
         if (l.Current < 0 || l.Current >= l.Count) return false;
         if (e.Has<CombatActionComponent>() && e.Get<CombatActionComponent>().State == CombatActionState.Swapping) return false;
         var id = l.IdAt(l.Current);

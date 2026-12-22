@@ -1,4 +1,4 @@
-# The equipped humanoid: HumanBody plus armor, armor sockets, weapon loadout, aim sockets, holsters, guard zones and combat
+# The equipped humanoid: HumanBody plus armor, armor sockets, aim sockets, holsters, guard zones and combat
 # actions. Enemies (ArmoredFoe, BigBug) and the equipment editors build on this; the player does not.
 - type: entity
   id: PlayerEntity
@@ -17,21 +17,9 @@
     - { name: "Head", bone: "head", offset: [-0.0063, 0.0926, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.625, 1.0, 1.325] }
     - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }
   # - type: Player
-  # Weapons carried, swapped with the number keys in slot order (1 Sword, 2 ThrowingKnives, 3 Pistol, 4 Bow, 5 Hammer).
-  # Each slot is a combatWeapon (Combat/Weapons/<id>.yml: damage, pose graph, draw time) whose weaponDefinition of the same id
-  # (Weapons/<id>.yml: parts, sockets, actions, preferred holster) is what is drawn in the hand and on the belt or back.
-  # Unarmed focus: the weapon slots are switched off; only the fists are carried. To arm it again, swap in the block below.
-  # - type: Loadout
-  #   slots: [Sword, ThrowingKnives, Pistol, Bow, Hammer]
-  #   offhand: RoundShield
-  #   unarmed: Fists
-  #   start: 0
-  - type: Hands
+  - type: NaturalWeapons
     unarmed: Fists
-    carry: []
-  # Every human body wears a sword belt with the sword in its scabbard on the right hip (Inventories/SwordBeltKit.yml):
-  # the kit adds the Sword to the loadout above (number key 1 draws it) and the scabbard as its holster. It still starts
-  # unarmed, with the fists.
+  # Optional sword belt. The sword starts in its scabbard.
   # - type: LoadKit
   #   inventory: SwordBeltKit
   # Sockets that aim the held weapon (bone + rig-oriented offset). Hip fire holds the grip at hipGrip from the shoulder

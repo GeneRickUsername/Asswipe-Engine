@@ -1,6 +1,10 @@
 ﻿using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Components.Hands;
+using Asswipe.Shared.Events.Body;
 
 namespace Asswipe.Client.Systems;
 
@@ -23,8 +27,9 @@ public sealed partial class EntityHierarchySystem : EntitySystem
     /// </summary>
     public void AttachChild(Entity parent, Entity child)
     {
-        if (!Core.World.IsAlive(parent) || !Core.World.IsAlive(child))
+        if (parent == child || !Core.World.IsAlive(parent) || !Core.World.IsAlive(child))
             return;
+        if (SkeletonHierarchy.TryGetParent(child, out var current) && current == parent) return;
 
         // 1. Handle pre-existing parent cleanup if child already had a parent
         if (child.Has<ParentComponent>())
@@ -59,6 +64,24 @@ public sealed partial class EntityHierarchySystem : EntitySystem
             };
             AddComponent(parent, newChildrenComp);
         }
+        if (TryBody(parent, child, out var body))
+        {
+            SkeletonHierarchy.InvalidateBoneMap(body);
+            var added = new BodyPartAttachedEvent(child, parent);
+            EventBus.Raise(body, ref added);
+        }
+    }
+
+    private static bool TryBody(Entity parent, Entity part, out Entity body)
+    {
+        body = parent;
+        if (!part.Has<BoneComponent>() && !part.Has<HandComponent>()) return false;
+        for (int depth = 0; depth < SkeletonHierarchy.MaxDepth && SkeletonHierarchy.IsAlive(body); depth++)
+        {
+            if (body.Has<BodyComponent>() || body.Has<HandsComponent>()) return true;
+            if (!SkeletonHierarchy.TryGetParent(body, out body)) break;
+        }
+        return false;
     }
 
     /// <summary>
@@ -66,8 +89,9 @@ public sealed partial class EntityHierarchySystem : EntitySystem
     /// </summary>
     public void DetachChild(Entity parent, Entity child)
     {
-        if (!child.IsAlive())
+        if (!child.IsAlive() || !child.Has<ParentComponent>() || child.Get<ParentComponent>().Parent != parent)
             return;
+        bool anatomical = TryBody(parent, child, out var body);
 
         // 1. Remove ParentComponent from child
         if (child.Has<ParentComponent>())
@@ -87,6 +111,12 @@ public sealed partial class EntityHierarchySystem : EntitySystem
                 else
                     SetComponent(parent, childrenComp);
             }
+        }
+        if (anatomical)
+        {
+            SkeletonHierarchy.InvalidateBoneMap(body);
+            var removed = new BodyPartDetachedEvent(child, parent);
+            EventBus.Raise(body, ref removed);
         }
     }
 

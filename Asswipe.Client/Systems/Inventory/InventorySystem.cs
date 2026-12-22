@@ -28,7 +28,7 @@ namespace Asswipe.Client.Systems.Inventory;
 ///
 /// <list type="bullet">
 /// <item>Armor: each entry's piece is spawned and worn at its socket's bone and fit (<see cref="ArmorPieceSystem.Equip"/>).</item>
-/// <item>Weapons in container slots join the entity's Loadout and are carried at that slot: a holster slot is added for
+/// <item>Weapons stay in container slots. A holster socket is added for
 /// them and moved onto the container slot every frame, so the stowed weapon follows the belt or bandolier exactly, and
 /// swaps draw from it.</item>
 /// <item>Other items are spawned and kept at their slot.</item>
@@ -53,7 +53,6 @@ public sealed class InventorySystem : EntitySystem
         public readonly Dictionary<string, Entity> PiecesBySocket = new(StringComparer.Ordinal);
         public readonly List<(Entity Item, Entity Container, int Slot)> Attached = new();
         public readonly List<(HolsterSlot Holster, Entity Container, int Slot)> Holsters = new();
-        public readonly List<string> AddedWeapons = new();
         public readonly List<string> Problems = new();
     }
 
@@ -203,21 +202,11 @@ public sealed class InventorySystem : EntitySystem
 
     private void StowWeapon(Entity e, Applied a, CombatWeaponPrototype weapon, int count, Entity container, int slot, ContainerSlot def)
     {
-        if (e.Has<HandsComponent>())
-        {
-            ref var l = ref e.Get<HandsComponent>();
-            if (l.IndexOf(weapon.ID) < 0)
-            {
-                a.AddedWeapons.Add(weapon.ID);
-                int n = weapon.Kind == WeaponKind.Firearm ? weapon.MagazineSize : weapon.Count > 0 ? weapon.Count : weapon.Kind == WeaponKind.Bow ? 20 : 1;
-                // The weapon is an item entity kept in the container's slot and carried by the loadout.
-                var item = SpawnEntity();
-                AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : n });
-                l.AddItem(item);
-                def.Item = item;
-            }
-        }
-        else a.Problems.Add($"weapon '{weapon.ID}' needs a Loadout on the entity to be drawn (shown in its slot only)");
+        var id = weapon.ID + "Item";
+        var item = Proto.TryGetEntityPrototype(id) != null ? Proto.SpawnFromPrototype(id) : SpawnEntity();
+        if (!item.Has<ItemComponent>()) AddComponent(item, new ItemComponent());
+        AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : Asswipe.Client.Systems.Combat.WieldSystem.StartingAmmo(weapon) });
+        def.Item = item;
 
         if (!e.Has<HolsterComponent>()) AddComponent(e, new HolsterComponent());
         ref var h = ref e.Get<HolsterComponent>();
@@ -228,11 +217,16 @@ public sealed class InventorySystem : EntitySystem
             Accepts = new List<WeaponKind> { weapon.Kind },
             OneHandedOnly = def.OneHandedOnly,
             Hand = def.Hand,
+            Storage = def,
             ReservedFor = weapon.ID
         };
         h.Slots.Insert(0, holster); // ahead of the body's own slots, so the weapon is assigned here
-        h.Assigned = null;
         a.Holsters.Add((holster, container, slot));
+    }
+
+    public void ForgetAttachment(Entity owner, Entity item)
+    {
+        AppliedTo(owner)?.Attached.RemoveAll(entry => entry.Item == item);
     }
 
     private void AttachItem(Entity e, Applied a, string itemId, Entity container, int slot)
@@ -244,6 +238,7 @@ public sealed class InventorySystem : EntitySystem
         // An item without a model is shown as a box of its Transform scale.
         if (!item.Has<RenderMeshComponent>() && !item.Has<LoadMeshComponent>() && _brushes.CubeMesh(PlaceholderColor) is var mesh && mesh != 0)
             AddComponent(item, new RenderMeshComponent { MeshId = mesh });
+        container.Get<ContainerComponent>().Slots[slot].Item = item;
         a.Attached.Add((item, container, slot));
     }
 
@@ -264,23 +259,10 @@ public sealed class InventorySystem : EntitySystem
                 ref var h = ref e.Get<HolsterComponent>();
                 foreach (var (holster, cont, slotIndex) in a.Holsters)
                 {
+                    if (SkeletonHierarchy.IsAlive(holster.Storage.Item)) DespawnEntity(holster.Storage.Item);
                     h.Slots.Remove(holster);
                     if (SkeletonHierarchy.IsAlive(cont) && cont.Has<ContainerComponent>() && slotIndex < cont.Get<ContainerComponent>().Slots.Count)
                         cont.Get<ContainerComponent>().Slots[slotIndex].Item = Entity.Null;
-                }
-                h.Assigned = null;
-            }
-            if (e.Has<HandsComponent>() && a.AddedWeapons.Count > 0)
-            {
-                ref var l = ref e.Get<HandsComponent>();
-                foreach (var w in a.AddedWeapons)
-                {
-                    int i = l.IndexOf(w);
-                    if (i < 0) continue;
-                    l.RemoveAt(i);
-                    if (l.Carried != null && i < l.Carried.Count) l.Carried.RemoveAt(i);
-                    if (l.Current == i) l.Current = -1;
-                    else if (l.Current > i) l.Current--;
                 }
             }
         }

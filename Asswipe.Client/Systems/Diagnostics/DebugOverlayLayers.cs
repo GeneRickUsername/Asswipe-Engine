@@ -24,6 +24,7 @@ public enum DebugOverlayLayers
     Strikes = 1 << 8,
     /// <summary>Each armed fighter's blade as the contact test sees it (grip to tip, with its radius), lit red while it crosses another blade.</summary>
     Blades = 1 << 9,
-    All = Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades,
+    Click = 1 << 10,
+    All = Click | Skeleton | Ik | Aim | Lanes | Trajectory | Sweeps | Springs | Strikes | Blades,
 }
 

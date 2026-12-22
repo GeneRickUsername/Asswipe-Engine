@@ -15,7 +15,7 @@ using Asswipe.Shared.Prototypes.Combat;
 namespace Asswipe.Client.Systems.Combat;
 
 /// <summary>
-/// Shows every loadout weapon that has a <see cref="WeaponDefinitionPrototype"/>, as its model (a mesh file, when the
+/// Shows every carried weapon that has a <see cref="WeaponDefinitionPrototype"/>, as its model (a mesh file, when the
 /// definition names one) or else built from its box parts: the one in the drawing hand at that hand's grip socket (after IK has solved), the offhand shield on the other hand, and the rest in
 /// their holster slots. A drawn firearm is left to FirearmViewSystem, which animates its slide and magazine; holstered,
 /// it shows here. It also keeps each character's block rails in world space for DamageSystem.
@@ -47,7 +47,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     /// <summary>A rotation reflected across the plane of symmetry: (x, −y, −z, w).</summary>
     public static Quaternion FlipX(Quaternion q) => new(q.X, -q.Y, -q.Z, q.W);
 
-    private readonly QueryDescription _query = new QueryDescription().WithAll<HandsComponent, TransformComponent>();
+    private readonly QueryDescription _query = new QueryDescription().WithAll<NaturalWeaponsComponent, TransformComponent>();
     private readonly List<Entity> _entities = new();
     private readonly Dictionary<(Entity Rig, int Slot), (string Def, List<Entity> Parts)> _models = new();
     private readonly Dictionary<Entity, List<BlockRailWorld>> _rails = new();
@@ -59,7 +59,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
 
     public IReadOnlyList<Placement> Placed(Entity rig) => _placed.TryGetValue(rig, out var l) ? l : Array.Empty<Placement>();
 
-    /// <summary>Entities drawing the weapon in loadout slot <paramref name="slot"/> (one per box part, or the one model).</summary>
+    /// <summary>Entities drawing the weapon in weapon view slot <paramref name="slot"/> (one per box part, or the one model).</summary>
     public IReadOnlyList<Entity> Drawn(Entity rig, int slot) =>
         _models.TryGetValue((rig, slot), out var m) ? m.Parts : Array.Empty<Entity>();
 
@@ -94,10 +94,10 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         foreach (var key in _models.Keys)
         {
             if (!SkeletonHierarchy.IsAlive(key.Rig)) { _stale.Add(key); continue; }
-            // A weapon that left the loadout (dropped, stolen) or a floor item that was picked up has no model any more.
-            if (key.Rig.Has<HandsComponent>())
+            // A weapon that left the body (dropped, stolen) or a floor item that was picked up has no model any more.
+            if (key.Rig.Has<NaturalWeaponsComponent>())
             {
-                if (key.Slot != OffhandSlot && key.Slot >= key.Rig.Get<HandsComponent>().Count) _stale.Add(key);
+                if (key.Slot != OffhandSlot && key.Slot >= new WeaponView(key.Rig).Count) _stale.Add(key);
             }
             else if (!floorSet.Contains(key.Rig)) _stale.Add(key);
         }
@@ -111,7 +111,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
 
     private void Show(Entity e)
     {
-        ref var loadout = ref e.Get<HandsComponent>();
+        var weapons = new WeaponView(e);
         if (!_rails.TryGetValue(e, out var rails)) _rails[e] = rails = new List<BlockRailWorld>();
         if (!_placed.TryGetValue(e, out var placed)) _placed[e] = placed = new List<Placement>();
         rails.Clear();
@@ -123,32 +123,45 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         bool firearmDrawn = e.Has<FirearmComponent>() && e.Get<FirearmComponent>().Drawn;
         CombatWeaponPrototype? heldWeapon = null;
 
-        for (int i = 0; i < loadout.Count; i++)
+        for (int i = 0; i < weapons.Count; i++)
         {
-            string? id = loadout.IdAt(i);
+            string? id = weapons.IdAt(i);
             var weapon = id != null ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
             var def = id != null ? Proto.TryIndex<WeaponDefinitionPrototype>(id) : null;
             if (i == held) heldWeapon = weapon;
             if (def == null || weapon == null) { Hide(e, i); continue; }
 
-            bool thrown = loadout.ThrownAt(i);
-            bool emptyStack = weapon.Count > 0 && loadout.ItemAt(i) != null && loadout.AmmoAt(i) <= 0;
+            bool thrown = weapons.ThrownAt(i);
+            bool emptyStack = weapon.Count > 0 && weapons.ItemAt(i) != null && weapons.AmmoAt(i) <= 0;
             if (thrown || emptyStack) { Hide(e, i); continue; }
 
+            if (i != held && i != weapons.Current && weapons.ItemAt(i) is { } item &&
+                SkeletonHierarchy.TryGetParent(item, out var hand) && hand.Has<Asswipe.Shared.Components.Hands.HandComponent>() &&
+                hand.Has<Asswipe.Shared.Components.Bones.BoneComponent>() &&
+                HolsterSystem.TryHandSocket(e, hand.Get<Asswipe.Shared.Components.Bones.BoneComponent>().BoneName, out var pos, out var rot))
+            {
+                bool left = hand.Get<Asswipe.Shared.Components.Hands.HandComponent>().Left;
+                Place(e, i, def, pos, rot, Where.InOffhand, placed, left);
+                AddRails(def, pos, rot, rails, left);
+                continue;
+            }
             if (i == held)
             {
                 if (weapon.Kind == WeaponKind.Firearm && firearmDrawn) { Hide(e, i); continue; } // FirearmViewSystem has it
-                if (HolsterSystem.TryHandSocket(e, HandsComponent.HandBoneOf(e, def.HandBone), out var hp, out var hr))
+                if (HolsterSystem.TryHandSocket(e, NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), out var hp, out var hr))
                 {
-                    bool lefty = HandsComponent.WieldsLeft(e);
+                    bool lefty = NaturalWeaponsComponent.WieldsLeft(e);
                     Place(e, i, def, hp, hr, Where.InHand, placed, lefty);
                     AddRails(def, hp, hr, rails, lefty);
                     continue;
                 }
             }
 
-            int h = holster.Assigned != null && i < holster.Assigned.Length ? holster.Assigned[i] : -1;
-            if (h >= 0 && holster.Slots != null && HolsterSystem.TryHolsterWorld(e, frame, holster.Slots[h], out var sp, out var sr))
+            var stored = weapons.ItemAt(i);
+            var socket = holster.Slots?.FirstOrDefault(s => s.Storage.Item == stored);
+            if (socket == null && i == weapons.Current && holster.Slots != null)
+                socket = WeaponGripSystem.Destination(holster.Slots, weapon, null);
+            if (socket != null && HolsterSystem.TryHolsterWorld(e, frame, socket, out var sp, out var sr))
                 Place(e, i, def, sp, sr, Where.Holstered, placed);
             else
                 Hide(e, i);
@@ -156,15 +169,15 @@ public sealed class HeldWeaponViewSystem : EntitySystem
 
         // Offhand (shield): on the off hand unless the weapon in hand needs both hands, or a drawn firearm has the off
         // hand on its support grip. Then it goes to its holster slot (the back, unless its definition names one).
-        var offId = HandsComponent.OffhandOf(e);
+        var offId = NaturalWeaponsComponent.OffhandOf(e);
         string? off = offId.IsValid ? offId.Id : null;
         var offDef = off != null ? Proto.TryIndex<WeaponDefinitionPrototype>(off) : null;
         bool offhandBusy = (heldWeapon?.TwoHanded ?? false) || (heldWeapon?.Kind == WeaponKind.Firearm && firearmDrawn);
         if (offDef == null) Hide(e, OffhandSlot);
         else if (!offhandBusy && HolsterSystem.TryHandSocket(e, offDef.SupportBone, out var op, out var or))
         {
-            Place(e, OffhandSlot, offDef, op, or, Where.InOffhand, placed, HandsComponent.WieldsLeft(e));
-            AddRails(offDef, op, or, rails, HandsComponent.WieldsLeft(e));
+            Place(e, OffhandSlot, offDef, op, or, Where.InOffhand, placed, NaturalWeaponsComponent.WieldsLeft(e));
+            AddRails(offDef, op, or, rails, NaturalWeaponsComponent.WieldsLeft(e));
         }
         else if (StowSlot(holster, offDef) is { } stow && HolsterSystem.TryHolsterWorld(e, frame, stow, out var bp, out var br))
             Place(e, OffhandSlot, offDef, bp, br, Where.Holstered, placed);

@@ -62,7 +62,7 @@ public sealed class CombatReactionSystem : EntitySystem
         CombatRules.Enter(ref a, CombatActionState.Staggered, a.StaggerTime * scale);
         // Bare fists recoil in the animation (AttackAnimationSystem's crossfade out of the cut-off punch), not by throwing
         // the forearm into a partial ragdoll, which made the arms flail between keys.
-        bool unarmed = e.Has<HandsComponent>() && e.Get<HandsComponent>().Current < 0;
+        bool unarmed = e.Has<NaturalWeaponsComponent>() && new WeaponView(e).Current < 0;
         if (recoilImpulse > 0f && !unarmed && e.Has<TransformComponent>())
         {
             var t = e.Get<TransformComponent>();

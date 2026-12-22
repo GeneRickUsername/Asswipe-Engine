@@ -128,8 +128,8 @@ public sealed class FirearmSystem : EntitySystem
     /// </summary>
     public static WeaponDefinitionPrototype? DefinitionFor(Entity e, YAML.PrototypeManager proto)
     {
-        if (!e.Has<HandsComponent>()) return null;
-        var l = e.Get<HandsComponent>();
+        if (!e.Has<NaturalWeaponsComponent>()) return null;
+        var l = new WeaponView(e);
         for (int pass = 0; pass < 2; pass++)
         {
             for (int i = 0; i < l.Count; i++)

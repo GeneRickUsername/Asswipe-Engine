@@ -1,4 +1,4 @@
-﻿namespace Asswipe.Shared.Events.Combat;
+﻿namespace Asswipe.Shared.Events.Roll;
 
 /// <summary>What a contest roll is made of: an ability score (strength against strength, the pain line) or a trained skill.</summary>
 public enum ContestKind : byte

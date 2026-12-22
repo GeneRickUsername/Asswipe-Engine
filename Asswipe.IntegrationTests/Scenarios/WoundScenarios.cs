@@ -69,8 +69,8 @@ public static class WoundScenarios
         if (foe.Get<RagdollComponent>().Mode != RagdollMode.Animated) Sys<RagdollSystem>().ExitRagdoll(foe, 0.01f);
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { Hold(); foe.Get<CombatActionComponent>().Intent = default; yield return null; }
 
-        var loadout = foe.Has<HandsComponent>() ? foe.Get<HandsComponent>() : default;
-        string held = loadout.Current >= 0 && loadout.Current < loadout.Count ? loadout.IdAt(loadout.Current) ?? "?" : "fists";
+        var weapons = new WeaponView(foe);
+        string held = weapons.Current >= 0 && weapons.Current < weapons.Count ? weapons.IdAt(weapons.Current) ?? "?" : "fists";
         Report.Info($"foe holds {held}");
 
         // ------------------------------------------------------------------ a cut on the right forearm

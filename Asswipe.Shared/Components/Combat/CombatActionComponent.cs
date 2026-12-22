@@ -27,6 +27,7 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public float BlockTime;
     [YamlIgnore] public bool Ducking;
     [YamlIgnore] public int SwapTarget;
+    [YamlIgnore] public Entity SwapFromItem, SwapToItem;
     [YamlIgnore] public float FireCooldown;
     [YamlIgnore] public float DrawAmount;
     /// <summary>Entities already hit by the current swing (one hit per target per swing).</summary>

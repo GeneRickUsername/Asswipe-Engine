@@ -19,7 +19,7 @@ namespace Asswipe.Client.Systems.Combat;
 /// <summary>
 /// Belt holsters and guard zones, through the hands' IK (full grip-socket transforms, see FABRIKSolverSystem):
 /// <list type="bullet">
-/// <item><b>Holsters</b>: each loadout weapon gets a <see cref="HolsterSlot"/> (its definition's preferred one, else the
+/// <item><b>Holsters</b>: each carried weapon gets a <see cref="HolsterSlot"/> (its definition's preferred one, else the
 /// first free slot that takes it; two-handed weapons only go in slots without <see cref="HolsterSlot.OneHandedOnly"/>).</item>
 /// <item><b>Swapping</b>: over the swap the drawing hand reaches to the old weapon's slot (put away, 0 - 30%), travels to
 /// the new weapon's slot (30 - 60%: the hand is empty), then brings the new weapon up (60 - 100%).
@@ -50,7 +50,7 @@ public sealed class HolsterSystem : EntitySystem
     /// <summary>How quickly the guard moves between zones (1/s).</summary>
     public float GuardSharpness = 22f;
 
-    private readonly QueryDescription _query = new QueryDescription().WithAll<HandsComponent, CombatActionComponent, TransformComponent>();
+    private readonly QueryDescription _query = new QueryDescription().WithAll<NaturalWeaponsComponent, CombatActionComponent, TransformComponent>();
     private readonly List<Entity> _entities = new();
 
     private sealed class State
@@ -68,11 +68,11 @@ public sealed class HolsterSystem : EntitySystem
     private readonly Dictionary<Entity, State> _states = new();
     private readonly HashSet<string> _drivenNow = new(StringComparer.Ordinal);
 
-    /// <summary>Loadout slot whose weapon is in the drawing hand right now (-1 = empty hand / unarmed).</summary>
+    /// <summary>Weapon index whose weapon is in the drawing hand right now (-1 = empty hand / unarmed).</summary>
     public int HeldSlot(Entity e)
     {
         if (_states.TryGetValue(e, out var s)) return s.HeldSlot;
-        return e.Has<HandsComponent>() ? e.Get<HandsComponent>().Current : -1;
+        return e.Has<NaturalWeaponsComponent>() ? new WeaponView(e).Current : -1;
     }
 
     public override void Update(float deltaTime)
@@ -91,7 +91,7 @@ public sealed class HolsterSystem : EntitySystem
         Entity e = ev.RootEntity;
         if (!SkeletonHierarchy.IsAlive(e)) return;
         _firearm.PoseRig(e, ev.DeltaTime);
-        if (e.Has<HandsComponent>() && e.Has<CombatActionComponent>() && e.Has<TransformComponent>())
+        if (e.Has<NaturalWeaponsComponent>() && e.Has<CombatActionComponent>() && e.Has<TransformComponent>())
         {
             if (!_states.TryGetValue(e, out var st)) _states[e] = st = new State();
             Drive(e, st, Math.Clamp(ev.DeltaTime, 0f, 0.05f));
@@ -101,16 +101,15 @@ public sealed class HolsterSystem : EntitySystem
 
     private void Drive(Entity e, State st, float dt)
     {
-        ref var loadout = ref e.Get<HandsComponent>();
+        var weapons = new WeaponView(e);
         ref var a = ref e.Get<CombatActionComponent>();
         var frame = PoseAuthoring.GetRigFrame(e);
         _drivenNow.Clear();
 
-        int[]? assigned = e.Has<HolsterComponent>() ? EnsureAssigned(e, ref loadout) : null;
         var slots = e.Has<HolsterComponent>() ? e.Get<HolsterComponent>().Slots : null;
 
         // ------------------------------------------------------------------ swapping: put away, then draw
-        st.HeldSlot = loadout.Current;
+        st.HeldSlot = weapons.Current;
         if (a.State == CombatActionState.Swapping && a.StateLength > 0f)
         {
             float t = Math.Clamp(a.StateTime / a.StateLength, 0f, 1f);
@@ -120,20 +119,23 @@ public sealed class HolsterSystem : EntitySystem
                 if (!TryHandSocket(e, "hand.R", out st.SwapStartPos, out st.SwapStartRot))
                     (st.SwapStartPos, st.SwapStartRot) = (frame.ToWorld(new Vector3(-0.3f, 1.05f, 0.2f)).ToFloat(), frame.Rotation);
             }
-            st.HeldSlot = t < PutAwayAt ? loadout.Current : t < DrawAt ? -1 : a.SwapTarget;
+            st.HeldSlot = t < PutAwayAt ? weapons.Current : t < DrawAt ? -1 : a.SwapTarget;
 
-            if (slots != null && assigned != null)
+            if (slots != null)
             {
                 var start = (st.SwapStartPos, st.SwapStartRot);
-                var from = HolsterOf(e, frame, slots, assigned, loadout.Current, out bool hasFrom);
-                var to = HolsterOf(e, frame, slots, assigned, a.SwapTarget, out bool hasTo);
+                var targetItem = a.SwapToItem;
+                var source = targetItem == Entity.Null ? null : slots.FirstOrDefault(s => s.Storage.Item == targetItem);
+                var dest = Weapon(weapons, weapons.Current) is { } held ? WeaponGripSystem.Destination(slots, held, source) : null;
+                var from = HolsterOf(e, frame, dest, out bool hasFrom);
+                var to = HolsterOf(e, frame, source, out bool hasTo);
                 if (!hasFrom) from = start;
                 if (!hasTo) to = from;
                 (Vector3 P, Quaternion R) target;
                 if (t < PutAwayAt) target = Blend(start, from, Ease(t / PutAwayAt));
                 else if (t < DrawAt) target = Blend(from, to, Ease((t - PutAwayAt) / (DrawAt - PutAwayAt)));
                 else target = Blend(to, start, Ease((t - DrawAt) / (1f - DrawAt)));
-                if (hasFrom || hasTo) SetHand(e, HandsComponent.HandBoneOf(e, "hand.R"), target.P, target.R);
+                if (hasFrom || hasTo) SetHand(e, NaturalWeaponsComponent.HandBoneOf(e, "hand.R"), target.P, target.R);
             }
         }
         else st.Swapping = false;
@@ -143,7 +145,7 @@ public sealed class HolsterSystem : EntitySystem
         if (e.Has<BlockZonesComponent>())
         {
             ref var zones = ref e.Get<BlockZonesComponent>();
-            var weapon = Weapon(loadout, loadout.Current);
+            var weapon = Weapon(weapons, weapons.Current);
             bool melee = weapon == null || !weapon.IsRanged;
             zones.Active = -1;
             if (a.Blocking && !a.Staggered && melee && zones.Zones is { Count: > 0 })
@@ -159,14 +161,14 @@ public sealed class HolsterSystem : EntitySystem
                 // Unarmed, a body whose holsters don't take the guard zones (the player) guards with the Atk_Guard key
                 // instead (ManeuverAnimationSystem).
                 bool fallback = weapon != null ? string.IsNullOrEmpty(a.GuardPoseId)
-                    : loadout.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones;
+                    : weapons.Current < 0 && e.Has<HolsterComponent>() && e.Get<HolsterComponent>().UnarmedGuardZones;
                 if (fallback && !st.Swapping && a.State is not (CombatActionState.Windup or CombatActionState.Active or CombatActionState.Recovery)
                     && a.Defense != AutoDefense.Intercept)
-                    SetHand(e, HandsComponent.HandBoneOf(e, "hand.R"), st.GuardPos, st.GuardRot);
+                    SetHand(e, NaturalWeaponsComponent.HandBoneOf(e, "hand.R"), st.GuardPos, st.GuardRot);
 
                 // A one-handed weapon with a shield on the other arm: the shield covers the same zone, a hand's width
                 // further out and to the shield side.
-                var offId = HandsComponent.OffhandOf(e);
+                var offId = NaturalWeaponsComponent.OffhandOf(e);
                 var shield = offId.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(offId.Id!) : null;
                 if (shield != null && !(weapon?.TwoHanded ?? false))
                 {
@@ -213,48 +215,14 @@ public sealed class HolsterSystem : EntitySystem
         return best;
     }
 
-    /// <summary>Holster slot per loadout slot: the weapon's preferred slot, else the first free slot that takes it.</summary>
-    private int[] EnsureAssigned(Entity e, ref HandsComponent loadout)
-    {
-        ref var h = ref e.Get<HolsterComponent>();
-        int key = loadout.Count;
-        foreach (var s in loadout.Ids()) key = key * 31 + (s?.GetHashCode() ?? 0);
-        if (h.Assigned != null && h.Assigned.Length == loadout.Count && h.AssignedFor == key) return h.Assigned;
+    private CombatWeaponPrototype? Weapon(in WeaponView weapons, int slot) =>
+        slot >= 0 && slot < weapons.Count && weapons.IdAt(slot) is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
 
-        var result = new int[loadout.Count];
-        var used = new HashSet<int>();
-        for (int i = 0; i < loadout.Count; i++)
-        {
-            result[i] = -1;
-            var weapon = Weapon(loadout, i);
-            if (weapon == null || h.Slots == null) continue;
-            var def = Proto.TryIndex<WeaponDefinitionPrototype>(weapon.ID);
-            int pick = -1;
-            // A slot an inventory reserved for this weapon (its container slot) comes first.
-            for (int j = 0; j < h.Slots.Count && pick < 0; j++)
-                if (!used.Contains(j) && string.Equals(h.Slots[j].ReservedFor, weapon.ID, StringComparison.Ordinal)) pick = j;
-            if (pick < 0 && def != null && def.Holster.Length > 0)
-                for (int j = 0; j < h.Slots.Count && pick < 0; j++)
-                    if (!used.Contains(j) && string.Equals(h.Slots[j].Name, def.Holster, StringComparison.OrdinalIgnoreCase)) pick = j;
-            if (pick < 0)
-                for (int j = 0; j < h.Slots.Count && pick < 0; j++)
-                    if (!used.Contains(j) && h.Slots[j].Takes(weapon)) pick = j;
-            if (pick >= 0) { used.Add(pick); result[i] = pick; }
-        }
-        h.Assigned = result;
-        h.AssignedFor = key;
-        return result;
-    }
-
-    private CombatWeaponPrototype? Weapon(in HandsComponent loadout, int slot) =>
-        slot >= 0 && slot < loadout.Count && loadout.IdAt(slot) is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
-
-    /// <summary>World grip transform of the weapon stowed for loadout slot <paramref name="slot"/>.</summary>
-    private (Vector3 P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, List<HolsterSlot> slots, int[] assigned, int slot, out bool ok)
+    private static (Vector3 P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot? slot, out bool ok)
     {
         ok = false;
-        if (slot < 0 || slot >= assigned.Length || assigned[slot] < 0) return default;
-        ok = TryHolsterWorld(e, frame, slots[assigned[slot]], out var p, out var r);
+        if (slot == null) return default;
+        ok = TryHolsterWorld(e, frame, slot, out var p, out var r);
         return (p, r);
     }
 

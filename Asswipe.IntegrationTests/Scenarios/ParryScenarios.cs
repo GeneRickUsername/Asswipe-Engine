@@ -1,3 +1,7 @@
+using Asswipe.Shared.Components.Hands;
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Diagnostics;
+using Asswipe.Client.Systems.Inventory;
 using System.Collections;
 using System.Numerics;
 using Arch.Core;
@@ -242,7 +246,7 @@ public static class ParryScenarios
         // This exercise requires a jaw-aimed cross. The arena also contains a creature whose swipe has Aim=None.
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AiComponent, CombatActionComponent, BodyComponent>(), (Entity e) =>
         {
-            if (foe == Entity.Null && !e.Get<AiComponent>().DrawOnly && HandsComponent.UnarmedOf(e).Id == fists.ID) foe = e;
+            if (foe == Entity.Null && !e.Get<AiComponent>().DrawOnly && NaturalWeaponsComponent.UnarmedOf(e).Id == fists.ID) foe = e;
         });
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null || p == Entity.Null) yield break;
@@ -353,14 +357,12 @@ public static class ParryScenarios
         p.Get<CombatActionComponent>().AutoDefend = true;
 
         // ------------------------------------------------------------------ blades: a slash parried by the guarding sword
-        static void Arm(Entity e)
+        void Arm(Entity e)
         {
-            ref var l = ref e.Get<HandsComponent>();
-            l.SetOnly("Sword");
-            l.Carried = null;
-            l.Wield = "Sword";
-            l.Current = 0;
-            l.Initialized = true;
+            var weapons = new WeaponView(e);
+            if (weapons.ItemAt(weapons.IndexOf("Sword")) is { } swordItem)
+                Sys<WeaponGripSystem>().Swap(e, weapons.Held, swordItem);
+            else Sys<WeaponGripSystem>().Give(e, "Sword");
         }
         Arm(p); Arm(foe);
         var swordGap = spot + ahead * 2.0f;  // moved back once to break the bind
@@ -435,9 +437,11 @@ public static class ParryScenarios
             bool farTaken = wield.TryPickUp(p, far);
             int carriedBefore = wield.CarriedWeapons(p).Count;
             bool taken = wield.TryPickUp(p, at);
+            taken &= at.Has<FloorItemComponent>();
+            while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
             bool carried = wield.CarriedWeapons(p).Count == carriedBefore + 1 && wield.CarriedWeapons(p).Exists(c => c.Id == "WarHammer");
             Report.Check("world.pickup", seen && !farTaken && taken && carried && !at.Has<FloorItemComponent>() && far.Has<FloorItemComponent>(),
-                $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}");
+                $"seen {seen}, far one refused {!farTaken}, near one taken {taken}, carried {carried}, free {hands.FreeHands(p)}, held {wield.WieldedId(p)}");
             // Hands: the two-handed hammer fills both, so a knife on the floor cannot be taken until it is let go.
             var knife = combat.Proto.SpawnFromPrototype("KnifeItem");
             var plank = combat.Proto.SpawnFromPrototype("SwordItem");
@@ -447,11 +451,71 @@ public static class ParryScenarios
             bool bothHeld = hands.FreeHands(p) == 0 && hands.HeldIn(p, true) == at && hands.HeldIn(p, false) == at;
             bool full = !wield.TryPickUp(p, knife);
             hands.LetGo(p, at);
-            bool grabbed = wield.TryPickUp(p, knife) && wield.TryPickUp(p, plank) && hands.FreeHands(p) == 0;
-            bool plain = HandsSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
-            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !HandsSystem.IsImprovised(knife),
+            bool grabbed = wield.TryPickUp(p, knife);
+            while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+            grabbed &= wield.TryPickUp(p, plank);
+            while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
+            grabbed &= hands.FreeHands(p) == 0;
+            bool plain = WeaponGripSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));
+            Report.Check("hands.hold", bothHeld && full && grabbed && plain && !WeaponGripSystem.IsImprovised(knife),
                 $"two-handed fills both {bothHeld}, hands full refuses {full}, let go then two one-handers {grabbed}, a bare item is improvised {plain}");
             if (SkeletonHierarchy.IsAlive(far)) ScenarioApp.C.World.Destroy(far);
+        }
+
+        {
+            var reach = Sys<HandReachSystem>();
+            var hierarchy = Sys<Asswipe.Client.Systems.EntityHierarchySystem>();
+            var world = ScenarioApp.C.World;
+            var owner = world.Create(new TransformComponent(), new HandsComponent(), new ActiveHandComponent());
+            var hand = world.Create(new TransformComponent(), new HandComponent());
+            var item = world.Create(new TransformComponent(), new ItemComponent());
+            hierarchy.AttachChild(owner, hand);
+            bool started = reach.Grab(owner, item);
+            item.Get<TransformComponent>().Position = new(9, 0, 0);
+            yield return null;
+            bool cancelled = !HandReachSystem.Busy(owner) && hands.FreeHands(owner) == 1;
+            item.Get<TransformComponent>().Position = new(0.3, 0, 0);
+            hierarchy.AttachChild(owner, item);
+            bool attached = !reach.Grab(owner, item);
+            hierarchy.DetachChild(owner, item);
+            var picker = Sys<AltClickSystem>();
+            var overlay = Sys<DebugOverlaySystem>();
+            var previous = overlay.Layers;
+            overlay.Layers = DebugOverlayLayers.Click;
+            yield return null;
+            yield return null;
+            bool visible = overlay.ClickPanelVisible && picker.Inspect;
+            overlay.Layers = DebugOverlayLayers.None;
+            yield return null;
+            bool cleared = !overlay.ClickPanelVisible && !picker.Inspect;
+            overlay.Layers = previous;
+            var origin = new Vector3D<double>(0.3, 2, 0);
+            var hover = picker.Resolve(owner, origin, -Vector3.UnitY, false);
+            bool preview = hover.Contains($"Item #{item.Id}") && !HandReachSystem.Busy(owner)
+                && picker.Marker is { } hit && hit.X == 0.3;
+            var result = picker.Resolve(owner, origin, -Vector3.UnitY, true);
+            bool retry = HandReachSystem.Busy(owner);
+            Report.Check("hands.click", visible && cleared && preview && retry && result.Contains("pickup started"),
+                $"visible {visible}, cleared {cleared}, preview {preview}, click {result}");
+            for (int i = 0; i < 180 && HandReachSystem.Busy(owner); i++) yield return null;
+            hierarchy.DetachChild(owner, hand);
+            bool retained = HandsSystem.All(owner).Length == 0 && HandsSystem.Held(hand) == item &&
+                SkeletonHierarchy.TryGetParent(item, out var parent) && parent == hand;
+            hierarchy.AttachChild(owner, hand);
+            bool drop = reach.DropHeld(owner, new(0.6, 0, 0));
+            bool fell = false;
+            for (int i = 0; i < 180 && (HandReachSystem.Busy(owner) || item.Has<FloorItemComponent>() && item.Get<FloorItemComponent>().Falling); i++)
+            {
+                yield return null;
+                fell |= item.Has<FloorItemComponent>() && item.Get<FloorItemComponent>().Falling;
+            }
+            var end = item.Get<TransformComponent>().Position;
+            Report.Check("hands.loose", started && cancelled && attached && retry && retained && drop && fell &&
+                hands.FreeHands(owner) == 1 && end.Y == 0 && end.X == 0.6 && !item.Has<ParentComponent>(),
+                $"start {started}, cancelled {cancelled}, attached refused {attached}, retry {retry}, retained {retained}, drop {drop}, fell {fell}, end {end}");
+            world.Destroy(item);
+            world.Destroy(hand);
+            world.Destroy(owner);
         }
 
         // ------------------------------------------------------------------ no knockdown: a floor-level blow is a hard stumble
