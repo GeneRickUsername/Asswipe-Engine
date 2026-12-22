@@ -185,6 +185,9 @@ public class ClientPacketConsumerSystem : EntitySystem
     /// <summary>Fired after a new replicated entity has all its components (the local player binds here).</summary>
     public event Action<Entity, uint>? EntityReplicated;
 
+    /// <summary>Before a replicated entity is removed because the server says so.</summary>
+    public event Action<Entity>? EntityLeaving;
+
     /// <summary>Simulation state the client predicts for its own character; the server's copy is not applied over it.</summary>
     private static readonly HashSet<Type> PredictedOwned = new()
     {
@@ -300,6 +303,7 @@ public class ClientPacketConsumerSystem : EntitySystem
             {
                 if (localEntity.IsAlive())
                 {
+                    EntityLeaving?.Invoke(localEntity);
                     DespawnEntity(localEntity);
                 }
                 _net.Unregister(localEntity);

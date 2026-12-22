@@ -182,7 +182,7 @@ public sealed class AltClickSystem : EntitySystem
                 _ => "retrieve"
             };
             string mode = source.Owner == player ? action : $"{action} / pickpocket #{source.Owner.Id}" +
-                (AttachedPickupSystem.ObservationBonus(source, worn) > 0 ? " (+20)" : "");
+                (AttachedPickupSystem.InActiveHand(source, worn) ? $" (+{ItemContests.ActiveHandBonus})" : "");
             string label = $"{name} #{worn.Id}   {XYZ(pos)}   {distance:F2}/{radius:F2} m   {mode}";
             if (!InRange) return label + "   too far";
             if (HandReachSystem.Busy(player)) return label + "   busy";

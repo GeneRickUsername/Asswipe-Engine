@@ -61,12 +61,23 @@ public sealed class BagGridSystem : EntitySystem
             bag.Get<InventoryGridComponent>().Remove(item);
             return false;
         }
-        if (item.Has<RenderMeshComponent>())
-        {
-            AddComponent(item, new StoredMeshComponent { Mesh = item.Get<RenderMeshComponent>() });
-            RemoveComponent<RenderMeshComponent>(item);
-        }
+        Hide(item);
         return true;
+    }
+
+    /// <summary>What is in a bag isn't drawn.</summary>
+    public void Hide(Entity item)
+    {
+        if (!item.Has<RenderMeshComponent>()) return;
+        AddComponent(item, new StoredMeshComponent { Mesh = item.Get<RenderMeshComponent>() });
+        RemoveComponent<RenderMeshComponent>(item);
+    }
+
+    public void Show(Entity item)
+    {
+        if (!item.Has<StoredMeshComponent>()) return;
+        AddComponent(item, item.Get<StoredMeshComponent>().Mesh);
+        RemoveComponent<StoredMeshComponent>(item);
     }
 
     [Event]
