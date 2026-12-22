@@ -1,0 +1,71 @@
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
+using Asswipe.Shared.YAML;
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>The logic board's evaluator, and the Arena console's wiring as its prototype file has it.</summary>
+public sealed class LogicBoardTests
+{
+    private static BoardPart Part(string id, BoardPartKind kind, string output, params string[] inputs) =>
+        new() { Id = id, Kind = kind, Out = output, In = inputs.ToList() };
+
+    private static Dictionary<string, float> Levels(params (string, float)[] levels) => levels.ToDictionary(l => l.Item1, l => l.Item2);
+
+    [Fact]
+    public void ALatchHoldsUntilResetAndAnActuatorFiresOnce()
+    {
+        // Listed against the flow: the board sorts its parts.
+        var board = new LogicBoard(new[] { Part("vend", BoardPartKind.Actuator, "", "armed"), Part("armed", BoardPartKind.Latch, "armed", "set", "reset") });
+        var fired = new List<BoardPart>();
+
+        board.Step(Levels(("set", 0.3f)), fired: fired);
+        Assert.Empty(fired);
+        board.Step(Levels(("set", 1.2f)), fired: fired);
+        board.Step(Levels(("set", 0.3f)), fired: fired);
+        Assert.Equal("vend", Assert.Single(fired).Id);
+        Assert.Equal(1.2f, board.Level("armed"));
+        board.Step(Levels(("reset", 1.2f)), fired: fired);
+        Assert.Equal(0f, board.Level("armed"));
+    }
+
+    [Fact]
+    public void ALoopWithoutALatchStaysBounded()
+    {
+        var board = new LogicBoard(new[] { Part("a", BoardPartKind.Amplifier, "x", "y"), Part("b", BoardPartKind.Amplifier, "y", "x"), Part("s", BoardPartKind.Source, "x") });
+        for (int i = 0; i < 1000; i++) board.Step(Levels());
+        Assert.True(board.HasUnlatchedLoop);
+        Assert.InRange(board.Level("x"), 1f, LogicBoard.MaxLevel);
+    }
+
+    [Fact]
+    public void AnUnpoweredPartPutsOutNothing()
+    {
+        var not = Part("not", BoardPartKind.Not, "out", "in");
+        not.Power = "power";
+        var board = new LogicBoard(new[] { not });
+        board.Step(Levels());
+        Assert.Equal(0f, board.Level("out"));
+        board.Step(Levels(("power", 5f)));
+        Assert.Equal(1.2f, board.Level("out"));
+    }
+
+    [Fact]
+    public void TheConsoleVendsWhenArmedAndPulled()
+    {
+        var prototypes = new Core().PrototypeManager;
+        prototypes.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities"));
+        var console = prototypes.TryGetEntityPrototype("MachineConsole")!;
+        Assert.True(prototypes.TryCreateComponent("Board", console.Components["Board"], "test", out var built));
+        var board = new LogicBoard(((BoardComponent)built!).Parts);
+        var fired = new List<BoardPart>();
+
+        board.Step(Levels(("lever", 1.5f)), fired: fired);
+        Assert.Empty(fired);
+        board.Step(Levels(("key_1", 1.2f), ("key_2", 1.2f), ("key_4", 0.3f)), fired: fired);
+        board.Step(Levels(("key_1", 0.3f), ("key_2", 0.3f), ("lever", 1.5f)), fired: fired);
+        Assert.Equal("vend", Assert.Single(fired).Id);
+    }
+}

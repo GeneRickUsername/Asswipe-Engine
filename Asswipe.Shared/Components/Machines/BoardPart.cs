@@ -1,0 +1,25 @@
+namespace Asswipe.Shared.Components.Machines;
+
+public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator }
+
+/// <summary>One part on a logic board. A net is just a name; a net nothing drives reads 0.</summary>
+public sealed class BoardPart
+{
+    /// <summary>Stable name; an <see cref="BoardPartKind.Actuator"/>'s is what gameplay listens for.</summary>
+    public string Id = string.Empty;
+    public BoardPartKind Kind;
+    /// <summary>Input nets. Latch: set, reset. Comparator: a, b (without b it compares with <see cref="Value"/>).</summary>
+    public List<string> In = new();
+    public string Out = string.Empty;
+    /// <summary>Source: its level. Amplifier: gain. Attenuator: ratio. Comparator: the level to reach.</summary>
+    public float Value = 1f;
+    /// <summary>Window and clamp limits.</summary>
+    public float Min;
+    public float Max = float.MaxValue;
+    /// <summary>An input at or above this is true (gates, latch, actuator).</summary>
+    public float Threshold = 1f;
+    /// <summary>The level a gate, comparator or latch puts out when true.</summary>
+    public float High = 1.2f;
+    /// <summary>Net that powers the part: below 1 it outputs nothing and forgets. Empty = needs no power.</summary>
+    public string Power = string.Empty;
+}

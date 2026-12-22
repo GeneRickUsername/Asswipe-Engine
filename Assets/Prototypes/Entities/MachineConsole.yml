@@ -15,6 +15,15 @@
     panelNormal: [0.0, 0.6, 0.8]
     panelHalfSize: [0.82, 0.25]
     controls: [MachineConsoleLever, MachineConsoleButton1, MachineConsoleButton2, MachineConsoleButton3, MachineConsoleButton4, MachineConsoleKnob]
+  # Hold buttons 1 and 2 to arm (button 4 disarms), then pull the lever most of the way to fire "vend".
+  - type: Board
+    parts:
+    - { id: both, kind: And, in: [key_1, key_2], out: both }
+    - { id: armed, kind: Latch, in: [both, key_4], out: armed }
+    - { id: boost, kind: Amplifier, in: [lever], value: 2.0, out: boosted }
+    - { id: pulled, kind: Comparator, in: [boosted], value: 2.0, out: pulled }
+    - { id: go, kind: And, in: [armed, pulled], out: go }
+    - { id: vend, kind: Actuator, in: [go] }
   - type: Material
     slots:
     - type: Metal
@@ -69,6 +78,9 @@
     max: 35
     damping: 14
     grabStiffness: 200
+  - type: DoodadOutput
+    pin: lever
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.5 }]
 
 - type: entity
   id: MachineConsoleButton1
@@ -91,6 +103,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_1
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleButton2
@@ -113,6 +128,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_2
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleButton3
@@ -135,6 +153,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_3
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleButton4
@@ -157,6 +178,9 @@
     spring: 900
     damping: 45
     grabStiffness: 8000
+  - type: DoodadOutput
+    pin: key_4
+    map: [{ at: 0.0, level: 0.3 }, { at: 1.0, level: 1.2 }]
 
 - type: entity
   id: MachineConsoleKnob
