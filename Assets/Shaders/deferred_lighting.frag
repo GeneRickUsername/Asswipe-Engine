@@ -576,9 +576,12 @@ void main() {
     vec3 ambient = pc.ambientFallback.rgb;
     if (cascadeWeight < 1.0) {
         bool outside;
-        if (KeptLight(worldPos, N, kept, outside)) ambient = kept / PI;
-        // Open ground has the sky over it. Where a block has nothing yet there may be a roof, so that stays dark.
-        else if (outside && u_KeptBlocks.skyLight.a > 0.5) ambient = max(ambient, u_KeptBlocks.skyLight.rgb * mix(0.15, 0.7, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)));
+        bool found = KeptLight(worldPos, N, kept, outside);
+        vec3 open = u_KeptBlocks.skyLight.rgb * mix(0.15, 0.7, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+        if (found) ambient = kept / PI;
+        // Open ground has the sky over it, and is as dark as it is. Where a block has nothing yet there may be a roof, so that
+        // gets no more than the sky would give.
+        else if (u_KeptBlocks.skyLight.a > 0.5) ambient = outside ? open : min(ambient, open);
     }
     ambient = mix(ambient, irradiance / PI, cascadeWeight);
     vec3 indirectLighting = albedo * ambient * diffuseWeight;
