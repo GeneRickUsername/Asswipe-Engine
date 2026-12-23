@@ -48,6 +48,17 @@ public struct LimbConditionComponent : IComponent
 
     public readonly float Damage(Limb limb) => limb switch { Limb.ArmL => ArmL, Limb.ArmR => ArmR, Limb.LegL => LegL, _ => LegR };
 
+    public void Hurt(Limb limb, float damage)
+    {
+        switch (limb)
+        {
+            case Limb.ArmL: ArmL += damage; break;
+            case Limb.ArmR: ArmR += damage; break;
+            case Limb.LegL: LegL += damage; break;
+            default: LegR += damage; break;
+        }
+    }
+
     /// <summary>How well a limb works, 1 whole .. <see cref="MinFunction"/>.</summary>
     public readonly float Function(Limb limb)
     {

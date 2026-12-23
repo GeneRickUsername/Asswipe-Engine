@@ -58,8 +58,14 @@ public sealed class BreathServerSystem : EntitySystem
             var lungs = LungsOf(body);
             var session = sessions.FirstOrDefault(s => s.PlayerEntity == body);
             if (session == null && lungs.Count > 0) b.Wants = lungs[0].Kind.RestUse;
-            if (_rooms.ZoneAt(head.ToFloat()) is { } zone
-                && Breath.In(zone, air, lungs, Math.Clamp(b.Wants, 0f, Breath.Most(lungs)), seconds, _rooms.Settings.BreathScale) > 0.0)
+            float wants = Math.Clamp(b.Wants, 0f, Breath.Most(lungs));
+            var tank = WornGear.Tank(Core.World, body);
+            if (tank != Entity.Null)
+            {
+                WornGear.Use(Core.World, body, tank, tank.Get<AirTankComponent>().Gives(air), lungs, wants, seconds, _rooms.Settings.BreathScale);
+                Dirty<AirTankComponent>(tank);
+            }
+            else if (_rooms.ZoneAt(head.ToFloat()) is { } zone && Breath.In(zone, air, lungs, wants, seconds, _rooms.Settings.BreathScale) > 0.0)
                 zone.Gas.Warm(b.GivesHeat * seconds);
             if (session != null) Tell(session, new AirMessage { BodyNetId = GetNetEntity(body).Id, Air = air });
         }

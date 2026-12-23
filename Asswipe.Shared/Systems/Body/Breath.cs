@@ -31,6 +31,10 @@ public static class Breath
     /// <summary>Most litres a minute these lungs could ever take in.</summary>
     public static float Most(IReadOnlyList<Lung> lungs) => lungs.Count == 0 ? 0f : lungs.Average(l => l.Works * l.Kind.MostUse);
 
+    /// <summary>Litres of its gas one of the body's lungs takes from this air in some seconds.</summary>
+    public static double Taken(in Lung lung, int lungs, in Air air, float wants, float seconds, float scale) =>
+        wants / 60.0 * seconds * scale * lung.Works * lung.Kind.ShareAt(air.PressureOf(lung.Kind.TakesIn)) / lungs;
+
     /// <summary>
     /// Breathes in a zone for some seconds: takes the lungs' gas out and puts back what they make of it. Returns litres taken in.
     /// </summary>
@@ -41,8 +45,7 @@ public static class Breath
         double all = 0.0;
         foreach (var lung in lungs)
         {
-            double litres = wants / 60.0 * seconds * scale * lung.Works * lung.Kind.ShareAt(air.PressureOf(lung.Kind.TakesIn)) / lungs.Count;
-            double taken = -zone.Gas.Add(lung.Kind.TakesIn, -litres);
+            double taken = -zone.Gas.Add(lung.Kind.TakesIn, -Taken(lung, lungs.Count, air, wants, seconds, scale));
             foreach (var (gas, ratio) in lung.Kind.GivesBack) zone.Gas.Add(gas, taken * ratio);
             all += taken;
         }

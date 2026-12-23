@@ -1,0 +1,230 @@
+# Suits and masks (WornGear, BodyPressureSystem). Placeholder panels until they have models of their own.
+#   covers    the bones it holds pressure off, or Mouth: what the nose and mouth lead to
+#   most      kPa it can take
+#   tearsAt   damage from a cut or a hole that tears it at the bone that was hit
+#   leaks     litres a second each tear lets out of the tank worn with it
+#   holds     litres of gas in the tank; used up as fast as rooms are (RoomAir's breathScale)
+# Gloves and boots are apart from the suit, so losing one costs a hand or a foot.
+- type: entity
+  id: OxygenMask
+  components:
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Oxygen mask"
+    socket: "Head"
+    bone: "head"
+    panels:
+    - name: "Mask"
+      position: [0.0, 0.0, 0.13]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.09, 0.09]
+      color: [0.25, 0.27, 0.3, 1.0]
+      order: 1
+      layers:
+      - material: "Leather"
+        thicknessMm: 2
+  - type: PressureProtection
+    covers: [Mouth]
+    most: 1000
+    tearsAt: 10
+    leaks: 0.5
+  - type: AirTank
+    holds: { Oxygen: 200 }
+    pressure: 30
+
+- type: entity
+  id: PressureHelmet
+  components:
+  - type: Transform
+  - type: Item
+    size: Medium
+  - type: ArmorPiece
+    name: "Pressure helmet"
+    socket: "Head"
+    bone: "head"
+    panels:
+    - name: "Visor"
+      position: [0.0, 0.05, 0.14]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.2, 0.22]
+      color: [0.3, 0.45, 0.55, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 3
+    - name: "Back"
+      position: [0.0, 0.05, -0.13]
+      rotation: [0.0, 1.0, 0.0, 0.0]
+      size: [0.22, 0.24]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 3
+    - name: "Left side"
+      position: [0.12, 0.05, 0.0]
+      rotation: [0.0, 0.7071, 0.0, 0.7071]
+      size: [0.24, 0.24]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 3
+    - name: "Right side"
+      position: [-0.12, 0.05, 0.0]
+      rotation: [0.0, -0.7071, 0.0, 0.7071]
+      size: [0.24, 0.24]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 3
+  - type: PressureProtection
+    covers: [Mouth, head, neck]
+    most: 1000
+    tearsAt: 10
+    leaks: 0.5
+  - type: AirTank
+    holds: { Oxygen: 400 }
+    pressure: 30
+
+- type: entity
+  id: PressureSuit
+  components:
+  - type: Transform
+  - type: Item
+    size: Large
+  - type: ArmorPiece
+    name: "Pressure suit"
+    socket: "Chest"
+    bone: "chest"
+    panels:
+    - name: "Front"
+      position: [0.0, 0.05, 0.15]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.34, 0.4]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 2
+    - name: "Back"
+      position: [0.0, 0.05, -0.14]
+      rotation: [0.0, 1.0, 0.0, 0.0]
+      size: [0.34, 0.4]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 2
+  - type: PressureProtection
+    covers: [hips, spine, chest, upper_arm.L, forearm.L, upper_arm.R, forearm.R, thigh.L, shin.L, thigh.R, shin.R]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5
+
+- type: entity
+  id: PressureGloveLeft
+  components:
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Left pressure glove"
+    socket: "Hand.L"
+    bone: "hand.L"
+    panels:
+    - name: "Back"
+      position: [0.0, 0.05, 0.03]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.09, 0.1]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 1
+  - type: PressureProtection
+    covers: [hand.L]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5
+
+- type: entity
+  id: PressureGloveRight
+  components:
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Right pressure glove"
+    socket: "Hand.R"
+    bone: "hand.R"
+    panels:
+    - name: "Back"
+      position: [0.0, 0.05, 0.03]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.09, 0.1]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Aramid"
+        thicknessMm: 1
+  - type: PressureProtection
+    covers: [hand.R]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5
+
+- type: entity
+  id: PressureBootLeft
+  components:
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Left pressure boot"
+    socket: "Foot.L"
+    bone: "foot.L"
+    panels:
+    - name: "Top"
+      position: [0.0, 0.08, 0.05]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.1, 0.16]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Leather"
+        thicknessMm: 2
+  - type: PressureProtection
+    covers: [foot.L]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5
+
+- type: entity
+  id: PressureBootRight
+  components:
+  - type: Transform
+  - type: Item
+    size: Small
+  - type: ArmorPiece
+    name: "Right pressure boot"
+    socket: "Foot.R"
+    bone: "foot.R"
+    panels:
+    - name: "Top"
+      position: [0.0, 0.08, 0.05]
+      rotation: [0.0, 0.0, 0.0, 1.0]
+      size: [0.1, 0.16]
+      color: [0.75, 0.76, 0.78, 1.0]
+      order: 1
+      layers:
+      - material: "Leather"
+        thicknessMm: 2
+  - type: PressureProtection
+    covers: [foot.R]
+    most: 1000
+    tearsAt: 5
+    leaks: 0.5

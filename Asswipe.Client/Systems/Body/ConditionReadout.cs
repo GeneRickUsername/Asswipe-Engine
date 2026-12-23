@@ -61,6 +61,8 @@ public static class ConditionReadout
         AddConcussion(rig, lines);
         AddPain(rig, lines);
         AddCirculation(rig, body, lines);
+        if (rig.Has<PressureLimitsComponent>() && rig.Get<PressureLimitsComponent>().Hurting > 0f)
+            lines.Add(new("pressure", "Harmful pressure", ConditionSeverity.Serious));
         AddLimbs(rig, lines);
         AddOrgans(rig, body, lines);
     }

@@ -59,9 +59,13 @@ public sealed class BreathingSystem : EntitySystem
 
     private void Breathe(Entity body, ref BreathingComponent b, float seconds)
     {
-        if (!FindLungs(body)) return;
         var head = Breath.HeadOf(body, b);
-        Air air = AirFor(body, head);
+        Air outside = AirFor(body, head);
+        var tank = WornGear.Tank(Core.World, body);
+        Air air = tank == Entity.Null ? outside : tank.Get<AirTankComponent>().Gives(outside);
+        var felt = new AirFeltEvent(outside, air, seconds);
+        EventBus.Raise(body, ref felt);
+        if (!FindLungs(body)) return;
 
         // At rest it needs a little; what the limbs spent it breathes back as fast as it can.
         var lung = _lungs[0].Kind;
@@ -79,7 +83,8 @@ public sealed class BreathingSystem : EntitySystem
 
         if (!_network.IsConnected)
         {
-            if (_rooms.ZoneAt(head.ToFloat()) is { } zone && Breath.In(zone, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale) > 0.0)
+            if (tank != Entity.Null) WornGear.Use(Core.World, body, tank, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale);
+            else if (_rooms.ZoneAt(head.ToFloat()) is { } zone && Breath.In(zone, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale) > 0.0)
                 zone.Gas.Warm(b.GivesHeat * seconds);
         }
         else if (body == _player.LocalPlayer && _network.Connection.ServerPeer is { } server)
