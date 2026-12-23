@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Prototypes.Combat;
@@ -42,6 +43,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class ClinchSystem : EntitySystem
 {
     [Dependency] private BalanceSystem _balance = default!;
+    private readonly List<(Leg Leg, Vector3 At)> _feet = new();
     [Dependency] private RagdollSystem _ragdolls = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private CombatActionSystem _combat = default!;
@@ -274,12 +276,19 @@ public sealed class ClinchSystem : EntitySystem
         // Across the stance: perpendicular to the line between its feet, where the base is narrowest; toward the puller
         // (a pull) or the way the sweeping foot goes (a sweep: across the line between them).
         Vector3 across = Vector3.UnitX;
-        if (_balance.TryMeasure(o, up, out _, out var fl, out var fr, out _))
-        {
-            Vector3 feet = fr - fl; feet -= up * Vector3.Dot(feet, up);
-            if (feet.LengthSquared() > 1e-6f) across = Vector3.Normalize(Vector3.Cross(up, feet));
-        }
         Vector3 toward = -Across(e, o);
+        if (_balance.TryMeasure(o, up, _feet, out _, out _))
+        {
+            // On one foot it is as narrow every way.
+            Vector3 widest = Vector3.Zero;
+            foreach (var (_, a) in _feet)
+                foreach (var (_, b) in _feet)
+                {
+                    Vector3 feet = b - a; feet -= up * Vector3.Dot(feet, up);
+                    if (feet.LengthSquared() > widest.LengthSquared()) widest = feet;
+                }
+            across = widest.LengthSquared() > 1e-6f ? Vector3.Normalize(Vector3.Cross(up, widest)) : toward;
+        }
         Vector3 sweepDir = Vector3.Normalize(Vector3.Cross(up, Across(e, o))) * (IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)) ? -1f : 1f);
         Vector3 want = sweep ? sweepDir : toward;
         if (Vector3.Dot(across, want) < 0f) across = -across;

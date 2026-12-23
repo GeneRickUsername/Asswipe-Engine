@@ -52,8 +52,7 @@ public sealed class GetUpSystem : EntitySystem
         {
             ref var move = ref entity.Get<CombatMovementComponent>();
             // Hurt, it takes longer to scramble up, and a body too weak (bad legs, pain, shock) can't spring up at all.
-            var cond = entity.Has<LimbConditionComponent>() ? entity.Get<LimbConditionComponent>() : new LimbConditionComponent { MotorGain = 1f };
-            float strong = cond.StandingLegs * cond.MotorGain;
+            float strong = StandingStrength(entity);
             float delay = move.QuickGetUpDelay / MathF.Max(0.4f, strong);
             if (move.GetUpRequested && strong >= cfg.QuickGetUpMinStrength && reaction.DownTime >= delay && rootSpeed < cfg.QuickGetUpMaxSpeed)
             {
@@ -118,12 +117,7 @@ public sealed class GetUpSystem : EntitySystem
 
     /// <summary>What the body has to stand with: the legs it can stand on (mostly the better one: it gets up and limps on
     /// one good leg) times the pain's motor gain.</summary>
-    public static float StandingStrength(Entity entity)
-    {
-        if (!entity.Has<LimbConditionComponent>()) return 1f;
-        var cond = entity.Get<LimbConditionComponent>();
-        return cond.StandingLegs * cond.MotorGain;
-    }
+    public static float StandingStrength(Entity entity) => LegsComponent.Strength(entity) * LimbConditionComponent.GainOf(entity);
 
     /// <summary>
     /// The struggle of a body too weak to get up: on, the least strength that still tries (below it, it lies still), how
