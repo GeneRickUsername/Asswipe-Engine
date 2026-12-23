@@ -12,8 +12,7 @@ public struct WormholePartComponent : IComponent
     public string Pair = string.Empty;
     /// <summary>The size of the mouth (m). The smaller of the two counts.</summary>
     public float Radius = 3f;
-    /// <summary>How far it is through the throat, from one mouth to the other (m). The longer of the two counts. 0 for no throat, and raised
-    /// mouths never have one.</summary>
+    /// <summary>How far it is through the throat, from one mouth to the other (m). The longer of the two counts. 0 for no throat.</summary>
     public float Throat = 4f;
     /// <summary>How high the middle of the mouth is over the floor (m). At 0 half a ball stands on it. Has to be the same for both, or the
     /// smaller one counts.</summary>

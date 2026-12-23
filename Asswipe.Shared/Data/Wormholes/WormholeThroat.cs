@@ -22,7 +22,7 @@ public readonly record struct ThroatLine(Vector3 Straight, float Reach, float Le
 /// The space between the two mouths of a wormhole. Across it is the surface of a ball as big as the mouths, and that ball is drawn
 /// out along a fourth direction, the depth. So whoever walks to the side comes back to where they were, and light runs around it
 /// in circles. Bodies are small next to that ball: for them the throat is laid out flat, in a space of its own, with a floor where
-/// the ball's equator is. That is where the floors of both sides meet the mouths. Lines keep to the ball.
+/// the floors of both sides meet the mouths: at the ball's equator, or below it when the mouths are raised. Lines keep to the ball.
 /// </summary>
 public static class WormholeThroat
 {
@@ -35,7 +35,10 @@ public static class WormholeThroat
     public static double AroundLength(in Wormhole hole) => Math.Tau * hole.Radius;
 
     /// <summary>From the floor to straight overhead (m), where all ways up meet.</summary>
-    public static double Top(in Wormhole hole) => Math.PI / 2.0 * hole.Radius;
+    public static double Top(in Wormhole hole) => (Math.PI / 2.0 + Sunk(hole)) * hole.Radius;
+
+    /// <summary>How far under the ball's equator the floor is, as an angle.</summary>
+    public static double Sunk(in Wormhole hole) => Math.Asin(Math.Clamp(hole.Raise / hole.Radius, 0.0, 0.95));
 
     public static ThroatPlace At(in Wormhole hole, in Vector3D<double> point)
     {
@@ -84,6 +87,20 @@ public static class WormholeThroat
         return hole.Near.Center + Vector3.Normalize(Vector3.Transform(Normal(hole, place.Side, place.Up), hole.Near.Facing)).ToDouble() * (hole.Radius - place.Depth);
     }
 
+    /// <summary><see cref="Into"/> for a whole body, from its feet to its feet: people stay upright (<see cref="Wormhole.Takes"/>).</summary>
+    public static Vector3D<double> Enter(in Wormhole hole, in Vector3D<double> feet, out Quaternion turn)
+    {
+        var place = At(hole, Into(hole, feet + hole.Lift, out turn));
+        return PointAt(hole, place with { Up = Math.Max(0.0, place.Up - Sunk(hole) * hole.Radius) });
+    }
+
+    /// <summary><see cref="Out"/> for a whole body.</summary>
+    public static Vector3D<double> Leave(in Wormhole hole, in Vector3D<double> feet, out Quaternion turn)
+    {
+        var place = At(hole, feet);
+        return Out(hole, PointAt(hole, place with { Up = place.Up + Sunk(hole) * hole.Radius }), out turn) - hole.Lift;
+    }
+
     /// <summary>Follows a line around the ball to an end of the throat, to its floor, or as far as it is long.</summary>
     public static ThroatLine Follow(in Wormhole hole, in Vector3D<double> origin, Vector3 direction, float length)
     {
@@ -100,7 +117,10 @@ public static class WormholeThroat
         if (toEnd < left) (left, leaves) = (Math.Max(0.0, toEnd), true);
         if (around > 1e-6)
         {
-            double angle = on.Y <= 1e-5f && along.Y >= 0f ? Math.PI : Math.Atan2(Math.Max(0f, on.Y), -along.Y), toFloor = angle * hole.Radius / around;
+            // Its height goes up and down like a wave. It never gets to a sunken floor when it runs flatter than that.
+            double floor = -Math.Sin(Sunk(hole)), high = Math.Sqrt(on.Y * on.Y + along.Y * along.Y);
+            double angle = high < 1e-5 || high < -floor ? double.PositiveInfinity : Math.Max(0.0, Math.Atan2(along.Y, on.Y) + Math.Acos(floor / high));
+            double toFloor = angle * hole.Radius / around;
             if (toFloor < left) (left, leaves, falls) = (toFloor, false, true);
         }
         float turned = (float)(left * around / hole.Radius), cos = MathF.Cos(turned), sin = MathF.Sin(turned);
@@ -123,9 +143,9 @@ public static class WormholeThroat
 
     /// <summary>The fronts of both mouths lie a quarter of the way around from the middle, one on each side.</summary>
     private static (double Side, double Up) OnFloor(in Wormhole hole, Vector3 normal) =>
-        (Math.IEEERemainder(Math.Atan2(normal.X, normal.Z) - Math.PI / 2.0, Math.Tau) * hole.Radius, Math.Asin(Math.Clamp(normal.Y, -1f, 1f)) * hole.Radius);
+        (Math.IEEERemainder(Math.Atan2(normal.X, normal.Z) - Math.PI / 2.0, Math.Tau) * hole.Radius, (Math.Asin(Math.Clamp(normal.Y, -1f, 1f)) + Sunk(hole)) * hole.Radius);
 
-    private static (double Around, double Up) Angles(in Wormhole hole, double side, double up) => (side / hole.Radius + Math.PI / 2.0, Math.Clamp(up / hole.Radius, -1.55, 1.55));
+    private static (double Around, double Up) Angles(in Wormhole hole, double side, double up) => (side / hole.Radius + Math.PI / 2.0, Math.Clamp(up / hole.Radius - Sunk(hole), -1.55, 1.55));
 
     /// <summary>The spot on the near sphere, as the mouth sees it.</summary>
     private static Vector3 Normal(in Wormhole hole, double side, double up)

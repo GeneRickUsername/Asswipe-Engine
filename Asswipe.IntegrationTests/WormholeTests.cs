@@ -167,6 +167,37 @@ public sealed class WormholeTests
         }
     }
 
+    /// <summary>Mouths that stand on the floor as whole balls: the throat's floor lies as far below the middle as the floors outside.</summary>
+    [Fact]
+    public void ARaisedMouthHasALowerFloorInItsThroat()
+    {
+        var hole = new Wormhole(new WormholeEnd(new(0, 1, 0), Around(Vector3.UnitY, 40f)), new WormholeEnd(new(3000, 1, 0), Around(Vector3.UnitZ, -76f)), 1.5, 4.0, new Vector3D<double>(8000, 0, 0), Raise: 1.0);
+        Wormhole[] holes = [hole, hole.Back];
+        for (int angle = 0; angle < 360; angle += 20)
+        {
+            var way = new Vector3(MathF.Sin(angle), 0f, MathF.Cos(angle));
+            // Feet on the floor stay on it, all the way through, and come out where they would without a throat.
+            var feet = WormholeThroat.Enter(hole, (way * 1.49f).ToDouble(), out var turn);
+            var place = WormholeThroat.At(hole, feet);
+            Assert.Equal((0.0, 0.01), (Math.Round(place.Up, 3), Math.Round(place.Depth, 3)));
+            Same(Vector3.UnitY, Vector3.Transform(Vector3.UnitY, turn));
+            var there = WormholeThroat.Leave(hole.Back, WormholeThroat.PointAt(hole, place with { Depth = 4.01 }), out var again);
+            Same(Vector3.Zero, (there - hole.Carry((way * 1.49f).ToDouble(), out var whole)).ToFloat(), 2e-3f);
+            Same(Vector3.Transform(new Vector3(1, 2, 3), whole), Vector3.Transform(new Vector3(1, 2, 3), again * turn), 4e-3f);
+            // What is seen where the ball meets the floor is on the floor inside too.
+            var foot = WormholeThroat.Into(hole, (way * MathF.Sqrt(1.25f)).ToDouble(), out _);
+            Assert.Equal(0.0, WormholeThroat.At(hole, foot).Up, 1e-3);
+        }
+        var middle = hole.Throat + new Vector3D<double>(0, 1.5, 0);
+        var down = WormholeThroat.Follow(hole, middle, -Vector3.UnitY, 50f);
+        Assert.Equal(1.5, down.Length, 1e-3);
+        Assert.Equal(0.0, (down.End - hole.Throat).Y, 1e-3);
+        // Level at the height of the middle it runs around without meeting the floor.
+        var level = WormholeThroat.Follow(hole, hole.Throat + new Vector3D<double>(0, WormholeThroat.Sunk(hole) * 1.5, 0), Vector3.UnitX, 9f);
+        Assert.Equal(9f, level.Length, 1e-3f);
+        Assert.Equal(3, Wormhole.Along(holes, new Vector3D<double>(0, 1.2, 5), -Vector3.UnitZ, 30f, most: 4).Count);
+    }
+
     [Fact]
     public void ALineRunsAroundTheThroat()
     {
