@@ -158,7 +158,8 @@ public sealed class SceneGeometrySystem : EntitySystem
             MaterialSlotOffset = slotOffset,
             MaterialSlotCount = slotCount,
             // This body's layer in the damage texture array (0 = never hit: the shader skips it).
-            DamageLayer = _bodyDamage.LayerOf(e)
+            DamageLayer = _bodyDamage.LayerOf(e),
+            Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f
         };
     }
 
@@ -187,7 +188,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 };
             }
             var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at) in tree.Visible)
+            foreach (var (meshId, at, _) in tree.Visible)
             {
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.

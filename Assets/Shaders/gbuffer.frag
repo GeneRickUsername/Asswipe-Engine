@@ -12,6 +12,7 @@ struct MaterialSlot {
     vec4 colorB;  // rgb: where the detail texture's R mask is set
     vec4 colorC;  // rgb: where the detail texture's G mask is set
     vec4 params;  // x = dirty, y = damage, z = dirt, w = surface type
+    vec4 extra;   // x = how much it glows
 };
 
 layout(std430, set = 2, binding = 0) readonly buffer MaterialSlotBuffer {
@@ -44,11 +45,14 @@ layout(location = 4) in vec2 v_UV2;
 layout(location = 5) flat in vec2 v_TriangleData;    // UV1: x = material slot, y = extra per-triangle data
 layout(location = 6) flat in uvec2 v_MaterialSlots;  // x = first slot (absolute), y = slot count
 layout(location = 7) flat in uint v_DamageLayer;     // 0 = no damage texture
+layout(location = 8) flat in float v_Glow;           // of the whole thing
+
+#include "glow.glsl"
 
 // RT Outputs
 // MGSV / Fox Engine layout (see Assets/Prototypes/Materials/SurfaceLighting.yml). Specular colour, metalness, fresnel and
 // the scattering colour are not stored: the lighting pass looks them up by material ID.
-layout(location = 0) out vec4 out_RT0; // RGB: albedo, A: opacity / transmittance (1 = opaque)
+layout(location = 0) out vec4 out_RT0; // RGB: albedo, A: how much it glows (glow.glsl, 1 = not at all)
 layout(location = 1) out vec4 out_RT1; // RGB: encoded normal, A: view-dependent roughness coefficient
 layout(location = 2) out vec4 out_RT2; // R: roughness, G: specular, B: material ID, A: SSS translucency
 
@@ -243,7 +247,7 @@ void main() {
         SurfaceResult s = resolveSurface(m, bodyDamage());
         uint type = min(uint(m.params.w + 0.5), SURFACE_COUNT - 1u);
 
-        out_RT0 = vec4(s.albedo * tint, 1.0);                  // opaque
+        out_RT0 = vec4(s.albedo * tint, GlowCode(max(v_Glow, m.extra.x)));
         out_RT1 = vec4(N * 0.5 + 0.5, clamp(m.colorC.a, 0.0, 1.0)); // view-dependent roughness of the surface
         // B: surface type + 1 (0 stays "no surface material" so the lighting pass leaves those pixels as before).
         // SSS translucency of the surface; blood and mud on top stop light from scattering through.
@@ -268,7 +272,7 @@ void main() {
         applyWetAndBlood(albedo, legacyRoughness, legacyMetallic, legacySpecular, bd);
     }
 
-    out_RT0 = vec4(albedo, 1.0); // RT0
+    out_RT0 = vec4(albedo, GlowCode(v_Glow)); // RT0
     out_RT1 = vec4(N * 0.5 + 0.5, 0.0);     // RT1: no view-dependent roughness
     out_RT2 = vec4(u_Material.roughness, 0.5, float(u_Material.materialID) / 255.0, 0.0); // RT2: specular 0.5, no SSS
 }

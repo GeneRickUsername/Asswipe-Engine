@@ -17,21 +17,29 @@ public sealed class GraphicsSettingsSystem : EntitySystem
 
     public GraphicsSettings Current => _current ??= GraphicsSettings.Load(LogWarning);
 
+    /// <summary>Changes them and saves them. The next frame is drawn with the change.</summary>
+    public void Change(Action<GraphicsSettings> change)
+    {
+        change(Current);
+        Current.Save(LogWarning);
+    }
+
     public override void RegisterSystem()
     {
-        _console.Commands.Register("graphics", "graphics [low|medium]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, and bounced light is traced every other frame.", ctx =>
+        _console.Commands.Register("graphics", "graphics [low|medium | <effect> on|off]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, bounced light takes twice as long to follow a change, and mirrors show only the light from each side. Effects: " + string.Join(", ", GraphicsSettings.Effects.Select(e => e.Id)) + ".", ctx =>
         {
-            if (ctx.Args.Length > 0)
+            if (ctx.Args.Length > 1 && GraphicsSettings.Effects.FirstOrDefault(e => e.Id == ctx.Args[0].ToLowerInvariant()) is { } effect && ctx.Args[1].ToLowerInvariant() is ("on" or "off") and var state)
+                Change(s => effect.Set(s, state == "on"));
+            else if (ctx.Args.Length > 0)
             {
                 if (!Enum.TryParse(ctx.Args[0], true, out GraphicsQuality quality) || !Enum.IsDefined(quality))
                 {
-                    ctx.Error("Usage: graphics [low|medium]");
+                    ctx.Error("Usage: graphics [low|medium | <effect> on|off]");
                     return;
                 }
-                Current.Quality = quality;
-                Current.Save(LogWarning);
+                Change(s => s.Quality = quality);
             }
-            ctx.Print($"Graphics: {Current.Quality}.");
+            ctx.Print($"Graphics: {Current.Quality}. " + string.Join(", ", GraphicsSettings.Effects.Select(e => $"{e.Id} {(e.Get(Current) ? "on" : "off")}")) + ".");
         });
         _console.Commands.Register("gpu", "gpu", "How long the graphics card takes for each part of a frame.", ctx =>
         {

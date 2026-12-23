@@ -20,4 +20,8 @@ public struct InstanceData
     /// <c>BodyDamageTextures</c> array, sampled on UV0. 0 = none (layer 0 is kept blank).
     /// </summary>
     public uint DamageLayer;
+
+    /// <summary>How brightly it shines in its own colour (<see cref="Asswipe.Shared.Components.Graphics.GlowComponent"/>).</summary>
+    public float Glow;
+    private readonly Vector3 _padding;
 }

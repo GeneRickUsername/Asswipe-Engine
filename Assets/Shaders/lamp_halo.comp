@@ -1,0 +1,48 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// The glow of the air round lamps (ReflectionPass.cs), at half the size: how much of a lamp's light the air between the camera and what is
+// seen throws this way. Where the lamp is hidden from the nearest point of that line there is none.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT u_Tlas;
+struct DirectLight { vec4 position, direction, color; mat4 lightViewProj; vec4 params; };
+layout(std430, set = 0, binding = 1) readonly buffer LightBuffer { DirectLight lights[]; };
+layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint activeLightCount; } u_Counts;
+#include "reflect.glsl"
+
+bool Hidden(vec3 from, vec3 to) {
+    vec3 way = to - from;
+    float far = length(way);
+    if (u_View.ambient.w < 0.5 || far < 0.15) return false;
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, u_Tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, way / far, far - 0.1);
+    while (rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(at, imageSize(u_To)))) return;
+    ivec2 pixel = FullPixel(at);
+    vec3 camera = u_View.camera.xyz, p = ViewPlace((vec2(pixel) + 0.5) / vec2(textureSize(u_Depth, 0)), max(texelFetch(u_Depth, pixel, 0).r, 1e-6));
+    float far = distance(p, camera);
+    vec3 dir = (p - camera) / max(far, 1e-4), sum = vec3(0.0);
+    uint count = u_View.halo.x > 0.0 ? min(u_Counts.activeLightCount, 256u) : 0u;
+    for (uint i = 0u; i < count; i++) {
+        DirectLight lamp = lights[i];
+        if (lamp.position.w < 0.5) continue;
+        vec3 to = lamp.position.xyz - camera;
+        float along = dot(to, dir), off2 = max(dot(to, to) - along * along, 0.0), range = lamp.direction.w;
+        if (off2 >= range * range || along < -range || along - range > far) continue;
+        float off = sqrt(off2 + 0.01), edge = 1.0 - off2 / (range * range);
+        float air = (atan((far - along) / off) + atan(along / off)) / off * edge * edge;
+        vec3 near = camera + dir * clamp(along, 0.0, far);
+        if (lamp.position.w > 1.5) air *= clamp((dot(normalize(near - lamp.position.xyz + dir * 1e-3), normalize(lamp.direction.xyz)) - lamp.params.y) / max(lamp.params.x - lamp.params.y, 1e-4), 0.0, 1.0);
+        vec3 light = lamp.color.rgb * lamp.color.a * air * u_View.halo.x;
+        if (max(light.r, max(light.g, light.b)) < 0.001 || Hidden(near, lamp.position.xyz)) continue;
+        sum += light;
+    }
+    imageStore(u_To, at, vec4(min(sum * u_View.camera.w, vec3(4.0)), 1.0));
+}

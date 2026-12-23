@@ -1,0 +1,44 @@
+using YamlDotNet.Serialization;
+using Asswipe.Shared.YAML;
+
+namespace Asswipe.Shared.Prototypes.Graphics;
+
+/// <summary>How strong what happens to the lit picture is: reflections, glowing air, and what a camera's lens does.</summary>
+public sealed class PictureEffectsPrototype : IPrototype
+{
+    public const string DefaultId = "Default";
+
+    [YamlMember(Alias = "id")]
+    public string ID { get; set; } = DefaultId;
+
+    /// <summary>Surfaces rougher than this mirror nothing in particular, only the light from that side.</summary>
+    public float MirrorRoughness = 0.5f;
+    /// <summary>How far (m) mirrored things may be.</summary>
+    public float MirrorReach = 300f;
+    public float MirrorStrength = 1f;
+
+    /// <summary>Share of a lamp's light that a metre of air throws at the camera.</summary>
+    public float Halo = 0.006f;
+
+    /// <summary>Brighter than this spreads (walls in a well lit room are around 2), and how gently that starts.</summary>
+    public float BloomFrom = 4f, BloomSoftness = 1.5f;
+    public float Bloom = 0.35f;
+    /// <summary>How much each wider ring of the bloom counts.</summary>
+    public float BloomSpread = 0.6f;
+    /// <summary>Brighter than this makes lens flares.</summary>
+    public float FlareFrom = 8f;
+    public float Flare = 0.12f;
+    public float LensDirt = 0.6f;
+    /// <summary>How much darker the corners of the picture are.</summary>
+    public float DarkCorners = 0.18f;
+
+    /// <summary>Widest blur of what is out of focus, as a share of the picture's height: behind, and while aiming down sights behind and in front.</summary>
+    public float BlurBehind = 0.0025f, AimBlurBehind = 0.008f, AimBlurInFront = 0.01f;
+    /// <summary>Sharp from this share of the distance to what is looked at up to this many times it.</summary>
+    public float SharpFrom = 0.6f, SharpTo = 2.5f;
+    /// <summary>Seconds until the eye has got used to another distance.</summary>
+    public float FocusTime = 0.25f;
+
+    /// <summary>The hot air a shot leaves: how wide (m), how far it rises, how strong, and for how long (s).</summary>
+    public float ShotHeatRadius = 0.12f, ShotHeatRise = 0.4f, ShotHeat = 1f, ShotHeatTime = 0.6f;
+}

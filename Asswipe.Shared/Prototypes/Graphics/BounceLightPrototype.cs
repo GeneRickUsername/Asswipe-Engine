@@ -3,7 +3,7 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Prototypes.Graphics;
 
-/// <summary>Light that bounces: what is traced live near the camera, and what is kept for a whole space (<c>- type: bounceLight</c>).</summary>
+/// <summary>Light that bounces, and how it is remembered (<c>- type: bounceLight</c>).</summary>
 public sealed class BounceLightPrototype : IPrototype
 {
     public const string DefaultId = "Default";
@@ -11,29 +11,29 @@ public sealed class BounceLightPrototype : IPrototype
     [YamlMember(Alias = "id")]
     public string ID { get; set; } = DefaultId;
 
-    /// <summary>Metres between two kept probes, at best. A bigger space has them further apart.</summary>
-    public float Spacing = 1f;
-    /// <summary>Rays a probe looks along (the square of this), and how many are traced in a frame.</summary>
-    public int Directions = 16, RaysPerFrame = 50000;
-    /// <summary>Rays traced in a frame for the probes near the camera, and how many each looks along (the square of this).</summary>
-    public int LiveRays = 262144, LiveDirections = 8;
-    /// <summary>How far they go (m).</summary>
+    /// <summary>Rays traced in a frame, at most. Nothing is traced where nothing changes.</summary>
+    public int RaysPerFrame = 300000;
+    /// <summary>Memory (MB) for remembered light. 1 MB holds 256 chunks of 4 x 4 x 4 probes.</summary>
+    public int Megabytes = 256;
+    /// <summary>How often a chunk is traced after a change until it is left alone. Every time light also gets one bounce further.</summary>
+    public int Passes = 18;
+    /// <summary>Up to this far (m) from the camera probes are 1 m apart. Twice as far they are 2 m apart, and so on.</summary>
+    public float Near = 24f;
+    /// <summary>Seconds a chunk still counts as in sight after a pixel last used it.</summary>
+    public float SeenFor = 1f;
+
+    /// <summary>How far rays go (m).</summary>
     public float Farthest = 200f;
-    /// <summary>How often a new space is traced: the light bounces that many times.</summary>
-    public int Bounces = 3;
-    /// <summary>Share of the light that what is hit throws back.</summary>
-    public float Albedo = 0.5f;
+    /// <summary>Share of the light that a perfectly white surface throws back. Others do by their colour.</summary>
+    public float Albedo = 0.85f;
     /// <summary>A probe with more than this share of its rays inside something is inside it itself.</summary>
     public float Buried = 0.25f;
 
-    /// <summary>Seconds in which light goes over to what it is after a change.</summary>
-    public float Fade = 0.3f;
-    /// <summary>Seconds a lamp has to stay as it is before its light is kept. Until then only the live rays see it.</summary>
+    /// <summary>A light that has been as it is for this long (s) changes suddenly. One that changes sooner does it all the time.</summary>
     public float SteadyAfter = 1f;
     /// <summary>How far (degrees) the sun moves before its bounced light is traced again.</summary>
     public float SunStep = 1f;
-    /// <summary>How far (m) from a wall that is built or broken light is traced again.</summary>
-    public float Reach = 10f;
-    /// <summary>Seconds between two looks at how big a space is.</summary>
-    public float Often = 1f;
+    /// <summary>How far (m) light is traced again round a wall that is built or broken, past the range of a lamp that changed, and round
+    /// something that moves.</summary>
+    public float WallReach = 10f, LampReach = 4f, MoverReach = 3f;
 }

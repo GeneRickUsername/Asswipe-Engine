@@ -45,7 +45,7 @@ public static class VulkanBarrierHelper
             barrier.SrcAccessMask = AccessFlags.ColorAttachmentWriteBit;
             barrier.DstAccessMask = AccessFlags.ShaderReadBit;
             sourceStage = PipelineStageFlags.ColorAttachmentOutputBit;
-            destinationStage = PipelineStageFlags.FragmentShaderBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         }
         // 3. Depth/Stencil Attachment -> Shader Read
         else if (oldLayout == ImageLayout.DepthStencilAttachmentOptimal && newLayout == ImageLayout.ShaderReadOnlyOptimal)
@@ -53,7 +53,7 @@ public static class VulkanBarrierHelper
             barrier.SrcAccessMask = AccessFlags.DepthStencilAttachmentWriteBit;
             barrier.DstAccessMask = AccessFlags.ShaderReadBit;
             sourceStage = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
-            destinationStage = PipelineStageFlags.FragmentShaderBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         }
         // 4. Undefined -> Shader Read (Fixes Depth Buffer or Texture Initialization Error)
         else if (oldLayout == ImageLayout.Undefined && newLayout == ImageLayout.ShaderReadOnlyOptimal)
@@ -61,7 +61,7 @@ public static class VulkanBarrierHelper
             barrier.SrcAccessMask = AccessFlags.None;
             barrier.DstAccessMask = AccessFlags.ShaderReadBit;
             sourceStage = PipelineStageFlags.TopOfPipeBit;
-            destinationStage = PipelineStageFlags.FragmentShaderBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         }
         // 5. Undefined -> Depth/Stencil Attachment
         else if (oldLayout == ImageLayout.Undefined &&
@@ -102,7 +102,7 @@ public static class VulkanBarrierHelper
             barrier.SrcAccessMask = AccessFlags.ShaderWriteBit;
             barrier.DstAccessMask = AccessFlags.ShaderReadBit;
             sourceStage = PipelineStageFlags.ComputeShaderBit;
-            destinationStage = PipelineStageFlags.FragmentShaderBit;
+            destinationStage = PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
         }
         // PresentSrcKhr -> ColorAttachmentOptimal
         else if (oldLayout == ImageLayout.PresentSrcKhr && newLayout == ImageLayout.ColorAttachmentOptimal)

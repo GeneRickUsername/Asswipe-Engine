@@ -3,6 +3,7 @@ using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Prototypes.Graphics;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;
@@ -18,118 +19,156 @@ public sealed class BounceLightTests
         return new(default, new Vector4(MathF.Cos(a), -MathF.Sin(a), 0, 1000), new Vector4(1, 1, 1, 2), default);
     }
 
-    [Fact]
-    public void ANewLampCountsOnceItHasStayedAsItIs()
+    private static List<LightChange> Look(LightChanges<string> lights, double now, params (string Id, LightKey Light)[] there)
     {
-        var watch = new LightWatch(1f, 1f);
-        watch.Look([Lamp(0)], 0);
-        Assert.Equal([Lamp(0)], watch.Changed); // there from the start
-        watch.Look([Lamp(5), Lamp(0)], 1);
-        Assert.Empty(watch.Changed);
-        Assert.Equal([1], watch.Steady);
-        for (int i = 0; i < 20; i++)
-        {
-            watch.Look([Lamp(6 + i), Lamp(0)], 1.1 + i * 0.1); // carried about
-            Assert.Empty(watch.Changed);
-        }
-        watch.Look([Lamp(25), Lamp(0)], 5);
-        Assert.Equal([Lamp(25)], watch.Changed);
-        Assert.Equal([0, 1], watch.Steady);
+        lights.Begin();
+        foreach (var (id, light) in there) lights.Look(id, 0, light, now);
+        lights.End();
+        return [.. lights.Changed];
     }
 
     [Fact]
-    public void ALampThatGoesOutTellsAtOnce()
+    public void ALampTellsWhereItCameWentAndMoved()
     {
-        var watch = new LightWatch(1f, 1f);
-        watch.Look([Lamp(0), Lamp(5)], 0);
-        watch.Look([Lamp(0)], 0.1);
-        Assert.Equal([Lamp(5)], watch.Changed);
-        watch.Look([Lamp(0, bright: 0.5f)], 0.2);
-        Assert.Equal([Lamp(0)], watch.Changed);
-        Assert.Empty(watch.Steady);
+        var lights = new LightChanges<string>(1f, 1f);
+        Assert.Equal([new LightChange(0, Vector3.Zero, 10f, false, false)], Look(lights, 0, ("a", Lamp(0))));
+        Assert.Empty(Look(lights, 5, ("a", Lamp(0))));
+        // It is told of both the place it left and the one it is at. One that goes on moving does so gradually.
+        Assert.Equal([0f, 5f], Look(lights, 6, ("a", Lamp(5))).Select(c => c.At.X));
+        Assert.All(Look(lights, 6.1, ("a", Lamp(6))), c => Assert.True(c.Gradual));
+        Assert.All(Look(lights, 9, ("a", Lamp(6, bright: 0.5f))), c => Assert.False(c.Gradual));
+        Assert.Equal([new LightChange(0, new Vector3(6, 0, 0), 10f, false, false)], Look(lights, 9.1));
+        Assert.Empty(Look(lights, 9.2));
     }
 
     [Fact]
     public void TheSunCountsAgainAfterEveryStep()
     {
-        var watch = new LightWatch(0f, 1f);
+        var lights = new LightChanges<string>(0f, 1f);
         int changes = 0;
         for (int i = 0; i <= 100; i++)
-        {
-            watch.Look([Sun(30 + i * 0.05f)], i * 0.1);
-            changes += watch.Changed.Count(c => c.Way == new Vector3(Sun(30 + i * 0.05f).Direction.X, Sun(30 + i * 0.05f).Direction.Y, 0));
-            Assert.Equal([0], watch.Steady);
-        }
+            foreach (var change in Look(lights, i * 0.1, ("sun", Sun(30 + i * 0.05f)))) { changes++; Assert.True(change.Everywhere); }
         Assert.InRange(changes, 4, 6);
     }
 
-    [Fact]
-    public void ABlockFitsRoundASpaceAndTracesTheNearestFirst()
+    private static readonly BounceLightPrototype Rules = new();
+
+    private static List<ProbeChunk> Trace(ProbeCache cache, int count, double now, Func<int, Vector3?>? eye = null)
     {
-        var block = ProbeBlock.Around(new Vector3(-10, 0, -4), new Vector3(10, 4, 4), 1f, 65536, rounds: 2);
-        Assert.Equal(1f, block.Spacing);
-        Assert.True(block.Holds(new Vector3(-10, 0, -4), new Vector3(10, 4, 4)));
-        Assert.False(block.Holds(new Vector3(-10, 0, -4), new Vector3(13, 4, 4)));
-        Assert.Equal(block.Count, block.Waiting);
-
-        var camera = new Vector3(8, 2, 0);
-        var got = new uint[100];
-        Assert.Equal(100, block.Take(camera, got));
-        float furthest = got.Max(p => Vector3.Distance(block.At((int)p), camera));
-        Assert.InRange(furthest, 0f, 5f);
-
-        // Everything twice, and each probe once a round.
-        int taken = 100;
-        while (!block.Settled) taken += block.Take(camera, got);
-        Assert.Equal(block.Count * 2, taken);
-        Assert.Equal(0, block.Take(camera, got));
-
-        block.Disturb(new Vector3(0, 2, 0), 2f);
-        Assert.InRange(block.Waiting, 25, 40);
-        block.Disturb(new Vector3(0, 2, 0), 2f);
-        Assert.InRange(block.Waiting, 25, 40);
-        block.Disturb(new Vector3(500, 2, 0), 2f);
-        Assert.InRange(block.Waiting, 25, 40);
+        var taken = new List<ProbeChunk>();
+        cache.Take(count, now, eye ?? (_ => Vector3.Zero), taken);
+        foreach (var chunk in taken) cache.Traced(chunk);
+        return taken;
     }
 
     [Fact]
-    public void ABigSpaceHasItsProbesFurtherApart()
+    public void AChunkIsMadeWhenItIsSeenAndLeftAloneOnceItIsGood()
     {
-        var block = ProbeBlock.Around(new Vector3(-150, 0, -150), new Vector3(150, 30, 150), 1f, 65536, 1);
-        Assert.InRange(block.Count, 20000, 65536);
-        Assert.InRange(block.Spacing, 3f, 5f);
-        Assert.True(block.Holds(new Vector3(-150, 0, -150), new Vector3(150, 30, 150)));
+        var cache = new ProbeCache(100, Rules);
+        Assert.Empty(Trace(cache, 10, 0));
+        ProbeKey near = ProbeKey.At(0, 0, new Vector3(1, 1, 1)), far = ProbeKey.At(0, 0, new Vector3(50, 1, 1));
+        cache.See(far, pixel: true, 0);
+        cache.See(near, pixel: true, 0);
+        Assert.Equal(near, Trace(cache, 1, 0).Single().Key);
+        Assert.Equal(far, Trace(cache, 1, 0).Single().Key); // nothing yet comes before not finished
+        int more = 0;
+        while (Trace(cache, 10, 0) is { Count: > 0 } taken) more += taken.Count;
+        Assert.Equal(2 * Rules.Passes - 2, more);
+        // Looking at it goes on costing nothing.
+        cache.See(near, pixel: true, 1);
+        Assert.Empty(Trace(cache, 10, 1));
+        // Looking away and back neither.
+        cache.See(near, pixel: true, 1000);
+        Assert.Empty(Trace(cache, 10, 1000));
     }
 
     [Fact]
-    public void GridsMoveWithTheCameraAndTraceTheNewCellsFirst()
+    public void AChangeTracesOnlyWhatItReachesAndOnlyInSight()
     {
-        var grids = new ProbeClipmap();
-        var jobs = new uint[2048];
-        grids.Follow(new Vector3(0.5f, 0.5f, 0.5f));
-        Assert.Equal((-16, -8, -16), grids.Base(0));
-        Assert.Equal(8f, ProbeClipmap.Spacing(ProbeClipmap.Levels - 1));
-        Assert.Equal(ProbeClipmap.Levels * ProbeClipmap.PerLevel, grids.Waiting);
+        var cache = new ProbeCache(100, Rules);
+        ProbeKey near = ProbeKey.At(0, 0, new Vector3(1, 1, 1)), far = ProbeKey.At(0, 0, new Vector3(50, 1, 1)), ship = ProbeKey.At(3, 0, new Vector3(1, 1, 1));
+        void SeeAll(double now) { foreach (var key in new[] { near, far, ship }) cache.See(key, pixel: true, now); }
+        SeeAll(0);
+        while (Trace(cache, 10, 0).Count > 0) { }
 
-        // The inner grid first, from the camera out.
-        Assert.Equal(2048, grids.Take(jobs));
-        Assert.All(jobs, j => Assert.Equal(0u, j >> 16));
-        Assert.All(jobs, j => Assert.InRange(ProbeClipmap.Centre(0, grids.Cell(0, (int)(j & 0xFFFF))).Length(), 0f, 12f));
+        cache.Disturb(0, new Vector3(2, 1, 1), 5f, gradual: false);
+        Assert.Equal(near, Trace(cache, 10, 0).Single().Key);
+        while (Trace(cache, 10, 0).Count > 0) { }
+        cache.DisturbAll(3);
+        Assert.Equal(ship, Trace(cache, 10, 0).Single().Key);
+        // Nobody looks for a while: it waits, and is not forgotten.
+        Assert.Empty(Trace(cache, 10, 100));
+        Assert.Equal(2, cache.Find(ship)!.Passes);
+        SeeAll(100);
+        Assert.Equal(ship, Trace(cache, 10, 100).Single().Key);
+        // The ship isn't in sight.
+        Assert.Empty(Trace(cache, 10, 100, space => space == 3 ? null : Vector3.Zero));
 
-        while (grids.Waiting > 0) grids.Take(jobs);
-        // Then all of them in turn, half of the frame for the inner grid.
-        Assert.Equal(2047, grids.Take(jobs));
-        Assert.Equal(1024, jobs.Take(2047).Count(j => j >> 16 == 0));
+        // Next to something that moves, most of what is known is kept.
+        SeeAll(200);
+        while (Trace(cache, 10, 200).Count > 0) { }
+        cache.Disturb(0, new Vector3(2, 1, 1), 1f, gradual: true);
+        Assert.InRange(ProbeCache.Share(cache.Find(near)!.Passes), 0.05f, 0.25f);
+        cache.Forget(3);
+        Assert.Null(cache.Find(ship));
+        Assert.Equal([ship], cache.Gone);
+    }
 
-        // One cell along: only the slab that came into range is new.
-        grids.Follow(new Vector3(1.5f, 0.5f, 0.5f));
-        Assert.Equal(ProbeClipmap.Y * ProbeClipmap.Z, grids.Waiting);
-        grids.Take(jobs);
-        Assert.All(jobs.Take(ProbeClipmap.Y * ProbeClipmap.Z), j => Assert.Equal(16, grids.Cell(0, (int)(j & 0xFFFF)).X));
+    [Fact]
+    public void EveryoneGetsATurn()
+    {
+        var cache = new ProbeCache(200, Rules);
+        for (int i = 0; i < 100; i++) cache.See(new ProbeKey(0, 0, i, 0, 0), pixel: true, 0);
+        // Something moves next to the camera all the time, and there is room for only a few.
+        for (int frame = 0; frame < 100 * Rules.Passes; frame++)
+        {
+            cache.Disturb(0, Vector3.Zero, 10f, gradual: true);
+            Trace(cache, 4, 0);
+        }
+        Assert.True(cache.Find(new ProbeKey(0, 0, 99, 0, 0))!.Passes >= Rules.Passes);
+    }
 
-        grids.Clear();
-        grids.Follow(new Vector3(1.5f, 0.5f, 0.5f));
-        Assert.Equal(ProbeClipmap.Levels * ProbeClipmap.PerLevel, grids.Waiting);
+    [Fact]
+    public void WhatWasNotUsedForLongestMakesRoom()
+    {
+        var cache = new ProbeCache(32, Rules);
+        for (int i = 0; i < 32; i++) cache.See(new ProbeKey(0, 0, i, 0, 0), pixel: true, i * 0.01);
+        // All of it is in use, so there is no room.
+        Assert.Null(cache.See(new ProbeKey(0, 0, 40, 0, 0), pixel: true, 0.5));
+        cache.See(new ProbeKey(0, 0, 0, 0, 0), pixel: true, 10);
+        Assert.NotNull(cache.See(new ProbeKey(0, 0, 40, 0, 0), pixel: true, 10));
+        Assert.Equal([new ProbeKey(0, 0, 1, 0, 0), new ProbeKey(0, 0, 2, 0, 0)], cache.Gone);
+        Assert.NotNull(cache.Find(new ProbeKey(0, 0, 0, 0, 0)));
+    }
+
+    [Fact]
+    public void TheTableFollowsTheCameraAndTheChunksStay()
+    {
+        var (cache, table) = (new ProbeCache(100, Rules), new ProbeTable());
+        var key = ProbeKey.At(7, 0, new Vector3(-3, 2, 9));
+        var chunk = cache.See(key, pixel: true, 0)!;
+        table.Place(1, 7, Vector3.Zero, cache);
+        int entry = ProbeTable.Entry(1, 0, key.X, key.Y, key.Z);
+        Assert.Equal(0u, table.Entries[entry]);
+        Trace(cache, 1, 0);
+        table.Set(key, chunk.Slot);
+        Assert.Equal((uint)chunk.Slot + 1, table.Entries[entry]);
+        Assert.Single(table.Changed);
+
+        var (spaces, bases) = (new int[ProbeTable.Frames], new (int, int, int)[ProbeTable.Frames * ProbeTable.Levels]);
+        table.Copy(spaces, bases);
+        Assert.Equal(key, ProbeTable.Read(entry, spaces, bases));
+
+        table.Changed.Clear();
+        table.Place(1, 7, new Vector3(20, 0, -9), cache); // still in the window: nothing to send
+        Assert.Empty(table.Changed);
+        Assert.Equal((uint)chunk.Slot + 1, table.Entries[entry]);
+        table.Place(1, 7, new Vector3(500, 0, 0), cache);
+        Assert.Equal(0u, table.Entries[entry]);
+        table.Place(1, 7, Vector3.Zero, cache);
+        Assert.Equal((uint)chunk.Slot + 1, table.Entries[entry]);
+        table.Place(1, 8, Vector3.Zero, cache);
+        Assert.Equal(0u, table.Entries[entry]);
     }
 
     [Fact]
@@ -152,7 +191,7 @@ public sealed class BounceLightTests
     }
 }
 
-/// <summary>Kept light in the running game.</summary>
+/// <summary>Bounced light in the running game.</summary>
 public sealed class BounceLightPlayTests(BounceLightRun fixture) : IClassFixture<BounceLightRun>
 {
     [Fact] public void AClosedRoomHasNoSkyAndLampsLightIt() { fixture.Run.Assert("load"); fixture.Run.Assert("room"); }
@@ -163,7 +202,7 @@ public sealed class BounceLightPlayTests(BounceLightRun fixture) : IClassFixture
 
     [Fact] public void ALampThatGoesOutTakesItsLightAlong() => fixture.Run.Assert("lamp");
 
-    [Fact] public void TheLiveGridsReachFarPastTheStation() => fixture.Run.Assert("grids");
+    [Fact] public void OnlyWhatIsSeenHasProbesAndTheyCostNothingOnceDone() => fixture.Run.Assert("seen");
 }
 
 public sealed class BounceLightRun

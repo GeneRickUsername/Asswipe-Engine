@@ -1,0 +1,17 @@
+// What the effects after the lighting know of the camera (EffectView.cs). Declare VIEW (a set 0 binding) before this.
+layout(std430, set = 0, binding = VIEW) readonly buffer EffectView {
+    mat4 invViewProj;
+    mat4 viewProj;
+    vec4 camera;   // xyz where it is, w exposure
+    vec4 forward;  // xyz, w pixels of the picture that are 1 m wide at 1 m
+    vec4 ambient;  // rgb where no bounced light is known, w = 1 when the scene may be traced
+    vec4 sun;      // rgb what the air leaves of the sunlight, w = 1 when there is bounced light
+    vec4 reflect_; // x rougher than this isn't traced, y how far rays go (m), z how strong, w = 1 when rays are on
+    vec4 halo;     // x light that a metre of air throws at the camera, y seconds, zw unused
+    vec4 focus;    // x sharp from (m), y to (m), z most blur behind (share of the picture's height), w most in front
+} u_View;
+
+vec3 ViewPlace(vec2 uv, float depth) {
+    vec4 at = u_View.invViewProj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    return at.xyz / at.w;
+}

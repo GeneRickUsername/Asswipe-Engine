@@ -1,6 +1,26 @@
-# The lit HDR scene (DeferredRenderPass.HdrTarget), read by the tonemapper.
+# What the tonemapper reads (PictureEffectsPass): the scene, then the bloom, the lens flares and the dirt on the lens.
 - type: descriptorSet
   id: hdrInput
+  bindings:
+    - binding: 0
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 1
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 2
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+    - binding: 3
+      descriptorType: CombinedImageSampler
+      count: 1
+      stageFlags: FragmentBit
+# The finished picture before its edges are smoothed (fxaa.frag).
+- type: descriptorSet
+  id: shownInput
   bindings:
     - binding: 0
       descriptorType: CombinedImageSampler
