@@ -120,5 +120,7 @@ public sealed class BreathTests : IClassFixture<BreathRun>
 
     [Fact] public void WithoutAirTheBloodRunsOutOfOxygen() => _run.Assert("no-air");
 
+    [Fact] public void OpeningAValveLetsATankIntoTheRoom() => _run.Assert("pipes");
+
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }

@@ -38,7 +38,7 @@ public sealed class RoomAirSystem : EntitySystem
         {
             for (zones.Waiting += deltaTime; zones.Waiting >= step; zones.Waiting -= step)
             {
-                AirFlow.Step(zones.Map, Settings, Fill(1.0, air.OutsidePressure), step, zones.Backwards);
+                AirFlow.Step(zones.Map, Settings, Outside(air), step, zones.Backwards);
                 zones.Backwards = !zones.Backwards;
             }
         });
@@ -56,6 +56,9 @@ public sealed class RoomAirSystem : EntitySystem
 
     /// <summary>The room a world point is in, or null outside.</summary>
     public Room? RoomAt(Vector3 point) => At(point, (map, cell) => map.RoomAt(cell));
+
+    /// <summary>What 1 m^3 outside a grid holds.</summary>
+    public GasMix Outside(in BlockAirComponent air) => Fill(1.0, air.OutsidePressure);
 
     /// <summary>What a zone's air is like.</summary>
     public Air AirIn(AirZone zone) =>
