@@ -127,6 +127,8 @@ public sealed class BounceLightPlayTests(BounceLightRun fixture) : IClassFixture
 {
     [Fact] public void AClosedRoomHasNoSkyAndLampsLightIt() { fixture.Run.Assert("load"); fixture.Run.Assert("room"); }
 
+    [Fact] public void TheCheaperSettingDrawsAndEveryPartIsTimed() => fixture.Run.Assert("timers");
+
     [Fact] public void AHoleLetsTheSkyIn() => fixture.Run.Assert("hole");
 
     [Fact] public void ALampThatGoesOutTakesItsLightAlong() => fixture.Run.Assert("lamp");

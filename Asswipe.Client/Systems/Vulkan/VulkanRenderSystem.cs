@@ -41,6 +41,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private RadianceCascadesPass _cascades = default!;
     [Dependency] private KeptLightPass _kept = default!;
     [Dependency] private BounceLightSystem _bounce = default!;
+    [Dependency] private GraphicsSettingsSystem _settings = default!;
+    [Dependency] private GpuTimers _timers = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private BloodFlowPass _bloodFlow = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
@@ -52,6 +54,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     /// <summary>Ambient where neither the radiance cascades nor the light kept for a space reach.</summary>
     public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
+
+    private int _liveFrame;
+    private float _sinceLive;
 
     // Route execution to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -88,16 +93,27 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             uint clusterRegion = _clusters.Build(frameIndex);
             Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             var eye = new Vector3(camView.X, camView.Y, camView.Z);
+            _timers.Mark(cmd, "Blood and wounds");
             _kept.Record(cmd, frameIndex, eye, deltaTime, _bounce.Lights, _bounce.Sky, _bounce.OpenSky);
-            _cascades.Record(cmd, frameIndex, eye, deltaTime, _bounce.Lights, _bounce.Sky);
+            _timers.Mark(cmd, "Kept light");
+            _sinceLive += deltaTime;
+            if (_cascades.FramesRecorded == 0 || ++_liveFrame >= _settings.Current.LiveLightEvery)
+            {
+                _cascades.Record(cmd, frameIndex, eye, _sinceLive, _bounce.Lights, _bounce.Sky);
+                (_liveFrame, _sinceLive) = (0, 0f);
+            }
+            _timers.Mark(cmd, "Live light");
             _atmosphere.Record(cmd); // the sky's tables (SkySystem set this frame's view)
             ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
+            _timers.Mark(cmd, "Sky");
+            lightingPush.CameraView.W = _settings.Current.ShadowedLamps;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
             lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f,
                 _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
             _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, view => _geometry.Draw(cmd, farSlot, view));
+            _timers.Mark(cmd, "Wormhole view");
 
             // =========================================================================
             // 2. BEGIN G-BUFFER RENDERING PASS
@@ -153,6 +169,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _particles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
 
             _vulkan.Vk.CmdEndRendering(cmd);
+            _timers.Mark(cmd, "Drawing");
 
             // =========================================================================
             // 4. PROCESS POST-PROCESS / LIGHTING PASSES
@@ -216,6 +233,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
 
             _vulkan.Vk.CmdEndRendering(cmd);
+            _timers.Mark(cmd, "Lights and shadows");
 
             _wormhole.Show(cmd, frameIndex);
 
@@ -246,6 +264,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
             _vulkan.Vk.CmdEndRendering(cmd);
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
+            _timers.Mark(cmd, "Tones");
         }
     }
 
