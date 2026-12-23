@@ -27,6 +27,18 @@ public sealed class AudioMixerTests
         public bool Render(Span<float> output) { for (int i = 0; i < output.Length; i++) output[i] += 0.1f; return true; }
     }
 
+    /// <summary>Holds the thread that renders it until let go.</summary>
+    private sealed class Stuck : ISoundGenerator
+    {
+        public readonly ManualResetEventSlim Rendering = new(), LetGo = new();
+        public bool Render(Span<float> output)
+        {
+            Rendering.Set();
+            LetGo.Wait(TimeSpan.FromSeconds(10));
+            return false;
+        }
+    }
+
     private static EarTap Tap(int key, float delay, float left, float right) =>
         new() { Key = key, LeftDelay = delay, RightDelay = delay, Left = new Vector3(left), Right = new Vector3(right) };
 
@@ -82,6 +94,28 @@ public sealed class AudioMixerTests
         mixer.Stop(second);
         Render(mixer, 48000);
         Assert.False(mixer.IsPlaying(second));
+    }
+
+    [Fact]
+    public async Task TheGameDoesNotWaitForTheRestOfTheMix()
+    {
+        var mixer = new AudioMixer(4);
+        var other = mixer.Play(new Endless(), Mix(Tap(0, 10f, 1f, 1f)), 1f, 1f);
+        var stuck = new Stuck();
+        mixer.Play(stuck, Mix(Tap(0, 10f, 1f, 1f)), 1f, 1f);
+        var audio = Task.Run(() => Render(mixer, 256));
+        Assert.True(stuck.Rendering.Wait(TimeSpan.FromSeconds(5)));
+
+        var game = Task.Run(() =>
+        {
+            mixer.SetReverb(Vector3.One);
+            Assert.True(mixer.Aim(other, Mix(Tap(0, 20f, 1f, 1f))));
+            Assert.True(mixer.Play(new Endless(), Mix(Tap(0, 10f, 1f, 1f)), 1f, 1f).IsValid);
+        });
+        bool finished = await Task.WhenAny(game, Task.Delay(TimeSpan.FromSeconds(2))) == game;
+        stuck.LetGo.Set();
+        await Task.WhenAll(audio, game);
+        Assert.True(finished);
     }
 
     [Fact]

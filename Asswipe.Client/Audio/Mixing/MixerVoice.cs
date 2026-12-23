@@ -6,6 +6,9 @@ namespace Asswipe.Client.Audio.Mixing;
 /// <summary>
 /// One playing sound. Its dry signal goes into a ring once; every path it takes to the listener reads the ring at that
 /// path's own delay. It lives on after the source falls silent, until the last echo has come back.
+///
+/// Whoever calls into a voice holds <see cref="Sync"/>; only <see cref="Active"/> and <see cref="Generation"/> may be read
+/// without it.
 /// </summary>
 internal sealed class MixerVoice
 {
@@ -29,16 +32,23 @@ internal sealed class MixerVoice
         public readonly float Loudness => MathF.Max(Left.Loudness, Right.Loudness);
     }
 
-    private readonly float[] _ring = new float[RingSize];
+    /// <summary>The dry signal in bands.</summary>
+    private readonly Vector3[] _ring = new Vector3[RingSize];
+    private BandSplit _bands;
     private readonly PathSlot[] _slots = new PathSlot[Slots];
     private DelayChannel _reverb;
     private ISoundGenerator? _source;
     private int _write, _tail;
     private float _fade, _fadeStep;
 
-    public bool Active { get; private set; }
+    private volatile bool _active;
+    private volatile int _generation;
+
+    /// <summary>One per voice, so the game thread never waits for the whole mix to be rendered.</summary>
+    public object Sync { get; } = new();
+    public bool Active => _active;
     /// <summary>Goes up each time the voice is reused, so an old handle can't touch the new sound.</summary>
-    public int Generation { get; private set; }
+    public int Generation => _generation;
     public float Priority { get; private set; }
 
     /// <summary>What it would cost to lose it.</summary>
@@ -59,14 +69,15 @@ internal sealed class MixerVoice
         Array.Clear(_ring);
         Array.Clear(_slots);
         _reverb = default;
+        _bands.Clear();
         _source = source;
         _write = 0;
         _tail = 0;
         _fade = 1f;
         _fadeStep = 0f;
         Priority = priority;
-        Active = true;
-        Generation++;
+        _generation++;
+        _active = true;
         Aim(mix, fadeIn: false);
         _reverb.TargetGain = mix.Reverb * reverbScale;
         _reverb.Snap(fadeIn: false);
@@ -75,9 +86,9 @@ internal sealed class MixerVoice
 
     public void Kill()
     {
-        Active = false;
+        _active = false;
         _source = null;
-        Generation++;
+        _generation++;
     }
 
     /// <summary>Fades the source out; its echoes still ring out.</summary>
@@ -152,7 +163,8 @@ internal sealed class MixerVoice
         }
 
         int start = _write, mask = RingSize - 1;
-        for (int i = 0; i < dry.Length; i++) _ring[(start + i) & mask] = dry[i];
+        for (int i = 0; i < dry.Length; i++) _ring[(start + i) & mask] = _bands.Split(dry[i]);
+        _bands.Settle();
         _write = (start + dry.Length) & mask;
 
         float longest = _reverb.TargetDelay;

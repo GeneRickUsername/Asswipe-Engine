@@ -5,7 +5,8 @@ namespace Asswipe.Client.Audio.Mixing;
 
 /// <summary>
 /// Mixes every voice down to stereo. The game thread starts, aims and stops voices; the output's thread calls
-/// <see cref="Render"/>. One lock guards both, held for a block (5 ms of sound) at a time.
+/// <see cref="Render"/>. Each voice has a lock of its own, held only while that voice is rendered, so the game thread
+/// waits for one voice at most and never for the whole block.
 /// </summary>
 public sealed class AudioMixer
 {
@@ -14,7 +15,9 @@ public sealed class AudioMixer
     private const float FollowTime = 0.06f;
     private static readonly float Follow = 1f - MathF.Exp(-Block / (FollowTime * AudioFormat.SampleRate));
 
+    /// <summary>Guards what the two threads pass each other about the reverb.</summary>
     private readonly object _sync = new();
+    private Vector3 _decay, _reverbGain;
     private readonly MixerVoice[] _voices;
     private readonly LateReverb _reverb = new();
     private readonly Limiter _limiter = new();
@@ -25,6 +28,7 @@ public sealed class AudioMixer
     {
         _voices = new MixerVoice[Math.Max(1, voices)];
         for (int i = 0; i < _voices.Length; i++) _voices[i] = new MixerVoice();
+        _reverbGain = _reverb.InputGain;
     }
 
     public float MasterVolume
@@ -33,13 +37,7 @@ public sealed class AudioMixer
         set => _targetMaster = Math.Clamp(value, 0f, 2f);
     }
 
-    public int ActiveVoices
-    {
-        get
-        {
-            lock (_sync) return _voices.Count(v => v.Active);
-        }
-    }
+    public int ActiveVoices => _voices.Count(v => v.Active);
 
     /// <summary>
     /// Starts a sound. When every voice is busy it takes over the least important one, or, if it is itself the least
@@ -47,23 +45,27 @@ public sealed class AudioMixer
     /// </summary>
     public VoiceHandle Play(ISoundGenerator source, EarMix mix, float loudness, float priority)
     {
-        lock (_sync)
+        int at = Array.FindIndex(_voices, v => !v.Active);
+        if (at < 0)
         {
-            int at = Array.FindIndex(_voices, v => !v.Active);
-            if (at < 0)
+            float least = float.MaxValue;
+            for (int i = 0; i < _voices.Length; i++)
             {
-                float least = float.MaxValue;
-                for (int i = 0; i < _voices.Length; i++)
-                {
-                    float importance = _voices[i].Importance;
-                    if (importance >= least) continue;
-                    least = importance;
-                    at = i;
-                }
-                if (at < 0 || least >= loudness * priority) return default;
+                float importance;
+                lock (_voices[i].Sync) importance = _voices[i].Active ? _voices[i].Importance : 0f;
+                if (importance >= least) continue;
+                least = importance;
+                at = i;
             }
-            _voices[at].Start(source, mix, priority, _reverb.InputGain);
-            return new VoiceHandle(at, _voices[at].Generation);
+            if (at < 0 || least >= loudness * priority) return default;
+        }
+        Vector3 reverbGain;
+        lock (_sync) reverbGain = _reverbGain;
+        var voice = _voices[at];
+        lock (voice.Sync)
+        {
+            voice.Start(source, mix, priority, reverbGain);
+            return new VoiceHandle(at, voice.Generation);
         }
     }
 
@@ -75,39 +77,39 @@ public sealed class AudioMixer
     }
 
     /// <summary>Whether it, or an echo of it, is still sounding.</summary>
-    public bool IsPlaying(VoiceHandle handle)
-    {
-        lock (_sync) return Find(handle) != null;
-    }
+    public bool IsPlaying(VoiceHandle handle) => Find(handle) != null;
 
     /// <summary>Moves a sound's paths. Returns whether it is still playing.</summary>
     public bool Aim(VoiceHandle handle, EarMix mix)
     {
-        lock (_sync)
+        if (Find(handle) is not { } voice) return false;
+        lock (voice.Sync)
         {
-            var voice = Find(handle);
-            voice?.Aim(mix);
-            return voice != null;
+            // It may have ended while we waited for it.
+            if (Find(handle) == null) return false;
+            voice.Aim(mix);
+            return true;
         }
     }
 
     public void Stop(VoiceHandle handle, float fadeSeconds = 0.1f)
     {
-        lock (_sync) Find(handle)?.Stop(fadeSeconds);
+        if (Find(handle) is not { } voice) return;
+        lock (voice.Sync) Find(handle)?.Stop(fadeSeconds);
     }
 
     /// <summary>Cuts everything off (leaving a map).</summary>
     public void StopAll()
     {
-        lock (_sync)
-            foreach (var voice in _voices)
+        foreach (var voice in _voices)
+            lock (voice.Sync)
                 if (voice.Active) voice.Stop(0.05f);
     }
 
     /// <param name="decay">Seconds for the reverb to fall by 60 dB [low, mid, high].</param>
     public void SetReverb(Vector3 decay)
     {
-        lock (_sync) _reverb.SetDecay(decay);
+        lock (_sync) _decay = decay;
     }
 
     /// <summary>Fills <paramref name="stereo"/> (left, right, left, right...) with the next stretch of sound.</summary>
@@ -130,12 +132,14 @@ public sealed class AudioMixer
         left.Clear();
         right.Clear();
         send.Clear();
-        lock (_sync)
+        lock (_sync) _reverb.SetDecay(_decay);
+        foreach (var voice in _voices)
         {
-            foreach (var voice in _voices)
-                if (voice.Active) voice.Render(_dry.AsSpan(0, frames), left, right, send, _reverb.InputGain, Follow);
-            _reverb.Render(send, left, right);
+            if (!voice.Active) continue;
+            lock (voice.Sync) voice.Render(_dry.AsSpan(0, frames), left, right, send, _reverb.InputGain, Follow);
         }
+        _reverb.Render(send, left, right);
+        lock (_sync) _reverbGain = _reverb.InputGain;
         float step = (_targetMaster - _master) / frames;
         for (int i = 0; i < frames; i++)
         {
