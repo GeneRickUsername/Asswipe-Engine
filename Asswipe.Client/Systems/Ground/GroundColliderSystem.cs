@@ -57,7 +57,7 @@ public sealed class GroundColliderSystem : EntitySystem
 
         Core.World.Query(in Characters, (ref TransformComponent t) => Under(t.Position, AroundCharacter));
         var bodies = _physics.Simulation.Bodies.ActiveSet;
-        for (int i = 0; i < bodies.Count; i++) Under(_physics.Simulation.Bodies[bodies.IndexToHandle[i]].Pose.Position.ToDouble(), AroundBody);
+        for (int i = 0; i < bodies.Count; i++) Under(_physics.Places.Out(_physics.Simulation.Bodies[bodies.IndexToHandle[i]].Pose.Position), AroundBody);
 
         _old.Clear();
         foreach (var (key, tile) in _tiles) if (tile.Solid && (tile.Unused > Kept || !Core.World.IsAlive(key.Planet))) _old.Add(key);
@@ -110,7 +110,7 @@ public sealed class GroundColliderSystem : EntitySystem
         var shape = _physics.Simulation.Shapes.Add(new Mesh(triangles, Vector3.One, _physics.BufferPool));
         var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
         var at = frame.Out(GroundMesher.Middle(_ground.Of(planet.Get<PlanetComponent>()), patch));
-        tile.Handle = _physics.Simulation.Statics.Add(new StaticDescription(new RigidPose(at.ToFloat(), frame.TurnFloat), shape));
+        tile.Handle = _physics.Places.AddStatic(at, frame.TurnFloat, shape);
         tile.Solid = true;
     }
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Effects;
@@ -41,7 +42,7 @@ public sealed class CameraFocusSystem : EntitySystem
             return;
         }
         var rules = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? new PictureEffectsPrototype();
-        var (eye, way) = (RenderFrameContext.CameraPosition, RenderFrameContext.CameraForward);
+        var (eye, way) = (RenderFrameContext.Eye, RenderFrameContext.CameraForward);
         Entity player = _aim.Active && _aim.Player.IsAlive() ? _aim.Player : Entity.Null;
         float seen = Core.WorldQuery != null && Core.WorldQuery.RaycastWorld(eye, way, Furthest, out var wall) ? wall.Distance : Furthest;
         if (Core.CharacterQuery != null && Core.CharacterQuery(eye, way, seen, player, out float body)) seen = body;

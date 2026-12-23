@@ -21,7 +21,7 @@ public sealed class PileColliderSystem : EntitySystem
     {
         public readonly PileSolids Of = of;
         public int Revision = -1;
-        public (Vector3 Position, Quaternion Rotation) Place;
+        public (Silk.NET.Maths.Vector3D<double> Position, Quaternion Rotation) Place;
         public readonly List<StaticHandle> Boxes = new();
     }
 
@@ -40,12 +40,12 @@ public sealed class PileColliderSystem : EntitySystem
         }
         foreach (var (grid, solids) in Core.Piles.Grids)
         {
-            var place = (Position: Vector3.Zero, Rotation: Quaternion.Identity);
+            var place = (Position: Silk.NET.Maths.Vector3D<double>.Zero, Rotation: Quaternion.Identity);
             if (grid != Entity.Null)
             {
                 if (!SkeletonHierarchy.IsAlive(grid) || !grid.Has<TransformComponent>()) continue;
                 var t = grid.Get<TransformComponent>();
-                place = (t.Position.ToFloat(), Quaternion.Normalize(t.Rotation));
+                place = (t.Position, Quaternion.Normalize(t.Rotation));
             }
             if (!_built.TryGetValue(grid, out var built)) _built[grid] = built = new Built(solids);
             if (built.Revision == solids.Revision && built.Place == place) continue;
@@ -54,7 +54,7 @@ public sealed class PileColliderSystem : EntitySystem
             foreach (var (cell, pile) in solids.Piles)
             {
                 Vector3 center = cell.Corner + new Vector3(0.5f, (pile.Floor + pile.Top) * 0.5f, 0.5f);
-                var box = _bepu.AddStaticBox(place.Position + Vector3.Transform(center, place.Rotation), place.Rotation, new Vector3(1f, pile.Top - pile.Floor, 1f));
+                var box = _bepu.AddStaticBox(place.Position + Vector3.Transform(center, place.Rotation).ToDouble(), place.Rotation, new Vector3(1f, pile.Top - pile.Floor, 1f));
                 _bepu.MarkPile(box);
                 if (grid != Entity.Null) _bepu.SetStaticOwner(box, grid);
                 built.Boxes.Add(box);

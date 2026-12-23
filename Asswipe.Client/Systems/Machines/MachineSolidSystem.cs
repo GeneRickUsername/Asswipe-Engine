@@ -22,7 +22,7 @@ public sealed class MachineSolidSystem : EntitySystem
 
     private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
 
-    private readonly Dictionary<Entity, (StaticHandle Handle, Vector3 Center, Quaternion Rotation, Vector3 Half)> _statics = new();
+    private readonly Dictionary<Entity, (StaticHandle Handle, Silk.NET.Maths.Vector3D<double> Center, Quaternion Rotation, Vector3 Half)> _statics = new();
     private readonly HashSet<Entity> _seen = new();
 
     public override void Update(float deltaTime)

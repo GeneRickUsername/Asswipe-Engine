@@ -84,7 +84,7 @@ public sealed class ThrowSystem : EntitySystem
                     p.Position = hit.Point;
                     done = true;
                 }
-                else if (_bepu.RaycastWorld(p.Position.ToFloat(), dir, piece.Length, out var world))
+                else if (_bepu.RaycastWorld(p.Position, dir, piece.Length, out var world))
                 {
                     p.Position += (dir * world.Distance).ToDouble();
                     done = true;

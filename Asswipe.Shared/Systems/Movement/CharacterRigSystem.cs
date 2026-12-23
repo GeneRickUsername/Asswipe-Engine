@@ -154,9 +154,8 @@ public sealed class CharacterRigSystem : EntitySystem
         Vector3 fwd = Vector3.Transform(Vector3.UnitZ, rot);
         Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up) + new Vector3(0, 1e-6f, 0));
         // The pole and the camera are measured from the body: far from the world's origin floats are too coarse for places in it, and the view would shake.
-        Vector3 bodyPos = body.Position.ToFloat();
         Vector3 pivot = up * rig.PoleHeight + RagdollFollow(e, body.Position, up, dt);
-        Vector3 InWorld(Vector3 fromBody) => (body.Position + fromBody.ToDouble()).ToFloat();
+        Vector3D<double> InWorld(Vector3 fromBody) => body.Position + fromBody.ToDouble();
 
         // Arena (free movement off the lanes): centred above and behind the head; on lanes, and while aiming, over the shoulder.
         bool arena = e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().Initialized && e.Get<CombatMovementComponent>().InFreeZone;
@@ -187,7 +186,7 @@ public sealed class CharacterRigSystem : EntitySystem
         float fov = rig.FieldOfView + (rig.AdsFieldOfView - rig.FieldOfView) * aim.Zoom;
         // Only what is shown moves to a machine's panel; the aim below still traces from the normal camera position.
         Vector3 shown = cam;
-        BlendToMachine(e, ref rig, bodyPos, InWorld(pivot), up, dt, ref shown, ref camRot, ref fov);
+        BlendToMachine(e, ref rig, body.Position, InWorld(pivot), up, dt, ref shown, ref camRot, ref fov);
         ref var ct = ref rig.Camera.Get<TransformComponent>();
         ct.Position = body.Position + shown.ToDouble();
         ct.Rotation = camRot;
@@ -197,22 +196,22 @@ public sealed class CharacterRigSystem : EntitySystem
             rig.Camera.Get<CameraComponent>().FieldOfView = fov;
 
         // Aim trace: from the camera through the crosshair; the shot leaves the shoulder toward that point.
-        cam = InWorld(cam);
+        var eye = InWorld(cam);
         aim.LookDirection = fwd;
         float range = MathF.Max(1f, rig.AimRange);
         // The crosshair stops at a character as well as at level geometry, so the shot converges on what is under it.
         float targetDist = range;
         aim.HasTarget = false;
-        if (Core.WorldQuery.RaycastWorld(cam, fwd, range, out var hit)) { targetDist = hit.Distance; aim.HasTarget = true; }
-        if (Core.CharacterQuery is { } chars && chars(cam, fwd, targetDist, e, out float charDist) && charDist < targetDist)
+        if (Core.WorldQuery.RaycastWorld(eye, fwd, range, out var hit)) { targetDist = hit.Distance; aim.HasTarget = true; }
+        if (Core.CharacterQuery is { } chars && chars(eye, fwd, targetDist, e, out float charDist) && charDist < targetDist)
         {
             targetDist = charDist;
             aim.HasTarget = true;
         }
-        aim.Target = cam + fwd * targetDist;
+        aim.Target = eye + (fwd * targetDist).ToDouble();
         Vector3 bodyRight = Vector3.Normalize(Vector3.Cross(Vector3.Transform(Vector3.UnitZ, body.Rotation), up) + new Vector3(0, 1e-6f, 0));
-        aim.Origin = bodyPos + up * rig.ShoulderHeight + (Vector3.Dot(bodyRight, right) >= 0f ? bodyRight : -bodyRight) * 0.2f;
-        Vector3 toTarget = aim.Target - aim.Origin;
+        aim.Origin = InWorld(up * rig.ShoulderHeight + (Vector3.Dot(bodyRight, right) >= 0f ? bodyRight : -bodyRight) * 0.2f);
+        Vector3 toTarget = (aim.Target - aim.Origin).ToFloat();
         aim.TargetDistance = toTarget.Length();
         // A target closer than the shoulder-to-camera gap (hugging a wall) would point the shot backwards: use the look ray.
         aim.Direction = aim.TargetDistance > 0.5f && Vector3.Dot(toTarget, fwd) > 0f ? toTarget / aim.TargetDistance : fwd;
@@ -221,7 +220,7 @@ public sealed class CharacterRigSystem : EntitySystem
     /// <summary>Seconds to ease into and out of a machine's framing.</summary>
     public const float MachineBlendIn = 0.35f, MachineBlendOut = 0.25f;
 
-    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3 bodyPos, Vector3 pivot, Vector3 up, float dt,
+    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3D<double> bodyPos, Vector3D<double> pivot, Vector3 up, float dt,
         ref Vector3 cam, ref Quaternion rot, ref float fov)
     {
         var machine = MachineInteraction.Operating(Core.World, e);
@@ -238,7 +237,7 @@ public sealed class CharacterRigSystem : EntitySystem
             dt / (operating ? MachineBlendIn : MachineBlendOut));
         if (rig.MachineBlend <= 0f) return;
         float w = rig.MachineBlend * rig.MachineBlend * (3f - 2f * rig.MachineBlend);
-        cam = Vector3.Lerp(cam, rig.MachineCameraPosition - bodyPos, w);
+        cam = Vector3.Lerp(cam, (rig.MachineCameraPosition - bodyPos).ToFloat(), w);
         rot = Quaternion.Slerp(rot, rig.MachineCameraRotation, w);
         fov += (rig.MachineCameraFov - fov) * w;
     }

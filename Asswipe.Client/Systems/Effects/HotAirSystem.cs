@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Effects;
@@ -33,7 +34,7 @@ public sealed class HotAirSystem : EntitySystem
     [Event]
     public void OnShot(ref FirearmTriggerEvent ev)
     {
-        if (ev.Result == TriggerResult.Fired && !Core.IsServer) _puffs.Add(new Puff(ev.Origin + ev.Direction * FromMuzzle, 0f));
+        if (ev.Result == TriggerResult.Fired && !Core.IsServer) _puffs.Add(new Puff(ev.Origin.ToFloat() + ev.Direction * FromMuzzle, 0f));
     }
 
     public override void Update(float deltaTime)

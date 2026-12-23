@@ -1,4 +1,7 @@
 using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Physics;
+using Silk.NET.Maths;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Systems.Physics;
@@ -37,7 +40,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
         public ColliderBody Phys;
         public bool HasPhys;
         public ConstraintHandle Tether;
-        public Vector3 Anchor;
+        public Vector3D<double> Anchor;
         public float Seen;
         public WeaponSpringProfile Profile;
         public WeaponOffset Offset;
@@ -87,7 +90,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
         b.HasPhys = false;
     }
 
-    private Vector3 PhysOffset(Body b) => _bepu.GetPose(b.Phys.Handle).Position - b.Anchor;
+    private Vector3 PhysOffset(Body b) => (_bepu.GetPose(b.Phys.Handle).Position - b.Anchor).ToFloat();
     private bool PhysOnLine(Body b) => PhysOffset(b).Length() < WeaponOffset.OnLineDistance && _bepu.GetVelocity(b.Phys.Handle).Linear.Length() < WeaponOffset.OnLineSpeed;
 
     /// <summary>
@@ -96,7 +99,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
     /// carried with the anchor, and its tether pulls it home at the weapon's own stiffness; contacts with other weapons and
     /// bodies are Bepu's.
     /// </summary>
-    public void SetTip(Entity e, bool left, WeaponSpringProfile profile, Vector3 tip, float massKg, float radius)
+    public void SetTip(Entity e, bool left, WeaponSpringProfile profile, Vector3D<double> tip, float massKg, float radius)
     {
         var b = Get(e, left, profile);
         b.Seen = _clock;
@@ -107,7 +110,7 @@ public sealed class WeaponDynamicsSystem : EntitySystem
             int group = _ragdolls.GroupOf(e);
             if (group == 0) group = _bepu.AllocateCollisionGroup();
             var def = new BoneColliderDefinition { Shape = Asswipe.Shared.Prototypes.Physics.ColliderShapeKind.Sphere, Radius = MathF.Max(0.03f, radius) };
-            b.Phys = _bepu.AddColliderBody(def, new RigidPose(tip, Quaternion.Identity), mass, false, group, 0.02f, collisionMember: -1);
+            b.Phys = _bepu.AddColliderBody(def, new WorldPose(tip, Quaternion.Identity), mass, false, group, 0.02f, collisionMember: -1);
             b.Tether = _bepu.AddTether(b.Phys.Handle, Vector3.Zero, tip, mass * 600f, profile.F);
             b.Anchor = tip;
             b.HasPhys = true;
@@ -115,9 +118,9 @@ public sealed class WeaponDynamicsSystem : EntitySystem
             return;
         }
         var at = _bepu.GetPose(b.Phys.Handle);
-        Vector3 anchor = tip - (at.Position - b.Anchor);
+        var anchor = tip - (at.Position - b.Anchor);
         // Carry the body along with the animation, so only the knock is left in the offset.
-        _bepu.Teleport(b.Phys.Handle, new RigidPose(at.Position + (anchor - b.Anchor), at.Orientation));
+        _bepu.Teleport(b.Phys.Handle, new WorldPose(at.Position + (anchor - b.Anchor), at.Orientation));
         b.Anchor = anchor;
         _bepu.SetTether(b.Tether, Vector3.Zero, anchor, mass * 600f, profile.F);
     }

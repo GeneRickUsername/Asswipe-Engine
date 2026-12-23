@@ -48,13 +48,13 @@ public sealed class WallAvoidAnimationSystem : EntitySystem
         int rays = Math.Max(1, cfg.RayCount);
         foreach (float h in cfg.RayHeights)
         {
-            Vector3 origin = (t.Position + (up * h).ToDouble()).ToFloat();
+            var origin = t.Position + (up * h).ToDouble();
             for (int i = 0; i < rays; i++)
             {
                 float a = i * 2f * MathF.PI / rays;
                 Vector3 dir = Vector3.Transform(new Vector3(MathF.Sin(a), 0f, MathF.Cos(a)), t.Rotation);
                 if (!Core.WorldQuery.RaycastWorld(origin, dir, cfg.RayLength, out var hit) || MathF.Abs(Vector3.Dot(hit.Normal, up)) > cfg.MaxFloorDot) continue;
-                var point = (origin + dir * hit.Distance).ToDouble();
+                var point = origin + (dir * hit.Distance).ToDouble();
                 bool known = false;
                 foreach (var (p, n) in list)
                     if (Vector3.Dot(n, hit.Normal) > cfg.SameNormalDot && MathF.Abs(Vector3.Dot((point - p).ToFloat(), n)) < cfg.SamePlaneDistance) { known = true; break; }

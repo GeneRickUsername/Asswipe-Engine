@@ -73,24 +73,25 @@ public sealed partial class ProceduralLocomotionSystem
         float ease = settings.Smoothing > 0f ? 1f - MathF.Exp(-settings.Smoothing * MathF.Max(0f, dt)) : 1f;
         // In the air (jumping, falling) the feet are the pose's, not the ground's.
         bool grounded = !rig.Has<CombatMovementComponent>() || rig.Get<CombatMovementComponent>().Grounded;
-        Vector3 root = rootPos.ToFloat();
+        // Measured from the root: far from the middle of the world floats are too coarse for where the feet are in it.
+        Vector3D<double> InWorld(Vector3 fromRoot) => rootPos + fromRoot.ToDouble();
 
         float lowest = 0f;
         foreach (var limb in _placed)
         {
             if (!limb.Foot) continue;
             var spec = source.Chains[limb.Chain];
-            Vector3 target = spec.TargetPosition.ToFloat();
+            Vector3 target = (spec.TargetPosition - rootPos).ToFloat();
             if (!state.Feet.TryGetValue(limb.Bone, out var foot)) state.Feet[limb.Bone] = foot = new FootState();
 
             // --- Ground under the foot, relative to the plane the body stands on ---
-            float lift = Vector3.Dot(target - root, up);              // stride lift above the body's plane
+            float lift = Vector3.Dot(target, up);              // stride lift above the body's plane
             Vector3 onPlane = target - up * lift;
             float above = MathF.Max(0.05f, settings.MaxStepUp) + 0.05f;
             float ground = 0f;
             bool hitGround = false;
             Vector3 normal = up;
-            if (grounded && Core.WorldQuery.RaycastWorld(onPlane + up * above, -up, above + MathF.Max(0f, settings.MaxStepDown), out var g)
+            if (grounded && Core.WorldQuery.RaycastWorld(InWorld(onPlane + up * above), -up, above + MathF.Max(0f, settings.MaxStepDown), out var g)
                 && g.Distance > 1e-3f && Vector3.Dot(g.Normal, up) >= groundCos)
             {
                 ground = above - g.Distance;
@@ -102,20 +103,20 @@ public sealed partial class ProceduralLocomotionSystem
 
             // --- Walls: from the body's centre line out to the foot, then along the toes ---
             Vector3 push = Vector3.Zero;
-            Vector3 centre = root + up * (Vector3.Dot(target - root, up) + 0.06f);
+            Vector3 centre = up * (Vector3.Dot(target, up) + 0.06f);
             Vector3 outward = target + up * 0.06f - centre;
             float reach = outward.Length();
             if (reach > 1e-3f)
             {
                 Vector3 dir = outward / reach;
-                if (Core.WorldQuery.RaycastWorld(centre, dir, reach + settings.WallClearance, out var w) && Vector3.Dot(w.Normal, up) < groundCos)
+                if (Core.WorldQuery.RaycastWorld(InWorld(centre), dir, reach + settings.WallClearance, out var w) && Vector3.Dot(w.Normal, up) < groundCos)
                 {
                     float allowed = MathF.Max(0f, w.Distance - settings.WallClearance);
                     if (allowed < reach) push -= dir * (reach - allowed);
                 }
             }
             float toe = MathF.Max(0f, settings.ToeLength);
-            if (toe > 0f && Core.WorldQuery.RaycastWorld(target + push + up * 0.05f, forward, toe + settings.WallClearance, out var t)
+            if (toe > 0f && Core.WorldQuery.RaycastWorld(InWorld(target + push + up * 0.05f), forward, toe + settings.WallClearance, out var t)
                 && Vector3.Dot(t.Normal, up) < groundCos)
             {
                 float allowed = MathF.Max(0f, t.Distance - settings.WallClearance);
@@ -144,7 +145,7 @@ public sealed partial class ProceduralLocomotionSystem
                 Recommit(footBone, working);
             }
 
-            spec.TargetPosition = target.ToDouble();
+            spec.TargetPosition = InWorld(target);
             source.Chains[limb.Chain] = spec;
             lowest = MathF.Min(lowest, foot.Height);
             float tiltDeg = 2f * MathF.Acos(Math.Clamp(MathF.Abs(foot.Tilt.W), 0f, 1f)) * 180f / MathF.PI;

@@ -210,7 +210,7 @@ public sealed partial class RagdollSystem : EntitySystem
             }
             if (ragdoll.Mode is RagdollMode.Active or RagdollMode.Limp && instance.RootSlot >= 0 && instance.Slots[instance.RootSlot].Exists)
             {
-                ragdoll.RootBodyPosition = _bepu.GetPose(instance.Slots[instance.RootSlot].Body.Handle).Position.ToDouble();
+                ragdoll.RootBodyPosition = _bepu.GetPose(instance.Slots[instance.RootSlot].Body.Handle).Position;
                 ragdoll.HasRootBody = true;
             }
             else ragdoll.HasRootBody = false;
@@ -326,8 +326,8 @@ public sealed partial class RagdollSystem : EntitySystem
             bool arm = upper.Def.Zone == HitZone.UpperArm, leg = upper.Def.Zone == HitZone.UpperLeg;
             if ((!arm && !leg) || !upper.Exists || upper.Body.Kinematic) continue;
             any = true;
-            var pose = _bepu.GetPose(upper.Body.Handle);
-            Vector3 pivot = SkeletonHierarchy.IsAlive(upper.Bone) ? upper.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat() : pose.Position;
+            var pose = _bepu.GetLocalPose(upper.Body.Handle);
+            Vector3 pivot = SkeletonHierarchy.IsAlive(upper.Bone) ? _bepu.In(upper.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation()) : pose.Position;
             Vector3 along = pose.Position - pivot; // shoulder/hip toward the limb
             if (along.LengthSquared() < 1e-6f) along = Vector3.Transform(Vector3.UnitY, pose.Orientation);
             along = Vector3.Normalize(along);
@@ -367,7 +367,7 @@ public sealed partial class RagdollSystem : EntitySystem
                 {
                     var lower = instance.Slots[k];
                     if (lower.Parent != i || !lower.Exists || lower.Body.Kinematic) continue;
-                    var lp = _bepu.GetPose(lower.Body.Handle).Position;
+                    var lp = _bepu.GetLocalPose(lower.Body.Handle).Position;
                     _bepu.AddVelocity(lower.Body.Handle, Vector3.Cross(omega, lp - pivot), omega);
                 }
             }
@@ -474,7 +474,7 @@ public sealed partial class RagdollSystem : EntitySystem
     /// it is. Returns the number of dynamic bodies the chain uses.
     /// </summary>
     /// <summary>The simulated (dynamic) body of a bone, if it has one right now, and its world position.</summary>
-    public bool TryGetDynamicBody(Entity rig, string bone, out BodyHandle handle, out Vector3 position)
+    public bool TryGetDynamicBody(Entity rig, string bone, out BodyHandle handle, out Vector3D<double> position)
     {
         handle = default; position = default;
         if (!_instances.TryGetValue(rig, out var instance) || !instance.SlotByBone.TryGetValue(bone, out int i)) return false;
@@ -568,7 +568,7 @@ public sealed partial class RagdollSystem : EntitySystem
         if (!s.Exists || s.Body.Kinematic)
             return false;
 
-        _bepu.ApplyImpulse(s.Body.Handle, impulse, worldPoint.ToFloat());
+        _bepu.ApplyImpulse(s.Body.Handle, impulse, worldPoint);
         return true;
     }
 
@@ -582,8 +582,8 @@ public sealed partial class RagdollSystem : EntitySystem
             if (!slot.Exists) continue;
             var pose = _bepu.GetPose(slot.Body.Handle);
             var velocity = _bepu.GetVelocity(slot.Body.Handle);
-            var offset = (pose.Position.ToDouble() - ev.From).ToFloat();
-            _bepu.Teleport(slot.Body.Handle, new RigidPose((ev.To + Vector3.Transform(offset, ev.Turn).ToDouble()).ToFloat(), Quaternion.Normalize(ev.Turn * pose.Orientation)));
+            var offset = (pose.Position - ev.From).ToFloat();
+            _bepu.Teleport(slot.Body.Handle, new WorldPose(ev.To + Vector3.Transform(offset, ev.Turn).ToDouble(), Quaternion.Normalize(ev.Turn * pose.Orientation)));
             _bepu.SetVelocity(slot.Body.Handle, new BodyVelocity(Vector3.Transform(velocity.Linear, ev.Turn) + ev.Added, Vector3.Transform(velocity.Angular, ev.Turn)));
             slot.HasPrev = false; // not something that hit it
         }
@@ -598,7 +598,7 @@ public sealed partial class RagdollSystem : EntitySystem
         var s = instance.Slots[instance.RootSlot];
         if (!s.Exists) return false;
         var pose = _bepu.GetPose(s.Body.Handle);
-        position = pose.Position.ToDouble();
+        position = pose.Position;
         rotation = pose.Orientation;
         return true;
     }
@@ -753,7 +753,7 @@ public sealed partial class RagdollSystem : EntitySystem
     public bool DynamicProxies { get; set; } = true;
 
     private readonly Dictionary<Entity, RagdollInstance> _proxies = new();
-    private readonly List<Vector3> _ragdollRoots = new();
+    private readonly List<Vector3D<double>> _ragdollRoots = new();
     private readonly List<Entity> _proxyScratch = new();
 
     /// <summary>Rigs that have collider proxies right now (tests, debug).</summary>
@@ -776,9 +776,9 @@ public sealed partial class RagdollSystem : EntitySystem
             Core.World.Query(in _query, (Entity rig, ref RagdollComponent ragdoll, ref TransformComponent transform) =>
             {
                 if (_instances.ContainsKey(rig) || ragdoll.Mode != RagdollMode.Animated || rig.Has<DeadComponent>()) return;
-                Vector3 at = transform.Position.ToFloat();
+                var at = transform.Position;
                 foreach (var r in _ragdollRoots)
-                    if (Vector3.DistanceSquared(r, at) < range2) { _proxyScratch.Add(rig); return; }
+                    if (Vector3D.DistanceSquared(r, at) < range2) { _proxyScratch.Add(rig); return; }
             });
         }
 
@@ -803,7 +803,7 @@ public sealed partial class RagdollSystem : EntitySystem
             for (int i = 0; i < proxy.Slots.Count; i++)
             {
                 var slot = proxy.Slots[i];
-                var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
+                var pose = new WorldPose(slot.Animated.Center, slot.Animated.Rotation);
                 if (!slot.Exists)
                 {
                     // Dynamic, with the limb's own mass, and driven along the animation every frame: a kinematic copy has
@@ -1032,8 +1032,8 @@ public sealed partial class RagdollSystem : EntitySystem
     {
         var j = slot.Joint!;
         if (j.Kind is not (RagdollJointKind.Ball or RagdollJointKind.Hinge) || dt <= 0f) return;
-        var a = _bepu.GetPose(parent.Body.Handle);
-        var b = _bepu.GetPose(slot.Body.Handle);
+        var a = _bepu.GetLocalPose(parent.Body.Handle);
+        var b = _bepu.GetLocalPose(slot.Body.Handle);
         Vector3 wr = _bepu.GetVelocity(slot.Body.Handle).Angular - _bepu.GetVelocity(parent.Body.Handle).Angular;
         Quaternion rel = Quaternion.Normalize(Quaternion.Concatenate(b.Orientation, Quaternion.Inverse(a.Orientation)));
         Quaternion d = Quaternion.Normalize(Quaternion.Concatenate(rel, Quaternion.Inverse(j.RestRelative))); // rest^-1 * rel, child frame
@@ -1135,7 +1135,7 @@ public sealed partial class RagdollSystem : EntitySystem
 
             if (wanted && !slot.Exists)
             {
-                var pose = new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation);
+                var pose = new WorldPose(slot.Animated.Center, slot.Animated.Rotation);
                 slot.Body = _bepu.AddColliderBody(slot.Def, pose, slot.Mass, kinematic: !dynamic, instance.Group,
                     collisionMember: SelfCollision && i < 64 ? i : -1, collisionIgnore: SelfCollision ? instance.IgnoreMasks[i] : 0UL);
                 slot.Exists = true;
@@ -1170,7 +1170,7 @@ public sealed partial class RagdollSystem : EntitySystem
             if (needJoint && slot.Joint == null)
             {
                 var parent = instance.Slots[slot.Parent];
-                var pivot = slot.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
+                var pivot = slot.Bone.Get<TransformComponent>().WorldMatrix.GetTranslation();
                 var joint = RestJoint(instance, slot, parent, out var restRelative);
                 slot.Joint = _bepu.AddRagdollJoint(parent.Body.Handle, slot.Body.Handle, pivot, slot.AnimatedBoneRotation, joint, restRelative);
                 slot.NeutralRelative = NeutralFor(instance, slot, parent, slot.Joint);
@@ -1230,7 +1230,7 @@ public sealed partial class RagdollSystem : EntitySystem
 
             if (slot.Body.Kinematic)
             {
-                _bepu.DriveKinematic(slot.Body.Handle, new RigidPose(slot.Animated.Center.ToFloat(), slot.Animated.Rotation), dt);
+                _bepu.DriveKinematic(slot.Body.Handle, new WorldPose(slot.Animated.Center, slot.Animated.Rotation), dt);
                 continue;
             }
 
@@ -1290,7 +1290,7 @@ public sealed partial class RagdollSystem : EntitySystem
         var root = instance.Slots[instance.RootSlot];
         if (!root.Exists || root.Body.Kinematic) return;
         var rootPose = _bepu.GetPose(root.Body.Handle);
-        if ((root.Animated.Center.ToFloat() - rootPose.Position).LengthSquared() > 4f) return; // thrown or fallen: motors only
+        if ((root.Animated.Center - rootPose.Position).LengthSquared > 4.0) return; // thrown or fallen: motors only
 
         Vector3 gravity = _bepu.GravityAt(rootPose.Position);
         float g = gravity.Length();
@@ -1307,7 +1307,7 @@ public sealed partial class RagdollSystem : EntitySystem
             float c = 2f * 2f * MathF.PI * frequency;
             var pose = _bepu.GetPose(slot.Body.Handle);
             var velocity = _bepu.GetVelocity(slot.Body.Handle);
-            Vector3 error = slot.Animated.Center.ToFloat() - pose.Position;
+            Vector3 error = (slot.Animated.Center - pose.Position).ToFloat();
             Vector3 accel = error * k - velocity.Linear * c - gravity;
 
             float maxAccel = (isRoot ? 2.5f : 1.5f) * g * match + 0.01f;
@@ -1353,20 +1353,20 @@ public sealed partial class RagdollSystem : EntitySystem
             Vector3 push = now - expected;
             float pushSpeed = push.Length();
             if (pushSpeed < touch || !_bepu.HasContact(slot.Body.Handle)) continue;
-            FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out Vector3 point);
+            FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out var point);
             float lost = Vector3.Dot(push, normal);
             if (lost < touch) continue;
 
             if (slot.ContactCooldown <= 0f)
             {
                 slot.ContactCooldown = ImpactCooldown;
-                _rigContacts.Add(new BodyContactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point.ToDouble(), normal, lost));
+                _rigContacts.Add(new BodyContactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point, normal, lost));
             }
             if (slot.ImpactCooldown > 0f || prevSpeed < threshold || pushSpeed < threshold || lost < threshold) continue;
 
             float damage = ImpactDamageFor(instance, slot, ragdoll, lost, threshold);
             slot.ImpactCooldown = ImpactCooldown;
-            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point.ToDouble(), dir, lost, damage, normal);
+            var impact = new RagdollImpactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point, dir, lost, damage, normal);
             if (hardest is not { } h || damage > h.Damage)
             {
                 if (hardest is { } prevHardest) others += prevHardest.Damage;
@@ -1391,18 +1391,18 @@ public sealed partial class RagdollSystem : EntitySystem
     /// along the way it was going; the nearer static hit gives the normal and the contact point. Against something that is
     /// not static geometry (another body, a prop) the push itself is the normal (its friction part is then counted too).
     /// </summary>
-    private void FindSurface(Vector3 center, Vector3 travel, Vector3 pushDir, out Vector3 normal, out Vector3 point)
+    private void FindSurface(in Vector3D<double> center, Vector3 travel, Vector3 pushDir, out Vector3 normal, out Vector3D<double> point)
     {
         normal = pushDir;
         point = center;
         float best = float.MaxValue;
         if (_bepu.RaycastWorld(center, -pushDir, ImpactSurfaceSearch, out var a, includeKinematic: true) && a.Distance < best)
         {
-            best = a.Distance; normal = a.Normal; point = center - pushDir * a.Distance;
+            best = a.Distance; normal = a.Normal; point = center - (pushDir * a.Distance).ToDouble();
         }
         if (_bepu.RaycastWorld(center, travel, ImpactSurfaceSearch, out var b, includeKinematic: true) && b.Distance < best)
         {
-            normal = b.Normal; point = center + travel * b.Distance;
+            normal = b.Normal; point = center + (travel * b.Distance).ToDouble();
         }
     }
 
@@ -1463,13 +1463,13 @@ public sealed partial class RagdollSystem : EntitySystem
         }
         if (lowest == null) return false;
 
-        var pose = BoneColliderMath.GetWorldPose(lowest.Bone.Get<TransformComponent>().WorldMatrix, lowest.Def).Center.ToFloat();
-        Vector3 point = pose;
-        if (_bepu.RaycastWorld(pose, -normal, ImpactSurfaceSearch, out var hit, includeKinematic: true)) point = pose - normal * hit.Distance;
+        var pose = BoneColliderMath.GetWorldPose(lowest.Bone.Get<TransformComponent>().WorldMatrix, lowest.Def).Center;
+        var point = pose;
+        if (_bepu.RaycastWorld(pose, -normal, ImpactSurfaceSearch, out var hit, includeKinematic: true)) point = pose - (normal * hit.Distance).ToDouble();
         float damage = ImpactDamageFor(instance, lowest, ragdoll, speed, threshold);
         Vector3 dir = velocity.LengthSquared() > 1e-6f ? Vector3.Normalize(velocity) : -normal;
         lowest.ImpactCooldown = ImpactCooldown;
-        _pendingImpacts.Add(new RagdollImpactEvent(rig, lowest.Def.Bone, lowest.Def.Zone, point.ToDouble(), dir, speed, damage, normal));
+        _pendingImpacts.Add(new RagdollImpactEvent(rig, lowest.Def.Bone, lowest.Def.Zone, point, dir, speed, damage, normal));
         return true;
     }
 }

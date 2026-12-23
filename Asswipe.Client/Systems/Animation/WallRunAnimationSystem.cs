@@ -76,7 +76,7 @@ public sealed class WallRunAnimationSystem : EntitySystem
         {
             var t = rig.Get<TransformComponent>();
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
-            var hips = (t.Position + (up * cfg.FaceRayHeight).ToDouble()).ToFloat();
+            var hips = t.Position + (up * cfg.FaceRayHeight).ToDouble();
             distance = Core.WorldQuery.RaycastWorld(hips, -normal, cfg.FaceRayLength, out var hit) ? hit.Distance : cfg.FallbackFaceDistance;
             // The feet's wheel turns with the speed in the wall plane.
             Vector3 vel = move.Velocity - normal * Vector3.Dot(move.Velocity, normal);
@@ -146,7 +146,7 @@ public sealed class WallRunAnimationSystem : EntitySystem
         Vector3D<double> hipsD = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation();
         Vector3 hips = hipsD.ToFloat();
         // The face: straight out from the hips (it may have ended a little below or past them; keep the last distance).
-        float dist = Core.WorldQuery.RaycastWorld(hips, -n, cfg.FaceRayLength, out var hit) && Vector3.Dot(hit.Normal, n) > 0.8f ? hit.Distance : st.Distance;
+        float dist = Core.WorldQuery.RaycastWorld(hipsD, -n, cfg.FaceRayLength, out var hit) && Vector3.Dot(hit.Normal, n) > 0.8f ? hit.Distance : st.Distance;
         Vector3D<double> facePoint = hipsD - (n * dist).ToDouble();
 
         // Run direction in the wall plane, and the plane's down and sideways directions.

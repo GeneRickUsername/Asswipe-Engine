@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -135,7 +136,7 @@ public sealed class GetUpSystem : EntitySystem
 
     /// <summary>How high (m) the push-off lifts the chest off where it lay: onto the elbows face up, hands and knees face down.</summary>
 
-    private readonly Dictionary<Entity, float> _rightingBase = new();
+    private readonly Dictionary<Entity, double> _rightingBase = new();
     /// <summary>Self-rightings so far (tests): rolled over first, and in all.</summary>
     public int Rightings { get; private set; }
     public int RollOvers { get; private set; }
@@ -168,7 +169,7 @@ public sealed class GetUpSystem : EntitySystem
         if (reaction.RightingRoll && t < 0.45f && _ragdolls.TryGetDynamicBody(entity, "hips", out _, out var hips)
             && _ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chest))
         {
-            Vector3 axis = chest - hips;
+            Vector3 axis = (chest - hips).ToFloat();
             if (axis.LengthSquared() > 1e-4f)
             {
                 axis = Vector3.Normalize(axis);
@@ -180,13 +181,13 @@ public sealed class GetUpSystem : EntitySystem
         // chest lay, carrying its own weight (gravity) plus cfg.PushOffAcceleration of drive, as strong as the body's muscle.
         if (_ragdolls.TryGetDynamicBody(entity, "chest", out _, out var chestAt))
         {
-            float height = Vector3.Dot(chestAt, up);
+            double height = Vector3D.Dot(chestAt, up.ToDouble());
             if (t <= 0.35f || !_rightingBase.ContainsKey(entity)) _rightingBase[entity] = height;
             if (t > 0.35f)
             {
                 bool faceUp = reaction.RightingKind == GetUpKind.FaceUp;
                 float lift = cfg.RightingLift * (faceUp ? 0.7f : 1f);
-                float rise = height - _rightingBase[entity];
+                float rise = (float)(height - _rightingBase[entity]);
                 _ragdolls.TryGetBodyVelocity(entity, "chest", out var vel);
                 float wantSpeed = Math.Clamp((lift - rise) * 6f, -0.5f, 1.2f);
                 float accel = 9.81f + Math.Clamp((wantSpeed - Vector3.Dot(vel, up)) * 12f, -cfg.PushOffAcceleration, cfg.PushOffAcceleration);

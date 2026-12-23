@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Physics;
 
@@ -6,5 +7,5 @@ namespace Asswipe.Shared.Physics;
 public interface IGroundQuery
 {
     /// <param name="direction">A unit vector.</param>
-    bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit);
+    bool Raycast(in Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit);
 }

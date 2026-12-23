@@ -56,12 +56,11 @@ public sealed class GroundSystem : EntitySystem, IGroundQuery
         return found;
     }
 
-    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit)
+    public bool Raycast(in Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit)
     {
         hit = default;
-        var at = origin.ToDouble();
-        if (Nearest(at, out var frame) is var planet && planet == Entity.Null) return false;
-        if (!Of(planet.Get<PlanetComponent>()).Ray(frame.In(at), Vector3D.Normalize(frame.InWay(direction.ToDouble())), maxDistance, out double distance, out var facing)) return false;
+        if (Nearest(origin, out var frame) is var planet && planet == Entity.Null) return false;
+        if (!Of(planet.Get<PlanetComponent>()).Ray(frame.In(origin), Vector3D.Normalize(frame.InWay(direction.ToDouble())), maxDistance, out double distance, out var facing)) return false;
         hit = new WorldHit { Distance = (float)distance, Normal = frame.OutWay(facing.ToDouble()).ToFloat() };
         return true;
     }

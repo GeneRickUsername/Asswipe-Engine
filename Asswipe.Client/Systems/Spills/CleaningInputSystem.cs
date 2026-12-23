@@ -57,7 +57,7 @@ public sealed class CleaningInputSystem : EntitySystem
         var hand = HandsSystem.Active(player);
         var tool = HandsSystem.Held(hand);
         if (tool == Entity.Null || !tool.Has<CleaningToolComponent>() || !player.Has<TransformComponent>() || HandReachSystem.Busy(player) || !ActRules.CanAct(player)) return false;
-        if (Core.WorldQuery is not { } world || !world.RaycastWorld(eye.ToFloat(), dir, Far, out var hit)) return false;
+        if (Core.WorldQuery is not { } world || !world.RaycastWorld(eye, dir, Far, out var hit)) return false;
         var kind = tool.Get<CleaningToolComponent>();
         Vector3 to = eye.ToFloat() + dir * hit.Distance, feet = player.Get<TransformComponent>().Position.ToFloat();
         if (Vector3.Distance(to, feet) > kind.Reach) return false;

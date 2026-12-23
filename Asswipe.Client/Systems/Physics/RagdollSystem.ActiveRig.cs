@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -90,7 +91,7 @@ public sealed partial class RagdollSystem
     }
 
     /// <summary>
-    /// The pelvis' physical pose (its body) and animated pose (the posed hips bone now), both as the hips collider's frame.
+    /// The pelvis' physical pose (its body) and animated pose (the posed hips bone now), both as the hips collider's frame, as the simulation counts places.
     /// A world point the physical body should reach maps into the animated skeleton (where FABRIK solves) as
     /// <c>animated · physical⁻¹ · point</c>: same place relative to the pelvis.
     /// </summary>
@@ -100,10 +101,10 @@ public sealed partial class RagdollSystem
         if (!_instances.TryGetValue(rig, out var instance) || instance.RootSlot < 0) return false;
         var root = instance.Slots[instance.RootSlot];
         if (!root.Exists || root.Body.Kinematic || !SkeletonHierarchy.IsAlive(root.Bone)) return false;
-        physical = _bepu.GetPose(root.Body.Handle);
+        physical = _bepu.GetLocalPose(root.Body.Handle);
         var world = root.Bone.Get<TransformComponent>().WorldMatrix;
         var pose = BoneColliderMath.GetWorldPose(world.GetTranslation(), BoneColliderMath.ExtractRotation(world), root.Def);
-        animated = new RigidPose(pose.Center.ToFloat(), pose.Rotation);
+        animated = new RigidPose(_bepu.In(pose.Center), pose.Rotation);
         return true;
     }
 
@@ -115,7 +116,7 @@ public sealed partial class RagdollSystem
     public static Quaternion ToAnimated(in RigidPose physical, in RigidPose animated, Quaternion rotation) =>
         Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(rotation, Quaternion.Inverse(physical.Orientation)), animated.Orientation));
 
-    /// <summary>Mass-weighted centre and velocity of the rig's dynamic bodies, and their total mass.</summary>
+    /// <summary>Mass-weighted centre and velocity of the rig's dynamic bodies (as the simulation counts places), and their total mass.</summary>
     public bool TryGetCenterOfMass(Entity rig, out Vector3 center, out Vector3 velocity, out float mass)
     {
         center = velocity = Vector3.Zero; mass = 0f;
@@ -123,7 +124,7 @@ public sealed partial class RagdollSystem
         foreach (var slot in instance.Slots)
         {
             if (!slot.Exists || slot.Body.Kinematic) continue;
-            center += _bepu.GetPose(slot.Body.Handle).Position * slot.Mass;
+            center += _bepu.GetLocalPose(slot.Body.Handle).Position * slot.Mass;
             velocity += _bepu.GetVelocity(slot.Body.Handle).Linear * slot.Mass;
             mass += slot.Mass;
         }

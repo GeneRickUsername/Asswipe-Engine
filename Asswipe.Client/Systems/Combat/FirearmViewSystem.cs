@@ -372,7 +372,7 @@ public sealed class FirearmViewSystem : EntitySystem
         var frame = PoseAuthoring.GetRigFrame(e);
         if (!TrySocket(e, frame, sockets.Shoulder, out var shoulder) || !TrySocket(e, frame, sockets.Eye, out var eye)) return false;
 
-        Vector3 point = aim.Initialized && FabrikSolver.IsFinite(aim.Target) ? aim.Target : eye + dir * 50f;
+        Vector3 point = aim.Initialized && FabrikSolver.IsFinite(aim.Target.ToFloat()) ? aim.Target.ToFloat() : eye + dir * 50f;
         float minConv = MathF.Max(0.5f, sockets.MinConvergence);
         if (Vector3.Dot(point - eye, dir) < minConv) point = eye + dir * minConv;
 

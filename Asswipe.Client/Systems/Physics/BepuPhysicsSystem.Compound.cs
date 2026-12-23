@@ -1,4 +1,6 @@
 ﻿using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Physics;
 using BepuPhysics;
@@ -118,11 +120,11 @@ public sealed partial class BepuPhysicsSystem
     }
 
     /// <summary>A dynamic or kinematic body with the collider set's shapes. <paramref name="pose"/> is the entity's pose; the body sits at its centre of mass.</summary>
-    public BodyHandle AddCompoundBody(ColliderSetPrototype set, RigidPose pose, Vector3 entityScale, bool kinematic, float speculativeMargin, out Vector3 centerOfMass)
+    public BodyHandle AddCompoundBody(ColliderSetPrototype set, in WorldPose pose, Vector3 entityScale, bool kinematic, float speculativeMargin, out Vector3 centerOfMass)
     {
         var built = BuildCompound(set.Colliders, set.Mass, entityScale, dynamic: !kinematic);
         centerOfMass = built.Center;
-        var bodyPose = new RigidPose(pose.Position + Vector3.Transform(built.Center, pose.Orientation), pose.Orientation);
+        var bodyPose = _physics.Places.In(pose with { Position = pose.Position + Vector3.Transform(built.Center, pose.Orientation).ToDouble() });
         // Small and fast things look along their whole way, or they would pass through a thin wall in one step.
         var collidable = new CollidableDescription(built.Shape, 0f, speculativeMargin, ContinuousDetection.Continuous());
         var activity = new BodyActivityDescription(0.01f);
@@ -132,13 +134,12 @@ public sealed partial class BepuPhysicsSystem
         return _physics.Simulation.Bodies.Add(description);
     }
 
-    /// <summary>A static collider made of the set's shapes (static meshes). Positions are floats in simulation space.</summary>
-    public StaticHandle AddStaticCollider(ColliderSetPrototype set, Vector3 position, Quaternion rotation, Vector3 entityScale)
+    /// <summary>A static collider made of the set's shapes (static meshes).</summary>
+    public StaticHandle AddStaticCollider(ColliderSetPrototype set, Vector3D<double> position, Quaternion rotation, Vector3 entityScale)
     {
         var built = BuildCompound(set.Colliders, set.Mass, entityScale, dynamic: false);
         rotation = NormalizedOrIdentity(rotation);
-        var pose = new RigidPose(position + Vector3.Transform(built.Center, rotation), rotation);
-        return _physics.Simulation.Statics.Add(new StaticDescription(pose, built.Shape));
+        return _physics.Places.AddStatic(position + Vector3.Transform(built.Center, rotation).ToDouble(), rotation, built.Shape);
     }
 }
 

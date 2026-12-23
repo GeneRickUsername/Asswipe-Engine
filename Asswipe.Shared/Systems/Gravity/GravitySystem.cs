@@ -51,7 +51,7 @@ public sealed class GravitySystem : EntitySystem
     public Landing Land(in Vector3D<double> from)
     {
         Vector3 up = UpAt(from);
-        bool falls = At(from).Length() >= Rules.Weightless && Core.WorldQuery is { } world && world.RaycastWorld(from.ToFloat(), -up, Rules.LongestDrop, out var hit) && (_drop = hit.Distance) >= 0f;
+        bool falls = At(from).Length() >= Rules.Weightless && Core.WorldQuery is { } world && world.RaycastWorld(from, -up, Rules.LongestDrop, out var hit) && (_drop = hit.Distance) >= 0f;
         return new Landing(falls ? from - (up * _drop).ToDouble() : from, up);
     }
 

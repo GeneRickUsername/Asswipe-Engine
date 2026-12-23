@@ -1,5 +1,6 @@
 ﻿using Asswipe.Shared.Events.Body;
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -272,7 +273,7 @@ public sealed class HitReactionSystem : EntitySystem
         if (target.Get<RagdollComponent>().Mode is RagdollMode.Active or RagdollMode.Limp) return false;
         var bones = SkeletonHierarchy.BoneMap(target);
         if (!bones.TryGetValue("hips", out var hipsBone)) return false;
-        Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
+        var hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation();
         float height = _stumble.HeightOverFloor(target, hips, out bool found);
         if (!found) return false;
         float muscle = StumbleSystem.Config(target).StumbleMuscle;

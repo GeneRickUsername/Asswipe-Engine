@@ -485,7 +485,7 @@ public sealed class AiSystem : EntitySystem
         Vector3 d = (to - from).ToFloat();
         float len = d.Length();
         if (len < 1e-3f) return true;
-        return !_bepu.RaycastWorld(from.ToFloat(), d / len, len - 0.1f, out _);
+        return !_bepu.RaycastWorld(from, d / len, len - 0.1f, out _);
     }
 
     private static bool IsDown(Entity e) =>

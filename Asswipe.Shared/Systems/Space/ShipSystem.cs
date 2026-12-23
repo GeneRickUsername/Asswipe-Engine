@@ -230,7 +230,7 @@ public sealed class ShipSystem : EntitySystem
             var moves = (motion with { Velocity = velocity }).VelocityAt(point.ToDouble()).ToFloat();
             float speed = moves.Length();
             if (speed < 1e-4f) continue;
-            if (!world.RaycastFor(slot, turned.Of(point.ToDouble()).ToFloat(), moves / speed, speed * dt + Rules.Clearance, out var wall)) continue;
+            if (!world.RaycastFor(slot, turned.Of(point.ToDouble()), moves / speed, speed * dt + Rules.Clearance, out var wall)) continue;
             hit = true;
             double into = Vector3D.Dot(velocity, wall.Normal.ToDouble());
             if (into < 0) velocity -= wall.Normal.ToDouble() * into;

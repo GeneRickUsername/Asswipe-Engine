@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
@@ -30,7 +31,7 @@ public sealed class BodyMessageTests
     [Fact]
     public void AShot()
     {
-        var sent = new ShotFiredMessage { ShooterNetId = 7, Origin = new Vector3(1, 2, 3), Direction = Vector3.UnitZ, Ammo = "Pistol9mm", ShotIndex = 4 };
+        var sent = new ShotFiredMessage { ShooterNetId = 7, Origin = new Vector3D<double>(3000.0001, 2, 3), Direction = Vector3.UnitZ, Ammo = "Pistol9mm", ShotIndex = 4 };
         Assert.Equal(sent, Send(sent));
     }
 }

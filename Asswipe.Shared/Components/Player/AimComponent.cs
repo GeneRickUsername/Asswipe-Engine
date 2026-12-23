@@ -23,18 +23,18 @@ public struct AimComponent : IComponent
     /// <summary>Camera-forward direction (world).</summary>
     [YamlIgnore] public Vector3 LookDirection;
     /// <summary>Weapon shoulder (world, float): shots start here.</summary>
-    [YamlIgnore] public Vector3 Origin;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> Origin;
     /// <summary>Unit direction from <see cref="Origin"/> to <see cref="Target"/>.</summary>
     [YamlIgnore] public Vector3 Direction;
     /// <summary>What the crosshair is on (world), or the end of the aim range.</summary>
-    [YamlIgnore] public Vector3 Target;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> Target;
     [YamlIgnore] public bool HasTarget;
     [YamlIgnore] public float TargetDistance;
 
     public AimComponent()
     {
         Yaw = 0f; Pitch = 0f; Aiming = false; Initialized = false; Zoom = 0f;
-        LookDirection = Vector3.UnitZ; Origin = Vector3.Zero; Direction = Vector3.UnitZ; Target = Vector3.Zero; HasTarget = false; TargetDistance = 0f;
+        LookDirection = Vector3.UnitZ; Origin = default; Direction = Vector3.UnitZ; Target = default; HasTarget = false; TargetDistance = 0f;
     }
 }
 
