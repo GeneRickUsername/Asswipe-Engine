@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio;
@@ -18,7 +19,8 @@ namespace Asswipe.Client.Systems.Audio;
 /// <summary>
 /// Plays sounds in the world. The camera is the listener: a fan of rays bounces around it (<see cref="ListenerFan"/>), each
 /// playing sound is matched against those bounces a few times a second (<see cref="AcousticSolver"/>), and the paths found go
-/// to the mixer. Shared code plays a sound by raising <see cref="PlaySoundEvent"/> on an entity or sending
+/// to the mixer. The rays are shared out over a few CPU cores (<see cref="RayWorkers"/>) and done before the frame goes on.
+/// Shared code plays a sound by raising <see cref="PlaySoundEvent"/> on an entity or sending
 /// <see cref="PlaySoundAtEvent"/>.
 ///
 /// PostPhysics / 50: after this frame's movement, poses and camera.
@@ -36,10 +38,14 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     private const float RangeFade = 0.2f;
     /// <summary>Metres within which two of the same sound count as one spot (<see cref="SoundPrototype.MinInterval"/>).</summary>
     private const float SameSpot = 1f;
+    /// <summary>Weight of the newest frame in <see cref="RayMilliseconds"/>.</summary>
+    private const double TimeBlend = 0.05;
 
     private AcousticsPrototype _settings = default!;
     private ListenerFan _fan = default!;
-    private AcousticSolver _solver = default!;
+    /// <summary>One for each sound solved in a frame, so they can be solved at the same time.</summary>
+    private AcousticSolver[] _solvers = default!;
+    private Action<int> _solveJob = default!;
     private SoundFactory _factory = default!;
     private AudioOutput? _output;
     private string _device = string.Empty;
@@ -51,6 +57,9 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     public AudioMixer Mixer { get; private set; } = default!;
     public ListenerFan Fan => _fan;
+    public RayWorkers Workers { get; private set; } = default!;
+    /// <summary>What a frame's sound rays have lately held the main thread up for. New sounds' first rays aren't in it.</summary>
+    public double RayMilliseconds { get; private set; }
     public IReadOnlyList<ActiveSound> Active => _active;
     /// <summary>Where the listener is and looks; the world's origin until there has been a camera.</summary>
     public Vector3 Listener => _listener;
@@ -62,7 +71,10 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     {
         _settings = _scene.Settings;
         _fan = new ListenerFan(_settings);
-        _solver = new AcousticSolver(_settings);
+        _solvers = new AcousticSolver[Math.Max(1, _settings.SolvesPerFrame)];
+        for (int i = 0; i < _solvers.Length; i++) _solvers[i] = new AcousticSolver(_settings);
+        _solveJob = i => Solve(_solvers[i], _active[(_next + i) % _active.Count]);
+        Workers = new RayWorkers(_settings.RayThreads);
         Mixer = new AudioMixer(_settings.MaxVoices);
         var clips = new ClipLibrary(LogWarning);
         clips.Preload(Proto.EnumeratePrototypes<SoundPrototype>().SelectMany(s => s.Layers).OfType<FileLayer>().SelectMany(l => l.Files));
@@ -123,7 +135,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3 position, Entity follow, Vector3 offset, float volume, bool speech = false)
     {
         var active = new ActiveSound { IsSpeech = speech, Sound = sound, Position = position, Follow = follow, Offset = offset, StartedAt = _time };
-        Solve(active);
+        Solve(_solvers[0], active);
         Place(active);
         active.Voice = Mixer.Play(source, _mix, active.Acoustics.Loudness * sound.Volume * volume, sound.Priority);
         if (!active.Voice.IsValid) return null;
@@ -139,18 +151,22 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         ApplyOptions();
         if (!Running) return;
         UpdateListener();
-        _fan.Update(_scene, _listener);
+        long started = Stopwatch.GetTimestamp();
+        _fan.Update(_scene, _listener, Workers);
+        var fanTime = Stopwatch.GetElapsedTime(started);
         Mixer.SetReverb(_fan.Room.DecayTime);
 
         _active.RemoveAll(s => !Mixer.IsPlaying(s.Voice));
         foreach (var sound in _active)
             if (SkeletonHierarchy.IsAlive(sound.Follow)) sound.Position = PositionOf(sound.Follow) + sound.Offset;
 
-        for (int i = Math.Min(_settings.SolvesPerFrame, _active.Count); i > 0; i--)
-        {
-            _next = (_next + 1) % _active.Count;
-            Solve(_active[_next]);
-        }
+        // Each job has a sound and a solver to itself; the world, the fan and the clock stand still until all are done.
+        started = Stopwatch.GetTimestamp();
+        int solves = Math.Min(_settings.SolvesPerFrame, _active.Count);
+        Workers.Run(solves, _solveJob);
+        _next = solves > 0 ? (_next + solves) % _active.Count : 0;
+        RayMilliseconds += ((fanTime + Stopwatch.GetElapsedTime(started)).TotalMilliseconds - RayMilliseconds) * TimeBlend;
+
         // Every sound is placed every frame, so turning the camera is smooth between solves.
         foreach (var sound in _active)
         {
@@ -180,9 +196,9 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         _right = Vector3.Normalize(right);
     }
 
-    private void Solve(ActiveSound sound)
+    private void Solve(AcousticSolver solver, ActiveSound sound)
     {
-        _solver.Solve(_scene, _fan, _listener, sound.Position, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
+        solver.Solve(_scene, _fan, _listener, sound.Position, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
         sound.SolvedAt = _time;
     }
 

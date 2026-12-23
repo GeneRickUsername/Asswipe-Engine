@@ -1,4 +1,5 @@
 using System.Numerics;
+using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Shared.Components.Audio;
@@ -13,6 +14,8 @@ namespace Asswipe.Client.Systems.Audio;
 /// <summary>
 /// The world as sound rays see it: the same static geometry characters walk on, with each surface's acoustic material. That is
 /// the entity's AcousticSurface, else what it looks like it is made of, else what its map tag usually is, else the ground.
+///
+/// Rays come from several threads at once (<see cref="RayWorkers"/>), while the main one waits: everything here only reads.
 /// </summary>
 public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
 {
@@ -24,11 +27,21 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
     public AcousticsPrototype Settings => _settings ??= Proto.TryIndex<AcousticsPrototype>(AcousticsPrototype.DefaultId) ?? new AcousticsPrototype();
 
     /// <summary>Rays traced since the start (console).</summary>
-    public long RaysTraced { get; private set; }
+    public long RaysTraced => Interlocked.Read(ref _raysTraced);
+    private long _raysTraced;
+
+    public override void RegisterSystem()
+    {
+        // What is set up on first use is set up here, on one thread, before rays on several can ask for it.
+        _ = Settings;
+        _ = Component<AcousticSurfaceComponent>.ComponentType;
+        _ = Component<MaterialComponent>.ComponentType;
+        _ = Component<MapBrushComponent>.ComponentType;
+    }
 
     public bool Trace(Vector3 origin, Vector3 direction, float maxDistance, out AcousticHit hit)
     {
-        RaysTraced++;
+        Interlocked.Increment(ref _raysTraced);
         hit = default;
         if (!Core.WorldQuery.RaycastWorld(origin, direction, maxDistance, out var world)) return false;
         hit = new AcousticHit
