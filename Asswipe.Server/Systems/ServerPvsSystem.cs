@@ -7,6 +7,7 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Systems.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Data.Sight;
 using Asswipe.Shared.Network;
@@ -23,6 +24,7 @@ public sealed class ServerPvsSystem : EntitySystem
     [Dependency] private ServerNetworkManager _net = default!;
     [Dependency] private NetworkDirtyManager _dirty = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     // Arch: Use QueryDescription instead of QueryBuilder
     private readonly QueryDescription _pvsQueryDesc = new QueryDescription()
@@ -66,15 +68,15 @@ public sealed class ServerPvsSystem : EntitySystem
             List<Entity> stayingEntities = new();
             bool seesGhosts = GhostSight.Sees(session);
 
-            // 1. What is near enough to this session's eye
-            int slot = _spaces.SlotAt(camPos);
-            _grid!.Around(camPos, near =>
+            // 1. What is near enough to one of this session's eyes
+            int slot = 0;
+            void See((Entity, uint) near)
             {
                 var (e, id) = near;
                 if (_spaces.Map.Several && !e.Has<SpaceComponent>() && _spaces.SlotOf(e) != slot && !Carried(e)) return;
                 if (!GhostSight.Visible(e, session.GhostEntity, seesGhosts)) return;
 
-                currentTickVisible.Add(id);
+                if (!currentTickVisible.Add(id)) return; // another eye saw it already
 
                 if (!session.VisibleEntities.Contains(id))
                 {
@@ -90,7 +92,21 @@ public sealed class ServerPvsSystem : EntitySystem
                         updatingEntities.Add(e);
                     }
                 }
-            });
+            }
+            slot = _spaces.SlotAt(camPos);
+            _grid!.Around(camPos, See);
+            // A mouth nearby is an eye at its other end, which sees less far the further away the mouth is.
+            foreach (var hole in _wormholes.Open)
+            {
+                if (_spaces.SlotAt(hole.Near.Center) != slot) continue;
+                double before = Math.Max(0.0, (camPos - hole.Near.Center).Length - hole.Radius);
+                double people = hole.Reach(_wormholes.Rules.PeopleReach, before);
+                if (people <= 0.0) continue;
+                int here = slot;
+                slot = _spaces.SlotAt(hole.Far.Center);
+                _grid.Around(hole.Far.Center, hole.Radius + hole.Reach(_wormholes.Rules.ItemReach, before), hole.Radius + people, See);
+                slot = here;
+            }
 
             // 2. Determine entities that LEFT view
             List<uint> leavingEntities = new();

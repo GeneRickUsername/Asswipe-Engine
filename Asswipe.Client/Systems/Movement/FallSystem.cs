@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.Events.Space;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Combat;
@@ -215,6 +216,13 @@ public sealed class FallSystem : EntitySystem
         state.PlacedRoot = rig.Get<TransformComponent>().Position;
         if (rig.Has<HitReactionComponent>()) rig.Get<HitReactionComponent>().HeldDown = true;
         return true;
+    }
+
+    /// <summary>Going through a wormhole doesn't end a fall.</summary>
+    [Event]
+    public void OnCrossed(Entity<RagdollComponent> rig, ref SpaceCrossedEvent ev)
+    {
+        if (_states.TryGetValue(rig.Owner, out var state)) state.PlacedRoot = ev.To;
     }
 
     private void StepFlail(Entity rig, FallState state, float dt)

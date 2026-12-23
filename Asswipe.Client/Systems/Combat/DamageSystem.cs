@@ -1,5 +1,6 @@
 ﻿using Asswipe.Shared.Events.Body;
 using System.Numerics;
+using Asswipe.Shared.Data.Wormholes;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
@@ -482,24 +483,40 @@ public sealed class DamageSystem : EntitySystem
     /// Fires a projectile along a line. Hits the first character's colliders; a round that goes fully through the armor
     /// with enough speed passes through the body and continues to the next character.
     /// </summary>
-    public List<AppliedHit> Fire(Vector3D<double> origin, Vector3 direction, DamageInput input, Entity shooter = default, float maxDistance = 500f)
+    public List<AppliedHit> Fire(Vector3D<double> origin, Vector3 direction, DamageInput input, Entity shooter = default, float maxDistance = 500f) =>
+        Fire([new LinePiece(origin, Vector3.Normalize(direction), maxDistance, 0f, Quaternion.Identity)], input, shooter);
+
+    /// <summary>The same along a path that goes through wormholes.</summary>
+    public List<AppliedHit> Fire(IReadOnlyList<LinePiece> path, DamageInput input, Entity shooter = default)
     {
         var hits = new List<AppliedHit>();
-        Vector3 dir = Vector3.Normalize(direction);
-        input = input.WithDirection(dir);
         Entity ignore = shooter;
+        foreach (var piece in path)
+        {
+            if (!FirePiece(piece, ref input, shooter, ignore, hits)) break;
+            ignore = default; // it can come back at whoever fired it
+        }
+        return hits;
+    }
+
+    /// <summary>False when the round stops on this piece.</summary>
+    private bool FirePiece(in LinePiece piece, ref DamageInput input, Entity shooter, Entity ignore, List<AppliedHit> hits)
+    {
+        var origin = piece.Origin;
+        Vector3 dir = piece.Direction;
+        input = input.WithDirection(dir);
         float travelled = 0f;
 
-        for (int n = 0; n < MaxTargetsPerShot && input.VelocityMps > 1f; n++)
+        while (hits.Count < MaxTargetsPerShot && input.VelocityMps > 1f)
         {
-            if (!Raycast(origin, dir, maxDistance - travelled, out var hit, ignore)) break;
+            if (!Raycast(origin, dir, piece.Length - travelled, out var hit, ignore)) return true;
             var applied = ApplyHit(hit, input, shooter);
             hits.Add(applied);
 
             var r = applied.Result;
             bool through = r.Outcome is PenetrationOutcome.Full or PenetrationOutcome.Unarmored && input.Type == DamageType.Ballistic
                            && r.ResidualVelocityMps > OverPenetrationSpeed;
-            if (!through) break;
+            if (!through) return false;
 
             // Exits the body slower and with less punch, ignoring the character it just went through.
             float scale = BodyExitSpeedFactor * r.ResidualVelocityMps / MathF.Max(1f, input.VelocityMps);
@@ -509,7 +526,7 @@ public sealed class DamageSystem : EntitySystem
             origin = hit.Point + (dir * 0.6f).ToDouble();
             ignore = hit.Target;
         }
-        return hits;
+        return false;
     }
 
     /// <summary>

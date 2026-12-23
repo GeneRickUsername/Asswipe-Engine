@@ -29,6 +29,7 @@ public static class Program
             "gravity" => GravityScenarios.Run(),
             "planet" => PlanetScenarios.Run(),
             "spaces" => SpaceScenarios.Run(),
+            "wormhole" => WormholeScenarios.Run(),
             "sky" => SkyScenarios.Run(),
             _ => null
         };
