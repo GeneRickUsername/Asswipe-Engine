@@ -1,7 +1,8 @@
-# Puddles on the ground: flat quads scaled to each puddle's radius, drawn at the end of the g-buffer pass before the
-# particles. They write the whole g-buffer like the particles do (albedo, the puddle's normal, the liquid material), each
-# blended by its own alpha; the hardware depth test against the g-buffer depth hides them under feet and bodies, and they
-# never write depth.
+# Spilled liquid, from one field over all patches (glob.glsl) so that patches that touch become one skin. Drawn at the end of
+# the g-buffer pass before the particles. Both write the whole g-buffer like the particles do (albedo, normal, the liquid
+# material), each blended by its own alpha, and the depth test hides them under feet and bodies.
+#   puddles  films of a few millimetres, painted onto their surface; no depth
+#   pools    deeper liquid, a box in which each pixel's ray is followed to the skin; writes depth
 - type: shader
   id: puddles
   vertexShaderPath: Assets/Shaders/puddle.vert
@@ -13,7 +14,33 @@
   depthCompareOp: GreaterOrEqual # reversed Z (1 near, 0 far)
   blendEnable: true
   additiveBlend: false
-  pushConstantSize: 80
+  pushConstantSize: 112
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+    - R8G8B8A8Unorm
+  colorWriteMasks:
+    - RGB
+    - RGB
+    - RGB
+  depthFormat: DeviceDefault
+  descriptorLayouts:
+    - puddles
+  shaderType: GBuffer
+
+- type: shader
+  id: pools
+  vertexShaderPath: Assets/Shaders/pool.vert
+  fragmentShaderPath: Assets/Shaders/pool.frag
+  vertexLayout: None
+  cullMode: None
+  depthTest: true
+  depthWrite: true
+  depthCompareOp: GreaterOrEqual # reversed Z (1 near, 0 far)
+  blendEnable: true
+  additiveBlend: false
+  pushConstantSize: 112
   pushStages: VertexBit | FragmentBit
   colorFormats:
     - R8G8B8A8Unorm

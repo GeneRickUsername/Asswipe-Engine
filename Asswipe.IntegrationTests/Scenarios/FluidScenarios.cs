@@ -6,6 +6,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Particles;
 using Asswipe.Client.Systems.Spills;
+using Asswipe.Engine;
 using Asswipe.Shared.Spills;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
@@ -47,6 +48,8 @@ public static class FluidScenarios
         Report.Check("foe", p != Entity.Null && foe != Entity.Null);
         if (foe == Entity.Null) yield break;
         foe.Remove<AiComponent>();
+
+        GlobChecks.Run();
 
         // ------------------------------------------------------------------ fluid entity effects (nutrients in the blood)
         foreach (var step in FluidEffects(foe)) yield return step;
@@ -98,6 +101,12 @@ public static class FluidScenarios
         for (float t = 0; t < 5f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
         var map = spills.Open;
         Report.Check("spill.spreads", map != null && Math.Abs(map.Total - 5.0) < 0.2 && map.Patches.Count is >= 4 and <= 9, $"{map?.Total:0.00} L in {map?.Patches.Count} patches");
+        var pass = IoCManager.Resolve<PuddleRenderPass>();
+        Report.Check("glob.drawn", pass.PuddleCount == map?.Patches.Count && pass.PoolCount == 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
+        // A tub's worth in one place stands deep enough to be a pool until it has run out over the floor.
+        spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, "Water", 200.0);
+        for (int i = 0; i < 20; i++) { HoldPlayer(); yield return null; }
+        Report.Check("glob.pools", pass.PoolCount > 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
         spills.Clear();
 
         // ------------------------------------------------------------------ fluid on the skin: B amount, A type, capped

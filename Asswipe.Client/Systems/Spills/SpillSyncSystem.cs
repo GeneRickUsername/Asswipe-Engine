@@ -45,6 +45,8 @@ public sealed class SpillSyncSystem : EntitySystem
     public void Landed(Vector3 point, Vector3 normal, string fluid, float litres, Entity body)
     {
         LitresLanded += litres;
+        var landed = new DropLandedEvent(point, normal, fluid, litres);
+        EventBus.Send(ref landed);
         if (!_network.IsConnected) { _spills.Pour(point, normal, fluid, litres); return; }
         if (body != _player.LocalPlayer) return; // whoever plays that body tells the server
         var key = (BlockCell.At(point), BlockSides.Nearest(-normal), fluid);
