@@ -10,7 +10,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
-    [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private LiveLightPass _live = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private KeptLightPass _kept = default!;
     private Vk _vk => _vulkan.Vk;
@@ -67,7 +67,7 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             DescriptorSet = default;
         }
 
-        // 4 CombinedImageSamplers, 9 StorageBuffers (kept light + placement, lights, clusters, cascade irradiance + placement, sky), 2 UniformBuffers
+        // 4 CombinedImageSamplers, 9 StorageBuffers (kept light + placement, lights, clusters, live probes + placement, sky), 2 UniformBuffers
         DescriptorPoolSize* poolSizes = stackalloc DescriptorPoolSize[3];
         poolSizes[0] = new DescriptorPoolSize { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 4 };
         poolSizes[1] = new DescriptorPoolSize { Type = DescriptorType.StorageBuffer, DescriptorCount = 9 };
@@ -223,11 +223,11 @@ public sealed class DeferredRenderPass : EngineClass, IDisposable
             PBufferInfo = &lutInfo
         };
 
-        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: radiance cascades
+        // Binding 8: light clusters (every frame region; the push constants say which one), 9 / 10: live probes
         DescriptorBufferInfo* extra = stackalloc DescriptorBufferInfo[3];
         extra[0] = new DescriptorBufferInfo { Buffer = _clusters.Buffer.Handle, Offset = 0, Range = Vk.WholeSize };
-        extra[1] = new DescriptorBufferInfo { Buffer = _cascades.Irradiance.Handle, Offset = 0, Range = Vk.WholeSize };
-        extra[2] = new DescriptorBufferInfo { Buffer = _cascades.Meta.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[1] = new DescriptorBufferInfo { Buffer = _live.Shown.Handle, Offset = 0, Range = Vk.WholeSize };
+        extra[2] = new DescriptorBufferInfo { Buffer = _live.Placed.Handle, Offset = 0, Range = Vk.WholeSize };
         for (int b = 0; b < 3; b++)
         {
             writes[8 + b] = new WriteDescriptorSet

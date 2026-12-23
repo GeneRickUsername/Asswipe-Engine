@@ -37,11 +37,4 @@ public readonly record struct SkyLight(Vector3 Radiance, Vector3 SunShare)
         Vector3 share = optics.Transmittance(r, MathF.Max(sine, edge), Steps) * Math.Clamp((sine - edge) / 0.0093f + 0.5f, 0f, 1f);
         return new SkyLight(radiance + Night, share);
     }
-
-    /// <summary>It looks different enough to be worth tracing again.</summary>
-    public bool Differs(in SkyLight other, float share)
-    {
-        Vector3 off = Vector3.Abs(Radiance - other.Radiance), all = Vector3.Max(Radiance, other.Radiance) * share + new Vector3(1e-3f);
-        return off.X > all.X || off.Y > all.Y || off.Z > all.Z;
-    }
 }

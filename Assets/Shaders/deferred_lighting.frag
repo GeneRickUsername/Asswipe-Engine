@@ -52,10 +52,10 @@ const uint CLUSTER_BASE = CLUSTER_DIR_BASE + CLUSTER_MAX_DIR;
 const uint CLUSTER_INDEX_BASE = CLUSTER_BASE + CLUSTER_TILES_X * CLUSTER_TILES_Y * CLUSTER_SLICES * 2u;
 layout(std430, set = 0, binding = 8) readonly buffer LightClusters { uint u_Clusters[]; };
 
-// Radiance cascades (RadianceCascadesPass.cs): cascade 0 projected onto L1 SH, 4 vec4 per probe
-// (L00 rgb + validity, L1x, L1y, L1z), on a grid placed by u_RcMeta.
-layout(std430, set = 0, binding = 9) readonly buffer RcIrradiance { vec4 u_RcSh[]; };
-layout(std430, set = 0, binding = 10) readonly buffer RcMeta { vec4 originSpacing; ivec4 dims; } u_RcMeta;
+// The live light probes (LiveLightPass.cs), in grids nested round the camera.
+#include "live_probes.glsl"
+layout(std430, set = 0, binding = 9) readonly buffer LiveProbes { vec4 u_LiveSh[]; };
+layout(std430, set = 0, binding = 10) readonly buffer LivePlaced { LiveLevel u_LiveLevels[]; };
 
 // The planet's sky (AtmospherePass.cs, atmosphere.comp: keep the uv mappings in step). sunLight.a = 0: no air.
 struct SkyBody {
@@ -92,8 +92,8 @@ layout(push_constant) uniform PushConstants {
     mat4 invViewProj;
     vec4 cameraPos;       // w = lamps that throw shadows at one place, the strongest ones (1024: all of them)
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
-    vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on, w = 1 when the TLAS may be traced
-    vec4 ambientFallback; // rgb ambient outside the cascade volume, w = exposure (linear scale, applied here: pre-exposed HDR)
+    vec4 clusterParams;   // x slice scale, y near, z = 1 when the live probes are on, w = 1 when the TLAS may be traced
+    vec4 ambientFallback; // rgb ambient outside the probe grids, w = exposure (linear scale, applied here: pre-exposed HDR)
 } pc;
 
 layout(location = 0) out vec4 out_Color;
@@ -134,59 +134,63 @@ uint FindCluster(uint base, vec3 worldPos) {
 }
 
 // =============================================================================
-// RADIANCE CASCADE AMBIENT (L1 SH probes, validity-weighted trilinear)
+// LIVE PROBE AMBIENT (L1 SH probes, validity-weighted trilinear)
 // =============================================================================
-vec3 ShIrradiance(uint probe, vec3 n) {
-    // E(n) = pi * L00 * Y00 + (2 pi / 3) * L1 . Y1(n)
-    vec3 l0 = u_RcSh[probe * 4u].rgb;
-    vec3 l1 = u_RcSh[probe * 4u + 1u].rgb * n.x + u_RcSh[probe * 4u + 2u].rgb * n.y + u_RcSh[probe * 4u + 3u].rgb * n.z;
-    return max(3.141593 * 0.282095 * l0 + 2.094395 * 0.488603 * l1, vec3(0.0));
-}
+// A grid fades into the next one over this many probes at its edge, or over this share of its half size on an axis too thin
+// for that.
+const float LIVE_EDGE_BLEND = 4.0;
+const float LIVE_EDGE_BLEND_SHARE = 0.4;
 
-// The probe volume fades into the flat ambient over this distance (m) at its edge, or over this share of its half size on
-// an axis too thin for that.
-const float RC_EDGE_BLEND = 4.0;
-const float RC_EDGE_BLEND_SHARE = 0.4;
-
-// How much of the ambient comes from the probes at a sample point: 1 inside the volume, 0 at its edge. Measured from the
-// camera, not from the grid: the grid moves in whole cells, so a weight measured from it would step as the camera moves.
-float CascadeWeight(vec3 samplePos, vec3 dims, float spacing) {
+// How much of the ambient comes from a grid at a sample point: 1 inside it, 0 at its edge. Measured from the camera, not from
+// the grid: the grid moves in whole cells, so a weight measured from it would step as the camera moves.
+float LiveWeight(vec3 samplePos, float spacing) {
     // The outermost probe centres are at least this far from the camera, wherever it is in its cell.
-    vec3 halfSize = max(dims * 0.5 - 1.5, vec3(0.0)) * spacing;
-    vec3 blend = max(min(vec3(RC_EDGE_BLEND), halfSize * RC_EDGE_BLEND_SHARE), vec3(1e-3));
+    vec3 halfSize = (vec3(LIVE_DIMS) * 0.5 - 1.5) * spacing;
+    vec3 blend = min(vec3(LIVE_EDGE_BLEND * spacing), halfSize * LIVE_EDGE_BLEND_SHARE);
     vec3 inside = clamp((halfSize - abs(samplePos - pc.cameraPos.xyz)) / blend, 0.0, 1.0);
     return smoothstep(0.0, 1.0, min(inside.x, min(inside.y, inside.z)));
 }
 
-// Irradiance at a surface; returns how much of it to use (0 outside the probe volume, see CascadeWeight).
-float SampleCascades(vec3 worldPos, vec3 n, out vec3 irradiance) {
+// Irradiance at a surface from one grid; returns how much of it to use (0 outside, or where nothing is traced yet).
+float SampleLevel(int level, vec3 worldPos, vec3 n, out vec3 irradiance) {
     irradiance = vec3(0.0);
-    ivec3 dims = u_RcMeta.dims.xyz;
-    if (dims.x <= 0 || pc.clusterParams.z < 0.5) return 0.0;
-    float spacing = u_RcMeta.originSpacing.w;
+    float spacing = u_LiveLevels[level].origin.w;
+    if (spacing <= 0.0) return 0.0;
     // Nudge along the normal so the surface does not sit between probes inside and outside its own wall.
     vec3 samplePos = worldPos + n * spacing * 0.5;
-    float edge = CascadeWeight(samplePos, vec3(dims), spacing);
-    vec3 f = (samplePos - u_RcMeta.originSpacing.xyz) / spacing - 0.5;
-    if (edge <= 0.0 || any(lessThan(f, vec3(0.0))) || any(greaterThan(f, vec3(dims - 1)))) return 0.0;
+    float edge = LiveWeight(samplePos, spacing);
+    if (edge <= 0.0) return 0.0;
+    vec3 f = samplePos / spacing - 0.5;
     ivec3 b = ivec3(floor(f));
     vec3 w = f - vec3(b);
     float total = 0.0;
     for (int i = 0; i < 8; i++) {
         ivec3 o = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-        ivec3 q = min(b + o, dims - 1);
-        uint probe = uint((q.z * dims.y + q.y) * dims.x + q.x);
+        ivec3 cell = b + o;
+        uint probe = LiveProbe(level, cell) * 4u;
+        vec4 l0 = u_LiveSh[probe], lx = u_LiveSh[probe + 1u], ly = u_LiveSh[probe + 2u], lz = u_LiveSh[probe + 3u];
+        if (vec3(lx.w, ly.w, lz.w) != vec3(cell)) continue;
         vec3 ww = mix(1.0 - w, w, vec3(o));
         // Probes inside geometry (low validity) and behind the surface count for less.
-        vec3 toProbe = (u_RcMeta.originSpacing.xyz + (vec3(q) + 0.5) * spacing) - worldPos;
+        vec3 toProbe = (vec3(cell) + 0.5) * spacing - worldPos;
         float facing = clamp(dot(normalize(toProbe + n * 1e-3), n) * 0.5 + 0.6, 0.05, 1.0);
-        float validity = u_RcSh[probe * 4u].w;
-        float weight = ww.x * ww.y * ww.z * facing * max(validity * validity, 0.02);
-        irradiance += ShIrradiance(probe, n) * weight;
+        float weight = (ww.x * ww.y * ww.z + 1e-4) * facing * max(l0.w * l0.w, 0.02);
+        // E(n) = pi * L00 * Y00 + (2 pi / 3) * L1 . Y1(n)
+        vec3 l1 = lx.rgb * n.x + ly.rgb * n.y + lz.rgb * n.z;
+        irradiance += max(3.141593 * 0.282095 * l0.rgb + 2.094395 * 0.488603 * l1, vec3(0.0)) * weight;
         total += weight;
     }
-    irradiance /= max(total, 1e-5);
+    if (total <= 0.0) return 0.0;
+    irradiance /= total;
     return edge;
+}
+
+// A grid's share of what the finer ones have left.
+void AddLive(int level, vec3 worldPos, vec3 n, inout vec3 live, inout float rest) {
+    vec3 irradiance;
+    float weight = SampleLevel(level, worldPos, n, irradiance);
+    live += irradiance / 3.14159265 * (rest * weight);
+    rest *= 1.0 - weight;
 }
 
 // =============================================================================
@@ -570,20 +574,29 @@ void main() {
         }
     }
 
-    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades near the camera, then the light kept for the space, then the sky
-    vec3 irradiance, kept;
-    float cascadeWeight = SampleCascades(worldPos, N, irradiance);
-    vec3 ambient = pc.ambientFallback.rgb;
-    if (cascadeWeight < 1.0) {
+    // 2. INDIRECT (AMBIENT) LIGHTING: the live grids from the finest out, as long as they are as fine as the light kept for the
+    // space here; then that, then the sky.
+    vec3 live = vec3(0.0), ambient = pc.ambientFallback.rgb;
+    float rest = 1.0;
+    bool probes = pc.clusterParams.z > 0.5;
+    if (probes) AddLive(0, worldPos, N, live, rest);
+    // Most pixels are well inside the inner grid and need nothing more.
+    if (rest > 0.001) {
+        vec3 kept;
         bool outside;
-        bool found = KeptLight(worldPos, N, kept, outside);
+        float apart;
+        bool found = KeptLight(worldPos, N, kept, outside, apart);
+        for (int level = 1; probes && level < LIVE_LEVELS && rest > 0.001; level++) {
+            if (found && u_LiveLevels[level].origin.w > apart) break;
+            AddLive(level, worldPos, N, live, rest);
+        }
         vec3 open = u_KeptBlocks.skyLight.rgb * mix(0.15, 0.7, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
         if (found) ambient = kept / PI;
         // Open ground has the sky over it, and is as dark as it is. Where a block has nothing yet there may be a roof, so that
         // gets no more than the sky would give.
         else if (u_KeptBlocks.skyLight.a > 0.5) ambient = outside ? open : min(ambient, open);
     }
-    ambient = mix(ambient, irradiance / PI, cascadeWeight);
+    ambient = live + ambient * rest;
     vec3 indirectLighting = albedo * ambient * diffuseWeight;
 
     // 3. COMPOSITE DIRECT + INDIRECT

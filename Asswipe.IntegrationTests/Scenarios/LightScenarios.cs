@@ -3,6 +3,7 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Systems;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
@@ -65,6 +66,24 @@ public static class LightScenarios
         lamp.Get<LightComponent>().Intensity = 0f;
         foreach (var _ in Settle()) yield return null;
         var dark = At(west);
+        // The outer grids reach far past the station, where it is all sky.
+        var live = ScenarioApp.Sys<BounceLightSystem>().Live;
+        for (int i = 0; i < 100 && live.Grids.Waiting > 0; i++) yield return null;
+        var (lit, kept) = (new int[ProbeClipmap.Levels], new int[ProbeClipmap.Levels]);
+        for (int level = 0; level < ProbeClipmap.Levels; level++)
+        {
+            // Along a grid's edge, above the camera: far from the station for the outer ones.
+            for (int x = 0; x < 8; x++)
+            {
+                int place = Enumerable.Range(0, ProbeClipmap.PerLevel).First(p => live.Grids.Cell(level, p) is var c
+                    && c.X == live.Grids.Base(level).X + x * 4 && c.Y == live.Grids.Base(level).Y + ProbeClipmap.Y - 1 && c.Z == live.Grids.Base(level).Z);
+                var sh = live.Read(level, place);
+                var cell = live.Grids.Cell(level, place);
+                if (sh[1].W == cell.X && sh[2].W == cell.Y && sh[3].W == cell.Z) kept[level]++;
+                if (sh[0].Y > 0f) lit[level]++;
+            }
+        }
+        Report.Check("grids", live.Grids.Waiting == 0 && kept.All(n => n == 8) && lit[^1] == 8, $"waiting {live.Grids.Waiting}, traced for their cell {string.Join('/', kept)}, lit {string.Join('/', lit)}");
         // The cheaper setting still draws, and the timers tell what each part takes.
         ScenarioApp.Sys<GraphicsSettingsSystem>().Current.Quality = GraphicsQuality.Low;
         for (int i = 0; i < 8; i++) yield return null;
