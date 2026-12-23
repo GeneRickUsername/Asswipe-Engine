@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -104,7 +105,7 @@ public sealed class CombatSoundSystem : EntitySystem
             TriggerResult.Click => Cues.DryFire,
             _ => default,
         };
-        _sound.PlayAt(ev.Origin.ToDouble(), sound);
+        _sound.PlayAt(ev.Origin, sound);
     }
 
     [Event]

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -143,7 +144,10 @@ public sealed class BlockGridSystem : EntitySystem
     }
 
     public static Vector3 ToGrid(in TransformComponent grid, Vector3 world) =>
-        Vector3.Transform(world - grid.Position.ToFloat(), Quaternion.Inverse(grid.Rotation));
+        ToGrid(grid, world.ToDouble());
+
+    public static Vector3 ToGrid(in TransformComponent grid, in Vector3D<double> world) =>
+        Vector3.Transform((world - grid.Position).ToFloat(), Quaternion.Inverse(grid.Rotation));
 
     /// <summary>The first block a world ray hits, and the side of it that was hit.</summary>
     public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out Entity grid, out BlockCell cell, out BlockSide side)

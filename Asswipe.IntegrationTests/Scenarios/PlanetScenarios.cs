@@ -71,7 +71,7 @@ public static class PlanetScenarios
         {
             Vector3 from = Feet() + new Vector3(random.NextSingle() * 40 - 20, 25, random.NextSingle() * 40 - 20);
             Vector3 way = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, -1.5f, random.NextSingle() - 0.5f));
-            if (!bepu.RaycastWorld(from, way, 60, out var solid) || !server.RaycastWorld(from, way, 60, out var told)) continue;
+            if (!bepu.RaycastWorld(from.ToDouble(), way, 60, out var solid) || !server.RaycastWorld(from, way, 60, out var told)) continue;
             hits++;
             worst = MathF.Max(worst, MathF.Abs(solid.Distance - told.Distance));
         }
@@ -157,11 +157,11 @@ public static class PlanetScenarios
 
         ScenarioApp.Sys<HitReactionSystem>().KnockDown(player, 0.05f);
         foreach (var _ in Wait(2f)) yield return null;
-        var physics = ScenarioApp.C.PhysicsContext.Simulation.Bodies;
+        var (physics, places) = (ScenarioApp.C.PhysicsContext.Simulation.Bodies, ScenarioApp.C.PhysicsContext.Places);
         double low = double.MaxValue, high = double.MinValue;
         for (int i = 0; i < physics.ActiveSet.Count; i++)
         {
-            double off = ground.Over(physics[physics.ActiveSet.IndexToHandle[i]].Pose.Position.ToDouble());
+            double off = ground.Over(places.Out(physics[physics.ActiveSet.IndexToHandle[i]].Pose.Position));
             if (off > 5) continue;
             (low, high) = (Math.Min(low, off), Math.Max(high, off));
         }

@@ -57,15 +57,15 @@ public sealed class MagneticBootSystem : EntitySystem
         if (!_worn.TryGetValue(body, out var boots) || Vector3.Dot(move.Velocity, up) > Off) { stands.Side = Vector3.Zero; return false; }
         if (stands.Side == Vector3.Zero)
         {
-            Vector3 feet = transform.Position.ToFloat();
-            if (Core.WorldQuery.RaycastWorld(feet + up * Above, -up, Above + boots.Reach, out var hull)) return Pull(hull.Normal, ref pull);
+            var feet = transform.Position;
+            if (Core.WorldQuery.RaycastWorld(feet + (up * Above).ToDouble(), -up, Above + boots.Reach, out var hull)) return Pull(hull.Normal, ref pull);
             // Over the edge: the side they walk round to is behind them.
             Vector3 way = Upright.Level(move.Velocity, up);
             if (!held || way.LengthSquared() < 1e-4f) return false;
             way = Vector3.Normalize(way);
-            Vector3 from = feet - up * Under + way * boots.Reach;
+            var from = feet + (way * boots.Reach - up * Under).ToDouble();
             if (!Core.WorldQuery.RaycastWorld(from, -way, Back, out hull)) return false;
-            (stands.Edge, stands.Side) = ((from - way * hull.Distance).ToDouble(), hull.Normal);
+            (stands.Edge, stands.Side) = (from - (way * hull.Distance).ToDouble(), hull.Normal);
         }
         // The feet wait there until the body has come round.
         Vector3 side = stands.Side;

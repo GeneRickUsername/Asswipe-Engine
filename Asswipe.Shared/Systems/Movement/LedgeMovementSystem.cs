@@ -51,7 +51,7 @@ public sealed class LedgeMovementSystem : EntitySystem
         float reach = _move.BodyRadius + cfg.ReachPastBody;
 
         // The face, a little under the lowest ledge we catch.
-        var low = (pos + (up * MathF.Max(cfg.FaceProbeMinHeight, move.LedgeMinHeight - cfg.FaceProbeDrop)).ToDouble()).ToFloat();
+        var low = pos + (up * MathF.Max(cfg.FaceProbeMinHeight, move.LedgeMinHeight - cfg.FaceProbeDrop)).ToDouble();
         if (!Core.WorldQuery.RaycastWorld(low, toward, reach, out var face) || MathF.Abs(Vector3.Dot(face.Normal, up)) > cfg.MaxFaceNormalUp) return false;
         Vector3 n = face.Normal - up * Vector3.Dot(face.Normal, up);
         if (n.LengthSquared() < 1e-6f) return false;
@@ -61,19 +61,19 @@ public sealed class LedgeMovementSystem : EntitySystem
 
         // Down onto the top just past the face.
         float above = move.LedgeMaxHeight + cfg.TopProbeMargin;
-        var origin = (pos + (up * above + into * (inDist + cfg.TopProbeForward)).ToDouble()).ToFloat();
+        var origin = pos + (up * above + into * (inDist + cfg.TopProbeForward)).ToDouble();
         float span = above - move.LedgeMinHeight + cfg.TopSpanMargin;
         if (!Core.WorldQuery.RaycastWorld(origin, -up, span, out var surface) || Vector3.Dot(surface.Normal, up) < cfg.MinTopNormalUp) return false;
         float h = above - surface.Distance;
         if (h < move.LedgeMinHeight || h > move.LedgeMaxHeight) return false;
 
         // The face goes all the way up to the lip (a ray in just under it hits the same wall), and nothing is just above it.
-        var lipOrigin = (pos + (up * (h - cfg.LipInset)).ToDouble()).ToFloat();
+        var lipOrigin = pos + (up * (h - cfg.LipInset)).ToDouble();
         if (!Core.WorldQuery.RaycastWorld(lipOrigin, into, inDist + cfg.LipRayExtra, out var lip) || Vector3.Dot(lip.Normal, n) < cfg.MinLipNormalDot) return false;
-        var overOrigin = (pos + (up * (h + cfg.HeadroomHeight)).ToDouble()).ToFloat();
+        var overOrigin = pos + (up * (h + cfg.HeadroomHeight)).ToDouble();
         if (Core.WorldQuery.RaycastWorld(overOrigin, into, lip.Distance + cfg.LipRayExtra, out _)) return false;
         // Room to stand on top.
-        var standOrigin = (pos + (up * (h + cfg.StandLift) + into * (lip.Distance + cfg.StandForward)).ToDouble()).ToFloat();
+        var standOrigin = pos + (up * (h + cfg.StandLift) + into * (lip.Distance + cfg.StandForward)).ToDouble();
         if (Core.WorldQuery.RaycastWorld(standOrigin, up, cfg.StandHeadroom, out _)) return false;
 
         top = h;

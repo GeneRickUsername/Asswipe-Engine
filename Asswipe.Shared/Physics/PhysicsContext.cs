@@ -10,6 +10,9 @@ public sealed class PhysicsContext : EngineClass, IDisposable
     public ThreadDispatcher ThreadDispatcher { get; }
     public Simulation Simulation { get; }
 
+    /// <summary>Where the simulation counts from: its positions are floats near the player, not places in the world.</summary>
+    public PhysicsPlaces Places { get; }
+
     /// <summary>Same-group contact filter shared with the narrow phase (ragdoll bodies of one character).</summary>
     public BodyCollisionGroups CollisionGroups { get; } = new();
 
@@ -31,10 +34,12 @@ public sealed class PhysicsContext : EngineClass, IDisposable
             GravityCallbacks,
             new SolveDescription(8, 1)
         );
+        Places = new PhysicsPlaces(Simulation);
     }
 
     public void Update(float dt)
     {
+        GravityCallbacks.Origin = Places.Origin;
         // Sync our local GravityCallbacks struct state into Bepu's generic PoseIntegrator
         if (Simulation.PoseIntegrator is PoseIntegrator<PlanetGravityPoseIntegratorCallbacks> poseIntegrator)
         {

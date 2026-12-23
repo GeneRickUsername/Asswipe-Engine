@@ -2,7 +2,7 @@
 
 namespace Asswipe.Shared.Components.Physics;
 
-/// <summary>A planted or swinging foot of the balance (world space, metres).</summary>
+/// <summary>A planted or swinging foot of the balance (metres, places as <see cref="BalanceMetricsComponent"/> counts them).</summary>
 public struct BalanceFoot
 {
     /// <summary>Touching the ground this step.</summary>
@@ -17,5 +17,11 @@ public struct BalanceFoot
     public float AirTime;
     /// <summary>Left the ground at some point of the current swing (a dragged foot's contact isn't a landing).</summary>
     public bool Lifted;
+
+    public void Move(Vector3 by)
+    {
+        if (Planted != Vector3.Zero) Planted += by;
+        Position += by;
+    }
 }
 

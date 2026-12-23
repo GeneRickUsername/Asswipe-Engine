@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Systems.Spills;
@@ -323,7 +324,7 @@ public sealed class ParticleSystem : EntitySystem
     private void SpawnDrop(Particle p)
     {
         float speed = p.Velocity.Length();
-        if (speed > 1e-3f && Core.WorldQuery is { } world && world.RaycastWorld(p.Position, p.Velocity / speed, speed * WallSeconds, out var hit) && MathF.Abs(Vector3.Dot(hit.Normal, p.Up)) < WallUp)
+        if (speed > 1e-3f && Core.WorldQuery is { } world && world.RaycastWorld(p.Position.ToDouble(), p.Velocity / speed, speed * WallSeconds, out var hit) && MathF.Abs(Vector3.Dot(hit.Normal, p.Up)) < WallUp)
         {
             p.HasWall = true;
             p.WallPoint = p.Position + p.Velocity / speed * hit.Distance;
@@ -493,7 +494,7 @@ public sealed class ParticleSystem : EntitySystem
     /// <summary>How high along <paramref name="up"/> the static world under a point is, or <paramref name="drop"/> below the point when there is none.</summary>
     private float GroundBelow(Vector3 p, Vector3 up, float drop, out bool hitGround)
     {
-        hitGround = Core.WorldQuery is { } query && query.RaycastWorld(p, -up, 200f, out var hit) && (drop = hit.Distance) >= 0f;
+        hitGround = Core.WorldQuery is { } query && query.RaycastWorld(p.ToDouble(), -up, 200f, out var hit) && (drop = hit.Distance) >= 0f;
         return Vector3.Dot(p, up) - drop;
     }
 

@@ -1,4 +1,6 @@
 ﻿using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using Asswipe.Shared.Physics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -57,14 +59,14 @@ public sealed partial class BepuPhysicsSystem
     /// Closest static (and optionally kinematic) hit along a ray. <paramref name="direction"/> must be normalised; the
     /// hit normal is unit length and faces the ray origin.
     /// </summary>
-    public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldRayHit hit, bool includeKinematic = false, bool underPiles = false)
+    public bool RaycastWorld(Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldRayHit hit, bool includeKinematic = false, bool underPiles = false)
     {
         hit = default;
         var simulation = _physics?.Simulation;
         if (simulation == null || maxDistance <= 0f) return false;
 
         var handler = new ClosestHitHandler { IncludeKinematic = includeKinematic, Through = underPiles ? _piles : null, T = float.MaxValue };
-        simulation.RayCast(origin, direction, maxDistance, ref handler);
+        simulation.RayCast(_physics!.Places.In(origin), direction, maxDistance, ref handler);
         if (!handler.Hit) return false;
 
         Vector3 n = handler.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(handler.Normal) : -direction;
@@ -77,7 +79,7 @@ public sealed partial class BepuPhysicsSystem
     public struct SweepHit
     {
         public float Distance;
-        public Vector3 Point;
+        public Vector3D<double> Point;
         public Vector3 Normal;
         public CollidableReference Collidable;
     }
@@ -123,7 +125,7 @@ public sealed partial class BepuPhysicsSystem
     /// <paramref name="direction"/> for <paramref name="maxDistance"/>: statics, kinematic bodies, and dynamic bodies of at
     /// least <paramref name="minBodyMass"/> kg, never the bodies of collision group <paramref name="ignoreGroup"/>.
     /// </summary>
-    public bool SweepSphere(Vector3 origin, float radius, Vector3 direction, float maxDistance, float minBodyMass, int ignoreGroup, out SweepHit hit)
+    public bool SweepSphere(Vector3D<double> origin, float radius, Vector3 direction, float maxDistance, float minBodyMass, int ignoreGroup, out SweepHit hit)
     {
         hit = default;
         var simulation = _physics?.Simulation;
@@ -137,11 +139,11 @@ public sealed partial class BepuPhysicsSystem
             T = float.MaxValue
         };
         var sphere = new Sphere(radius);
-        simulation.Sweep(sphere, new RigidPose(origin), new BodyVelocity(direction), maxDistance, _physics.BufferPool, ref handler);
+        simulation.Sweep(sphere, new RigidPose(_physics.Places.In(origin)), new BodyVelocity(direction), maxDistance, _physics.BufferPool, ref handler);
         if (!handler.Hit) return false;
         Vector3 n = handler.Normal.LengthSquared() > 1e-12f ? Vector3.Normalize(handler.Normal) : -direction;
         if (Vector3.Dot(n, direction) > 0f) n = -n;
-        hit = new SweepHit { Distance = handler.T, Point = handler.Point, Normal = n, Collidable = handler.Collidable };
+        hit = new SweepHit { Distance = handler.T, Point = _physics.Places.Out(handler.Point), Normal = n, Collidable = handler.Collidable };
         return true;
     }
 }

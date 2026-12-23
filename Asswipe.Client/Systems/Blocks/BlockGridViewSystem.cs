@@ -33,7 +33,7 @@ public sealed class BlockGridViewSystem : EntitySystem
     {
         public Entity Grid;
         public int Revision;
-        public (Vector3 Position, Quaternion Rotation) Place;
+        public (Silk.NET.Maths.Vector3D<double> Position, Quaternion Rotation) Place;
         public Entity Drawn = Entity.Null;
         public uint Mesh;
         public readonly List<StaticHandle> Statics = new();
@@ -56,7 +56,7 @@ public sealed class BlockGridViewSystem : EntitySystem
             var grid = e.Get<BlockGridComponent>().Grid;
             if (grid == null) continue;
             var t = e.Get<TransformComponent>();
-            var place = (t.Position.ToFloat(), Quaternion.Normalize(t.Rotation));
+            var place = (t.Position, Quaternion.Normalize(t.Rotation));
             foreach (var chunk in grid.Chunks)
             {
                 if (_views.TryGetValue(chunk, out var view))
@@ -76,7 +76,7 @@ public sealed class BlockGridViewSystem : EntitySystem
         }
     }
 
-    private ChunkView Build(Entity grid, BlockGrid blocks, BlockChunk chunk, (Vector3 Position, Quaternion Rotation) place)
+    private ChunkView Build(Entity grid, BlockGrid blocks, BlockChunk chunk, (Silk.NET.Maths.Vector3D<double> Position, Quaternion Rotation) place)
     {
         var view = new ChunkView { Grid = grid, Revision = chunk.Revision, Place = place, Seen = true };
         var vertices = new List<Vertex>();
@@ -86,7 +86,7 @@ public sealed class BlockGridViewSystem : EntitySystem
             Vector3 center = (box.Min + box.Max) * 0.5f, size = box.Max - box.Min;
             if (box.Collide)
             {
-                var handle = _bepu.AddStaticBox(place.Position + Vector3.Transform(center, place.Rotation), place.Rotation, size);
+                var handle = _bepu.AddStaticBox(place.Position + Vector3.Transform(center, place.Rotation).ToDouble(), place.Rotation, size);
                 _bepu.SetStaticOwner(handle, grid);
                 view.Statics.Add(handle);
             }
@@ -100,7 +100,7 @@ public sealed class BlockGridViewSystem : EntitySystem
         view.Mesh = _meshes.UploadDynamicMesh(vertices.ToArray(), indices.ToArray());
         if (view.Mesh == 0) return view;
         view.Drawn = SpawnEntity();
-        AddComponent(view.Drawn, new TransformComponent { Position = place.Position.ToDouble(), Rotation = place.Rotation });
+        AddComponent(view.Drawn, new TransformComponent { Position = place.Position, Rotation = place.Rotation });
         AddComponent(view.Drawn, new TransformDirtyComponent());
         AddComponent(view.Drawn, new RenderMeshComponent { MeshId = view.Mesh });
         return view;

@@ -1,4 +1,6 @@
 using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Acoustics;
@@ -43,7 +45,7 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
     {
         Interlocked.Increment(ref _raysTraced);
         hit = default;
-        if (!Core.WorldQuery.RaycastWorld(origin, direction, maxDistance, out var world)) return false;
+        if (!Core.WorldQuery.RaycastWorld(origin.ToDouble(), direction, maxDistance, out var world)) return false;
         hit = new AcousticHit
         {
             Distance = world.Distance,

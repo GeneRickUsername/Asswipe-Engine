@@ -1,5 +1,6 @@
 ﻿using Asswipe.Shared.Data.Spills;
 using System.Numerics;
+using Silk.NET.Maths;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Systems.Blocks;
@@ -32,7 +33,10 @@ public sealed class MapCollisionQuery : IWorldQuery
         _blocks = blocks;
     }
 
-    private readonly record struct Solid(Vector3 Center, Quaternion Rotation, Vector3 Half, Entity Entity);
+    private readonly record struct Solid(Vector3D<double> Center, Quaternion Rotation, Vector3 Half, Entity Entity);
+
+    /// <summary>What a float is off by at most as far out as there are spaces (m). The tree only says which boxes to look at.</summary>
+    private const float Rounding = 4e-3f;
 
     private BoxTree<Solid>? _tree;
     private int _seen;
@@ -67,16 +71,16 @@ public sealed class MapCollisionQuery : IWorldQuery
         if (_tree != null && now == _seen) return _tree;
         _seen = now;
         var solids = new List<(Vector3, Vector3, Solid)>();
-        void Add(Entity e, Vector3 center, Quaternion turn, Vector3 half)
+        void Add(Entity e, Vector3D<double> center, Quaternion turn, Vector3 half)
         {
             // The box around a turned box, and a little more for rounding.
             Vector3 around = Vector3.Abs(Vector3.Transform(new Vector3(half.X, 0f, 0f), turn)) + Vector3.Abs(Vector3.Transform(new Vector3(0f, half.Y, 0f), turn))
-                             + Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), turn)) + new Vector3(1e-3f);
-            solids.Add((center - around, center + around, new Solid(center, turn, half, e)));
+                             + Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), turn)) + new Vector3(Rounding);
+            solids.Add((center.ToFloat() - around, center.ToFloat() + around, new Solid(center, turn, half, e)));
         }
         _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
         {
-            if (b.Collide) Add(e, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f);
+            if (b.Collide) Add(e, t.Position, t.Rotation, b.Size * 0.5f);
         });
         _world.Query(in Machines, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
         {
@@ -85,14 +89,14 @@ public sealed class MapCollisionQuery : IWorldQuery
         return _tree = new BoxTree<Solid>(solids);
     }
 
-    public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit)
+    public bool RaycastWorld(Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit)
     {
         bool found = RaycastUnderPiles(origin, direction, maxDistance, out hit);
         if (_piles == null || _piles.Grids.Count == 0 || maxDistance <= 0f || direction.LengthSquared() < 1e-12f) return found;
         Vector3 dir = Vector3.Normalize(direction);
         foreach (var (grid, solids) in _piles.Grids)
         {
-            var (from, along, turn) = (origin, dir, Quaternion.Identity);
+            var (from, along, turn) = (origin.ToFloat(), dir, Quaternion.Identity);
             if (grid != Entity.Null)
             {
                 if (!_world.IsAlive(grid) || !_world.Has<TransformComponent>(grid)) continue;
@@ -107,7 +111,7 @@ public sealed class MapCollisionQuery : IWorldQuery
         return found;
     }
 
-    public bool RaycastUnderPiles(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit)
+    public bool RaycastUnderPiles(Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit)
     {
         hit = default;
         if (maxDistance <= 0f || direction.LengthSquared() < 1e-12f) return false;
@@ -116,22 +120,22 @@ public sealed class MapCollisionQuery : IWorldQuery
         Vector3 bestNormal = Vector3.Zero;
         bool found = false;
         Entity surface = Entity.Null;
-        if (Remembers) Tree().Cast(origin, dir, best, (solid, _) =>
+        if (Remembers) Tree().Cast(origin.ToFloat(), dir, best, (solid, _) =>
         {
-            if (MapMath.RayBox(origin, dir, solid.Center, solid.Rotation, solid.Half, best, out float d, out Vector3 n) && d <= best)
+            if (MapMath.RayBox(Vector3.Zero, dir, (solid.Center - origin).ToFloat(), solid.Rotation, solid.Half, best, out float d, out Vector3 n) && d <= best)
                 (best, bestNormal, found, surface) = (d, n, true, solid.Entity);
             return best;
         });
         else
         {
-            void Try(Entity e, Vector3 center, Quaternion turn, Vector3 half)
+            void Try(Entity e, Vector3D<double> center, Quaternion turn, Vector3 half)
             {
-                if (MapMath.RayBox(origin, dir, center, turn, half, best, out float d, out Vector3 n) && d <= best)
+                if (MapMath.RayBox(Vector3.Zero, dir, (center - origin).ToFloat(), turn, half, best, out float d, out Vector3 n) && d <= best)
                     (best, bestNormal, found, surface) = (d, n, true, e);
             }
             _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
             {
-                if (b.Collide) Try(e, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f);
+                if (b.Collide) Try(e, t.Position, t.Rotation, b.Size * 0.5f);
             });
             _world.Query(in Machines, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
             {

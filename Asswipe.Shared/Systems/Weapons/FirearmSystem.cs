@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -49,7 +50,7 @@ public sealed class FirearmSystem : EntitySystem
         // The server has no bone colliders: aim traces use capsules. (The client's traces use them;
         // see FirearmEffectsSystem.)
         if (Core.IsServer)
-            Core.CharacterQuery = (Vector3 o, Vector3 d, float max, Entity ignore, out float dist) => NearestCapsule(o, d, max, ignore, out dist);
+            Core.CharacterQuery = (Vector3D<double> o, Vector3 d, float max, Entity ignore, out float dist) => NearestCapsule(o, d, max, ignore, out dist);
     }
 
     public override void Update(float deltaTime)
@@ -138,7 +139,7 @@ public sealed class FirearmSystem : EntitySystem
     }
 
     /// <summary>The shooter's aim ray (shoulder to the crosshair target), or straight ahead from the chest without a rig.</summary>
-    public static void AimRay(Entity e, out Vector3 origin, out Vector3 direction)
+    public static void AimRay(Entity e, out Vector3D<double> origin, out Vector3 direction)
     {
         if (e.Has<AimComponent>())
         {
@@ -153,7 +154,7 @@ public sealed class FirearmSystem : EntitySystem
         var t = e.Get<TransformComponent>();
         Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
         Vector3 fwd = Vector3.Transform(Vector3.UnitZ, t.Rotation);
-        origin = t.Position.ToFloat() + up * 1.4f + fwd * 0.3f;
+        origin = t.Position + (up * 1.4f + fwd * 0.3f).ToDouble();
         direction = fwd;
     }
 
@@ -178,16 +179,16 @@ public sealed class FirearmSystem : EntitySystem
     // ------------------------------------------------------------------ aiming on the server
 
     /// <summary>Nearest living character capsule along a ray (closer than <paramref name="maxDistance"/>).</summary>
-    public bool NearestCapsule(Vector3 origin, Vector3 direction, float maxDistance, Entity ignore, out float distance)
+    public bool NearestCapsule(Vector3D<double> origin, Vector3 direction, float maxDistance, Entity ignore, out float distance)
     {
         bool found = false;
         float bestDist = maxDistance;
         Core.World.Query(in Targets, (Entity e, ref TransformComponent t) =>
         {
             if (e == ignore || e.Has<DeadComponent>()) return;
-            Vector3 feet = t.Position.ToFloat();
+            Vector3 feet = (t.Position - origin).ToFloat();
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
-            if (RayCapsule(origin, direction, feet + up * CapsuleBottom, feet + up * CapsuleTop, CapsuleRadius, out float d) && d < bestDist)
+            if (RayCapsule(Vector3.Zero, direction, feet + up * CapsuleBottom, feet + up * CapsuleTop, CapsuleRadius, out float d) && d < bestDist)
             {
                 bestDist = d;
                 found = true;

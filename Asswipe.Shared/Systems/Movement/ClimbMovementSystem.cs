@@ -52,7 +52,7 @@ public sealed class ClimbMovementSystem : EntitySystem
         if (Vector3.Dot(toward, -n) < cfg.MinGripDot) return false;
         if (move.Grounded && move.Mode != MovementMode.WallRun && Vector3.Dot(wish, -n) < cfg.MinGripDot) return false;
         // Something to hold at head height too (not a knee-high block: that is a step or a mantle).
-        var head = (pos + (up * cfg.HeadHeight).ToDouble()).ToFloat();
+        var head = pos + (up * cfg.HeadHeight).ToDouble();
         return Core.WorldQuery.RaycastWorld(head, -n, _move.BodyRadius + cfg.HeadReach, out var top) && Vector3.Dot(top.Normal, n) > cfg.MinWallNormalDot;
     }
 
@@ -73,7 +73,7 @@ public sealed class ClimbMovementSystem : EntitySystem
         move.Crouch = 0f; move.CrouchVelocity = 0f; move.LandingPending = 0f;
         move.WallRunTime = 0f;
         // Square to the face at the climbing distance (a step up off the floor, so the feet find the wall).
-        var chest = (pos + (up * _move.ProbeHeight).ToDouble()).ToFloat();
+        var chest = pos + (up * _move.ProbeHeight).ToDouble();
         float dist = Core.WorldQuery.RaycastWorld(chest, -n, 2f, out var square) ? square.Distance : move.ClimbDistance;
         pos += (-n * (dist - move.ClimbDistance) + up * cfg.GrabLift).ToDouble();
     }
@@ -125,7 +125,7 @@ public sealed class ClimbMovementSystem : EntitySystem
             move.Velocity = vel;
 
             var chest = pos + (up * _move.ProbeHeight).ToDouble();
-            var head = (pos + (up * cfg.HeadHeight).ToDouble()).ToFloat();
+            var head = pos + (up * cfg.HeadHeight).ToDouble();
             bool wallAtHead = Core.WorldQuery.RaycastWorld(head, into, move.ClimbDistance + cfg.FaceReach, out var headHit) && Vector3.Dot(headHit.Normal, n) > cfg.MinWallNormalDot;
             if (!wallAtHead && move.ClimbVelocity.Y > 0f)
             {
@@ -155,7 +155,7 @@ public sealed class ClimbMovementSystem : EntitySystem
 
                 // Down onto the floor: stand.
                 if (move.Mode == MovementMode.Climb && move.ClimbVelocity.Y < 0f
-                    && Core.WorldQuery.RaycastWorld((pos + (up * cfg.FloorProbeHeight).ToDouble()).ToFloat(), -up, cfg.FloorProbeLength, out var floor) && Vector3.Dot(floor.Normal, up) > cfg.MinWallNormalDot)
+                    && Core.WorldQuery.RaycastWorld(pos + (up * cfg.FloorProbeHeight).ToDouble(), -up, cfg.FloorProbeLength, out var floor) && Vector3.Dot(floor.Normal, up) > cfg.MinWallNormalDot)
                 {
                     pos += (up * (cfg.FloorProbeHeight - floor.Distance)).ToDouble();
                     move.Mode = move.InFreeZone ? MovementMode.Free : MovementMode.Lane;

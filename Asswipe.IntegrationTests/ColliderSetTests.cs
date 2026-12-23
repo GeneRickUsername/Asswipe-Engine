@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -58,7 +59,7 @@ public sealed class ColliderSetTests
             ID = "Test",
             Colliders = { MakeBox(new Vector3(-2, 0, 0), Vector3.One), MakeBox(new Vector3(2, 0, 0), Vector3.One), MakeBox(new Vector3(0, 3, 0), Vector3.One) }
         };
-        bepu.AddStaticCollider(set, new Vector3(100, 0, 0), Quaternion.Identity, Vector3.One);
+        bepu.AddStaticCollider(set, new Vector3D<double>(100, 0, 0), Quaternion.Identity, Vector3.One);
         bepu.Simulation.Statics.Count.ToString(); // static exists
         bepu.Simulation.Timestep(1f / 60f);
 
@@ -75,7 +76,7 @@ public sealed class ColliderSetTests
         var (_, bepu) = Create();
         var set = new ColliderSetPrototype { ID = "Test", Colliders = { MakeBox(new Vector3(2, 0, 0), new Vector3(1, 1, 1)), MakeBox(new Vector3(0, 0, 0), new Vector3(1, 1, 1)) } };
         // Entity turned 90 degrees about Y: the +X shape ends up on -Z.
-        bepu.AddStaticCollider(set, Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f), Vector3.One);
+        bepu.AddStaticCollider(set, Vector3D<double>.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f), Vector3.One);
         Assert.True(Cast(bepu, new Vector3(0, 5, -2), -Vector3.UnitY).Hit);
         Assert.False(Cast(bepu, new Vector3(2, 5, 0), -Vector3.UnitY).Hit);
     }
@@ -85,7 +86,7 @@ public sealed class ColliderSetTests
     {
         var (_, bepu) = Create();
         var set = new ColliderSetPrototype { ID = "Test", Colliders = { MakeBox(new Vector3(1, 0, 0), Vector3.One), MakeBox(new Vector3(-1, 0, 0), Vector3.One) } };
-        bepu.AddStaticCollider(set, Vector3.Zero, Quaternion.Identity, new Vector3(3, 1, 1));
+        bepu.AddStaticCollider(set, Vector3D<double>.Zero, Quaternion.Identity, new Vector3(3, 1, 1));
         Assert.True(Cast(bepu, new Vector3(3, 5, 0), -Vector3.UnitY).Hit);   // offset 1 * scale 3
         Assert.False(Cast(bepu, new Vector3(1, 5, 0), -Vector3.UnitY).Hit);  // x=1 lies in the gap between the two widened shapes
     }
@@ -110,7 +111,7 @@ public sealed class ColliderSetTests
     public void DynamicCompoundFallsAndRestsOnItsLowestShape()
     {
         var (_, bepu) = Create();
-        bepu.AddStaticBox(new Vector3(0, -0.5f, 0), new Vector3(50, 1, 50));
+        bepu.AddStaticBox(new Vector3D<double>(0, -0.5, 0), new Vector3(50, 1, 50));
         // A dumbbell: two balls 2 m apart. Its centre of mass is the entity origin.
         var set = new ColliderSetPrototype
         {
@@ -122,7 +123,7 @@ public sealed class ColliderSetTests
                 new BoneColliderDefinition { Shape = ColliderShapeKind.Sphere, Radius = 0.5f, Offset = new Vector3(1, 0, 0) },
             }
         };
-        var handle = bepu.AddCompoundBody(set, new RigidPose(new Vector3(0, 3, 0)), Vector3.One, kinematic: false, 0.05f, out var com);
+        var handle = bepu.AddCompoundBody(set, new WorldPose(new Vector3D<double>(0, 3, 0), Quaternion.Identity), Vector3.One, kinematic: false, 0.05f, out var com);
         Assert.True(com.Length() < 1e-4f);
         for (int i = 0; i < 240; i++) bepu.Simulation.Timestep(1f / 60f);
         var pose = bepu.Simulation.Bodies[handle].Pose;

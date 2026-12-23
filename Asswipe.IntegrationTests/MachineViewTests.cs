@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
@@ -15,7 +16,7 @@ public sealed class MachineViewTests
     { Position = new Vector3D<double>(0, 0, 0), Rotation = Quaternion.Identity, Scale = Vector3.One };
 
     private static readonly MachineComponent Panel = new();
-    private static readonly Vector3 Neck = new(0f, 1.55f, 0.9f);
+    private static readonly Vector3D<double> Neck = new(0, 1.55, 0.9);
 
     /// <summary>Every panel corner is inside the view's frustum.</summary>
     private static void AssertFramed(in MachineView.View view, in TransformComponent t, in MachineComponent m, float aspect)
@@ -26,7 +27,7 @@ public sealed class MachineViewTests
         foreach (var x in new[] { -half.X, half.X })
             foreach (var y in new[] { -half.Y, half.Y })
             {
-                var p = Vector3.Transform(anchor + right * x + up * y - view.Position, inverse);
+                var p = Vector3.Transform((anchor.ToDouble() - view.Position).ToFloat() + right * x + up * y, inverse);
                 Assert.True(p.Z < 0f, "corner is behind the camera");
                 Assert.InRange(p.X / -p.Z, -tanV * aspect, tanV * aspect);
                 Assert.InRange(p.Y / -p.Z, -tanV, tanV);
@@ -49,7 +50,7 @@ public sealed class MachineViewTests
     public void TheCameraLooksAtThePanelOverTheRightShoulder()
     {
         var view = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 16f / 9f, null);
-        var toPanel = Vector3.Normalize(Panel.PickCenter - view.Position);
+        var toPanel = Vector3.Normalize((Panel.PickCenter.ToDouble() - view.Position).ToFloat());
         Assert.True(Vector3.Dot(toPanel, Vector3.Transform(-Vector3.UnitZ, view.Rotation)) > 0.999f);
         Assert.True(view.Position.X > 0f, "right of the middle");
         Assert.True(view.Position.Y > Panel.PickCenter.Y, "looking down");
@@ -62,7 +63,7 @@ public sealed class MachineViewTests
         var t = AtOrigin;
         t.Position = new Vector3D<double>(3, 0, -2);
         t.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f);
-        var view = MachineView.Frame(in t, Panel, new Vector3(3.9f, 1.55f, -2f), Vector3.UnitY, 16f / 9f, null);
+        var view = MachineView.Frame(in t, Panel, new Vector3D<double>(3.9, 1.55, -2), Vector3.UnitY, 16f / 9f, null);
         AssertFramed(view, in t, Panel, 16f / 9f);
         Assert.True(view.Position.X > 3.5f);
     }
@@ -70,8 +71,8 @@ public sealed class MachineViewTests
     [Fact]
     public void AnOperatorOffToTheSideStillSeesThePanelFromInFront()
     {
-        var view = MachineView.Frame(AtOrigin, Panel, new Vector3(1.6f, 1.55f, 0f), Vector3.UnitY, 16f / 9f, null);
-        var out_ = Vector3.Normalize(view.Position - Panel.PickCenter);
+        var view = MachineView.Frame(AtOrigin, Panel, new Vector3D<double>(1.6, 1.55, 0), Vector3.UnitY, 16f / 9f, null);
+        var out_ = Vector3.Normalize((view.Position - Panel.PickCenter.ToDouble()).ToFloat());
         Assert.True(Vector3.Dot(out_, Vector3.UnitZ) >= MathF.Cos(MachineView.MaxLean * MathF.PI / 180f) - 1e-4f);
         AssertFramed(view, AtOrigin, Panel, 16f / 9f);
     }
@@ -81,7 +82,7 @@ public sealed class MachineViewTests
     {
         var free = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 16f / 9f, null);
         var walled = MachineView.Frame(AtOrigin, Panel, Neck, Vector3.UnitY, 16f / 9f, new WallAt(0.1f));
-        Assert.True((walled.Position - Panel.PickCenter).Length() < (free.Position - Panel.PickCenter).Length());
+        Assert.True(((walled.Position - Panel.PickCenter.ToDouble()).ToFloat()).Length() < ((free.Position - Panel.PickCenter.ToDouble()).ToFloat()).Length());
         Assert.True(walled.FieldOfView > free.FieldOfView);
         AssertFramed(walled, AtOrigin, Panel, 16f / 9f);
     }
@@ -89,7 +90,7 @@ public sealed class MachineViewTests
     /// <summary>Every ray hits a wall this far along it.</summary>
     private sealed class WallAt(float distance) : IWorldQuery
     {
-        public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit)
+        public bool RaycastWorld(Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit)
         {
             hit = new WorldHit { Distance = distance };
             return distance <= maxDistance;

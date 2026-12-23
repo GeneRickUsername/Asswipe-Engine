@@ -174,7 +174,7 @@ public sealed class WormholeMachineSystem : EntitySystem
         Vector3 up = Vector3.Transform(Vector3.UnitY, end.Facing);
         // Looked at from so high over the middle.
         float radius = (float)hole.Radius, high = Rules.LookHeight - (float)hole.Raise;
-        Vector3 from = end.Center.ToFloat() + up * high;
+        var from = end.Center + (up * high).ToDouble();
         if (world.RaycastWorld(from, up, radius - high, out _)) return false;
         float side = MathF.Sqrt(MathF.Max(0f, radius * radius - high * high));
         for (int i = 0; i < Rules.LookDirections; i++)

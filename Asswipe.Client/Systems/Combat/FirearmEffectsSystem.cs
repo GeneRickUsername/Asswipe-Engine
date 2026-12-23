@@ -50,9 +50,9 @@ public sealed class FirearmEffectsSystem : EntitySystem
     public override void RegisterSystem()
     {
         // Aim traces stop on characters' bone colliders, so the crosshair and the shot agree on what they hit.
-        Core.CharacterQuery = (Vector3 o, Vector3 d, float max, Entity ignore, out float dist) =>
+        Core.CharacterQuery = (Silk.NET.Maths.Vector3D<double> o, Vector3 d, float max, Entity ignore, out float dist) =>
         {
-            bool hit = _damage.Raycast(o.ToDouble(), d, max, out var h, ignore);
+            bool hit = _damage.Raycast(o, d, max, out var h, ignore);
             dist = hit ? h.Distance : 0f;
             return hit;
         };
@@ -99,9 +99,9 @@ public sealed class FirearmEffectsSystem : EntitySystem
         float range = ev.Shooter.Has<FirearmComponent>() ? ev.Shooter.Get<FirearmComponent>().Range : 300f;
         // DamageSystem.Fire only sees characters: stop the round at the first wall.
         var path = new List<LinePiece>();
-        foreach (var piece in _wormholes.Along(ev.Origin.ToDouble(), ev.Direction, range))
+        foreach (var piece in _wormholes.Along(ev.Origin, ev.Direction, range))
         {
-            bool stopped = Core.WorldQuery.RaycastWorld(piece.Origin.ToFloat(), piece.Direction, piece.Length, out var wall);
+            bool stopped = Core.WorldQuery.RaycastWorld(piece.Origin, piece.Direction, piece.Length, out var wall);
             path.Add(stopped ? piece with { Length = wall.Distance } : piece);
             if (stopped) break;
         }

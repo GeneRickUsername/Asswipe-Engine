@@ -50,7 +50,7 @@ public sealed class BladeContactSystem : EntitySystem
     public void FeedWeaponBody(Entity e, CombatWeaponPrototype? w)
     {
         if (w == null || w.Kind == WeaponKind.Unarmed || !_blades.TryBladeSegment(e, out _, out var tip, out float radius, out bool left)) return;
-        _dynamics.SetTip(e, left, WeaponSpringProfile.Of(w, 1f), tip, w.MassKg, radius);
+        _dynamics.SetTip(e, left, WeaponSpringProfile.Of(w, 1f), tip.ToDouble(), w.MassKg, radius);
     }
 
     /// <summary>

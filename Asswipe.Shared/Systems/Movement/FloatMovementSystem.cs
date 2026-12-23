@@ -121,11 +121,10 @@ public sealed class FloatMovementSystem : EntitySystem
     {
         away = default;
         float nearest = reach;
-        Vector3 from = center.ToFloat();
         foreach (var side in Sides.Append(velocity))
         {
             Vector3 way = side == velocity ? velocity : Vector3.Transform(side, rotation);
-            if (way.LengthSquared() < 1e-4f || !Core.WorldQuery.RaycastWorld(from, Vector3.Normalize(way), nearest, out var hit)) continue;
+            if (way.LengthSquared() < 1e-4f || !Core.WorldQuery.RaycastWorld(center, Vector3.Normalize(way), nearest, out var hit)) continue;
             (nearest, away) = (hit.Distance, hit.Normal);
         }
         return away != default;
@@ -141,13 +140,13 @@ public sealed class FloatMovementSystem : EntitySystem
             float speed = moves.Length();
             if (speed < 1e-4f) continue;
             // From the middle, so that a head or foot that is through a wall already still finds it.
-            if (Core.WorldQuery.RaycastWorld((center + from.ToDouble()).ToFloat(), moves / speed, speed * dt + rules.Radius, out var wall)) motion = motion.Bounced(from, wall.Normal, rules.Bounce, rules.Gyration);
+            if (Core.WorldQuery.RaycastWorld(center + from.ToDouble(), moves / speed, speed * dt + rules.Radius, out var wall)) motion = motion.Bounced(from, wall.Normal, rules.Bounce, rules.Gyration);
         }
-        Vector3 out_ = Vector3.Zero, middle = center.ToFloat();
+        Vector3 out_ = Vector3.Zero;
         foreach (var (way, extent) in (ReadOnlySpan<(Vector3, float)>)[(up, rules.Head + 0.1f), (-up, height)])
-            if (Core.WorldQuery.RaycastWorld(middle, way, extent, out var hit) && Vector3.Dot(hit.Normal, way) < 0f) out_ += hit.Normal * ((extent - hit.Distance) * -Vector3.Dot(hit.Normal, way));
+            if (Core.WorldQuery.RaycastWorld(center, way, extent, out var hit) && Vector3.Dot(hit.Normal, way) < 0f) out_ += hit.Normal * ((extent - hit.Distance) * -Vector3.Dot(hit.Normal, way));
         foreach (var flat in Sides)
-            if (Core.WorldQuery.RaycastWorld(middle, flat, rules.Radius, out var hit)) out_ += hit.Normal * (rules.Radius - hit.Distance) * MathF.Max(0f, -Vector3.Dot(hit.Normal, flat));
+            if (Core.WorldQuery.RaycastWorld(center, flat, rules.Radius, out var hit)) out_ += hit.Normal * (rules.Radius - hit.Distance) * MathF.Max(0f, -Vector3.Dot(hit.Normal, flat));
         center += (out_ * MathF.Min(1f, Unstick * dt)).ToDouble();
         return motion;
     }

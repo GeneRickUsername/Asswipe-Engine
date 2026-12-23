@@ -39,9 +39,9 @@ public sealed class RagdollPoseWritebackSystem : EntitySystem
                 if (!slot.Exists || slot.Body.Kinematic || !SkeletonHierarchy.IsAlive(slot.Bone)) continue;
 
                 var pose = _bepu.GetPose(slot.Body.Handle);
-                if (!float.IsFinite(pose.Position.X) || !float.IsFinite(pose.Orientation.W)) continue;
+                if (!double.IsFinite(pose.Position.X) || !float.IsFinite(pose.Orientation.W)) continue;
 
-                BoneColliderMath.BoneFromColliderPose(new ColliderPose(pose.Position.ToDouble(), pose.Orientation), slot.Def,
+                BoneColliderMath.BoneFromColliderPose(new ColliderPose(pose.Position, pose.Orientation), slot.Def,
                     out Vector3D<double> head, out Quaternion rotation);
 
                 if (weight < 1f)

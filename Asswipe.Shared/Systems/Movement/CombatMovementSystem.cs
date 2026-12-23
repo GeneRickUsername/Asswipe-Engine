@@ -761,7 +761,7 @@ public sealed class CombatMovementSystem : EntitySystem
         float probeStart = move.StepHeight + 0.5f;
         var probeOrigin = pos + (up * probeStart).ToDouble();
         Vector3 groundNormal = up;
-        if (Core.WorldQuery.RaycastWorld(probeOrigin.ToFloat(), -up, probeStart + GroundSearch, out var ground))
+        if (Core.WorldQuery.RaycastWorld(probeOrigin, -up, probeStart + GroundSearch, out var ground))
         {
             if (ground.Normal.LengthSquared() > 1e-6f) groundNormal = ground.Normal;
             float height = probeStart - ground.Distance; // + = feet below the surface
@@ -983,7 +983,7 @@ public sealed class CombatMovementSystem : EntitySystem
         if (dir.LengthSquared() < 1e-6f) return false;
         Vector3 d = Vector3.Normalize(dir);
         if (reach <= 0f) reach = BodyRadius + 0.45f;
-        return Core.WorldQuery.RaycastWorld(chest.ToFloat(), d, reach, out hit) && MathF.Abs(Vector3.Dot(hit.Normal, up)) < 0.7f;
+        return Core.WorldQuery.RaycastWorld(chest, d, reach, out hit) && MathF.Abs(Vector3.Dot(hit.Normal, up)) < 0.7f;
     }
 
     /// <summary>Removes the part of the velocity that would push the body into a wall (knee, chest and head probes along
@@ -997,7 +997,7 @@ public sealed class CombatMovementSystem : EntitySystem
         float radius = MathF.Max(BodyRadius, clearance);
         foreach (float h in WallProbeHeights)
         {
-            var origin = (pos + (up * h).ToDouble()).ToFloat();
+            var origin = pos + (up * h).ToDouble();
             foreach (var probe in new[] { dir, Vector3.Normalize(dir + side), Vector3.Normalize(dir - side) })
             {
                 float reach = radius + speed * dt + 0.05f;
@@ -1034,7 +1034,7 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 push = Vector3.Zero;
             foreach (float h in WallProbeHeights)
             {
-                var origin = (pos + (up * h).ToDouble()).ToFloat();
+                var origin = pos + (up * h).ToDouble();
                 foreach (var ring in RingDirections)
                 {
                     Vector3 probe = Vector3.Transform(ring, toUp);

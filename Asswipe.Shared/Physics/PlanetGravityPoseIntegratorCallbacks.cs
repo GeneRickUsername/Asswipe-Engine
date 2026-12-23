@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Gravity;
@@ -17,6 +18,9 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
 
     /// <summary>What 1 g does to a loose thing (m/s²).</summary>
     public float Acceleration;
+
+    /// <summary>The place in the world that is zero in the simulation.</summary>
+    public Vector3D<double> Origin;
 
     private Vector<float> _linearDampingDt;
     private Vector<float> _angularDampingDt;
@@ -60,7 +64,8 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
             if (integrationMask[lane] == 0) continue;
             Vector3Wide.ReadSlot(ref position, lane, out var at);
             Vector3Wide.ReadSlot(ref velocity.Linear, lane, out var moves);
-            Vector3Wide.WriteSlot(Field.At(at.ToDouble(), moves) * Acceleration + Field.DriftAt(at.ToDouble(), moves), lane, ref accumulatedAccel);
+            var place = Origin + at.ToDouble();
+            Vector3Wide.WriteSlot(Field.At(place, moves) * Acceleration + Field.DriftAt(place, moves), lane, ref accumulatedAccel);
         }
 
         // Apply linear damping and accumulated gravity velocity change (a * dt)
@@ -69,6 +74,6 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
         velocity.Angular = velocity.Angular * _angularDampingDt;
     }
 
-    /// <summary>Gravity acceleration at <paramref name="position"/>, the same field the integrator applies.</summary>
-    public readonly Vector3 GravityAt(Vector3 position) => Field.At(position.ToDouble()) * Acceleration;
+    /// <summary>Gravity acceleration at a place in the world, the same field the integrator applies.</summary>
+    public readonly Vector3 GravityAt(in Vector3D<double> position) => Field.At(position) * Acceleration;
 }

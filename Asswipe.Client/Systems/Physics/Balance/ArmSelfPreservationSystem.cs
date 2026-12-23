@@ -102,6 +102,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
         if (!_ragdolls.TryGetPoseFrames(e, out var physical, out var animated)) return;
         var instance = _ragdolls.InstanceOf(e);
         if (instance == null) return;
+        m.CountFrom(_bepu.Origin);
         Vector3 up = m.Up.LengthSquared() > 0.5f ? m.Up : Vector3.UnitY;
         Vector3 velG = m.CoMVelocity - up * Vector3.Dot(m.CoMVelocity, up);
         float pain = 0f;
@@ -114,10 +115,10 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
             if (p.HasInjuredBody && BodyAlive(p.InjuredBody))
             {
                 var pose = _bepu.GetPose(p.InjuredBody);
-                wound = pose.Position + Vector3.Transform(p.LocalHitPoint, pose.Orientation);
+                wound = _bepu.In(pose.Position) + Vector3.Transform(p.LocalHitPoint, pose.Orientation);
                 hasWound = true;
             }
-            else if (!string.IsNullOrEmpty(p.ClutchingPart)) { wound = p.WorldHitPoint; hasWound = true; }
+            else if (!string.IsNullOrEmpty(p.ClutchingPart)) { wound = _bepu.In(p.WorldHitPoint); hasWound = true; }
         }
         var clutch = e.Has<NerveComponent>() ? e.Get<NerveComponent>().Clutch : ClutchHands.None;
         // Pain states: a conscious body with no pain grabs and braces; in pain the arms hold the hurt place instead of
@@ -140,8 +141,8 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
             var shoulderJoint = left ? ActiveRagdollJoint.ShoulderL : ActiveRagdollJoint.ShoulderR;
             var handJoint = left ? ActiveRagdollJoint.WristL : ActiveRagdollJoint.WristR;
             if (!rig.TryBody(shoulderJoint, out var shoulderBody) || !rig.TryBody(handJoint, out var handBody)) continue;
-            Vector3 shoulder = _bepu.GetPose(shoulderBody).Position;
-            Vector3 handAt = _bepu.GetPose(handBody).Position;
+            Vector3 shoulder = _bepu.GetLocalPose(shoulderBody).Position;
+            Vector3 handAt = _bepu.GetLocalPose(handBody).Position;
             arm.MaxGripForce = MaxGripForce;
 
             // ---------------------------------------------------------- 1: the wound press keeps its hand
@@ -184,7 +185,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
                     if (!arm.TargetIsStatic)
                     {
                         var held = _bepu.GetPose(arm.TargetBody);
-                        arm.TargetWorldPoint = held.Position + Vector3.Transform(arm.TargetLocal, held.Orientation);
+                        arm.TargetWorldPoint = held.Position + Vector3.Transform(arm.TargetLocal, held.Orientation).ToDouble();
                     }
                 }
             }
@@ -194,16 +195,16 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
                 if (beyondStep && velG.LengthSquared() > 0.04f)
                 {
                     Vector3 dir = Vector3.Normalize(velG);
-                    if (_bepu.SweepSphere(shoulder, GrabProbeRadius, dir, rig.ArmLength, GrabMinMass, _ragdolls.GroupOf(e), out var hit))
+                    if (_bepu.SweepSphere(_bepu.Out(shoulder), GrabProbeRadius, dir, rig.ArmLength, GrabMinMass, _ragdolls.GroupOf(e), out var hit))
                     {
                         arm.Task = ArmTask.Grab;
-                        arm.TargetWorldPoint = hit.Point + hit.Normal * 0.03f;
+                        arm.TargetWorldPoint = hit.Point + (hit.Normal * 0.03f).ToDouble();
                         arm.TargetIsStatic = hit.Collidable.Mobility == CollidableMobility.Static;
                         arm.TargetBody = arm.TargetIsStatic ? default : hit.Collidable.BodyHandle;
                         if (!arm.TargetIsStatic)
                         {
                             var other = _bepu.GetPose(arm.TargetBody);
-                            arm.TargetLocal = Vector3.Transform(arm.TargetWorldPoint - other.Position, Quaternion.Inverse(other.Orientation));
+                            arm.TargetLocal = Vector3.Transform((arm.TargetWorldPoint - other.Position).ToFloat(), Quaternion.Inverse(other.Orientation));
                         }
                         reaching = true;
                     }
@@ -211,7 +212,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
                 }
                 else if (!beyondStep) reaching = false;
                 if (!reaching && arm.Task == ArmTask.Grab) arm.Task = ArmTask.None;
-                if (reaching && Vector3.Distance(handAt, arm.TargetWorldPoint) < GrabDistance)
+                if (reaching && Vector3.Distance(handAt, _bepu.In(arm.TargetWorldPoint)) < GrabDistance)
                 {
                     arm.GrabConstraint = arm.TargetIsStatic
                         ? _bepu.TrackGrip(_bepu.AddTether(handBody, Vector3.Zero, arm.TargetWorldPoint, arm.MaxGripForce, 10f))
@@ -227,7 +228,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
             Vector3 target;
             if (arm.Task == ArmTask.Grab)
             {
-                target = arm.TargetWorldPoint;
+                target = _bepu.In(arm.TargetWorldPoint);
             }
             // ---------------------------------------------------------- 3: brace for the ground, or counter-balance
             else if (falling && TryBrace(e, m, up, shoulder, left, out var brace))
@@ -265,7 +266,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
             {
                 var spec = chains![chain];
                 _claims.Take(e, spec);
-                spec.TargetPosition = RagdollSystem.ToAnimated(physical, animated, target).ToDouble();
+                spec.TargetPosition = _bepu.Out(RagdollSystem.ToAnimated(physical, animated, target));
                 spec.HasTargetRotation = false;
                 spec.HasPole = false;
                 spec.Claimed = arm.Weight >= 0.999f;
@@ -314,10 +315,10 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
     private bool BodyAlive(BodyHandle body) => _bepu.Simulation.Bodies.BodyExists(body);
 
     /// <summary>Where the pose has the hand, carried onto the physical body (same place relative to the pelvis).</summary>
-    private static Vector3 PhysicalOfPosed(RagdollSystem.RagdollInstance instance, string bone, in RigidPose physical, in RigidPose animated)
+    private Vector3 PhysicalOfPosed(RagdollSystem.RagdollInstance instance, string bone, in RigidPose physical, in RigidPose animated)
     {
         if (!instance.Bones.TryGetValue(bone, out var b) || !SkeletonHierarchy.IsAlive(b)) return physical.Position;
-        Vector3 posed = SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
+        Vector3 posed = _bepu.In(SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation());
         // Inverse of RagdollSystem.ToAnimated.
         return physical.Position + Vector3.Transform(Vector3.Transform(posed - animated.Position, Quaternion.Inverse(animated.Orientation)), physical.Orientation);
     }
@@ -329,7 +330,7 @@ public sealed class ArmSelfPreservationSystem : EntitySystem
         Vector3 velG = Across(m.CoMVelocity, up);
         Vector3 fall = velG.LengthSquared() > 1e-4f ? Vector3.Normalize(velG) : Vector3.Zero;
         Vector3 dir = Vector3.Normalize(fall * 0.8f - up);
-        if (!_bepu.RaycastWorld(shoulder, dir, 2.5f, out var hit)) return false;
+        if (!_bepu.RaycastWorld(_bepu.Out(shoulder), dir, 2.5f, out var hit)) return false;
         point = shoulder + dir * hit.Distance + up * 0.05f;
         return true;
     }

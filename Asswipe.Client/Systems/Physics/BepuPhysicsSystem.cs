@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -76,11 +77,11 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         private readonly BepuPhysicsSystem _bepu;
         public BepuWorldQuery(BepuPhysicsSystem bepu) => _bepu = bepu;
 
-        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: false);
+        public bool RaycastWorld(Vector3D<double> origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: false);
 
-        public bool RaycastUnderPiles(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: true);
+        public bool RaycastUnderPiles(Vector3D<double> origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: true);
 
-        private bool Cast(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit, bool underPiles)
+        private bool Cast(Vector3D<double> origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit, bool underPiles)
         {
             bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h, underPiles: underPiles);
             hit = new WorldHit { Distance = h.Distance, Normal = h.Normal, Surface = ok ? _bepu.OwnerOf(h.Collidable) : Entity.Null };
@@ -129,14 +130,15 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
 
             float mass = body.Mass > 0f ? body.Mass : 1f;
             float speculativeMargin = body.SpeculativeMargin > 0f ? body.SpeculativeMargin : 0.05f;
-            var pose = new RigidPose(transform.Position.ToFloat(), transform.Rotation);
+            var place = new WorldPose(transform.Position, transform.Rotation);
+            var pose = _physics.Places.In(place);
 
             if (body.ShapeKind == RigidBodyShapeKind.Compound)
             {
                 // Several shapes from the entity's collider set in one compound body.
                 var set = entity.Has<ColliderSetComponent>() ? Proto.TryIndex<ColliderSetPrototype>(entity.Get<ColliderSetComponent>().Set) : null;
                 if (set == null || set.Colliders.Count == 0) return;
-                body.Handle = AddCompoundBody(set, pose, transform.Scale, body.MotionKind == RigidBodyMotionKind.Kinematic, speculativeMargin, out body.CenterOfMass);
+                body.Handle = AddCompoundBody(set, place, transform.Scale, body.MotionKind == RigidBodyMotionKind.Kinematic, speculativeMargin, out body.CenterOfMass);
                 body.IsCreated = true;
                 return;
             }
@@ -153,7 +155,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             if (set.StaticCreated) return;
             var proto = Proto.TryIndex<ColliderSetPrototype>(set.Set);
             if (proto == null || proto.Colliders.Count == 0) return;
-            set.StaticHandle = AddStaticCollider(proto, transform.Position.ToFloat(), transform.Rotation, transform.Scale);
+            set.StaticHandle = AddStaticCollider(proto, transform.Position, transform.Rotation, transform.Scale);
             set.StaticCreated = true;
             SetStaticOwner(set.StaticHandle, entity);
         });
@@ -180,7 +182,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
                 return;
 
             // Compound bodies sit at their centre of mass; the entity origin is that point moved back.
-            transform.Position = (bodyRef.Pose.Position - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation)).ToDouble();
+            transform.Position = _physics.Places.Out(bodyRef.Pose.Position) - Vector3.Transform(body.CenterOfMass, bodyRef.Pose.Orientation).ToDouble();
             transform.Rotation = bodyRef.Pose.Orientation;
 
             if (!entity.Has<TransformDirtyComponent>())

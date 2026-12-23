@@ -574,8 +574,7 @@ public sealed partial class ColliderEditorSystem : EntitySystem
 
         if (_floor == null)
         {
-            var origin = _view.Origin.ToFloat();
-            _floor = _bepu.AddStaticBox(origin - new Vector3(0f, 0.25f, 0f), new Vector3(20f, 0.5f, 20f));
+            _floor = _bepu.AddStaticBox(_view.Origin - new Vector3D<double>(0, 0.25, 0), new Vector3(20f, 0.5f, 20f));
         }
 
         bool ok = mode == RagdollMode.Active ? _ragdolls.EnterActive(preview) : _ragdolls.EnterLimp(preview);

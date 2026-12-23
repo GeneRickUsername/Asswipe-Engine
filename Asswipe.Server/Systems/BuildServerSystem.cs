@@ -110,7 +110,7 @@ public sealed class BuildServerSystem : EntitySystem
     }
 
     private float? Ground(Vector3 from, float down) =>
-        Core.WorldQuery is { } world && world.RaycastWorld(from, -Vector3.UnitY, down, out var hit) ? from.Y - hit.Distance : null;
+        Core.WorldQuery is { } world && world.RaycastWorld(from.ToDouble(), -Vector3.UnitY, down, out var hit) ? from.Y - hit.Distance : null;
 
     [Event]
     public void OnMade(ref BuildMadeEvent ev)

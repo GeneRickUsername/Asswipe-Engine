@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
@@ -19,20 +20,20 @@ public static class MachineView
     /// <summary>Widest the view opens (degrees) when a wall keeps the camera too close for the machine's own field of view.</summary>
     public const float MaxFov = 90f;
 
-    public readonly record struct View(Vector3 Position, Quaternion Rotation, float FieldOfView);
+    public readonly record struct View(Vector3D<double> Position, Quaternion Rotation, float FieldOfView);
 
     /// <param name="neck">The operator's neck (world).</param>
     /// <param name="up">The operator's up.</param>
     /// <param name="aspect">Screen width over height.</param>
     /// <param name="world">Pulls the camera in front of level geometry; null = no walls.</param>
-    public static View Frame(in TransformComponent t, in MachineComponent m, Vector3 neck, Vector3 up, float aspect, IWorldQuery? world)
+    public static View Frame(in TransformComponent t, in MachineComponent m, Vector3D<double> neck, Vector3 up, float aspect, IWorldQuery? world)
     {
-        var (anchor, normal, right, top, half) = Panel(in t, in m);
+        var (_, normal, right, top, half) = Panel(in t, in m);
+        var anchor = MachineInteraction.PickPoint(in t, in m);
         aspect = aspect > 0.1f ? aspect : 16f / 9f;
 
         // Toward a point over the right shoulder ("right" as seen facing the panel), kept within the lean cone.
-        Vector3 shoulder = neck + right * ShoulderRight + up * ShoulderLift;
-        Vector3 to = shoulder - anchor;
+        Vector3 to = (neck - anchor).ToFloat() + right * ShoulderRight + up * ShoulderLift;
         float shoulderDistance = to.Length();
         Vector3 dir = shoulderDistance > 1e-4f ? to / shoulderDistance : normal;
         float max = MaxLean * MathF.PI / 180f;
@@ -63,7 +64,7 @@ public static class MachineView
         if (world != null && distance > shoulderDistance + 1e-3f)
         {
             float boom = distance - shoulderDistance;
-            if (world.RaycastWorld(anchor + dir * shoulderDistance, dir, boom + 0.2f, out var wall))
+            if (world.RaycastWorld(anchor + (dir * shoulderDistance).ToDouble(), dir, boom + 0.2f, out var wall))
             {
                 float pulled = shoulderDistance + Math.Clamp(wall.Distance - 0.2f, 0f, boom);
                 if (pulled < distance)
@@ -86,7 +87,7 @@ public static class MachineView
             camUp.X, camUp.Y, camUp.Z, 0f,
             -forward.X, -forward.Y, -forward.Z, 0f,
             0f, 0f, 0f, 1f);
-        return new View(anchor + dir * distance, Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(basis)), fov * 180f / MathF.PI);
+        return new View(anchor + (dir * distance).ToDouble(), Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(basis)), fov * 180f / MathF.PI);
 
         // A corner of the panel in camera axes, measured from the panel's middle: right, up, depth away from the camera.
         (float X, float Y, float Z) Corner(int i)

@@ -400,8 +400,8 @@ public sealed class DebugOverlaySystem : EntitySystem
         {
             var aim = e.Get<AimComponent>();
             if (!aim.Initialized || aim.Direction.LengthSquared() < 0.5f) continue;
-            var origin = aim.Origin.ToDouble();
-            var end = aim.HasTarget ? aim.Target.ToDouble() : origin + (aim.Direction * MathF.Max(1f, aim.TargetDistance)).ToDouble();
+            var origin = aim.Origin;
+            var end = aim.HasTarget ? aim.Target : origin + (aim.Direction * MathF.Max(1f, aim.TargetDistance)).ToDouble();
             Pen.Line(origin, end, AimColor, 2f);
             Pen.Point(end, AimColor, 7f);
         }

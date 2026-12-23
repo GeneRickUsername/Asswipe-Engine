@@ -1,3 +1,4 @@
+using Asswipe.Shared.Physics;
 using System.Collections;
 using System.Numerics;
 using Arch.Core;
@@ -271,7 +272,7 @@ public static class WormholeScenarios
         var ragdolls = Sys<RagdollSystem>();
         var physics = Sys<BepuPhysicsSystem>();
         if (ragdolls.Instances.TryGetValue(player, out var rig))
-            foreach (var part in rig.Slots) if (part.Exists) { parts++; if ((physics.GetPose(part.Body.Handle).Position.ToDouble() - At()).Length > 2.5) lost++; }
+            foreach (var part in rig.Slots) if (part.Exists) { parts++; if ((physics.GetPose(part.Body.Handle).Position - At()).Length > 2.5) lost++; }
         var mode = player.Get<RagdollComponent>().Mode;
         for (float t = 0; t < 5f && (holes.ThroatAt(At()) != null || t < 1.5f || Math.Abs(At().Y) > 0.6); t += ScenarioApp.LastDelta) yield return null;
         Report.Check("fall", falling && spaces.SlotOf(player) != slot && parts > 5 && lost == 0 && mode == RagdollMode.Active && Math.Abs(At().Y) < 0.6, $"at {At()} in space {spaces.SlotOf(player)}, {mode}, {lost} of {parts} parts left behind");
@@ -289,7 +290,7 @@ public static class WormholeScenarios
         var last = line[^1];
         var muzzle = last.Origin + (last.Direction * last.Length).ToDouble();
         int hits = Sys<FirearmEffectsSystem>().LocalHits;
-        var shot = new FirearmTriggerEvent(player, TriggerResult.Fired, muzzle.ToFloat(), -last.Direction, "Pistol9mm", 1);
+        var shot = new FirearmTriggerEvent(player, TriggerResult.Fired, muzzle, -last.Direction, "Pistol9mm", 1);
         sp.RaiseLocalEvent(ref shot);
         Report.Check("shot", line.Count == 3 && spaces.SlotAt(muzzle) == 0 && collider != null && Sys<FirearmEffectsSystem>().LocalHits == hits + 1, $"{line.Count} pieces, from {muzzle} in space {spaces.SlotAt(muzzle)}: {Sys<FirearmEffectsSystem>().LocalHits - hits} hits");
 

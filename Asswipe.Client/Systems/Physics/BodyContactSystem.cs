@@ -122,7 +122,7 @@ public sealed class BodyContactSystem : EntitySystem
                 if (length > Jump) { point.Touching = false; continue; }
                 if (length < MinSpeed * dt) continue; // too slow to hear: still touching, if it was
                 Vector3 way = moved / length;
-                if (!Core.WorldQuery.RaycastWorld(from.ToFloat(), way, length + reach, out var hit))
+                if (!Core.WorldQuery.RaycastWorld(from, way, length + reach, out var hit))
                 {
                     point.Touching = false;
                     continue;

@@ -256,7 +256,7 @@ public sealed class FallSystem : EntitySystem
         float speed = _ragdolls.RootBodySpeed(rig);
 
         // Follow the body down with the root (camera, kill height, get-up spot).
-        Vector3 p = pelvis.ToFloat();
+        var p = pelvis;
         Vector3 up = CombatMovementSystem.UpOf(rig);
         Quaternion tilt = Upright.Tilt(up);
         float below = Core.WorldQuery.RaycastWorld(p, -up, RootBelowPelvis + 0.3f, out var floor) ? floor.Distance : RootBelowPelvis;
@@ -277,11 +277,12 @@ public sealed class FallSystem : EntitySystem
 
         // What is near: anything (protect the head), and in front of the chest (brace).
         _bones = SkeletonHierarchy.BoneMap(rig);
-        Vector3 chest = p, chestForward = Vector3.UnitZ;
+        Vector3D<double> chest = p;
+        Vector3 chestForward = Vector3.UnitZ;
         if (_bones.TryGetValue("chest", out var chestBone))
         {
             var m = SkeletonHierarchy.ComputeWorldMatrix(chestBone);
-            chest = m.GetTranslation().ToFloat();
+            chest = m.GetTranslation();
             chestForward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(m)); // +Z is forward on this rig
         }
         float nearest = float.PositiveInfinity;
@@ -332,7 +333,7 @@ public sealed class FallSystem : EntitySystem
         if (_bones.TryGetValue("head", out var headBone))
         {
             var m = SkeletonHierarchy.ComputeWorldMatrix(headBone);
-            Vector3 p = m.GetTranslation().ToFloat();
+            var p = m.GetTranslation();
             Vector3 forward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(m)); // the face (+Z on this rig)
             foreach (var dir in ProbeDirections.Select(d => Vector3.Transform(d, tilt)))
                 if (Core.WorldQuery.RaycastWorld(p, dir, HeadGuardRange, out var hit)) head = MathF.Min(head, hit.Distance);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
@@ -45,7 +46,7 @@ public sealed class MachineCursorSystem : EntitySystem
         bool active = Input.CursorMode == EngineCursorMode.Raw && !Input.IsGameplayBlockedByUi;
         if (active) op.Cursor = MachineCursor.Move(op.Cursor, Input.MouseDelta, MachineView.Panel(in t, in m).HalfSize);
         Vector3 surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
-        op.Hover = Pick(machine, in t, player.Get<CharacterRigComponent>().MachineCameraPosition, surface);
+        op.Hover = Pick(machine, in t, player.Get<CharacterRigComponent>().MachineCameraPosition.ToFloat(), surface);
 
         if (!active || !InputActions.IsDown(GameAction.Attack)) MachineCursor.Release(ref op);
         else if (InputActions.IsPressed(GameAction.Attack) && op.Hover != Entity.Null)

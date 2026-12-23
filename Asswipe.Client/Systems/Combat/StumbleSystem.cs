@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
@@ -140,7 +141,7 @@ public sealed class StumbleSystem : EntitySystem
         // The bodies are only built in the physics step: measure the hips on the skeleton (it is still where the bodies start).
         _stumbleBones = SkeletonHierarchy.BoneMap(target);
         if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) { LastStumbleRefusal = "no hips bone"; return false; }
-        Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
+        var hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation();
         hipHeight = HeightOverFloor(target, hips, out bool found);
         if (!found) { LastStumbleRefusal = "in the air"; return false; } // in the air: nothing to stand on
         return true;
@@ -171,7 +172,7 @@ public sealed class StumbleSystem : EntitySystem
     public int Stumbles { get; private set; }
 
     /// <summary>How high above the floor someone's hips are (m).</summary>
-    public float HeightOverFloor(Entity who, Vector3 hips, out bool found)
+    public float HeightOverFloor(Entity who, in Vector3D<double> hips, out bool found)
     {
         found = Core.WorldQuery.RaycastWorld(hips, -CombatMovementSystem.UpOf(who), 2.5f, out var hit);
         return found ? hit.Distance : 1f;
@@ -265,7 +266,7 @@ public sealed class StumbleSystem : EntitySystem
             if (entity.Has<TransformComponent>())
             {
                 ref var transform = ref entity.Get<TransformComponent>();
-                Vector3 up = CombatMovementSystem.UpOf(entity), over = hips - transform.Position.ToFloat();
+                Vector3 up = CombatMovementSystem.UpOf(entity), over = (hips - transform.Position).ToFloat();
                 transform.Position += (over - up * Vector3.Dot(over, up)).ToDouble();
                 if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
             }
@@ -280,7 +281,7 @@ public sealed class StumbleSystem : EntitySystem
     /// <summary>Trips so far (tests, debug).</summary>
     public int Trips { get; private set; }
 
-    private bool TripOver(Entity entity, ref HitReactionComponent reaction, Vector3 hips)
+    private bool TripOver(Entity entity, ref HitReactionComponent reaction, in Vector3D<double> hips)
     {
         var cfg = Config(entity);
         if (!_ragdolls.TryGetBodyVelocity(entity, "hips", out var v)) return false;
@@ -291,11 +292,11 @@ public sealed class StumbleSystem : EntitySystem
         foreach (var foot in FeetBones)
         {
             if (!_ragdolls.TryGetDynamicBody(entity, foot, out _, out var at)) continue;
-            Vector3 from = at + up * cfg.TripHeight;
+            var from = at + (up * cfg.TripHeight).ToDouble();
             if (!Core.WorldQuery.RaycastWorld(from, dir, cfg.TripReach, out var low)) continue;
             if (MathF.Abs(Vector3.Dot(low.Normal, up)) > 0.6f) continue; // a slope or a step's top, not something in the way
             // Something as high as the hips is a wall: it backs into it, it doesn't go over it.
-            Vector3 high = at + up * (Vector3.Dot(hips - at, up) + 0.1f);
+            var high = at + (up * (Vector3.Dot((hips - at).ToFloat(), up) + 0.1f)).ToDouble();
             if (Core.WorldQuery.RaycastWorld(high, dir, cfg.TripReach + 0.4f, out _)) continue;
             Trips++;
             reaction.Tripped = true;

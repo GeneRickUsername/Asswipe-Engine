@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Body;
@@ -241,12 +242,12 @@ public sealed class ClinchSystem : EntitySystem
     {
         if (!o.Has<ClinchComponent>()) return;
         var socket = o.Get<ClinchComponent>().Socket(atk.Socket);
-        if (socket == null || !TrySocket(o, socket, out Vector3 at)) return;
+        if (socket == null || !TrySocket(o, socket, out var at)) return;
         string hand = IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)) ? "hand.L" : "hand.R";
         var bones = BonesOf(e);
         if (bones == null || !bones.TryGetValue(hand, out var hb)) return;
-        Vector3 h = hb.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-        LastReachGap = Vector3.Distance(h, at);
+        var h = hb.Get<TransformComponent>().WorldMatrix.GetTranslation();
+        LastReachGap = (float)(h - at).Length;
         if (LastReachGap > e.Get<ClinchComponent>().GripReach) return;
         var grip = new Grip { Holder = e, Held = o, LeftHand = IsLeft(CombatRules.PhysicalLimb(e, atk.Limb)), Socket = socket };
         Grips.Add(grip);
@@ -312,7 +313,7 @@ public sealed class ClinchSystem : EntitySystem
         {
             var g = Grips[i];
             if (!InClinch(g.Holder) || g.Holder.Get<CombatActionComponent>().ClinchWith != g.Held || !Able(g.Holder) || !Able(g.Held)
-                || !TrySocket(g.Held, g.Socket, out Vector3 socket))
+                || !TrySocket(g.Held, g.Socket, out var socket))
             {
                 Release(i);
                 continue;
@@ -323,7 +324,7 @@ public sealed class ClinchSystem : EntitySystem
             string shoulderName = g.LeftHand ? "upper_arm.L" : "upper_arm.R";
             var bones = BonesOf(g.Holder);
             if (bones == null || !bones.TryGetValue(shoulderName, out var sh)) { Release(i); continue; }
-            Vector3 shoulder = sh.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
+            var shoulder = sh.Get<TransformComponent>().WorldMatrix.GetTranslation();
             float reach = ArmLength(bones, g.LeftHand) * 0.95f;
 
             // The hold: the arm simulated, its hand tethered to the socket as hard as the arm can pull.
@@ -339,12 +340,12 @@ public sealed class ClinchSystem : EntitySystem
 
             // Past the arm's reach the grip pulls the two together (the one held toward the one holding, and back), as the
             // tether's force over the bodies' masses; too far and it tears loose.
-            float span = Vector3.Distance(shoulder, socket);
+            float span = (float)(shoulder - socket).Length;
             g.Stretch = MathF.Max(0f, span - reach);
             if (g.Stretch > c.BreakStretch) { Release(i); continue; }
             if (g.Stretch > 0f)
             {
-                Vector3 dir = Vector3.Normalize(shoulder - socket);
+                Vector3 dir = Vector3.Normalize((shoulder - socket).ToFloat());
                 float pull = MathF.Min(force, force * g.Stretch / 0.1f) * dt;
                 _balance.Push(g.Held, dir * (pull / MassOf(g.Held)));
                 _balance.Push(g.Holder, -dir * (pull / MassOf(g.Holder)));
@@ -373,13 +374,13 @@ public sealed class ClinchSystem : EntitySystem
     }
 
     /// <summary>World position of a socket on a body.</summary>
-    public bool TrySocket(Entity rig, ClinchSocket socket, out Vector3 world)
+    public bool TrySocket(Entity rig, ClinchSocket socket, out Vector3D<double> world)
     {
         world = default;
         var bones = BonesOf(rig);
         if (bones == null || !bones.TryGetValue(socket.Bone, out var b) || !SkeletonHierarchy.IsAlive(b)) return false;
         var rot = rig.Get<TransformComponent>().Rotation;
-        world = b.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat() + Vector3.Transform(socket.Offset, rot);
+        world = b.Get<TransformComponent>().WorldMatrix.GetTranslation() + Vector3.Transform(socket.Offset, rot).ToDouble();
         return true;
     }
 
@@ -399,7 +400,7 @@ public sealed class ClinchSystem : EntitySystem
         if (bones == null) return;
 
         // The hands that hold, and the one reaching for a grip this move.
-        Span<(bool Left, Vector3 Target, float Weight)> arms = stackalloc (bool, Vector3, float)[2];
+        Span<(bool Left, Vector3D<double> Target, float Weight)> arms = stackalloc (bool, Vector3D<double>, float)[2];
         int n = 0;
         foreach (var g in Grips)
         {
@@ -423,7 +424,7 @@ public sealed class ClinchSystem : EntitySystem
         for (int i = 0; i < n; i++)
         {
             var (left, target, weight) = arms[i];
-            Vector3 local = frame.ToLocal(target.ToDouble()) / new Vector3(MathF.Max(1e-4f, scale.X), MathF.Max(1e-4f, scale.Y), MathF.Max(1e-4f, scale.Z));
+            Vector3 local = frame.ToLocal(target) / new Vector3(MathF.Max(1e-4f, scale.X), MathF.Max(1e-4f, scale.Y), MathF.Max(1e-4f, scale.Z));
             string[] names = left ? ArmL : ArmR;
             if (ev.Stage == PoseEvaluationStage.OverlayPose) ReachArm(rig, bones, names, ev.WorkingBones, local, weight);
             else PlaceHandTarget(rig, bones, names[2], ev);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Combat;
@@ -60,7 +61,7 @@ public sealed class ImpactComplianceSystem : EntitySystem
         if (intensity >= pain.PainIntensity * 0.5f || string.IsNullOrEmpty(pain.ClutchingPart))
         {
             pain.ClutchingPart = ev.Bone;
-            pain.WorldHitPoint = ev.Point.ToFloat();
+            pain.WorldHitPoint = ev.Point;
             pain.HasInjuredBody = false;
             pain.InjuredJoints = JointsFrom(ev.Bone);
         }
@@ -110,7 +111,7 @@ public sealed class ImpactComplianceSystem : EntitySystem
         if (!_ragdolls.TryGetDynamicBody(rig, pain.ClutchingPart, out var body, out _)) return;
         var pose = _bepu.GetPose(body);
         pain.InjuredBody = body;
-        pain.LocalHitPoint = Vector3.Transform(pain.WorldHitPoint - pose.Position, Quaternion.Inverse(pose.Orientation));
+        pain.LocalHitPoint = Vector3.Transform((pain.WorldHitPoint - pose.Position).ToFloat(), Quaternion.Inverse(pose.Orientation));
         pain.HasInjuredBody = true;
     }
 

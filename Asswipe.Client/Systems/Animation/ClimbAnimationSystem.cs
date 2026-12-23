@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -54,7 +55,7 @@ public sealed class ClimbAnimationSystem : EntitySystem
         {
             var t = rig.Get<TransformComponent>();
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
-            var origin = (t.Position + (up * cfg.FaceRayHeight).ToDouble()).ToFloat();
+            var origin = t.Position + (up * cfg.FaceRayHeight).ToDouble();
             if (Core.WorldQuery.RaycastWorld(origin, -move.WallNormal, cfg.FaceRayLength, out var hit)) st.Distance = hit.Distance;
         }
         if (!on && w <= cfg.SettleWeight && MathF.Abs(v) < cfg.SettleVelocity)

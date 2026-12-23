@@ -49,7 +49,7 @@ public struct CharacterRigComponent : IComponent
     /// <summary>0 = normal framing .. 1 = framing the panel of the machine being operated (see <see cref="Asswipe.Shared.Machines.MachineView"/>).</summary>
     [YamlIgnore] public float MachineBlend;
     /// <summary>The last machine framing, kept so the camera can ease back out after leaving.</summary>
-    [YamlIgnore] public Vector3 MachineCameraPosition;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> MachineCameraPosition;
     [YamlIgnore] public Quaternion MachineCameraRotation;
     [YamlIgnore] public float MachineCameraFov;
     /// <summary>Width over height of the screen, set by the client so a panel is framed to fit it.</summary>

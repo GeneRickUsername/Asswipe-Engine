@@ -1,4 +1,5 @@
 using System.Numerics;
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Physics;
@@ -63,9 +64,10 @@ public sealed class BracingSystem : EntitySystem
     private void Step(Entity e, float dt)
     {
         ref var m = ref e.Get<BalanceMetricsComponent>();
+        m.CountFrom(_bepu.Origin);
         ref var rig = ref e.Get<ActiveRagdollRigComponent>();
         if (!_ragdolls.TryGetCenterOfMass(e, out var com, out var vel, out float mass) || mass <= 1f) return;
-        Vector3 gravity = _bepu.GravityAt(com);
+        Vector3 gravity = _bepu.GravityAt(_bepu.Out(com));
         float g = gravity.Length();
         Vector3 up = g > 1e-3f ? -gravity / g : Vector3.UnitY;
         if (g < 1e-3f) g = 9.81f;
@@ -116,7 +118,7 @@ public sealed class BracingSystem : EntitySystem
         foreach (var (down, hip, ankle) in new[] { (downL, ActiveRagdollJoint.HipL, ActiveRagdollJoint.AnkleL), (downR, ActiveRagdollJoint.HipR, ActiveRagdollJoint.AnkleR) })
         {
             if (!down || !rig.TryBody(hip, out var hipBody) || !rig.TryBody(ankle, out var footBody)) continue;
-            Vector3 leg = _bepu.GetPose(footBody).Position - _bepu.GetPose(hipBody).Position; // hip toward foot
+            Vector3 leg = _bepu.GetLocalPose(footBody).Position - _bepu.GetLocalPose(hipBody).Position; // hip toward foot
             if (leg.LengthSquared() < 1e-6f) continue;
             Vector3 along = Vector3.Normalize(leg);
             float pushed = Vector3.Dot(v, along); // motion down the thigh: the leg is compressed
