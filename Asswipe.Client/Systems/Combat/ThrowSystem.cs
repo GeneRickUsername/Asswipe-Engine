@@ -6,6 +6,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Systems.Physics;
 using Silk.NET.Maths;
 
@@ -20,6 +21,7 @@ namespace Asswipe.Client.Systems.Combat;
 public sealed class ThrowSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
+    [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private CombatWeaponrySystem _weaponry = default!;
 
@@ -60,8 +62,7 @@ public sealed class ThrowSystem : EntitySystem
             var p = Projectiles[i];
             var cfg = Config(p.Thrower);
             p.Age += dt;
-            Vector3 up = SkeletonHierarchy.IsAlive(p.Thrower) && p.Thrower.Has<TransformComponent>() ? Vector3.Transform(Vector3.UnitY, p.Thrower.Get<TransformComponent>().Rotation) : Vector3.UnitY;
-            p.Velocity -= up * (cfg.Gravity * dt);
+            p.Velocity += _gravity.At(p.Position) * (cfg.Gravity * dt);
             Vector3 step = p.Velocity * dt;
             float len = step.Length();
             if (len < 1e-5f) continue;

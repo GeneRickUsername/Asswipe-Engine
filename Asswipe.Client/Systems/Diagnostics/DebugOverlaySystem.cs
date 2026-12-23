@@ -459,7 +459,7 @@ public sealed class DebugOverlaySystem : EntitySystem
             for (int i = 0; i <= n; i++)
             {
                 float t = horizon * i / n;
-                _path[i] = pos + (move.Velocity * t - up * (0.5f * move.Gravity * t * t)).ToDouble();
+                _path[i] = pos + (move.Velocity * t - up * (0.5f * move.Gravity * move.Weight * t * t)).ToDouble();
             }
             Pen.Polyline(_path, TrajectoryColor, 2f);
         }

@@ -5,6 +5,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using BepuPhysics;
 
 namespace Asswipe.Systems.Physics;
@@ -344,10 +345,13 @@ public sealed class CapturePointStepSystem : EntitySystem
         }
         rig.LegLength = MathF.Max(0.4f, 0.5f * (Length("thigh.L", "shin.L", "foot.L") + Length("thigh.R", "shin.R", "foot.R")));
         rig.ArmLength = MathF.Max(0.3f, 0.5f * (Length("upper_arm.L", "forearm.L", "hand.L") + Length("upper_arm.R", "forearm.R", "hand.R")));
-        float floor = e.Has<TransformComponent>() ? (float)e.Get<TransformComponent>().Position.Y : Bone("foot.L").Y - 0.08f;
-        if (_bepu.RaycastWorld(animated.Position, -Vector3.UnitY, 3f, out var hit)) floor = animated.Position.Y - hit.Distance;
-        rig.StandingPelvisHeight = MathF.Max(0.3f, animated.Position.Y - floor);
-        rig.AnkleHeight = Math.Clamp(0.5f * (Bone("foot.L").Y + Bone("foot.R").Y) - floor, 0.03f, 0.15f);
+        // Heights are measured from the pelvis down.
+        Vector3 up = CombatMovementSystem.UpOf(e), pelvis = animated.Position;
+        float Below(Vector3 p) => Vector3.Dot(pelvis - p, up);
+        float floor = _bepu.RaycastWorld(pelvis, -up, 3f, out var hit) ? hit.Distance
+            : e.Has<TransformComponent>() ? Below(e.Get<TransformComponent>().Position.ToFloat()) : Below(Bone("foot.L")) + 0.08f;
+        rig.StandingPelvisHeight = MathF.Max(0.3f, floor);
+        rig.AnkleHeight = Math.Clamp(floor - 0.5f * (Below(Bone("foot.L")) + Below(Bone("foot.R"))), 0.03f, 0.15f);
     }
 
     /// <summary>

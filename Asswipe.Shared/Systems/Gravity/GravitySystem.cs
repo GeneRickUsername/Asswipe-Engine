@@ -1,0 +1,87 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Gravity;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Movement;
+using Asswipe.Shared.Prototypes.Gravity;
+using Asswipe.Shared.Systems.Movement;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Systems.Gravity;
+
+/// <summary>
+/// Knows everything that pulls, and turns bodies to stand the way it pulls. Everyone asks <see cref="At"/>: walking, thrown
+/// things, and the client's physics. Runs before movement.
+/// </summary>
+public sealed class GravitySystem : EntitySystem
+{
+    private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+    private static readonly QueryDescription Boxes = new QueryDescription().WithAll<GravityBoxComponent, TransformComponent>();
+
+    private readonly List<GravityPlanet> _planets = [];
+    private readonly List<GravityRoom> _rooms = [];
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -90;
+
+    public GravityField Field { get; } = new();
+
+    public GravityRulesPrototype Rules { get; private set; } = new();
+
+    /// <summary>The pull somewhere, in g.</summary>
+    public Vector3 At(in Vector3D<double> at) => Field.At(at);
+
+    public override void Update(float deltaTime)
+    {
+        Rules = Proto.TryIndex<GravityRulesPrototype>(GravityRulesPrototype.DefaultId) ?? Rules;
+        _planets.Clear();
+        _rooms.Clear();
+        Core.World.Query(in Planets, (ref PlanetComponent planet, ref TransformComponent t) =>
+        {
+            var center = t.WorldMatrix.GetTranslation();
+            _planets.Add(new GravityPlanet(center.LengthSquared > 1e-6 ? center : t.Position, planet.Gravity > 0f ? planet.Gravity : 1f,
+                planet.GravityReach > 0f ? planet.GravityReach : double.PositiveInfinity));
+        });
+        Core.World.Query(in Boxes, (ref GravityBoxComponent box, ref TransformComponent t) => _rooms.Add(new GravityRoom(t.Position, t.Rotation, box.Size * 0.5f, box.Strength, Rules.Border)));
+        Field.Set(_planets, _rooms);
+    }
+
+    /// <summary>
+    /// Turns a body toward the way it is pulled, and gives back its up. In the air it turns about its center of mass, and
+    /// otherwise about its feet. It keeps looking the same way as it turns. Needs a <see cref="BodyUpComponent"/>.
+    /// </summary>
+    public Vector3 Stand(Entity body, ref CombatMovementComponent move, ref TransformComponent transform, float dt)
+    {
+        ref var stands = ref body.Get<BodyUpComponent>();
+        bool first = stands.Up.LengthSquared() < 0.5f;
+        Vector3 up = first ? Vector3.Normalize(Vector3.Transform(Vector3.UnitY, transform.Rotation)) : stands.Up;
+        var center = transform.Position + (up * Rules.CenterHeight).ToDouble();
+        Vector3 pull = At(center);
+        float strength = pull.Length();
+        move.Weight = strength;
+        if (strength < MathF.Max(1e-4f, Rules.Weightless)) return stands.Up = up;
+        Vector3 wanted = -pull / strength;
+        // It starts out standing right, and has a heading only once it moves.
+        if (first || !move.Initialized) return stands.Up = wanted;
+
+        Vector3 forward = CombatMovementSystem.Forward(up, move.Yaw);
+        var turn = Upright.Toward(up, wanted, Vector3.Cross(forward, up), Rules.TurnSpeed * MathF.PI / 180f * dt);
+        if (turn.IsIdentity) return up;
+        Vector3 now = Vector3.Normalize(Vector3.Transform(up, turn));
+        float Heading(float yaw) => CombatMovementSystem.YawOf(now, Vector3.Transform(CombatMovementSystem.Forward(up, yaw), turn));
+
+        // A player's look turns with them.
+        if (body.Has<AimComponent>()) { ref var aim = ref body.Get<AimComponent>(); if (aim.Initialized) aim.Yaw = Heading(aim.Yaw); }
+        if (move.ArenaCarry != 0) move.ArenaCarryYaw = Heading(move.ArenaCarryYaw);
+        move.Yaw = Heading(move.Yaw);
+        transform.Rotation = Quaternion.Normalize(Quaternion.Concatenate(transform.Rotation, turn));
+        if (!move.Grounded && move.Mode == MovementMode.Airborne) transform.Position = center - (now * Rules.CenterHeight).ToDouble();
+        return stands.Up = now;
+    }
+}

@@ -88,7 +88,10 @@ public struct CombatMovementComponent : IComponent
     /// <summary>Tank-control turn rate (deg/s).</summary>
     public float TurnRate;
     public float JumpSpeed;
+    /// <summary>How fast the body falls at 1 g (m/s^2).</summary>
     public float Gravity;
+    /// <summary>What pulls on the body now, in g (GravitySystem).</summary>
+    [YamlIgnore] public float Weight;
     /// <summary>Recovery after any maneuver before the next can start (s).</summary>
     public float DashCooldown;
     /// <summary>The combat leap: how long it takes (s), how far it goes (m) and the recovery before another move (s).</summary>
@@ -411,7 +414,7 @@ public struct CombatMovementComponent : IComponent
         WalkSpeed = 2.2f; RunSpeed = 5.5f; Acceleration = 30f; Deceleration = 7f; RunRampTime = 1.5f; RunRampDownTime = 0.8f;
         LaneSwitchSpeed = 5f;
         TurnInPlaceThreshold = 60f; TurnInPlaceRate = 270f; LookFollowRate = 420f;
-        TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f;
+        TurnRate = 240f; JumpSpeed = 5.2f; Gravity = 18f; Weight = 1f;
         MoveTurnRate = 600f; MaxPelvisOffset = 60f; BackpedalSpeed = 0.75f;
         DashCooldown = 0.2f; LeapTime = 0.4f; LeapDistance = 1f; LeapRecover = 0.25f; LeapHeight = 0.25f;
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollContinueSpeed = 4.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;

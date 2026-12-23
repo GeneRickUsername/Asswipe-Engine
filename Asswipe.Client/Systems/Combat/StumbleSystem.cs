@@ -8,7 +8,9 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Physics;
@@ -68,7 +70,7 @@ public sealed class StumbleSystem : EntitySystem
 
     public void PushStumble(Entity target, in CharacterHitEvent hit, float severity)
     {
-        Vector3 dir = hit.Direction; dir.Y = 0f;
+        Vector3 dir = Upright.Level(hit.Direction, CombatMovementSystem.UpOf(target));
         if (dir.LengthSquared() < 1e-6f) return;
         dir = Vector3.Normalize(dir);
         float speed = KnockbackSpeed(target, hit.Impulse);
@@ -140,9 +142,8 @@ public sealed class StumbleSystem : EntitySystem
         _stumbleBones = SkeletonHierarchy.BoneMap(target);
         if (!_stumbleBones.TryGetValue("hips", out var hipsBone)) { LastStumbleRefusal = "no hips bone"; return false; }
         Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
-        float floor = FloorBelow(hips, out bool found);
+        hipHeight = HeightOverFloor(target, hips, out bool found);
         if (!found) { LastStumbleRefusal = "in the air"; return false; } // in the air: nothing to stand on
-        hipHeight = hips.Y - floor;
         return true;
     }
 
@@ -170,10 +171,11 @@ public sealed class StumbleSystem : EntitySystem
     /// <summary>Stumbles started (tests, debug).</summary>
     public int Stumbles { get; private set; }
 
-    public float FloorBelow(Vector3 from, out bool found)
+    /// <summary>How high above the floor someone's hips are (m).</summary>
+    public float HeightOverFloor(Entity who, Vector3 hips, out bool found)
     {
-        found = Core.WorldQuery.RaycastWorld(from, -Vector3.UnitY, 2.5f, out var hit);
-        return found ? from.Y - hit.Distance : from.Y - 1f;
+        found = Core.WorldQuery.RaycastWorld(hips, -CombatMovementSystem.UpOf(who), 2.5f, out var hit);
+        return found ? hit.Distance : 1f;
     }
 
     /// <summary>The active-ragdoll balance components, added if missing, and switched on for a new stumble.</summary>
@@ -248,7 +250,7 @@ public sealed class StumbleSystem : EntitySystem
         bool hurt = entity.Has<NerveComponent>() && entity.Get<NerveComponent>().InPain;
         // Both feet on the floor, not mid-step, not in pain or out, and the centre of mass slow enough: it stops fighting the
         // push and blends back to its idle/combat stance (ExitRagdoll's animation drive), wherever the CoM is over the feet.
-        float horizontal = new Vector2(m.CoMVelocity.X, m.CoMVelocity.Z).Length();
+        float horizontal = Upright.Level(m.CoMVelocity, CombatMovementSystem.UpOf(entity)).Length();
         bool settled = m.Left.Contact && m.Right.Contact && m.ActiveSwingFoot == SwingFoot.None && horizontal < cfg.RecoverSpeed;
         reaction.RecoverTime = settled && !hurt && !outCold ? reaction.RecoverTime + dt : 0f;
         if (!outCold && !hurt && t >= cfg.StumbleMinSeconds && (m.RestTime >= cfg.StumbleRestSeconds || reaction.RecoverTime >= cfg.RecoverHoldSeconds))
@@ -264,8 +266,8 @@ public sealed class StumbleSystem : EntitySystem
             if (entity.Has<TransformComponent>())
             {
                 ref var transform = ref entity.Get<TransformComponent>();
-                var p = transform.Position;
-                transform.Position = new Silk.NET.Maths.Vector3D<double>(hips.X, p.Y, hips.Z);
+                Vector3 up = CombatMovementSystem.UpOf(entity), over = hips - transform.Position.ToFloat();
+                transform.Position += (over - up * Vector3.Dot(over, up)).ToDouble();
                 if (!entity.Has<TransformDirtyComponent>()) AddComponent(entity, new TransformDirtyComponent());
             }
             _ragdolls.ExitRagdoll(entity, cfg.StumbleRecoverySeconds);
@@ -283,18 +285,18 @@ public sealed class StumbleSystem : EntitySystem
     {
         var cfg = Config(entity);
         if (!_ragdolls.TryGetBodyVelocity(entity, "hips", out var v)) return false;
-        Vector3 dir = new(v.X, 0f, v.Z);
+        Vector3 up = CombatMovementSystem.UpOf(entity), dir = Upright.Level(v, up);
         float speed = dir.Length();
         if (speed < cfg.TripMinSpeed) return false;
         dir /= speed;
         foreach (var foot in FeetBones)
         {
             if (!_ragdolls.TryGetDynamicBody(entity, foot, out _, out var at)) continue;
-            Vector3 from = at + Vector3.UnitY * cfg.TripHeight;
+            Vector3 from = at + up * cfg.TripHeight;
             if (!Core.WorldQuery.RaycastWorld(from, dir, cfg.TripReach, out var low)) continue;
-            if (MathF.Abs(low.Normal.Y) > 0.6f) continue; // a slope or a step's top, not something in the way
+            if (MathF.Abs(Vector3.Dot(low.Normal, up)) > 0.6f) continue; // a slope or a step's top, not something in the way
             // Something as high as the hips is a wall: it backs into it, it doesn't go over it.
-            Vector3 high = new(at.X, hips.Y + 0.1f, at.Z);
+            Vector3 high = at + up * (Vector3.Dot(hips - at, up) + 0.1f);
             if (Core.WorldQuery.RaycastWorld(high, dir, cfg.TripReach + 0.4f, out _)) continue;
             Trips++;
             reaction.Tripped = true;
@@ -302,7 +304,7 @@ public sealed class StumbleSystem : EntitySystem
             reaction.StumbleDirection = dir;
             // The foot stops against it; the rest of the body carries on and goes over.
             _ragdolls.TryGetBodyVelocity(entity, foot, out var fv);
-            _ragdolls.AddBodyVelocity(entity, foot, new Vector3(-fv.X, 0f, -fv.Z), Vector3.Zero);
+            _ragdolls.AddBodyVelocity(entity, foot, -Upright.Level(fv, up), Vector3.Zero);
             Vector3 shove = dir * cfg.TripTopple;
             _ragdolls.AddBodyVelocity(entity, "chest", shove, Vector3.Zero);
             _ragdolls.AddBodyVelocity(entity, "head", shove, Vector3.Zero);

@@ -65,9 +65,10 @@ public sealed class WallRunMovementSystem : EntitySystem
     {
         into = 0f;
         var cfg = Config(entity);
+        Vector3 up = CombatMovementSystem.UpOf(entity);
         Vector3 seek = wish.LengthSquared() > 0.01f ? Vector3.Normalize(wish) : forward;
         float reach = _move.BodyRadius + cfg.ReachPastBody; // a jump a step short of the wall still reaches it (measured square to the face)
-        if (!_move.TryWall(chest, seek, out wall, reach * cfg.SeekReachScale) && !_move.TryWall(chest, forward, out wall, reach * cfg.SeekReachScale)) return false;
+        if (!_move.TryWall(chest, seek, up, out wall, reach * cfg.SeekReachScale) && !_move.TryWall(chest, forward, up, out wall, reach * cfg.SeekReachScale)) return false;
         if (wall.Distance * MathF.Max(Vector3.Dot(seek, -wall.Normal), Vector3.Dot(forward, -wall.Normal)) > reach) return false;
         Vector3 n = wall.Normal;
         float facing = MathF.Max(Vector3.Dot(seek, -n), Vector3.Dot(forward, -n));
