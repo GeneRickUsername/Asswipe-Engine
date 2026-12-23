@@ -38,7 +38,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private PuddleRenderPass _puddles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
-    [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private LiveLightPass _live = default!;
     [Dependency] private KeptLightPass _kept = default!;
     [Dependency] private BounceLightSystem _bounce = default!;
     [Dependency] private GraphicsSettingsSystem _settings = default!;
@@ -52,7 +52,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     /// <summary>Gran Turismo tonemapper: max display brightness, contrast, linear start, linear length, black tightness, pedestal.</summary>
     public float TonemapMaxBrightness = 1f, TonemapContrast = 1f, TonemapLinearStart = 0.22f, TonemapLinearLength = 0.4f, TonemapBlack = 1.33f, TonemapPedestal = 0f;
 
-    /// <summary>Ambient where neither the radiance cascades nor the light kept for a space reach.</summary>
+    /// <summary>Ambient where neither the live probes nor the light kept for a space reach.</summary>
     public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
 
     private int _liveFrame;
@@ -88,8 +88,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // Blood running down the bodies (compute; the palettes above are this frame's).
             _bloodFlow.Record(cmd, frameIndex);
 
-            // Clustered light culling (CPU binning for this camera) and radiance cascade ambient (compute, ray queries).
-            // Both feed the lighting pass; the cascades must record outside a rendering pass, so they go here.
+            // Clustered light culling (CPU binning for this camera) and the live light probes (compute, ray queries).
+            // Both feed the lighting pass; the probes must record outside a rendering pass, so they go here.
             uint clusterRegion = _clusters.Build(frameIndex);
             Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             var eye = new Vector3(camView.X, camView.Y, camView.Z);
@@ -97,9 +97,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _kept.Record(cmd, frameIndex, eye, deltaTime, _bounce.Lights, _bounce.Sky, _bounce.OpenSky);
             _timers.Mark(cmd, "Kept light");
             _sinceLive += deltaTime;
-            if (_cascades.FramesRecorded == 0 || ++_liveFrame >= _settings.Current.LiveLightEvery)
+            if (_live.FramesRecorded == 0 || ++_liveFrame >= _settings.Current.LiveLightEvery)
             {
-                _cascades.Record(cmd, frameIndex, eye, _sinceLive, _bounce.Lights, _bounce.Sky);
+                _live.Record(cmd, frameIndex, eye, _sinceLive, _bounce.Sky);
                 (_liveFrame, _sinceLive) = (0, 0f);
             }
             _timers.Mark(cmd, "Live light");
@@ -108,7 +108,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _timers.Mark(cmd, "Sky");
             lightingPush.CameraView.W = _settings.Current.ShadowedLamps;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);
-            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f,
+            lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _live.Enabled && _live.FramesRecorded > 0 ? 1f : 0f,
                 _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
