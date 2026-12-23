@@ -2,9 +2,11 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Components.Machines;
@@ -95,6 +97,19 @@ public static class SpinScenarios
             foreach (var _ in Wait(0.5f)) yield return null;
         }
         Report.Check("gait", strides, steps);
+
+        // Walking costs the same oxygen along the floor whichever way it goes, the spin's own axis included.
+        var limbs = ScenarioApp.Sys<LimbConditionSystem>();
+        float Draw(Vector3 velocity)
+        {
+            player.Get<CombatMovementComponent>().Velocity = velocity;
+            player.Get<CirculationComponent>().LimbDraw = 0f;
+            limbs.Update(1f / 60f);
+            return player.Get<CirculationComponent>().LimbDraw;
+        }
+        float still = Draw(Vector3.Zero), along = Draw(Vector3.Cross(Vector3.UnitY, -In()) * 1.6f), athwart = Draw(Vector3.UnitY * 1.6f);
+        player.Get<CombatMovementComponent>().Velocity = Vector3.Zero;
+        Report.Check("stamina", along > still && MathF.Abs(athwart - along) < 0.01f * along, $"draws {still:0.00000} still, {along:0.00000} along the ring, {athwart:0.00000} across it");
 
         foreach (var _ in Wait(1f)) yield return null;
         float before = Around(), high = 0f;

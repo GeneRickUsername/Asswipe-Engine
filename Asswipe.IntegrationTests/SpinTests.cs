@@ -86,6 +86,8 @@ public sealed class SpinPlayTests(SpinRun fixture) : IClassFixture<SpinRun>
 
     [Fact] public void TheWalkCycleFollowsTheWayWalked() => fixture.Run.Assert("gait");
 
+    [Fact] public void WalkingAcrossTheRingTakesBreathToo() => fixture.Run.Assert("stamina");
+
     [Fact] public void AJumpDrifts() => fixture.Run.Assert("jump");
 
     [Fact] public void TheSkyGoesRound() => fixture.Run.Assert("sky");
