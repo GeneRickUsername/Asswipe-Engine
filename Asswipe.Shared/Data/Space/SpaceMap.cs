@@ -25,7 +25,22 @@ public sealed class SpaceMap(double apart)
     private readonly SortedDictionary<int, Vector3> _pulls = new() { [0] = -Vector3.UnitY };
     private readonly Dictionary<int, TurningFrame> _moving = new();
 
+    /// <summary>Whole planets, which reach further than halfway to the next space.</summary>
+    private readonly Dictionary<int, (Vector3D<double> Center, double Radius)> _worlds = new();
+
     public static int Most => Lattice.Length;
+
+    /// <summary>Everything in a ball belongs to a space, and no other opens where it would be in the way. A radius of 0 ends that.</summary>
+    public void Hold(int slot, in Vector3D<double> center, double radius)
+    {
+        if (radius > 0.0) _worlds[slot] = (center, radius); else _worlds.Remove(slot);
+    }
+
+    private bool Taken(int slot)
+    {
+        foreach (var (other, world) in _worlds) if (other != slot && (Middle(slot) - world.Center).Length < world.Radius + apart * 0.5) return true;
+        return false;
+    }
 
     /// <summary>There is more than the map.</summary>
     public bool Several => _pulls.Count > 1;
@@ -37,7 +52,7 @@ public sealed class SpaceMap(double apart)
     /// <summary>The lowest slot nobody has. -1 when all are taken.</summary>
     public int Free()
     {
-        for (int slot = 1; slot < Most; slot++) if (!_pulls.ContainsKey(slot)) return slot;
+        for (int slot = 1; slot < Most; slot++) if (!_pulls.ContainsKey(slot) && !Taken(slot)) return slot;
         return -1;
     }
 
@@ -49,6 +64,7 @@ public sealed class SpaceMap(double apart)
 
     public void Close(int slot)
     {
+        _worlds.Remove(slot);
         if (slot > 0) _pulls.Remove(slot);
         else _pulls[0] = -Vector3.UnitY;
     }
@@ -76,6 +92,7 @@ public sealed class SpaceMap(double apart)
     public int SlotAt(in Vector3D<double> at)
     {
         if (!Several) return 0;
+        foreach (var (slot, world) in _worlds) if (_pulls.ContainsKey(slot) && (at - world.Center).LengthSquared < world.Radius * world.Radius) return slot;
         int best = 0;
         double nearest = double.MaxValue;
         foreach (int slot in _pulls.Keys)

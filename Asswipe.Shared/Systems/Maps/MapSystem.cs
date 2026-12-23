@@ -6,6 +6,7 @@ using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
@@ -105,22 +106,35 @@ public sealed class MapSystem : EntitySystem
     /// Spawns every entity of <paramref name="doc"/> in uid order and returns them; with <paramref name="mapInit"/>,
     /// <see cref="MapInitEvent"/> is then raised on each.
     /// </summary>
-    public List<Entity> Instantiate(MapDocument doc, string mapId, bool mapInit, Vector3D<double> origin = default, int slot = 0)
+    public List<Entity> Instantiate(MapDocument doc, string mapId, bool mapInit, Vector3D<double> origin = default, int slot = 0, Action<Entity>? dress = null) =>
+        Instantiate(doc, mapId, mapInit, new StampPlace(origin, Quaternion.Identity, 0), slot, own: true, dress);
+
+    /// <summary>Puts a copy of a level somewhere: into a space that is there, or, with <paramref name="own"/>, as the one thing in <paramref name="slot"/>.</summary>
+    /// <param name="dress">Gets the settings entity of its own space before anyone hears of it.</param>
+    public List<Entity> Stamp(MapDocument level, string mapId, bool mapInit, in StampPlace place, int slot, bool own, Action<Entity>? dress = null) =>
+        Instantiate(level, mapId, mapInit, place, slot, own, dress);
+
+    private List<Entity> Instantiate(MapDocument doc, string mapId, bool mapInit, in StampPlace place, int slot, bool own, Action<Entity>? dress)
     {
         var spawned = new List<Entity>();
+        var origin = place.At;
+        bool stamped = place.Stamp != 0;
+        Quaternion? turn = place.Turn.IsIdentity ? null : place.Turn;
 
         foreach (var entry in doc.Entities.OrderBy(e => e.Uid))
         {
-            var e = Proto.SpawnMapEntity(entry, origin);
+            if (stamped && !LevelStamping.Keeps(Proto, entry, own)) continue;
+            var e = Proto.SpawnMapEntity(entry, origin, turn);
             if (e == Entity.Null || !Core.World.IsAlive(e)) { LogWarning($"Map '{mapId}': entity {entry.Uid} has unknown prototype '{entry.Proto}'."); continue; }
             if (e.Has<MapInfoComponent>()) MakeSpace(e, origin, slot);
             else if (slot != 0 && e.Has<PlanetComponent>() && !e.Has<InSpaceComponent>()) AddComponent(e, new InSpaceComponent { Slot = slot });
             if (e.Has<TransformComponent>() && !e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
-            Tag(e, mapId, entry.Uid);
+            Tag(e, mapId, entry.Uid, place.Stamp);
             spawned.Add(e);
         }
 
-        if (spawned.All(e => !e.Has<SpaceComponent>())) spawned.Add(MakeSpace(Proto.SpawnFromPrototype(MapDocument.SettingsPrototype), origin, slot, mapId));
+        if (own && spawned.All(e => !e.Has<SpaceComponent>())) spawned.Add(MakeSpace(Proto.SpawnFromPrototype(MapDocument.SettingsPrototype), origin, slot, mapId, place.Stamp));
+        if (own && dress != null) dress(spawned.First(e => e.Has<SpaceComponent>()));
         _spaces.Look();
         foreach (var e in spawned) EntitySpawned?.Invoke(e);
 
@@ -136,9 +150,9 @@ public sealed class MapSystem : EntitySystem
     }
 
     /// <summary>A map's settings entity stands for the space the map fills.</summary>
-    private Entity MakeSpace(Entity settings, Vector3D<double> origin, int slot, string? mapId = null)
+    private Entity MakeSpace(Entity settings, Vector3D<double> origin, int slot, string? mapId = null, int stamp = 0)
     {
-        if (mapId != null) Tag(settings, mapId, 0);
+        if (mapId != null) Tag(settings, mapId, 0, stamp);
         if (!settings.Has<SpaceComponent>()) AddComponent(settings, new SpaceComponent());
         settings.Get<SpaceComponent>().Slot = slot;
         if (!settings.Has<TransformComponent>()) AddComponent(settings, new TransformComponent());
@@ -156,13 +170,16 @@ public sealed class MapSystem : EntitySystem
         if (string.IsNullOrWhiteSpace(spawn.Prototype)) { LogWarning($"Map '{ev.MapId}': {spawn.Kind} spawn {uid} has no prototype."); return; }
         var t = ent.Owner.Get<TransformComponent>();
         var e = SpawnCharacter(spawn.Prototype, t.Position, YawOf(t.Rotation), playerControlled: false, ev.MapId);
-        if (e != Entity.Null) EntitySpawned?.Invoke(e);
+        if (e == Entity.Null) return;
+        if (ent.Owner.Has<MapEntityComponent>()) e.Get<MapEntityComponent>().Stamp = ent.Owner.Get<MapEntityComponent>().Stamp;
+        EntitySpawned?.Invoke(e);
     }
 
     private static float YawOf(Quaternion rotation)
     {
-        Vector3 f = Vector3.Transform(Vector3.UnitZ, rotation);
-        return MathF.Atan2(f.X, f.Z) * 180f / MathF.PI;
+        // Headings are measured round whichever way is up there: a stamped level can lie anywhere on a planet.
+        Vector3 f = Vector3.Transform(Vector3.UnitZ, rotation), up = Vector3.Transform(Vector3.UnitY, rotation);
+        return (up.Y > 0.999999f ? MathF.Atan2(f.X, f.Z) : CombatMovementSystem.YawOf(up, f)) * 180f / MathF.PI;
     }
 
     // =========================================================================================================
@@ -173,14 +190,15 @@ public sealed class MapSystem : EntitySystem
 
     /// <summary>
     /// The next spawn of <paramref name="kind"/> (round robin across calls for players). Falls back to the map origin
-    /// (2 m up) when the map has none, so a map without spawns is still playable. <paramref name="slot"/> is the space to look in.
+    /// (2 m up) when the map has none, so a map without spawns is still playable. <paramref name="slot"/> is the space to look in,
+    /// and <paramref name="stamp"/> the stamped level: the map's own spawns are never those of a level stamped into it.
     /// </summary>
-    public SpawnSite FindSpawn(SpawnKind kind = SpawnKind.Player, int slot = 0)
+    public SpawnSite FindSpawn(SpawnKind kind = SpawnKind.Player, int slot = 0, int stamp = 0)
     {
         var found = new List<(int Order, SpawnSite Site)>();
         Core.World.Query(in SpawnPoints, (Entity e, ref SpawnPointComponent s, ref TransformComponent t) =>
         {
-            if (s.Kind != kind || _spaces.SlotAt(t.Position) != slot) return;
+            if (s.Kind != kind || (stamp != 0 ? StampOf(e) != stamp : _spaces.SlotAt(t.Position) != slot || slot == 0 && StampOf(e) != 0)) return;
             int order = e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
             found.Add((order, new SpawnSite(t.Position, YawOf(t.Rotation), s.Prototype ?? string.Empty, s.Team)));
         });
@@ -242,18 +260,24 @@ public sealed class MapSystem : EntitySystem
     // Helpers
     // =========================================================================================================
 
-    private void Tag(Entity e, string mapId, int uid)
+    private void Tag(Entity e, string mapId, int uid, int stamp = 0)
     {
-        if (!e.Has<MapEntityComponent>()) AddComponent(e, new MapEntityComponent { MapId = mapId, Uid = uid });
-        else e.Get<MapEntityComponent>() = new MapEntityComponent { MapId = mapId, Uid = uid };
+        var tag = new MapEntityComponent { MapId = mapId, Uid = uid, Stamp = stamp };
+        if (!e.Has<MapEntityComponent>()) AddComponent(e, tag);
+        else e.Get<MapEntityComponent>() = tag;
     }
 
+    /// <summary>The number of the stamp something came with, or 0.</summary>
+    public static int StampOf(Entity e) => e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Stamp : 0;
+
     /// <summary>Moves an entity's Transform (adding one if missing) and marks it dirty.</summary>
-    public void Place(Entity e, Vector3 position, Quaternion rotation, Vector3? scale)
+    public void Place(Entity e, Vector3 position, Quaternion rotation, Vector3? scale) => Place(e, position.ToDouble(), rotation, scale);
+
+    public void Place(Entity e, in Vector3D<double> position, Quaternion rotation, Vector3? scale = null)
     {
         if (!e.Has<TransformComponent>()) AddComponent(e, new TransformComponent());
         ref var t = ref e.Get<TransformComponent>();
-        t.Position = position.ToDouble();
+        t.Position = position;
         t.Rotation = Quaternion.Normalize(rotation);
         if (scale is { } s) t.Scale = s;
         if (!e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());

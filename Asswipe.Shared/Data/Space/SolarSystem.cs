@@ -92,7 +92,7 @@ public sealed class SolarSystem
         Quaternion<double>.Normalize(Turned(body, time) * Level(latitude, longitude));
 
     /// <summary>The same, to the axes of the body, which turn with it.</summary>
-    private static Quaternion<double> Level(double latitude, double longitude) =>
+    public static Quaternion<double> Level(double latitude, double longitude) =>
         Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitY, (longitude + 90.0) * Degree)
         * Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitX, (90.0 - latitude) * Degree);
 
