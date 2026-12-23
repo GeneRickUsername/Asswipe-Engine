@@ -92,6 +92,9 @@
   # Blood and oxygen (CirculationSystem).
   - type: Circulation
     maxBlood: 5
+  # Breathing (BreathingSystem): the air at the head and the lungs decide how much oxygen the blood gets. What a lung
+  # breathes is its kind (Assets/Prototypes/Body/Lungs.yml): give an organ above `lung: <id>` for another than Human.
+  - type: Breathing
   # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). The containers
   # only hold fluids: fluids in one container react, the stomach passes water and nutrients into the bloodstream, and the
   # spinal cavity makes its cerebrospinal fluid back. A container with an organ is attached to that organ and leaks (into

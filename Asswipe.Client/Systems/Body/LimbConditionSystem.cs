@@ -113,6 +113,7 @@ public sealed class LimbConditionSystem : EntitySystem
             draw += c.WalkOxygen * Math.Clamp(speed / walk, 0f, 1f) + c.SprintOxygen * Math.Clamp((speed - walk) / (run - walk), 0f, 1f);
         }
         blood.LimbDraw += draw;
+        if (rig.Has<BreathingComponent>()) rig.Get<BreathingComponent>().Effort += draw * dt;
 
         // What the blood has over the organs' reserve is what the limbs can have.
         float reserve = CirculationSystem.LimbReserve;
@@ -129,6 +130,7 @@ public sealed class LimbConditionSystem : EntitySystem
         if (oxygen <= 0f || !SkeletonHierarchy.IsAlive(rig) || !rig.Has<CirculationComponent>()) return;
         ref var blood = ref rig.Get<CirculationComponent>();
         blood.Saturation = MathF.Max(MathF.Min(blood.Saturation, CirculationSystem.LimbReserve), blood.Saturation - oxygen);
+        if (rig.Has<BreathingComponent>()) rig.Get<BreathingComponent>().Effort += oxygen;
     }
 
     /// <summary>Heals every limb (respawn, editor reset).</summary>

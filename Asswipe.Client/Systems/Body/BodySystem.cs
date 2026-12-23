@@ -132,6 +132,7 @@ public sealed class BodySystem : EntitySystem
                 ShockSensitivity = def.ShockSensitivity >= 0f ? def.ShockSensitivity : OrganDefaults.Shock(def.Kind),
                 PressureSensitivity = def.PressureSensitivity >= 0f ? def.PressureSensitivity : OrganDefaults.Pressure(def.Kind)
             });
+            if (def.Kind == OrganKind.Lung) AddComponent(organ, new LungComponent { Kind = def.Lung });
             _hierarchy.AttachChild(bone, organ);
             spawned.Add(organ);
         }

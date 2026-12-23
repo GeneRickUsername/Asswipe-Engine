@@ -25,6 +25,7 @@ public static class Program
             "weapon-editor-model" => WeaponEditorModelScenarios.Run(),
             "maps" => MapScenarios.Run(),
             "blocks" => BlockScenarios.Run(),
+            "breath" => BreathScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

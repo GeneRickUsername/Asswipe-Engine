@@ -208,6 +208,10 @@ public static class ConditionReadout
         else if (c.Oxygen < 0.6f)
             lines.Add(new("oxygen", $"Low oxygen {Pct(c.Oxygen)}", c.Oxygen < 0.3f ? ConditionSeverity.Critical : ConditionSeverity.Serious));
 
+        if (rig.Has<BreathingComponent>() && rig.Get<BreathingComponent>().AirShare is < 0.9f and var share)
+            lines.Add(share <= 0f ? new("air", "No air to breathe", ConditionSeverity.Critical)
+                : new("air", $"Thin air: a breath gives {Pct(share)}", share < 0.4f ? ConditionSeverity.Serious : ConditionSeverity.Mild));
+
         float fraction = c.BloodFraction;
         if (c.Bleeding >= MinBleed)
         {

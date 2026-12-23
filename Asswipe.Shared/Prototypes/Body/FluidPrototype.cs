@@ -27,6 +27,9 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>kg per litre.</summary>
     public float Density = 1f;
 
+    /// <summary>A gas: litres of it that a litre of blood takes up from air holding it at normal pressure (101 kPa).</summary>
+    public float Solubility;
+
     /// <summary>
     /// How thick (m) it lies on the ground: a puddle of it covers volume / thickness. Runny fluids spread thinner and
     /// wider (water), thick ones stay small (blood).

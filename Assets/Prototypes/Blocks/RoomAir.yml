@@ -8,6 +8,9 @@
 #   equal             neighbours this close (share of standard pressure) are left alone
 #   standardPressure  kPa at which 1 m3 holds 1,000 litres
 #   sameAsOutside     air next to a hole this close to the outside air (share of standard pressure) becomes outside
+#   temperature       degrees Celsius in every room, until rooms hold heat
+#   breathScale       how many times faster than real people use up a room's air
+#   tellStep          a client hears about the air it breathes when a gas has changed this much (kPa)
 #   breathable        the air rooms start with: fluid id -> share
 - type: roomAir
   id: Default
@@ -20,4 +23,7 @@
   equal: 0.0001
   standardPressure: 101.325
   sameAsOutside: 0.005
+  temperature: 15
+  breathScale: 10
+  tellStep: 0.2
   breathable: { Nitrogen: 0.79, Oxygen: 0.21 }

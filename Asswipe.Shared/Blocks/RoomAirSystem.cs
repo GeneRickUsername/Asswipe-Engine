@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Atmosphere;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Engine;
@@ -29,7 +30,7 @@ public sealed class RoomAirSystem : EntitySystem
         foreach (var e in _scratch)
         {
             float pressure = e.Get<BlockAirComponent>().StartPressure;
-            AddComponent(e, new AirMapComponent { Map = new AirMap(e.Get<BlockGridComponent>().Grid, Core.Blocks, volume => Air(volume, pressure)) });
+            AddComponent(e, new AirMapComponent { Map = new AirMap(e.Get<BlockGridComponent>().Grid, Core.Blocks, volume => Fill(volume, pressure)) });
         }
 
         float step = MathF.Max(Settings.StepSeconds, 0.01f);
@@ -37,7 +38,7 @@ public sealed class RoomAirSystem : EntitySystem
         {
             for (zones.Waiting += deltaTime; zones.Waiting >= step; zones.Waiting -= step)
             {
-                AirFlow.Step(zones.Map, Settings, Air(1.0, air.OutsidePressure), step, zones.Backwards);
+                AirFlow.Step(zones.Map, Settings, Fill(1.0, air.OutsidePressure), step, zones.Backwards);
                 zones.Backwards = !zones.Backwards;
             }
         });
@@ -47,7 +48,7 @@ public sealed class RoomAirSystem : EntitySystem
     public void OnBlockChanged(Entity<AirMapComponent> ent, ref BlockChangedEvent ev)
     {
         float pressure = ent.Owner.Get<BlockAirComponent>().OutsidePressure;
-        ent.Comp.Map.Changed(ev.Cell, ev.Before, volume => Air(volume, pressure));
+        ent.Comp.Map.Changed(ev.Cell, ev.Before, volume => Fill(volume, pressure));
     }
 
     /// <summary>The air at a world point, or null outside.</summary>
@@ -55,6 +56,10 @@ public sealed class RoomAirSystem : EntitySystem
 
     /// <summary>The room a world point is in, or null outside.</summary>
     public Room? RoomAt(Vector3 point) => At(point, (map, cell) => map.RoomAt(cell));
+
+    /// <summary>What a zone's air is like.</summary>
+    public Air AirIn(AirZone zone) =>
+        Atmosphere.Air.Of((float)zone.Pressure(Settings.StandardPressure), Settings.Temperature, zone.Gas.Litres.ToDictionary(g => g.Key, g => (float)g.Value));
 
     private T? At<T>(Vector3 point, Func<AirMap, BlockCell, T?> read) where T : class
     {
@@ -64,5 +69,5 @@ public sealed class RoomAirSystem : EntitySystem
         return found;
     }
 
-    private GasMix Air(double volume, float pressure) => GasMix.Filling(volume, Settings.Breathable, pressure, Settings.StandardPressure);
+    private GasMix Fill(double volume, float pressure) => GasMix.Filling(volume, Settings.Breathable, pressure, Settings.StandardPressure);
 }

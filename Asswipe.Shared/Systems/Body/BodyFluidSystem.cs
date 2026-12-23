@@ -162,7 +162,8 @@ public sealed class BodyFluidSystem : EntitySystem
     private void OnOrganIntegrity(Entity<OrganComponent> ent, ref FluidContainerIntegrityEvent ev) =>
         ev.Integrity = MathF.Min(ev.Integrity, ent.Comp.Function);
 
-    internal static IReadOnlyList<Entity> Organs(Entity e) =>
+    /// <summary>The body's organ entities; none until they are spawned.</summary>
+    public static IReadOnlyList<Entity> Organs(Entity e) =>
         e.Has<BodyComponent>() ? (IReadOnlyList<Entity>?)e.Get<BodyComponent>().OrganEntities ?? Array.Empty<Entity>() : Array.Empty<Entity>();
 
     // =========================================================================================================
