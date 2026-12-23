@@ -90,6 +90,7 @@ public sealed class WallRunMovementSystem : EntitySystem
         move.Mode = MovementMode.WallRun;
         move.WallNormal = normal;
         move.WallRunTime = 0f;
+        move.WallHold = 1f;
         Vector3 tangent = hVel - normal * Vector3.Dot(hVel, normal);
         float upFromRun = MathF.Min(into * move.WallRunRedirect, move.WallClimbSpeed);
         vUp = MathF.Max(Math.Clamp(vUp, cfg.MinKickUp, cfg.MaxKickUp), upFromRun); // at least a little lift, like a kick off the wall
