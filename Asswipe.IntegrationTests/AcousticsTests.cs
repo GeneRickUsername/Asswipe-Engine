@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Client.Audio.Acoustics;
+using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Prototypes.Audio;
 using Xunit;
 
@@ -43,6 +44,34 @@ public sealed class AcousticsTests
         Assert.Equal(Vector3.Zero, heard.Reverb);
         Assert.Equal(Vector3.Zero, fan.Room.DecayTime);
         Assert.Equal(1f, fan.Room.Openness);
+    }
+
+    [Fact]
+    public void AWormholeIsHeardFromItsMouth()
+    {
+        var hole = new Wormhole(new WormholeEnd(new(10, 0, 0), Quaternion.Identity), new WormholeEnd(new(1000, 0, 0), Quaternion.Identity), 3.0);
+        var settings = new AcousticsPrototype();
+        SourceAcoustics Hear(BoxScene scene, Vector3 source)
+        {
+            var fan = new ListenerFan(settings);
+            fan.Update(scene, Vector3.Zero);
+            var result = new SourceAcoustics();
+            new AcousticSolver(settings).Solve(scene, fan, Vector3.Zero, source, SoundRoute.Find([hole, hole.Back], Vector3.Zero, source, 1f), 1f, 0f, result);
+            return result;
+        }
+
+        // 7 m to the mouth and 5 m past the other one sounds 35.3 m away, but arrives after 12 m.
+        var path = Assert.Single(Hear(new BoxScene(), new Vector3(1000f, 0f, 8f)).Paths);
+        Assert.InRange(path.Gain.X, 0.9f / 35.34f, 1f / 35.33f);
+        Assert.Equal(12f, path.Length, 0.3f);
+        Assert.True(path.Direction.X > 0.99f);
+
+        // A wall on the other side muffles it, one on this side too.
+        var behind = Hear(new BoxScene().Add(new Vector3(1000f, 0f, 5.5f), new Vector3(60f, 60f, 0.4f), Hard), new Vector3(1000f, 0f, 8f));
+        Assert.True(behind.Occluded);
+        Assert.InRange(Direct(behind).Gain.X / path.Gain.X, 0.09f, 0.12f);
+        var before = Hear(new BoxScene().Add(new Vector3(4f, 0f, 0f), new Vector3(0.4f, 60f, 60f), Hard), new Vector3(1000f, 0f, 8f));
+        Assert.InRange(Direct(before).Gain.X / path.Gain.X, 0.09f, 0.12f);
     }
 
     [Fact]

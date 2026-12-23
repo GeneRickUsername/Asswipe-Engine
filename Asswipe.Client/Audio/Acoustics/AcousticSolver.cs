@@ -43,6 +43,27 @@ public sealed class AcousticSolver
         _echoes.Solve(scene, fan.Planes, listener, source, referenceDistance, result.Paths);
     }
 
+    /// <summary>Solves a sound that may come through a wormhole: like the mouth itself making the sound, and what is lost on the other side on top.</summary>
+    public void Solve(IAcousticScene scene, ListenerFan fan, Vector3 listener, Vector3 source, in SoundRoute route, float referenceDistance, float elapsed, SourceAcoustics result)
+    {
+        result.Take(route);
+        Solve(scene, fan, listener, route.From, route.Reference, elapsed, result);
+        if (route.Hole == null) return;
+        // Only what stands in the way counts here: the distance is in the scale already.
+        var there = _obstruction.Solve(scene, route.Exit, source, referenceDistance, out bool blocked);
+        float far = Vector3.Distance(route.Exit, source);
+        Vector3 kept = there.Gain * (route.Scale * MathF.Max(far, referenceDistance) / referenceDistance);
+        for (int i = 0; i < result.Paths.Count; i++)
+        {
+            var path = result.Paths[i];
+            path.Gain *= kept;
+            path.Length += there.Length;
+            result.Paths[i] = path;
+        }
+        result.Reverb *= kept;
+        result.Occluded |= blocked;
+    }
+
     /// <summary>
     /// Sums the light a surface would throw at the listener if the source were a lamp: each bounce that sees the source
     /// passes on throughput * cos / distance^2, averaged over the directions looked in (the 4 is 4 pi of directions times

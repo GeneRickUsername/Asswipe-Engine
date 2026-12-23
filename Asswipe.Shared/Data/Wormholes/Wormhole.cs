@@ -61,6 +61,22 @@ public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double
     /// this one: a mouth makes everything behind it smaller.</summary>
     public double Seems(double before, double after) => before + after + 2.0 * before * after / Radius;
 
+    /// <summary>How far away something seems, straight or through the one mouth that brings it nearest.</summary>
+    public static double Apparent(IReadOnlyList<Wormhole> holes, in Vector3D<double> from, in Vector3D<double> to, out Wormhole? through)
+    {
+        double nearest = (to - from).Length;
+        through = null;
+        for (int i = 0; i < holes.Count; i++)
+        {
+            var hole = holes[i];
+            double before = Math.Max(0.0, (from - hole.Near.Center).Length - hole.Radius);
+            if (before >= nearest) continue;
+            double seems = hole.Seems(before, Math.Max(0.0, (to - hole.Far.Center).Length - hole.Radius));
+            if (seems < nearest) (nearest, through) = (seems, hole);
+        }
+        return nearest;
+    }
+
     /// <summary>How far past the far mouth something can be to seem no more than <paramref name="far"/> away. Below 0 when the mouth itself
     /// is further than that.</summary>
     public double Reach(double far, double before) => (far - before) / (1.0 + 2.0 * before / Radius);

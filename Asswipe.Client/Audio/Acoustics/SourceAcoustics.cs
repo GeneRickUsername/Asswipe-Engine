@@ -18,6 +18,15 @@ public sealed class SourceAcoustics
     internal Vector3 ScatteredEnergy, ReverbEnergy, ScatteredDirection;
     internal float ScatteredLength;
 
+    /// <summary>The way it takes; another one starts the averages anew.</summary>
+    public SoundRoute Route { get; private set; }
+
+    internal void Take(in SoundRoute route)
+    {
+        if (Route.Hole?.Near.Center != route.Hole?.Near.Center) Primed = false;
+        Route = route;
+    }
+
     /// <summary>The loudest path's middle band.</summary>
     public float Loudness
     {

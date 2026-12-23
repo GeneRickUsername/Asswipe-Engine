@@ -11,6 +11,8 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Audio;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Audio;
+using Asswipe.Shared.Data.Wormholes;
+using Asswipe.Shared.Systems.Wormholes;
 using Asswipe.Shared.YAML;
 using Silk.NET.Maths;
 
@@ -30,6 +32,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     [Dependency] private AcousticSurfaceSystem _scene = default!;
     [Dependency] private CameraSystem _camera = default!;
     [Dependency] private AudioSettingsSystem _options = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 50;
@@ -108,7 +111,8 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     public bool IsPlaying(ActiveSound sound) => Mixer.IsPlaying(sound.Voice);
 
     /// <summary>Whether a sound at this spot would be close enough to play.</summary>
-    public bool InRange(Vector3 position, SoundPrototype sound) => Vector3.Distance(position, _listener) < sound.MaxDistance;
+    public bool InRange(Vector3 position, SoundPrototype sound) =>
+        Wormhole.Apparent(_wormholes.Open, _listener.ToDouble(), position.ToDouble(), out _) < sound.MaxDistance;
 
     public static Vector3 PositionOf(Entity entity) => SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation().ToFloat();
 
@@ -198,14 +202,15 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     private void Solve(AcousticSolver solver, ActiveSound sound)
     {
-        solver.Solve(_scene, _fan, _listener, sound.Position, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
+        var route = SoundRoute.Find(_wormholes.Open, _listener, sound.Position, MathF.Max(sound.Sound.ReferenceDistance, 0.01f));
+        solver.Solve(_scene, _fan, _listener, sound.Position, route, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
         sound.SolvedAt = _time;
     }
 
     private void Place(ActiveSound sound)
     {
         float range = MathF.Max(sound.Sound.MaxDistance, 0.1f);
-        float fade = Math.Clamp((range - Vector3.Distance(sound.Position, _listener)) / (range * RangeFade), 0f, 1f);
+        float fade = Math.Clamp((range - (float)Wormhole.Apparent(_wormholes.Open, _listener.ToDouble(), sound.Position.ToDouble(), out _)) / (range * RangeFade), 0f, 1f);
         float volume = sound.IsSpeech ? _options.Current.Voices : _options.Current.Effects;
         EarPlacement.Place(sound.Acoustics, _fan.Room, _forward, _right, fade * volume, _settings, _mix);
     }
