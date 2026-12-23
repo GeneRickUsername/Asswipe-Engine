@@ -121,6 +121,9 @@ public sealed class WoundList(WoundHealingPrototype rules, Func<string, WoundPro
         return healed;
     }
 
+    /// <summary>Takes away the wounds that a limb has: all of them, or those of one kind.</summary>
+    public void Remove(Limb limb, string? kind = null) => _all.RemoveAll(w => w.Limb == limb && (kind == null || w.Type.ID == kind));
+
     public void Clear()
     {
         _all.Clear();

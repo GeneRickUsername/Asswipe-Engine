@@ -17,13 +17,21 @@ public sealed class SurgeryStepPrototype : IPrototype
     public SurgeryDeed Does;
     public MedicBranch Branch;
 
-    /// <summary>The kinds of wound it is for. Unused by <see cref="SurgeryDeed.CutOpen"/>, which needs none.</summary>
+    /// <summary>The kinds of wound it is for. Empty: it isn't about a wound.</summary>
     public List<string> Wounds = [];
     /// <summary>Bones (without their side) it is for. Empty: all.</summary>
     public List<string> Bones = [];
     /// <summary>How the wound has to be. Null: either way.</summary>
     public WoundLayer? Layer;
     public bool? Stuck, Dirty, Set;
+
+    /// <summary>How the arm has to be, for steps about one. Null: either way.</summary>
+    public ArmState? Arm;
+    public bool? Tied, Machine;
+    /// <summary>It puts the loose part in hand into the body.</summary>
+    public bool PutsPart;
+    /// <summary>The workmanship rules it is rolled by. Empty: those of medicine.</summary>
+    public string Workmanship = string.Empty;
 
     /// <summary>What it uses up, or else what it asks of the tool.</summary>
     public Dictionary<string, int> Uses = new();
@@ -44,7 +52,7 @@ public sealed class SurgeryStepPrototype : IPrototype
     public float Mends;
 
     public bool Fits(Wound wound) =>
-        Does != SurgeryDeed.CutOpen && !wound.Shut && Wounds.Contains(wound.Type.ID) && FitsBone(wound.Bone)
+        !wound.Shut && Wounds.Contains(wound.Type.ID) && FitsBone(wound.Bone)
         && (Layer ?? wound.Layer) == wound.Layer && (Stuck ?? wound.Stuck.Count > 0) == wound.Stuck.Count > 0 && (Set ?? wound.Set) == wound.Set;
 
     public bool FitsBone(string bone) => Bones.Count == 0 || Bones.Contains(LimbConditionComponent.WithoutSide(bone));

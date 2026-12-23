@@ -18,6 +18,15 @@
   dirt: 0.1
 
 - type: wound
+  id: Stump
+  name: stump
+  from: Hacking
+  chance: 0
+  open: true
+  heals: false
+  depthPerDamage: 0.002
+
+- type: wound
   id: Bruise
   name: bruise
   from: Crushing

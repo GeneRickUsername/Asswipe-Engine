@@ -78,10 +78,13 @@ public sealed class SurgeryInputSystem : EntitySystem
         if (!HandsSystem.Valid(hand)) return null;
         var held = HandsSystem.Held(hand);
         var from = player.Get<TransformComponent>().Position + new Vector3D<double>(0, Shoulders, 0);
-        if (_damage.Raycast(eye, dir, Far, out var hit, player) && (hit.Point - from).Length <= _surgery.Rules.Reach) return At(player, held, hit);
+        if (_damage.Raycast(eye, dir, Far, out var hit, player, boneFilter: Anything) && (hit.Point - from).Length <= _surgery.Rules.Reach) return At(player, held, hit);
         // An arm can't work on itself.
-        return _damage.Raycast(eye, dir, Far, out hit) && hit.Target == player && WoundReach.HandsFor(player, hit.Bone) != ClutchHands.None ? At(player, held, hit) : null;
+        return _damage.Raycast(eye, dir, Far, out hit, boneFilter: Anything) && hit.Target == player && WoundReach.HandsFor(player, hit.Bone) != ClutchHands.None ? At(player, held, hit) : null;
     }
+
+    /// <summary>Where an arm is gone, too: a new one can go there.</summary>
+    private static bool Anything(string bone) => true;
 
     private SurgeryAim? At(Entity player, Entity held, in CharacterRayHit hit) => _surgery.Find(player, held, hit.Target, hit.Bone, hit.Point.ToFloat(), hit.Normal);
 

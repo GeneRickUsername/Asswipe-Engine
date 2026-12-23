@@ -110,3 +110,18 @@ entities:
   - uid: 20
     components:
     - { type: Transform, position: [2.0, 0.1, 1.9] }
+- proto: MachineArm
+  entities:
+  - uid: 21
+    components:
+    - { type: Transform, position: [0.8, 0.1, 2.6] }
+- proto: MachineHeart
+  entities:
+  - uid: 22
+    components:
+    - { type: Transform, position: [1.4, 0.1, 2.6] }
+- proto: Battery
+  entities:
+  - uid: 23
+    components:
+    - { type: Transform, position: [2.0, 0.1, 2.6] }

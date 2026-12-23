@@ -23,6 +23,8 @@ public struct LimbConditionComponent : IComponent
 
     /// <summary>What each limb's wounds add up to. WoundWork changes the wounds and then these.</summary>
     [YamlIgnore] public float ArmL, ArmR, LegL, LegR;
+    /// <summary>What the arms themselves can do, before their wounds: 1 for one's own, 0 for one that is gone. ArmSystem sets it.</summary>
+    [YamlIgnore] public float WorksL = 1f, WorksR = 1f;
     /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
     [YamlIgnore] public float MotorGain = 1f;
     /// <summary>
@@ -60,11 +62,13 @@ public struct LimbConditionComponent : IComponent
         }
     }
 
-    /// <summary>How well a limb works, 1 whole .. <see cref="MinFunction"/>.</summary>
+    /// <summary>How well a limb works, 1 whole .. <see cref="MinFunction"/>, and 0 for an arm that is gone or has no power.</summary>
     public readonly float Function(Limb limb)
     {
+        float works = limb switch { Limb.ArmL => WorksL, Limb.ArmR => WorksR, _ => 1f };
+        if (works <= 0f) return 0f;
         float share = Math.Clamp(Damage(limb) / MathF.Max(1f, MaxDamage), 0f, 1f);
-        return MathF.Max(MinFunction, 1f - MathF.Sqrt(share) * (1f - MinFunction));
+        return MathF.Max(MinFunction, 1f - MathF.Sqrt(share) * (1f - MinFunction)) * works;
     }
 
     /// <summary>What a limb can do: how whole it is times how much oxygen the blood gives it.</summary>

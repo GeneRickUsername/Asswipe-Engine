@@ -215,7 +215,7 @@ public sealed class BodyFluidSystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
             var oc = o.Get<OrganComponent>();
-            if (!oc.Destroyed && oc.Health < oc.MaxHealth) hurt++;
+            if (oc is { Destroyed: false, Machine: false } && oc.Health < oc.MaxHealth) hurt++;
         }
         if (hurt == 0) return;
 
@@ -225,7 +225,7 @@ public sealed class BodyFluidSystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(o) || !o.Has<OrganComponent>()) continue;
             ref var oc = ref o.Get<OrganComponent>();
-            if (oc.Destroyed || oc.Health >= oc.MaxHealth) continue;
+            if (oc.Destroyed || oc.Machine || oc.Health >= oc.MaxHealth) continue;
             float add = MathF.Min(each, oc.MaxHealth - oc.Health);
             oc.Health += add;
             healed += add;

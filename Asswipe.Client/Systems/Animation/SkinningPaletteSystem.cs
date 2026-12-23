@@ -2,8 +2,11 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
+using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Body;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Animation;
@@ -95,6 +98,8 @@ public sealed class SkinningPaletteSystem : EntitySystem
             ? skeleton.GlobalInverseTransform
             : Matrix4x4.Identity;
 
+        HideArm(entity, Limb.ArmL);
+        HideArm(entity, Limb.ArmR);
         for (int i = 0; i < count; i++)
         {
             if (!_filled[i])
@@ -118,6 +123,23 @@ public sealed class SkinningPaletteSystem : EntitySystem
             LogWarning($"Entity #{entity.Id}: {missing} palette slots without a live bone and {nonFinite} non-finite bone matrices (using identity).");
 
         return true;
+    }
+
+    /// <summary>An arm that is gone shrinks to a point at its shoulder.</summary>
+    private void HideArm(Entity rig, Limb limb)
+    {
+        if (ArmSystem.StateOf(rig, limb) != ArmState.Gone) return;
+        var bones = SkeletonHierarchy.BoneMap(rig);
+        if (!bones.TryGetValue(limb == Limb.ArmL ? "upper_arm.L" : "upper_arm.R", out var shoulder) || !Filled(shoulder, out uint at)) return;
+        var stump = Matrix4X4.CreateScale(1e-4) * _boneModel[at];
+        foreach (var (name, bone) in bones)
+            if (LimbConditionComponent.LimbOf(name) == limb && Filled(bone, out uint index)) _boneModel[index] = stump;
+    }
+
+    private bool Filled(Entity bone, out uint index)
+    {
+        index = SkeletonHierarchy.IsAlive(bone) && bone.Has<BoneComponent>() ? bone.Get<BoneComponent>().BoneIndex : uint.MaxValue;
+        return index < _filled.Length && _filled[index];
     }
 
     private static bool NeedsBoneTableRebuild(in SkeletonComponent skeleton)
