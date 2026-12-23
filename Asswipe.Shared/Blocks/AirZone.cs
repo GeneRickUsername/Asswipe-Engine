@@ -1,0 +1,61 @@
+namespace Asswipe.Shared.Blocks;
+
+/// <summary>
+/// Air cells merged into one, with one mix of gas: the cells of a <see cref="AirMap.TileSize"/> m tile that air moves
+/// between freely. Gas flows from zone to zone, so it takes time to cross a big room.
+/// </summary>
+public sealed class AirZone
+{
+    internal AirZone(int id, HashSet<BlockCell> cells, GasMix gas)
+    {
+        Id = id;
+        Cells = cells;
+        Gas = gas;
+    }
+
+    public int Id { get; }
+    public IReadOnlySet<BlockCell> Cells { get; }
+    public GasMix Gas { get; }
+
+    /// <summary>m^3: every cell that holds air is one.</summary>
+    public int Volume => Cells.Count;
+
+    /// <summary>It is open to outside through a missing block. An open door is not a hole.</summary>
+    public bool Holed { get; internal set; }
+
+    /// <summary>kPa.</summary>
+    public double Pressure(double standardPressure) => Gas.Total / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+
+    /// <summary>What one gas adds to the pressure (kPa).</summary>
+    public double Pressure(string gas, double standardPressure) => Gas[gas] / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+}
+
+/// <summary>Where air passes between two zones, or a zone and outside.</summary>
+public sealed class AirOpening
+{
+    internal AirOpening(int a, int b) { A = a; B = b; }
+
+    public int A { get; }
+    /// <summary>The other zone, or <see cref="AirMap.Outside"/>.</summary>
+    public int B { get; }
+    /// <summary>m^2: one for each cell side air can pass.</summary>
+    public int Area { get; internal set; }
+    /// <summary>Only open doors: the two sides are different rooms.</summary>
+    public bool Doorway { get; internal set; } = true;
+
+    /// <summary>The gas on both sides (<see cref="GasMix.Version"/>) when they were last found equal: nothing to do until it changes.</summary>
+    internal (int A, int B) EqualAt = (-1, -1);
+}
+
+/// <summary>Zones joined without a door between them: what a person would call a room.</summary>
+public sealed class Room
+{
+    internal Room(List<AirZone> zones) { Zones = zones; }
+
+    public IReadOnlyList<AirZone> Zones { get; }
+    public int Volume => Zones.Sum(z => z.Volume);
+    public bool Holed => Zones.Any(z => z.Holed);
+    public double Litres => Zones.Sum(z => z.Gas.Total);
+    /// <summary>Average pressure (kPa).</summary>
+    public double Pressure(double standardPressure) => Litres / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+}

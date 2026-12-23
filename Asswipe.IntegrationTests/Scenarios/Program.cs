@@ -24,6 +24,7 @@ public static class Program
             "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),
             "weapon-editor-model" => WeaponEditorModelScenarios.Run(),
             "maps" => MapScenarios.Run(),
+            "blocks" => BlockScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

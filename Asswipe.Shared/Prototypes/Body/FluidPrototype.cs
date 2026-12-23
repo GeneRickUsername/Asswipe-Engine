@@ -18,6 +18,9 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>Shown in readouts.</summary>
     public string Name = string.Empty;
 
+    /// <summary>Liquid, gas or powder. A gas is counted in the litres it fills at normal pressure (101 kPa).</summary>
+    public SubstanceState State = SubstanceState.Liquid;
+
     /// <summary>RGBA, for whoever draws it (spills, UI).</summary>
     public Vector4 Color = new(1f, 1f, 1f, 1f);
 
