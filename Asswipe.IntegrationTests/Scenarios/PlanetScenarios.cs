@@ -14,6 +14,7 @@ using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Movement;
@@ -126,12 +127,20 @@ public static class PlanetScenarios
                     double nearest = tree.Visible.Min(v => (v.Middle - there * (v.Middle.Length / there.Length)).Length);
                     Report.Check("behind", sight is { } s && s.Hole == into && tree.Settled && nearest < finest && tree.Visible.Count < 2000, $"looks through {sight != null}, finest ground {nearest:0} m from the far mouth, {finest:0} m wide, {tree.Visible.Count} patches");
                 }
-                bool crossed = false;
+                bool crossed = false, inThroat = false;
+                double strays = 0;
                 double off = 0;
                 float lean = 1f;
-                for (float t = 0; t < 5f && !crossed; t += ScenarioApp.LastDelta)
+                for (float t = 0; t < 8f && !crossed; t += ScenarioApp.LastDelta)
                 {
-                    player.Get<CombatMovementComponent>().Velocity = -front * 4f;
+                    var on = -front;
+                    if (holes.ThroatAt(player.Get<TransformComponent>().Position) is not null)
+                    {
+                        on = Vector3.Normalize((WormholeThroat.PointAt(into, new ThroatPlace(0, 0, 1)) - WormholeThroat.PointAt(into, default)).ToFloat());
+                        inThroat = true;
+                        strays = Math.Max(strays, Math.Abs(WormholeThroat.At(into, player.Get<TransformComponent>().Position).Up));
+                    }
+                    player.Get<CombatMovementComponent>().Velocity = on * 4f;
                     yield return null;
                     crossed = (player.Get<TransformComponent>().Position - into.Far.Center).Length < 100;
                 }
@@ -142,7 +151,7 @@ public static class PlanetScenarios
                     off = Math.Max(off, Math.Abs(ground.Over(at)));
                     lean = MathF.Min(lean, Vector3.Dot(CombatMovementSystem.UpOf(player), Up(at)));
                 }
-                Report.Check(name, crossed && off < 0.4 && lean > 0.99f && Stands(), $"crossed {crossed}, at most {off:0.00} m off the ground, up at least {lean:0.000}; {How()}");
+                Report.Check(name, crossed && inThroat && strays < 0.3 && off < 0.4 && lean > 0.99f && Stands(), $"crossed {crossed}, by a throat {inThroat}, there at most {strays:0.00} m off its floor, at most {off:0.00} m off the ground, up at least {lean:0.000}; {How()}");
             }
         }
 

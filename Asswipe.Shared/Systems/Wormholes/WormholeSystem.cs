@@ -15,8 +15,8 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Wormholes;
 
 /// <summary>
-/// Knows the wormholes that are open, and takes whoever walks into a mouth to its throat, and from there to the other side: by their feet (<see cref="Wormhole.Takes"/>), so that people on
-/// level ground stay upright. Client and server do the same with the same numbers. Runs right after everyone has moved.
+/// Knows the wormholes that are open, and takes whoever walks into a mouth (<see cref="Wormhole.Takes"/>) to its throat, and from there to the other side,
+/// so that people on level ground stay upright. Client and server do the same with the same numbers. Runs right after everyone has moved.
 /// </summary>
 public sealed class WormholeSystem : EntitySystem
 {
@@ -63,9 +63,9 @@ public sealed class WormholeSystem : EntitySystem
     private static Vector3D<double> Next(in Wormhole hole, in Vector3D<double> point, out Quaternion turn)
     {
         if (!hole.HasThroat) return hole.Carry(point, out turn);
-        if (hole.Holds(point)) return WormholeThroat.Into(hole, point, out turn);
+        if (hole.Takes(point)) return WormholeThroat.Enter(hole, point, out turn);
         var place = WormholeThroat.At(hole, point);
-        if (place.Depth < 0.0) return WormholeThroat.Out(hole, point, out turn);
+        if (place.Depth < 0.0) return WormholeThroat.Leave(hole, point, out turn);
         turn = Quaternion.Identity;
         return Around(hole, place);
     }
@@ -108,11 +108,11 @@ public sealed class WormholeSystem : EntitySystem
         {
             if (WormholeThroat.Holds(hole, point))
             {
-                Try(WormholeThroat.Out(hole, point, out _), reference);
+                Try(WormholeThroat.Leave(hole, point, out _), reference);
                 Try(Around(hole, WormholeThroat.At(hole, point)), reference);
             }
             else if ((point - hole.Near.Center).LengthSquared <= hole.Radius * hole.Radius * 4.0)
-                Try(hole.HasThroat ? WormholeThroat.Into(hole, point, out _) : hole.Carry(point, out _), reference);
+                Try(hole.HasThroat ? WormholeThroat.Enter(hole, point, out _) : hole.Carry(point, out _), reference);
         }
         return best;
     }
@@ -133,7 +133,7 @@ public sealed class WormholeSystem : EntitySystem
         {
             var at = who.Get<TransformComponent>().Position;
             var place = WormholeThroat.At(side, at) with { Depth = -Seam };
-            _spaces.Cross(who, WormholeThroat.Out(side, WormholeThroat.PointAt(side, place), out var turn), turn);
+            _spaces.Cross(who, WormholeThroat.Leave(side, WormholeThroat.PointAt(side, place), out var turn), turn);
         }
     }
 }

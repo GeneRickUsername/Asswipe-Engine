@@ -109,12 +109,11 @@ public sealed class WormholeMachineSystem : EntitySystem
         _held.Add(b.Host);
     }
 
-    /// <summary>Makes the throat: a floor in a space of its own, and light from both ends. When every space is taken, or the mouths
-    /// are raised, they touch.</summary>
+    /// <summary>Makes the throat: a floor in a space of its own, and light from both ends. When every space is taken the two mouths touch.</summary>
     private Wormhole Lead(in Wormhole hole, float length)
     {
         _spaces.Look();
-        if (length <= 0f || hole.Raise != 0.0 || _spaces.Map.Free() is var slot && slot < 0) return hole;
+        if (length <= 0f || _spaces.Map.Free() is var slot && slot < 0) return hole;
         var led = hole with { Length = length, Throat = _spaces.Map.Middle(slot) };
         Vector3D<double> front = Outside(hole.Near, hole.Radius), back = Outside(hole.Far, hole.Radius);
         var floor = Proto.SpawnFromPrototype(Throat);

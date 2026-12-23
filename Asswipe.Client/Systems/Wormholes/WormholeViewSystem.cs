@@ -85,7 +85,7 @@ public sealed class WormholeViewSystem : EntitySystem
         foreach (var hole in _wormholes.Open)
         {
             // It draws in as the player gets to a mouth with a throat, to go in right behind them.
-            double off = (feet - hole.Near.Center).Length - hole.Radius;
+            double off = hole.Before(feet);
             if (hole.HasThroat && off < _wormholes.Rules.CameraNear) length = Math.Min(length, Math.Max(gap, off * _wormholes.Rules.CameraFollow));
             var wide = hole with { Radius = hole.Radius + gap };
             if (!wide.Meets(from, way.ToFloat(), out double at) || at >= length) continue;

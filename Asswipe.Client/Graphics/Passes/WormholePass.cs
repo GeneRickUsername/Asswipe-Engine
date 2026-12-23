@@ -212,7 +212,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         gpu.Throat = new Vector4((float)hole.Length, sight.Inside ? 1f : 0f, !sight.Inside && sight.Views.Count > 1 ? 1f : 0f, sight.Look.FadeAfter);
         gpu.Eye = new Vector4((float)sight.Eye.Side, (float)sight.Eye.Up, (float)sight.Eye.Depth, hole.Flipped ? -1f : 1f);
         gpu.FloorLook = new Vector4(sight.Look.FloorGlow, MathF.Max(sight.Look.FloorLines, 0.01f));
-        gpu.FloorShine = new Vector4(sight.Look.FloorShine, 0f, 0f, 0f);
+        gpu.FloorShine = new Vector4(sight.Look.FloorShine, (float)WormholeThroat.Sunk(hole), 0f, 0f);
         _holes.GetMappedSpan<GpuHole>()[(int)(frame % _regions)] = gpu;
     }
 

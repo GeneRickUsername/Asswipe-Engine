@@ -25,7 +25,7 @@ struct Hole {
     vec4 throat;    // its length, 0 none; 1 when the camera is in it; 1 when someone is and it has views; radians until light fades
     vec4 eye;       // the camera in the throat, else its second capture point: to the right, up, deep (WormholeThroat.cs); w -1 when seen from its back
     vec4 floorLook; // rgb glow of its lines, w how far apart they are
-    vec4 floorShine;// x what the floor gives back
+    vec4 floorShine;// x what the floor gives back, y how far under the ball's equator it is (radians)
 };
 layout(std430, set = 0, binding = 7) readonly buffer Holes { Hole holes[]; };
 layout(push_constant) uniform Push { ivec4 at; } pc; // x which of holes
