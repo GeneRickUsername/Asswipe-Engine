@@ -12,6 +12,7 @@ using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Extensions;
 using Silk.NET.Maths;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Client.Systems.Animation;
 
 namespace Asswipe.Client.Systems.IK;
@@ -302,13 +303,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
         if (loco.Limbs == null || loco.Limbs.Count == 0)
             return;
 
-        // Stride direction: the way we move, flipped to the facing side when backstepping. Together with the phase running
-        // backwards this keeps every foot target continuous when the character reverses (stride sign x phase direction).
-        Vector3 flatMove = new(loco.MoveDirection.X, 0f, loco.MoveDirection.Z);
-        Vector3 moveDir = flatMove.LengthSquared() > 1e-6f ? Vector3.Normalize(flatMove) : Vector3.UnitZ;
-        if (loco.Reverse) moveDir = -moveDir;
-        Vector3 rightDir = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, moveDir));
-
         // Fresh world transform of the rig, kept in double.
         Matrix4X4<double> rootWorld = SkeletonHierarchy.ComputeWorldMatrix(rootEntity);
         if (!SkeletonHierarchy.IsFinite(rootWorld))
@@ -316,6 +310,15 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
 
         Vector3D<double> rootPos = rootWorld.GetTranslation();
         Quaternion rootRot = WorldRotation(rootEntity);
+
+        // Stride direction: the way we move, flipped to the facing side when backstepping. Together with the phase running
+        // backwards this keeps every foot target continuous when the character reverses (stride sign x phase direction).
+        // It lies across the floor the body stands on, whichever way up that is.
+        Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, rootRot));
+        Vector3 flatMove = Upright.Level(loco.MoveDirection, up);
+        Vector3 moveDir = flatMove.LengthSquared() > 1e-6f ? Vector3.Normalize(flatMove) : Vector3.Normalize(Vector3.Transform(Vector3.UnitZ, rootRot));
+        if (loco.Reverse) moveDir = -moveDir;
+        Vector3 rightDir = Vector3.Normalize(Vector3.Cross(up, moveDir));
 
         // Bones by name through the parent-child hierarchy (cached per rig, rebuilt when the skeleton changes).
         var boneLookup = GetBoneLookup(rootEntity);
@@ -352,13 +355,13 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             {
                 // The limp: a hurt leg takes a shorter step, at an odd angle (toed out, set wide), and spends less of the
                 // cycle bearing weight (its stance is cut short, the sound leg carries the body longer).
-                // Outward: the side of the body the foot rests on (rightDir is Y × the move, the way +yaw turns it).
+                // Outward: the side of the body the foot rests on (rightDir is up × the move, the way +yaw turns it).
                 float side = Vector3.Dot(Vector3.Transform(limb.RestLocalOffset, rootRot), rightDir);
                 float outSide = MathF.Abs(side) > 1e-4f ? MathF.Sign(side) : (limb.Role == GaitLimbRole.LeftFoot ? 1f : -1f);
                 float angle = outSide * hurt * LimpStepAngle * MathF.PI / 180f;
-                var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle);
+                var turn = Quaternion.CreateFromAxisAngle(up, angle);
                 Vector3 legDir = Vector3.Normalize(Vector3.Transform(moveDir, turn));
-                Vector3 legRight = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, legDir));
+                Vector3 legRight = Vector3.Normalize(Vector3.Cross(up, legDir));
                 float stance = 0.5f - LimpStanceCut * hurt;
                 float warped = phase < stance ? phase / stance * 0.5f : 0.5f + (phase - stance) / (1f - stance) * 0.5f;
                 offset = EvaluateStrideOffset(legDir, legRight, rootRot, limb, warped, amount, strideScale * (1f - LimpStrideCut * hurt))
@@ -551,6 +554,6 @@ public sealed partial class ProceduralLocomotionSystem : EntitySystem
             lift = MathF.Sin(t * MathF.PI) * strideHeight;
         }
 
-        return baseOffset + forwardDir * stridePos + Vector3.UnitY * lift;
+        return baseOffset + forwardDir * stridePos + Vector3.Transform(Vector3.UnitY, rootRot) * lift;
     }
 }

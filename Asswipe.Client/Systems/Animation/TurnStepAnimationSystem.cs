@@ -6,6 +6,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
 using Silk.NET.Maths;
@@ -63,7 +64,8 @@ public sealed partial class TurnStepAnimationSystem : EntitySystem
         if (chains == null) return;
         var move = rig.Get<CombatMovementComponent>();
 
-        float speed = new Vector2(move.Velocity.X, move.Velocity.Z).Length();
+        Vector3 up = rig.Has<TransformComponent>() ? Vector3.Transform(Vector3.UnitY, rig.Get<TransformComponent>().Rotation) : Vector3.UnitY;
+        float speed = Upright.Level(move.Velocity, up).Length();
         bool idle = move.Grounded && move.Maneuver == Maneuver.None && move.Crouch < 0.3f && speed < IdleSpeed && !Kicking(rig);
         if (!idle) { _rigs.Remove(rig); return; }
 
@@ -74,7 +76,6 @@ public sealed partial class TurnStepAnimationSystem : EntitySystem
             _rigs[rig] = feet;
         }
 
-        Vector3 up = rig.Has<TransformComponent>() ? Vector3.Transform(Vector3.UnitY, rig.Get<TransformComponent>().Rotation) : Vector3.UnitY;
         Span<int> index = stackalloc int[2] { -1, -1 };
         for (int i = 0; i < chains.Count; i++)
             for (int f = 0; f < 2; f++)
