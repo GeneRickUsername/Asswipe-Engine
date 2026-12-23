@@ -1,6 +1,7 @@
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Spills;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
@@ -19,11 +20,11 @@ public sealed class AirSystem : EntitySystem
 {
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
-    private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
 
     /// <summary>kPa that the liquid itself presses with, at least.</summary>
     private const float Under = 7f;
 
+    [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private RoomAirSystem _rooms = default!;
     [Dependency] private SpillSystem _spills = default!;
 
@@ -31,14 +32,16 @@ public sealed class AirSystem : EntitySystem
 
     public override void Update(float deltaTime) { }
 
-    /// <summary>The planet nearest to a point, by distance to its sea level; <see cref="Entity.Null"/> without one.</summary>
+    /// <summary>The planet nearest to a point in the same space, by distance to its sea level; <see cref="Entity.Null"/> without one.</summary>
     public Entity NearestPlanet(Vector3D<double> point, out Vector3D<double> centre)
     {
         Entity nearest = Entity.Null;
         Vector3D<double> nearestCentre = default;
         double best = double.MaxValue;
+        int slot = _spaces.SlotAt(point);
         Core.World.Query(in Planets, (Entity e, ref PlanetComponent planet, ref TransformComponent transform) =>
         {
+            if (_spaces.SlotOf(e) != slot) return;
             Vector3D<double> at = transform.WorldMatrix.GetTranslation().LengthSquared > 1e-6 ? transform.WorldMatrix.GetTranslation() : transform.Position;
             double height = Vector3D.Distance(point, at) - AirModel.SeaRadius(planet);
             if (height >= best) return;
@@ -70,9 +73,7 @@ public sealed class AirSystem : EntitySystem
             Air outdoors = AirModel.At(Core.World.Get<PlanetComponent>(planet), Core.World.Get<AtmosphereComponent>(planet), centre, point);
             if (!outdoors.IsVacuum) return outdoors;
         }
-        float pressure = new MapInfoComponent().AirPressure;
-        Core.World.Query(in Maps, (ref MapInfoComponent map) => pressure = map.AirPressure);
-        return Breathable(pressure);
+        return Breathable(_spaces.InfoAt(point).AirPressure);
     }
 
     /// <summary>The air rooms start with, at a pressure (kPa).</summary>

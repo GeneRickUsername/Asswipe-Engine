@@ -72,7 +72,7 @@ public static class SkyScenarios
         for (int i = 0; i < 20; i++) yield return null;
         var solar = Sys<SolarSystemSystem>();
         var sky = Sys<SkySystem>();
-        var place = solar.Place();
+        var place = solar.Place(default);
         Report.Check("load", playing && place != Entity.Null && sky.Seen.Count == 10, $"{sp.LastError} {sky.Seen.Count} bodies");
         if (place == Entity.Null) yield break;
 

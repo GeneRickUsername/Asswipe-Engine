@@ -1,0 +1,70 @@
+using System.Numerics;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Data.Space;
+
+/// <summary>
+/// Where the spaces lie. Each one is a place of its own, such as a ship, a station or a piece of a planet. They all share one set
+/// of coordinates, in which they lie so far apart that nothing in one can touch, see or hear another, and close enough to the
+/// origin that floats are still good to a millimetre or two. The first one, slot 0, is the map, at the origin.
+/// </summary>
+public sealed class SpaceMap(double apart)
+{
+    /// <summary>One more step out than this and floats get too coarse.</summary>
+    private const int Steps = 2;
+
+    // Every place on a lattice, the nearest to the origin first.
+    private static readonly Vector3D<double>[] Lattice = (
+        from x in Enumerable.Range(-Steps, Steps * 2 + 1)
+        from y in Enumerable.Range(-Steps, Steps * 2 + 1)
+        from z in Enumerable.Range(-Steps, Steps * 2 + 1)
+        orderby x * x + y * y + z * z, Math.Abs(y), y, x, z
+        select new Vector3D<double>(x, y, z)).ToArray();
+
+    private readonly SortedDictionary<int, Vector3> _pulls = new() { [0] = -Vector3.UnitY };
+
+    public static int Most => Lattice.Length;
+
+    /// <summary>There is more than the map.</summary>
+    public bool Several => _pulls.Count > 1;
+
+    public IEnumerable<int> Open => _pulls.Keys;
+
+    public Vector3D<double> Middle(int slot) => slot > 0 && slot < Most ? Lattice[slot] * apart : default;
+
+    /// <summary>The lowest slot nobody has. -1 when all are taken.</summary>
+    public int Free()
+    {
+        for (int slot = 1; slot < Most; slot++) if (!_pulls.ContainsKey(slot)) return slot;
+        return -1;
+    }
+
+    /// <param name="pull">The gravity (g) where no world or machine pulls.</param>
+    public void Set(int slot, Vector3 pull)
+    {
+        if (slot >= 0 && slot < Most) _pulls[slot] = pull;
+    }
+
+    public void Close(int slot)
+    {
+        if (slot > 0) _pulls.Remove(slot);
+        else _pulls[0] = -Vector3.UnitY;
+    }
+
+    public Vector3 Pull(int slot) => _pulls.GetValueOrDefault(slot, -Vector3.UnitY);
+
+    /// <summary>The space a point is in: of the ones that are open, the one with the nearest middle.</summary>
+    public int SlotAt(in Vector3D<double> at)
+    {
+        if (!Several) return 0;
+        int best = 0;
+        double nearest = double.MaxValue;
+        foreach (int slot in _pulls.Keys)
+        {
+            double off = (Middle(slot) - at).LengthSquared;
+            if (off >= nearest) continue;
+            (best, nearest) = (slot, off);
+        }
+        return best;
+    }
+}

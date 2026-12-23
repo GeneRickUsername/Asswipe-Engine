@@ -26,6 +26,7 @@ public sealed partial class SkySystem : EntitySystem
 {
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private AirSystem _air = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private SolarSystemSystem _solar = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
@@ -57,7 +58,7 @@ public sealed partial class SkySystem : EntitySystem
             }
             Entity sun = Sun();
             if (sun == Entity.Null) { ctx.Error("There is no directional light here."); return; }
-            if (_solar.Place() is var place && place != Entity.Null) RemoveComponent<SkyPlaceComponent>(place); // it no longer follows the time
+            if (_solar.Place(Camera) is var place && place != Entity.Null) RemoveComponent<SkyPlaceComponent>(place); // it no longer follows the time
             ref var t = ref Core.World.Get<TransformComponent>(sun);
             // A light shines along -Z: pitch it down by the elevation, then turn it.
             t.Rotation = Quaternion.CreateFromYawPitchRoll(bearing * MathF.PI / 180f, -elevation * MathF.PI / 180f, 0f);
@@ -66,7 +67,7 @@ public sealed partial class SkySystem : EntitySystem
         });
         _console.Commands.Register("time", "time [hours] [speed]", "The time in the sky, and how many times faster than real it goes.", ctx =>
         {
-            var place = _solar.Place();
+            var place = _solar.Place(Camera);
             if (place == Entity.Null) { ctx.Error("The sky here doesn't move."); return; }
             ref var at = ref place.Get<SkyPlaceComponent>();
             double time = _solar.TimeOf(at);
@@ -124,7 +125,7 @@ public sealed partial class SkySystem : EntitySystem
     {
         Seen = [];
         _atmosphere.Space = null;
-        var place = _solar.Place();
+        var place = _solar.Place(Camera);
         if (place == Entity.Null) return;
         var at = place.Get<SkyPlaceComponent>();
         double time = _solar.TimeOf(at);
@@ -141,12 +142,15 @@ public sealed partial class SkySystem : EntitySystem
         if (!light.Has<TransformDirtyComponent>()) AddComponent(light, new TransformDirtyComponent());
     }
 
+    private static Silk.NET.Maths.Vector3D<double> Camera => RenderFrameContext.CameraPosition.ToDouble();
+
     private Entity Sun()
     {
         Entity sun = Entity.Null;
+        int slot = _spaces.SlotAt(Camera);
         Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
         {
-            if (sun == Entity.Null && light.LightType == LightType.Directional) sun = e;
+            if (sun == Entity.Null && light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot) sun = e;
         });
         return sun;
     }

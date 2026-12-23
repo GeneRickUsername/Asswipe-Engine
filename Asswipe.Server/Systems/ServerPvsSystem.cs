@@ -5,6 +5,8 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Data.Sight;
 using Asswipe.Shared.Network;
@@ -20,6 +22,7 @@ public sealed class ServerPvsSystem : EntitySystem
 {
     [Dependency] private ServerNetworkManager _net = default!;
     [Dependency] private NetworkDirtyManager _dirty = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
 
     // Arch: Use QueryDescription instead of QueryBuilder
     private readonly QueryDescription _pvsQueryDesc = new QueryDescription()
@@ -64,9 +67,11 @@ public sealed class ServerPvsSystem : EntitySystem
             bool seesGhosts = GhostSight.Sees(session);
 
             // 1. What is near enough to this session's eye
+            int slot = _spaces.SlotAt(camPos);
             _grid!.Around(camPos, near =>
             {
                 var (e, id) = near;
+                if (_spaces.Map.Several && !e.Has<SpaceComponent>() && _spaces.SlotOf(e) != slot && !Carried(e)) return;
                 if (!GhostSight.Visible(e, session.GhostEntity, seesGhosts)) return;
 
                 currentTickVisible.Add(id);
@@ -147,6 +152,9 @@ public sealed class ServerPvsSystem : EntitySystem
         _dirty.ClearAll();
     }
 
+    /// <summary>What someone holds is where they are, whatever its own place says.</summary>
+    private static bool Carried(Entity e) => e.Has<ItemPlacementComponent>() && e.Get<ItemPlacementComponent>().Kind != PlacementKind.Floor;
+
     private void FillGrid()
     {
         if (_grid == null)
@@ -161,7 +169,7 @@ public sealed class ServerPvsSystem : EntitySystem
             var holder = e;
             for (int i = 0; i < MostHolders && holder.Has<ItemPlacementComponent>() && holder.Get<ItemPlacementComponent>() is { Kind: not PlacementKind.Floor } place
                             && place.Holder != Entity.Null && place.Holder.IsAlive() && place.Holder.Has<TransformComponent>(); i++) holder = place.Holder;
-            var level = holder.Has<PlanetComponent>() ? SightLevel.Everywhere : holder.Has<ItemComponent>() ? SightLevel.Small : SightLevel.Large;
+            var level = holder.Has<PlanetComponent>() || holder.Has<SpaceComponent>() ? SightLevel.Everywhere : holder.Has<ItemComponent>() ? SightLevel.Small : SightLevel.Large;
             _grid.Add(level, holder == e ? transform.Position : holder.Get<TransformComponent>().Position, (e, netId.NetId.Id));
         });
     }

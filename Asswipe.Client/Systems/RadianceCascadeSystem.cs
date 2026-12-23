@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
@@ -11,6 +12,8 @@ namespace Asswipe.Systems;
 
 public sealed partial class RadianceCascadeSystem : EntitySystem
 {
+    [Asswipe.Engine.Dependency] private SpaceSystem _spaces = default!;
+
     private const int DEFAULT_SAMPLE_COUNT = 64;
     private const float GOLDEN_RATIO = 1.61803398875f;
     private static readonly Vector3 SKY_RADIANCE = new Vector3(0.2f, 0.45f, 0.8f) * 0.5f;
@@ -56,9 +59,10 @@ public sealed partial class RadianceCascadeSystem : EntitySystem
         _cachedLightCount = 0;
 
         // Pre-cache scene lights ONCE per system frame rather than per-probe
-        Core.World.Query(in _lightQueryDesc, (ref TransformComponent lightTransform, ref LightComponent light) =>
+        int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
+        Core.World.Query(in _lightQueryDesc, (Entity e, ref TransformComponent lightTransform, ref LightComponent light) =>
         {
-            if (_cachedLightCount >= LightCache.Length) return;
+            if (_cachedLightCount >= LightCache.Length || _spaces.Map.Several && _spaces.SlotOf(e) != slot) return;
 
             ref var cached = ref LightCache[_cachedLightCount++];
             cached.Position = lightTransform.WorldMatrix.GetTranslation().ToFloat();
