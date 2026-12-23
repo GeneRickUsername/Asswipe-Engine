@@ -8,6 +8,7 @@ layout(location = 4) in float fragTemperature;
 layout(location = 5) in vec3 fragSphereDir;
 layout(location = 6) flat in uint fragBiomeOffset;
 layout(location = 7) flat in uint fragBiomeCount;
+layout(location = 8) flat in float fragSeaLevel;
 
 layout(set = 0, binding = 0) uniform sampler2D heightmapTexture;
 
@@ -49,9 +50,9 @@ void main() {
     float precipitation = pixelClimate.g;
     float temperature = pixelClimate.b;
 
-    float seaLevel = 0.35;
+    float seaLevel = fragSeaLevel;
     if (height < seaLevel) {
-        vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), height / seaLevel);
+        vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), clamp(height / max(seaLevel, 1e-5), 0.0, 1.0));
         outAlbedo = vec4(waterColor, 1.0);
         outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
         outMaterial = vec4(0.05, 0.5, 0.0, 0.0);                      // roughness, specular, material ID 0 (default), no SSS
