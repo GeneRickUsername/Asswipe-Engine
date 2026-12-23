@@ -45,8 +45,8 @@ public sealed class MachineCursorSystem : EntitySystem
         // Alt frees the mouse (to leave), and menus take it: then nothing is held.
         bool active = Input.CursorMode == EngineCursorMode.Raw && !Input.IsGameplayBlockedByUi;
         if (active) op.Cursor = MachineCursor.Move(op.Cursor, Input.MouseDelta, MachineView.Panel(in t, in m).HalfSize);
-        Vector3 surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
-        op.Hover = Pick(machine, in t, player.Get<CharacterRigComponent>().MachineCameraPosition.ToFloat(), surface);
+        var surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
+        op.Hover = Pick(machine, in t, player.Get<CharacterRigComponent>().MachineCameraPosition, surface);
 
         if (!active || !InputActions.IsDown(GameAction.Attack)) MachineCursor.Release(ref op);
         else if (InputActions.IsPressed(GameAction.Attack) && op.Hover != Entity.Null)
@@ -75,7 +75,7 @@ public sealed class MachineCursorSystem : EntitySystem
         return found;
     }
 
-    private Entity Pick(Entity machine, in TransformComponent t, Vector3 eye, Vector3 surface)
+    private Entity Pick(Entity machine, in TransformComponent t, Vector3D<double> eye, Vector3D<double> surface)
     {
         var transform = t;
         Entity found = Entity.Null;
@@ -91,7 +91,7 @@ public sealed class MachineCursorSystem : EntitySystem
         return found;
     }
 
-    private void ShowMarker(Vector3? at, Vector4 color)
+    private void ShowMarker(Vector3D<double>? at, Vector4 color)
     {
         if (at == null && !SkeletonHierarchy.IsAlive(_marker)) return;
         uint mesh = _brushes.CubeMesh(color);
@@ -104,7 +104,7 @@ public sealed class MachineCursorSystem : EntitySystem
         }
         else _marker.Get<RenderMeshComponent>().MeshId = mesh;
         ref var mt = ref _marker.Get<TransformComponent>();
-        if (at is { } p) mt.Position = p.ToDouble();
+        if (at is { } p) mt.Position = p;
         mt.Scale = at == null ? Vector3.Zero : new Vector3(0.014f);
         mt.WorldMatrix = mt.LocalMatrix;
     }

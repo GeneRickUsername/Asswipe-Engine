@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Data.Blocks;
 using LiteNetLib.Utils;
@@ -13,7 +14,7 @@ public struct BuildWorkMessage : INetworkMessage
     public uint Grid, Item;
     public BlockCell Cell;
     public byte Side, Edge, Turn;
-    public Vector3 Point;
+    public Vector3D<double> Point;
     public float Yaw, Seconds;
 
     public void Serialize(NetDataWriter writer)
@@ -43,7 +44,7 @@ public struct BuildWorkMessage : INetworkMessage
         Side = reader.GetByte();
         Edge = reader.GetByte();
         Turn = reader.GetByte();
-        Point = new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
+        Point = new Vector3D<double>(reader.GetDouble(), reader.GetDouble(), reader.GetDouble());
         Yaw = reader.GetFloat();
         Seconds = reader.GetFloat();
     }

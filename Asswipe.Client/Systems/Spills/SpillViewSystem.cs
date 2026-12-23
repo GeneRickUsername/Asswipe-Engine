@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
@@ -6,10 +7,12 @@ using Asswipe.Client.Graphics.Globs;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Spills;
+using Asswipe.Shared.Systems.Blocks;
 
 namespace Asswipe.Client.Systems.Spills;
 
@@ -31,16 +34,19 @@ public sealed class SpillViewSystem : EntitySystem
         public readonly GlobWobble Wobble = new(radius, depth);
         public float Litres;
         /// <summary>Where its cell was and how fast it moved, to tell when its grid speeds up.</summary>
-        public Vector3? Was, Speed;
+        public Vector3D<double>? Was;
+        public Vector3? Speed;
         public bool Seen;
     }
 
-    private record struct Drop(Vector3 Point, Vector3 Normal, Vector4 Color, float Radius, float Age);
+    private record struct Drop(Vector3D<double> Point, Vector3 Normal, Vector4 Color, float Radius, float Age);
 
     private readonly Dictionary<(Entity Grid, int Id), Shape> _shapes = new();
     private readonly List<Drop> _drops = new();
     private readonly List<GpuPuddle> _all = new();
     private readonly GlobLinker _linker = new();
+    /// <summary>The graphics card gets floats, so the places in <see cref="_all"/> are measured from here, close to the camera.</summary>
+    private Vector3D<double> _from;
     private readonly GpuPuddle[] _gpu = new GpuPuddle[PuddleRenderPass.MaxPuddlesPerFrame];
     private SpillLookPrototype? _look;
 
@@ -59,6 +65,7 @@ public sealed class SpillViewSystem : EntitySystem
     {
         float dt = Math.Clamp(deltaTime, 1e-4f, 0.1f);
         _all.Clear();
+        _from = RenderFrameContext.Eye;
         foreach (var shape in _shapes.Values) shape.Seen = false;
         foreach (var (grid, look) in _sync.Known()) _all.Add(Draw(grid, look, dt));
         foreach (var gone in _shapes.Where(s => !s.Value.Seen).Select(s => s.Key).ToList()) _shapes.Remove(gone);
@@ -72,16 +79,11 @@ public sealed class SpillViewSystem : EntitySystem
             _all.Add(Shaped(drop.Point, drop.Normal, Along(drop.Normal), Vector2.Zero, drop.Radius * left, drop.Radius * left, drop.Color, true));
         }
 
-        if (_all.Count > _gpu.Length)
-        {
-            Vector4 view = RenderFrameContext.DeferredLightingPushConstants.CameraView;
-            var eye = new Vector3(view.X, view.Y, view.Z);
-            _all.Sort((a, b) => Vector3.DistanceSquared(a.Center, eye).CompareTo(Vector3.DistanceSquared(b.Center, eye)));
-        }
+        if (_all.Count > _gpu.Length) _all.Sort((a, b) => a.Center.LengthSquared().CompareTo(b.Center.LengthSquared()));
         int count = Math.Min(_all.Count, _gpu.Length);
         _all.CopyTo(0, _gpu, 0, count);
         int films = _linker.Link(_gpu.AsSpan(0, count), Look.PoolDepth);
-        _renderPass.Stage(_gpu, films, count, Look);
+        _renderPass.Stage(_gpu, films, count, Look, _from);
     }
 
     private GpuPuddle Draw(Entity grid, in SpillLook look, float dt)
@@ -92,15 +94,17 @@ public sealed class SpillViewSystem : EntitySystem
         float radius = MathF.Min(Look.Widest, MathF.Sqrt(volume / (MathF.PI * film)) * Look.Widen);
         float depth = MathF.Max(film, volume); // a cell is one square metre
 
-        Vector3 corner = look.Cell.Corner, point = corner + look.At, normal = Vector3.Normalize(look.Normal), along = Along(normal);
-        var on = new Vector2(Vector3.Dot(point, along), Vector3.Dot(point, Vector3.Cross(along, normal)));
+        var corner = look.Cell.ExactCorner;
+        var point = corner + look.At.ToDouble();
+        Vector3 normal = Vector3.Normalize(look.Normal), along = Along(normal);
+        var near = PatchPlace.Of(point).Offset; // the noise's place on the surface
+        var on = new Vector2(Vector3.Dot(near, along), Vector3.Dot(near, Vector3.Cross(along, normal)));
         bool rides = grid != Entity.Null && grid.Has<TransformComponent>();
         if (rides)
         {
             var t = grid.Get<TransformComponent>();
-            var origin = t.Position.ToFloat();
-            corner = origin + Vector3.Transform(corner, t.Rotation);
-            point = origin + Vector3.Transform(point, t.Rotation);
+            corner = BlockGridSystem.ToWorld(t, corner.ToFloat());
+            point = BlockGridSystem.ToWorld(t, point.ToFloat());
             normal = Vector3.Transform(normal, t.Rotation);
             along = Vector3.Transform(along, t.Rotation);
         }
@@ -113,19 +117,19 @@ public sealed class SpillViewSystem : EntitySystem
         Vector3 speedingUp = Vector3.Zero;
         if (rides)
         {
-            Vector3? speed = shape.Was is { } was ? (corner - was) / dt : null;
+            Vector3? speed = shape.Was is { } was ? (corner - was).ToFloat() / dt : null;
             if (speed is { } now && shape.Speed is { } before) speedingUp = (now - before) / dt;
             (shape.Was, shape.Speed) = (corner, speed);
         }
         shape.Wobble.Step(radius, depth, speedingUp, dt, Look);
 
         Vector3 trail = shape.Wobble.Trail * (1f - powder);
-        return Shaped(point + trail - normal * Vector3.Dot(trail, normal), normal, along, on, shape.Wobble.Radius, shape.Wobble.Depth, color, false, powder);
+        return Shaped(point + (trail - normal * Vector3.Dot(trail, normal)).ToDouble(), normal, along, on, shape.Wobble.Radius, shape.Wobble.Depth, color, false, powder);
     }
 
-    private GpuPuddle Shaped(Vector3 point, Vector3 normal, Vector3 along, Vector2 on, float radius, float depth, Vector4 color, bool drop, float powder = 0f) => new()
+    private GpuPuddle Shaped(Vector3D<double> point, Vector3 normal, Vector3 along, Vector2 on, float radius, float depth, Vector4 color, bool drop, float powder = 0f) => new()
     {
-        CenterReach = new Vector4(point, MathF.Max(1e-3f, GlobField.Reach(radius, Look))),
+        CenterReach = new Vector4((point - _from).ToFloat(), MathF.Max(1e-3f, GlobField.Reach(radius, Look))),
         Color = color,
         Params = new Vector4(on, float.Lerp(Look.Roughness, Look.PowderRoughness, powder), float.Lerp(Look.Specular, Look.PowderSpecular, powder)),
         NormalDepth = new Vector4(normal, depth),

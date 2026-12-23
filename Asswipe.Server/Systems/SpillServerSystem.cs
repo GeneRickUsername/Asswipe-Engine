@@ -84,10 +84,10 @@ public sealed class SpillServerSystem : EntitySystem
         if (!_budgets.TryGetValue(session!, out var budget) || budget.Body != body)
             _budgets[session!] = budget = new SpillBudget(body, body.Get<FluidContainersComponent>().Containers.Sum(c => c.Contents.Values.Sum()));
 
-        Vector3 at = body.Get<TransformComponent>().Position.ToFloat();
+        var at = body.Get<TransformComponent>().Position;
         foreach (var (point, normal, fluid, litres) in message.Drops)
         {
-            if (!(Vector3.Distance(point, at) <= _spills.Rules.ReportReach) || !float.IsFinite(normal.LengthSquared())) continue;
+            if (!((point - at).Length <= _spills.Rules.ReportReach) || !float.IsFinite(normal.LengthSquared())) continue;
             if (budget.Take(litres) is > 0f and var allowed) _spills.Pour(point, normal, fluid, allowed);
         }
     }

@@ -5,7 +5,7 @@
 const int NEAR = 12;
 
 struct Puddle {
-    vec4 centerReach;  // xyz world centre on its surface, w how far its field reaches (m)
+    vec4 centerReach;  // xyz centre on its surface, measured from a point near the camera, w how far its field reaches (m)
     vec4 color;        // linear RGBA, the fluids mixed by volume
     vec4 params;       // xy where it lies on its surface (m, for the noise), z roughness, w specular
     vec4 normalDepth;  // xyz away from the surface, w how deep its liquid is (m)

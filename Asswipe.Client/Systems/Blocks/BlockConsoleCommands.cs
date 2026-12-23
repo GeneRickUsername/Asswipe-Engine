@@ -37,14 +37,14 @@ public sealed class BlockConsoleCommands : EntitySystem
         if (verb == "air") { Air(ctx); return; }
         if (verb is "gas" or "spark")
         {
-            var place = RenderFrameContext.CameraPosition;
+            var place = RenderFrameContext.Eye;
             if (_air.ZoneAt(place) is not { } here) ctx.Error("Not in a room.");
             else if (verb == "spark") ctx.Print(_reactions.Start(here, "Spark") ? "It catches fire." : "Nothing here burns.");
             else if (ctx.Args.Length < 3 || Proto.TryIndex<FluidPrototype>(ctx.Args[1]) is not { State: SubstanceState.Gas } || !float.TryParse(ctx.Args[2], out float litres)) ctx.Error("block gas <id> <litres>");
             else ctx.Success($"{here.Gas.Add(ctx.Args[1], litres):0} L of {ctx.Args[1]}.");
             return;
         }
-        if (!_blocks.Raycast(RenderFrameContext.CameraPosition, RenderFrameContext.CameraForward, Reach, out var grid, out var cell, out var side))
+        if (!_blocks.Raycast(RenderFrameContext.Eye, RenderFrameContext.CameraForward, Reach, out var grid, out var cell, out var side))
         {
             ctx.Error("No block there.");
             return;
@@ -82,8 +82,8 @@ public sealed class BlockConsoleCommands : EntitySystem
 
     private void Air(ConsoleContext ctx)
     {
-        var zone = _air.ZoneAt(RenderFrameContext.CameraPosition);
-        var room = _air.RoomAt(RenderFrameContext.CameraPosition);
+        var zone = _air.ZoneAt(RenderFrameContext.Eye);
+        var room = _air.RoomAt(RenderFrameContext.Eye);
         if (zone == null || room == null) { ctx.Print("Outside: not in a room."); return; }
         float standard = _air.Settings.StandardPressure;
         string gases = string.Join(", ", zone.Gas.Litres.Select(g => $"{g.Key} {zone.Pressure(g.Key, standard):0.0} kPa"));

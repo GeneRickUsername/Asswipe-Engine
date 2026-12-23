@@ -58,7 +58,7 @@ public sealed class AirSystem : EntitySystem
     public Air AirAt(Vector3D<double> point)
     {
         // A head under water breathes water. The air over it presses on it.
-        if (_spills.Over(point.ToFloat()) is { } liquid)
+        if (_spills.Over(point) is { } liquid)
         {
             Air over = AirAround(point);
             return Air.Of(MathF.Max(over.Pressure, Under), (float)liquid.Holds.Temperature, liquid.Holds.Litres.ToDictionary(l => l.Key, l => (float)l.Value));
@@ -68,7 +68,7 @@ public sealed class AirSystem : EntitySystem
 
     private Air AirAround(Vector3D<double> point)
     {
-        if (_rooms.ZoneAt(point.ToFloat()) is { } zone) return _rooms.AirIn(zone);
+        if (_rooms.ZoneAt(point) is { } zone) return _rooms.AirIn(zone);
         // The throat of a wormhole has the air of the mouth that is nearer.
         if (_spaces.EntityOf(_spaces.SlotAt(point)) is var space && space != Entity.Null && space.Has<WormholeThroatComponent>())
         {

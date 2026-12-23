@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 
 namespace Asswipe.Shared.Data.Atmosphere;
@@ -14,7 +15,7 @@ public sealed class WindField(IEnumerable<WindSource> sources, float grip, float
     public bool Any => _sources.Length > 0;
 
     /// <summary>The wind (m/s) and the density of the air (kg/m^3) at a point. The strongest opening decides.</summary>
-    public Vector3 At(Vector3 point, out float density)
+    public Vector3 At(in Vector3D<double> point, out float density)
     {
         Vector3 wind = Vector3.Zero;
         density = 0f;
@@ -29,7 +30,7 @@ public sealed class WindField(IEnumerable<WindSource> sources, float grip, float
     }
 
     /// <summary>What the wind does to something there that moves already (m/s^2).</summary>
-    public Vector3 PushAt(Vector3 point, Vector3 velocity)
+    public Vector3 PushAt(in Vector3D<double> point, Vector3 velocity)
     {
         if (_sources.Length == 0) return Vector3.Zero;
         Vector3 wind = At(point, out float density);

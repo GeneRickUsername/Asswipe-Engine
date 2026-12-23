@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
@@ -20,7 +21,7 @@ public sealed class MachineShellSystem : EntitySystem
     private const int NoScrews = 0b1111;
 
     /// <summary>Whether a step can be done at a point (world) of a shell with this in hand.</summary>
-    public static bool Fits(Entity shell, Vector3 point, BuildMove move, Entity held)
+    public static bool Fits(Entity shell, Vector3D<double> point, BuildMove move, Entity held)
     {
         if (!shell.Has<MachineShellComponent>()) return move.Step.Shell == ShellWork.None;
         var box = shell.Get<MachineShellComponent>();
@@ -43,7 +44,7 @@ public sealed class MachineShellSystem : EntitySystem
     }
 
     /// <summary>Which work belongs together: the hole it is about, or roughly the place on the front.</summary>
-    public static int KeyOf(Entity shell, Vector3 point)
+    public static int KeyOf(Entity shell, Vector3D<double> point)
     {
         var box = shell.Get<MachineShellComponent>();
         if (MachineShells.OnFront(box, BlockGridSystem.ToGrid(shell.Get<TransformComponent>(), point)) is not { } at) return -1;
@@ -51,7 +52,7 @@ public sealed class MachineShellSystem : EntitySystem
         return hole >= 0 ? hole : 1000 + (int)MathF.Floor(at.X / box.Apart) * 100 + (int)MathF.Floor(at.Y / box.Apart);
     }
 
-    public void Finish(Entity actor, Entity shell, Vector3 point, BuildMove move, Entity held, Vector3 lands)
+    public void Finish(Entity actor, Entity shell, Vector3D<double> point, BuildMove move, Entity held, Vector3D<double> lands)
     {
         var box = shell.Get<MachineShellComponent>();
         if (move.Step.Shell == ShellWork.Mount)

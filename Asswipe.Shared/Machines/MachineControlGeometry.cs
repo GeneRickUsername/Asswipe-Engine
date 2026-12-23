@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -20,11 +21,11 @@ public static class MachineControlGeometry
             : c.Handle + axis * value;
     }
 
-    public static Vector3 ToWorld(in TransformComponent machine, Vector3 local) =>
-        machine.Position.ToFloat() + Vector3.Transform(local * machine.Scale, machine.Rotation);
+    public static Vector3D<double> ToWorld(in TransformComponent machine, Vector3 local) =>
+        machine.Position + Vector3.Transform(local * machine.Scale, machine.Rotation).ToDouble();
 
     /// <summary>World position and rotation of the control's model.</summary>
-    public static (Vector3 Position, Quaternion Rotation) Pose(in TransformComponent machine, in MachineControlComponent c)
+    public static (Vector3D<double> Position, Quaternion Rotation) Pose(in TransformComponent machine, in MachineControlComponent c)
     {
         Vector3 axis = Unit(c.Axis);
         var turn = Turns(c.Kind) ? Quaternion.CreateFromAxisAngle(axis, c.Value * MathF.PI / 180f) : Quaternion.Identity;

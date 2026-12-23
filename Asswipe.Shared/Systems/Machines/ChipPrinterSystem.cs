@@ -55,7 +55,7 @@ public sealed class ChipPrinterSystem : EntitySystem
         var item = Proto.SpawnFromPrototype(prototype);
         if (item == Entity.Null || !item.IsAlive() || !item.Has<TransformComponent>()) { LogWarning($"'{prototype}' is not an item."); return; }
         var t = item.Get<TransformComponent>();
-        t.Position = MachineControlGeometry.ToWorld(in machine, tray).ToDouble();
+        t.Position = MachineControlGeometry.ToWorld(in machine, tray);
         t.Rotation = machine.Rotation;
         t.WorldMatrix = t.LocalMatrix;
         SetComponent(item, t);

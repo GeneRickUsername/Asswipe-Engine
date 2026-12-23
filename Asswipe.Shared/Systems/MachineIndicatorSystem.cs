@@ -48,7 +48,7 @@ public sealed class MachineIndicatorSystem : EntitySystem
 
             var at = machine.Get<TransformComponent>();
             var t = e.Get<TransformComponent>();
-            t.Position = MachineControlGeometry.ToWorld(in at, ind.Pivot + Vector3.Transform(ind.Offset, turn)).ToDouble();
+            t.Position = MachineControlGeometry.ToWorld(in at, ind.Pivot + Vector3.Transform(ind.Offset, turn));
             t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(MapMath.Euler(ind.MountDegrees), turn), at.Rotation));
             t.WorldMatrix = t.LocalMatrix;
             e.Get<TransformComponent>() = t;

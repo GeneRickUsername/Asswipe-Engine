@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using Asswipe.Shared.Physics;
 using System.Collections;
 using System.Numerics;
@@ -60,7 +61,7 @@ public static class BlockScenarios
         // Looks at the floor half a metre from the feet and does whatever step fits there.
         Vector3 feet = player.Get<TransformComponent>().Position.ToFloat();
         Vector3 target = new(MathF.Floor(feet.X) + 0.5f, 0f, MathF.Floor(feet.Z) + 1.5f), eye = target + new Vector3(0f, 1.6f, 0f), aside = Vector3.Zero;
-        BlockCell cell = BlockCell.At(BlockGridSystem.ToGrid(station.Get<TransformComponent>(), target + new Vector3(0f, 0.5f, 0f)));
+        BlockCell cell = BlockCell.At(BlockGridSystem.ToGrid(station.Get<TransformComponent>(), (target + new Vector3(0f, 0.5f, 0f)).ToDouble()));
         string Step()
         {
             if (input.Find(player, (eye + aside).ToDouble(), -Vector3.UnitY) is not { } aim) { did += " nothing"; return grid.IdOf(grid[cell]); }
@@ -117,7 +118,7 @@ public static class BlockScenarios
         var sheet = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("MetalSheet");
         sheet.Get<TransformComponent>().Position = (feet + Vector3.UnitX).ToDouble();
         sheets = Stock("MetalSheet");
-        building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, sheet, feet), 0, 100f);
+        building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, sheet, feet.ToDouble()), 0, 100f);
         var tube = Find(new QueryDescription().WithAll<BuildPartComponent>(), e => e.Get<BuildPartComponent>().Id == "RolledSheet");
         Report.Check("build.skill", tube != Entity.Null && ItemQuality.Of(tube) == 2 && Stock("MetalSheet") == sheets - 1,
             $"a tube of quality {ItemQuality.Of(tube)}, {Stock("MetalSheet")} of {sheets} sheets left");
@@ -128,7 +129,7 @@ public static class BlockScenarios
         void On(Entity item, Vector3 at, string held)
         {
             var tool = ScenarioApp.C.PrototypeManager.SpawnFromPrototype(held);
-            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, item, at);
+            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, item, at.ToDouble());
             made += $" {building.MoveAt(tool, place, 0)?.Id ?? "nothing"}";
             building.Work(player, tool, place, 0, 100f);
             if (tool.IsAlive()) building.DespawnEntity(tool);
@@ -169,7 +170,7 @@ public static class BlockScenarios
 
         var grids = new QueryDescription().WithAll<BlockGridComponent>();
         foreach (var _ in Take("MetalRod")) yield return null;
-        building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, Entity.Null, new Vector3(60, 0, 60), 0.5f), 0, 10f);
+        building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, Entity.Null, new Vector3D<double>(60, 0, 60), 0.5f), 0, 10f);
         var ship = Find(new QueryDescription().WithAll<BuiltGridComponent, BlockGridComponent>(), _ => true);
         bool begun = ship != Entity.Null && ship.Get<BlockGridComponent>().Grid.BlockCount == 1;
         for (int i = 0; i < 5; i++) yield return null;
@@ -203,7 +204,7 @@ public static class BlockScenarios
 
         Vector3 inWest = new(0, 1.5f, 1);
         bool wall = ScenarioApp.C.WorldQuery.RaycastWorld(inWest, -Vector3.UnitX, 20f, out var hit) && MathF.Abs(hit.Distance - 2f) < 0.01f && hit.Surface == station;
-        Report.Check("solid", wall && air.RoomAt(inWest)?.Volume == 60, $"wall at {hit.Distance:0.00} m");
+        Report.Check("solid", wall && air.RoomAt(inWest.ToDouble())?.Volume == 60, $"wall at {hit.Distance:0.00} m");
 
         foreach (var _ in Wait(2f)) yield return null;
         var player = Find(new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>(), e => e.Get<CombatMovementComponent>().PlayerControlled);
@@ -223,9 +224,9 @@ public static class BlockScenarios
         yield return null;
         yield return null;
         bool through = !ScenarioApp.C.WorldQuery.RaycastWorld(inWest, -Vector3.UnitX, 20f, out _);
-        Report.Check("break", broke && through && air.RoomAt(inWest) is { Holed: true }, $"broke {broke}, open {through}");
+        Report.Check("break", broke && through && air.RoomAt(inWest.ToDouble()) is { Holed: true }, $"broke {broke}, open {through}");
         foreach (var _ in Wait(6f)) yield return null;
-        double left = air.RoomAt(inWest)?.Pressure(standard) ?? 0;
+        double left = air.RoomAt(inWest.ToDouble())?.Pressure(standard) ?? 0;
         Report.Check("drain", left < 30, $"{left:0.0} kPa after 6 s");
 
         sp.Leave();

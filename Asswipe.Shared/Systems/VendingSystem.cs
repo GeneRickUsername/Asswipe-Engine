@@ -38,7 +38,7 @@ public sealed class VendingSystem : EntitySystem
         ref var vending = ref ent.Owner.Get<VendingComponent>();
         var offset = new Vector3((vending.Sold++ % Across - (Across - 1) * 0.5f) * Spacing, 0f, 0f);
         var transform = item.Get<TransformComponent>();
-        transform.Position = MachineControlGeometry.ToWorld(in machine, vending.Tray + offset).ToDouble();
+        transform.Position = MachineControlGeometry.ToWorld(in machine, vending.Tray + offset);
         transform.Rotation = machine.Rotation;
         transform.WorldMatrix = transform.LocalMatrix;
         SetComponent(item, transform);

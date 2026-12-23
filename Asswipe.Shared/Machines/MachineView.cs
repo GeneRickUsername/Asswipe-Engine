@@ -98,9 +98,9 @@ public static class MachineView
     }
 
     /// <summary>The panel in world space: its middle, facing, right and up (as seen by someone facing it) and half size.</summary>
-    public static (Vector3 Anchor, Vector3 Normal, Vector3 Right, Vector3 Up, Vector2 HalfSize) Panel(in TransformComponent t, in MachineComponent m)
+    public static (Vector3D<double> Anchor, Vector3 Normal, Vector3 Right, Vector3 Up, Vector2 HalfSize) Panel(in TransformComponent t, in MachineComponent m)
     {
-        Vector3 anchor = MachineInteraction.PickPoint(in t, in m).ToFloat();
+        var anchor = MachineInteraction.PickPoint(in t, in m);
         Vector3 local = m.PanelNormal.LengthSquared() > 1e-8f ? Vector3.Normalize(m.PanelNormal) : Vector3.UnitZ;
         Vector3 normal = Vector3.Normalize(Vector3.Transform(local, t.Rotation));
         // A panel on top of a console has its far edge as "up".

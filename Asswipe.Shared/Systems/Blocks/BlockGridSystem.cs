@@ -143,14 +143,13 @@ public sealed class BlockGridSystem : EntitySystem
         return grid != null;
     }
 
-    public static Vector3 ToGrid(in TransformComponent grid, Vector3 world) =>
-        ToGrid(grid, world.ToDouble());
-
     public static Vector3 ToGrid(in TransformComponent grid, in Vector3D<double> world) =>
         Vector3.Transform((world - grid.Position).ToFloat(), Quaternion.Inverse(grid.Rotation));
 
+    public static Vector3D<double> ToWorld(in TransformComponent grid, Vector3 local) => grid.Position + Vector3.Transform(local, grid.Rotation).ToDouble();
+
     /// <summary>The first block a world ray hits, and the side of it that was hit.</summary>
-    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out Entity grid, out BlockCell cell, out BlockSide side)
+    public bool Raycast(Vector3D<double> origin, Vector3 direction, float maxDistance, out Entity grid, out BlockCell cell, out BlockSide side)
     {
         Entity found = Entity.Null;
         BlockCell at = default;

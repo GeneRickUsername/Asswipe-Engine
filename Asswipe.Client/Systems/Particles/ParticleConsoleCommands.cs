@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
@@ -69,7 +70,7 @@ public sealed class ParticleConsoleCommands : EntitySystem
             case "blood":
                 if (!_combat.TryGetTarget(ctx, 1, out var target)) return;
                 float amount = CombatConsoleCommands.ParseFloat(ctx, 2, 20f);
-                Vector3 at = target.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat() + new Vector3(0f, 1.3f, 0f);
+                var at = target.Get<TransformComponent>().WorldMatrix.GetTranslation() + new Vector3D<double>(0, 1.3, 0);
                 _particles.EmitBlood(at, new Vector3(0f, 0.2f, 1f), amount);
                 ctx.Success($"Blood ({amount:0}) from #{target.Id}.");
                 return;

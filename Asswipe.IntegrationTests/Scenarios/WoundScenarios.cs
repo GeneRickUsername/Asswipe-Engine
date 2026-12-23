@@ -197,7 +197,7 @@ public static class WoundScenarios
             var at = cut.Bone == bone && cut.HasLocal ? cut : null;
             var point = at != null ? Vector3D.Transform(new Vector3D<double>(at.Local.X, at.Local.Y, at.Local.Z), BoneOf(bone).Get<TransformComponent>().WorldMatrix).ToFloat() : pose.Center.ToFloat();
             var held = Tool(tool);
-            if (surgery.Find(p, held, foe, bone, point, Vector3.UnitX) is not { } aim) { made.Add($"nothing with {tool} on {bone}"); return; }
+            if (surgery.Find(p, held, foe, bone, point.ToDouble(), Vector3.UnitX) is not { } aim) { made.Add($"nothing with {tool} on {bone}"); return; }
             surgery.Finish(p, held, aim, 0);
             made.Add(aim.Step.ID);
         }

@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Systems.Space;
@@ -61,7 +63,7 @@ public sealed class SpillSystem : EntitySystem
     // ------------------------------------------------------------------ pouring
 
     /// <summary>Pours a fluid onto a surface at a world point.</summary>
-    public SpillPatch? Pour(Vector3 point, Vector3 normal, string fluid, double litres)
+    public SpillPatch? Pour(Vector3D<double> point, Vector3 normal, string fluid, double litres)
     {
         if (!(litres > 0.0) || !double.IsFinite(litres) || Proto.TryIndex<FluidPrototype>(fluid) is not { State: not SubstanceState.Gas }) return null;
         var mix = new GasMix(Core.Substances);
@@ -70,15 +72,15 @@ public sealed class SpillSystem : EntitySystem
     }
 
     /// <summary>The surface at a world point: on a block grid if there is one, else in the open world. Null inside a block.</summary>
-    public SpillPlace? Place(Vector3 point, Vector3 normal)
+    public SpillPlace? Place(Vector3D<double> point, Vector3 normal)
     {
         normal = normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : Vector3.UnitY;
 
         // Anywhere on a heap is that heap.
         foreach (var (grid, map) in All())
         {
-            Vector3 inside = point - normal * Off;
-            if (grid != Entity.Null) inside = BlockGridSystem.ToGrid(grid.Get<TransformComponent>(), inside);
+            var under = point - (normal * Off).ToDouble();
+            Vector3 inside = grid != Entity.Null ? BlockGridSystem.ToGrid(grid.Get<TransformComponent>(), under) : under.ToFloat();
             if (map.Heap(inside) is { } heap) return new SpillPlace(map, heap.Cell, new Vector3(inside.X - heap.Cell.X, heap.At.Y, inside.Z - heap.Cell.Z), Vector3.UnitY);
         }
 
@@ -86,7 +88,7 @@ public sealed class SpillSystem : EntitySystem
         Core.World.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
         {
             if (done) return;
-            Vector3 up = Vector3.Transform(normal, Quaternion.Inverse(t.Rotation)), at = BlockGridSystem.ToGrid(t, point + normal * Off);
+            Vector3 up = Vector3.Transform(normal, Quaternion.Inverse(t.Rotation)), at = BlockGridSystem.ToGrid(t, point + (normal * Off).ToDouble());
             var cell = BlockCell.At(at);
             var side = BlockSides.Nearest(-up);
             if (!Core.Blocks.HoldsAir(g.Grid, cell) || Core.Blocks.Passage(g.Grid, cell, side) is BlockPassage.Open or BlockPassage.Doorway) return;
@@ -102,9 +104,9 @@ public sealed class SpillSystem : EntitySystem
             var (cell, at, up) = _pouring;
             return new SpillPlace(MapOf(_scratch[0]), cell, at, up);
         }
-        var into = BlockCell.At(point + normal * Off);
+        var into = BlockCell.At(point + (normal * Off).ToDouble());
         Open ??= new SpillMap(new WorldGround(() => Core.WorldQuery, OpenPressure()), Core.Substances, Rules, Fluid);
-        return new SpillPlace(Open, into, point - into.Corner, normal);
+        return new SpillPlace(Open, into, (point - into.ExactCorner).ToFloat(), normal);
     }
 
     private (BlockCell Cell, Vector3 At, Vector3 Normal) _pouring;
@@ -149,9 +151,9 @@ public sealed class SpillSystem : EntitySystem
     }
 
     /// <summary>The liquid a world point is under; null when it is in the air.</summary>
-    public SpillPatch? Over(Vector3 point)
+    public SpillPatch? Over(Vector3D<double> point)
     {
-        SpillPatch? found = Open?.Over(point);
+        SpillPatch? found = Open?.Over(point.ToFloat());
         Core.World.Query(in Spilled, (Entity e, ref SpillMapComponent c) =>
         {
             if (found == null && e.Has<TransformComponent>()) found = c.Map.Over(BlockGridSystem.ToGrid(e.Get<TransformComponent>(), point));
@@ -160,11 +162,11 @@ public sealed class SpillSystem : EntitySystem
     }
 
     /// <summary>Whether anything but water lies on the floor at a world point.</summary>
-    public bool Messy(Vector3 point)
+    public bool Messy(Vector3D<double> point)
     {
         static bool Dirty(SpillPatch? patch) => patch != null && patch.Holds.Litres.Any(l => l.Key != FluidContainersComponent.Water && l.Value > SpillMap.Least);
 
-        point += Vector3.UnitY * Off;
+        point += Vector3D<double>.UnitY * Off;
         bool found = Dirty(Open?.Lying(BlockCell.At(point)));
         Core.World.Query(in Spilled, (Entity e, ref SpillMapComponent c) =>
         {

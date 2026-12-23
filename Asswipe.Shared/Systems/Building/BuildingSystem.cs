@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -53,7 +54,7 @@ public sealed class BuildingSystem : EntitySystem
     public BuildCatalog Catalog => _catalog ??= new BuildCatalog(Proto.EnumeratePrototypes<BuildStepPrototype>());
     public BuildRulesPrototype Rules => _rules ??= Proto.TryIndex<BuildRulesPrototype>(BuildRulesPrototype.DefaultId) ?? new BuildRulesPrototype();
 
-    public static Vector3 Shoulders(Entity actor, BuildRulesPrototype rules) => actor.Get<TransformComponent>().Position.ToFloat() + Vector3.UnitY * rules.Shoulders;
+    public static Vector3D<double> Shoulders(Entity actor, BuildRulesPrototype rules) => actor.Get<TransformComponent>().Position + Vector3D<double>.UnitY * rules.Shoulders;
 
     // ------------------------------------------------------------------ what can be done
 
@@ -138,9 +139,10 @@ public sealed class BuildingSystem : EntitySystem
     // ------------------------------------------------------------------ where
 
     /// <summary>The place on a ship, or on bare ground, that a line from the eye points at and where what is held fits.</summary>
-    public BuildPlace? Find(Entity actor, Entity held, Vector3 origin, Vector3 direction, float most, int turn)
+    public BuildPlace? Find(Entity actor, Entity held, Vector3D<double> origin, Vector3 direction, float most, int turn)
     {
-        Vector3 dir = Vector3.Normalize(direction), from = Shoulders(actor, Rules);
+        Vector3 dir = Vector3.Normalize(direction);
+        var from = Shoulders(actor, Rules);
         var hit = default(WorldHit);
         bool lands = Core.WorldQuery is { } world && world.RaycastWorld(origin, dir, most, out hit);
         if (lands) most = MathF.Min(most, hit.Distance + BuildAim.Behind);
@@ -155,26 +157,26 @@ public sealed class BuildingSystem : EntitySystem
                 (at, block) => MoveOn(held, block, turn, StateOf(grid, at.Cell, at.Side, at.Edge, block)) != null, p => Vector3.Distance(p, body) <= Rules.Reach);
             if (spot is not { } at) return;
             best = Vector3.Distance(at.Point, local);
-            found = new BuildPlace(e, at.Cell, at.Side, Entity.Null, origin + dir * best, Edge: at.Edge);
+            found = new BuildPlace(e, at.Cell, at.Side, Entity.Null, origin + (dir * best).ToDouble(), Edge: at.Edge);
         });
         Core.World.Query(in Shells, (Entity e, ref MachineShellComponent shell, ref TransformComponent t) =>
         {
             if (!MachineShells.Hit(shell, BlockGridSystem.ToGrid(t, origin), Vector3.Transform(dir, Quaternion.Inverse(t.Rotation)), out _, out float distance)) return;
-            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + dir * distance);
-            if (distance >= best || Vector3.Distance(place.Point, from) > Rules.Reach || MoveAt(held, place, turn) == null) return;
+            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + (dir * distance).ToDouble());
+            if (distance >= best || (place.Point - from).Length > Rules.Reach || MoveAt(held, place, turn) == null) return;
             (best, found) = (distance, place);
         });
         if (found != null) return found;
 
         if (!lands || hit.Normal.Y < Level) return null;
-        Vector3 point = origin + dir * hit.Distance;
-        if (Vector3.Distance(point, from) > Rules.Reach || !Alone(point) || Best(Catalog.OnBlock(string.Empty), held, turn, null) == null) return null;
+        var point = origin + (dir * hit.Distance).ToDouble();
+        if ((point - from).Length > Rules.Reach || !Alone(point) || Best(Catalog.OnBlock(string.Empty), held, turn, null) == null) return null;
         Vector3 facing = Vector3.Transform(Vector3.UnitZ, actor.Get<TransformComponent>().Rotation);
         return new BuildPlace(Entity.Null, default, BlockSide.Down, Entity.Null, point, MathF.Atan2(facing.X, facing.Z));
     }
 
     /// <summary>No ship is near enough to join.</summary>
-    public bool Alone(Vector3 point)
+    public bool Alone(Vector3D<double> point)
     {
         bool alone = true;
         int far = (int)MathF.Ceiling(Rules.Apart);
@@ -190,12 +192,12 @@ public sealed class BuildingSystem : EntitySystem
     }
 
     /// <summary>Where the work at a place is, in the world.</summary>
-    public static Vector3 PointOf(in BuildPlace place)
+    public static Vector3D<double> PointOf(in BuildPlace place)
     {
-        if (place.Item != Entity.Null) return place.Item.Has<MachineShellComponent>() ? place.Point : place.Item.Get<TransformComponent>().Position.ToFloat();
+        if (place.Item != Entity.Null) return place.Item.Has<MachineShellComponent>() ? place.Point : place.Item.Get<TransformComponent>().Position;
         if (place.OnGround) return place.Point;
         var t = place.Grid.Get<TransformComponent>();
-        return t.Position.ToFloat() + Vector3.Transform(place.Cell.Center + place.Side.Normal() * 0.5f, t.Rotation);
+        return BlockGridSystem.ToWorld(t, place.Cell.Center + place.Side.Normal() * 0.5f);
     }
 
     // ------------------------------------------------------------------ working
@@ -207,9 +209,10 @@ public sealed class BuildingSystem : EntitySystem
     public float? Work(Entity actor, Entity held, in BuildPlace place, int turn, float seconds)
     {
         if (Advance(actor, held, place, turn, seconds, out var move) is not { } done) return null;
-        Vector3 point = PointOf(place), aside = Shoulders(actor, Rules) - point;
+        var point = PointOf(place);
+        Vector3 aside = (Shoulders(actor, Rules) - point).ToFloat();
         // On the side whoever works is on: the point itself lies right between two cells.
-        var ev = new BuildWorkedEvent(move!, point + aside * MathF.Min(1f, 0.1f / MathF.Max(aside.Length(), 0.01f)), seconds);
+        var ev = new BuildWorkedEvent(move!, point + (aside * MathF.Min(1f, 0.1f / MathF.Max(aside.Length(), 0.01f))).ToDouble(), seconds);
         RaiseLocalEvent(actor, ref ev, broadcast: true);
         if (done >= 1f) Finish(actor, held, place, move!);
         return done;
@@ -243,9 +246,10 @@ public sealed class BuildingSystem : EntitySystem
 
     private void Finish(Entity actor, Entity held, in BuildPlace place, BuildMove move)
     {
-        Vector3 point = PointOf(place), aside = Shoulders(actor, Rules) - point;
+        var point = PointOf(place);
+        Vector3 aside = (Shoulders(actor, Rules) - point).ToFloat();
         // What comes off lands on the side of whoever does it.
-        Vector3 lands = point + (aside.LengthSquared() > 1e-4f ? Vector3.Normalize(aside) * 0.4f : Vector3.Zero);
+        var lands = point + (aside.LengthSquared() > 1e-4f ? Vector3.Normalize(aside) * 0.4f : Vector3.Zero).ToDouble();
         var on = place.Grid;
         int? quality = 0;
         if (!move.Undo)
@@ -317,12 +321,12 @@ public sealed class BuildingSystem : EntitySystem
     {
         if (Core.Blocks.Find(ev.Block) is not { } block || !ent.Owner.Has<TransformComponent>()) return;
         var t = ent.Owner.Get<TransformComponent>();
-        Vector3 at = t.Position.ToFloat() + Vector3.Transform(ev.Cell.Center, t.Rotation);
+        var at = BlockGridSystem.ToWorld(t, ev.Cell.Center);
         foreach (var (material, count) in block.Sheds) _stock.Give(Entity.Null, material, count, at);
     }
 
     /// <summary>A step that went wrong takes its own material with it. What was there before stays as it is.</summary>
-    private void Ruin(Entity actor, Entity held, in BuildPlace place, BuildMove move, Vector3 lands)
+    private void Ruin(Entity actor, Entity held, in BuildPlace place, BuildMove move, Vector3D<double> lands)
     {
         if (move.Uses.Count > 0)
         {
@@ -347,14 +351,14 @@ public sealed class BuildingSystem : EntitySystem
         if (Proto.TryIndex<BuildMaterialPrototype>(move.To) != null)
         {
             // Unless the way back says what is left of it.
-            if (move.Step.Undo?.Gives == null) _stock.Give(actor, move.To, move.Step.Takes, at.ToFloat());
+            if (move.Step.Undo?.Gives == null) _stock.Give(actor, move.To, move.Step.Takes, at);
         }
-        else _stock.Make(move.To, at.ToFloat(), made =>
+        else _stock.Make(move.To, at, made =>
         {
             if (!made.Has<ItemComponent>())
             {
                 // Something that stands there faces whoever made it, and stays the way it was put.
-                Vector3 to = Shoulders(actor, Rules) - at.ToFloat();
+                Vector3 to = (Shoulders(actor, Rules) - at).ToFloat();
                 made.Get<TransformComponent>().Rotation = stood ?? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(to.X, to.Z));
             }
             if (!made.Has<BuildPartComponent>()) return;
@@ -371,7 +375,7 @@ public sealed class BuildingSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(ent)) return Entity.Null;
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, place.Yaw);
         ref var t = ref ent.Get<TransformComponent>();
-        t.Position = (place.Point - Vector3.Transform(new Vector3(0.5f, 0f, 0.5f), turn)).ToDouble();
+        t.Position = place.Point - Vector3.Transform(new Vector3(0.5f, 0f, 0.5f), turn).ToDouble();
         t.Rotation = turn;
         t.WorldMatrix = t.LocalMatrix;
         if (ent.Has<BlockAirComponent>())

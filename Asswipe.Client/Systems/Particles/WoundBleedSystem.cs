@@ -95,7 +95,7 @@ public sealed class WoundBleedSystem : EntitySystem
     /// <summary>Drips emitted so far (tests, debug).</summary>
     public int Drips { get; private set; }
     /// <summary>Where the last drip came from (world; tests, debug).</summary>
-    public Vector3 LastDrip { get; private set; }
+    public Vector3D<double> LastDrip { get; private set; }
 
     /// <summary>Without a circulation, the hit itself opens the wound.</summary>
     [Event]
@@ -190,7 +190,7 @@ public sealed class WoundBleedSystem : EntitySystem
         w.Seed = w.Seed * 1664525u + 1013904223u;
         float t = w.CutLocal == Vector3.Zero ? 0f : (w.Seed >> 8) / 16777216f * 2f - 1f;
         Vector3 local = w.Local + w.CutLocal * t;
-        Vector3 point = Vector3D.Transform(new Vector3D<double>(local.X, local.Y, local.Z), world).ToFloat();
+        var point = Vector3D.Transform(local.ToDouble(), world);
         Vector3 outDir = Vector3D.TransformNormal(new Vector3D<double>(w.Out.X, w.Out.Y, w.Out.Z), world).ToFloat();
         outDir = outDir.LengthSquared() > 1e-8f ? Vector3.Normalize(outDir) : Vector3.UnitY;
         // Faster with a stronger beat (this frame's rate against the reference) and the pressure left.
@@ -259,7 +259,7 @@ public sealed class WoundBleedSystem : EntitySystem
                 w.Seed = w.Seed * 1664525u + 1013904223u;
                 float t = w.CutLocal == Vector3.Zero ? 0f : (w.Seed >> 8) / 16777216f * 2f - 1f;
                 Vector3 local = w.Local + w.CutLocal * t;
-                Vector3 point = Vector3D.Transform(new Vector3D<double>(local.X, local.Y, local.Z), world).ToFloat();
+                var point = Vector3D.Transform(local.ToDouble(), world);
                 // A drip of a circulation's bleed carries its share of the litres lost; a wound without one, a nominal drip.
                 _particles.EmitBlood(point, drip, 0f, DripSpeed, w.Bleed != null ? 1f / MathF.Max(1f, DripsPerLitre) : -1f, source: w.Target); // a few droplets per drip
                 Drips++;

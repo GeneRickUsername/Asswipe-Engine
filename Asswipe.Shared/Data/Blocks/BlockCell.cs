@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 
 namespace Asswipe.Shared.Data.Blocks;
@@ -17,6 +18,11 @@ public readonly record struct BlockCell(int X, int Y, int Z)
 
     public Vector3 Corner => new(X, Y, Z);
     public Vector3 Center => new(X + 0.5f, Y + 0.5f, Z + 0.5f);
+
+    public static BlockCell At(in Vector3D<double> world) => new((int)Math.Floor(world.X), (int)Math.Floor(world.Y), (int)Math.Floor(world.Z));
+
+    /// <summary>Its lowest corner, as exact far out as in the middle of the world.</summary>
+    public Vector3D<double> ExactCorner => new(X, Y, Z);
 
     public static BlockCell At(Vector3 local) => new((int)MathF.Floor(local.X), (int)MathF.Floor(local.Y), (int)MathF.Floor(local.Z));
 }

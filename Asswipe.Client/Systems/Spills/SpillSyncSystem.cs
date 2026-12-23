@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Networking;
@@ -27,7 +28,7 @@ public sealed class SpillSyncSystem : EntitySystem
     public override int Order => 904; // after the drops, before the puddles are drawn
 
     private readonly Dictionary<(uint Grid, int Id), SpillLook> _told = new();
-    private readonly Dictionary<(BlockCell, BlockSide, string), (Vector3 Point, Vector3 Normal, float Litres)> _mine = new();
+    private readonly Dictionary<(BlockCell, BlockSide, string), (Vector3D<double> Point, Vector3 Normal, float Litres)> _mine = new();
     private float _waiting;
 
     /// <summary>Litres of drops that landed so far (tests).</summary>
@@ -55,7 +56,7 @@ public sealed class SpillSyncSystem : EntitySystem
     }
 
     /// <summary>A drop from <paramref name="body"/> has hit something.</summary>
-    public void Landed(Vector3 point, Vector3 normal, string fluid, float litres, Entity body)
+    public void Landed(Vector3D<double> point, Vector3 normal, string fluid, float litres, Entity body)
     {
         LitresLanded += litres;
         var landed = new DropLandedEvent(point, normal, fluid, litres);
@@ -65,7 +66,7 @@ public sealed class SpillSyncSystem : EntitySystem
         var key = (BlockCell.At(point), BlockSides.Nearest(-normal), fluid);
         var before = _mine.GetValueOrDefault(key);
         float all = before.Litres + litres;
-        _mine[key] = (Vector3.Lerp(before.Point, point, litres / all), normal, all);
+        _mine[key] = (before.Litres > 0f ? Vector3D.Lerp(before.Point, point, litres / all) : point, normal, all);
     }
 
     public override void Update(float deltaTime)

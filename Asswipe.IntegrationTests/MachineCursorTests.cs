@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Arch.Core;
 using Asswipe.Shared.Components;
@@ -66,7 +67,7 @@ public sealed class MachineCursorTests
     {
         var eye = new Vector3(0, 1.2f, 2f);
         var grip = new Vector3(0, 1.2f, 0.25f);
-        Assert.True(float.IsFinite(MachineCursor.Miss(eye, new Vector3(0, 1.2f, 0), grip, 0.04f)));
-        Assert.False(float.IsFinite(MachineCursor.Miss(eye, new Vector3(0.3f, 1.2f, 0), grip, 0.04f)));
+        Assert.True(float.IsFinite(MachineCursor.Miss(eye.ToDouble(), new Vector3D<double>(0, 1.2f, 0), grip.ToDouble(), 0.04f)));
+        Assert.False(float.IsFinite(MachineCursor.Miss(eye.ToDouble(), new Vector3D<double>(0.3f, 1.2f, 0), grip.ToDouble(), 0.04f)));
     }
 }

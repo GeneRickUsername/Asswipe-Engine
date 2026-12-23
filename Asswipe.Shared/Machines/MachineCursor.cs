@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
@@ -21,21 +23,21 @@ public static class MachineCursor
     public static Vector2 Move(Vector2 cursor, Vector2 mouse, Vector2 halfSize) =>
         Vector2.Clamp(cursor + new Vector2(mouse.X, -mouse.Y) * Sensitivity, -halfSize, halfSize);
 
-    public static Vector3 SurfacePoint(in TransformComponent t, in MachineComponent m, Vector2 cursor)
+    public static Vector3D<double> SurfacePoint(in TransformComponent t, in MachineComponent m, Vector2 cursor)
     {
         var (anchor, _, right, up, _) = MachineView.Panel(in t, in m);
-        return anchor + right * cursor.X + up * cursor.Y;
+        return anchor + (right * cursor.X + up * cursor.Y).ToDouble();
     }
 
     /// <summary>
     /// How near the line of sight (from the eye through the cursor) passes to a control's grip, or infinity when it
     /// misses: what is picked is what the cursor is seen over, even for a lever standing proud of the panel.
     /// </summary>
-    public static float Miss(Vector3 eye, Vector3 surface, Vector3 grip, float radius)
+    public static float Miss(in Vector3D<double> eye, in Vector3D<double> surface, in Vector3D<double> grip, float radius)
     {
-        Vector3 ray = surface - eye;
+        Vector3 ray = (surface - eye).ToFloat();
         if (ray.LengthSquared() < 1e-8f) return float.PositiveInfinity;
-        float miss = Vector3.Cross(Vector3.Normalize(ray), grip - eye).Length();
+        float miss = Vector3.Cross(Vector3.Normalize(ray), (grip - eye).ToFloat()).Length();
         return miss <= radius ? miss : float.PositiveInfinity;
     }
 
@@ -83,9 +85,9 @@ public static class MachineCursor
 
         // Everything else follows the cursor along the way its grip travels across the panel.
         float probe = MachineControlGeometry.Turns(c.Kind) ? 1f : 0.01f;
-        Vector3 from = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, op.GrabValue));
-        Vector3 to = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, op.GrabValue + probe));
-        Vector3 travel = (to - from) / probe;
+        var from = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, op.GrabValue));
+        var to = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, op.GrabValue + probe));
+        Vector3 travel = (to - from).ToFloat() / probe;
         var across = new Vector2(Vector3.Dot(travel, right), Vector3.Dot(travel, up));
         float lengthSquared = across.LengthSquared();
         if (lengthSquared < 1e-10f) return;
@@ -104,7 +106,7 @@ public static class MachineCursor
     public static Vector2 PanelPoint(in TransformComponent t, in MachineComponent m, Vector3 local)
     {
         var (anchor, _, right, up, _) = MachineView.Panel(in t, in m);
-        Vector3 d = MachineControlGeometry.ToWorld(in t, local) - anchor;
+        Vector3 d = (MachineControlGeometry.ToWorld(in t, local) - anchor).ToFloat();
         return new Vector2(Vector3.Dot(d, right), Vector3.Dot(d, up));
     }
 

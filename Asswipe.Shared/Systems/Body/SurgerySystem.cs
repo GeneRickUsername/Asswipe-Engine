@@ -45,7 +45,7 @@ public sealed class SurgerySystem : EntitySystem
     // ------------------------------------------------------------------ what can be done
 
     /// <summary>What someone holding this would do at a point on a patient, or null when nothing fits.</summary>
-    public SurgeryAim? Find(Entity actor, Entity held, Entity patient, string bone, Vector3 point, Vector3 normal)
+    public SurgeryAim? Find(Entity actor, Entity held, Entity patient, string bone, Vector3D<double> point, Vector3 normal)
     {
         if (WoundWork.Of(patient) is not { } list) return null;
         var limb = LimbConditionComponent.LimbOf(bone);
@@ -53,7 +53,7 @@ public sealed class SurgerySystem : EntitySystem
         foreach (var w in list.All)
         {
             // What has no exact spot, like a broken bone, is all over its limb.
-            float far = PointOf(patient, w) is { } at ? Vector3.Distance(at, point) : Rules.Near;
+            float far = PointOf(patient, w) is { } at ? (float)(at - point).Length : Rules.Near;
             if (w.Bone == bone || far < Rules.Near || !w.HasLocal && limb != null && w.Limb == limb) near.Add((far, w));
         }
         foreach (var (_, wound) in near.OrderBy(n => n.Far).ThenByDescending(n => n.Wound.Damage))
@@ -66,7 +66,7 @@ public sealed class SurgerySystem : EntitySystem
     }
 
     /// <summary>Whether the arm, leg or organ there, and the part in hand, are as a step needs them.</summary>
-    private static bool FitsBody(SurgeryStepPrototype step, Entity patient, string bone, Vector3 point, Entity held)
+    private static bool FitsBody(SurgeryStepPrototype step, Entity patient, string bone, Vector3D<double> point, Entity held)
     {
         var limb = LimbConditionComponent.LimbOf(bone);
         var socket = limb is { } l ? LimbSystem.Of(patient, l) : null;
@@ -116,12 +116,12 @@ public sealed class SurgerySystem : EntitySystem
     }
 
     /// <summary>Where a wound is in the world, if it is in one spot.</summary>
-    private static Vector3? PointOf(Entity patient, Wound wound) =>
+    private static Vector3D<double>? PointOf(Entity patient, Wound wound) =>
         wound.HasLocal && SkeletonHierarchy.BoneMap(patient).TryGetValue(wound.Bone, out var bone) && SkeletonHierarchy.IsAlive(bone)
-            ? Vector3D.Transform(new Vector3D<double>(wound.Local.X, wound.Local.Y, wound.Local.Z), bone.Get<TransformComponent>().WorldMatrix).ToFloat() : null;
+            ? Vector3D.Transform(new Vector3D<double>(wound.Local.X, wound.Local.Y, wound.Local.Z), bone.Get<TransformComponent>().WorldMatrix) : null;
 
     /// <summary>The organ behind a bone that is nearest to a point, of those that something can be done with.</summary>
-    private static Entity OrganAt(Entity patient, string bone, Vector3 point, SurgeryDeed deed, Entity held)
+    private static Entity OrganAt(Entity patient, string bone, Vector3D<double> point, SurgeryDeed deed, Entity held)
     {
         var nearest = Entity.Null;
         float least = float.MaxValue;
@@ -130,7 +130,7 @@ public sealed class SurgerySystem : EntitySystem
         foreach (var organ in BodyFluidSystem.Organs(patient))
         {
             if (!SkeletonHierarchy.IsAlive(organ) || organ.Get<OrganComponent>() is var o && (o.Bone != bone || !OrganFits(o, deed, held))) continue;
-            float far = Vector3.Distance(Vector3D.Transform(new Vector3D<double>(o.Offset.X, o.Offset.Y, o.Offset.Z), world).ToFloat(), point);
+            float far = (float)(Vector3D.Transform(new Vector3D<double>(o.Offset.X, o.Offset.Y, o.Offset.Z), world) - point).Length;
             if (far < least) (nearest, least) = (organ, far);
         }
         return nearest;

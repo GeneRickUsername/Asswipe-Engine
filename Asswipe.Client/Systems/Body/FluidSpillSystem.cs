@@ -32,7 +32,7 @@ public sealed class FluidSpillSystem : EntitySystem
         if (!SkeletonHierarchy.IsAlive(ev.Organ)) return;
         // From where the organ is now (it follows its bone through animation and ragdoll), shot out of the body: out through
         // the front and a little up, in the organ's own frame, so a ragdolled body spills from where its liver has gone.
-        var point = _body.OrganWorldCenter(ev.Organ, out var rotation).ToFloat();
+        var point = _body.OrganWorldCenter(ev.Organ, out var rotation);
         var outward = Vector3.Normalize(Vector3.Transform(new Vector3(0.25f, 0.2f, 1f), rotation));
         _particles.EmitBlood(point, outward, MathF.Max(8f, ev.Litres * 600f), 2.6f, ev.Litres, ev.Fluid, ev.Owner);
     }

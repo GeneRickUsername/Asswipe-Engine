@@ -162,11 +162,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // =========================================================================
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
             // =========================================================================
-            Vector4 cameraView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             // Puddles on the ground first, so drops in flight and fresh stains draw over them.
-            var fromCamera = RenderFrameContext.ViewProjectionFrom(RenderFrameContext.CameraPosition.ToDouble()); // their shaders take the camera's place off first
-            _puddles.Record(cmd, frameIndex, fromCamera, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
-            _particles.Record(cmd, frameIndex, fromCamera, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
+            var fromEye = RenderFrameContext.ViewFromEye.ToFloat();
+            _puddles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
+            _particles.Record(cmd, frameIndex, fromEye, RenderFrameContext.Eye);
 
             _vulkan.Vk.CmdEndRendering(cmd);
             _timers.Mark(cmd, "Drawing");

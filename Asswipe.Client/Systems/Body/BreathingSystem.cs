@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using Arch.Core.Extensions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Networking;
@@ -88,7 +89,7 @@ public sealed class BreathingSystem : EntitySystem
         if (!_network.IsConnected)
         {
             if (tank != Entity.Null) WornGear.Use(Core.World, body, tank, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale);
-            else if (_rooms.ZoneAt(head.ToFloat()) is { } zone && Breath.In(zone, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale) > 0.0)
+            else if (_rooms.ZoneAt(head) is { } zone && Breath.In(zone, air, _lungs, b.Wants, seconds, _rooms.Settings.BreathScale) > 0.0)
                 zone.Gas.Warm(b.GivesHeat * seconds);
         }
         else if (body == _player.LocalPlayer && _network.Connection.ServerPeer is { } server)

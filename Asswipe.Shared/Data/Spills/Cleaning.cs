@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Data.Blocks;
@@ -9,7 +11,7 @@ namespace Asswipe.Shared.Data.Spills;
 /// What tools do to the mess: soak it up, drag it along, scoop it and pour it. Everything that leaves a patch is in the tool
 /// or in another patch afterwards. <paramref name="place"/> finds the surface at a world point.
 /// </summary>
-public sealed class Cleaning(SubstanceCatalog substances, Func<Vector3, Vector3, SpillPlace?> place)
+public sealed class Cleaning(SubstanceCatalog substances, Func<Vector3D<double>, Vector3, SpillPlace?> place)
 {
     /// <summary>A stroke is worked through in steps this long (m).</summary>
     private const float StepLength = 0.1f;
@@ -26,7 +28,7 @@ public sealed class Cleaning(SubstanceCatalog substances, Func<Vector3, Vector3,
     public bool Use(in CleaningStroke stroke, in CleaningToolComponent tool, ref FluidVesselComponent vessel, ref bool pours)
     {
         if (tool.Kind == CleaningKind.Scoop) return Scoop(stroke, tool, ref vessel, ref pours);
-        Vector3 way = stroke.To - stroke.From;
+        Vector3 way = (stroke.To - stroke.From).ToFloat();
         float length = way.Length();
         int steps = Math.Max(1, (int)MathF.Ceiling(length / StepLength));
         // Held still it works on what is right under it.
@@ -35,7 +37,7 @@ public sealed class Cleaning(SubstanceCatalog substances, Func<Vector3, Vector3,
         bool moved = false;
         for (int i = 0; i < steps; i++)
         {
-            if (place(stroke.From + way * ((i + 0.5f) / steps), stroke.Normal) is not { } here) continue;
+            if (place(stroke.From + (way * ((i + 0.5f) / steps)).ToDouble(), stroke.Normal) is not { } here) continue;
             if (tool.Kind == CleaningKind.Mop)
             {
                 moved |= Soak(here, tool, ref vessel, area, most);
@@ -51,13 +53,13 @@ public sealed class Cleaning(SubstanceCatalog substances, Func<Vector3, Vector3,
     private static List<SpillPatch> Under(in SpillPlace here, float width)
     {
         var found = new List<SpillPatch>();
-        Vector3 point = here.Cell.Corner + here.At;
         for (int s = -1; s < BlockSides.Count; s++)
             foreach (var patch in here.Map.At(s < 0 ? here.Cell : here.Cell.Next((BlockSide)s)))
             {
                 if (Vector3.Dot(patch.Normal, here.Normal) < Alike) continue;
                 double covers = Covers(here.Map, patch);
-                Vector3 off = point - patch.Point;
+                // Counted from the cell, so that it is as exact anywhere.
+                Vector3 off = here.At - patch.At - new Vector3(patch.Cell.X - here.Cell.X, patch.Cell.Y - here.Cell.Y, patch.Cell.Z - here.Cell.Z);
                 float apart = Vector3.Dot(off, patch.Normal);
                 bool whole = covers >= 1.0;
                 if (whole ? s < 0 : MathF.Abs(apart) <= MostApart && (off - patch.Normal * apart).Length() <= Math.Sqrt(covers / Math.PI) + width * 0.5f) found.Add(patch);

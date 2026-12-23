@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Buffers;
@@ -53,6 +55,7 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
     private bool _missingPipelineWarned;
     private GpuPuddle[] _staged = Array.Empty<GpuPuddle>();
     private int _stagedCount, _stagedFilms;
+    private Vector3D<double> _stagedFrom;
     private (Vector4 Skin, Vector4 Look) _look;
 
     public int RegionBase(uint frameIndex) => (int)(frameIndex % FrameRegionCount) * MaxPuddlesPerFrame;
@@ -108,18 +111,19 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
 
     /// <summary>
     /// Hands over this frame's puddles, sorted by <see cref="GlobLinker"/> with <paramref name="films"/> films first. They
-    /// reach the SSBO in <see cref="Record"/>, after the frame's fence.
+    /// reach the SSBO in <see cref="Record"/>, after the frame's fence. Their places are measured from <paramref name="from"/>.
     /// </summary>
-    public void Stage(GpuPuddle[] puddles, int films, int count, SpillLookPrototype look)
+    public void Stage(GpuPuddle[] puddles, int films, int count, SpillLookPrototype look, Vector3D<double> from)
     {
         _staged = puddles;
+        _stagedFrom = from;
         _stagedCount = Math.Min(count, Math.Min(puddles.Length, MaxPuddlesPerFrame));
         _stagedFilms = Math.Min(films, _stagedCount);
         _look = GlobField.Constants(look);
     }
 
     /// <summary>Records the draws into the g-buffer pass (three colour targets plus depth), after the opaque geometry.</summary>
-    public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewProjection, Vector3 cameraPosition)
+    public unsafe void Record(CommandBuffer cmd, uint frameIndex, Matrix4x4 viewFromEye, Vector3D<double> eye)
     {
         PuddleCount = _stagedCount;
         PoolCount = _stagedCount - _stagedFilms;
@@ -128,7 +132,7 @@ public sealed class PuddleRenderPass : EngineClass, IDisposable
         if (_set.Handle == 0) return;
 
         _staged.AsSpan(0, PuddleCount).CopyTo(PuddleSsbo.GetMappedSpan<GpuPuddle>().Slice(RegionBase(frameIndex), PuddleCount));
-        var push = new PushConstants { ViewProjection = viewProjection, CameraPosition = new Vector4(cameraPosition, 1f), Skin = _look.Skin, Look = _look.Look };
+        var push = new PushConstants { ViewProjection = viewFromEye, CameraPosition = new Vector4((eye - _stagedFrom).ToFloat(), 1f), Skin = _look.Skin, Look = _look.Look };
         Draw(cmd, FilmPipelineId, 6, _stagedFilms, RegionBase(frameIndex), push);
         Draw(cmd, PoolPipelineId, 36, PoolCount, RegionBase(frameIndex) + _stagedFilms, push);
     }
