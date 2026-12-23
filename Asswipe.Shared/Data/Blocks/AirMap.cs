@@ -159,16 +159,27 @@ public sealed class AirMap
     private HashSet<int> LinkedTo(IReadOnlySet<int> ids) =>
         _openings.Where(o => ids.Contains(o.A) || ids.Contains(o.B)).SelectMany(o => new[] { o.A, o.B }).Where(id => id != Outside).ToHashSet();
 
-    /// <summary>Cells cut up into what will be zones: one tile, no sealed side or door in the way.</summary>
-    private IEnumerable<HashSet<BlockCell>> Pieces(HashSet<BlockCell> cells)
+    /// <summary>Cells cut up into what will be zones: one tile, no sealed side or door in the way. A cell on its own goes with one beside it, or it would hold up all the air that passes.</summary>
+    private List<HashSet<BlockCell>> Pieces(HashSet<BlockCell> cells)
     {
+        var pieces = new List<HashSet<BlockCell>>();
         foreach (var tile in cells.GroupBy(c => (Tile(c.X), Tile(c.Y), Tile(c.Z))).Select(g => g.ToHashSet()).ToList())
             while (tile.Count > 0)
             {
                 var piece = Spread(tile.First(), tile, out _, stopOutside: false);
                 tile.ExceptWith(piece);
-                yield return piece;
+                pieces.Add(piece);
             }
+        foreach (var lone in pieces.Where(p => p.Count == 1).ToList())
+        {
+            var cell = lone.First();
+            var beside = Enumerable.Range(0, BlockSides.Count).Select(s => (BlockSide)s).Where(s => _catalog.Passage(_grid, cell, s) == BlockPassage.Open)
+                .Select(s => pieces.Find(p => p != lone && p.Contains(cell.Next(s)))).FirstOrDefault(p => p != null);
+            if (beside == null) continue;
+            beside.Add(cell);
+            pieces.Remove(lone);
+        }
+        return pieces;
 
         static int Tile(int at) => (int)Math.Floor(at / (double)TileSize);
     }
@@ -229,6 +240,7 @@ public sealed class AirMap
         _rooms = null;
         _openings.RemoveAll(o => ids.Contains(o.A) || ids.Contains(o.B));
         var found = new Dictionary<(int A, int B), AirOpening>();
+        var sides = new Dictionary<AirOpening, int>();
         foreach (int id in ids)
         {
             var zone = _zones[id];
@@ -245,7 +257,16 @@ public sealed class AirMap
                     if (!found.TryGetValue((id, other), out var opening)) _openings.Add(found[(id, other)] = opening = new AirOpening(id, other));
                     opening.Area += passage == BlockPassage.Leak ? _catalog.LeakArea(_grid, cell, (BlockSide)s) : 1.0;
                     if (passage == BlockPassage.Open) opening.Doorway = false;
+                    var through = cell.Next((BlockSide)s).Center - cell.Center;
+                    opening.Middle += cell.Center + through * 0.5f;
+                    opening.Way += through;
+                    sides[opening] = sides.GetValueOrDefault(opening) + 1;
                 }
+        }
+        foreach (var (opening, count) in sides)
+        {
+            opening.Middle /= count;
+            opening.Way = opening.Way.LengthSquared() > 1e-6f ? System.Numerics.Vector3.Normalize(opening.Way) : System.Numerics.Vector3.UnitX;
         }
     }
 }

@@ -342,6 +342,9 @@ public sealed class ParticleSystem : EntitySystem
     // Simulation
     // =========================================================================================================
 
+    /// <summary>How much harder than a body a drop is taken by the wind.</summary>
+    private const float WindGrip = 4f;
+
     private void Simulate(float dt)
     {
         int i = 0;
@@ -349,6 +352,7 @@ public sealed class ParticleSystem : EntitySystem
         {
             ref Particle p = ref _particles[i];
             p.Age += dt;
+            if (p.Kind != Kind.Stain && _gravity.Field.Wind is { Any: true } wind) p.Velocity += wind.PushAt(p.Position, p.Velocity) * (WindGrip * dt);
 
             switch (p.Kind)
             {
