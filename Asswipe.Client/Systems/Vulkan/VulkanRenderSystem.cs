@@ -83,8 +83,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
             int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble()); // only the space the camera is in is drawn
             _geometry.Begin(frameIndex);
-            _geometry.Gather(slot);
-            if (_wormhole.Sight is { } sight) foreach (var views in sight.Views) _geometry.Gather(_spaces.SlotAt(views.From));
+            _geometry.Gather(slot, RenderFrameContext.Eye);
+            if (_wormhole.Sight is { } sight) foreach (var views in sight.Views) _geometry.Gather(_spaces.SlotAt(views.From), views.From);
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
@@ -109,7 +109,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                 _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
 
-            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, (views, view) => _geometry.Draw(cmd, _spaces.SlotAt(views.From), view));
+            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, (views, view) => _geometry.Draw(cmd, _spaces.SlotAt(views.From), views.From, view));
             _timers.Mark(cmd, "Wormhole view");
 
             // =========================================================================
@@ -155,15 +155,16 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // =========================================================================
             // 3. SOLID THINGS AND THE GROUND OF PLANETS
             // =========================================================================
-            _geometry.Draw(cmd, slot, RenderFrameContext.ViewProjectionMatrix);
+            _geometry.Draw(cmd, slot, RenderFrameContext.Eye, RenderFrameContext.ViewFromEye);
 
             // =========================================================================
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
             // =========================================================================
             Vector4 cameraView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             // Puddles on the ground first, so drops in flight and fresh stains draw over them.
-            _puddles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
-            _particles.Record(cmd, frameIndex, RenderFrameContext.ViewProjectionMatrix, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
+            var fromCamera = RenderFrameContext.ViewProjectionFrom(RenderFrameContext.CameraPosition.ToDouble()); // their shaders take the camera's place off first
+            _puddles.Record(cmd, frameIndex, fromCamera, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
+            _particles.Record(cmd, frameIndex, fromCamera, new Vector3(cameraView.X, cameraView.Y, cameraView.Z));
 
             _vulkan.Vk.CmdEndRendering(cmd);
             _timers.Mark(cmd, "Drawing");
@@ -177,7 +178,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.DepthTarget.Image, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal, aspect);
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
-            _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, swapchain.Extent);
+            _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, eye, swapchain.Extent);
             // Lighting goes to the HDR target; PictureEffectsPass takes it to the swapchain below.
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
@@ -259,7 +260,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     private EffectView ViewOf(PictureEffectsPrototype effects, GraphicsSettings settings, in DeferredLightingPushConstants lighting) => new()
     {
-        InvViewProj = lighting.InvViewProj, ViewProj = RenderFrameContext.ViewProjectionMatrix,
+        InvViewProj = lighting.InvViewProj, ViewProj = RenderFrameContext.ViewFromEye.ToFloat(),
         Camera = new Vector4(lighting.CameraView.X, lighting.CameraView.Y, lighting.CameraView.Z, lighting.AmbientFallback.W),
         Forward = new Vector4(RenderFrameContext.CameraForward, _vulkan.PrimaryTarget.Swapchain.Extent.Height * 0.5f / MathF.Tan(RenderFrameContext.CameraFovY * 0.5f)),
         Ambient = new Vector4(FallbackAmbient, _ray.HasSceneThisFrame ? 1f : 0f),

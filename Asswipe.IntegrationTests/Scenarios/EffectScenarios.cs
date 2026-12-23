@@ -25,7 +25,7 @@ namespace Asswipe.IntegrationTests.Scenarios;
 /// <summary>Switches the effects on and off in the Station map, and looks at the pictures that each step makes.</summary>
 public static class EffectScenarios
 {
-    private sealed class Picture(Half[] data, int width, int height)
+    internal sealed class Picture(Half[] data, int width, int height)
     {
         public int Width => width;
         public int Height => height;
@@ -37,7 +37,7 @@ public static class EffectScenarios
         public float Off(Picture other) => (float)All.Zip(other.All).Count(p => Vector4.Abs(p.First - p.Second) is var d && MathF.Max(d.X, MathF.Max(d.Y, d.Z)) > 0.02f) / (width * height);
     }
 
-    private static unsafe Picture Take(StorageImage image, ImageLayout layout = ImageLayout.General)
+    internal static unsafe Picture Take(StorageImage image, ImageLayout layout = ImageLayout.General)
     {
         var (vulkan, buffers) = (IoCManager.Resolve<VulkanContext>(), IoCManager.Resolve<VulkanBufferManager>());
         var (width, height) = ((int)image.Width, (int)image.Height);

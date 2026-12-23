@@ -49,8 +49,10 @@ public sealed class SceneGeometrySystem : EntitySystem
     private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance);
     private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material);
 
-    private sealed class Scene
+    /// <param name="origin">What its places are measured from.</param>
+    private sealed class Scene(Vector3D<double> origin)
     {
+        public readonly Vector3D<double> Origin = origin;
         public readonly List<Batch> Batches = [];
         public readonly List<Patch> Patches = [];
     }
@@ -76,10 +78,12 @@ public sealed class SceneGeometrySystem : EntitySystem
     }
 
     /// <summary>Uploads what is in a space, unless it already was this frame.</summary>
-    public void Gather(int slot)
+    /// <param name="from">Where it is seen from. Places go to the graphics card measured from there: as world places, floats are too coarse far from the
+    /// origin, and things shake.</param>
+    public void Gather(int slot, in Vector3D<double> from)
     {
         if (_scenes.ContainsKey(slot)) return;
-        var scene = _scenes[slot] = new Scene();
+        var scene = _scenes[slot] = new Scene(from);
         var items = new List<(Entity Entity, uint MeshId, SpacePose? Pose)>();
         Core.World.Query(in Meshes, (Entity e, ref RenderMeshComponent mesh, ref TransformComponent transform) =>
         {
@@ -104,7 +108,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             int count = 0;
             for (; start + count < items.Count && items[start + count].MeshId == mesh && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
-                instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(items[start + count].Entity, items[start + count].Pose);
+                instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(items[start + count].Entity, items[start + count].Pose, scene.Origin);
             if (count == 0)
             {
                 Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
@@ -135,8 +139,9 @@ public sealed class SceneGeometrySystem : EntitySystem
     }
 
     /// <param name="pose">Where its space lies in the one that is drawn, when it is in another.</param>
-    private InstanceData InstanceOf(Entity e, in SpacePose? pose)
+    private InstanceData InstanceOf(Entity e, in SpacePose? pose, in Vector3D<double> origin)
     {
+        var world = pose is { } there ? e.Get<TransformComponent>().WorldMatrix * there.Matrix : e.Get<TransformComponent>().WorldMatrix;
         // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
         uint slotOffset = 0, slotCount = 0;
         if (e.Has<MaterialComponent>() && e.Get<MaterialComponent>().Slots is { Count: > 0 } slots)
@@ -153,7 +158,7 @@ public sealed class SceneGeometrySystem : EntitySystem
         }
         return new InstanceData
         {
-            WorldMatrix = (pose is { } there ? e.Get<TransformComponent>().WorldMatrix * there.Matrix : e.Get<TransformComponent>().WorldMatrix).ToFloat(),
+            WorldMatrix = (world * Matrix4X4.CreateTranslation(-origin)).ToFloat(),
             BoneBufferOffset = e.Has<SkinnedMeshComponent>() ? e.Get<SkinnedMeshComponent>().BoneMatrixOffset : 0,
             MaterialSlotOffset = slotOffset,
             MaterialSlotCount = slotCount,
@@ -196,7 +201,7 @@ public sealed class SceneGeometrySystem : EntitySystem
                 var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
                 patches[region + _patches] = new TerrainInstanceData
                 {
-                    Middle = new Vector4(pose.Of(frame.Out(at)).ToFloat(), settings.WaterLevelRatio),
+                    Middle = new Vector4((pose.Of(frame.Out(at)) - scene.Origin).ToFloat(), settings.WaterLevelRatio),
                     Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), 0f),
                     Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
                     Up = Vector3.Normalize(at.ToFloat()),
@@ -209,9 +214,12 @@ public sealed class SceneGeometrySystem : EntitySystem
     }
 
     /// <summary>Draws a space that was gathered this frame into the g-buffer that is bound.</summary>
-    public unsafe void Draw(CommandBuffer cmd, int slot, Matrix4x4 viewProjection)
+    /// <param name="eye">Where it is seen from.</param>
+    /// <param name="fromEye">View and projection for places measured from there.</param>
+    public unsafe void Draw(CommandBuffer cmd, int slot, in Vector3D<double> eye, in Matrix4X4<double> fromEye)
     {
         if (!_scenes.TryGetValue(slot, out var scene)) return;
+        var viewProjection = (Matrix4X4.CreateTranslation(scene.Origin - eye) * fromEye).ToFloat();
         if (scene.Batches.Count > 0)
         {
             DescriptorSet* sets = stackalloc DescriptorSet[3];

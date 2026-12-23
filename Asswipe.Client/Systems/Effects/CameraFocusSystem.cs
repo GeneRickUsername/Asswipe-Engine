@@ -21,7 +21,8 @@ public sealed class CameraFocusSystem : EntitySystem
     [Dependency] private GraphicsSettingsSystem _settings = default!;
     [Dependency] private AimCameraSystem _aim = default!;
 
-    private const float Furthest = 300f;
+    /// <summary>What it focuses on is at most this far away (m), also when that is the sky.</summary>
+    public const float Furthest = 300f;
 
     /// <summary>How far away it is focused (m), and how much of the way it is to aiming down sights.</summary>
     public float Distance { get; private set; } = 10f;
@@ -53,7 +54,11 @@ public sealed class CameraFocusSystem : EntitySystem
         _effects.Focus = Held ?? Of(rules, Distance, Aiming);
     }
 
-    /// <summary>What is sharp, from here to there, and the most blur behind and in front.</summary>
-    public static Vector4 Of(PictureEffectsPrototype rules, float distance, float aiming) => new(
-        distance * rules.SharpFrom, distance * rules.SharpTo, float.Lerp(rules.BlurBehind, rules.AimBlurBehind, aiming), rules.AimBlurInFront * aiming);
+    /// <summary>What is sharp, from here to there, and the most blur behind and in front. A lens that is focused far away is so for all that is
+    /// further as well, so the stars are sharp when looked at.</summary>
+    public static Vector4 Of(PictureEffectsPrototype rules, float distance, float aiming)
+    {
+        float near = 1f - Math.Clamp((distance / Furthest - 0.5f) / 0.4f, 0f, 1f);
+        return new Vector4(distance * rules.SharpFrom, distance * rules.SharpTo, float.Lerp(rules.BlurBehind, rules.AimBlurBehind, aiming) * near, rules.AimBlurInFront * aiming);
+    }
 }

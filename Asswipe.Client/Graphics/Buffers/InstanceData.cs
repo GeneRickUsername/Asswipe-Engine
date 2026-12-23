@@ -6,6 +6,7 @@ namespace Asswipe.Client.Graphics.Buffers;
 [StructLayout(LayoutKind.Sequential)]
 public struct InstanceData
 {
+    /// <summary>With world axes, from the origin of its scene (SceneGeometrySystem).</summary>
     public Matrix4x4 WorldMatrix;
     public uint BoneBufferOffset; // 0 for static meshes, or offset into bone palette SSBO
 

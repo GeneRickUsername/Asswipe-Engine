@@ -43,7 +43,7 @@ vec3 Around(vec3 p, vec3 n) {
 
 // The light of a place the camera sees, from the picture. False when something else is in front of it.
 bool InPicture(vec3 p, vec3 n, out vec3 light) {
-    vec4 clip = u_View.viewProj * vec4(p, 1.0);
+    vec4 clip = u_View.viewProj * vec4(p - u_View.camera.xyz, 1.0);
     if (clip.w <= 0.0 || dot(n, u_View.camera.xyz - p) <= 0.0) return false;
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return false;

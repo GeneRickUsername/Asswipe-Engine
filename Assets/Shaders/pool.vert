@@ -36,5 +36,5 @@ void main() {
     v_Top = top;
     float half_ = side < 4 ? size.x : size.z;
     bool faces = dot(pc.cameraPosition.xyz - (middle + facing * half_), facing) > 0.0;
-    gl_Position = faces ? vec4(0.0, 0.0, 0.0, 1.0) : pc.viewProjection * vec4(v_World, 1.0);
+    gl_Position = faces ? vec4(0.0, 0.0, 0.0, 1.0) : pc.viewProjection * vec4(v_World - pc.cameraPosition.xyz, 1.0);
 }

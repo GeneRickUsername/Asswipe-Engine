@@ -57,6 +57,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     private struct MarkPush
     {
         public Matrix4x4 InvViewProj;
+        public Vector4 Camera;
         public int MarksAt, Marks, Frame, Tile;
     }
 
@@ -184,14 +185,14 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     }
 
     /// <summary>Asks the picture which chunks it needs: outside any rendering pass, once its depth and normals can be read.</summary>
-    public void Mark(CommandBuffer cmd, uint frameIndex, in Matrix4x4 invViewProj, Extent2D picture)
+    public void Mark(CommandBuffer cmd, uint frameIndex, in Matrix4x4 invViewProj, Vector3 camera, Extent2D picture)
     {
         if (!Enabled || _sights.Count == 0) return;
         int region = (int)(frameIndex % (uint)_asked.Length);
         Table.Copy(_asked[region].Spaces, _asked[region].Bases);
         _asked[region].Any = true;
         static uint Groups(uint pixels) => (pixels + MarkTile * 8 - 1) / (MarkTile * 8);
-        _program.Run(cmd, (uint)region, MarkShader, new MarkPush { InvViewProj = invViewProj, MarksAt = region * Marks, Marks = PixelMarks, Frame = _frame, Tile = MarkTile }, Groups(picture.Width), Groups(picture.Height));
+        _program.Run(cmd, (uint)region, MarkShader, new MarkPush { InvViewProj = invViewProj, Camera = new Vector4(camera, 0f), MarksAt = region * Marks, Marks = PixelMarks, Frame = _frame, Tile = MarkTile }, Groups(picture.Width), Groups(picture.Height));
         Barrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.HostBit);
     }
 

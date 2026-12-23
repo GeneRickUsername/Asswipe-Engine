@@ -18,7 +18,7 @@ layout(std430, set = 0, binding = 0) readonly buffer PuddleBuffer {
 };
 
 layout(push_constant) uniform PushConstants {
-    mat4 viewProjection;
+    mat4 viewProjection; // for places measured from the camera
     vec4 cameraPosition;
     vec4 skin; // x sum at the skin, y sum where it has risen to its full height, z how ragged the edge is, w rim height (m)
     vec4 look; // x lift off the surface (m), y murk per metre of depth, z how alike two surfaces face (cosine) and

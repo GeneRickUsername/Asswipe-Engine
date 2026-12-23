@@ -94,20 +94,19 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         _holes = _buffers.CreateBuffer(_regions * (ulong)sizeof(GpuHole), BufferUsageFlags.StorageBufferBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
     }
 
-    /// <summary>The far space as the camera of a view sees it, from the world and from the point the views are taken from.</summary>
-    public static (Matrix4x4 World, Matrix4x4 Here) View(in Vector3D<double> capture, int face)
+    /// <summary>The far space as the camera of a view sees it, for places measured from the point the views are taken from.</summary>
+    public static Matrix4X4<double> View(int face)
     {
         var (forward, up) = Ways[face];
         var projection = Matrix4X4.CreatePerspectiveFieldOfView(2.0 * Math.Atan(Wide), 1.0, (double)Near, (double)Far);
         projection.M22 *= -1; // as CameraSystem
         projection = Asswipe.Client.Systems.CameraSystem.ReverseDepth(projection);
-        var here = Matrix4X4.CreateLookAt(default, forward.ToDouble(), up.ToDouble()) * projection;
-        return ((Matrix4X4.CreateTranslation(-capture) * here).ToFloat(), here.ToFloat());
+        return Matrix4X4.CreateLookAt(default, forward.ToDouble(), up.ToDouble()) * projection;
     }
 
     /// <summary>Draws the views and lights them. Outside any rendering pass, before the main one; <paramref name="draw"/> draws what
     /// one of the sight's views show into the g-buffer that is bound.</summary>
-    public void Record(CommandBuffer cmd, uint frame, bool shadows, float exposure, Action<WormholeViews, Matrix4x4> draw)
+    public void Record(CommandBuffer cmd, uint frame, bool shadows, float exposure, Action<WormholeViews, Matrix4X4<double>> draw)
     {
         if (Sight is not { } sight || !Prepare()) return;
         var vk = _vulkan.Vk;
@@ -128,7 +127,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
             for (int face = 0; face < Faces; face++)
             {
                 Look(cmd, face % 3 * sight.Size, (face / 3 + i * 2) * sight.Size, (uint)sight.Size, (uint)sight.Size);
-                draw(sight.Views[i], View(sight.Views[i].From, face).World);
+                draw(sight.Views[i], View(face));
             }
         vk.CmdEndRendering(cmd);
 
@@ -202,7 +201,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         gpu.First = Of(sight.Views[0], sight.Size, shadows);
         if (sight.Views.Count > 1) gpu.Second = Of(sight.Views[1], sight.Size, shadows);
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
-        gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.CameraPosition.ToDouble()).ToFloat(), (float)hole.Radius);
+        gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.Eye).ToFloat(), (float)hole.Radius);
         gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Bend);
         if (sight.Views.Count > 1) gpu.NearFrom = new Vector4((hole.Near.Center - sight.Views[1].From).ToFloat(), 0f);
         (gpu.NearFacing, gpu.FarFacing) = (Turned(hole.Near.Facing), Turned(hole.Far.Facing));
@@ -221,7 +220,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         GpuViews gpu = default;
         for (int face = 0; face < Faces; face++)
         {
-            var here = View(views.From, face).Here;
+            var here = View(face).ToFloat();
             Matrix4x4.Invert(here, out var back);
             ((Matrix4x4*)gpu.ToFace)[face] = here;
             ((Matrix4x4*)gpu.FromFace)[face] = back;

@@ -11,6 +11,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Movement;
+using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Movement;
 
@@ -88,7 +89,7 @@ public sealed class CharacterRigSystem : EntitySystem
     }
 
     /// <summary>Per character: the camera pivot while it follows a ragdoll (world, smoothed).</summary>
-    private readonly Dictionary<Entity, Vector3> _follow = new();
+    private readonly Dictionary<Entity, Vector3D<double>> _follow = new();
     /// <summary>Follow smoothing (1/s) and how far above the pelvis the pivot sits while ragdolled (m).</summary>
     public float RagdollFollowSmoothing = 8f;
     public float RagdollPivotAboveHips = 0.45f;
@@ -98,7 +99,7 @@ public sealed class CharacterRigSystem : EntitySystem
     /// limp until it gets up). The camera follows the pelvis instead, weighted by how much physics drives the pose, and
     /// eases back onto the body as it gets up.
     /// </summary>
-    private Vector3 RagdollFollow(Entity e, Vector3 bodyPos, Vector3 up, float dt)
+    private Vector3 RagdollFollow(Entity e, Vector3D<double> bodyPos, Vector3 up, float dt)
     {
         Vector3 want = Vector3.Zero;
         if (e.Has<RagdollComponent>())
@@ -109,24 +110,23 @@ public sealed class CharacterRigSystem : EntitySystem
             var rd = e.Get<RagdollComponent>();
             if (whole && w > 0f && rd.HasRootBody)
             {
-                Vector3 target = rd.RootBodyPosition.ToFloat() + up * RagdollPivotAboveHips;
-                Vector3 standing = bodyPos + up * e.Get<CharacterRigComponent>().PoleHeight;
-                want = (target - standing) * w;
+                Vector3 target = (rd.RootBodyPosition - bodyPos).ToFloat() + up * RagdollPivotAboveHips;
+                want = (target - up * e.Get<CharacterRigComponent>().PoleHeight) * w;
             }
         }
         // Smoothed in world space, so the body jumping to the ragdoll when it gets up does not jerk the view.
-        Vector3 standingPivot = bodyPos + up * e.Get<CharacterRigComponent>().PoleHeight;
-        Vector3 goal = standingPivot + want;
+        var standingPivot = bodyPos + (up * e.Get<CharacterRigComponent>().PoleHeight).ToDouble();
+        var goal = standingPivot + want.ToDouble();
         if (!_follow.TryGetValue(e, out var pivot))
         {
             if (want == Vector3.Zero) return Vector3.Zero;
             pivot = standingPivot;
         }
         pivot += (goal - pivot) * (1f - MathF.Exp(-RagdollFollowSmoothing * MathF.Max(0f, dt)));
-        if (want == Vector3.Zero && Vector3.DistanceSquared(pivot, standingPivot) < 1e-4f) { _follow.Remove(e); return Vector3.Zero; }
+        if (want == Vector3.Zero && (pivot - standingPivot).LengthSquared < 1e-4) { _follow.Remove(e); return Vector3.Zero; }
         _follow[e] = pivot;
         if (_follow.Count > 256) _follow.Clear();
-        return pivot - standingPivot;
+        return (pivot - standingPivot).ToFloat();
     }
 
     private void Pose(Entity e, float dt)
@@ -153,9 +153,10 @@ public sealed class CharacterRigSystem : EntitySystem
         Quaternion rot = AimRotation(up, aim.Yaw, aim.Pitch);
         Vector3 fwd = Vector3.Transform(Vector3.UnitZ, rot);
         Vector3 right = Vector3.Normalize(Vector3.Cross(fwd, up) + new Vector3(0, 1e-6f, 0));
+        // The pole and the camera are measured from the body: far from the world's origin floats are too coarse for places in it, and the view would shake.
         Vector3 bodyPos = body.Position.ToFloat();
-        Vector3 pivot = bodyPos + up * rig.PoleHeight;
-        pivot += RagdollFollow(e, bodyPos, up, dt);
+        Vector3 pivot = up * rig.PoleHeight + RagdollFollow(e, body.Position, up, dt);
+        Vector3 InWorld(Vector3 fromBody) => (body.Position + fromBody.ToDouble()).ToFloat();
 
         // Arena (free movement off the lanes): centred above and behind the head; on lanes, and while aiming, over the shoulder.
         bool arena = e.Has<CombatMovementComponent>() && e.Get<CombatMovementComponent>().Initialized && e.Get<CombatMovementComponent>().InFreeZone;
@@ -170,12 +171,12 @@ public sealed class CharacterRigSystem : EntitySystem
         Vector3 boom = wanted - shoulderPivot;
         float boomLen = boom.Length();
         Vector3 cam = wanted;
-        if (boomLen > 1e-3f && Core.WorldQuery.RaycastWorld(shoulderPivot, boom / boomLen, boomLen + 0.2f, out var wall))
+        if (boomLen > 1e-3f && Core.WorldQuery.RaycastWorld(InWorld(shoulderPivot), boom / boomLen, boomLen + 0.2f, out var wall))
             cam = shoulderPivot + boom / boomLen * MathF.Max(0.1f, wall.Distance - 0.2f);
 
         // Pole: pivot at the neck, +Z along the aim, scaled to its length (a boom you could hang a mesh on).
         ref var pt = ref rig.Pole.Get<TransformComponent>();
-        pt.Position = pivot.ToDouble();
+        pt.Position = body.Position + pivot.ToDouble();
         pt.Rotation = rot;
         pt.Scale = new Vector3(1f, 1f, length);
         pt.WorldMatrix = pt.LocalMatrix;
@@ -186,9 +187,9 @@ public sealed class CharacterRigSystem : EntitySystem
         float fov = rig.FieldOfView + (rig.AdsFieldOfView - rig.FieldOfView) * aim.Zoom;
         // Only what is shown moves to a machine's panel; the aim below still traces from the normal camera position.
         Vector3 shown = cam;
-        BlendToMachine(e, ref rig, pivot, up, dt, ref shown, ref camRot, ref fov);
+        BlendToMachine(e, ref rig, bodyPos, InWorld(pivot), up, dt, ref shown, ref camRot, ref fov);
         ref var ct = ref rig.Camera.Get<TransformComponent>();
-        ct.Position = shown.ToDouble();
+        ct.Position = body.Position + shown.ToDouble();
         ct.Rotation = camRot;
         ct.Scale = Vector3.One;
         ct.WorldMatrix = ct.LocalMatrix;
@@ -196,6 +197,7 @@ public sealed class CharacterRigSystem : EntitySystem
             rig.Camera.Get<CameraComponent>().FieldOfView = fov;
 
         // Aim trace: from the camera through the crosshair; the shot leaves the shoulder toward that point.
+        cam = InWorld(cam);
         aim.LookDirection = fwd;
         float range = MathF.Max(1f, rig.AimRange);
         // The crosshair stops at a character as well as at level geometry, so the shot converges on what is under it.
@@ -219,7 +221,7 @@ public sealed class CharacterRigSystem : EntitySystem
     /// <summary>Seconds to ease into and out of a machine's framing.</summary>
     public const float MachineBlendIn = 0.35f, MachineBlendOut = 0.25f;
 
-    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3 pivot, Vector3 up, float dt,
+    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3 bodyPos, Vector3 pivot, Vector3 up, float dt,
         ref Vector3 cam, ref Quaternion rot, ref float fov)
     {
         var machine = MachineInteraction.Operating(Core.World, e);
@@ -236,7 +238,7 @@ public sealed class CharacterRigSystem : EntitySystem
             dt / (operating ? MachineBlendIn : MachineBlendOut));
         if (rig.MachineBlend <= 0f) return;
         float w = rig.MachineBlend * rig.MachineBlend * (3f - 2f * rig.MachineBlend);
-        cam = Vector3.Lerp(cam, rig.MachineCameraPosition, w);
+        cam = Vector3.Lerp(cam, rig.MachineCameraPosition - bodyPos, w);
         rot = Quaternion.Slerp(rot, rig.MachineCameraRotation, w);
         fov += (rig.MachineCameraFov - fov) * w;
     }

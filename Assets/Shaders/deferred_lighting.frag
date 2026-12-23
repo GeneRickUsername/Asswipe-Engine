@@ -70,7 +70,7 @@ layout(set = 1, binding = 0) uniform accelerationStructureEXT u_TopLevelAS;
 // PUSH CONSTANTS & OUTPUTS
 // =============================================================================
 layout(push_constant) uniform PushConstants {
-    mat4 invViewProj;
+    mat4 invViewProj;     // to places measured from the camera
     vec4 cameraPos;       // w = lamps that throw shadows at one place, the strongest ones (1024: all of them)
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
     vec4 clusterParams;   // x slice scale, y near, z = 1 when there is bounced light, w = 1 when the TLAS may be traced
@@ -87,10 +87,10 @@ float RangeFalloff(float dist, float range) {
     return window * window / (1.0 + 0.09 * dist + 0.032 * dist * dist);
 }
 
-vec3 ReconstructWorldPos(vec2 uv, float depth) {
-    vec4 clipPos = vec4(uv * 2.0 - 1.0, depth, 1.0);
-    vec4 worldPos = pc.invViewProj * clipPos;
-    return worldPos.xyz / worldPos.w;
+// From the camera: it stays exact however far the camera is from the world's origin.
+vec3 FromCamera(vec2 uv, float depth) {
+    vec4 at = pc.invViewProj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    return at.xyz / at.w;
 }
 
 // =============================================================================
@@ -180,8 +180,8 @@ void main() {
     if (depth <= 0.0) {
         out_Color = texelFetch(u_RT0, pixelCoord, 0);
         if (u_Air.sunLight.a > 0.5 || u_Air.space.w > 0.5) {
-            vec3 viewDir = normalize(ReconstructWorldPos(uv, 1.0) - pc.cameraPos.xyz);
-            vec3 below = normalize(ReconstructWorldPos(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0) - pc.cameraPos.xyz);
+            vec3 viewDir = normalize(FromCamera(uv, 1.0));
+            vec3 below = normalize(FromCamera(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0));
             out_Color.rgb += SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w;
         }
         return;
@@ -190,9 +190,10 @@ void main() {
     vec3 debugColor = vec3(0.0);
     vec3 albedo   = texelFetch(u_RT0, pixelCoord, 0).rgb;
     vec3 N        = normalize(texelFetch(u_RT1, pixelCoord, 0).rgb * 2.0 - 1.0);
-    vec3 worldPos = ReconstructWorldPos(uv, depth);
-    vec3 V = normalize(pc.cameraPos.xyz - worldPos);
-    float distToCam = length(worldPos - pc.cameraPos.xyz);
+    vec3 fromCamera = FromCamera(uv, depth);
+    vec3 worldPos = pc.cameraPos.xyz + fromCamera;
+    vec3 V = normalize(-fromCamera);
+    float distToCam = length(fromCamera);
 
     // Material: per-pixel roughness / specular / SSS from the g-buffer, the rest from the LUT row of the material ID.
     vec4 surface = texelFetch(u_RT2, pixelCoord, 0);
