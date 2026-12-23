@@ -1,0 +1,770 @@
+# Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
+# component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
+meta: { format: 3, nextUid: 155 }
+entities:
+# A ring of 100 m that spins about +Y, 3 times a minute. That gives 1 g on its floor, which is the inside of the ring.
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Ring, author: Asswipe, description: "A spinning station. The floor is the inside of the ring, and the sky goes round. The console makes its own gravity when its lever is pushed.", killHeight: -400 }
+    - { type: Spin, turnsPerMinute: [0, 3, 0] }
+    - { type: SkyPlace, system: Sol, body: Earth, latitude: 41.9, longitude: 12.5, hours: 1924, speed: 1 }
+- proto: LightSun
+  entities:
+  - uid: 2
+    components:
+    - { type: Transform, position: [0, 10, 0], rotation: [-40, 20, 0] }
+    - { type: Light, intensity: 2.5 }
+# Someone who comes in stands up the way it pulls here, toward the middle of the ring.
+- proto: PlayerSpawn
+  entities:
+  - uid: 3
+    components:
+    - { type: Transform, position: [0, 0, 99.9] }
+- proto: Light
+  entities:
+  - uid: 4
+    components:
+    - { type: Transform, position: [0.000, 0, 95.000] }
+    - { type: Light, intensity: 6, range: 30 }
+  - uid: 5
+    components:
+    - { type: Transform, position: [95.000, 0, 0.000] }
+    - { type: Light, intensity: 6, range: 30 }
+  - uid: 6
+    components:
+    - { type: Transform, position: [0.000, 0, -95.000] }
+    - { type: Light, intensity: 6, range: 30 }
+  - uid: 7
+    components:
+    - { type: Transform, position: [-95.000, 0, -0.000] }
+    - { type: Light, intensity: 6, range: 30 }
+# It stands on the floor of the ring, a little way along from where one comes in.
+- proto: GravityConsole
+  entities:
+  - uid: 8
+    components:
+    - { type: Transform, position: [-10.453, -3, 99.452], rotation: [-90, -6, 0] }
+- proto: MapBrush
+  entities:
+  - uid: 11
+    components:
+    - { type: MapName, name: floor0 }
+    - { type: Transform, position: [0.000, 0, 100.250], rotation: [0, 0, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.6, 0.35, 0.1, 1] }
+  - uid: 12
+    components:
+    - { type: MapName, name: floor1 }
+    - { type: Transform, position: [8.737, 0, 99.869], rotation: [0, 5, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 13
+    components:
+    - { type: MapName, name: floor2 }
+    - { type: Transform, position: [17.408, 0, 98.727], rotation: [0, 10, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 14
+    components:
+    - { type: MapName, name: floor3 }
+    - { type: Transform, position: [25.947, 0, 96.834], rotation: [0, 15, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 15
+    components:
+    - { type: MapName, name: floor4 }
+    - { type: Transform, position: [34.288, 0, 94.204], rotation: [0, 20, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 16
+    components:
+    - { type: MapName, name: floor5 }
+    - { type: Transform, position: [42.367, 0, 90.857], rotation: [0, 25, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 17
+    components:
+    - { type: MapName, name: floor6 }
+    - { type: Transform, position: [50.125, 0, 86.819], rotation: [0, 30, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 18
+    components:
+    - { type: MapName, name: floor7 }
+    - { type: Transform, position: [57.501, 0, 82.120], rotation: [0, 35, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 19
+    components:
+    - { type: MapName, name: floor8 }
+    - { type: Transform, position: [64.439, 0, 76.796], rotation: [0, 40, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 20
+    components:
+    - { type: MapName, name: floor9 }
+    - { type: Transform, position: [70.887, 0, 70.887], rotation: [0, 45, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 21
+    components:
+    - { type: MapName, name: floor10 }
+    - { type: Transform, position: [76.796, 0, 64.439], rotation: [0, 50, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 22
+    components:
+    - { type: MapName, name: floor11 }
+    - { type: Transform, position: [82.120, 0, 57.501], rotation: [0, 55, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 23
+    components:
+    - { type: MapName, name: floor12 }
+    - { type: Transform, position: [86.819, 0, 50.125], rotation: [0, 60, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 24
+    components:
+    - { type: MapName, name: floor13 }
+    - { type: Transform, position: [90.857, 0, 42.367], rotation: [0, 65, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 25
+    components:
+    - { type: MapName, name: floor14 }
+    - { type: Transform, position: [94.204, 0, 34.288], rotation: [0, 70, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 26
+    components:
+    - { type: MapName, name: floor15 }
+    - { type: Transform, position: [96.834, 0, 25.947], rotation: [0, 75, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 27
+    components:
+    - { type: MapName, name: floor16 }
+    - { type: Transform, position: [98.727, 0, 17.408], rotation: [0, 80, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 28
+    components:
+    - { type: MapName, name: floor17 }
+    - { type: Transform, position: [99.869, 0, 8.737], rotation: [0, 85, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 29
+    components:
+    - { type: MapName, name: floor18 }
+    - { type: Transform, position: [100.250, 0, 0.000], rotation: [0, 90, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.6, 0.35, 0.1, 1] }
+  - uid: 30
+    components:
+    - { type: MapName, name: floor19 }
+    - { type: Transform, position: [99.869, 0, -8.737], rotation: [0, 95, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 31
+    components:
+    - { type: MapName, name: floor20 }
+    - { type: Transform, position: [98.727, 0, -17.408], rotation: [0, 100, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 32
+    components:
+    - { type: MapName, name: floor21 }
+    - { type: Transform, position: [96.834, 0, -25.947], rotation: [0, 105, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 33
+    components:
+    - { type: MapName, name: floor22 }
+    - { type: Transform, position: [94.204, 0, -34.288], rotation: [0, 110, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 34
+    components:
+    - { type: MapName, name: floor23 }
+    - { type: Transform, position: [90.857, 0, -42.367], rotation: [0, 115, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 35
+    components:
+    - { type: MapName, name: floor24 }
+    - { type: Transform, position: [86.819, 0, -50.125], rotation: [0, 120, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 36
+    components:
+    - { type: MapName, name: floor25 }
+    - { type: Transform, position: [82.120, 0, -57.501], rotation: [0, 125, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 37
+    components:
+    - { type: MapName, name: floor26 }
+    - { type: Transform, position: [76.796, 0, -64.439], rotation: [0, 130, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 38
+    components:
+    - { type: MapName, name: floor27 }
+    - { type: Transform, position: [70.887, 0, -70.887], rotation: [0, 135, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 39
+    components:
+    - { type: MapName, name: floor28 }
+    - { type: Transform, position: [64.439, 0, -76.796], rotation: [0, 140, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 40
+    components:
+    - { type: MapName, name: floor29 }
+    - { type: Transform, position: [57.501, 0, -82.120], rotation: [0, 145, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 41
+    components:
+    - { type: MapName, name: floor30 }
+    - { type: Transform, position: [50.125, 0, -86.819], rotation: [0, 150, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 42
+    components:
+    - { type: MapName, name: floor31 }
+    - { type: Transform, position: [42.367, 0, -90.857], rotation: [0, 155, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 43
+    components:
+    - { type: MapName, name: floor32 }
+    - { type: Transform, position: [34.288, 0, -94.204], rotation: [0, 160, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 44
+    components:
+    - { type: MapName, name: floor33 }
+    - { type: Transform, position: [25.947, 0, -96.834], rotation: [0, 165, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 45
+    components:
+    - { type: MapName, name: floor34 }
+    - { type: Transform, position: [17.408, 0, -98.727], rotation: [0, 170, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 46
+    components:
+    - { type: MapName, name: floor35 }
+    - { type: Transform, position: [8.737, 0, -99.869], rotation: [0, 175, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 47
+    components:
+    - { type: MapName, name: floor36 }
+    - { type: Transform, position: [0.000, 0, -100.250], rotation: [0, 180, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.6, 0.35, 0.1, 1] }
+  - uid: 48
+    components:
+    - { type: MapName, name: floor37 }
+    - { type: Transform, position: [-8.737, 0, -99.869], rotation: [0, 185, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 49
+    components:
+    - { type: MapName, name: floor38 }
+    - { type: Transform, position: [-17.408, 0, -98.727], rotation: [0, 190, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 50
+    components:
+    - { type: MapName, name: floor39 }
+    - { type: Transform, position: [-25.947, 0, -96.834], rotation: [0, 195, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 51
+    components:
+    - { type: MapName, name: floor40 }
+    - { type: Transform, position: [-34.288, 0, -94.204], rotation: [0, 200, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 52
+    components:
+    - { type: MapName, name: floor41 }
+    - { type: Transform, position: [-42.367, 0, -90.857], rotation: [0, 205, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 53
+    components:
+    - { type: MapName, name: floor42 }
+    - { type: Transform, position: [-50.125, 0, -86.819], rotation: [0, 210, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 54
+    components:
+    - { type: MapName, name: floor43 }
+    - { type: Transform, position: [-57.501, 0, -82.120], rotation: [0, 215, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 55
+    components:
+    - { type: MapName, name: floor44 }
+    - { type: Transform, position: [-64.439, 0, -76.796], rotation: [0, 220, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 56
+    components:
+    - { type: MapName, name: floor45 }
+    - { type: Transform, position: [-70.887, 0, -70.887], rotation: [0, 225, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 57
+    components:
+    - { type: MapName, name: floor46 }
+    - { type: Transform, position: [-76.796, 0, -64.439], rotation: [0, 230, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 58
+    components:
+    - { type: MapName, name: floor47 }
+    - { type: Transform, position: [-82.120, 0, -57.501], rotation: [0, 235, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 59
+    components:
+    - { type: MapName, name: floor48 }
+    - { type: Transform, position: [-86.819, 0, -50.125], rotation: [0, 240, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 60
+    components:
+    - { type: MapName, name: floor49 }
+    - { type: Transform, position: [-90.857, 0, -42.367], rotation: [0, 245, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 61
+    components:
+    - { type: MapName, name: floor50 }
+    - { type: Transform, position: [-94.204, 0, -34.288], rotation: [0, 250, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 62
+    components:
+    - { type: MapName, name: floor51 }
+    - { type: Transform, position: [-96.834, 0, -25.947], rotation: [0, 255, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 63
+    components:
+    - { type: MapName, name: floor52 }
+    - { type: Transform, position: [-98.727, 0, -17.408], rotation: [0, 260, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 64
+    components:
+    - { type: MapName, name: floor53 }
+    - { type: Transform, position: [-99.869, 0, -8.737], rotation: [0, 265, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 65
+    components:
+    - { type: MapName, name: floor54 }
+    - { type: Transform, position: [-100.250, 0, -0.000], rotation: [0, 270, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.6, 0.35, 0.1, 1] }
+  - uid: 66
+    components:
+    - { type: MapName, name: floor55 }
+    - { type: Transform, position: [-99.869, 0, 8.737], rotation: [0, 275, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 67
+    components:
+    - { type: MapName, name: floor56 }
+    - { type: Transform, position: [-98.727, 0, 17.408], rotation: [0, 280, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 68
+    components:
+    - { type: MapName, name: floor57 }
+    - { type: Transform, position: [-96.834, 0, 25.947], rotation: [0, 285, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 69
+    components:
+    - { type: MapName, name: floor58 }
+    - { type: Transform, position: [-94.204, 0, 34.288], rotation: [0, 290, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 70
+    components:
+    - { type: MapName, name: floor59 }
+    - { type: Transform, position: [-90.857, 0, 42.367], rotation: [0, 295, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 71
+    components:
+    - { type: MapName, name: floor60 }
+    - { type: Transform, position: [-86.819, 0, 50.125], rotation: [0, 300, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 72
+    components:
+    - { type: MapName, name: floor61 }
+    - { type: Transform, position: [-82.120, 0, 57.501], rotation: [0, 305, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 73
+    components:
+    - { type: MapName, name: floor62 }
+    - { type: Transform, position: [-76.796, 0, 64.439], rotation: [0, 310, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 74
+    components:
+    - { type: MapName, name: floor63 }
+    - { type: Transform, position: [-70.887, 0, 70.887], rotation: [0, 315, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 75
+    components:
+    - { type: MapName, name: floor64 }
+    - { type: Transform, position: [-64.439, 0, 76.796], rotation: [0, 320, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 76
+    components:
+    - { type: MapName, name: floor65 }
+    - { type: Transform, position: [-57.501, 0, 82.120], rotation: [0, 325, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 77
+    components:
+    - { type: MapName, name: floor66 }
+    - { type: Transform, position: [-50.125, 0, 86.819], rotation: [0, 330, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 78
+    components:
+    - { type: MapName, name: floor67 }
+    - { type: Transform, position: [-42.367, 0, 90.857], rotation: [0, 335, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 79
+    components:
+    - { type: MapName, name: floor68 }
+    - { type: Transform, position: [-34.288, 0, 94.204], rotation: [0, 340, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 80
+    components:
+    - { type: MapName, name: floor69 }
+    - { type: Transform, position: [-25.947, 0, 96.834], rotation: [0, 345, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 81
+    components:
+    - { type: MapName, name: floor70 }
+    - { type: Transform, position: [-17.408, 0, 98.727], rotation: [0, 350, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.36, 0.38, 0.42, 1] }
+  - uid: 82
+    components:
+    - { type: MapName, name: floor71 }
+    - { type: Transform, position: [-8.737, 0, 99.869], rotation: [0, 355, 0] }
+    - { type: MapBrush, size: [8.776, 12, 0.5], color: [0.42, 0.43, 0.46, 1] }
+  - uid: 83
+    components:
+    - { type: MapName, name: left0 }
+    - { type: Transform, position: [0.000, -6.15, 99.250], rotation: [0, 0, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 84
+    components:
+    - { type: MapName, name: right0 }
+    - { type: Transform, position: [0.000, 6.15, 99.250], rotation: [0, 0, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 85
+    components:
+    - { type: MapName, name: left1 }
+    - { type: Transform, position: [17.235, -6.15, 97.742], rotation: [0, 10, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 86
+    components:
+    - { type: MapName, name: right1 }
+    - { type: Transform, position: [17.235, 6.15, 97.742], rotation: [0, 10, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 87
+    components:
+    - { type: MapName, name: left2 }
+    - { type: Transform, position: [33.945, -6.15, 93.264], rotation: [0, 20, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 88
+    components:
+    - { type: MapName, name: right2 }
+    - { type: Transform, position: [33.945, 6.15, 93.264], rotation: [0, 20, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 89
+    components:
+    - { type: MapName, name: left3 }
+    - { type: Transform, position: [49.625, -6.15, 85.953], rotation: [0, 30, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 90
+    components:
+    - { type: MapName, name: right3 }
+    - { type: Transform, position: [49.625, 6.15, 85.953], rotation: [0, 30, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 91
+    components:
+    - { type: MapName, name: left4 }
+    - { type: Transform, position: [63.797, -6.15, 76.030], rotation: [0, 40, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 92
+    components:
+    - { type: MapName, name: right4 }
+    - { type: Transform, position: [63.797, 6.15, 76.030], rotation: [0, 40, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 93
+    components:
+    - { type: MapName, name: left5 }
+    - { type: Transform, position: [76.030, -6.15, 63.797], rotation: [0, 50, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 94
+    components:
+    - { type: MapName, name: right5 }
+    - { type: Transform, position: [76.030, 6.15, 63.797], rotation: [0, 50, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 95
+    components:
+    - { type: MapName, name: left6 }
+    - { type: Transform, position: [85.953, -6.15, 49.625], rotation: [0, 60, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 96
+    components:
+    - { type: MapName, name: right6 }
+    - { type: Transform, position: [85.953, 6.15, 49.625], rotation: [0, 60, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 97
+    components:
+    - { type: MapName, name: left7 }
+    - { type: Transform, position: [93.264, -6.15, 33.945], rotation: [0, 70, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 98
+    components:
+    - { type: MapName, name: right7 }
+    - { type: Transform, position: [93.264, 6.15, 33.945], rotation: [0, 70, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 99
+    components:
+    - { type: MapName, name: left8 }
+    - { type: Transform, position: [97.742, -6.15, 17.235], rotation: [0, 80, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 100
+    components:
+    - { type: MapName, name: right8 }
+    - { type: Transform, position: [97.742, 6.15, 17.235], rotation: [0, 80, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 101
+    components:
+    - { type: MapName, name: left9 }
+    - { type: Transform, position: [99.250, -6.15, 0.000], rotation: [0, 90, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 102
+    components:
+    - { type: MapName, name: right9 }
+    - { type: Transform, position: [99.250, 6.15, 0.000], rotation: [0, 90, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 103
+    components:
+    - { type: MapName, name: left10 }
+    - { type: Transform, position: [97.742, -6.15, -17.235], rotation: [0, 100, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 104
+    components:
+    - { type: MapName, name: right10 }
+    - { type: Transform, position: [97.742, 6.15, -17.235], rotation: [0, 100, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 105
+    components:
+    - { type: MapName, name: left11 }
+    - { type: Transform, position: [93.264, -6.15, -33.945], rotation: [0, 110, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 106
+    components:
+    - { type: MapName, name: right11 }
+    - { type: Transform, position: [93.264, 6.15, -33.945], rotation: [0, 110, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 107
+    components:
+    - { type: MapName, name: left12 }
+    - { type: Transform, position: [85.953, -6.15, -49.625], rotation: [0, 120, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 108
+    components:
+    - { type: MapName, name: right12 }
+    - { type: Transform, position: [85.953, 6.15, -49.625], rotation: [0, 120, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 109
+    components:
+    - { type: MapName, name: left13 }
+    - { type: Transform, position: [76.030, -6.15, -63.797], rotation: [0, 130, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 110
+    components:
+    - { type: MapName, name: right13 }
+    - { type: Transform, position: [76.030, 6.15, -63.797], rotation: [0, 130, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 111
+    components:
+    - { type: MapName, name: left14 }
+    - { type: Transform, position: [63.797, -6.15, -76.030], rotation: [0, 140, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 112
+    components:
+    - { type: MapName, name: right14 }
+    - { type: Transform, position: [63.797, 6.15, -76.030], rotation: [0, 140, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 113
+    components:
+    - { type: MapName, name: left15 }
+    - { type: Transform, position: [49.625, -6.15, -85.953], rotation: [0, 150, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 114
+    components:
+    - { type: MapName, name: right15 }
+    - { type: Transform, position: [49.625, 6.15, -85.953], rotation: [0, 150, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 115
+    components:
+    - { type: MapName, name: left16 }
+    - { type: Transform, position: [33.945, -6.15, -93.264], rotation: [0, 160, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 116
+    components:
+    - { type: MapName, name: right16 }
+    - { type: Transform, position: [33.945, 6.15, -93.264], rotation: [0, 160, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 117
+    components:
+    - { type: MapName, name: left17 }
+    - { type: Transform, position: [17.235, -6.15, -97.742], rotation: [0, 170, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 118
+    components:
+    - { type: MapName, name: right17 }
+    - { type: Transform, position: [17.235, 6.15, -97.742], rotation: [0, 170, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 119
+    components:
+    - { type: MapName, name: left18 }
+    - { type: Transform, position: [0.000, -6.15, -99.250], rotation: [0, 180, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 120
+    components:
+    - { type: MapName, name: right18 }
+    - { type: Transform, position: [0.000, 6.15, -99.250], rotation: [0, 180, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 121
+    components:
+    - { type: MapName, name: left19 }
+    - { type: Transform, position: [-17.235, -6.15, -97.742], rotation: [0, 190, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 122
+    components:
+    - { type: MapName, name: right19 }
+    - { type: Transform, position: [-17.235, 6.15, -97.742], rotation: [0, 190, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 123
+    components:
+    - { type: MapName, name: left20 }
+    - { type: Transform, position: [-33.945, -6.15, -93.264], rotation: [0, 200, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 124
+    components:
+    - { type: MapName, name: right20 }
+    - { type: Transform, position: [-33.945, 6.15, -93.264], rotation: [0, 200, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 125
+    components:
+    - { type: MapName, name: left21 }
+    - { type: Transform, position: [-49.625, -6.15, -85.953], rotation: [0, 210, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 126
+    components:
+    - { type: MapName, name: right21 }
+    - { type: Transform, position: [-49.625, 6.15, -85.953], rotation: [0, 210, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 127
+    components:
+    - { type: MapName, name: left22 }
+    - { type: Transform, position: [-63.797, -6.15, -76.030], rotation: [0, 220, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 128
+    components:
+    - { type: MapName, name: right22 }
+    - { type: Transform, position: [-63.797, 6.15, -76.030], rotation: [0, 220, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 129
+    components:
+    - { type: MapName, name: left23 }
+    - { type: Transform, position: [-76.030, -6.15, -63.797], rotation: [0, 230, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 130
+    components:
+    - { type: MapName, name: right23 }
+    - { type: Transform, position: [-76.030, 6.15, -63.797], rotation: [0, 230, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 131
+    components:
+    - { type: MapName, name: left24 }
+    - { type: Transform, position: [-85.953, -6.15, -49.625], rotation: [0, 240, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 132
+    components:
+    - { type: MapName, name: right24 }
+    - { type: Transform, position: [-85.953, 6.15, -49.625], rotation: [0, 240, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 133
+    components:
+    - { type: MapName, name: left25 }
+    - { type: Transform, position: [-93.264, -6.15, -33.945], rotation: [0, 250, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 134
+    components:
+    - { type: MapName, name: right25 }
+    - { type: Transform, position: [-93.264, 6.15, -33.945], rotation: [0, 250, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 135
+    components:
+    - { type: MapName, name: left26 }
+    - { type: Transform, position: [-97.742, -6.15, -17.235], rotation: [0, 260, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 136
+    components:
+    - { type: MapName, name: right26 }
+    - { type: Transform, position: [-97.742, 6.15, -17.235], rotation: [0, 260, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 137
+    components:
+    - { type: MapName, name: left27 }
+    - { type: Transform, position: [-99.250, -6.15, -0.000], rotation: [0, 270, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 138
+    components:
+    - { type: MapName, name: right27 }
+    - { type: Transform, position: [-99.250, 6.15, -0.000], rotation: [0, 270, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 139
+    components:
+    - { type: MapName, name: left28 }
+    - { type: Transform, position: [-97.742, -6.15, 17.235], rotation: [0, 280, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 140
+    components:
+    - { type: MapName, name: right28 }
+    - { type: Transform, position: [-97.742, 6.15, 17.235], rotation: [0, 280, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 141
+    components:
+    - { type: MapName, name: left29 }
+    - { type: Transform, position: [-93.264, -6.15, 33.945], rotation: [0, 290, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 142
+    components:
+    - { type: MapName, name: right29 }
+    - { type: Transform, position: [-93.264, 6.15, 33.945], rotation: [0, 290, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 143
+    components:
+    - { type: MapName, name: left30 }
+    - { type: Transform, position: [-85.953, -6.15, 49.625], rotation: [0, 300, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 144
+    components:
+    - { type: MapName, name: right30 }
+    - { type: Transform, position: [-85.953, 6.15, 49.625], rotation: [0, 300, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 145
+    components:
+    - { type: MapName, name: left31 }
+    - { type: Transform, position: [-76.030, -6.15, 63.797], rotation: [0, 310, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 146
+    components:
+    - { type: MapName, name: right31 }
+    - { type: Transform, position: [-76.030, 6.15, 63.797], rotation: [0, 310, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 147
+    components:
+    - { type: MapName, name: left32 }
+    - { type: Transform, position: [-63.797, -6.15, 76.030], rotation: [0, 320, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 148
+    components:
+    - { type: MapName, name: right32 }
+    - { type: Transform, position: [-63.797, 6.15, 76.030], rotation: [0, 320, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 149
+    components:
+    - { type: MapName, name: left33 }
+    - { type: Transform, position: [-49.625, -6.15, 85.953], rotation: [0, 330, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 150
+    components:
+    - { type: MapName, name: right33 }
+    - { type: Transform, position: [-49.625, 6.15, 85.953], rotation: [0, 330, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 151
+    components:
+    - { type: MapName, name: left34 }
+    - { type: Transform, position: [-33.945, -6.15, 93.264], rotation: [0, 340, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 152
+    components:
+    - { type: MapName, name: right34 }
+    - { type: Transform, position: [-33.945, 6.15, 93.264], rotation: [0, 340, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 153
+    components:
+    - { type: MapName, name: left35 }
+    - { type: Transform, position: [-17.235, -6.15, 97.742], rotation: [0, 350, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }
+  - uid: 154
+    components:
+    - { type: MapName, name: right35 }
+    - { type: Transform, position: [-17.235, 6.15, 97.742], rotation: [0, 350, 0] }
+    - { type: MapBrush, tag: Wall, size: [17.598, 0.3, 2.5], color: [0.62, 0.6, 0.55, 1] }

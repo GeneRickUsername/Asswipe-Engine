@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Space;
 using Silk.NET.Maths;
 using Xunit;
@@ -48,9 +49,9 @@ public sealed class ShipFlightTests
     [Fact]
     public void TheCrewFeelsTheEnginesTheOtherWayButNeverMoreThanAllowed()
     {
-        Vector3 felt = new ShipMotion(default, Quaternion<double>.Identity, default, default, new Vector3(0, 0, -4.905f)).Felt(1f);
+        Vector3 felt = new TurningFrame(new Vector3(0, 0, -4.905f), default, 1f).PullAt(default);
         Assert.Equal(0.5f, felt.Z, 1e-3f);
-        Assert.Equal(1f, new ShipMotion(default, Quaternion<double>.Identity, default, default, new Vector3(0, 0, -40)).Felt(1f).Length(), 1e-3f);
+        Assert.Equal(1f, new TurningFrame(new Vector3(0, 0, -40), default, 1f).PullAt(default).Length(), 1e-3f);
     }
 
     [Fact]

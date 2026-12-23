@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -73,8 +74,6 @@ public sealed class ShipSystem : EntitySystem
             var pose = new SpacePose(-_spaces.Map.Middle(space.Slot), Quaternion<double>.Identity)
                 .Then(new SpacePose(_spaces.Map.Middle(ship.Around) + now.Position, now.Rotation));
             _ships[space.Slot] = new Ship(e, ship.Around, now, ship.Hull, pose);
-            // A deck that pulls hides the engines.
-            if (space.Gravity == 0f) _spaces.Map.Set(space.Slot, now.Felt(Rules.MostFelt));
         });
         _links.Clear();
         if (_ships.Count == 0) return;
@@ -189,13 +188,17 @@ public sealed class ShipSystem : EntitySystem
         if (speed > Rules.MostSpeed) velocity *= Rules.MostSpeed / speed;
         if (speed >= Rules.MostSpeed && Vector3D.Dot(Vector3D.Transform(push.ToDouble(), now.Rotation), velocity) > 0) push = Vector3.Zero;
         var next = now with { Turning = turning, Push = push, Velocity = velocity };
-        next = Stopped(slot, ship, next, dt);
+        // A station that spins keeps spinning, whatever is near it.
+        if (e.Has<SpinComponent>()) next = next with { Turning = e.Get<SpinComponent>().TurnsPerMinute * TurningFrame.TurnPerMinute };
+        else next = Stopped(slot, ship, next, dt);
 
         // The moment something begins or ends has to arrive. In between, the next report is as good as the last.
         bool changed = (next.Push == Vector3.Zero) != (ship.Push == Vector3.Zero) || (next.Turning == Vector3.Zero) != (ship.Turning == Vector3.Zero) || (next.Velocity - now.Velocity).Length > 1e-3;
         bool curves = next.Turning != ship.Turning || next.Push != ship.Push || next.Push != Vector3.Zero && next.Turning != Vector3.Zero;
         float waited = _reported.GetValueOrDefault(slot) + dt;
-        bool due = changed || curves && waited >= Rules.Report;
+        // Their clocks run a little differently.
+        bool moves = next.Turning != Vector3.Zero || next.Velocity != default;
+        bool due = changed || curves && waited >= Rules.Report || moves && waited >= Rules.Remind;
         _reported[slot] = due ? 0f : waited;
         if (due) Write(e, next, changed);
         else

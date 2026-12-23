@@ -40,6 +40,9 @@ public sealed class GravitySystem : EntitySystem
     /// <summary>The pull somewhere, in g.</summary>
     public Vector3 At(in Vector3D<double> at) => Field.At(at);
 
+    /// <summary>The push to the side (m/s^2) on something that moves, in a place that turns.</summary>
+    public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity) => Field.DriftAt(at, velocity);
+
     /// <summary>Which way is up somewhere: against the pull, or +Y where nothing pulls.</summary>
     public Vector3 UpAt(in Vector3D<double> at) => At(at) is var pull && pull.Length() is var strength && strength >= MathF.Max(1e-4f, Rules.Weightless) ? -pull / strength : Vector3.UnitY;
 
@@ -64,7 +67,7 @@ public sealed class GravitySystem : EntitySystem
             _planets.Add(new GravityPlanet(center.LengthSquared > 1e-6 ? center : t.Position, planet.Gravity > 0f ? planet.Gravity : 1f,
                 planet.GravityReach > 0f ? planet.GravityReach : double.PositiveInfinity, _spaces.SlotOf(e)));
         });
-        Core.World.Query(in Boxes, (ref GravityBoxComponent box, ref TransformComponent t) => _rooms.Add(new GravityRoom(t.Position, t.Rotation, box.Size * 0.5f, box.Strength, Rules.Border)));
+        Core.World.Query(in Boxes, (ref GravityBoxComponent box, ref TransformComponent t) => _rooms.Add(new GravityRoom(t.Position + Vector3.Transform(box.Offset, t.Rotation).ToDouble(), t.Rotation, box.Size * 0.5f, box.Strength, Rules.Border)));
         Field.Spaces = _spaces.Map;
         Field.Set(_planets, _rooms);
     }
@@ -81,8 +84,12 @@ public sealed class GravitySystem : EntitySystem
         var center = transform.Position + (up * Rules.CenterHeight).ToDouble();
         Vector3 pull = At(center);
         float strength = pull.Length();
-        move.Weight = strength;
-        if (strength < MathF.Max(1e-4f, Rules.Weightless)) return stands.Up = up;
+        // Running along a spinning ring makes one heavier or lighter, and a jump there drifts to the side.
+        Vector3 drift = DriftAt(center, move.Velocity);
+        stands.Drift = move.Grounded ? Vector3.Zero : Upright.Level(stands.Drift + drift * dt, up);
+        bool weightless = strength < MathF.Max(1e-4f, Rules.Weightless);
+        move.Weight = weightless ? strength : MathF.Max(0f, strength + Vector3.Dot(drift, pull / strength) / TurningFrame.Gravity);
+        if (weightless) return stands.Up = up;
         Vector3 wanted = -pull / strength;
         // It starts out standing right, and has a heading only once it moves.
         if (first || !move.Initialized) return stands.Up = wanted;

@@ -38,6 +38,14 @@ public sealed class GravityField
         return pull;
     }
 
+    /// <summary>The push to the side (m/s^2) on something that moves, in a place that turns. A gravity machine holds against it.</summary>
+    public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity)
+    {
+        if (Spaces is null || Spaces.Drift(Spaces.SlotAt(at), velocity) is var push && push == Vector3.Zero) return Vector3.Zero;
+        foreach (var room in _rooms) push *= 1f - room.ShareAt(at);
+        return push;
+    }
+
     private Vector3 OfWorlds(in Vector3D<double> at)
     {
         int slot = Spaces?.SlotAt(at) ?? 0;
@@ -54,6 +62,6 @@ public sealed class GravityField
             (reach, nearest) = (planet.Reach, distance);
             pull = (toward / distance).ToFloat() * planet.Strength;
         }
-        return world ? pull : Spaces?.Pull(slot) ?? -Vector3.UnitY;
+        return world ? pull : Spaces?.PullAt(slot, at) ?? -Vector3.UnitY;
     }
 }

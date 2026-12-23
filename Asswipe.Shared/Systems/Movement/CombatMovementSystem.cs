@@ -192,6 +192,7 @@ public sealed class CombatMovementSystem : EntitySystem
         if (!entity.Has<BodyUpComponent>()) AddComponent(entity, new BodyUpComponent());
         ref var move = ref entity.Get<CombatMovementComponent>();
         ref var transform = ref entity.Get<TransformComponent>();
+        Vector3 drifted = entity.Get<BodyUpComponent>().Drift;
         Vector3 up = _gravity.Stand(entity, ref move, ref transform, dt);
         Vector3D<double> pos = transform.Position;
 
@@ -273,7 +274,7 @@ public sealed class CombatMovementSystem : EntitySystem
         }
 
         float vUp = Vector3.Dot(move.Velocity, up);
-        Vector3 hVel = move.Velocity - up * vUp;
+        Vector3 hVel = Upright.Level(move.Velocity - drifted, up);
         // On a curved planet "up" turns a little as the character moves; don't let that leak into a vertical speed.
         if (move.Grounded && move.Mode != MovementMode.WallRun && MathF.Abs(vUp) < 0.5f) vUp = 0f;
         var intent = move.Intent;
@@ -703,6 +704,7 @@ public sealed class CombatMovementSystem : EntitySystem
         // ------------------------------------------------------------------ integrate
         // Apply once after input acceleration so braking cannot erase a light hit before it moves the body.
         hVel += move.PendingHitVelocity - up * Vector3.Dot(move.PendingHitVelocity, up);
+        hVel += entity.Get<BodyUpComponent>().Drift;
         move.PendingHitVelocity = Vector3.Zero;
         if (!move.Grounded || move.Mode is MovementMode.Airborne or MovementMode.WallRun)
             vUp -= move.Gravity * move.Weight * gravityScale * dt;

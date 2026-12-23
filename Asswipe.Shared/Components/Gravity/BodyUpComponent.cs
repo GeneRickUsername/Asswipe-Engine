@@ -8,4 +8,6 @@ namespace Asswipe.Shared.Components.Gravity;
 public struct BodyUpComponent : IComponent
 {
     public Vector3 Up;
+    /// <summary>The part of its speed that a place that spins has given it since it left the ground (m/s). Steering in the air doesn't stop it.</summary>
+    public Vector3 Drift;
 }

@@ -23,4 +23,6 @@ public sealed class ShipRulesPrototype : IPrototype
     public int LookPoints = 4;
     /// <summary>Seconds between two reports of a ship whose turning or push changes all the time.</summary>
     public float Report = 0.1f;
+    /// <summary>The same for one that only drifts or spins.</summary>
+    public float Remind = 5f;
 }
