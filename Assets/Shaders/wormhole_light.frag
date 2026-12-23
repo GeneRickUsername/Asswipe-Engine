@@ -11,6 +11,8 @@ layout(set = 0, binding = 2) uniform sampler2D u_RT2;
 layout(set = 0, binding = 3) uniform sampler2D u_Depth;
 layout(set = 1, binding = 0) uniform accelerationStructureEXT u_Scene;
 
+#include "glow.glsl"
+
 layout(location = 0) out vec4 out_Color;
 
 float RangeFalloff(float dist, float range) {
@@ -48,7 +50,7 @@ void main() {
     vec4 surface = texelFetch(u_RT2, pixel, 0);
     vec3 toEye = -normalize(at);
     float shine = exp2(10.0 * (1.0 - surface.r) + 1.0);
-    vec3 light = albedo * holes[pc.at.x].ambient.rgb;
+    vec3 light = albedo * (holes[pc.at.x].ambient.rgb + GlowOf(texelFetch(u_RT0, pixel, 0).a));
     vec3 from = holes[pc.at.x].capture.xyz + at + normal * 0.02;
     for (int i = 0; i < int(holes[pc.at.x].skyUp.w); i++) {
         FarLight lamp = holes[pc.at.x].lights[i];

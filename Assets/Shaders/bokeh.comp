@@ -1,0 +1,27 @@
+#version 460
+// Depth of field, second step: every pixel gathers from those round it whose blur reaches it. The w is how blurred it is, 0 to 1.
+#include "effect.glsl"
+
+const int TAPS = 40;
+
+void main() {
+    if (Outside()) return;
+    ivec2 size = imageSize(u_To);
+    vec4 own = texelFetch(u_A, At(), 0);
+    float most = max(u_View.focus.z, u_View.focus.w) * float(size.y);
+    if (most < 0.5) { imageStore(u_To, At(), vec4(own.rgb, 0.0)); return; }
+    vec3 sum = own.rgb;
+    float total = 1.0, front = 0.0;
+    for (int i = 0; i < TAPS; i++) {
+        float r = sqrt((float(i) + 0.5) / float(TAPS)) * most, turn = float(i) * 2.39996;
+        vec4 other = texelFetch(u_A, clamp(At() + ivec2(round(vec2(cos(turn), sin(turn)) * r)), ivec2(0), size - 1), 0);
+        // Something behind can't spread over what is sharper in front of it. Something in front can.
+        float reach = other.a < 0.0 ? -other.a : min(other.a, max(own.a, 0.0) + 0.5);
+        float weight = clamp(reach - r + 1.0, 0.0, 1.0);
+        sum += other.rgb * weight;
+        total += weight;
+        if (other.a < 0.0) front += weight;
+    }
+    float blurred = max(clamp(abs(own.a) - 0.3, 0.0, 1.0), clamp(front / float(TAPS) * 3.0, 0.0, 1.0));
+    imageStore(u_To, At(), vec4(sum / total, blurred));
+}

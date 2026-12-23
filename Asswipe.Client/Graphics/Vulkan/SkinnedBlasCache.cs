@@ -71,10 +71,11 @@ public sealed unsafe class SkinnedBlasCache : IDisposable
     /// <summary>
     /// Skins <paramref name="mesh"/>'s vertices with <paramref name="palette"/> and records a BLAS build or refit into
     /// <paramref name="cmd"/>. Returns the BLAS device address, or 0 when the mesh can't be skinned (caller falls back to
-    /// the shared bind-pose BLAS only if the mesh draws in bind pose).
+    /// the shared bind-pose BLAS only if the mesh draws in bind pose). <paramref name="posed"/>: where the skinned positions are.
     /// </summary>
-    public ulong GetOrUpdate(CommandBuffer cmd, Entity entity, uint meshId, VulkanMeshAsset mesh, Matrix4x4[] palette, VulkanBufferManager buffers)
+    public ulong GetOrUpdate(CommandBuffer cmd, Entity entity, uint meshId, VulkanMeshAsset mesh, Matrix4x4[] palette, VulkanBufferManager buffers, out ulong posed)
     {
+        posed = 0;
         Vertex[]? source = mesh.SkinSourceVertices;
         if (source == null || source.Length == 0 || mesh.IndexCount < 3 || palette.Length == 0)
             return 0;
@@ -104,6 +105,7 @@ public sealed unsafe class SkinnedBlasCache : IDisposable
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
         VulkanBuffer positions = entry.Positions[slot]!;
         positions.MapAndCopy<Vector3>(entry.Skinned);
+        posed = buffers.GetBufferDeviceAddress(positions.Handle);
 
         AccelerationStructureGeometryKHR geometry = new()
         {

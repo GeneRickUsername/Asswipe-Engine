@@ -116,11 +116,12 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         _buffers.EndSingleTimeCommands(cmd);
 
         const DescriptorType storage = DescriptorType.StorageBuffer, image = DescriptorType.CombinedImageSampler;
-        _program = new ComputeProgram(_vulkan, frames, (uint)sizeof(MarkPush), DescriptorType.AccelerationStructureKhr, storage, DescriptorType.UniformBuffer, storage, storage, storage, storage, storage, storage, image, image);
+        _program = new ComputeProgram(_vulkan, frames, (uint)sizeof(MarkPush), DescriptorType.AccelerationStructureKhr, storage, DescriptorType.UniformBuffer, storage, storage, storage, storage, storage, storage, image, image, storage);
         _program.Bind(1, _buffers.LightBuffer, _buffers.LightBufferSize);
         _program.Bind(2, _buffers.CountsBuffer, _buffers.CountsBufferSize > 0 ? _buffers.CountsBufferSize : (ulong)sizeof(LightCounts));
         VulkanBuffer[] rest = [Probes, Entries, Places, Trust, _marks, _jobs];
         for (uint i = 0; i < rest.Length; i++) _program.Bind(3 + i, rest[i].Handle);
+        _program.Bind(11, _ray.Hits.Buffer.Handle);
         _program.Load(TraceShader);
         _program.Load(MarkShader);
     }
@@ -190,7 +191,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         Table.Copy(_asked[region].Spaces, _asked[region].Bases);
         _asked[region].Any = true;
         static uint Groups(uint pixels) => (pixels + MarkTile * 8 - 1) / (MarkTile * 8);
-        _program.Run(cmd, frameIndex, MarkShader, new MarkPush { InvViewProj = invViewProj, MarksAt = region * Marks, Marks = PixelMarks, Frame = _frame, Tile = MarkTile }, Groups(picture.Width), Groups(picture.Height));
+        _program.Run(cmd, (uint)region, MarkShader, new MarkPush { InvViewProj = invViewProj, MarksAt = region * Marks, Marks = PixelMarks, Frame = _frame, Tile = MarkTile }, Groups(picture.Width), Groups(picture.Height));
         Barrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.HostBit);
     }
 
@@ -288,7 +289,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
             };
             Cache.Traced(chunk);
         }
-        _program.Bind(0, region, _ray.Tlas.Handle);
+        _program.Bind(region, 0, _ray.Tlas.Handle);
         _program.Run(cmd, region, TraceShader, new TracePush
         {
             JobsAt = (int)region * MostJobs, Jobs = _taken.Count, MarksAt = (int)region * Marks + PixelMarks, Marks = LightMarks,

@@ -1,0 +1,67 @@
+#version 460
+// Puts the picture together: sharp or out of focus, and seen through hot air that bends light.
+#include "effect.glsl"
+
+struct HotAir {
+    vec4 from;  // xyz where it rises from, w how wide it is (m)
+    vec4 rise;  // xyz where it goes to, from there, w how much it bends light
+};
+layout(std430, set = 0, binding = 5) readonly buffer HotAirs { ivec4 hotAirs; HotAir hot[16]; } u_Hot;
+
+float Lattice(ivec3 p) {
+    uvec3 v = uvec3(p + 0x100000) * uvec3(1664525u, 1013904223u, 2654435761u);
+    uint h = (v.x ^ v.y ^ v.z) * 2246822519u;
+    return float((h ^ (h >> 15)) & 0xFFFFu) / 65535.0 * 2.0 - 1.0;
+}
+
+float Noise(vec3 p) {
+    ivec3 cell = ivec3(floor(p));
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float sum = 0.0;
+    for (int i = 0; i < 8; i++) {
+        ivec3 o = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        vec3 w = mix(1.0 - f, f, vec3(o));
+        sum += Lattice(cell + o) * w.x * w.y * w.z;
+    }
+    return sum;
+}
+
+// How far the light that reaches a pixel was bent, in pixels.
+vec2 Bent(vec2 uv, float depth) {
+    vec2 sum = vec2(0.0);
+    vec3 camera = u_View.camera.xyz, p = ViewPlace(uv, max(depth, 1e-6));
+    float far = distance(p, camera);
+    vec3 dir = (p - camera) / max(far, 1e-4);
+    for (int i = 0; i < u_Hot.hotAirs.x; i++) {
+        HotAir air = u_Hot.hot[i];
+        // Where the ray comes nearest to the line along which the air rises.
+        vec3 w = camera - air.from.xyz, up = air.rise.xyz;
+        float b = dot(dir, up), c = max(dot(up, up), 1e-6), d = dot(dir, w), e = dot(up, w), det = max(c - b * b, 1e-6);
+        float along = clamp((e - b * d) / det, 0.0, 1.0), t = clamp(b * along - d, 0.0, far);
+        vec3 near = camera + dir * t;
+        float off = distance(near, air.from.xyz + up * along) / max(air.from.w, 0.01), strength = exp(-off * off * 2.0) * (1.0 - along) * air.rise.w;
+        if (strength < 0.01 || t < 0.05) continue;
+        // It rises, so its whirls do.
+        vec3 where = (near - up / sqrt(c) * u_View.halo.y * 0.9) * (3.0 / max(air.from.w, 0.05));
+        sum += vec2(Noise(where), Noise(where + 31.7)) * strength * 0.012 * u_View.forward.w / max(t, 0.5);
+    }
+    return sum;
+}
+
+void main() {
+    if (Outside()) return;
+    vec2 size = vec2(imageSize(u_To)), uv = Uv();
+    if (u_Hot.hotAirs.x > 0) {
+        float depth = texelFetch(u_Depth, At(), 0).r;
+        vec2 bent = clamp(Bent(uv, depth), -24.0, 24.0) / size;
+        // What stands in front of the hot air isn't bent into it.
+        if (texelFetch(u_Depth, ivec2(clamp(uv + bent, vec2(0.0), vec2(0.9999)) * size), 0).r <= depth * 1.5 + 1e-5) uv = clamp(uv + bent, 0.5 / size, 1.0 - 0.5 / size);
+    }
+    vec3 light = textureLod(u_A, uv, 0.0).rgb;
+    if (max(u_View.focus.z, u_View.focus.w) > 0.0) {
+        vec4 soft = textureLod(u_B, uv, 0.0);
+        light = mix(light, soft.rgb, soft.a);
+    }
+    imageStore(u_To, At(), vec4(max(light, vec3(0.0)), 1.0));
+}

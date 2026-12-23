@@ -9,6 +9,7 @@ using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Effects;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
@@ -18,6 +19,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Graphics;
 using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
@@ -45,6 +47,12 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private BloodFlowPass _bloodFlow = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
+    [Dependency] private EffectViewBuffer _effectView = default!;
+    [Dependency] private ReflectionPass _reflections = default!;
+    [Dependency] private PictureEffectsPass _pictureEffects = default!;
+
+    private static readonly PictureEffectsPrototype DefaultEffects = new();
+    private float _seconds;
 
     /// <summary>Exposure in EV: the lit scene is scaled by 2^EV before the tonemapper (applied in the lighting pass).</summary>
     public float ExposureEV { get; set; } = 0f;
@@ -171,7 +179,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             var swapchain = _vulkan.PrimaryTarget.Swapchain;
             _bounceLight.Mark(cmd, frameIndex, lightingPush.InvViewProj, swapchain.Extent);
-            // Lighting goes to the HDR target; the tonemapper resolves it to the swapchain below.
+            // Lighting goes to the HDR target; PictureEffectsPass takes it to the swapchain below.
             VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
 
             RenderingAttachmentInfo lightingAttachment = CreateAttachmentInfo(
@@ -226,40 +234,41 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdEndRendering(cmd);
             _timers.Mark(cmd, "Lights and shadows");
 
+            // =========================================================================
+            // 5. REFLECTIONS AND THE GLOW OF AIR, added to the lit scene
+            // =========================================================================
+            var settings = _settings.Current;
+            var effects = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? DefaultEffects;
+            _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
+            _effectView.Send(cmd, ViewOf(effects, settings, lightingPush));
+            _reflections.Record(cmd, frameIndex, settings.Reflections, settings.LampHalos && _ray.HasSceneThisFrame);
+            _deferred.HdrTarget.Move(cmd, ImageLayout.General, ImageLayout.ColorAttachmentOptimal);
+            _timers.Mark(cmd, "Reflections");
+
             _wormhole.Show(cmd, frameIndex);
 
             // =========================================================================
-            // 5. TONEMAP: HDR -> swapchain (Gran Turismo curve)
+            // 6. THE LENS AND THE SCREEN: depth of field, hot air, bloom, flares, tone curve, smooth edges
             // =========================================================================
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, _deferred.HdrTarget.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
-            RenderingAttachmentInfo swapAttachment = CreateAttachmentInfo(swapchain.SwapchainImageViews[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal,
-                new ClearValue { Color = new ClearColorValue(0f, 0f, 0f, 1f) });
-            RenderingInfo tonemapInfo = new()
-            {
-                SType = StructureType.RenderingInfo,
-                RenderArea = new Rect2D { Extent = swapchain.Extent },
-                LayerCount = 1,
-                ColorAttachmentCount = 1,
-                PColorAttachments = &swapAttachment
-            };
-            _vulkan.Vk.CmdBeginRendering(cmd, &tonemapInfo);
-            var tonemap = _pipeline.GetPipeline("tonemap");
-            _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, tonemap.Pipeline);
-            DescriptorSet tonemapSet = _deferred.TonemapSet;
-            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, tonemap.PipelineLayout, 0, 1, &tonemapSet, 0, null);
-            Vector4* tonemapPush = stackalloc Vector4[2];
-            tonemapPush[0] = new Vector4(TonemapMaxBrightness, TonemapContrast, TonemapLinearStart, TonemapLinearLength);
-            tonemapPush[1] = new Vector4(TonemapBlack, TonemapPedestal, IsSrgb(swapchain.ImageFormat) ? 0f : 1f, 0f);
-            _vulkan.Vk.CmdPushConstants(cmd, tonemap.PipelineLayout, ShaderStageFlags.FragmentBit, 0, 32, tonemapPush);
-            _vulkan.Vk.CmdDraw(cmd, 3, 1, 0, 0);
-            _vulkan.Vk.CmdEndRendering(cmd);
-            VulkanBarrierHelper.TransitionImageLayout(_vulkan.Vk, cmd, swapchain.SwapchainImages[swapchain.ImageIndex], ImageLayout.ColorAttachmentOptimal, ImageLayout.PresentSrcKhr);
-            _timers.Mark(cmd, "Tones");
+            _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
+            _pictureEffects.Record(cmd, effects, settings,
+                (new Vector4(TonemapMaxBrightness, TonemapContrast, TonemapLinearStart, TonemapLinearLength), new Vector4(TonemapBlack, TonemapPedestal, 0f, 0f)));
+            _seconds = (_seconds + deltaTime) % 3600f;
+            _timers.Mark(cmd, "Lens and tones");
         }
     }
 
-    private static bool IsSrgb(Format f) => f.ToString().EndsWith("Srgb", StringComparison.Ordinal);
+    private EffectView ViewOf(PictureEffectsPrototype effects, GraphicsSettings settings, in DeferredLightingPushConstants lighting) => new()
+    {
+        InvViewProj = lighting.InvViewProj, ViewProj = RenderFrameContext.ViewProjectionMatrix,
+        Camera = new Vector4(lighting.CameraView.X, lighting.CameraView.Y, lighting.CameraView.Z, lighting.AmbientFallback.W),
+        Forward = new Vector4(RenderFrameContext.CameraForward, _vulkan.PrimaryTarget.Swapchain.Extent.Height * 0.5f / MathF.Tan(RenderFrameContext.CameraFovY * 0.5f)),
+        Ambient = new Vector4(FallbackAmbient, _ray.HasSceneThisFrame ? 1f : 0f),
+        Sun = new Vector4(_bounce.Sky.SunShare, _bounceLight.Enabled ? 1f : 0f),
+        Reflect = new Vector4(effects.MirrorRoughness, effects.MirrorReach, settings.Reflections ? effects.MirrorStrength : 0f, settings.TracedReflections ? 1f : 0f),
+        Halo = new Vector4(effects.Halo, _seconds, 0f, 0f),
+        Focus = _pictureEffects.Focus
+    };
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };

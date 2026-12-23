@@ -158,7 +158,8 @@ public sealed class SceneGeometrySystem : EntitySystem
             MaterialSlotOffset = slotOffset,
             MaterialSlotCount = slotCount,
             // This body's layer in the damage texture array (0 = never hit: the shader skips it).
-            DamageLayer = _bodyDamage.LayerOf(e)
+            DamageLayer = _bodyDamage.LayerOf(e),
+            Glow = e.Has<GlowComponent>() ? MathF.Max(e.Get<GlowComponent>().Strength, 0f) : 0f
         };
     }
 

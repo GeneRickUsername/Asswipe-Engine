@@ -1,7 +1,8 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Effects;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.UI;
 using Asswipe.Client.Graphics.Vulkan;
@@ -32,6 +33,9 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public LightClusterGrid LightClusters { get; private set; } = null!;
     public BounceLightPass BounceLight { get; private set; } = null!;
+    public EffectViewBuffer EffectView { get; private set; } = null!;
+    public ReflectionPass Reflections { get; private set; } = null!;
+    public PictureEffectsPass PictureEffects { get; private set; } = null!;
     public GpuTimers GpuTimers { get; private set; } = null!;
     public AtmospherePass Atmosphere { get; private set; } = null!;
     public BloodFlowPass BloodFlow { get; private set; } = null!;
@@ -176,6 +180,10 @@ public abstract class EngineApp : EngineClass, IDisposable
         BounceLight.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Atmosphere = new AtmospherePass();
         Atmosphere.Initialize();
+        EffectView = new EffectViewBuffer();
+        EffectView.Initialize();
+        Reflections = new ReflectionPass();
+        Reflections.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         DeferredPass = new DeferredRenderPass();
         DeferredPass.Initialize(DeferredSet0Layout);
         ShadowPass = new ShadowRenderPass();
@@ -196,6 +204,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Wormholes = new WormholePass();
         Wormholes.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+
+        PictureEffects = new PictureEffectsPass();
+        PictureEffects.Initialize();
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);
@@ -266,7 +277,12 @@ public abstract class EngineApp : EngineClass, IDisposable
         TextureManager.Tick();
     }
 
-    private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
+    private void OnSwapchainResized(Extent2D extent)
+    {
+        DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
+        Reflections.Resize(DeferredPass);
+        PictureEffects.Resize(DeferredPass);
+    }
 
     /// <summary>GLFW framebuffer-size callback: resize the swapchain to match the framebuffer in pixels.</summary>
     private void OnFramebufferResized(Silk.NET.Maths.Vector2D<int> size)

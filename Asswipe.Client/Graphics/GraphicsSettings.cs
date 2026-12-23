@@ -18,6 +18,16 @@ public sealed class GraphicsSettings
     /// <summary>Share of the rays for bounced light that are traced in a frame.</summary>
     [YamlIgnore] public float BounceLightEffort => Quality == GraphicsQuality.Low ? 0.5f : 1f;
 
+    /// <summary>What may be switched off on its own. Low quality mirrors only the light from each side, without rays.</summary>
+    public bool Reflections { get; set; } = true;
+    public bool LampHalos { get; set; } = true;
+    public bool Bloom { get; set; } = true;
+    public bool LensFlares { get; set; } = true;
+    public bool DepthOfField { get; set; } = true;
+    public bool HeatHaze { get; set; } = true;
+    public bool SmoothEdges { get; set; } = true;
+    [YamlIgnore] public bool TracedReflections => Quality != GraphicsQuality.Low;
+
     /// <summary>Where they are saved (tests point it elsewhere).</summary>
     public static string FilePath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "AsswipeEngine", "graphics.yml");

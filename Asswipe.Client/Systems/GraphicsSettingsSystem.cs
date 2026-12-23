@@ -13,25 +13,38 @@ public sealed class GraphicsSettingsSystem : EntitySystem
 
     private GraphicsSettings? _current;
 
+    private static readonly Dictionary<string, (Func<GraphicsSettings, bool> Get, Action<GraphicsSettings, bool> Set)> Effects = new()
+    {
+        ["reflections"] = (s => s.Reflections, (s, on) => s.Reflections = on), ["halos"] = (s => s.LampHalos, (s, on) => s.LampHalos = on),
+        ["bloom"] = (s => s.Bloom, (s, on) => s.Bloom = on), ["flares"] = (s => s.LensFlares, (s, on) => s.LensFlares = on),
+        ["focus"] = (s => s.DepthOfField, (s, on) => s.DepthOfField = on), ["heat"] = (s => s.HeatHaze, (s, on) => s.HeatHaze = on),
+        ["fxaa"] = (s => s.SmoothEdges, (s, on) => s.SmoothEdges = on)
+    };
+
     public GpuTimers Timers => _timers;
 
     public GraphicsSettings Current => _current ??= GraphicsSettings.Load(LogWarning);
 
     public override void RegisterSystem()
     {
-        _console.Commands.Register("graphics", "graphics [low|medium]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, and bounced light takes twice as long to follow a change.", ctx =>
+        _console.Commands.Register("graphics", "graphics [low|medium | <effect> on|off]", "How much the graphics card has to do. Low: only the sun and the two strongest lamps at each place throw shadows, bounced light takes twice as long to follow a change, and mirrors show only the light from each side. Effects: " + string.Join(", ", Effects.Keys) + ".", ctx =>
         {
-            if (ctx.Args.Length > 0)
+            if (ctx.Args.Length > 1 && Effects.TryGetValue(ctx.Args[0].ToLowerInvariant(), out var effect) && ctx.Args[1].ToLowerInvariant() is ("on" or "off") and var state)
+            {
+                effect.Set(Current, state == "on");
+                Current.Save(LogWarning);
+            }
+            else if (ctx.Args.Length > 0)
             {
                 if (!Enum.TryParse(ctx.Args[0], true, out GraphicsQuality quality) || !Enum.IsDefined(quality))
                 {
-                    ctx.Error("Usage: graphics [low|medium]");
+                    ctx.Error("Usage: graphics [low|medium | <effect> on|off]");
                     return;
                 }
                 Current.Quality = quality;
                 Current.Save(LogWarning);
             }
-            ctx.Print($"Graphics: {Current.Quality}.");
+            ctx.Print($"Graphics: {Current.Quality}. " + string.Join(", ", Effects.Select(e => $"{e.Key} {(e.Value.Get(Current) ? "on" : "off")}")) + ".");
         });
         _console.Commands.Register("gpu", "gpu", "How long the graphics card takes for each part of a frame.", ctx =>
         {

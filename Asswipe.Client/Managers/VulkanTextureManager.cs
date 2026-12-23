@@ -129,12 +129,34 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         TrimFreeIds();
     }
 
+    private readonly Dictionary<string, Vector3> _averages = new();
+
+    /// <summary>What colour a loaded file looks from far away (linear), white for others.</summary>
+    public Vector3 AverageOf(string path) => _averages.TryGetValue(path, out var color) ? color : Vector3.One;
+
+    /// <summary>The average of sRGB pixels with an alpha that says how much each counts.</summary>
+    private static Vector3 AverageOf(byte[] rgba)
+    {
+        var (sum, weight) = (Vector3.Zero, 0f);
+        int step = Math.Max(1, rgba.Length / 4 / 4096) * 4; // a few thousand are enough
+        for (int i = 0; i + 3 < rgba.Length; i += step)
+        {
+            var color = new Vector3(rgba[i], rgba[i + 1], rgba[i + 2]) / 255f;
+            float alpha = rgba[i + 3] / 255f;
+            sum += new Vector3(MathF.Pow(color.X, 2.2f), MathF.Pow(color.Y, 2.2f), MathF.Pow(color.Z, 2.2f)) * alpha;
+            weight += alpha;
+        }
+        return weight > 0f ? sum / weight : Vector3.One;
+    }
+
     protected override unsafe VulkanTextureAsset LoadAsset(string path)
     {
         if (!File.Exists(path)) throw new FileNotFoundException($"Texture not found: {path}");
 
         using var stream = File.OpenRead(path);
         ImageResult image = ImageResult.FromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+
+        _averages[path] = AverageOf(image.Data);
 
         ulong imageSize = (ulong)(image.Width * image.Height * 4);
 

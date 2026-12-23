@@ -1,5 +1,7 @@
 #version 460
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 // Traces chunks of BounceLightPass.cs, one work group each and one probe an invocation: rays all round, the light of what they hit (with
 // what is remembered there, so light bounces on), and the share of the sky where they hit nothing. The result goes into what the probe
@@ -25,6 +27,8 @@ layout(set = 0, binding = 2) uniform LightCounts { uint activeProbeCount; uint a
 #define PROBE_ACCESS
 #include "probes.glsl"
 #include "random.glsl"
+#define HIT_THINGS 11
+#include "hit.glsl"
 layout(std430, set = 0, binding = 7) writeonly buffer Marks { uint marks[]; };
 struct Job {
     ivec4 chunk; // xyz, w: frame | level << 4 | 1 << 8 when it is in sight
@@ -34,7 +38,7 @@ layout(std430, set = 0, binding = 8) readonly buffer Jobs { Job jobs[]; };
 
 layout(push_constant) uniform Push {
     ivec4 work;  // x where the jobs start, y how many, z where the marks start, w how many there is room for
-    vec4 look;   // x albedo of what is hit, y how far a ray goes (m), z share of rays that may be inside something
+    vec4 look;   // x how much of the light the whitest surface throws back, y how far a ray goes (m), z share of rays that may be inside something
     vec4 sun;    // rgb what the air leaves of the sunlight
 } pc;
 
@@ -74,12 +78,12 @@ void main() {
             inside += 1.0;
             continue;
         } else {
-            // The rays don't know what they hit, so it is grey and faces them.
-            vec3 p = from + dir * (rayQueryGetIntersectionTEXT(q, true) - 0.02), n = -dir, kept;
+            Hit hit = HIT_OF(q, dir);
+            vec3 n = hit.normal, p = from + dir * rayQueryGetIntersectionTEXT(q, true) + n * 0.02, kept;
             vec3 random = RandomOf(uvec3(cell + 0x100000) + uvec3(uint(ray) * 7919u, job.how.y * 104729u, uint(level)));
             light = vec4(LightAt(p, n, min(u_Counts.activeLightCount, 256u), random.x), 0.0);
             float known = ProbeLight(p, n, kept);
-            light.rgb = (light.rgb + kept * known / PI) * pc.look.x;
+            light.rgb = ((light.rgb + kept * known / PI) * pc.look.x + hit.glow) * hit.color;
             // What is in sight needs the light that is thrown at it, too. One place a probe, another one each pass.
             if (seen && uint(ray) == (job.how.y * 13u + me * 5u) % uint(RAYS)) {
                 int entry = ProbeNeeded(p, n, RandomOf(uvec3(cell + 0x100000).zxy + job.how.y));

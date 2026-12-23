@@ -160,7 +160,7 @@ void main() {
         vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), clamp(height / max(seaLevel, 1e-5), 0.0, 1.0));
         outAlbedo = vec4(waterColor, 1.0);
         outNormal = vec4(Turn(fragTurn, normalize(fragUp)) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
-        outMaterial = vec4(0.05, 0.5, 0.0, 0.0);                      // roughness, specular, material ID 0 (default), no SSS
+        outMaterial = vec4(0.05, 0.5, 14.0 / 255.0, 0.0);             // roughness, specular, material ID (Water), no SSS
         return;
     }
 

@@ -5,7 +5,8 @@ using Pipeline = Silk.NET.Vulkan.Pipeline;
 
 namespace Asswipe.Client.Graphics.Vulkan;
 
-/// <summary>Compute shaders that share one descriptor set layout, one range of push constants and one set per frame in flight.</summary>
+/// <summary>Compute shaders that share one descriptor set layout and one range of push constants, with as many sets of bindings as are asked for (one
+/// per frame in flight, or one per step).</summary>
 public sealed unsafe class ComputeProgram : IDisposable
 {
     private readonly VulkanContext _vulkan;
@@ -18,7 +19,7 @@ public sealed unsafe class ComputeProgram : IDisposable
     public DescriptorSet[] Sets { get; }
 
     /// <param name="types">What each binding is, from 0 on.</param>
-    public ComputeProgram(VulkanContext vulkan, uint frames, uint pushSize, params DescriptorType[] types)
+    public ComputeProgram(VulkanContext vulkan, uint sets, uint pushSize, params DescriptorType[] types)
     {
         (_vulkan, _types) = (vulkan, types);
         var (vk, device) = (vulkan.Vk, vulkan.Device);
@@ -28,13 +29,13 @@ public sealed unsafe class ComputeProgram : IDisposable
         PipelineLayoutCreateInfo info = new() { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &setLayout, PushConstantRangeCount = 1, PPushConstantRanges = &range };
         if (vk.CreatePipelineLayout(device, &info, null, out _layout) != Result.Success) throw new Exception("[ComputeProgram] Failed to create the pipeline layout.");
 
-        var sizes = types.GroupBy(t => t).Select(g => new DescriptorPoolSize { Type = g.Key, DescriptorCount = (uint)g.Count() * frames }).ToArray();
+        var sizes = types.GroupBy(t => t).Select(g => new DescriptorPoolSize { Type = g.Key, DescriptorCount = (uint)g.Count() * sets }).ToArray();
         fixed (DescriptorPoolSize* size = sizes)
         {
-            DescriptorPoolCreateInfo pool = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = frames, PoolSizeCount = (uint)sizes.Length, PPoolSizes = size };
+            DescriptorPoolCreateInfo pool = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = sets, PoolSizeCount = (uint)sizes.Length, PPoolSizes = size };
             if (vk.CreateDescriptorPool(device, &pool, null, out _pool) != Result.Success) throw new Exception("[ComputeProgram] Failed to create the descriptor pool.");
         }
-        Sets = new DescriptorSet[frames];
+        Sets = new DescriptorSet[sets];
         for (int i = 0; i < Sets.Length; i++)
         {
             DescriptorSetAllocateInfo alloc = new() { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _pool, DescriptorSetCount = 1, PSetLayouts = &setLayout };
@@ -67,32 +68,44 @@ public sealed unsafe class ComputeProgram : IDisposable
         return _pipelines[path] = made;
     }
 
-    /// <summary>Binds a buffer for every frame.</summary>
+    /// <summary>Binds a buffer in every set.</summary>
     public void Bind(uint binding, Silk.NET.Vulkan.Buffer buffer, ulong size = Vk.WholeSize)
     {
         DescriptorBufferInfo info = new() { Buffer = buffer, Range = size };
         foreach (var set in Sets) Write(set, new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PBufferInfo = &info });
     }
 
-    public void Bind(uint binding, ImageView view, Sampler sampler)
+    /// <summary>Binds a picture in every set.</summary>
+    public void Bind(uint binding, ImageView view, Sampler sampler, ImageLayout layout = ImageLayout.ShaderReadOnlyOptimal)
     {
-        DescriptorImageInfo info = new() { Sampler = sampler, ImageView = view, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
-        foreach (var set in Sets) Write(set, new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PImageInfo = &info });
+        for (uint set = 0; set < Sets.Length; set++) Bind(set, binding, view, sampler, layout);
     }
 
-    /// <summary>Binds this frame's scene to trace.</summary>
-    public void Bind(uint binding, uint frame, AccelerationStructureKHR scene)
+    public void Bind(uint set, uint binding, ImageView view, Sampler sampler, ImageLayout layout)
+    {
+        DescriptorImageInfo info = new() { Sampler = sampler, ImageView = view, ImageLayout = layout };
+        Write(Sets[set], new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PImageInfo = &info });
+    }
+
+    /// <summary>Binds a picture to be written, or one that is read where it was.</summary>
+    public void Bind(uint set, uint binding, StorageImage image, Sampler sampler = default) => Bind(set, binding, image.ImageView, sampler, ImageLayout.General);
+
+    /// <summary>Binds the scene to trace.</summary>
+    public void Bind(uint set, uint binding, AccelerationStructureKHR scene)
     {
         WriteDescriptorSetAccelerationStructureKHR info = new() { SType = StructureType.WriteDescriptorSetAccelerationStructureKhr, AccelerationStructureCount = 1, PAccelerationStructures = &scene };
-        Write(Sets[frame % (uint)Sets.Length], new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PNext = &info });
+        Write(Sets[set], new WriteDescriptorSet { DstBinding = binding, DescriptorType = _types[binding], PNext = &info });
     }
 
-    /// <summary>Runs a shader with what is bound for a frame.</summary>
-    public void Run<T>(CommandBuffer cmd, uint frame, string path, T push, uint x, uint y = 1) where T : unmanaged
+    /// <summary>Runs a shader with what is bound in a set, after all that was written before.</summary>
+    public void Run<T>(CommandBuffer cmd, uint set, string path, T push, uint x, uint y = 1) where T : unmanaged
     {
         var vk = _vulkan.Vk;
-        var set = Sets[frame % (uint)Sets.Length];
-        vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        var bound = Sets[set];
+        const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
+        MemoryBarrier before = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
+        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.ComputeShaderBit, 0, 1, &before, 0, null, 0, null);
+        vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, _layout, 0, 1, &bound, 0, null);
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, Load(path));
         vk.CmdPushConstants(cmd, _layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(T), &push);
         vk.CmdDispatch(cmd, x, y, 1);

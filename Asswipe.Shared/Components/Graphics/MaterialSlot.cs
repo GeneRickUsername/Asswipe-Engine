@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 
 namespace Asswipe.Shared.Components.Graphics;
 
@@ -27,6 +27,9 @@ public struct MaterialSlot
 
     /// <summary>0..1. Dirt and mud caked on (masked by the dirt layer of the effect texture on UV0).</summary>
     public float Dirt;
+
+    /// <summary>How brightly it shines in its own colour, as <see cref="GlowComponent.Strength"/>. 0: not at all.</summary>
+    public float Glow;
 
     public MaterialSlot(SurfaceMaterial type, Vector3 colorA, Vector3 colorB, Vector3 colorC, float dirty = 0f, float damage = 0f, float dirt = 0f)
     {

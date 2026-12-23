@@ -16,6 +16,7 @@ struct InstanceData {
     uint materialSlotOffset; // absolute index into the material slot SSBO (set 2, binding 0)
     uint materialSlotCount;  // 0 = no surface materials: draw the old way
     uint damageLayer;        // layer of this body's damage texture (set 2, binding 3); 0 = none
+    float glow; float a, b, c;
 };
 
 // Set 1, Binding 0: Dynamic SSBO for Instanced Draw Call
@@ -43,6 +44,7 @@ layout(location = 4) out vec2 outUV2;
 layout(location = 5) flat out vec2 outTriangleData;
 layout(location = 6) flat out uvec2 outMaterialSlots; // x = offset, y = count
 layout(location = 7) flat out uint outDamageLayer;
+layout(location = 8) flat out float outGlow;
 
 void main() {
     InstanceData instance = instances[gl_InstanceIndex];
@@ -78,6 +80,7 @@ void main() {
     outUV = inUV;
     outColor = inColor;
     outUV2 = inUV2;
+    outGlow = instance.glow;
     outTriangleData = inUV1;
     outMaterialSlots = uvec2(instance.materialSlotOffset, instance.materialSlotCount);
     outDamageLayer = instance.damageLayer;

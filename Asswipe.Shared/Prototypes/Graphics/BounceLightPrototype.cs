@@ -24,8 +24,8 @@ public sealed class BounceLightPrototype : IPrototype
 
     /// <summary>How far rays go (m).</summary>
     public float Farthest = 200f;
-    /// <summary>Share of the light that what is hit throws back.</summary>
-    public float Albedo = 0.5f;
+    /// <summary>Share of the light that a perfectly white surface throws back. Others do by their colour.</summary>
+    public float Albedo = 0.85f;
     /// <summary>A probe with more than this share of its rays inside something is inside it itself.</summary>
     public float Buried = 0.25f;
 

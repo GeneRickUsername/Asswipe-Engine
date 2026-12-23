@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Ground;
+using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.MeshSetup;
 using Asswipe.Engine.Extensions;
@@ -33,6 +34,7 @@ public sealed class GroundDrawSystem : EntitySystem
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
     private readonly Dictionary<Entity, GroundTree> _trees = new();
+    private readonly Dictionary<Entity, GroundLook> _looks = new();
     private readonly List<Entity> _planets = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -57,6 +59,7 @@ public sealed class GroundDrawSystem : EntitySystem
         {
             _trees[gone].Dispose();
             _trees.Remove(gone);
+            _looks.Remove(gone);
         }
         foreach (var planet in _planets)
         {
@@ -72,9 +75,24 @@ public sealed class GroundDrawSystem : EntitySystem
             if (!near) _ships.Between(far, _spaces.SlotOf(planet), out pose);
             tree.Look(frame.In(pose.Of(near ? camera : through)));
             var back = pose.Back;
+            if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>());
             foreach (var (mesh, at, _) in tree.Visible)
-                _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat())));
+                _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat()), look));
         }
+    }
+
+    /// <summary>What rays see of the ground: for each biome its colour, and then its rain and warmth as terrain.frag has them.</summary>
+    private GroundLook LookOf(PlanetComponent planet)
+    {
+        var rows = new List<Vector4>();
+        foreach (var id in planet.BiomeList)
+        {
+            var biome = Proto.Index(id);
+            static Vector3 Rgb(Vector4 c) => new(c.X, c.Y, c.Z);
+            rows.Add(new Vector4(Rgb(biome.Color) * 0.6f + Rgb(biome.ColorB) * 0.25f + Rgb(biome.ColorC) * 0.15f, 0f));
+            rows.Add(new Vector4(biome.Precipitation, Math.Clamp((biome.Temperature + 150f) / 300f, 0f, 1f), 0f, 0f));
+        }
+        return new GroundLook(planet.WaterLevelRatio, rows.ToArray());
     }
 
     private void Dress(Entity planet)

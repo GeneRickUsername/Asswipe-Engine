@@ -1,0 +1,14 @@
+# What happens to the lit picture (PictureEffectsPrototype.cs says what each number does and has the rest of them).
+- type: pictureEffects
+  id: Default
+  mirrorRoughness: 0.5
+  halo: 0.006
+  bloomFrom: 4
+  bloom: 0.35
+  flareFrom: 8
+  flare: 0.12
+  lensDirt: 0.6
+  darkCorners: 0.18
+  blurBehind: 0.0025
+  aimBlurBehind: 0.008
+  aimBlurInFront: 0.01

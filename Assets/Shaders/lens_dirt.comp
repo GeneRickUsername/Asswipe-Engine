@@ -1,0 +1,45 @@
+#version 460
+// The dirt on the lens, made once for each size of the picture: specks, smears and a few scratches. It only shows where light falls on it.
+#include "effect.glsl"
+#include "random.glsl"
+
+float Smooth(vec2 p) {
+    ivec2 cell = ivec2(floor(p));
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float sum = 0.0;
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        vec2 w = mix(1.0 - f, f, vec2(o));
+        sum += RandomOf(uvec3(cell + o + 1000, 5u)).x * w.x * w.y;
+    }
+    return sum;
+}
+
+float Specks(vec2 p, uint seed, float share) {
+    ivec2 cell = ivec2(floor(p));
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 there = cell + ivec2(x, y);
+        vec3 roll = RandomOf(uvec3(there + 1000, seed)), look = RandomOf(uvec3(there + 1000, seed + 1u));
+        if (roll.z > share) continue;
+        float size = mix(0.12, 0.5, look.x * look.x), off = length(p - vec2(there) - 0.25 - roll.xy * 0.5) / size;
+        // A drop that dried is brighter at its edge.
+        sum += (1.0 - smoothstep(0.75, 1.0, off)) * mix(0.35, 1.0, smoothstep(0.4, 0.9, off)) * mix(0.2, 1.0, look.y);
+    }
+    return sum;
+}
+
+void main() {
+    if (Outside()) return;
+    vec2 p = Uv() * vec2(float(imageSize(u_To).x) / float(imageSize(u_To).y), 1.0);
+    float smear = Smooth(p * vec2(3.0, 5.0)) * Smooth(p * vec2(11.0, 17.0) + 7.0) * Smooth(p * 60.0);
+    float dirt = Specks(p * 7.0, 11u, 0.35) * 0.35 + Specks(p * 19.0, 23u, 0.4) * 0.4 + Specks(p * 47.0, 37u, 0.3) * 0.3 + max(smear - 0.16, 0.0) * 1.2;
+    for (uint i = 0u; i < 9u; i++) {
+        vec3 roll = RandomOf(uvec3(i, 91u, 3u)), more = RandomOf(uvec3(i, 92u, 3u));
+        vec2 way = vec2(cos(roll.z * 6.283), sin(roll.z * 6.283)), from = p - roll.xy * vec2(1.8, 1.0);
+        float along = dot(from, way), off = abs(dot(from, vec2(-way.y, way.x)) + along * along * (more.x - 0.5));
+        dirt += (1.0 - smoothstep(0.0, 0.0015, off)) * (1.0 - smoothstep(0.02, 0.05 + more.y * 0.2, abs(along))) * 0.35;
+    }
+    imageStore(u_To, At(), vec4(vec3(clamp(dirt, 0.0, 1.0)), 1.0));
+}
