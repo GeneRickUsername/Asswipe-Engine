@@ -1,6 +1,7 @@
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Bones;
 using Silk.NET.Maths;
 
@@ -185,6 +186,8 @@ public static class SkeletonHierarchy
                 result *= current.Get<TransformComponent>().LocalMatrix;
 
             if (!TryGetParent(current, out Entity parent)) break;
+            if (IsHeldBy(current, parent))
+                return result * WithoutScale(ComputeMatrixRelativeTo(parent, ancestor));
             current = parent;
         }
 
@@ -211,6 +214,7 @@ public static class SkeletonHierarchy
             if (entity.Has<TransformComponent>())
             {
                 ref var transform = ref entity.Get<TransformComponent>();
+                if (TryGetParent(entity, out Entity holder) && IsHeldBy(entity, holder)) parent = WithoutScale(parent);
                 world = transform.LocalMatrix * parent;
                 transform.WorldMatrix = world;
             }
@@ -222,6 +226,31 @@ public static class SkeletonHierarchy
             for (int i = children.Count - 1; i >= 0; i--)
                 stack.Push((children[i], world, depth + 1));
         }
+    }
+
+    private static bool IsHeldBy(Entity item, Entity hand) =>
+        IsAlive(hand) && hand.Has<HandComponent>() && hand.Get<HandComponent>().Held == item;
+
+    /// <summary>
+    /// A held item follows its hand's position and rotation but keeps its own size: the hand is a skeleton bone, and an
+    /// imported rig can carry a large scale there (character.fbx's armature is 33x).
+    /// </summary>
+    private static Matrix4X4<double> WithoutScale(Matrix4X4<double> m)
+    {
+        static Vector3D<double> Unit(double x, double y, double z)
+        {
+            var axis = new Vector3D<double>(x, y, z);
+            double length = axis.Length;
+            return length > 1e-12 ? axis / length : axis;
+        }
+
+        var x = Unit(m.M11, m.M12, m.M13);
+        var y = Unit(m.M21, m.M22, m.M23);
+        var z = Unit(m.M31, m.M32, m.M33);
+        (m.M11, m.M12, m.M13) = (x.X, x.Y, x.Z);
+        (m.M21, m.M22, m.M23) = (y.X, y.Y, y.Z);
+        (m.M31, m.M32, m.M33) = (z.X, z.Y, z.Z);
+        return m;
     }
 
     public static bool IsAlive(Entity entity) => entity != Entity.Null && entity.IsAlive();
