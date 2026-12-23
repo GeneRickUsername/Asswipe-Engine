@@ -5,6 +5,7 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Particles;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Systems.Gravity;
 using Silk.NET.Maths;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Client.Graphics.Vulkan;
@@ -20,10 +21,9 @@ namespace Asswipe.Client.Systems.Body;
 public sealed partial class BodyDamageSystem
 {
     [Dependency] private ParticleSystem _particles = default!;
+    [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private BloodFlowPass _bloodPass = default!;
 
-    /// <summary>Which way blood runs (world, unit). The engine is Y-up and its physics pulls along -Y.</summary>
-    public Vector3 Gravity = -Vector3.UnitY;
     /// <summary>Off: <see cref="AddBlood"/> does nothing and the running blood stops.</summary>
     public bool BloodFlow = true;
     /// <summary>Share of the blood lost from a wound that stays on the skin (the rest drips straight off).</summary>
@@ -234,10 +234,12 @@ public sealed partial class BodyDamageSystem
         string pooled = fluid == BodyDamageTextures.FluidWater ? "Water" : ParticleSystem.VenousBlood;
         // A few drops per millilitre, slow, off the skin and down.
         float amount = Math.Clamp(litres * 2000f, 0f, 60f);
-        _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, amount, 0.6f, litres, pooled, entity);
+        _particles.EmitBlood(MeshToWorld(entity, meshPoint), DownAt(entity), amount, 0.6f, litres, pooled, entity);
         SpilledLitres += litres;
         Spills++;
     }
+
+    private Vector3 DownAt(Entity entity) => -_gravity.UpAt(entity.Get<TransformComponent>().WorldMatrix.GetTranslation());
 
     private static Vector3 MeshToWorld(Entity entity, Vector3 meshPoint)
     {
@@ -270,7 +272,7 @@ public sealed partial class BodyDamageSystem
         _bloodPass.TrailDeposit = TrailDeposit;
         _bloodPass.StuckSeconds = StuckSeconds;
         _bloodPass.ParcelLife = ParcelLife;
-        _bloodPass.Gravity = Gravity;
+        _bloodPass.GravityOf = DownAt;
         _bloodPass.Enabled = BloodFlow;
 
         // Drips the GPU saw run off the skin, a few frames ago, with the blood they still carried.
@@ -280,7 +282,7 @@ public sealed partial class BodyDamageSystem
             {
                 if (_textures.IndexOf(entity) != layer || !entity.IsAlive()) continue;
                 float litres = body.Mesh != null ? volume * FilmLitresPerSquareMetre * body.Mesh.TexelArea : 0f;
-                _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, 0f, 0.2f, MathF.Max(litres, DripOffLitres), source: entity);
+                _particles.EmitBlood(MeshToWorld(entity, meshPoint), DownAt(entity), 0f, 0.2f, MathF.Max(litres, DripOffLitres), source: entity);
                 DrippedOff++;
                 break;
             }

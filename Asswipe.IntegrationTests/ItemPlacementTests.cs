@@ -113,7 +113,7 @@ public sealed class ItemPlacementTests : IDisposable
         var sent = new ItemActionMessage
         {
             Sequence = 4, Item = 9, From = 2, At = TimeSpan.FromSeconds(3), Kind = PlacementKind.Slot, Holder = 5, Slot = "Scabbard",
-            Hands = 0b10, X = 1, Y = 2, PositionX = 1.5, PositionY = 2.5, PositionZ = -3.5, Ground = 0.25, Drawn = 8
+            Hands = 0b10, X = 1, Y = 2, Position = new(1.5, 2.5, -3.5), Rest = new(1.5, 0.25, -3.5), Up = System.Numerics.Vector3.UnitY, Drawn = 8
         };
         var writer = new NetDataWriter();
         sent.Serialize(writer);

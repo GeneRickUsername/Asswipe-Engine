@@ -7,7 +7,9 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Body;
@@ -30,6 +32,7 @@ public sealed class ParticleSystem : EntitySystem
 {
     [Dependency] private ParticleRenderPass _renderPass = default!;
     [Dependency] private SpillSyncSystem _spills = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 900; // after cameras and transforms settle
@@ -69,14 +72,18 @@ public sealed class ParticleSystem : EntitySystem
         public float Size;
         public float Age;
         public float Lifetime;
-        public float GroundY;   // dies (rain) or settles (blood) when it falls below this
-        public bool OnGround;   // GroundY is real ground (a raycast hit), not a fallback under the void
+        public Vector3 Up;      // against the pull where it started
+        public Vector3 Pull;    // what it falls with (m/s^2)
+        public float Ground;    // dies (rain) or settles (blood) when its height along Up falls below this
+        public bool OnGround;   // Ground is real ground (a raycast hit), not a fallback under the void
         public Kind Kind;
         public float Litres;    // fluid it carries: it is spilled where it lands (SpillSyncSystem)
         public string? Fluid;
         public Entity Source;   // the body it came out of
         public bool HasWall;    // a wall in its way, seen when it left
         public Vector3 WallPoint, WallNormal;
+
+        public readonly float Height => Vector3.Dot(Position, Up);
     }
 
     private readonly Particle[] _particles = new Particle[MaxParticles];
@@ -103,7 +110,7 @@ public sealed class ParticleSystem : EntitySystem
         {
             int n = 0;
             for (int i = 0; i < _count; i++)
-                if (_particles[i].Kind == Kind.Stain || (_particles[i].Kind == Kind.Blood && _particles[i].Position.Y < _particles[i].GroundY)) n++;
+                if (_particles[i].Kind == Kind.Stain || (_particles[i].Kind == Kind.Blood && _particles[i].Height < _particles[i].Ground)) n++;
             return n;
         }
     }
@@ -156,7 +163,8 @@ public sealed class ParticleSystem : EntitySystem
     {
         int count = (int)Math.Clamp(6f + amount * 1.5f, 4f, 160f);
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
-        float ground = GroundBelow(point, point.Y - 3f, out bool onGround);
+        var (up, pull) = PullAt(point);
+        float ground = GroundBelow(point, up, 3f, out bool onGround);
         float each = litres < 0f ? SprayDropLitres : litres / count;
         // Blood is the default look; any other fluid sprays in its own colour (a toxin the liver spills).
         Vector4 baseColor = fluid is VenousBlood or ArterialBlood ? DefaultBloodColor
@@ -166,7 +174,7 @@ public sealed class ParticleSystem : EntitySystem
         {
             // Cone around the blow, plus a little back-spatter toward the attacker.
             Vector3 d = i % 5 == 0 ? -dir : dir;
-            d = Vector3.Normalize(d + RandomInSphere() * 0.55f + new Vector3(0f, 0.35f, 0f));
+            d = Vector3.Normalize(d + RandomInSphere() * 0.55f + up * 0.35f);
             float s = speed * (0.35f + _rng.NextSingle() * 0.9f);
             SpawnDrop(new Particle
             {
@@ -177,7 +185,9 @@ public sealed class ParticleSystem : EntitySystem
                 Color = baseColor * new Vector4(0.8f + _rng.NextSingle() * 0.4f, 1f, 1f, 1f),
                 Size = 0.012f + _rng.NextSingle() * 0.022f,
                 Lifetime = 2.5f,
-                GroundY = ground,
+                Up = up,
+                Pull = pull,
+                Ground = ground,
                 OnGround = onGround,
                 Litres = each,
                 Fluid = fluid,
@@ -193,7 +203,8 @@ public sealed class ParticleSystem : EntitySystem
     public void EmitBloodJet(Vector3 point, Vector3 direction, int count, float speed, float spread = 0.08f, float litresPerDrop = 0.0005f, Entity source = default)
     {
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
-        float ground = GroundBelow(point, point.Y - 3f, out bool onGround);
+        var (up, pull) = PullAt(point);
+        float ground = GroundBelow(point, up, 3f, out bool onGround);
         for (int i = 0; i < count; i++)
         {
             Vector3 d = Vector3.Normalize(dir + RandomInSphere() * spread);
@@ -206,7 +217,9 @@ public sealed class ParticleSystem : EntitySystem
                 Color = DefaultBloodColor * new Vector4(0.9f + _rng.NextSingle() * 0.3f, 1f, 1f, 1f),
                 Size = 0.008f + _rng.NextSingle() * 0.012f,
                 Lifetime = 2.5f,
-                GroundY = ground,
+                Up = up,
+                Pull = pull,
+                Ground = ground,
                 OnGround = onGround,
                 Litres = litresPerDrop,
                 Fluid = ArterialBlood,
@@ -253,16 +266,15 @@ public sealed class ParticleSystem : EntitySystem
         float speed = emitter.Speed > 0f ? emitter.Speed : 9f;
         float size = emitter.Size > 0f ? emitter.Size : 0.012f;
         Vector4 color = emitter.Color == Vector4.Zero ? DefaultRainColor : emitter.Color;
-        Vector3 velocity = emitter.Wind + new Vector3(0f, -speed, 0f);
+        var (up, pull) = PullAt(centre);
+        Quaternion tilt = Upright.Tilt(up);
+        Vector3 velocity = emitter.Wind - up * speed;
 
         for (int i = 0; i < n; i++)
         {
             // Spread spawn heights over the whole column so a fresh emitter does not drop one sheet of rain.
-            var p = new Vector3(
-                centre.X + (_rng.NextSingle() * 2f - 1f) * half.X,
-                centre.Y + height * (0.5f + _rng.NextSingle() * 0.5f),
-                centre.Z + (_rng.NextSingle() * 2f - 1f) * half.Y);
-            float ground = GroundBelow(p, centre.Y - height);
+            Vector3 p = centre + Vector3.Transform(new Vector3((_rng.NextSingle() * 2f - 1f) * half.X, height * (0.5f + _rng.NextSingle() * 0.5f), (_rng.NextSingle() * 2f - 1f) * half.Y), tilt);
+            float ground = GroundBelow(p, up, height * 2f, out _);
             Spawn(new Particle
             {
                 Kind = Kind.Rain,
@@ -270,8 +282,10 @@ public sealed class ParticleSystem : EntitySystem
                 Velocity = velocity * (0.9f + _rng.NextSingle() * 0.2f),
                 Color = color,
                 Size = size,
-                Lifetime = (p.Y - ground) / speed + 0.5f,
-                GroundY = ground,
+                Lifetime = (Vector3.Dot(p, up) - ground) / speed + 0.5f,
+                Up = up,
+                Pull = pull,
+                Ground = ground,
             });
         }
     }
@@ -282,7 +296,8 @@ public sealed class ParticleSystem : EntitySystem
         float speed = emitter.Speed > 0f ? emitter.Speed : 2.5f;
         float size = emitter.Size > 0f ? emitter.Size : 0.02f;
         Vector4 color = emitter.Color == Vector4.Zero ? DefaultBloodColor : emitter.Color;
-        float ground = GroundBelow(origin, origin.Y - 3f, out bool onGround);
+        var (up, pull) = PullAt(origin);
+        float ground = GroundBelow(origin, up, 3f, out bool onGround);
 
         for (int i = 0; i < n; i++)
         {
@@ -297,7 +312,9 @@ public sealed class ParticleSystem : EntitySystem
                 Color = color,
                 Size = size * (0.6f + _rng.NextSingle() * 0.8f),
                 Lifetime = 2.5f,
-                GroundY = ground,
+                Up = up,
+                Pull = pull,
+                Ground = ground,
             });
         }
     }
@@ -306,7 +323,7 @@ public sealed class ParticleSystem : EntitySystem
     private void SpawnDrop(Particle p)
     {
         float speed = p.Velocity.Length();
-        if (speed > 1e-3f && Core.WorldQuery is { } world && world.RaycastWorld(p.Position, p.Velocity / speed, speed * WallSeconds, out var hit) && MathF.Abs(hit.Normal.Y) < WallUp)
+        if (speed > 1e-3f && Core.WorldQuery is { } world && world.RaycastWorld(p.Position, p.Velocity / speed, speed * WallSeconds, out var hit) && MathF.Abs(Vector3.Dot(hit.Normal, p.Up)) < WallUp)
         {
             p.HasWall = true;
             p.WallPoint = p.Position + p.Velocity / speed * hit.Distance;
@@ -337,39 +354,38 @@ public sealed class ParticleSystem : EntitySystem
             {
                 case Kind.Rain:
                     p.Position += p.Velocity * dt;
-                    if (p.Position.Y <= p.GroundY)
+                    if (p.Height <= p.Ground)
                     {
-                        Vector3 hit = new(p.Position.X, p.GroundY + 0.01f, p.Position.Z);
-                        Vector4 c = p.Color;
+                        Particle drop = p;
                         Kill(i);
-                        Splash(hit, c);
+                        Splash(drop);
                         continue;
                     }
                     break;
 
                 case Kind.Splash:
-                    p.Velocity.Y -= Gravity * dt;
+                    p.Velocity += p.Pull * dt;
                     p.Position += p.Velocity * dt;
                     p.Color.W = MathF.Max(0f, p.Color.W - dt * 1.2f);
                     break;
 
                 case Kind.Blood:
-                    p.Velocity.Y -= Gravity * dt;
+                    p.Velocity += p.Pull * dt;
                     p.Velocity *= MathF.Max(0f, 1f - 0.6f * dt); // air drag
                     p.Position += p.Velocity * dt;
-                    if (p.HasWall && p.Position.Y > p.GroundY && Vector3.Dot(p.Position - p.WallPoint, p.WallNormal) is <= 0f and var through)
+                    if (p.HasWall && p.Height > p.Ground && Vector3.Dot(p.Position - p.WallPoint, p.WallNormal) is <= 0f and var through)
                     {
                         if (Pooling && p.Litres > 0f && p.Fluid != null) _spills.Landed(p.Position - p.WallNormal * through, p.WallNormal, p.Fluid, p.Litres, p.Source);
                         DropsPooled++;
                         Kill(i);
                         continue;
                     }
-                    if (p.Position.Y <= p.GroundY)
+                    if (p.Height <= p.Ground)
                     {
                         // Pool what it carries and vanish: the puddle shows it from here on.
                         if (Pooling && p.OnGround && p.Litres > 0f && p.Fluid != null)
                         {
-                            _spills.Landed(new Vector3(p.Position.X, p.GroundY, p.Position.Z), Vector3.UnitY, p.Fluid, p.Litres, p.Source);
+                            _spills.Landed(p.Position + p.Up * (p.Ground - p.Height), p.Up, p.Fluid, p.Litres, p.Source);
                             DropsPooled++;
                             Kill(i);
                             continue;
@@ -377,7 +393,7 @@ public sealed class ParticleSystem : EntitySystem
                         // Nothing to pool (pooling off, or no fluid): settle as a stain just above the floor that fades.
                         p.Litres = 0f;
                         p.Kind = Kind.Stain;
-                        p.Position.Y = p.GroundY + 0.004f;
+                        p.Position += p.Up * (p.Ground - p.Height + 0.004f);
                         p.Velocity = Vector3.Zero;
                         p.Size *= 2.5f;
                         p.Age = 0f;
@@ -397,8 +413,11 @@ public sealed class ParticleSystem : EntitySystem
         }
     }
 
-    private void Splash(Vector3 at, Vector4 color)
+    private void Splash(in Particle drop)
     {
+        Quaternion tilt = Upright.Tilt(drop.Up);
+        Vector4 color = drop.Color;
+        Vector3 at = drop.Position + drop.Up * (drop.Ground - drop.Height + 0.01f);
         for (int k = 0; k < 2; k++)
         {
             Vector3 v = new((_rng.NextSingle() - 0.5f) * 1.2f, 0.8f + _rng.NextSingle() * 0.8f, (_rng.NextSingle() - 0.5f) * 1.2f);
@@ -406,11 +425,13 @@ public sealed class ParticleSystem : EntitySystem
             {
                 Kind = Kind.Splash,
                 Position = at,
-                Velocity = v,
+                Velocity = Vector3.Transform(v, tilt),
                 Color = new Vector4(color.X, color.Y, color.Z, color.W * 1.2f),
                 Size = 0.01f,
                 Lifetime = 0.25f,
-                GroundY = float.NegativeInfinity,
+                Up = drop.Up,
+                Pull = drop.Pull,
+                Ground = float.NegativeInfinity,
             });
         }
     }
@@ -462,19 +483,14 @@ public sealed class ParticleSystem : EntitySystem
         return new Vector3(c.X, c.Y, c.Z);
     }
 
-    /// <summary>Height of the static world under <paramref name="p"/>, or <paramref name="fallback"/> when nothing is hit.</summary>
-    private float GroundBelow(Vector3 p, float fallback) => GroundBelow(p, fallback, out _);
+    /// <summary>What a drop falls with somewhere, and which way is up there.</summary>
+    private (Vector3 Up, Vector3 Pull) PullAt(Vector3 p) => (_gravity.UpAt(p.ToDouble()), _gravity.At(p.ToDouble()) * Gravity);
 
-    private float GroundBelow(Vector3 p, float fallback, out bool hitGround)
+    /// <summary>How high along <paramref name="up"/> the static world under a point is, or <paramref name="drop"/> below the point when there is none.</summary>
+    private float GroundBelow(Vector3 p, Vector3 up, float drop, out bool hitGround)
     {
-        var query = Core.WorldQuery;
-        if (query != null && query.RaycastWorld(p, -Vector3.UnitY, 200f, out var hit))
-        {
-            hitGround = true;
-            return p.Y - hit.Distance;
-        }
-        hitGround = false;
-        return fallback;
+        hitGround = Core.WorldQuery is { } query && query.RaycastWorld(p, -up, 200f, out var hit) && (drop = hit.Distance) >= 0f;
+        return Vector3.Dot(p, up) - drop;
     }
 
     private Vector3 RandomInSphere()

@@ -3,15 +3,19 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.Particles;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Gravity;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Physics;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Movement;
+using Asswipe.Shared.Systems.Spills;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -65,6 +69,18 @@ public static class GravityScenarios
         }
         Vector3 went = Feet() - from;
         Report.Check("side.walk", Stands() && Vector3.Dot(went, along) > 0.7f && MathF.Abs(Vector3.Dot(went, down)) < 0.15f, $"went {went} along {along}; {How()}");
+
+        // Something let go of, and blood.
+        var gravity = ScenarioApp.Sys<GravitySystem>();
+        var item = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("Battery");
+        item.Get<TransformComponent>().Position = (Feet() - down * 1.5f).ToDouble();
+        item.Add(new FloorItemComponent { Falling = true, To = gravity.Land(item.Get<TransformComponent>().Position), Gravity = 9.81f });
+        ScenarioApp.Sys<ParticleSystem>().EmitBlood(Feet() - down * 1.2f, down, 20f);
+        foreach (var _ in Wait(1.5f)) yield return null;
+        Vector3 lies = item.Get<TransformComponent>().Position.ToFloat();
+        Report.Check("side.drop", !item.Get<FloorItemComponent>().Falling && MathF.Abs(Vector3.Dot(lies - Feet(), down)) < 0.1f, $"lies at {lies}, feet at {Feet()}");
+        var stains = ScenarioApp.Sys<SpillSystem>().All().SelectMany(m => m.Map.Patches).ToList();
+        Report.Check("side.blood", stains.Any(s => Vector3.Dot(s.Normal, -down) > 0.9f), string.Join(" ", stains.Select(s => s.Normal)));
 
         bool fell = ScenarioApp.Sys<HitReactionSystem>().KnockDown(player, 0.05f);
         foreach (var _ in Wait(1f)) yield return null;

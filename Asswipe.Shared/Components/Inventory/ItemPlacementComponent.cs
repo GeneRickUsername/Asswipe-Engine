@@ -1,3 +1,5 @@
+using System.Numerics;
+using Asswipe.Shared.Data.Gravity;
 using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 
@@ -33,16 +35,21 @@ public struct ItemPlacementComponent : IComponent
     /// <summary>One bit per hand (see <see cref="Asswipe.Shared.Items.ItemPlacements.HandIndex"/>).</summary>
     [YamlIgnore] public uint Hands;
     [YamlIgnore] public int X, Y;
-    /// <summary>Floor: where it was let go, and the height it falls to.</summary>
-    [YamlIgnore] public Vector3D<double> Position;
-    [YamlIgnore] public double Ground;
+    /// <summary>Floor: where it was let go, where it comes to lie, and which way is up there.</summary>
+    [YamlIgnore] public Vector3D<double> Position, Rest;
+    [YamlIgnore] public Vector3 Up;
     /// <summary>Goes up by one with every change the server makes.</summary>
     [YamlIgnore] public uint Revision;
+
+    public static ItemPlacementComponent OnFloor(Vector3D<double> from, Landing to) => new() { Kind = PlacementKind.Floor, Position = from, Rest = to.Rest, Up = to.Up };
+
+    public readonly Landing Landing => new(Rest, Up);
 
     public ItemPlacementComponent()
     {
         Holder = Entity.Null;
         Slot = string.Empty;
+        Up = Vector3.UnitY;
     }
 
     /// <summary>The same place (where on the floor doesn't matter).</summary>

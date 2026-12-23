@@ -416,7 +416,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
         return list;
     }
 
-    public Vector3 Gravity = -Vector3.UnitY;
+    /// <summary>Which way blood runs on a body.</summary>
+    public Func<Entity, Vector3> GravityOf = _ => -Vector3.UnitY;
 
     /// <summary>
     /// Records the frame's blood: new parcels, one step of every parcel. Outside any rendering pass, after the
@@ -456,8 +457,8 @@ public sealed unsafe class BloodFlowPass : EngineClass, IDisposable
             if (l == 0 || mesh == null || !entity.IsAlive() || !entity.Has<TransformComponent>()) { bodies[l] = default; continue; }
             Matrix4x4 rotScale = entity.Get<TransformComponent>().WorldMatrix.ToFloat() with { M41 = 0, M42 = 0, M43 = 0 };
             float scale = MathF.Max(new Vector3(rotScale.M11, rotScale.M12, rotScale.M13).Length(), 1e-6f);
-            Vector3 g = Gravity;
-            if (Matrix4x4.Invert(rotScale, out var inv)) g = Vector3.TransformNormal(Gravity, inv);
+            Vector3 g = GravityOf(entity);
+            if (Matrix4x4.Invert(rotScale, out var inv)) g = Vector3.TransformNormal(g, inv);
             g = g.LengthSquared() > 1e-12f ? Vector3.Normalize(g) : -Vector3.UnitY;
             uint bones = entity.Has<SkinnedMeshComponent>() ? entity.Get<SkinnedMeshComponent>().BoneMatrixOffset : 0u;
             bodies[l] = new GpuBody

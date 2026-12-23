@@ -5,6 +5,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Events.Combat;
 using Silk.NET.Maths;
 
@@ -28,6 +29,7 @@ public sealed class WoundBleedSystem : EntitySystem
 {
     [Dependency] private ParticleSystem _particles = default!;
     [Dependency] private BodyDamageSystem _damage = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 899; // just before the particles simulate
@@ -249,7 +251,7 @@ public sealed class WoundBleedSystem : EntitySystem
             Vector3 outDir = Vector3D.TransformNormal(new Vector3D<double>(w.Out.X, w.Out.Y, w.Out.Z), world).ToFloat();
             if (outDir.LengthSquared() > 1e-8f) outDir = Vector3.Normalize(outDir);
             // Mostly down: the drips run off the wound and fall (the trail), with a little push out of it.
-            Vector3 drip = Vector3.Normalize(outDir * 0.5f - Vector3.UnitY);
+            Vector3 drip = Vector3.Normalize(outDir * 0.5f - _gravity.UpAt(world.GetTranslation()));
             while (w.Pending >= 1f)
             {
                 w.Pending -= 1f;

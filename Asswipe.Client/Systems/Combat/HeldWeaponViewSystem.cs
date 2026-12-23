@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Combat;
 
@@ -85,8 +86,11 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             if (def == null) continue;
             var grip = def.FindSocket(WeaponSocketKind.Grip);
             Quaternion gripRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
-            Vector3 at = it.Get<TransformComponent>().Position.ToFloat() + Vector3.UnitY * 0.03f + Vector3.Transform(grip?.Position ?? Vector3.Zero, Quaternion.Identity);
-            Place(it, 0, def, at, gripRot, Where.Holstered, _floorPlaced);
+            // Flat on whatever it lies on.
+            Vector3 up = it.Get<FloorItemComponent>().To.Up;
+            Quaternion lies = up.LengthSquared() > 0.5f ? Upright.Tilt(up) : Quaternion.Identity;
+            Vector3 at = it.Get<TransformComponent>().Position.ToFloat() + Vector3.Transform(Vector3.UnitY * 0.03f + (grip?.Position ?? Vector3.Zero), lies);
+            Place(it, 0, def, at, Quaternion.Normalize(Quaternion.Concatenate(gripRot, lies)), Where.Holstered, _floorPlaced);
         }
         _floorPlaced.Clear();
 

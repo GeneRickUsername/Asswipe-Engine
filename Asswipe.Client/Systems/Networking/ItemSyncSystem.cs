@@ -12,7 +12,9 @@ using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Events.Roll;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Network;
@@ -39,6 +41,7 @@ public sealed class ItemSyncSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private BagGridSystem _bags = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 38;
@@ -176,8 +179,7 @@ public sealed class ItemSyncSystem : EntitySystem
             _items.Add(item);
             // Something else has it (a severed hand, a circuit board): not a place the server knows.
             if (_local.ContainsKey(item) || item.Has<ParentComponent>()) return;
-            double ground = item.Has<FloorItemComponent>() ? Math.Min(item.Get<FloorItemComponent>().Ground, transform.Position.Y) : transform.Position.Y;
-            _local[item] = new ItemPlacementComponent { Kind = PlacementKind.Floor, Position = transform.Position, Ground = ground };
+            _local[item] = Lying(item, transform.Position);
         });
     }
 
@@ -260,7 +262,7 @@ public sealed class ItemSyncSystem : EntitySystem
                 Sequence = state.Pending, Item = IdOf(item), From = IdOf(Carrier(state.Applied)),
                 At = _attempts.TryGetValue(item, out var at) ? at : Clock.Now,
                 Kind = to.Kind, Holder = IdOf(to.Holder), Slot = to.Slot, Hands = to.Hands, X = to.X, Y = to.Y,
-                PositionX = to.Position.X, PositionY = to.Position.Y, PositionZ = to.Position.Z, Ground = to.Ground,
+                Position = to.Position, Rest = to.Rest, Up = to.Up,
                 Drawn = IdOf(drawn)
             });
         }
@@ -357,15 +359,18 @@ public sealed class ItemSyncSystem : EntitySystem
         }
         if (item.Has<FloorItemComponent>()) RemoveComponent<FloorItemComponent>(item);
         var at = item.Get<TransformComponent>().Position;
-        _local[item] = new ItemPlacementComponent { Kind = PlacementKind.Floor, Position = at, Ground = at.Y };
+        _local[item] = ItemPlacementComponent.OnFloor(at, new Landing(at, _gravity.UpAt(at)));
     }
+
+    private ItemPlacementComponent Lying(Entity item, Vector3D<double> at) =>
+        ItemPlacementComponent.OnFloor(at, item.Has<FloorItemComponent>() && item.Get<FloorItemComponent>().To is var to && to.Up != default && to.Above(at) > 0.0 ? to : new Landing(at, _gravity.UpAt(at)));
 
     private bool PutDown(Entity item, ItemPlacementComponent to, bool fall)
     {
         ref var transform = ref item.Get<TransformComponent>();
-        transform.Position = fall ? to.Position : to.Position with { Y = to.Ground };
+        transform.Position = fall ? to.Position : to.Rest;
         transform.WorldMatrix = transform.LocalMatrix;
-        AddComponent(item, new FloorItemComponent { Falling = fall && to.Position.Y > to.Ground, Ground = to.Ground, Gravity = Gravity });
+        AddComponent(item, new FloorItemComponent { Falling = fall && to.Landing.Above(to.Position) > 0.0, To = to.Landing, Gravity = Gravity });
         return true;
     }
 

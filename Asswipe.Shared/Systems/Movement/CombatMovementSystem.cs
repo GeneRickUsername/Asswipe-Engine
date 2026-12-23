@@ -1052,10 +1052,9 @@ public sealed class CombatMovementSystem : EntitySystem
     // Frames
     // =========================================================================================================
 
-    /// <summary>Which way is up for a character: its own up, or how it stands before it has moved.</summary>
-    public static Vector3 UpOf(Entity e) => e.Has<BodyUpComponent>() && e.Get<BodyUpComponent>().Up is var up && up.LengthSquared() > 0.5f
-        ? up
-        : Vector3.Normalize(Vector3.Transform(Vector3.UnitY, e.Get<TransformComponent>().Rotation));
+    /// <summary>Which way is up for a character: its own up, or how it stands before it has moved. +Y for a ghost, which has no feet.</summary>
+    public static Vector3 UpOf(Entity e) => e.Has<BodyUpComponent>() && e.Get<BodyUpComponent>().Up is var up && up.LengthSquared() > 0.5f ? up
+        : e.Has<CombatMovementComponent>() ? Vector3.Normalize(Vector3.Transform(Vector3.UnitY, e.Get<TransformComponent>().Rotation)) : Vector3.UnitY;
 
     /// <summary>Rotation taking +Y to <paramref name="up"/>, then yawing about it.</summary>
     public static Quaternion Orientation(Vector3 up, float yaw)

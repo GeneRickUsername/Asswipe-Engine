@@ -7,11 +7,14 @@ using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Inventory;
+using Asswipe.Shared.Systems.Gravity;
 using LiteNetLib;
 using Silk.NET.Maths;
 
@@ -27,6 +30,7 @@ public sealed class ItemServerSystem : EntitySystem
     [Dependency] private ServerEntityManager _entities = default!;
     [Dependency] private ServerNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 102;
@@ -52,7 +56,7 @@ public sealed class ItemServerSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        foreach (var item in Collect(Unplaced)) PlaceOnFloor(item, item.Get<TransformComponent>().Position, item.Get<TransformComponent>().Position.Y);
+        foreach (var item in Collect(Unplaced)) PlaceOnFloor(item, item.Get<TransformComponent>().Position, Here(item.Get<TransformComponent>().Position));
         foreach (var body in Collect(Undressed)) GiveKit(body);
         foreach (var bag in Collect(Unfilled)) Fill(bag);
 
@@ -100,12 +104,15 @@ public sealed class ItemServerSystem : EntitySystem
         }
     }
 
-    private void PlaceOnFloor(Entity item, Vector3D<double> at, double ground)
+    /// <summary>Lying right there.</summary>
+    private Landing Here(Vector3D<double> at) => new(at, _gravity.UpAt(at));
+
+    private void PlaceOnFloor(Entity item, Vector3D<double> at, Landing to)
     {
-        Place(item, new ItemPlacementComponent { Kind = PlacementKind.Floor, Position = at, Ground = ground });
+        Place(item, ItemPlacementComponent.OnFloor(at, to));
         // Clients make it fall; here it has already landed. Added quietly, so it isn't sent over a client's falling item.
-        item.Get<TransformComponent>().Position = at with { Y = ground };
-        if (at.Y > ground && !item.Has<FloorItemComponent>()) item.Add(new FloorItemComponent { Ground = ground });
+        item.Get<TransformComponent>().Position = to.Rest;
+        if (to.Above(at) > 0.0 && !item.Has<FloorItemComponent>()) item.Add(new FloorItemComponent { To = to });
     }
 
     private Entity Register(Entity item, ItemPlacementComponent placement)
@@ -174,7 +181,7 @@ public sealed class ItemServerSystem : EntitySystem
             else
             {
                 var at = bag.Get<TransformComponent>().Position;
-                Register(item, new ItemPlacementComponent { Kind = PlacementKind.Floor, Position = at, Ground = at.Y });
+                Register(item, ItemPlacementComponent.OnFloor(at, Here(at)));
                 item.Get<TransformComponent>().Position = at;
             }
         }
@@ -189,11 +196,11 @@ public sealed class ItemServerSystem : EntitySystem
         var root = ItemPlacements.Root(holder);
         var at = root.Has<TransformComponent>() ? root.Get<TransformComponent>().Position : default;
         bool ghost = root.Has<GhostBodyComponent>();
-        double ground = ghost ? Math.Min(0, at.Y) : at.Y; // a ghost has no feet: the floor
+        var to = ghost ? _gravity.Land(at) : Here(at); // a ghost has no feet: the floor
         foreach (var item in ItemPlacements.In(Core.World, holder))
         {
             if (item.Get<ItemPlacementComponent>().Kind == PlacementKind.Hand || ghost && holder != root)
-                PlaceOnFloor(item, ghost ? at : at + new Vector3D<double>(0, 1, 0), ground);
+                PlaceOnFloor(item, ghost ? at : at + to.Up.ToDouble(), to);
             else _entities.DespawnReplicated(this, item);
         }
     }
@@ -245,7 +252,7 @@ public sealed class ItemServerSystem : EntitySystem
         var to = new ItemPlacementComponent
         {
             Kind = message.Kind, Holder = Find(message.Holder), Slot = message.Slot, Hands = message.Hands, X = message.X, Y = message.Y,
-            Position = new Vector3D<double>(message.PositionX, message.PositionY, message.PositionZ), Ground = message.Ground
+            Position = message.Position, Rest = message.Rest, Up = message.Up
         };
         if (!ItemPlacements.Allowed(Core.World, actor, item, to, ItemFactory.HandsNeeded(Proto, item), Find(message.Drawn), out var reason)) return reason;
 
@@ -267,7 +274,7 @@ public sealed class ItemServerSystem : EntitySystem
         else if (offFloor) _grabs[item] = (actor, message.At);
 
         if (to.Kind == PlacementKind.Gone) _entities.DespawnReplicated(this, item);
-        else if (to.Kind == PlacementKind.Floor) PlaceOnFloor(item, to.Position, to.Ground);
+        else if (to.Kind == PlacementKind.Floor) PlaceOnFloor(item, to.Position, to.Landing);
         else Place(item, to);
         return string.Empty;
     }

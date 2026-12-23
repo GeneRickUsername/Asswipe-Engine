@@ -18,4 +18,6 @@ public sealed class GravityRulesPrototype : IPrototype
     public float Weightless = 0.1f;
     /// <summary>How far above the feet a body's center of mass is (m). Gravity is read there, and it turns about it in the air.</summary>
     public float CenterHeight = 0.95f;
+    /// <summary>How far below it something let go of looks for a floor (m).</summary>
+    public float LongestDrop = 60f;
 }
