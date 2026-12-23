@@ -17,11 +17,11 @@ public enum PipeDevice : byte
     Valve,
     /// <summary>Pushes forward while it is on, even against pressure.</summary>
     Pump,
-    /// <summary>Always lets the pressure even out. A radiator, or while it is on a heater, for the net in front of it.</summary>
+    /// <summary>Always lets the pressure even out. A radiator, a generator plate, or while it is on a heater, for the net in front of it.</summary>
     Through,
 }
 
-/// <summary>A pipe or something built into one (<c>- type: pipePart</c>): valve, pump, filter, radiator, heater, tank, vent.</summary>
+/// <summary>A pipe or something built into one (<c>- type: pipePart</c>): valve, pump, filter, radiator, heater, generator plate, tank, vent.</summary>
 public sealed class PipePartPrototype : IPrototype
 {
     [YamlMember(Alias = "id")]
@@ -69,6 +69,13 @@ public sealed class PipePartPrototype : IPrototype
     /// <summary>A heater: kW it gives while it is on, and the temperature (C) it stops at.</summary>
     public float Heat;
     public float HeatTo = 60f;
+
+    /// <summary>
+    /// A generator plate: kW that cross to a plate it touches for each degree between their nets, and the share (0..1) of what
+    /// physics allows that becomes electricity.
+    /// </summary>
+    public float Passes;
+    public float Efficiency = 0.2f;
 
     /// <summary>m^2 of <see cref="HeatArea"/>, worked out.</summary>
     [YamlIgnore]

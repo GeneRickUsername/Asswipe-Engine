@@ -15,6 +15,9 @@
 #   heatArea      m2 that trade heat with the room or with space; left out, the surface of 1 m of bare pipe of that volume.
 #                 Insulation is a small one. A radiator's cools the net in front of it
 #   heat, heatTo  a heater: kW it gives to the net in front of it while it is on, up to this many degrees Celsius
+#   passes        a generator plate: kW that cross for each degree to every plate it touches, beside it or in the same cell. Put
+#                 one in a hot line and one in a cold line, side by side
+#   efficiency    share of what physics allows of that heat that becomes electricity (0.2 is close to real ones)
 #   width, bodySize, offset, color  how it is drawn (m); the offset keeps the three kinds apart in one cell
 - type: pipePart
   id: GasPipe
@@ -69,6 +72,17 @@
   bodySize: 0.34
   offset: [0, 0.3, 0]
   color: [0.8, 0.45, 0.15, 1]
+
+- type: pipePart
+  id: GasGeneratorPlate
+  name: Gas generator plate
+  device: Through
+  volume: 5
+  heatArea: 0
+  passes: 0.17
+  bodySize: 0.8
+  offset: [0, 0.3, 0]
+  color: [0.45, 0.4, 0.55, 1]
 
 - type: pipePart
   id: GasTank
@@ -138,6 +152,19 @@
   bodySize: 0.34
   offset: [0.25, 0, 0.25]
   color: [0.8, 0.45, 0.15, 1]
+
+- type: pipePart
+  id: LiquidGeneratorPlate
+  name: Liquid generator plate
+  rate: 50
+  carries: Liquid
+  device: Through
+  volume: 5
+  heatArea: 0
+  passes: 0.17
+  bodySize: 0.8
+  offset: [0.1, 0, 0.1]
+  color: [0.4, 0.4, 0.6, 1]
 
 - type: pipePart
   id: InsulatedLiquidPipe

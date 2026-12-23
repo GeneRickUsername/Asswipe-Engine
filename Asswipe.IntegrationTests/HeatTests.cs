@@ -33,9 +33,9 @@ public sealed class HeatTests
             ? new PipePartPrototype { ID = id, Carries = Shared.Prototypes.Body.SubstanceState.Liquid, Volume = (float)Volume }
             : IntegrationTests.Blocks.Protos.TryIndex<PipePartPrototype>(id);
 
-        public PipePart Put(int x, string part, BlockSide facing = BlockSide.East)
+        public PipePart Put(int x, string part, BlockSide facing = BlockSide.East, int z = 2)
         {
-            var changed = Grid.Place(new(x, 2, 2), Find(part)!, facing, Find);
+            var changed = Grid.Place(new(x, 2, z), Find(part)!, facing, Find);
             Map.Changed(changed, null);
             return changed[0];
         }
@@ -194,6 +194,44 @@ public sealed class HeatTests
         double hours = 0;
         for (; net["Water"] > 0 && hours < 100; hours += 10 / Hour) ship.Warm(10, 10);
         Assert.InRange(hours, least, most);
+    }
+
+    [Theory]
+    [InlineData(600, 20, 13)]
+    [InlineData(600, 100, 11)]
+    [InlineData(20, 20, 0)]
+    public void AHundredKilowattsOfHeatGiveAsMuchPowerAsTheDesignSays(double hot, double cold, double power) =>
+        Assert.Equal(power, 100 * HeatPower.Share(hot, cold, 0.2), 0.5);
+
+    [Fact]
+    public void GeneratorPlatesTurnHeatIntoPowerAndLoseNone()
+    {
+        var ship = new Ship();
+        // Two lines side by side. Only the plates touch, and they don't join.
+        PipeNet Line(string kind, int z, BlockSide facing, int tank, double temperature)
+        {
+            var plate = ship.Put(9, kind, facing, z);
+            var net = ship.Map.NetOf(ship.Put(tank, "LiquidTank", z: z))!;
+            net.Add("Water", 400);
+            net.Temperature = temperature;
+            Assert.Same(net, ship.Map.Ahead(plate));
+            return net;
+        }
+        var (hot, cold) = (Line("LiquidGeneratorPlate", 2, BlockSide.East, 10, 90), Line("LiquidGeneratorPlate", 3, BlockSide.West, 8, 10));
+        double before = hot.Heat + cold.Heat;
+
+        double could = HeatPower.Step(ship.Map, 0, 1);
+        Assert.InRange(could, 0.55, 0.62); // 13.6 kW cross, and 4.4% of it can be power
+        Assert.Equal(before, hot.Heat + cold.Heat, 1e-6);
+
+        double made = 0;
+        for (int i = 0; i < 600; i++) made += Math.Min(0.25, HeatPower.Step(ship.Map, 0.25, 1));
+        Assert.Equal(before - made, hot.Heat + cold.Heat, 1e-3);
+        Assert.Equal(150, made, 1e-6);
+        Assert.True(hot.Temperature < 88 && cold.Temperature > 12);
+
+        ship.Map.Changed([], ship.Grid.Remove(new(9, 2, 3), Shared.Prototypes.Body.SubstanceState.Liquid));
+        Assert.Equal(0.0, HeatPower.Step(ship.Map, 1, 1));
     }
 
     [Fact]

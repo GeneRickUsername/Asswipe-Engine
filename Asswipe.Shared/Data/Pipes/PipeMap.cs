@@ -33,6 +33,8 @@ public sealed class PipeMap
     private readonly List<PipeNet> _nets = new();
     private readonly List<PipePart> _devices = new();
     private readonly List<Opening> _openings = new();
+    private readonly List<PipePart> _plates = new();
+    private List<HeatPower.Pair> _pairs = new();
     private int _nextId = 1;
 
     private readonly SubstanceCatalog _substances;
@@ -51,6 +53,8 @@ public sealed class PipeMap
     public PipeNet? NetOf(PipePart? part) => part == null ? null : _netOf.GetValueOrDefault(part);
     internal IReadOnlyList<PipePart> Devices => _devices;
     internal IReadOnlyList<Opening> Openings => _openings;
+    /// <summary>The generator plates that touch.</summary>
+    internal IReadOnlyList<HeatPower.Pair> Plates => _pairs;
     internal PipePartPrototype? Kind(PipePart part) => _find(part.Part);
 
     /// <summary>The net in front of a device. The device itself counts to the one behind it.</summary>
@@ -121,6 +125,7 @@ public sealed class PipeMap
 
         if (removed != null) loose.Add(removed);
         FindWork(loose);
+        _pairs = HeatPower.Touching(_grid, _plates, p => Kind(p) is { Passes: > 0f }).ToList();
         _surfaces.Air = -1;
         return (gasOut, restOut);
     }
@@ -183,10 +188,12 @@ public sealed class PipeMap
     {
         _devices.RemoveAll(parts.Contains);
         _openings.RemoveAll(o => parts.Contains(o.Part));
+        _plates.RemoveAll(parts.Contains);
         foreach (var part in parts)
         {
             if (!_netOf.ContainsKey(part) || Kind(part) is not { } kind) continue;
             if (kind.Device != PipeDevice.None) _devices.Add(part);
+            if (kind.Passes > 0f) _plates.Add(part);
             if (kind.VentArea > 0f) _openings.Add(new Opening { Part = part, Side = part.Facing, Vent = true, Switched = true });
             for (int s = 0; s < BlockSides.Count; s++)
             {

@@ -7,6 +7,7 @@ using Asswipe.Shared.Data.Pipes;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Systems.Pipes;
 using Asswipe.Shared.Components.Pipes;
+using Asswipe.Shared.Components.Power;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Pipes;
@@ -83,5 +84,7 @@ public sealed class PipeConsoleCommands : EntitySystem
         if (!ship.Has<PipeMapComponent>() || ship.Get<PipeMapComponent>().Map.NetOf(part) is not { } net) return;
         string holds = string.Join(", ", net.Gas.Litres.Concat(net.Rest.Litres).Select(l => $"{l.Key} {l.Value:0.##} L"));
         ctx.Print($"{part.Part} ({(part.On ? "on" : "off")}): a {net.Carries} net of {net.Parts.Count} parts and {net.Volume:0} L, {net.Pressure(_air.Settings.StandardPressure):0.0} kPa, {net.Temperature:0.0} C. {(holds.Length > 0 ? holds : "Empty")}.");
+        if (_pipes.Find(part.Part) is { Passes: > 0f } && ship.Has<ShipPowerComponent>() && ship.Get<ShipPowerComponent>() is var power)
+            ctx.Print($"The generators here can make {power.CouldMake:0.0} kW, and {power.Wanted:0.0} kW is asked for.");
     }
 }
