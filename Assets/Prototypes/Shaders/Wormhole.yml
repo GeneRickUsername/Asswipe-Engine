@@ -1,0 +1,42 @@
+# The far side of a wormhole (WormholePass): the six views around its far mouth get lit, and then every pixel of the near mouth
+# follows its ray through into them.
+- type: shader
+  id: wormhole_light
+  vertexShaderPath: Assets/Shaders/deferred_lighting.vert
+  fragmentShaderPath: Assets/Shaders/wormhole_light.frag
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 16
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R16G16B16A16Sfloat
+  depthFormat: None
+  vertexLayout: None
+  descriptorLayouts:
+    - wormhole
+    - shadowSet1
+  shaderType: PostProcess
+
+- type: shader
+  id: wormhole_view
+  vertexShaderPath: Assets/Shaders/deferred_lighting.vert
+  fragmentShaderPath: Assets/Shaders/wormhole_view.frag
+  cullMode: None
+  depthTest: false
+  depthWrite: false
+  depthCompareOp: Always
+  blendEnable: false
+  additiveBlend: false
+  pushConstantSize: 16
+  pushStages: VertexBit | FragmentBit
+  colorFormats:
+    - R16G16B16A16Sfloat
+  depthFormat: None
+  vertexLayout: None
+  descriptorLayouts:
+    - wormhole
+  shaderType: PostProcess

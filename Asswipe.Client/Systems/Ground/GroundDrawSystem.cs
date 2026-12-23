@@ -8,6 +8,7 @@ using Asswipe.Client.Systems.MeshSetup;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
@@ -17,13 +18,15 @@ using Asswipe.Shared.YAML;
 
 namespace Asswipe.Client.Systems.Ground;
 
-/// <summary>Keeps the drawn ground of the planets in the camera's space as fine as the camera is near.</summary>
+/// <summary>Keeps the drawn ground of the planets in the camera's space, and behind the wormhole it looks through, as fine as the camera is
+/// near.</summary>
 public sealed class GroundDrawSystem : EntitySystem
 {
     [Dependency] private GroundSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private VulkanMeshManager _meshes = default!;
     [Dependency] private SceneRayTracingManager _rays = default!;
+    [Dependency] private WormholePass _wormhole = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
@@ -41,9 +44,12 @@ public sealed class GroundDrawSystem : EntitySystem
     {
         var camera = RenderFrameContext.CameraPosition.ToDouble();
         int slot = _spaces.SlotAt(camera);
+        // Someone behind a wormhole's far mouth sees what is around that.
+        var through = _wormhole.Sight?.Capture ?? camera;
+        int far = _spaces.SlotAt(through);
         _planets.Clear();
         _rays.Ground.Clear();
-        Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) == slot) _planets.Add(e); });
+        Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) is var at && (at == slot || at == far)) _planets.Add(e); });
         foreach (var gone in _trees.Keys.Where(e => !_planets.Contains(e)).ToList())
         {
             _trees[gone].Dispose();
@@ -58,7 +64,7 @@ public sealed class GroundDrawSystem : EntitySystem
                 Dress(planet);
             }
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
-            tree.Look(frame.In(camera));
+            tree.Look(frame.In(_spaces.SlotOf(planet) == slot ? camera : through));
             foreach (var (mesh, at) in tree.Visible)
                 _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(frame.TurnFloat) * Matrix4x4.CreateTranslation(frame.Out(at).ToFloat())));
         }

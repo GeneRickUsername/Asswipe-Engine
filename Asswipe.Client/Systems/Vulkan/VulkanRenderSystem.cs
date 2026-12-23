@@ -27,10 +27,9 @@ namespace Asswipe.Client.Systems.Vulkan;
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
-    [Dependency] private GroundDrawSystem _ground = default!;
+    [Dependency] private SceneGeometrySystem _geometry = default!;
+    [Dependency] private WormholePass _wormhole = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
-    [Dependency] private VulkanMaterialManager _material = default!;
-    [Dependency] private VulkanMeshManager _mesh = default!;
     [Dependency] private VulkanContext _vulkan = default!;
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
@@ -38,7 +37,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private ParticleRenderPass _particles = default!;
     [Dependency] private PuddleRenderPass _puddles = default!;
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
-    [Dependency] private SurfaceLightingLut _lut = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private RadianceCascadesPass _cascades = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
@@ -52,16 +50,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     /// <summary>Ambient used outside the radiance cascade volume, and everywhere while the cascades are off.</summary>
     public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
-
-    private const int MaxInstancesPerBatch = 512;
-
-    private bool _boneOverflowWarned;
-    private bool _instanceOverflowWarned;
-    private bool _materialSlotOverflowWarned;
-
-    // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
-    private readonly QueryDescription _renderQueryDesc = new QueryDescription()
-        .WithAll<RenderMeshComponent, TransformComponent>();
 
     // Route execution to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -79,74 +67,14 @@ public sealed partial class VulkanRenderSystem : EntitySystem
         unsafe
         {
             // =========================================================================
-            // 1. UPDATE BONES & COLLECT / HIERARCHICALLY SORT BATCH ITEMS VIA QUERY
+            // 1. UPLOAD WHAT IS TO BE DRAWN
             // =========================================================================
             uint frameIndex = _vulkan.PrimaryTarget.Swapchain.CurrentFrame;
-            int boneRegionBase = _gbuffer.BoneRegionBase(frameIndex);
-            int instanceRegionBase = _gbuffer.InstanceRegionBase(frameIndex);
-            int materialSlotRegionBase = _gbuffer.MaterialSlotRegionBase(frameIndex);
-            int materialSlotsUsed = 0;
-            Span<GpuMaterialSlot> mappedMaterialSlots = _gbuffer.MaterialSlotSsbo.GetMappedSpan<GpuMaterialSlot>();
-
-            // Slot 0 of the region is the reserved identity (offset 0 = unskinned), so palettes start at 1.
-            uint currentBoneMatrixOffset = 1;
-            _gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()[boneRegionBase] = Matrix4x4.Identity;
-
-            List<RenderBatchItem> items = new();
-
-            int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
-            Core.World.Query(in _renderQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
-            {
-                uint meshId = meshComp.MeshId;
-                if (_mesh.GetMesh(meshId) == null) return;
-                // Only the space the camera is in is drawn.
-                if (_spaces.Map.Several && _spaces.SlotAt(transform.WorldMatrix.GetTranslation()) != slot) return;
-
-                // Upload this frame's palette. Offsets are absolute indices into the bone SSBO (frame region base
-                // included) so the shader can index globalBones[] directly.
-                if (e.Has<SkinnedMeshComponent>())
-                {
-                    ref var skinned = ref e.Get<SkinnedMeshComponent>();
-                    skinned.BoneMatrixOffset = 0;
-
-                    Matrix4x4[]? palette = skinned.FinalBoneMatrices;
-                    if (skinned.PaletteValid && palette != null && palette.Length > 0)
-                    {
-                        if (currentBoneMatrixOffset + (uint)palette.Length <= GBufferRenderPass.MaxBoneMatricesPerFrame)
-                        {
-                            palette.AsSpan().CopyTo(_gbuffer.GlobalBoneSsbo.GetMappedSpan<Matrix4x4>()
-                                .Slice(boneRegionBase + (int)currentBoneMatrixOffset, palette.Length));
-                            skinned.BoneMatrixOffset = (uint)boneRegionBase + currentBoneMatrixOffset;
-                            currentBoneMatrixOffset += (uint)palette.Length;
-                        }
-                        else if (!_boneOverflowWarned)
-                        {
-                            _boneOverflowWarned = true;
-                            LogWarning($"Bone SSBO full ({GBufferRenderPass.MaxBoneMatricesPerFrame} matrices per frame); extra skinned meshes draw in bind pose.");
-                        }
-                    }
-                }
-
-                var materialId = e.Has<MaterialComponent>() ? e.Get<MaterialComponent>().DescriptorSet : _material.DefaultMaterialDescriptorSet;
-                string pipelineId = "gbuffer"; // Default pipeline fallback
-
-                items.Add(new RenderBatchItem(e, pipelineId, meshId, materialId, items.Count));
-            });
-
-            // Sort items by Shader/Pipeline ID -> Mesh ID. Material ID used to sit between them, but materials are now
-            // per-instance data, so sorting on it would only split a mesh's instances into separate draws.
-            items.Sort((a, b) =>
-            {
-                int shaderCompare = string.Compare(a.PipelineId, b.PipelineId, StringComparison.Ordinal);
-                if (shaderCompare != 0) return shaderCompare;
-
-                // int materialCompare = a.MaterialId.Handle.CompareTo(b.MaterialId.Handle);
-                // if (materialCompare != 0) return materialCompare;
-
-                return a.MeshId.CompareTo(b.MeshId);
-            });
-
-            _lut.EnsureLoaded(); // material-ID lighting LUT, once the prototypes are in
+            int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble()); // only the space the camera is in is drawn
+            _geometry.Begin(frameIndex);
+            _geometry.Gather(slot);
+            int farSlot = _wormhole.Sight is { } sight ? _spaces.SlotAt(sight.Capture) : slot;
+            _geometry.Gather(farSlot);
 
             // Per-body damage textures painted since the last frame (copies, so outside any rendering pass).
             _bodyDamage.RecordUploads(cmd, frameIndex);
@@ -164,6 +92,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             lightingPush.ClusterParams = new Vector4(_clusters.SliceParams, _cascades.Enabled && _cascades.FramesRecorded > 0 ? 1f : 0f,
                 _ray.HasSceneThisFrame ? 1f : 0f); // w: the TLAS is safe to trace this frame (else no shadow rays)
             lightingPush.AmbientFallback = new Vector4(FallbackAmbient, MathF.Pow(2f, ExposureEV));
+
+            _wormhole.Record(cmd, frameIndex, _ray.HasSceneThisFrame, lightingPush.AmbientFallback.W, view => _geometry.Draw(cmd, farSlot, view));
 
             // =========================================================================
             // 2. BEGIN G-BUFFER RENDERING PASS
@@ -206,139 +136,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _vulkan.Vk.CmdBeginRendering(cmd, &gbufferPassInfo);
 
             // =========================================================================
-            // 3. PROCESS GBUFFER INSTANCED BATCHES
+            // 3. SOLID THINGS AND THE GROUND OF PLANETS
             // =========================================================================
-            int batchStart = 0;
-            Span<InstanceData> mappedInstanceSsbo = _gbuffer.InstanceSsbo.GetMappedSpan<InstanceData>();
-            string currentPipelineId = string.Empty;
-            VulkanPipelineBuilder? currentPipeline = null;
-            var itemSpan = CollectionsMarshal.AsSpan(items);
-            DescriptorSet* descriptorSets = stackalloc DescriptorSet[3]; // hoisted: stackalloc inside the loop grows the stack per batch
-
-            while (batchStart < items.Count)
-            {
-                ref readonly var firstItem = ref itemSpan[batchStart];
-
-                if (firstItem.PipelineId != currentPipelineId)
-                {
-                    currentPipelineId = firstItem.PipelineId;
-                    currentPipeline = _pipeline.GetPipeline(currentPipelineId);
-                    _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, currentPipeline.Pipeline);
-                }
-
-                VulkanMeshAsset mesh = _mesh.GetMesh(firstItem.MeshId)!;
-
-                int batchSize = 0;
-                while (batchStart + batchSize < items.Count && batchSize < MaxInstancesPerBatch &&
-                       RenderFrameContext.GlobalInstanceOffset + batchSize < GBufferRenderPass.MaxInstancesPerFrame)
-                {
-                    ref readonly var nextItem = ref itemSpan[batchStart + batchSize];
-                    // Materials no longer split batches: surface materials travel per instance (material slot SSBO) and
-                    // every batch binds the same descriptor sets, so all instances of a mesh draw in one call.
-                    if (nextItem.PipelineId != firstItem.PipelineId ||
-                        // nextItem.MaterialId.Handle != firstItem.MaterialId.Handle ||
-                        nextItem.MeshId != firstItem.MeshId)
-                        break;
-
-                    Entity e = nextItem.Entity;
-                    ref readonly var transform = ref e.Get<TransformComponent>();
-
-                    uint boneOffset = 0;
-                    if (e.Has<SkinnedMeshComponent>())
-                        boneOffset = e.Get<SkinnedMeshComponent>().BoneMatrixOffset;
-
-                    // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
-                    uint slotOffset = 0, slotCount = 0;
-                    if (e.Has<MaterialComponent>())
-                    {
-                        List<MaterialSlot>? slots = e.Get<MaterialComponent>().Slots;
-                        if (slots is { Count: > 0 })
-                        {
-                            if (materialSlotsUsed + slots.Count <= GBufferRenderPass.MaxMaterialSlotsPerFrame)
-                            {
-                                slotOffset = (uint)(materialSlotRegionBase + materialSlotsUsed);
-                                slotCount = (uint)slots.Count;
-                                for (int s = 0; s < slots.Count; s++)
-                                    mappedMaterialSlots[(int)slotOffset + s] = GpuMaterialSlot.From(slots[s], _lut.Defaults(slots[s].Type));
-                                materialSlotsUsed += slots.Count;
-                            }
-                            else if (!_materialSlotOverflowWarned)
-                            {
-                                _materialSlotOverflowWarned = true;
-                                LogWarning($"Material slot SSBO full ({GBufferRenderPass.MaxMaterialSlotsPerFrame} slots per frame); extra meshes draw without materials.");
-                            }
-                        }
-                    }
-
-                    mappedInstanceSsbo[instanceRegionBase + (int)(RenderFrameContext.GlobalInstanceOffset + batchSize)] = new InstanceData
-                    {
-                        WorldMatrix = transform.WorldMatrix.ToFloat(),
-                        BoneBufferOffset = boneOffset,
-                        MaterialSlotOffset = slotOffset,
-                        MaterialSlotCount = slotCount,
-                        // This body's layer in the damage texture array (0 = never hit: the shader skips it).
-                        DamageLayer = _bodyDamage.LayerOf(e)
-                    };
-                    batchSize++;
-                }
-
-                if (batchSize == 0)
-                {
-                    if (!_instanceOverflowWarned)
-                    {
-                        _instanceOverflowWarned = true;
-                        LogWarning($"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
-                    }
-                    break;
-                }
-
-                Buffer vBuffer = mesh.VertexBuffer;
-                ulong offset = 0;
-                _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
-
-                descriptorSets[0] = _material.DefaultMaterialDescriptorSet;
-                descriptorSets[1] = _gbuffer.SkinningDescriptorSet;
-                descriptorSets[2] = _material.SurfaceMaterialDescriptorSet; // material slots + detail/effect texture arrays
-
-                _vulkan.Vk.CmdBindDescriptorSets(
-                    cmd,
-                    PipelineBindPoint.Graphics,
-                    currentPipeline!.PipelineLayout,
-                    firstSet: 0,
-                    descriptorSetCount: 3,
-                    pDescriptorSets: descriptorSets,
-                    dynamicOffsetCount: 0,
-                    pDynamicOffsets: null
-                );
-
-                Matrix4x4 viewProj = RenderFrameContext.ViewProjectionMatrix;
-                _vulkan.Vk.CmdPushConstants(
-                    cmd,
-                    currentPipeline.PipelineLayout,
-                    ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                    0,
-                    (uint)sizeof(Matrix4x4),
-                    &viewProj
-                );
-
-                _vulkan.Vk.CmdDrawIndexed(
-                    cmd,
-                    indexCount: mesh.IndexCount,
-                    instanceCount: (uint)batchSize,
-                    firstIndex: 0,
-                    vertexOffset: 0,
-                    firstInstance: (uint)instanceRegionBase + RenderFrameContext.GlobalInstanceOffset
-                );
-
-                RenderFrameContext.GlobalInstanceOffset += (uint)batchSize;
-                batchStart += batchSize;
-            }
-
-            // =========================================================================
-            // 3.5. THE GROUND OF PLANETS
-            // =========================================================================
-            DrawGround(cmd, frameIndex);
+            _geometry.Draw(cmd, slot, RenderFrameContext.ViewProjectionMatrix);
 
             // =========================================================================
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
@@ -413,6 +213,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             _vulkan.Vk.CmdEndRendering(cmd);
 
+            _wormhole.Show(cmd, frameIndex);
+
             // =========================================================================
             // 5. TONEMAP: HDR -> swapchain (Gran Turismo curve)
             // =========================================================================
@@ -447,68 +249,4 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
-
-    private unsafe void DrawGround(CommandBuffer cmd, uint frameIndex)
-    {
-        int first = (int)frameIndex * GBufferRenderPass.MaxGroundPatchesPerFrame, drawn = 0;
-        uint biomes = 0;
-        bool bound = false;
-        foreach (var (planet, tree) in _ground.Trees)
-        {
-            if (tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
-            var settings = planet.Get<PlanetComponent>();
-            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
-            var pipeline = _pipeline.GetPipeline("terrain");
-            if (!bound) _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
-            bound = true;
-
-            var biomeSpan = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
-            uint firstBiome = biomes;
-            foreach (var id in settings.BiomeList)
-            {
-                if (biomes >= biomeSpan.Length) break;
-                var biome = Proto.Index(id);
-                biomeSpan[(int)biomes++] = new GpuBiomeData
-                {
-                    Color = biome.Color,
-                    Precipitation = biome.Precipitation,
-                    Temperature = biome.Temperature,
-                    GroundLayer = (uint)biome.Ground,
-                    ColorB = biome.ColorB,
-                    ColorC = biome.ColorC
-                };
-            }
-
-            var set = planet.Get<MaterialComponent>().DescriptorSet;
-            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
-            Matrix4x4 viewProj = RenderFrameContext.ViewProjectionMatrix;
-            _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), &viewProj);
-
-            var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at) in tree.Visible)
-            {
-                if (drawn >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) is not { } mesh) continue;
-                // Textures repeat, so they only need the last few kilometres of where they are.
-                float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
-                patches[first + drawn] = new TerrainInstanceData
-                {
-                    Middle = new Vector4(frame.Out(at).ToFloat(), settings.WaterLevelRatio),
-                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), 0f),
-                    Turn = new Vector4(frame.TurnFloat.X, frame.TurnFloat.Y, frame.TurnFloat.Z, frame.TurnFloat.W),
-                    Up = Vector3.Normalize(at.ToFloat()),
-                    BiomeBufferOffset = firstBiome,
-                    BiomeCount = biomes - firstBiome
-                };
-                Buffer vertices = mesh.VertexBuffer;
-                ulong offset = 0;
-                _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
-                _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
-                _vulkan.Vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, (uint)(first + drawn));
-                drawn++;
-            }
-        }
-    }
-
-    /// <summary>A whole number of ground texture tiles (m).</summary>
-    private const double TexturePeriod = 16384;
 }

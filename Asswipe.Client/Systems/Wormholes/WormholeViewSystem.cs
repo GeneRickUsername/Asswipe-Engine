@@ -8,11 +8,12 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Wormholes;
 using Asswipe.Client.Systems.Movement;
+using Asswipe.Client.Graphics.Passes;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Wormholes;
 
-/// <summary>Puts a sphere where a mouth is, and keeps the camera out of it: someone who has just come through has the mouth right
+/// <summary>Puts a dark sphere where a mouth is that isn't seen through (WormholeSightSystem), and keeps the camera out of it: someone who has just come through has the mouth right
 /// behind them, where the camera wants to be. Runs before CameraSystem builds the view.</summary>
 public sealed class WormholeViewSystem : EntitySystem
 {
@@ -21,7 +22,10 @@ public sealed class WormholeViewSystem : EntitySystem
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private AimCameraSystem _aim = default!;
 
+    [Dependency] private WormholePass _pass = default!;
+
     private readonly List<Entity> _surfaces = [];
+    private readonly List<Wormhole> _dark = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => -8; // after AimCameraFramingSystem
@@ -34,16 +38,19 @@ public sealed class WormholeViewSystem : EntitySystem
 
     private void ShowMouths()
     {
+        _dark.Clear();
+        // The one that is seen through is drawn by the pass, and nothing may stand in front of its far mouth.
+        foreach (var hole in _wormholes.Open) if (_pass.Sight is not { } sight || hole != sight.Hole && hole != sight.Hole.Back) _dark.Add(hole);
         _surfaces.RemoveAll(e => !SkeletonHierarchy.IsAlive(e));
-        while (_surfaces.Count > _wormholes.Open.Count)
+        while (_surfaces.Count > _dark.Count)
         {
             DespawnEntity(_surfaces[^1]);
             _surfaces.RemoveAt(_surfaces.Count - 1);
         }
-        while (_surfaces.Count < _wormholes.Open.Count) _surfaces.Add(Proto.SpawnFromPrototype(Surface));
+        while (_surfaces.Count < _dark.Count) _surfaces.Add(Proto.SpawnFromPrototype(Surface));
         for (int i = 0; i < _surfaces.Count; i++)
         {
-            var hole = _wormholes.Open[i];
+            var hole = _dark[i];
             ref var at = ref _surfaces[i].Get<TransformComponent>();
             var size = new Vector3((float)hole.Radius);
             if (at.Position == hole.Near.Center && at.Scale == size && at.Rotation == hole.Near.Facing) continue;
