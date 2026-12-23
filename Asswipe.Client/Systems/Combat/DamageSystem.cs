@@ -213,7 +213,7 @@ public sealed class DamageSystem : EntitySystem
 
             foreach (var def in profile.Bodies)
             {
-                if (boneFilter != null ? !boneFilter(def.Bone) : ArmSystem.Gone(rig, def.Bone)) continue;
+                if (boneFilter != null ? !boneFilter(def.Bone) : LimbSystem.Gone(rig, def.Bone)) continue;
                 if (!bones.TryGetValue(def.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
                 var pose = BoneColliderMath.GetWorldPose(bone.Get<TransformComponent>().WorldMatrix, def);
                 if (!BoneColliderMath.Raycast(def, pose, origin, dir, best, out var h, sweepRadius) || h.Distance >= best) continue;
@@ -367,7 +367,7 @@ public sealed class DamageSystem : EntitySystem
             result = Evaluate(input, hit.Normal, stack, zone);
         }
 
-        result.BodyDamage = ArmSystem.Absorb(target, hit.Bone, result.BodyDamage);
+        result.BodyDamage = LimbSystem.Absorb(target, hit.Bone, result.BodyDamage);
 
         // 2. Wear the plates and panels that took it.
         if (result.PlateWear is { Length: > 0 } && ReferenceEquals(stack, _stack))
@@ -565,7 +565,7 @@ public sealed class DamageSystem : EntitySystem
     {
         Entity target = impact.Target;
         if (impact.Damage <= 0f || !SkeletonHierarchy.IsAlive(target)) return 0f;
-        if (ArmSystem.Absorb(target, impact.Bone, impact.Damage) <= 0f) return 0f;
+        if (LimbSystem.Absorb(target, impact.Bone, impact.Damage) <= 0f) return 0f;
 
         if (BodySystem.IsDead(target)) return 0f;
         bool wasDying = _body.IsDeadOrDying(target);

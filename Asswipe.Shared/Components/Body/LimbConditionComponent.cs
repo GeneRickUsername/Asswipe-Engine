@@ -1,4 +1,5 @@
 using Arch.Core.Extensions;
+using Asswipe.Shared.Data.Body;
 using YamlDotNet.Serialization;
 using Asswipe.Shared.Prototypes.Physics;
 
@@ -23,8 +24,8 @@ public struct LimbConditionComponent : IComponent
 
     /// <summary>What each limb's wounds add up to. WoundWork changes the wounds and then these.</summary>
     [YamlIgnore] public float ArmL, ArmR, LegL, LegR;
-    /// <summary>What the arms themselves can do, before their wounds: 1 for one's own, 0 for one that is gone. ArmSystem sets it.</summary>
-    [YamlIgnore] public float WorksL = 1f, WorksR = 1f;
+    /// <summary>What the limbs themselves can do, before their wounds: 1 for one's own, 0 for one that is gone. LimbSystem sets it.</summary>
+    [YamlIgnore] public float WorksArmL = 1f, WorksArmR = 1f, WorksLegL = 1f, WorksLegR = 1f;
     /// <summary>Muscle gain from pain and shock (1 none .. 0 nothing left), set by LimbConditionSystem.</summary>
     [YamlIgnore] public float MotorGain = 1f;
     /// <summary>
@@ -41,6 +42,8 @@ public struct LimbConditionComponent : IComponent
     public float SprintOxygen = 0.25f;
     public float GuardOxygen = 0.1f;
     public float WalkOxygen = 0.03f;
+    /// <summary>How many times as much moving takes on one leg, or on the arms alone.</summary>
+    public float HopEffort = 3f;
     /// <summary>Last frame's powered action, for edge detection (an attack is charged when it starts).</summary>
     [YamlIgnore] public byte PrevAction;
     /// <summary>Buckle pulse of each leg (0..1, decays): the knee giving way under weight.</summary>
@@ -62,10 +65,22 @@ public struct LimbConditionComponent : IComponent
         }
     }
 
-    /// <summary>How well a limb works, 1 whole .. <see cref="MinFunction"/>, and 0 for an arm that is gone or has no power.</summary>
+    /// <summary>Sets what a limb itself can do.</summary>
+    public void Set(Limb limb, float works)
+    {
+        switch (limb)
+        {
+            case Limb.ArmL: WorksArmL = works; break;
+            case Limb.ArmR: WorksArmR = works; break;
+            case Limb.LegL: WorksLegL = works; break;
+            default: WorksLegR = works; break;
+        }
+    }
+
+    /// <summary>How well a limb works, 1 whole .. <see cref="MinFunction"/>, and 0 for one that is gone or has no power.</summary>
     public readonly float Function(Limb limb)
     {
-        float works = limb switch { Limb.ArmL => WorksL, Limb.ArmR => WorksR, _ => 1f };
+        float works = limb switch { Limb.ArmL => WorksArmL, Limb.ArmR => WorksArmR, Limb.LegL => WorksLegL, _ => WorksLegR };
         if (works <= 0f) return 0f;
         float share = Math.Clamp(Damage(limb) / MathF.Max(1f, MaxDamage), 0f, 1f);
         return MathF.Max(MinFunction, 1f - MathF.Sqrt(share) * (1f - MinFunction)) * works;
@@ -105,12 +120,21 @@ public struct LimbConditionComponent : IComponent
         return null;
     }
 
+    /// <summary>The bone a limb hangs from.</summary>
+    public static string RootOf(Limb limb) => limb switch { Limb.ArmL => "upper_arm.L", Limb.ArmR => "upper_arm.R", Limb.LegL => "thigh.L", _ => "thigh.R" };
+
+    /// <summary>What kind of part a limb is.</summary>
+    public static PartSlot SlotOf(Limb limb) => limb is Limb.ArmL or Limb.ArmR ? PartSlot.Arm : PartSlot.Leg;
+
     /// <summary>A bone's name without the .L or .R of its side.</summary>
     public static string WithoutSide(string bone) =>
         bone.EndsWith(".L", StringComparison.Ordinal) || bone.EndsWith(".R", StringComparison.Ordinal) ? bone[..^2] : bone;
 
     /// <summary>The bone in the middle of a limb, for harm that hits all of it.</summary>
     public static string BoneOf(Limb limb) => limb switch { Limb.ArmL => "forearm.L", Limb.ArmR => "forearm.R", Limb.LegL => "shin.L", _ => "shin.R" };
+
+    /// <summary>Whether a limb is there and does anything (true when nothing is known about it).</summary>
+    public static bool Works(Entity e, Limb limb) => !e.IsAlive() || !e.Has<LimbConditionComponent>() || e.Get<LimbConditionComponent>().Function(limb) > 0f;
 
     /// <summary>A limb's function times the pain's motor gain for any entity (1 when it has no limb condition).</summary>
     public static float StrengthOf(Entity e, Limb limb)

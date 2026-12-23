@@ -1,12 +1,12 @@
 # Treating wounds by hand (Asswipe.Shared/Prototypes/Body/SurgeryStepPrototype.cs). As in Building/Steps.yml, what is held
 # and how the wound is decide the step.
 #   does        CutOpen, Deeper, Shallower (a layer in or out), Clean, Pull, Set, Close, Mend,
-#               TakeOrgan, PutOrgan, JoinOrgan, TieOff, TakeArm, PutArm, JoinArm, Charge, Repair
+#               TakeOrgan, PutOrgan, JoinOrgan, TieOff, TakeLimb, PutLimb, JoinLimb, Charge, Repair
 #   wounds, bones   kinds of wound and bones it is for
 #   layer       how far it has been opened: None, Skin, Muscle, Bone
 #   stuck, dirty, set   whether something is in it, it is dirty, or its bone is in place; left out, it doesn't matter
-#   arm, tied, machine   how the arm has to be
-#   putsPart    puts in the arm or organ that is held
+#   limb, tied, machine  how the arm or leg has to be
+#   putsPart    puts in the arm, leg or organ that is held
 #   workmanship the rules it is rolled by, when not those of medicine
 #   uses/needs  what it uses up, or what it asks of the tool
 #   difficulty  added to the medic's side of the roll: more is easier
@@ -44,15 +44,23 @@
 - { type: surgeryStep, id: PutOrgan, name: put the organ in, does: PutOrgan, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, putsPart: true, seconds: 3, difficulty: 60, pain: 20 }
 - { type: surgeryStep, id: JoinOrgan, name: join the organ, does: JoinOrgan, branch: Organs, wounds: [Cut], bones: [chest, spine], layer: Bone, needs: { Sewing: 3, Precision: 4 }, seconds: 8, difficulty: 40, pain: 30 }
 
-# Arms (arm: On, Loose or Gone; tied: the blood is held back)
-- { type: surgeryStep, id: TieOff, name: tie off the arm, does: TieOff, branch: Limbs, bones: [upper_arm], arm: On, tied: false, machine: false, uses: { Cloth: 1 }, seconds: 2, difficulty: 90, pain: 5, harmDamage: 2 }
-- { type: surgeryStep, id: CutArm, name: cut to the bone, does: CutOpen, branch: Limbs, bones: [upper_arm], arm: On, tied: true, needs: { Cutting: 2 }, seconds: 4, difficulty: 60, pain: 30, hurts: 6, bleeds: 0.1 }
-- { type: surgeryStep, id: SawArm, name: saw off the arm, does: TakeArm, branch: Limbs, wounds: [Cut], bones: [upper_arm], layer: Skin, arm: On, tied: true, needs: { Sawing: 3 }, seconds: 6, difficulty: 50, pain: 50, hurts: 15 }
-- { type: surgeryStep, id: PutArm, name: put the arm on, does: PutArm, branch: Limbs, bones: [upper_arm], arm: Gone, putsPart: true, seconds: 4, difficulty: 60, pain: 30 }
-- { type: surgeryStep, id: JoinArm, name: join the arm, does: JoinArm, branch: Limbs, bones: [upper_arm], arm: Loose, machine: false, needs: { Sewing: 3, Precision: 4 }, seconds: 10, difficulty: 40, pain: 30 }
+# Arms and legs (limb: On, Loose or Gone; tied: the blood is held back)
+- { type: surgeryStep, id: TieOff, name: tie off the arm, does: TieOff, branch: Limbs, bones: [upper_arm], limb: On, tied: false, machine: false, uses: { Cloth: 1 }, seconds: 2, difficulty: 90, pain: 5, harmDamage: 2 }
+- { type: surgeryStep, id: TieOffLeg, name: tie off the leg, does: TieOff, branch: Limbs, bones: [thigh], limb: On, tied: false, machine: false, uses: { Cloth: 1 }, seconds: 2, difficulty: 90, pain: 5, harmDamage: 2 }
+- { type: surgeryStep, id: CutArm, name: cut to the bone, does: CutOpen, branch: Limbs, bones: [upper_arm], limb: On, tied: true, needs: { Cutting: 2 }, seconds: 4, difficulty: 60, pain: 30, hurts: 6, bleeds: 0.1 }
+- { type: surgeryStep, id: CutLeg, name: cut to the bone, does: CutOpen, branch: Limbs, bones: [thigh], limb: On, tied: true, needs: { Cutting: 2 }, seconds: 4, difficulty: 60, pain: 30, hurts: 6, bleeds: 0.1 }
+- { type: surgeryStep, id: SawArm, name: saw off the arm, does: TakeLimb, branch: Limbs, wounds: [Cut], bones: [upper_arm], layer: Skin, limb: On, tied: true, needs: { Sawing: 3 }, seconds: 6, difficulty: 50, pain: 50, hurts: 15 }
+- { type: surgeryStep, id: SawLeg, name: saw off the leg, does: TakeLimb, branch: Limbs, wounds: [Cut], bones: [thigh], layer: Skin, limb: On, tied: true, needs: { Sawing: 3 }, seconds: 6, difficulty: 50, pain: 50, hurts: 15 }
+- { type: surgeryStep, id: PutArm, name: put the arm on, does: PutLimb, branch: Limbs, bones: [upper_arm], limb: Gone, putsPart: true, seconds: 4, difficulty: 60, pain: 30 }
+- { type: surgeryStep, id: PutLeg, name: put the leg on, does: PutLimb, branch: Limbs, bones: [thigh], limb: Gone, putsPart: true, seconds: 4, difficulty: 60, pain: 30 }
+- { type: surgeryStep, id: JoinArm, name: join the arm, does: JoinLimb, branch: Limbs, bones: [upper_arm], limb: Loose, machine: false, needs: { Sewing: 3, Precision: 4 }, seconds: 10, difficulty: 40, pain: 30 }
+- { type: surgeryStep, id: JoinLeg, name: join the leg, does: JoinLimb, branch: Limbs, bones: [thigh], limb: Loose, machine: false, needs: { Sewing: 3, Precision: 4 }, seconds: 10, difficulty: 40, pain: 30 }
 
 # Machine parts: put on and taken off with a screwdriver, and repaired the way they were built
-- { type: surgeryStep, id: BoltArm, name: bolt the arm on, does: JoinArm, branch: Limbs, bones: [upper_arm], arm: Loose, machine: true, needs: { Driving: 3 }, seconds: 5, difficulty: 60, pain: 20 }
-- { type: surgeryStep, id: UnboltArm, name: unbolt the arm, does: TakeArm, branch: Limbs, bones: [upper_arm], arm: On, machine: true, needs: { Driving: 3 }, seconds: 5, difficulty: 90, pain: 0 }
-- { type: surgeryStep, id: ChargePart, name: put a fresh battery in, does: Charge, branch: Limbs, bones: [upper_arm, forearm, chest, spine], uses: { Battery: 1 }, seconds: 2, difficulty: 90, pain: 0, harmDamage: 1 }
+- { type: surgeryStep, id: BoltArm, name: bolt the arm on, does: JoinLimb, branch: Limbs, bones: [upper_arm], limb: Loose, machine: true, needs: { Driving: 3 }, seconds: 5, difficulty: 60, pain: 20 }
+- { type: surgeryStep, id: BoltLeg, name: bolt the leg on, does: JoinLimb, branch: Limbs, bones: [thigh], limb: Loose, machine: true, needs: { Driving: 3 }, seconds: 5, difficulty: 60, pain: 20 }
+- { type: surgeryStep, id: UnboltArm, name: unbolt the arm, does: TakeLimb, branch: Limbs, bones: [upper_arm], limb: On, machine: true, needs: { Driving: 3 }, seconds: 5, difficulty: 90, pain: 0 }
+- { type: surgeryStep, id: UnboltLeg, name: unbolt the leg, does: TakeLimb, branch: Limbs, bones: [thigh], limb: On, machine: true, needs: { Driving: 3 }, seconds: 5, difficulty: 90, pain: 0 }
+- { type: surgeryStep, id: ChargePart, name: put a fresh battery in, does: Charge, branch: Limbs, bones: [upper_arm, forearm, thigh, shin, chest, spine], uses: { Battery: 1 }, seconds: 2, difficulty: 90, pain: 0, harmDamage: 1 }
 - { type: surgeryStep, id: RepairArm, name: weld the arm, does: Repair, workmanship: Default, bones: [upper_arm, forearm, hand], machine: true, needs: { Heating: 3 }, seconds: 4, difficulty: 60, pain: 0, mends: 20, harmDamage: 5 }
+- { type: surgeryStep, id: RepairLeg, name: weld the leg, does: Repair, workmanship: Default, bones: [thigh, shin, foot], machine: true, needs: { Heating: 3 }, seconds: 4, difficulty: 60, pain: 0, mends: 20, harmDamage: 5 }

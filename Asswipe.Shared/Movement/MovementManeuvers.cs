@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 
@@ -218,6 +219,16 @@ public static class MovementManeuvers
             if (FlipCurve(mid, anticipation) < value) lo = mid; else hi = mid;
         }
         return 0.5f * (lo + hi);
+    }
+
+    /// <summary>What a body can still do of what is asked of it, on one leg (a hop, but no run or roll) or without any (it stays low).</summary>
+    public static void WithLostLegs(ref MovementIntent intent, in LostLegsComponent lost)
+    {
+        if (lost.Any < 0.5f) return;
+        intent.Run = intent.Roll = false;
+        if (lost.Crawl < 0.5f) return;
+        intent.Jump = intent.Grip = false;
+        intent.Duck = true;
     }
 
     /// <summary>The crouch spring's target: the held crouch, a ground roll (tucked low), an air flip (half way).</summary>

@@ -234,7 +234,7 @@ public static class WoundScenarios
         int woundsBefore = list.All.Count;
         damage.Strike(foe, "forearm.L", DamageInput.Melee(DamageType.Blade, 1.2f, 12f, 18f, 0.9f) with { IgnoreGuard = true }, -Vector3.UnitX, out _);
         yield return null;
-        var arm = foe.Get<ArmsComponent>().Left;
+        var arm = foe.Get<LimbsComponent>().ArmL;
         bool dry = foe.Get<CirculationComponent>().Bleeding <= bled + 1e-4f && list.All.Count == woundsBefore && arm.Part.Health < arm.Part.MaxHealth;
         arm.Part.Charge = 0.01f;
         for (int i = 0; i < 3; i++) yield return null;

@@ -1,4 +1,4 @@
-# Arms and organs that are not in a body (Body/Surgery.yml). They have no models yet, so each is a box.
+# Arms, legs and organs that are not in a body (Body/Surgery.yml). They have no models yet, so each is a box.
 # Flesh ones come out of someone, and what they are like is filled in then. Machine ones run on a battery:
 #   strength            how well it works when it is whole, against flesh
 #   charge, mostCharge  seconds of power
@@ -21,6 +21,25 @@
     size: Large
   - type: BodyPart
     slot: Arm
+
+- type: entity
+  id: LegPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.13, 0.13, 0.85]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.80, 0.60, 0.50]
+      colorB: [0.66, 0.46, 0.38]
+      colorC: [0.48, 0.32, 0.27]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Leg
 
 - type: entity
   id: HeartPart
@@ -125,6 +144,32 @@
   - type: BodyPart
     slot: Arm
     item: MachineArm
+    machine: true
+    health: 120
+    maxHealth: 120
+    strength: 1.2
+    charge: 3600
+    mostCharge: 3600
+
+- type: entity
+  id: MachineLeg
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.14, 0.14, 0.85]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Leg
+    item: MachineLeg
     machine: true
     health: 120
     maxHealth: 120

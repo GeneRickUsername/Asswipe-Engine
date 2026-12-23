@@ -19,6 +19,9 @@ public struct LegsComponent : IComponent
     public static float Function(Entity body, Leg leg) =>
         leg.Limb is { } limb && body.IsAlive() && body.Has<LimbConditionComponent>() ? body.Get<LimbConditionComponent>().Function(limb) : 1f;
 
+    /// <summary>The legs it can put weight on: there, joined, and with power when they are machines.</summary>
+    public static List<Leg> Standing(Entity body) => Of(body).Where(l => Function(body, l) > 0f).ToList();
+
     /// <summary>What the legs together can stand on (0..1), before pain.</summary>
     public static float Strength(Entity body) => StandingBalance.Strength(Of(body).Select(l => Function(body, l)).ToList());
 

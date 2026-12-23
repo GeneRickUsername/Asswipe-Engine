@@ -5,6 +5,7 @@ using Asswipe.Shared.Animation;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.IK;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Animation;
@@ -439,7 +440,9 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         // every way while facing the opponent, and the forward walk keys would moonwalk it sideways; the stride targets
         // step the feet along the actual movement instead (ProceduralLocomotion, MoveDirection).
         bool stance = move.SquaredUp && move.Crouch <= move.CombatStanceCrouch + 0.05f;
-        bool low = move.Crouch > 0.05f && !stance;
+        // Nor on one leg: the crouch keys stand on two, and the last foot has to be under the body.
+        bool hops = rig.Has<LostLegsComponent>() && rig.Get<LostLegsComponent>().Hop > 0.5f;
+        bool low = move.Crouch > 0.05f && !stance && !hops;
         // Out of a ragdoll the limbs are the lying pose's at once (no ground placement pulling the feet to it mid blend).
         bool recovering = rig.Has<AnimationFightComponent>()
             && rig.Get<AnimationFightComponent>().TemporaryRecoveryPose != null;
