@@ -66,6 +66,28 @@ public sealed class BlockGridSystem : EntitySystem
         return true;
     }
 
+    /// <summary>
+    /// Sets how whole (0..1) a block is. At 0 it breaks. <see cref="BlockDamagedEvent"/> is only raised when that passes
+    /// another whole <paramref name="step"/>.
+    /// </summary>
+    public void Damage(Entity ent, BlockCell cell, float integrity, float step)
+    {
+        if (!TryGrid(ent, out var grid) || grid[cell].IsEmpty) return;
+        if (integrity <= 0f) { Break(ent, cell); return; }
+        int Steps(double whole) => (int)Math.Ceiling(whole / Math.Max(step, 0.001f));
+        bool seen = Steps(grid.IntegrityAt(cell)) != Steps(integrity);
+        grid.SetIntegrity(cell, integrity, seen);
+        if (!seen) return;
+        var ev = new BlockDamagedEvent(cell, integrity);
+        EventBus.Raise(ent, ref ev);
+    }
+
+    /// <summary>Sets a block's damage as the server says it is.</summary>
+    public void ApplyDamage(Entity ent, BlockCell cell, float integrity)
+    {
+        if (TryGrid(ent, out var grid) && !grid[cell].IsEmpty) grid.SetIntegrity(cell, integrity, seen: true);
+    }
+
     /// <summary>Sets a cell as the server says it is.</summary>
     public void Apply(Entity ent, BlockCell cell, string block, BlockSide facing, bool open)
     {

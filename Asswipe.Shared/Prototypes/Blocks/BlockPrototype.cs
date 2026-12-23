@@ -28,6 +28,21 @@ public sealed class BlockPrototype : IPrototype
     /// <summary>What it looks like and what stops you. Empty on a solid block: the whole cell.</summary>
     public List<BlockBox> Boxes = new();
 
+    /// <summary>kJ that warm one block by 1 degree. A wall is thin steel on a frame, not a slab.</summary>
+    public float HeatCapacity = 15f;
+
+    /// <summary>W that pass for each degree to a block of the same kind that touches it.</summary>
+    public float Conducts = 0.2f;
+
+    /// <summary>Share (0..1) of a bare block's heat that gets through its surface. Insulation is a small one.</summary>
+    public float HeatShare = 1f;
+
+    /// <summary>Difference in pressure (kPa) between its sides it holds. 0: pressure never hurts it.</summary>
+    public float MostPressure;
+
+    /// <summary>Degrees Celsius at which it holds half as much.</summary>
+    public float HalfAsStrongAt = 600f;
+
     /// <summary>Colour of the whole-cell box a solid block gets when it lists none.</summary>
     public Vector4 Color = new(0.5f, 0.52f, 0.56f, 1f);
 }

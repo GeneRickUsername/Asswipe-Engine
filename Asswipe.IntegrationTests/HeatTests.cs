@@ -52,7 +52,7 @@ public sealed class HeatTests
         public void Warm(double seconds, double step = 1.0)
         {
             for (double t = 0; t < seconds; t += step)
-                PipeHeat.Step(Map, Blocks, Catalog, Air, IntegrationTests.Blocks.Air, new GasMix(IntegrationTests.Blocks.Substances), step);
+                PipeHeat.Step(Map, Blocks, Catalog, Air, null, IntegrationTests.Blocks.Air, IntegrationTests.Blocks.Rules, new(new GasMix(IntegrationTests.Blocks.Substances), -270), step);
         }
 
         public void Flow(double seconds)
@@ -194,15 +194,6 @@ public sealed class HeatTests
         double hours = 0;
         for (; net["Water"] > 0 && hours < 100; hours += 10 / Hour) ship.Warm(10, 10);
         Assert.InRange(hours, least, most);
-    }
-
-    [Fact]
-    public void APipeInsideASolidBlockKeepsItsHeat()
-    {
-        var ship = new Ship();
-        var net = ship.Closed(5, "LiquidPipe", 20, 60);
-        ship.Warm(Hour);
-        Assert.Equal(60.0, net.Temperature, 0.1);
     }
 
     [Fact]

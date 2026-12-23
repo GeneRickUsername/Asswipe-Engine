@@ -16,6 +16,9 @@ public struct BreathingComponent : IComponent
     /// <summary>Most effort (all of the blood's oxygen = 1) it can be out of breath from.</summary>
     public float MostEffort = 1.5f;
 
+    /// <summary>kW its body warms the room with while it breathes.</summary>
+    public float GivesHeat = 0.1f;
+
     /// <summary>How much of the oxygen the body wants its lungs deliver (0..1): how well they work times <see cref="AirShare"/>.</summary>
     [YamlIgnore] public float Share = 1f;
     /// <summary>How much of a full breath the air gives (0..1).</summary>

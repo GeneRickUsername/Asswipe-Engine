@@ -50,6 +50,20 @@ public sealed class BlockGrid
         }
     }
 
+    /// <summary>How whole a block is, 0..1.</summary>
+    public double IntegrityAt(BlockCell cell)
+    {
+        const int mask = BlockChunk.Size - 1;
+        return ChunkAt(cell)?.Integrity(cell.X & mask, cell.Y & mask, cell.Z & mask) ?? 1f;
+    }
+
+    /// <param name="seen">Whoever draws it has to draw it again.</param>
+    public void SetIntegrity(BlockCell cell, float integrity, bool seen)
+    {
+        const int mask = BlockChunk.Size - 1;
+        ChunkAt(cell)?.SetIntegrity(cell.X & mask, cell.Y & mask, cell.Z & mask, integrity, seen);
+    }
+
     public BlockChunk? ChunkAt(BlockCell cell) =>
         _byPlace.GetValueOrDefault(new BlockCell(cell.X >> BlockChunk.Bits, cell.Y >> BlockChunk.Bits, cell.Z >> BlockChunk.Bits));
 

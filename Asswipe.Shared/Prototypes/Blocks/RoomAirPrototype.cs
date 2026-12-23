@@ -47,11 +47,8 @@ public sealed class RoomAirPrototype : IPrototype
     /// <summary>W that pass between 1 m^2 and air at normal pressure for each degree between them. Thin air takes less.</summary>
     public float AirHeat = 10f;
 
-    /// <summary>Share (0..1) of a perfect radiator's heat that bare metal gives off in vacuum.</summary>
+    /// <summary>Share (0..1) of a perfect radiator's heat that pipes and blocks give off in vacuum.</summary>
     public float Emissivity = 0.9f;
-
-    /// <summary>Degrees Celsius of empty space, in shade.</summary>
-    public float SpaceTemperature = -270f;
 
     /// <summary>Two things this close (degrees) are equally warm and pass no heat.</summary>
     public float EquallyWarm = 0.01f;

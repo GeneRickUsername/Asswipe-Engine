@@ -109,7 +109,7 @@ public static class PipeFlow
                 else most = middle;
             }
         // Two nets without any gas in them have nothing that pushes.
-        if (least <= 1e-9 || high.Gas.Total <= 0.0) return;
+        if (least <= 1e-9 || high.Pressure(standard) <= 0.0) return;
         double share = least / liquid;
         foreach (string id in high.In(high.Carries)) high.Give(low, id, high[id] * share);
     }

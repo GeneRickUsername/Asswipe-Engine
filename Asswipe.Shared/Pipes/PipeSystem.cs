@@ -12,15 +12,17 @@ namespace Asswipe.Shared.Pipes;
 public sealed class PipeSystem : EntitySystem
 {
     [Dependency] private RoomAirSystem _air = default!;
+    [Dependency] private PatchSystem _patches = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
-    public override int Order => -143; // after the rooms' air
+    public override int Order => -142; // after the air and the blocks around them
 
     private static readonly QueryDescription Unbuilt = new QueryDescription().WithAll<PipeLayoutComponent, BlockGridComponent>().WithNone<PipeGridComponent>();
     private static readonly QueryDescription Unmapped = new QueryDescription().WithAll<PipeGridComponent, AirMapComponent>().WithNone<PipeMapComponent>();
     private static readonly QueryDescription Mapped = new QueryDescription().WithAll<PipeMapComponent, BlockGridComponent, AirMapComponent, BlockAirComponent>();
 
     private readonly List<Entity> _scratch = new();
+    private readonly HashSet<PipePart> _burst = new();
 
     public PipePartPrototype? Find(string id) => Proto.TryIndex<PipePartPrototype>(id);
 
@@ -53,11 +55,17 @@ public sealed class PipeSystem : EntitySystem
         {
             ref var pipes = ref e.Get<PipeMapComponent>();
             var (blocks, air) = (e.Get<BlockGridComponent>().Grid, e.Get<AirMapComponent>().Map);
-            var outside = _air.Outside(e.Get<BlockAirComponent>());
+            var outside = _air.Around(e.Get<BlockAirComponent>());
+            var patches = e.Has<PatchMapComponent>() ? e.Get<PatchMapComponent>().Map : null;
+            _burst.Clear();
             for (pipes.Waiting += deltaTime; pipes.Waiting >= step; pipes.Waiting -= step)
-                PipeFlow.Step(pipes.Map, blocks, Core.Blocks, air, _air.Settings, outside, step, (cell, litres) => Spill(e, cell, litres));
+            {
+                PipeFlow.Step(pipes.Map, blocks, Core.Blocks, air, _air.Settings, outside.Air, step, (cell, litres) => Spill(e, cell, litres));
+                PipeStress.Step(pipes.Map, air, _air.Settings, _patches.Rules, outside, step, part => _burst.Add(part));
+            }
             for (pipes.HeatWaiting += deltaTime; pipes.HeatWaiting >= heatStep; pipes.HeatWaiting -= heatStep)
-                PipeHeat.Step(pipes.Map, blocks, Core.Blocks, air, _air.Settings, outside, heatStep);
+                PipeHeat.Step(pipes.Map, blocks, Core.Blocks, air, patches, _air.Settings, _patches.Rules, outside, heatStep);
+            foreach (var part in _burst) Break(e, part.Cell, part.Carries);
         }
     }
 

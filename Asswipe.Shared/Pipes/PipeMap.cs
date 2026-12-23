@@ -24,8 +24,8 @@ public sealed class PipeMap
         public (int Net, int Room) EqualAt = (-1, -1);
     }
 
-    /// <summary>All the m^2 of a net in one zone, or outside (<see cref="AirMap.Outside"/>).</summary>
-    internal readonly record struct Surface(PipeNet Net, int Zone, double Area);
+    /// <summary>All the m^2 of a net in one zone, outside (<see cref="AirMap.Outside"/>), or inside one patch of solid blocks.</summary>
+    internal readonly record struct Surface(PipeNet Net, int Zone, BlockPatch? Inside, double Area);
 
     private readonly PipeGrid _grid;
     private readonly Func<string, PipePartPrototype?> _find;
@@ -36,7 +36,8 @@ public sealed class PipeMap
     private int _nextId = 1;
 
     private readonly SubstanceCatalog _substances;
-    private (int Air, List<Surface> Found) _surfaces = (-1, []);
+    private (int Air, int Patches, List<Surface> Found) _surfaces = (-1, -1, []);
+    private readonly Dictionary<PipeNet, (PipePart Part, double Holds)> _weakest = new();
 
     public PipeMap(PipeGrid grid, Func<string, PipePartPrototype?> find, SubstanceCatalog substances)
     {
@@ -96,6 +97,7 @@ public sealed class PipeMap
         foreach (var net in old)
         {
             _nets.Remove(net);
+            _weakest.Remove(net);
             foreach (var part in net.Parts) _netOf.Remove(part);
         }
         foreach (var (piece, from) in pieces.OrderByDescending(p => p.Parts.Count))
@@ -111,6 +113,8 @@ public sealed class PipeMap
             }
             net.EvenOut();
             _nets.Add(net);
+            var weakest = piece.OrderBy(p => (p.X, p.Y, p.Z)).MinBy(HoldsOf)!;
+            _weakest[net] = (weakest, HoldsOf(weakest));
             foreach (var part in piece) _netOf[part] = net;
         }
 
@@ -123,22 +127,28 @@ public sealed class PipeMap
     /// <summary>The net a radiator or heater works on: what has come through it, or without anything there its own.</summary>
     internal PipeNet? Worked(PipePart part) => Ahead(part) ?? NetOf(part);
 
-    /// <summary>Where nets trade heat. Found again only after pipes or rooms changed. Parts inside solid blocks have none.</summary>
-    internal IReadOnlyList<Surface> Surfaces(BlockGrid blocks, BlockCatalog catalog, AirMap air)
+    /// <summary>Where nets trade heat. Found again only after pipes or rooms changed. </summary>
+    internal IReadOnlyList<Surface> Surfaces(BlockGrid blocks, BlockCatalog catalog, AirMap air, PatchMap? patches)
     {
-        if (_surfaces.Air == air.Revision) return _surfaces.Found;
-        var areas = new Dictionary<(PipeNet Net, int Zone), double>();
+        if (_surfaces.Air == air.Revision && _surfaces.Patches == (patches?.Revision ?? 0)) return _surfaces.Found;
+        var areas = new Dictionary<(PipeNet Net, int Zone, BlockPatch? Inside), double>();
         foreach (var (part, own) in _netOf)
         {
             if (Kind(part) is not { Surface: > 0.0 and var area } kind) continue;
             int zone = air.ZoneIdAt(part.Cell);
-            if (zone == AirMap.Outside && !catalog.HoldsAir(blocks, part.Cell)) continue;
-            var key = (kind.Device == PipeDevice.Through ? Worked(part)! : own, zone);
+            var inside = catalog.HoldsAir(blocks, part.Cell) ? null : patches?.At(part.Cell);
+            if (zone == AirMap.Outside && inside == null && !catalog.HoldsAir(blocks, part.Cell)) continue;
+            var key = (kind.Device == PipeDevice.Through ? Worked(part)! : own, zone, inside);
             areas[key] = areas.GetValueOrDefault(key) + area;
         }
-        _surfaces = (air.Revision, areas.Select(a => new Surface(a.Key.Net, a.Key.Zone, a.Value)).ToList());
+        _surfaces = (air.Revision, patches?.Revision ?? 0, areas.Select(a => new Surface(a.Key.Net, a.Key.Zone, a.Key.Inside, a.Value)).ToList());
         return _surfaces.Found;
     }
+
+    /// <summary>The part of a net that bursts first, and the kPa it holds.</summary>
+    internal (PipePart Part, double Holds)? Weakest(PipeNet net) => _weakest.TryGetValue(net, out var weakest) ? weakest : null;
+
+    private double HoldsOf(PipePart part) => Kind(part)?.MostInside ?? 0.0;
 
     internal double VolumeOf(PipePart part) => Math.Max(0.001, Kind(part)?.Volume ?? 0.0);
 

@@ -50,6 +50,9 @@ public sealed class AirMap
         FindOpenings(_zones.Keys.ToHashSet());
     }
 
+    /// <summary>Raised with every cell that may have come to be in another zone, in none, or in a solid block.</summary>
+    public event Action<IReadOnlyCollection<BlockCell>>? Rezoned;
+
     public AirZone? Find(int id) => _zones.GetValueOrDefault(id);
     public int ZoneIdAt(BlockCell cell) => _zoneOf.GetValueOrDefault(cell);
     public AirZone? ZoneAt(BlockCell cell) => Find(ZoneIdAt(cell));
@@ -88,11 +91,16 @@ public sealed class AirMap
         if (wasSolid && holdsAir && Enumerable.Range(0, BlockSides.Count).Select(s => (BlockSide)s)
                 .Any(s => ZoneIdAt(cell.Next(s)) != Outside && _catalog.Passage(_grid, cell, s) == BlockPassage.Open))
             closedIn.Add(cell);
-        if (touched.Count == 0 && closedIn.Count == 0) return;
+        if (touched.Count == 0 && closedIn.Count == 0)
+        {
+            Rezoned?.Invoke([cell]);
+            return;
+        }
 
         var old = touched.Select(id => _zones[id]).ToList();
         var loose = new HashSet<BlockCell>(closedIn);
         foreach (var zone in old) loose.UnionWith(zone.Cells);
+        Rezoned?.Invoke(loose.Append(cell).ToHashSet());
         if (!holdsAir) loose.Remove(cell);
         var near = LinkedTo(touched);
         var leftOf = old.ToDictionary(r => r.Id, r => r.Cells.Count(loose.Contains));
@@ -126,6 +134,7 @@ public sealed class AirMap
         var near = LinkedTo(new HashSet<int> { zone.Id });
         Drop(zone);
         near.Remove(zone.Id);
+        Rezoned?.Invoke(zone.Cells);
         FindOpenings(near);
     }
 

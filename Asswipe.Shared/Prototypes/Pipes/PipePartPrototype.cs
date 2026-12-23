@@ -57,6 +57,9 @@ public sealed class PipePartPrototype : IPrototype
     public float LeakArea = 0.03f;
     public float LeakRate = 20f;
 
+    /// <summary>kPa more than around it that it holds. Past that it wears and bursts as blocks do. 0: it never bursts.</summary>
+    public float MostInside = 2000f;
+
     /// <summary>
     /// m^2 through which it trades heat with the air around it, or with space. Below 0: the surface of 1 m of bare pipe with
     /// this <see cref="Volume"/>. Insulation is a smaller one.

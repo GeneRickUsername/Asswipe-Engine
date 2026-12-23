@@ -11,6 +11,7 @@
 #   only          a filter: a pump that carries only these substances
 #   ventArea      a vent: m2 between the net and the room it faces
 #   leakArea, leakRate  what a broken end lets out: gas through m2, anything else in litres a second
+#   mostInside    kPa more than around it that it holds before it wears and bursts (default 2,000; 0 never bursts)
 #   heatArea      m2 that trade heat with the room or with space; left out, the surface of 1 m of bare pipe of that volume.
 #                 Insulation is a small one. A radiator's cools the net in front of it
 #   heat, heatTo  a heater: kW it gives to the net in front of it while it is on, up to this many degrees Celsius
