@@ -187,7 +187,7 @@ public sealed class BuildInputSystem : EntitySystem
     // ------------------------------------------------------------------ items here
 
     [Event]
-    public void OnReachFor(ref BuildReachForEvent ev) => ev.Cancelled |= !_reach.Loose(ev.Item);
+    public void OnReachFor(ref BuildReachForEvent ev) => ev.Cancelled |= ev.Item.Has<ItemComponent>() && !_reach.Loose(ev.Item);
 
     [Event]
     public void OnUsedUp(ref BuildUsedUpEvent ev)
@@ -202,6 +202,13 @@ public sealed class BuildInputSystem : EntitySystem
         if (ev.Grid || _network.IsConnected || _bodies.TryLoosen(ev.Made)) return;
         Vector3 at = ev.Made.Get<TransformComponent>().Position.ToFloat();
         double ground = Core.WorldQuery is { } world && world.RaycastWorld(at, -Vector3.UnitY, Far, out var hit) ? at.Y - hit.Distance : at.Y;
+        if (!ev.Made.Has<ItemComponent>())
+        {
+            ref var stands = ref ev.Made.Get<TransformComponent>();
+            stands.Position = stands.Position with { Y = ground };
+            stands.WorldMatrix = stands.LocalMatrix;
+            return;
+        }
         AddComponent(ev.Made, new FloorItemComponent { Falling = true, Ground = ground, Gravity = 9.81f });
     }
 

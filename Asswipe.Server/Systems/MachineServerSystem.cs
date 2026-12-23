@@ -98,6 +98,7 @@ public sealed class MachineServerSystem : EntitySystem
             if (!machine.Has<MachineStateComponent>())
                 AddComponent(machine, new MachineStateComponent { Values = new List<float>(new float[count]) });
             var values = machine.Get<MachineStateComponent>().Values;
+            while (values.Count < count) values.Add(0f); // people fit new ones
             Core.World.Query(in Controls, (Entity e) =>
             {
                 var c = e.Get<MachineControlComponent>();

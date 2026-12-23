@@ -2,7 +2,10 @@
 # what someone holds, and what they hold it to, decides which step it is.
 #   from, to   what it is before and after: block ids (Blocks/Blocks.yml), empty for an empty cell
 #   item       true: it is about something lying around. from is then a material (Materials.yml) or the id of a BuildPart,
-#              and to an entity (undone, it is the other way round: what it was made from comes back by itself)
+#              and to an entity (undone, it is the other way round: what it was made from comes back by itself,
+#              or, if that was a material and the undo has gives, those instead)
+#   takes      how many of the material lying there it takes (left out: 1)
+#   shell      Cut, Fit, Fasten, Mount: on the front of a machine shell (Data/Building/ShellWork.cs)
 #   side       Seam: welds one edge of a plate, for every plate that meets there; four make it `to`.
 #              Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
 #   turn       how the part is held: 0 flat, 1 upright; left out, either way does
@@ -223,3 +226,80 @@
   uses: { Wire: 1 }
   seconds: 3
   undo: { name: untwist the wire, needs: { Gripping: 2 }, seconds: 2 }
+
+# ---------------------------------------------------------------- machines: a box, holes in its front, and a mount
+- type: buildStep
+  id: BoxFrame
+  name: weld twelve rods into a box
+  item: true
+  from: MetalRod
+  takes: 12
+  to: MachineFrame
+  needs: { Heating: 4 }
+  difficulty: 80
+  seconds: 10
+  undo: { name: saw the box frame apart, needs: { Sawing: 3 }, seconds: 10, gives: { MetalRod: 11, MetalScrap: 4 } }
+
+- type: buildStep
+  id: SheetsOnBox
+  name: put sheets around the frame
+  item: true
+  from: MachineFrame
+  to: LooseShell
+  uses: { MetalSheet: 5 }
+  seconds: 5
+  undo: { name: take the sheets off, needs: { Prying: 2 }, seconds: 4 }
+
+- type: buildStep
+  id: ScrewShell
+  name: screw the sheets on
+  item: true
+  from: LooseShell
+  to: MachineShell
+  needs: { Driving: 3 }
+  difficulty: 80
+  seconds: 6
+  undo: { name: unscrew the shell, needs: { Driving: 3 }, seconds: 6 }
+
+- type: buildStep
+  id: SawHole
+  name: saw a hole here
+  item: true
+  from: MachineShell
+  shell: Cut
+  needs: { Sawing: 3 }
+  branch: Electronics
+  seconds: 3
+
+- type: buildStep
+  id: FitDoodad
+  name: put it in the hole
+  item: true
+  from: MachineShell
+  shell: Fit
+  seconds: 1
+  undo: { name: take it out of the hole, needs: { Gripping: 2 }, seconds: 1 }
+
+- type: buildStep
+  id: FastenDoodad
+  name: screw it down
+  item: true
+  from: MachineShell
+  shell: Fasten
+  needs: { Driving: 2 }
+  difficulty: 80
+  branch: Electronics
+  seconds: 2
+  undo: { name: unscrew it, needs: { Driving: 2 }, seconds: 2 }
+
+- type: buildStep
+  id: MountBay
+  name: screw the board mount in
+  item: true
+  from: MachineShell
+  shell: Mount
+  uses: { BoardMount: 1 }
+  difficulty: 80
+  branch: Electronics
+  seconds: 4
+  undo: { name: unscrew the board mount, needs: { Driving: 2 }, seconds: 4 }

@@ -21,6 +21,10 @@ public sealed class BuildStepPrototype : IPrototype
     public bool Item;
     /// <summary>Works on one side of a block that is covered side by side.</summary>
     public BuildSide Side;
+    /// <summary>Works on the front of a machine shell.</summary>
+    public ShellWork Shell;
+    /// <summary>How many it takes of a stack that is lying there, on <see cref="Item"/>s.</summary>
+    public int Takes = 1;
     /// <summary>How the part is held: 0 flat, 1 upright. Null: either way.</summary>
     public int? Turn;
 

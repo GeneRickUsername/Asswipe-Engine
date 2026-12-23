@@ -1,0 +1,273 @@
+# A machine from loose parts (machine-interaction/DESIGN.md section 29, steps in Building/Steps.yml): a box frame, sheets
+# around it, holes in its front, and what goes in them. Bought and built machines work the same from there on.
+- type: entity
+  id: MachineFrame
+  components:
+  - type: BuildPart
+    id: MachineFrame
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/box_frame.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.5, 0.52, 0.55]
+      colorB: [0.5, 0.52, 0.55]
+      colorC: [0.5, 0.52, 0.55]
+
+- type: entity
+  id: LooseShell
+  components:
+  - type: BuildPart
+    id: LooseShell
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+    offset: [0.0, 0.5, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.42, 0.44, 0.48]
+      colorB: [0.42, 0.44, 0.48]
+      colorC: [0.42, 0.44, 0.48]
+
+- type: entity
+  id: MachineShell
+  components:
+  - type: BuildPart
+    id: MachineShell
+  - type: MachineShell
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+    offset: [0.0, 0.5, 0.0]
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.55, 0.57, 0.6]
+      colorB: [0.55, 0.57, 0.6]
+      colorC: [0.55, 0.57, 0.6]
+  - type: Machine
+    interactRange: 1.8
+    pickCenter: [0.0, 0.81, 0.5]
+    pickRadius: 0.35
+    panelNormal: [0.0, 0.0, 1.0]
+    panelHalfSize: [0.45, 0.16]
+
+- type: entity
+  id: BoardMount
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.8, 0.05, 0.04]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.35, 0.36, 0.4]
+      colorB: [0.35, 0.36, 0.4]
+      colorC: [0.35, 0.36, 0.4]
+  - type: Item
+    size: Medium
+  - type: BuildMaterial
+    material: BoardMount
+    count: 1
+
+- type: entity
+  id: ButtonDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.06, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.6, 0.05, 0.04]
+      colorB: [0.6, 0.05, 0.04]
+      colorC: [0.6, 0.05, 0.04]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: ButtonDoodad
+    fits: FittedButton
+
+- type: entity
+  id: SwitchDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.06, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.25, 0.6]
+      colorB: [0.05, 0.25, 0.6]
+      colorC: [0.05, 0.25, 0.6]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: SwitchDoodad
+    fits: FittedSwitch
+
+- type: entity
+  id: LeverDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.25]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.55, 0.03, 0.02]
+      colorC: [0.55, 0.03, 0.02]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: LeverDoodad
+    fits: FittedLever
+
+- type: entity
+  id: LampDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.04]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.5, 0.15]
+      colorB: [0.1, 0.5, 0.15]
+      colorC: [0.1, 0.5, 0.15]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: LampDoodad
+    fits: FittedLamp
+
+# What those become in a machine, as if their hole were at the bottom middle of its front.
+- type: entity
+  id: FittedButton
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.06, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.6, 0.05, 0.04]
+      colorB: [0.6, 0.05, 0.04]
+      colorC: [0.6, 0.05, 0.04]
+  - type: MachineControl
+    id: button
+    kind: Button
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.525]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: button
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedSwitch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.06, 0.06, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.25, 0.6]
+      colorB: [0.05, 0.25, 0.6]
+      colorC: [0.05, 0.25, 0.6]
+  - type: MachineControl
+    id: switch
+    kind: Button
+    latching: true
+    pivot: [0.0, 0.0, 0.51]
+    axis: [0.0, 0.0, -1.0]
+    handle: [0.0, 0.0, 0.525]
+    radius: 0.045
+    min: 0
+    max: 0.012
+    spring: 900
+    damping: 45
+    grabStiffness: 8000
+  - type: DoodadOutput
+    pin: switch
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.2 }]
+
+- type: entity
+  id: FittedLever
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.55, 0.03, 0.02]
+      colorC: [0.55, 0.03, 0.02]
+  - type: MachineControl
+    id: lever
+    kind: Lever
+    pivot: [0.0, 0.0, 0.5]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.0, 0.075, 0.6]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.06
+    min: -20
+    max: 35
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: lever
+    map: [{ at: 0.0, level: 0.0 }, { at: 1.0, level: 1.5 }]
+
+- type: entity
+  id: FittedLamp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: lamp
+    pivot: [0.0, 0.0, 0.51]
+    onColor: [0.1, 1.0, 0.15]

@@ -119,7 +119,7 @@ public sealed class BuildServerSystem : EntitySystem
             // Here it has landed already; it falls where people see it.
             var at = ev.Made.Get<TransformComponent>().Position;
             double ground = Ground(at.ToFloat(), Fall) ?? at.Y;
-            AddComponent(ev.Made, new ItemPlacementComponent { Kind = PlacementKind.Floor, Slot = string.Empty, Position = at, Ground = ground, Revision = 1 });
+            if (ev.Made.Has<ItemComponent>()) AddComponent(ev.Made, new ItemPlacementComponent { Kind = PlacementKind.Floor, Slot = string.Empty, Position = at, Ground = ground, Revision = 1 });
             ev.Made.Get<TransformComponent>().Position = at with { Y = ground };
         }
         _entities.RegisterReplicated(ev.Made);
