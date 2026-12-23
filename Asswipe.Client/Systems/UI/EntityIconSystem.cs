@@ -116,7 +116,9 @@ public sealed unsafe class EntityIconSystem : EntitySystem
 
     private void Add(List<IconTriangle> into, EntityPrototype bp, Matrix4x4 place)
     {
-        string? path = Get<LoadMeshComponent>(bp)?.MeshPath;
+        var mesh = Get<LoadMeshComponent>(bp);
+        string? path = mesh?.MeshPath;
+        if (mesh is { } own) place = Matrix4x4.CreateTranslation(own.Offset) * place;
         // A weapon item carries no mesh of its own: its combat weapon has the model. A plain item is a box.
         if (string.IsNullOrEmpty(path) && Get<WeaponItemComponent>(bp) is { } weapon)
             path = Proto.TryIndex<Shared.Prototypes.Combat.WeaponDefinitionPrototype>(weapon.Weapon)?.Model;
@@ -152,13 +154,16 @@ public sealed unsafe class EntityIconSystem : EntitySystem
         var positions = new List<Vector3>();
         var indices = new List<int>();
         var slots = new List<int>();
+        bool skinned = false;
+        for (uint m = 0; m < scene->MNumMeshes; m++) skinned |= scene->MMeshes[m]->MNumBones > 0;
         for (uint m = 0; m < scene->MNumMeshes; m++)
         {
             Mesh* mesh = scene->MMeshes[m];
             int first = positions.Count;
+            var node = skinned ? Matrix4x4.Identity : SceneNodes.GlobalOf(scene, m);
             for (uint v = 0; v < mesh->MNumVertices; v++)
             {
-                positions.Add(mesh->MVertices[v] * unit);
+                positions.Add(Vector3.Transform(mesh->MVertices[v], node) * unit);
                 // The second UV map's U is the material slot (V was flipped on import, U was not).
                 slots.Add(mesh->MTextureCoords[1] != null ? (int)MathF.Round(mesh->MTextureCoords[1][v].X) : 0);
             }

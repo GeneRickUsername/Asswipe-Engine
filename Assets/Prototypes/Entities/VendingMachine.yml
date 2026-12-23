@@ -103,7 +103,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.1, 0.1]
   - type: LoadMesh
-    meshPath: "Assets/Models/lever_handle.obj"
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
   - type: Material
     slots:
     - type: Plastic

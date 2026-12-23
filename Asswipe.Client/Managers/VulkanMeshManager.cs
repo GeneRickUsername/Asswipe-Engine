@@ -65,19 +65,21 @@ public class VulkanMeshManager : EngineClass, IDisposable
         return _nextMeshId++;
     }
 
-    public uint GetOrLoadMesh(string path)
+    /// <param name="offset">Moves a static mesh (m), for a model whose origin isn't where the entity's is.</param>
+    public uint GetOrLoadMesh(string path, Vector3 offset = default)
     {
-        if (_pathToId.TryGetValue(path, out uint id))
+        string key = offset == default ? path : $"{path}@{offset.X:R},{offset.Y:R},{offset.Z:R}";
+        if (_pathToId.TryGetValue(key, out uint id))
         {
             _loadedMeshes[id].AddRef();
             return id;
         }
 
-        VulkanMeshAsset meshAsset = LoadMeshFromFile(path);
+        VulkanMeshAsset meshAsset = LoadMeshFromFile(path, offset);
         uint newId = GetNextMeshId();
 
         _loadedMeshes[newId] = meshAsset;
-        _pathToId[path] = newId;
+        _pathToId[key] = newId;
 
         return newId;
     }
@@ -112,7 +114,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         LogInfo($"Queued Mesh ID {meshId} for deferred disposal on tick {_deletionQueue.CurrentFrameIndex}.");
     }
 
-    private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath)
+    private unsafe VulkanMeshAsset LoadMeshFromFile(string filePath, Vector3 offset)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Mesh not found: '{filePath}'");
@@ -180,7 +182,10 @@ public class VulkanMeshManager : EngineClass, IDisposable
         }
         else
         {
+            PlaceParts(scene, parts, vertices);
             SceneUnits.ScaleVertices(vertices, SceneUnits.MetresPerUnit(scene));
+            if (offset != default)
+                for (int i = 0; i < vertices.Length; i++) vertices[i].Position += offset;
         }
 
         _assimp.FreeScene(scene);
@@ -202,6 +207,30 @@ public class VulkanMeshManager : EngineClass, IDisposable
             // Kept for BodyDamageSystem, which paints hits into the body's damage texture through these triangles' UV0.
             SkinSourceIndices = skeletonData != null ? indices.ToArray() : null
         };
+    }
+
+    /// <summary>Puts each part of a static model where its node has it.</summary>
+    private static unsafe void PlaceParts(Scene* scene, List<IntPtr> parts, Vertex[] vertices)
+    {
+        int first = 0;
+        foreach (var part in parts)
+        {
+            uint index = 0;
+            while (index < scene->MNumMeshes && (IntPtr)scene->MMeshes[index] != part) index++;
+            int end = first + (int)((Mesh*)part)->MNumVertices;
+            var place = SceneNodes.GlobalOf(scene, index);
+            if (!place.IsIdentity)
+            {
+                var turn = SceneNodes.ForNormals(place);
+                for (int i = first; i < end; i++)
+                {
+                    vertices[i].Position = Vector3.Transform(vertices[i].Position, place);
+                    var normal = Vector3.TransformNormal(vertices[i].Normal, turn);
+                    if (normal.LengthSquared() > 0f) vertices[i].Normal = Vector3.Normalize(normal);
+                }
+            }
+            first = end;
+        }
     }
 
     /// <summary>
@@ -283,7 +312,7 @@ public class VulkanMeshManager : EngineClass, IDisposable
         foreach (var (_, (index, invBind)) in skeletonData.BoneInfo)
             offsets[index] = invBind;
 
-        Matrix4x4 meshNodeGlobal = FindMeshNodeGlobal(scene->MRootNode, meshIndex: 0, Matrix4x4.Identity) ?? Matrix4x4.Identity;
+        Matrix4x4 meshNodeGlobal = SceneNodes.GlobalOf(scene, meshIndex: 0);
         var convention = SkinBindSpace.Bake(vertices, meshNodeGlobal, skeletonData.RootNode.Transformation, offsets);
         if (convention == SkinBindSpace.OffsetConvention.SceneSpace)
             LogInfo($"'{filePath}': bone offsets are scene-space; baked the mesh node transform into the bind pose.");
@@ -319,21 +348,6 @@ public class VulkanMeshManager : EngineClass, IDisposable
             return null;
         }
         return Walk(node, null);
-    }
-
-    /// <summary>Global (scene root to node, row-vector) transform of the first node that references <paramref name="meshIndex"/>.</summary>
-    private static unsafe Matrix4x4? FindMeshNodeGlobal(Node* node, uint meshIndex, Matrix4x4 parentGlobal)
-    {
-        Matrix4x4 global = Matrix4x4.Transpose(node->MTransformation) * parentGlobal;
-        for (uint i = 0; i < node->MNumMeshes; i++)
-            if (node->MMeshes[i] == meshIndex) return global;
-
-        for (uint i = 0; i < node->MNumChildren; i++)
-        {
-            var found = FindMeshNodeGlobal(node->MChildren[i], meshIndex, global);
-            if (found.HasValue) return found;
-        }
-        return null;
     }
 
     private static unsafe AssimpNodeData ReadNodeHierarchy(Node* node)
