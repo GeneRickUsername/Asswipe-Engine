@@ -1,169 +1,273 @@
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Context;
 using Asswipe.Client.Engine;
-using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Admin;
-using Asswipe.Shared.Network.Messages;
-using LiteNetLib;
-using Asswipe.Client.Systems.Editor;
-using Asswipe.Client.Systems.Machines;
+using Asswipe.Client.Systems.Spawning;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Systems.UI.Screens;
-using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
-using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Maps;
 using Silk.NET.Input;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.UI;
 
+public enum SpawnTab : byte { Things, Parts, Levels }
+
 /// <summary>
-/// The entity spawn menu (F7 or <c>spawnmenu</c>): every entity prototype with its icon, searchable. Picking one closes
-/// the menu; each left click then puts one in the world, until right click or Escape. Admins only: on a server the
-/// server does the spawning.
+/// The spawn menu (F7 or <c>spawnmenu</c>), the same one in the running game and in the Map Editor: things, parts of maps, and
+/// levels to stamp (<see cref="SpawnLevelsSystem"/>). Picking a thing or a part closes the menu; each left click then puts one on
+/// the surface under the mouse, until right click or Escape. Where it goes is up to <see cref="Target"/>. Admins only.
 /// </summary>
 public sealed class SpawnMenuSystem : EntitySystem
 {
     [Dependency] private UiScreenSystem _screens = default!;
     [Dependency] private DevConsoleSystem _console = default!;
-    [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private AdminSystem _admin = default!;
+    [Dependency] private LiveSpawnSystem _live = default!;
+    [Dependency] private SpawnSurfaceSystem _surface = default!;
+    [Dependency] private SpawnLevelsSystem _levels = default!;
+    [Dependency] private StampOutlineSystem _outline = default!;
 
-    private const string Screen = "SpawnMenu";
+    private const string Screen = "SpawnMenu", Body = "SpawnMenuBody";
     private const int Columns = 8, Rows = 5;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -74; // after input has written this frame's intents, before combat reads them
 
-    private static readonly QueryDescription Widgets = new QueryDescription().WithAll<WidgetComponent>();
-    private static readonly QueryDescription Players = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
-
     private readonly List<Entity> _cells = new();
-    private Entity _root = Entity.Null, _search, _status;
-    private string _filter = string.Empty, _placing = string.Empty;
-    private int _page;
+    private Entity _body = Entity.Null, _search, _status, _grid, _page, _levelsPage;
+    private string _filter = string.Empty;
+    private int _at;
+    private string _thing = string.Empty;
+    private SpawnPartPrototype? _part;
+
+    /// <summary>Where what is picked goes. An editor puts itself here while it is open.</summary>
+    public ISpawnTarget Target { get => _target ?? _live; set => _target = value; }
+    private ISpawnTarget? _target;
+
+    /// <summary>The screen an editor shows the menu in. In the game the menu is a screen itself.</summary>
+    public string? Host { get; private set; }
+
+    public SpawnTab Tab { get; private set; }
+    public bool IsOpen => _body.IsAlive();
+    /// <summary>Something was picked, and clicks put it down.</summary>
+    public bool Placing => _thing.Length > 0 || _part != null || _levels.Placing;
+    /// <summary>It used the Escape or the right click of this frame.</summary>
+    public bool Took { get; private set; }
+    /// <summary>Where the next one would go.</summary>
+    public SpawnSpot? Spot { get; private set; }
+    public string Said { get; private set; } = string.Empty;
 
     public override void RegisterSystem() =>
-        _console.Commands.Register("spawnmenu", "spawnmenu", "Open or close the entity spawn menu (also F7).", _ => Toggle());
+        _console.Commands.Register("spawnmenu", "spawnmenu", "Open or close the spawn menu (also F7).", _ => Toggle());
 
-    private void Toggle()
+    /// <summary>An editor takes the menu into its own screen, and gets what is picked.</summary>
+    public void Enter(string screen, ISpawnTarget target)
     {
-        if (_screens.CurrentScreen == Screen) _screens.Show(string.Empty);
-        else if (_admin.IsAdmin) _screens.Show(Screen);
+        Leave();
+        (Host, _target) = (screen, target);
+    }
+
+    public void Leave()
+    {
+        Close();
+        Stop();
+        (Host, _target) = (null, null);
+    }
+
+    public void Toggle()
+    {
+        if (IsOpen) Close();
+        else if (_admin.IsAdmin) Open();
         else LogWarning("The spawn menu is for admins.");
+    }
+
+    public void Open(SpawnTab? tab = null)
+    {
+        if (tab is { } wanted) Tab = wanted;
+        if (IsOpen) { Turn(Tab); return; }
+        Stop();
+        if (Host != null)
+        {
+            if (_screens.CurrentScreen != Host || !_screens.CurrentRoot.IsAlive()) return;
+            _body = Proto.SpawnWidget(Body, parent: _screens.CurrentRoot);
+        }
+        else
+        {
+            if (!_screens.Show(Screen)) return;
+            _body = Proto.FindWidget(_screens.CurrentRoot, "SpawnBody");
+        }
+        Attach();
+    }
+
+    public void Close()
+    {
+        if (Host == null && _screens.CurrentScreen == Screen) _screens.Show(string.Empty);
+        else if (_body.IsAlive()) Proto.DespawnWidget(_body);
+        _body = Entity.Null;
+        _cells.Clear();
+        _outline.Hide();
+    }
+
+    /// <summary>Stops putting things down.</summary>
+    public void Stop()
+    {
+        (_thing, _part, Spot) = (string.Empty, null, null);
+        _levels.Stop();
+        _outline.Hide();
+    }
+
+    public void PickThing(string prototype)
+    {
+        Close();
+        (_thing, _part) = (prototype, null);
+        Say($"Placing '{prototype}': left click to put one down, right click or Escape to stop.");
+    }
+
+    public void PickPart(SpawnPartPrototype part)
+    {
+        Close();
+        (_thing, _part) = (string.Empty, part);
+        Say($"Placing a {part.Title.ToLowerInvariant()}: left click to put one down, right click or Escape to stop.");
+    }
+
+    private void Say(string text)
+    {
+        Said = text;
+        if (text.Length > 0) LogInfo(text);
+    }
+
+    private void Attach()
+    {
+        _search = Proto.FindWidget(_body, "SpawnSearch");
+        _status = Proto.FindWidget(_body, "SpawnStatus");
+        _grid = Proto.FindWidget(_body, "SpawnGrid");
+        _page = Proto.FindWidget(_body, "SpawnGridPage");
+        _levelsPage = Proto.FindWidget(_body, "SpawnLevelsPage");
+        _cells.Clear();
+        for (int i = 0; i < Columns * Rows; i++)
+        {
+            var cell = Proto.SpawnWidget("SpawnCell", parent: _grid);
+            cell.Get<WidgetRectComponent>().Position = new Vector2(100 * (i % Columns), 100 * (i / Columns));
+            _cells.Add(cell);
+        }
+        _levels.Attach(_levelsPage);
+        Turn(Tab);
+    }
+
+    private void Turn(SpawnTab tab)
+    {
+        (Tab, _at) = (tab, 0);
+        if (!IsOpen) return;
+        _page.Get<WidgetComponent>().Visible = tab != SpawnTab.Levels;
+        _levelsPage.Get<WidgetComponent>().Visible = tab == SpawnTab.Levels;
+        if (tab != SpawnTab.Levels) _outline.Hide();
+        foreach (var (name, of) in new[] { ("TabThings", SpawnTab.Things), ("TabParts", SpawnTab.Parts), ("TabLevels", SpawnTab.Levels) })
+            if (Proto.FindWidget(_body, name) is var button && button.IsAlive() && button.Has<WidgetTextComponent>())
+                button.Get<WidgetTextComponent>().Color = of == tab ? new Vector4(1f, 0.78f, 0.25f, 1f) : new Vector4(0.8f, 0.8f, 0.84f, 1f);
     }
 
     [Event]
     public void OnClick(ref WidgetClickedEvent ev)
     {
-        if (ev.Action == "spawn:close") _screens.Show(string.Empty);
-        else if (ev.Action == "spawn:prev") _page--;
-        else if (ev.Action == "spawn:next") _page++;
-        else if (ev.Action == "spawn:cell")
+        switch (ev.Action)
         {
-            int i = _cells.IndexOf(ev.Widget);
-            if (i < 0 || !ev.Widget.Has<WidgetImageComponent>()) return;
-            _placing = ev.Widget.Get<WidgetImageComponent>().Icon;
-            if (_placing.Length == 0) return;
-            _screens.Show(string.Empty);
-            LogInfo($"Placing '{_placing}': left click to put one down, right click or Escape to stop.");
+            case "spawn:close": Close(); break;
+            case "spawn:prev": _at--; break;
+            case "spawn:next": _at++; break;
+            case "spawn:tab-things": Turn(SpawnTab.Things); break;
+            case "spawn:tab-parts": Turn(SpawnTab.Parts); break;
+            case "spawn:tab-levels": Turn(SpawnTab.Levels); break;
+            case "spawn:cell":
+                int i = _cells.IndexOf(ev.Widget);
+                if (i < 0 || !ev.Widget.Has<WidgetImageComponent>()) return;
+                string id = ev.Widget.Get<WidgetImageComponent>().Icon;
+                if (Tab == SpawnTab.Things && id.Length > 0) PickThing(id);
+                else if (Parts().ElementAtOrDefault(_at * _cells.Count + i) is { } part) PickPart(part);
+                break;
         }
     }
+
+    private List<SpawnPartPrototype> Parts() => Proto.EnumeratePrototypes<SpawnPartPrototype>()
+        .Where(p => p.Title.Contains(_filter, StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Place).ToList();
+
+    /// <summary>What can be spawned as it is. Parts of maps have a tab of their own.</summary>
+    private List<string> Things() => Proto.EntityPrototypeIds.Where(id => id.Contains(_filter, StringComparison.OrdinalIgnoreCase) && !MapOnly(id)).Order().ToList();
+
+    public bool MapOnly(string id) => Proto.TryGetEntityPrototype(id) is { } p && p.Components.Keys.Any(k => MapOnlyComponents.Contains(k));
+
+    private static readonly HashSet<string> MapOnlyComponents = new(StringComparer.OrdinalIgnoreCase) { "MapInfo", "MapBrush", "LaneTrack", "FreeRoamZone", "SpawnPoint", "LevelStamp", "SolarBody" };
 
     public override void Update(float deltaTime)
     {
+        Took = false;
+        if (_live.Answer is { } answer) { Say(answer); _levels.Say(answer); _live.Answer = null; }
         if (Input.IsKeyPressedRaw(Key.F7) && !Input.IsKeyboardCapturedByUi) Toggle();
-        if (_screens.CurrentScreen == Screen)
+        if (_body != Entity.Null && !_body.IsAlive()) Close(); // its screen went away
+        if (IsOpen)
         {
-            if (Input.IsKeyPressedRaw(Key.Escape) && !Input.IsKeyboardCapturedByUi) _screens.Show(string.Empty);
+            if (Input.IsKeyPressedRaw(Key.Escape) && !Input.IsKeyboardCapturedByUi) { Took = true; Close(); }
+            else if (Tab == SpawnTab.Levels)
+            {
+                _levels.Refresh(Target);
+                if (_levels.Placing) Close();
+            }
             else Refresh();
         }
-        else if (_placing.Length > 0) Place();
-    }
-
-    private Entity Find(string name)
-    {
-        var found = Entity.Null;
-        Core.World.Query(in Widgets, (Entity e) => { if (e.Get<WidgetComponent>().Name == name) found = e; });
-        return found;
+        else if (Placing) Place();
     }
 
     private void Refresh()
     {
-        if (_root != _screens.CurrentRoot)
-        {
-            _root = _screens.CurrentRoot;
-            _placing = string.Empty;
-            _cells.Clear();
-            var grid = Find("SpawnGrid");
-            _search = Find("SpawnSearch");
-            _status = Find("SpawnStatus");
-            if (grid == Entity.Null) return;
-            for (int i = 0; i < Columns * Rows; i++)
-            {
-                var cell = Proto.SpawnWidget("SpawnCell", parent: grid);
-                cell.Get<WidgetRectComponent>().Position = new Vector2(100 * (i % Columns), 100 * (i / Columns));
-                _cells.Add(cell);
-            }
-        }
-        if (_cells.Count == 0) return;
-
-        string filter = _search != Entity.Null && _search.IsAlive() ? _search.Get<WidgetTextComponent>().Text ?? string.Empty : string.Empty;
-        if (filter != _filter) (_filter, _page) = (filter, 0);
-        var ids = Proto.EntityPrototypeIds.Where(p => p.Contains(_filter, StringComparison.OrdinalIgnoreCase)).Order().ToList();
-        int pages = Math.Max(1, (ids.Count + _cells.Count - 1) / _cells.Count);
-        _page = Math.Clamp(_page, 0, pages - 1);
-
+        string filter = _search.IsAlive() ? _search.Get<WidgetTextComponent>().Text ?? string.Empty : string.Empty;
+        if (filter != _filter) (_filter, _at) = (filter, 0);
+        var shown = Tab == SpawnTab.Parts ? Parts().Select(p => (Icon: p.Entity, p.Title)).ToList() : Things().Select(id => (Icon: id, Title: id)).ToList();
+        int pages = Math.Max(1, (shown.Count + _cells.Count - 1) / _cells.Count);
+        _at = Math.Clamp(_at, 0, pages - 1);
         for (int i = 0; i < _cells.Count; i++)
         {
-            int at = _page * _cells.Count + i;
-            string id = at < ids.Count ? ids[at] : string.Empty;
-            _cells[i].Get<WidgetComponent>().Visible = id.Length > 0;
-            _cells[i].Get<WidgetImageComponent>().Icon = id;
-            _cells[i].Get<WidgetTextComponent>().Text = id.Length > 13 ? id[..12] + "." : id;
+            int at = _at * _cells.Count + i;
+            var (icon, title) = at < shown.Count ? shown[at] : (string.Empty, string.Empty);
+            _cells[i].Get<WidgetComponent>().Visible = title.Length > 0;
+            _cells[i].Get<WidgetImageComponent>().Icon = icon;
+            _cells[i].Get<WidgetTextComponent>().Text = title.Length > 13 ? title[..12] + "." : title;
         }
-        if (_status != Entity.Null && _status.IsAlive())
-            _status.Get<WidgetTextComponent>().Text = $"{ids.Count} entities, page {_page + 1} of {pages}";
+        if (_status.IsAlive()) _status.Get<WidgetTextComponent>().Text = $"{shown.Count} {(Tab == SpawnTab.Parts ? "parts" : "things")}, page {_at + 1} of {pages}";
     }
 
     private void Place()
     {
-        var player = Entity.Null;
-        Core.World.Query(in Players, (Entity e) => { if (e.Get<CombatMovementComponent>().PlayerControlled) player = e; });
         // The click that places must not also swing.
-        if (player != Entity.Null && player.Has<CombatActionComponent>())
+        if (_live.Player is var player && player != Entity.Null && player.Has<CombatActionComponent>())
         {
             ref var intent = ref player.Get<CombatActionComponent>().Intent;
             intent.Attack = false; intent.AttackHeld = false; intent.Heavy = false; intent.Throw = false; intent.Block = false;
         }
-
-        if (Input.IsKeyPressedRaw(Key.Escape) || Input.IsMouseButtonPressed(MouseButton.Right)) { _placing = string.Empty; return; }
-        if (!Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseCapturedByUi || Input.IsGameplayBlockedByUi) return;
-        if (!EditorViewport.TryMouseRay(out var origin, out var direction)) return;
-
-        // Onto the floor the player stands on (else y = 0).
-        double floor = player != Entity.Null ? player.Get<TransformComponent>().Position.Y : 0.0;
-        double t = Math.Abs(direction.Y) > 1e-4f ? (floor - origin.Y) / direction.Y : -1.0;
-        if (t <= 0.0 || t > 200.0) return;
-        if (_network.IsConnected)
+        if (Input.IsKeyPressedRaw(Key.Escape) && !Input.IsKeyboardCapturedByUi || Input.IsMouseButtonPressed(MouseButton.Right) && !Input.IsMouseCapturedByUi) { Took = true; Stop(); return; }
+        if (Input.IsMouseCapturedByUi || Host == null && Input.IsGameplayBlockedByUi) return;
+        if (!_surface.TryMouse(Target.Floor, out var spot)) { Spot = null; _outline.Hide(); return; }
+        Spot = spot;
+        bool click = Input.IsMouseButtonPressed(MouseButton.Left);
+        if (_levels.Placing)
         {
-            if (_network.Connection.ServerPeer is { } peer)
-                Core.NetworkMessageManager.SendMessage(peer, new AdminSpawnMessage
-                {
-                    Prototype = _placing, X = (float)(origin.X + direction.X * t), Y = (float)floor, Z = (float)(origin.Z + direction.Z * t)
-                }, DeliveryMethod.ReliableOrdered);
+            _levels.At(spot, click, Target);
+            if (!_levels.Placing) Stop();
             return;
         }
-        var point = new List<object> { origin.X + direction.X * t, floor, origin.Z + direction.Z * t };
+        _outline.Show(spot);
+        if (click) PutHere(spot);
+    }
 
-        var entity = Core.SpawnFromPrototype(_placing, new Dictionary<Type, Dictionary<string, object>>
-        {
-            [typeof(TransformComponent)] = new() { ["position"] = point }
-        });
-        if (entity == Entity.Null || !entity.IsAlive()) { _placing = string.Empty; return; }
-        if (entity.Has<TransformComponent>() && !entity.Has<TransformDirtyComponent>()) entity.Add(new TransformDirtyComponent());
+    /// <summary>Puts one of what is picked somewhere.</summary>
+    public bool PutHere(in SpawnSpot spot)
+    {
+        bool done = _part != null ? Target.Put(_part, spot, out string said) : Target.Put(_thing, spot, out said);
+        Say(said);
+        if (!done) Stop();
+        return done;
     }
 }

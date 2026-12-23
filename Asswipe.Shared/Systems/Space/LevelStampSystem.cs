@@ -132,22 +132,37 @@ public sealed class LevelStampSystem : EntitySystem
     {
         var what = stamp.Get<LevelStampComponent>();
         (slot, at, turn) = (0, default, Quaternion.Identity);
-        if (!TryLevel(what.Level, out _, out hull, out error) || !TryStart(what, stamp, hull, out slot, out at, out turn, out error)) return false;
+        if (!TryLevel(what.Level, out _, out hull, out error) || !TryStart(what, Stands(stamp), hull, out slot, out at, out turn, out error)) return false;
         if (!what.Moves || TryRails(what, slot, at, turn, stamp.Get<LevelStampStateComponent>().Since, out var rails, out error) is false) return error.Length == 0;
         if (rails is { } railed && _rails.MotionOf(railed, slot, Vector3.Zero) is { } motion)
             (at, turn) = (_spaces.Map.Middle(slot) + motion.Position, new SpacePose(default, motion.Rotation).TurnFloat);
         return true;
     }
 
+    private static TransformComponent? Stands(Entity stamp) => stamp.Has<TransformComponent>() ? stamp.Get<TransformComponent>() : null;
+
+    /// <summary>Where a stamp that isn't made yet would begin.</summary>
+    /// <param name="path">The way it goes from there, as it lies in that space now. Empty when it is locked or only drifts.</param>
+    public bool TryPreview(in LevelStampComponent what, in TransformComponent stands, int points, List<Vector3D<double>> path, out int slot, out Vector3D<double> at, out Quaternion turn, out ShipHull hull, out string error)
+    {
+        path.Clear();
+        (slot, at, turn) = (0, default, Quaternion.Identity);
+        if (!TryLevel(what.Level, out _, out hull, out error) || !TryStart(what, stands, hull, out slot, out at, out turn, out error)) return false;
+        if (!what.Moves) return true;
+        _bodies.TrySky(out _, out double now, out _);
+        if (!TryRails(what, slot, at, turn, now, out var rails, out error)) return false;
+        if (rails is { } goes) _rails.Trace(goes, slot, points, path);
+        return true;
+    }
+
     /// <summary>Where a stamp begins. Something counted from a star has no ground, and lies in the map's own space.</summary>
-    private bool TryStart(in LevelStampComponent what, Entity stamp, in ShipHull hull, out int slot, out Vector3D<double> at, out Quaternion turn, out string error)
+    private bool TryStart(in LevelStampComponent what, TransformComponent? stands, in ShipHull hull, out int slot, out Vector3D<double> at, out Quaternion turn, out string error)
     {
         (slot, at, turn, error) = (0, default, Quaternion.Identity, string.Empty);
         var leans = MapMath.Euler(new Vector3(-what.Pitch, -what.Heading, what.Roll));
         if (what.On.Length == 0)
         {
-            if (!stamp.Has<TransformComponent>()) { error = "It says neither a body nor a place."; return false; }
-            var t = stamp.Get<TransformComponent>();
+            if (stands is not { } t) { error = "It says neither a body nor a place."; return false; }
             (slot, at, turn) = (_spaces.SlotAt(t.Position), t.Position, Quaternion.Normalize(t.Rotation * leans));
             return true;
         }
@@ -303,7 +318,7 @@ public sealed class LevelStampSystem : EntitySystem
         if (chain.SkipLast(1).Contains(what.Level, StringComparer.OrdinalIgnoreCase)) return Fail("A level can't contain itself.", out error);
         if (chain.Length > Rules.StampDepth + 1) return Fail($"Stamps go at most {Rules.StampDepth} levels deep.", out error);
         if (what.On.Length > 0) _bodies.Open(what.On);
-        if (!TryLevel(what.Level, out var level, out var hull, out error) || !TryStart(what, stamp, hull, out int slot, out var at, out var turn, out error)) return Fail(error, out error);
+        if (!TryLevel(what.Level, out var level, out var hull, out error) || !TryStart(what, Stands(stamp), hull, out int slot, out var at, out var turn, out error)) return Fail(error, out error);
 
         bool ship = level.Settings is { } settings && Proto.Has<ShipComponent>(settings);
         if (!what.Moves && !ship)

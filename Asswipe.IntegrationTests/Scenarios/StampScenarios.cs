@@ -6,7 +6,10 @@ using Asswipe.Client.Graphics;
 using Asswipe.Client.Systems;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine;
+using Asswipe.Client.Systems.Spawning;
+using Asswipe.Client.Systems.UI;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Shared.Prototypes.Maps;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
@@ -112,6 +115,40 @@ public static class StampScenarios
         bool gone = made != Entity.Null && stamps.Remove(made, out error);
         for (int i = 0; i < 3; i++) yield return null;
         Report.Check("remove", gone && Count(id) == 0, $"{error} {Count(id)} left");
+
+        // The menu does the same: a part, a thing, and a level sent round the planet.
+        var menu = Sys<SpawnMenuSystem>();
+        var levels = Sys<SpawnLevelsSystem>();
+        menu.Open(SpawnTab.Parts);
+        for (int i = 0; i < 2; i++) yield return null;
+        bool open = menu.IsOpen;
+        var upright = new SpawnSpot(new Vector3D<double>(6, 0, 6), Quaternion.Identity);
+        menu.PickPart(ScenarioApp.C.PrototypeManager.TryIndex<SpawnPartPrototype>("Wall")!);
+        bool put = menu.Placing && !menu.IsOpen && menu.PutHere(upright);
+        menu.PickThing("Battery");
+        put &= menu.PutHere(upright);
+        menu.Stop();
+        int walls = 0, batteries = 0;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<SpawnedFromComponent, TransformComponent>(), (ref SpawnedFromComponent from, ref TransformComponent t) =>
+        {
+            if ((t.Position - upright.At).Length > 3) return;
+            if (from.Prototype == "MapWall" && Math.Abs(t.Position.Y - 2) < 0.01) walls++;
+            if (from.Prototype == "Battery") batteries++;
+        });
+        Report.Check("menu.places", open && put && walls == 1 && batteries == 1, $"open {open}, {walls} walls, {batteries} batteries, {menu.Said}");
+
+        menu.Open(SpawnTab.Levels);
+        for (int i = 0; i < 2; i++) yield return null;
+        int rows = levels.Form.Rows.Count;
+        (levels.Form.What.Level, levels.Form.What.On, levels.Form.What.Height) = ("Station", "Home", 400);
+        levels.Handle("stamp:round", menu.Target);
+        int before = stamps.All().Count;
+        levels.Handle("stamp:make", menu.Target);
+        for (int i = 0; i < 2; i++) yield return null;
+        var sent = stamps.All()[^1];
+        Report.Check("menu.stamps", rows > 6 && stamps.All().Count == before + 1 && sent.Get<LevelStampComponent>() is { Moves: true, Height: 400 } && Math.Abs(sent.Get<LevelStampComponent>().Velocity.X - 161.1f) < 1f && Sys<StampOutlineSystem>().Lines > 0,
+            $"{rows} rows, {stamps.All().Count} stamps, {sent.Get<LevelStampComponent>().Velocity.X} m/s, {Sys<StampOutlineSystem>().Lines} lines drawn");
+        menu.Close();
 
         // Loading again leaves nothing of the stamps behind.
         sp.Leave();

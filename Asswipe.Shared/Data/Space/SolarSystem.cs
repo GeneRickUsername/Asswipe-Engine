@@ -96,6 +96,10 @@ public sealed class SolarSystem
         Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitY, (longitude + 90.0) * Degree)
         * Quaternion<double>.CreateFromAxisAngle(Vector3D<double>.UnitX, (90.0 - latitude) * Degree);
 
+    /// <summary>The other way: where on a body a direction from its middle points (degrees).</summary>
+    public static (double Latitude, double Longitude) Coordinates(in Vector3D<double> way) =>
+        (Math.Asin(Math.Clamp(way.Y, -1.0, 1.0)) / Degree, Math.IEEERemainder(Math.Atan2(way.X, way.Z) / Degree - 90.0, 360.0));
+
     // ------------------------------------------------------------------ levels: a map, its planet, the sun
 
     /// <summary>A point of a map that lies over a body.</summary>

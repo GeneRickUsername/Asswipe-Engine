@@ -95,6 +95,19 @@ public sealed class SolarBodySystem : EntitySystem
         return found;
     }
 
+    /// <summary>The body whose ground a point is over, and where over it: degrees, and metres over its radius.</summary>
+    public bool TryCoordinates(in Vector3D<double> point, out string body, out double latitude, out double longitude, out double height)
+    {
+        (latitude, longitude, height) = (0.0, 0.0, 0.0);
+        if (!TryPlanet(_spaces.SlotAt(point), out body, out var frame)) return false;
+        var from = frame.In(point);
+        double far = from.Length;
+        if (far < 1.0) return false;
+        (latitude, longitude) = SolarSystem.Coordinates(from / far);
+        height = far - PlanetOf(body).Get<PlanetComponent>().Radius;
+        return true;
+    }
+
     /// <summary>What stands for a moon whose ground isn't there yet.</summary>
     public Entity MarkerOf(string body)
     {

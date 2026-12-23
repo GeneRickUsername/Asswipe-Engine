@@ -285,7 +285,10 @@ public sealed class EditorViewport
         return true;
     }
 
-    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction)
+    public static bool TryMouseRay(out Vector3D<double> origin, out Vector3 direction) => TryRay(Input.MousePosition, out origin, out direction);
+
+    /// <summary>The ray through a pixel.</summary>
+    public static bool TryRay(Vector2 pixel, out Vector3D<double> origin, out Vector3 direction)
     {
         origin = default;
         direction = default;
@@ -293,8 +296,8 @@ public sealed class EditorViewport
         if (size.X <= 0 || size.Y <= 0 || !Matrix4x4.Invert(RenderFrameContext.ViewProjectionMatrix, out var inverse))
             return false;
 
-        float x = 2f * Input.MousePosition.X / size.X - 1f;
-        float y = 2f * Input.MousePosition.Y / size.Y - 1f;
+        float x = 2f * pixel.X / size.X - 1f;
+        float y = 2f * pixel.Y / size.Y - 1f;
         // Reversed Z (CameraSystem): depth 1 is the near plane, 0 the far plane.
         Vector4 near = Vector4.Transform(new Vector4(x, y, 1f, 1f), inverse);
         Vector4 far = Vector4.Transform(new Vector4(x, y, 0f, 1f), inverse);

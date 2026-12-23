@@ -59,6 +59,23 @@ public sealed class RailsSystem : EntitySystem
         return new ShipMotion(was.Offset - middle, was.Turn, (next.Offset - was.Offset) / Step, turning, Vector3.Zero);
     }
 
+    /// <summary>The seconds of a path that never comes back that are worth drawing.</summary>
+    private const double OpenPath = 3600.0;
+
+    /// <summary>The path something on rails goes round its body, as it lies in the space around it now.</summary>
+    public void Trace(in RailsComponent rails, int around, int points, List<Vector3D<double>> path)
+    {
+        path.Clear();
+        if (!rails.Orbits || !_bodies.TrySky(out var system, out double time, out _) || !_bodies.TryPlanet(around, out string home, out var frame)) return;
+        int from = system.IndexOf(home), to = system.IndexOf(rails.Body);
+        if (from < 0 || to < 0) return;
+        var toPlanet = Quaternion<double>.Conjugate(system.Turned(from, time));
+        var middle = system.Between(from, to, time);
+        var orbit = rails.Orbit;
+        double period = double.IsFinite(orbit.Period) ? orbit.Period : OpenPath;
+        for (int i = 0; i <= points; i++) path.Add(frame.Out(Vector3D.Transform(middle + orbit.At(rails.Since + period * i / points).Position, toPlanet)));
+    }
+
     private static SpacePose At(SolarSystem system, in RailsComponent rails, int from, int to, in PlanetFrame frame, double time, Vector3 spin)
     {
         // Into the axes of the planet, which turn with it, and from there to where it lies.

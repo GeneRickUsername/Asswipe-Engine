@@ -83,7 +83,7 @@ public sealed class MapSystem : EntitySystem
         return true;
     }
 
-    public void Load(MapDocument doc, string mapId, bool mapInit)
+    public List<Entity> Load(MapDocument doc, string mapId, bool mapInit)
     {
         Unload();
         Current = doc;
@@ -94,7 +94,22 @@ public sealed class MapSystem : EntitySystem
         var ev = new MapLoadedEvent(mapId, doc);
         EventBus.Send(ref ev);
         LogInfo($"Loaded map '{mapId}' ({spawned.Count} of {doc.Entities.Count} entities).");
+        return spawned;
     }
+
+    /// <summary>Spawns one more entity of the current map, as loading it would have. Nothing in it comes to life.</summary>
+    public Entity SpawnEntry(MapEntity entry)
+    {
+        var e = Proto.SpawnMapEntity(entry);
+        if (e == Entity.Null || !e.IsAlive()) { LogWarning($"Map '{CurrentMapId}': entity {entry.Uid} has unknown prototype '{entry.Proto}'."); return Entity.Null; }
+        if (e.Has<TransformComponent>() && !e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
+        Tag(e, CurrentMapId, entry.Uid);
+        EntitySpawned?.Invoke(e);
+        return e;
+    }
+
+    /// <summary>What must outlive the map, such as what an editor's ghost holds. Null keeps nothing.</summary>
+    public Predicate<Entity>? Keeps;
 
     /// <summary>Despawns every entity of the current map, characters spawned on it included, and whatever was dropped or built there.</summary>
     public void Unload()
@@ -103,7 +118,7 @@ public sealed class MapSystem : EntitySystem
         Core.World.Query(in MapEntities, (Entity e) => _scratch.Add(e));
         Core.World.Query(in Made, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
-            if (Core.World.IsAlive(e)) DespawnEntity(e);
+            if (Core.World.IsAlive(e) && Keeps?.Invoke(e) != true) DespawnEntity(e);
         var ev = new MapUnloadedEvent(CurrentMapId);
         Current = null;
         CurrentMapId = string.Empty;

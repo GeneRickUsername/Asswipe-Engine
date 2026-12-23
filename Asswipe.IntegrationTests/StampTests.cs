@@ -55,7 +55,25 @@ public sealed class StampTests(StampRun fixture) : IClassFixture<StampRun>
 
     [Fact] public void StampsAreMadeAndRemoved() { _run.Assert("make"); _run.Assert("falls"); _run.Assert("itself"); _run.Assert("remove"); _run.Assert("occupied"); }
 
+    [Fact] public void TheMenuDoesTheSame() { _run.Assert("menu.places"); _run.Assert("menu.stamps"); }
+
     [Fact] public void LeavingCleansEverything() => _run.Assert("reload");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}
+
+/// <summary>Where on a body something is, there and back.</summary>
+public sealed class CoordinateTests
+{
+    [Theory]
+    [InlineData(-30, -90)]
+    [InlineData(12.5, 170)]
+    [InlineData(80, -3)]
+    public void ComeBackFromADirection(double latitude, double longitude)
+    {
+        var way = Vector3D.Transform(Vector3D<double>.UnitY, SolarSystem.Level(latitude, longitude));
+        var (lat, lon) = SolarSystem.Coordinates(way);
+        Assert.Equal(latitude, lat, 6);
+        Assert.Equal(longitude, lon, 6);
+    }
 }
