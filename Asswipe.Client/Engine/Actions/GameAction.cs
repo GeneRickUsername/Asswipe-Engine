@@ -62,6 +62,10 @@ public enum GameAction
     MuteVoice,
     /// <summary>The next channel of the comm unit you wear; after the last it is off.</summary>
     CommChannel,
+
+    // Interface
+    /// <summary>Opens and closes the panel with what one's character is good at.</summary>
+    CharacterPanel,
 }
 
 
