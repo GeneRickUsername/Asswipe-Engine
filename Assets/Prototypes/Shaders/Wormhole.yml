@@ -1,5 +1,5 @@
 # The far side of a wormhole (WormholePass): the six views around its far mouth get lit, and then every pixel of the near mouth
-# follows its ray through into them.
+# follows its ray through into them, and those around it follow theirs past it.
 - type: shader
   id: wormhole_light
   vertexShaderPath: Assets/Shaders/deferred_lighting.vert

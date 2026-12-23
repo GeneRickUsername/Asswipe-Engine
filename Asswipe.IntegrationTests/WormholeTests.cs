@@ -277,6 +277,10 @@ public sealed class WormholePlayTests(WormholeRun fixture) : IClassFixture<Wormh
 
     [Fact] public void InTheThroatBothSidesAreSeen() => fixture.Run.Assert("inside");
 
+    [Fact] public void LightIsBentAroundAMouth() => fixture.Run.Assert("bent");
+
+    [Fact] public void LightGoesAroundTheThroatToTheBackOfThePlayer() => fixture.Run.Assert("around");
+
     [Fact] public void ClosingPutsWhoeverIsInItOut() { fixture.Run.Assert("close"); fixture.Run.Assert("out"); }
 
     [Fact] public void AFallingBodyGoesThroughWhole() => fixture.Run.Assert("fall");

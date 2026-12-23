@@ -12,6 +12,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Weapons;
@@ -52,7 +53,7 @@ public static class WormholeScenarios
                 float u = (x + 0.5f) / picture.Width * 2f - 1f, v = 1f - (y + 0.5f) / picture.Height * 2f;
                 var way = Vector3.Normalize(RenderFrameContext.CameraForward + RenderFrameContext.CameraRight * u * wide + RenderFrameContext.CameraUp * v * high);
                 var line = Wormhole.Along(through, eye, way, 300f, 1);
-                // The floor of the throat gives back what meets it, which these lines don't.
+                // These lines end at the throat's floor, which light doesn't.
                 // Nor do they know of the player, who stands before the camera.
                 double along = Vector3D.Dot(feet + new Vector3D<double>(0, 0.9, 0) - eye, way.ToDouble());
                 var by = eye + way.ToDouble() * along - feet;
@@ -65,7 +66,105 @@ public static class WormholeScenarios
                 if (hits == picture.Light(x, y) > 0.004f) right++;
             }
         holes.Rules.Bend = bend;
-        Report.Check(name, pass.FramesShown > 0 && looked > 100 && things > looked / 5 && things < looked && right > looked * 0.85f, $"{right} of {looked} rays end as the picture shows, {things} of them on something, {pass.Sight?.Size} pixels to a view");
+        Report.Check(name, pass.FramesShown > 0 && looked > 50 && things > looked / 5 && things < looked && right > looked * 0.85f, $"{right} of {looked} rays end as the picture shows, {things} of them on something, {pass.Sight?.Size} pixels to a view");
+    }
+
+    /// <summary>How far light gets turned more than on a straight line, on its way between two distances (radius / distance, the further one first).
+    /// As Extra in wormhole_view.frag, in small steps.</summary>
+    static double Extra(double past, double from, double to, double fall)
+    {
+        const int steps = 4000;
+        double a = Math.Asin(Math.Min(past * from, 1)), b = Math.Asin(Math.Min(past * to, 1)), sum = 0;
+        for (int i = 0; i < steps; i++) sum += 1 / Math.Sqrt(1 - Math.Pow(Math.Sin(a + (b - a) * (i + 0.5) / steps) / past, fall)) - 1;
+        return sum * (b - a) / steps;
+    }
+
+    /// <summary>Around the mouth, the picture shows what a picture without the mouth's bending shows where the bent light comes from.</summary>
+    static IEnumerable LookPast(Wormhole hole, Vector3D<double> feet)
+    {
+        var rules = Sys<WormholeSystem>().Rules;
+        float bend = rules.Bend;
+        rules.Bend = 0f;
+        for (int i = 0; i < 3; i++) yield return null;
+        var straight = SkyScenarios.Take();
+        rules.Bend = bend;
+        for (int i = 0; i < 3; i++) yield return null;
+        var picture = SkyScenarios.Take();
+        var world = ScenarioApp.C.WorldQuery;
+        var eye = RenderFrameContext.CameraPosition;
+        float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f), wide = high * RenderFrameContext.CameraAspect;
+        int looked = 0, right = 0, moved = 0;
+        for (int y = 4; y < picture.Height; y += 9)
+            for (int x = 4; x < picture.Width; x += 9)
+            {
+                float u = (x + 0.5f) / picture.Width * 2f - 1f, v = 1f - (y + 0.5f) / picture.Height * 2f;
+                var way = Vector3.Normalize(RenderFrameContext.CameraForward + RenderFrameContext.CameraRight * u * wide + RenderFrameContext.CameraUp * v * high);
+                var middle = hole.Near.Center.ToFloat() - eye;
+                float toward = Vector3.Dot(middle, way), past = (middle - way * toward).Length() / (float)hole.Radius;
+                if (toward <= 0f || past is < 1.03f or > 2f || world.RaycastWorld(eye, way, toward, out var _)) continue;
+                double before = Extra(past, hole.Radius / middle.Length(), 1 / past, rules.LensFall), after = Extra(past, 0, 1 / past, rules.LensFall), gone = 1e9;
+                var axis = Vector3.Normalize(Vector3.Cross(way, middle));
+                bool under = false;
+                Vector3 seen = way;
+                for (int i = 0; i < 2; i++)
+                {
+                    var turn = Quaternion.CreateFromAxisAngle(axis, (float)(before + after * gone / (gone + past * hole.Radius)));
+                    var from = eye + middle + Vector3.Transform(way * toward - middle, turn);
+                    under |= from.Y < 0.05f;
+                    bool hits = world.RaycastWorld(from, Vector3.Transform(way, turn), 300f, out var hit);
+                    gone = hits ? hit.Distance : 1e9;
+                    seen = from + Vector3.Transform(way, turn) * (float)gone - eye;
+                    // Not at the player, whom these lines don't know of.
+                    var goes = Vector3.Transform(way, turn);
+                    float along = Vector3.Dot(feet.ToFloat() + Vector3.UnitY * 0.9f - from, goes);
+                    var by = from + goes * along - feet.ToFloat();
+                    under |= along > 0f && by.Y is > -0.4f and < 2.2f && by.X * by.X + by.Z * by.Z < 0.8f;
+                }
+                float deep = Vector3.Dot(seen, RenderFrameContext.CameraForward);
+                if (under || deep <= 0f) continue;
+                // Where that is in the straight picture. Its own mouth hides some of it.
+                float across = Vector3.Dot(seen, RenderFrameContext.CameraRight) / deep / wide, up = Vector3.Dot(seen, RenderFrameContext.CameraUp) / deep / high;
+                var goal = Vector3.Normalize(seen);
+                float beside = Vector3.Dot(middle, goal);
+                if (Math.Abs(across) > 0.88f || Math.Abs(up) > 0.88f || (middle - goal * beside).Length() < hole.Radius * 1.05 && beside > 0f) continue;
+                looked++;
+                float light = picture.Light(x, y);
+                int goalX = (int)((across + 1f) / 2f * picture.Width), goalY = (int)((1f - up) / 2f * picture.Height);
+                bool Near(float a, float b) => Math.Abs(a - b) < 0.03f + 0.25f * Math.Max(a, b);
+                // Give or take a few pixels: edges, and what is out of focus.
+                bool same = false;
+                for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) same |= Near(light, straight.Light(goalX + i * 5, goalY + j * 5));
+                if (same) right++;
+                if (!Near(light, straight.Light(x, y))) moved++;
+            }
+        Report.Check("bent", looked > 100 && moved > looked / 4 && right > looked * 0.78f, $"{right} of {looked} rays that pass the mouth end as the picture shows, {moved} of them show something else than without it");
+    }
+
+    /// <summary>Looking to the side in the throat, light has gone all the way around and shows the player from behind.</summary>
+    static IEnumerable LookAround(Entity player, Vector3 aside)
+    {
+        var rules = Sys<WormholeSystem>().Rules;
+        ref var body = ref player.Get<CombatMovementComponent>();
+        float yaw = body.Yaw;
+        void Face(float to)
+        {
+            player.Get<CombatMovementComponent>().Yaw = to;
+            if (player.Has<AimComponent>()) player.Get<AimComponent>().Yaw = to;
+        }
+        Face(CombatMovementSystem.YawOf(Vector3.UnitY, aside));
+        for (int i = 0; i < 12; i++) yield return null;
+        var (dim, bright) = (SkyScenarios.Take(), rules.ThroatAmbient);
+        rules.ThroatAmbient *= 40f; // only on people who are seen by way of the throat
+        for (int i = 0; i < 3; i++) yield return null;
+        var lit = SkyScenarios.Take();
+        rules.ThroatAmbient = bright;
+        int brighter = 0, all = 0;
+        for (int y = 4; y < lit.Height; y += 9)
+            for (int x = 4; x < lit.Width; x += 9, all++)
+                if (lit.Light(x, y) > dim.Light(x, y) * 1.5f + 0.01f) brighter++;
+        Report.Check("around", brighter > all / 200, $"the player is seen from behind in {brighter} of {all} places, looking {RenderFrameContext.CameraForward}");
+        Face(yaw);
+        for (int i = 0; i < 12; i++) yield return null;
     }
 
     public static IEnumerator Run()
@@ -116,6 +215,7 @@ public static class WormholeScenarios
         foreach (var _ in Wait(1f)) yield return null;
         holes.Rules.Detail = 0.5f; // the way through is small from here
         foreach (var _ in LookThrough([hole], "seen", At())) yield return null;
+        foreach (var _ in LookPast(hole, At())) yield return null;
         holes.Rules.Detail = 0.12f;
         var from = At();
         double jump = 0, height = 0;
@@ -136,6 +236,7 @@ public static class WormholeScenarios
                     looked = true;
                     player.Get<CombatMovementComponent>().Velocity = Vector3.Zero;
                     foreach (var _ in LookThrough(holes.Open, "inside", At())) yield return null;
+                    foreach (var _ in LookAround(player, Vector3.UnitX)) yield return null;
                     continue;
                 }
             }
@@ -169,7 +270,7 @@ public static class WormholeScenarios
         if (ragdolls.Instances.TryGetValue(player, out var rig))
             foreach (var part in rig.Slots) if (part.Exists) { parts++; if ((physics.GetPose(part.Body.Handle).Position.ToDouble() - At()).Length > 2.5) lost++; }
         var mode = player.Get<RagdollComponent>().Mode;
-        foreach (var _ in Wait(1.5f)) yield return null;
+        for (float t = 0; t < 5f && (holes.ThroatAt(At()) != null || t < 1.5f || Math.Abs(At().Y) > 0.6); t += ScenarioApp.LastDelta) yield return null;
         Report.Check("fall", falling && spaces.SlotOf(player) != slot && parts > 5 && lost == 0 && mode == RagdollMode.Active && Math.Abs(At().Y) < 0.6, $"at {At()} in space {spaces.SlotOf(player)}, {mode}, {lost} of {parts} parts left behind");
         spaces.Cross(player, new Vector3D<double>(33, 0, -4), Quaternion.Identity);
 

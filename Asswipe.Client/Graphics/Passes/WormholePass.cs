@@ -17,23 +17,24 @@ public readonly record struct FarLight(Vector3 Place, float Kind, Vector3 Direct
 /// <param name="SkyUp">The sky straight up, at the horizon and below it.</param>
 public readonly record struct WormholeViews(Vector3D<double> From, IReadOnlyList<FarLight> Lights, Vector3 Ambient, Vector3 SkyUp, Vector3 SkyLevel, Vector3 SkyDown);
 
-/// <summary>How a throat's floor and what lies far around it look (WormholeRulesPrototype).</summary>
-public readonly record struct ThroatLook(float FadeAfter, float FloorShine, Vector3 FloorGlow, float FloorLines);
+/// <summary>How a wormhole bends light around it (WormholeRulesPrototype).</summary>
+public readonly record struct WormholeLens(float Bend, float Fall, float Radii, float FadeAfter);
 
 /// <summary>What is seen through a mouth this frame, or from inside a throat.</summary>
 /// <param name="Hole">From the camera's side.</param>
 /// <param name="Size">Pixels along one view.</param>
-/// <param name="Bend">How much the rim bends light (radians).</param>
 /// <param name="Inside">The camera is in the throat.</param>
-/// <param name="Eye">Where in the throat the camera is, or where the second views are taken from when it is outside.</param>
-/// <param name="Views">From the far mouth's middle, or closer to where the camera would come out. From inside the throat the same for the
-/// near mouth comes second; from outside, the throat itself does while someone is in it.</param>
-public readonly record struct WormholeSight(Wormhole Hole, int Size, float Bend, bool Inside, ThroatPlace Eye, ThroatLook Look, IReadOnlyList<WormholeViews> Views);
+/// <param name="Eye">Where in the throat the camera is, or where the throat's views are taken from when it is outside.</param>
+/// <param name="Aside">From inside, how far to the left and to the right of the camera those views are taken from (m).</param>
+/// <param name="Views">First from the far mouth's middle, or closer to where the camera would come out. Then the near side: from the camera, or
+/// from inside the throat as for the far mouth. While someone is in the throat, that comes last: once from outside, and from inside from the
+/// left and from the right, for light that comes back around to where it was.</param>
+public readonly record struct WormholeSight(Wormhole Hole, int Size, bool Inside, ThroatPlace Eye, double Aside, WormholeLens Lens, IReadOnlyList<WormholeViews> Views);
 
 /// <summary>
 /// Shows the other side of a wormhole (wormhole_light.frag, wormhole_view.frag): the far space is drawn into six views around a
-/// point in the far mouth, which get lit, and then every pixel of the near mouth follows its ray through into them. Inside the
-/// throat both sides are drawn so.
+/// point in the far mouth, which get lit, and then every pixel of the near mouth follows its ray through into them. The near side is
+/// drawn so too, for the light that the mouth bends into the picture from outside of it.
 /// </summary>
 public sealed unsafe class WormholePass : EngineClass, IDisposable
 {
@@ -43,7 +44,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
 
-    public const int Faces = 6, MostViews = 2, MostSize = 512, MostLights = 16;
+    public const int Faces = 6, MostViews = 4, MostSize = 512, MostLights = 16;
     private const float Near = 0.05f, Far = 5000f;
     /// <summary>A little wider than a right angle, so that the views overlap.</summary>
     private const float Wide = 1.02f;
@@ -67,15 +68,22 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         public fixed float Lights[MostLights * 16];
     }
 
+    [System.Runtime.CompilerServices.InlineArray(MostViews)]
+    private struct GpuAllViews
+    {
+        private GpuViews _first;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct GpuHole
     {
-        public GpuViews First, Second;
-        public Vector4 Near, NearFacing, FarFacing, Far, NearFrom, Forward, Right, Up, Throat, Eye, FloorLook, FloorShine;
+        public GpuAllViews Views;
+        public Vector4 Near, NearFacing, FarFacing, Far, NearFrom, Forward, Right, Up, Throat, Eye, Lens;
     }
 
     private VulkanRenderTarget? _rt0, _rt1, _rt2, _lit;
     private VulkanDepthTarget? _depth;
+    private StorageImage? _before;
     private VulkanBuffer _holes = null!;
     private Sampler _smooth;
     private DescriptorPool _pool;
@@ -144,19 +152,21 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         Look(cmd, 0, 0, whole.Width, whole.Height);
     }
 
-    /// <summary>Fills the near mouth in the lit picture, where nothing is in front of it. Outside any rendering pass, while the picture can be
+    /// <summary>Fills the near mouth in the lit picture, where nothing is in front of it, and bends what is around it. Outside any rendering pass, while the picture can be
     /// drawn to and the depth be read.</summary>
     public void Show(CommandBuffer cmd, uint frame)
     {
         if (Sight == null || _set.Handle == 0) return;
         var picture = Attachment(_deferred.HdrTarget.ImageView, ImageLayout.ColorAttachmentOptimal) with { LoadOp = AttachmentLoadOp.Load };
-        // What the lighting pass wrote has to be there first.
-        MemoryBarrier written = new()
-        {
-            SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.ColorAttachmentWriteBit,
-            DstAccessMask = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit
-        };
-        _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, 1, &written, 0, null, 0, null);
+        // The picture as it was before, to bend.
+        var before = _before!;
+        _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal);
+        before.Move(cmd, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
+        ImageSubresourceLayers layer = new(ImageAspectFlags.ColorBit, 0, 0, 1);
+        ImageCopy copy = new() { SrcSubresource = layer, DstSubresource = layer, Extent = new Extent3D(before.Width, before.Height, 1) };
+        _vulkan.Vk.CmdCopyImage(cmd, _deferred.HdrTarget.Image, ImageLayout.TransferSrcOptimal, before.Image, ImageLayout.TransferDstOptimal, 1, &copy);
+        before.Move(cmd, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
+        _deferred.HdrTarget.Move(cmd, ImageLayout.TransferSrcOptimal, ImageLayout.ColorAttachmentOptimal);
         RenderingInfo info = new()
         {
             SType = StructureType.RenderingInfo, RenderArea = new Rect2D { Extent = _vulkan.PrimaryTarget.Swapchain.Extent }, LayerCount = 1, ColorAttachmentCount = 1, PColorAttachments = &picture
@@ -198,20 +208,18 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         static Vector4 Turned(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
         var hole = sight.Hole;
         GpuHole gpu = default;
-        gpu.First = Of(sight.Views[0], sight.Size, shadows);
-        if (sight.Views.Count > 1) gpu.Second = Of(sight.Views[1], sight.Size, shadows);
+        for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.Size, shadows);
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
         gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.Eye).ToFloat(), (float)hole.Radius);
-        gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Bend);
-        if (sight.Views.Count > 1) gpu.NearFrom = new Vector4((hole.Near.Center - sight.Views[1].From).ToFloat(), 0f);
+        gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), 0f);
+        gpu.NearFrom = new Vector4((hole.Near.Center - sight.Views[1].From).ToFloat(), (float)WormholeThroat.Sunk(hole));
         (gpu.NearFacing, gpu.FarFacing) = (Turned(hole.Near.Facing), Turned(hole.Far.Facing));
         gpu.Forward = new Vector4(RenderFrameContext.CameraForward, RenderFrameContext.CameraNear);
         gpu.Right = new Vector4(RenderFrameContext.CameraRight * high * RenderFrameContext.CameraAspect, RenderFrameContext.CameraFar);
         gpu.Up = new Vector4(RenderFrameContext.CameraUp * high, exposure);
-        gpu.Throat = new Vector4((float)hole.Length, sight.Inside ? 1f : 0f, !sight.Inside && sight.Views.Count > 1 ? 1f : 0f, sight.Look.FadeAfter);
+        gpu.Throat = new Vector4((float)hole.Length, sight.Inside ? 1f : 0f, sight.Views.Count > 2 ? (float)WormholeThroat.Sunk(hole) : -1f, (float)sight.Aside);
         gpu.Eye = new Vector4((float)sight.Eye.Side, (float)sight.Eye.Up, (float)sight.Eye.Depth, hole.Flipped ? -1f : 1f);
-        gpu.FloorLook = new Vector4(sight.Look.FloorGlow, MathF.Max(sight.Look.FloorLines, 0.01f));
-        gpu.FloorShine = new Vector4(sight.Look.FloorShine, (float)WormholeThroat.Sunk(hole), 0f, 0f);
+        gpu.Lens = new Vector4(sight.Lens.Bend, sight.Lens.Fall, sight.Lens.Radii, sight.Lens.FadeAfter);
         _holes.GetMappedSpan<GpuHole>()[(int)(frame % _regions)] = gpu;
     }
 
@@ -261,7 +269,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
             };
             if (vk.CreateSampler(device, &smooth, null, out _smooth) != Result.Success) throw new Exception("[WormholePass] Failed to create the sampler.");
             DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
-            sizes[0] = new() { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 7 };
+            sizes[0] = new() { Type = DescriptorType.CombinedImageSampler, DescriptorCount = 8 };
             sizes[1] = new() { Type = DescriptorType.StorageBuffer, DescriptorCount = 1 };
             DescriptorPoolCreateInfo pool = new() { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 2, PPoolSizes = sizes };
             if (vk.CreateDescriptorPool(device, &pool, null, out _pool) != Result.Success) throw new Exception("[WormholePass] Failed to create the descriptor pool.");
@@ -278,6 +286,9 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
             // The window has another size now. Nothing that was drawn with the old one is still under way.
             vk.DeviceWaitIdle(device);
             Bind(6, _sceneDepth = _deferred.DepthTarget.ImageView, _deferred.GBufferSampler);
+            _before?.Dispose();
+            _before = new StorageImage(_vulkan, _deferred.HdrTarget.Extent, DeferredRenderPass.HdrFormat);
+            Bind(8, _before.ImageView, _smooth);
         }
         return true;
     }
@@ -291,7 +302,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
 
     public void Dispose()
     {
-        foreach (var target in (VulkanRenderTarget?[])[_rt0, _rt1, _rt2, _lit, _depth]) target?.Dispose();
+        foreach (var target in (VulkanRenderTarget?[])[_rt0, _rt1, _rt2, _lit, _depth, _before]) target?.Dispose();
         if (_smooth.Handle != 0) _vulkan.Vk.DestroySampler(_vulkan.Device, _smooth, null);
         if (_pool.Handle != 0) _vulkan.Vk.DestroyDescriptorPool(_vulkan.Device, _pool, null);
         _holes?.Dispose();

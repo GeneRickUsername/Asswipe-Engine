@@ -39,12 +39,15 @@ public sealed class WormholeSightSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _pass.Sight = null;
-        var camera = RenderFrameContext.CameraPosition.ToDouble();
+        var camera = RenderFrameContext.Eye;
         if (_wormholes.ThroatAt(camera) is { } around)
         {
             var eye = WormholeThroat.At(around, camera);
-            int full = SizeOf(1.0);
-            _pass.Sight = new WormholeSight(around, full, 0f, true, eye, Look, [ViewsFrom(CaptureInside(around, camera)), ViewsFrom(CaptureInside(around.Back, camera))]);
+            // Light that has been all the way around meets the player from behind, so that is where they have to be looked at from.
+            double aside = WormholeThroat.AroundLength(around) / 4.0;
+            List<WormholeViews> both = [ViewsFrom(CaptureInside(around, camera)), ViewsFrom(CaptureInside(around.Back, camera))];
+            if (Peopled(around)) both.AddRange([Throat(around, eye with { Side = eye.Side - aside }), Throat(around, eye with { Side = eye.Side + aside })]);
+            _pass.Sight = new WormholeSight(around, SizeOf(1.0), true, eye, aside, Lens, both);
             return;
         }
         Wormhole? seen = null;
@@ -54,25 +57,25 @@ public sealed class WormholeSightSystem : EntitySystem
             if (_spaces.SlotAt(hole.Near.Center) != _spaces.SlotAt(camera)) continue;
             var to = hole.Near.Center - camera;
             double wide = hole.Radius / Math.Max(to.Length, 1e-3);
-            // Not out of the picture, nor too small to make anything out, nor from inside.
-            if (wide * _wormholes.Rules.SeenRadii < 1.0 || wide >= 1.0 || wide <= widest || !InPicture(to / to.Length, wide)) continue;
+            // Not too far out of the picture to bend anything in it, nor too small to make anything out, nor from inside.
+            if (wide * _wormholes.Rules.SeenRadii < 1.0 || wide >= 1.0 || wide <= widest || !InPicture(to / to.Length, Math.Min(1.0, wide * Math.Max(1f, _wormholes.Rules.LensRadii)))) continue;
             (seen, widest) = (hole, wide);
         }
         if (seen is not { } through) return;
-        // Light that passes a long way off gets bent the most. Right at the mouth there is nothing left to bend.
-        float bend = _wormholes.Rules.Bend * MathF.PI / 180f * (float)(1.0 - widest);
-        List<WormholeViews> views = [ViewsFrom(CaptureOf(through, camera, _wormholes.Rules.CaptureHeight))];
+        List<WormholeViews> views = [ViewsFrom(CaptureOf(through, camera, _wormholes.Rules.CaptureHeight)), ViewsFrom(camera)];
         ThroatPlace from = default;
         if (through.HasThroat && Peopled(through))
         {
             // From before its near end, on the camera's side of it, so that everyone in it is ahead.
             from = WormholeThroat.At(through, WormholeThroat.Into(through, camera, out _)) with { Up = _wormholes.Rules.CameraHeight, Depth = -1.0 };
-            views.Add(ViewsFrom(WormholeThroat.PointAt(through, from)) with { Ambient = _wormholes.Rules.ThroatAmbient });
+            views.Add(Throat(through, from));
         }
-        _pass.Sight = new WormholeSight(through, SizeOf(widest), bend, false, from, Look, views);
+        _pass.Sight = new WormholeSight(through, SizeOf(widest), false, from, 0.0, Lens, views);
     }
 
-    private ThroatLook Look => _wormholes.Rules is var rules ? new ThroatLook(rules.FadeAfter, rules.FloorShine, rules.FloorGlow, rules.FloorLines) : default;
+    private WormholeLens Lens => _wormholes.Rules is var rules ? new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter) : default;
+
+    private WormholeViews Throat(in Wormhole hole, in ThroatPlace from) => ViewsFrom(WormholeThroat.PointAt(hole, from)) with { Ambient = _wormholes.Rules.ThroatAmbient };
 
     /// <summary>Pixels along a view, for a mouth that is <paramref name="wide"/> against its distance.</summary>
     private int SizeOf(double wide)

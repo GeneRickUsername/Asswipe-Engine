@@ -43,7 +43,7 @@
   - type: WormholePart
     pair: Blue
     radius: 3
-    throat: 4   # metres to walk between the two mouths
+    throat: 6   # metres to walk between the two mouths
     offset: [0.0, 0.0, -4.5]
 
 - type: entity
@@ -88,7 +88,7 @@
   - type: WormholePart
     pair: Amber
     radius: 3
-    throat: 4   # metres to walk between the two mouths
+    throat: 6   # metres to walk between the two mouths
     offset: [0.0, 0.0, -4.5]
 
 # One mouth without a machine, for maps. Two with the same pair are always open.
@@ -117,7 +117,7 @@
       colorB: [0.02, 0.03, 0.08]
       colorC: [0.02, 0.03, 0.08]
 
-# The space inside a wormhole (WormholeMachineSystem): its floor, which WormholePass draws, and a lamp at each end. It is as long and wide
+# The space inside a wormhole (WormholeMachineSystem): its floor, which nobody sees, and a lamp at each end. It is as long and wide
 # as the wormhole needs.
 - type: entity
   id: WormholeThroat
