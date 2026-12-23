@@ -6,6 +6,7 @@ using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Pipelines.Shaders;
+using Asswipe.Client.Systems.MeshSetup;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes;
@@ -90,7 +91,9 @@ public sealed partial class PlanetSystem : EntitySystem
             {
                 $"Planet_{entity.Id}_ErodedHeight.hdr",
                 "TerrainInstanceSSBO",
-                "GlobalBiomeSSBO"
+                "GlobalBiomeSSBO",
+                MaterialLoadSystem.GroundDetailResource,
+                MaterialLoadSystem.GroundNormalHeightResource
             }
         };
 

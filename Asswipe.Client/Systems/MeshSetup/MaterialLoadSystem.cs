@@ -17,8 +17,13 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     [Dependency] private VulkanTextureManager _texture = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private GBufferRenderPass _gbuffer = default!;
+    [Dependency] private VulkanMaterialManager _material = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+
+    /// <summary>Resource names that stand for the generated planet ground texture arrays.</summary>
+    public const string GroundDetailResource = "GroundDetailArray";
+    public const string GroundNormalHeightResource = "GroundNormalHeightArray";
 
     public override void RegisterSystem() { }
 
@@ -43,6 +48,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
         foreach (var path in matComp.ResourcePaths)
         {
             if (string.IsNullOrEmpty(path)) continue;
+
+            // Built-in texture arrays are generated in memory, not loaded from a path
+            if (path is GroundDetailResource or GroundNormalHeightResource)
+                continue;
 
             // Skip disk checks for SSBOs or buffers since they are GPU memory objects, not files
             if (path.Contains("SSBO", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".ssbo", StringComparison.OrdinalIgnoreCase))
@@ -129,8 +138,18 @@ public sealed partial class MaterialLoadSystem : EntitySystem
 
             if (vkType == DescriptorType.CombinedImageSampler)
             {
-                uint texID = _texture.GetOrLoad(path);
-                var texAsset = _texture.Get(texID)!;
+                VulkanTextureAsset texAsset;
+                if (path is GroundDetailResource or GroundNormalHeightResource)
+                {
+                    _material.EnsureGroundTextures();
+                    texAsset = _texture.GetTexture(path == GroundDetailResource
+                        ? _material.GroundDetailArrayId
+                        : _material.GroundNormalHeightArrayId)!;
+                }
+                else
+                {
+                    texAsset = _texture.Get(_texture.GetOrLoad(path))!;
+                }
 
                 imageInfos[validWrites] = new DescriptorImageInfo
                 {
