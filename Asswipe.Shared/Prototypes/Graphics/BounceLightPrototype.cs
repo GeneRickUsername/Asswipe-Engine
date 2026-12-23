@@ -36,4 +36,10 @@ public sealed class BounceLightPrototype : IPrototype
     /// <summary>How far (m) light is traced again round a wall that is built or broken, past the range of a lamp that changed, and round
     /// something that moves.</summary>
     public float WallReach = 10f, LampReach = 4f, MoverReach = 3f;
+
+    /// <summary>A wormhole that turns a ray by less than this (radians) leaves it straight, which saves a second ray.</summary>
+    public float LeastBend = 0.1f;
+    /// <summary>How far (m) from a mouth light is traced again when a wormhole opens or closes, or when something changes this near its other
+    /// side.</summary>
+    public float MouthReach = 15f;
 }

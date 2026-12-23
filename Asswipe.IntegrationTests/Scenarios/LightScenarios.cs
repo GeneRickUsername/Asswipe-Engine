@@ -1,3 +1,5 @@
+using Asswipe.Shared.Data.Wormholes;
+using Asswipe.Shared.Components.Wormholes;
 using System.Collections;
 using System.Numerics;
 using Arch.Core;
@@ -78,6 +80,23 @@ public static class LightScenarios
         lamp.Get<LightComponent>().Intensity = 0f;
         for (int i = 0; i < 3; i++) yield return null;
         foreach (var _ in Read(west, r => dark = r)) yield return null;
+
+        // A wormhole from the dark room to right below a lamp that is on lets its light in, and none any more once it is closed. The light
+        // from before fades for a while yet, so what counts is what is left after it.
+        Entity other = Entity.Null;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<LightComponent, TransformComponent>(), (Entity e, ref LightComponent light) => { if (light.LightType != LightType.Directional && light.Intensity > 0f) other = e; });
+        (float Light, float Sky) joined = default, closed = default;
+        if (other != Entity.Null)
+        {
+            var under = other.Get<TransformComponent>().Position - new Silk.NET.Maths.Vector3D<double>(0, 1.4, 0);
+            var mouth = ScenarioApp.C.World.Create(new WormholeMouthComponent(new Wormhole(new WormholeEnd((west + new Vector3(0, 0, 1.3f)).ToDouble(), Quaternion.Identity), new WormholeEnd(under, Quaternion.Identity), 0.7)));
+            for (int i = 0; i < 3; i++) yield return null;
+            foreach (var _ in Read(west, r => joined = r)) yield return null;
+            ScenarioApp.C.World.Destroy(mouth);
+            for (int i = 0; i < 3; i++) yield return null;
+            foreach (var _ in Read(west, r => closed = r)) yield return null;
+        }
+        Report.Check("mouth", joined.Light > closed.Light * 1.5f && closed.Light >= 0f, $"{joined.Light} with a wormhole, {closed.Light} after it");
 
         // Once all is done, only what is next to the player, who moves, is traced again.
         foreach (var _ in Settle()) yield return null;

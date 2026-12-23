@@ -76,6 +76,9 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     public float Effort { get; set; } = 1f;
     public ProbeCache Cache { get; private set; } = null!;
     public ProbeTable Table { get; } = new();
+    private readonly MouthTable _mouths = new();
+    private readonly List<MouthLight> _through = [];
+    private WormholeLens _lens;
     public VulkanBuffer Probes { get; private set; } = null!;
     public VulkanBuffer Entries { get; private set; } = null!;
     public VulkanBuffer Places { get; private set; } = null!;
@@ -87,7 +90,7 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     private readonly Dictionary<int, Vector3> _eyes = new();
     private readonly List<ProbeChunk> _taken = [];
     private readonly HashSet<uint> _once = [];
-    private VulkanBuffer _entriesStaging = null!, _marks = null!, _jobs = null!;
+    private VulkanBuffer _entriesStaging = null!, _marks = null!, _jobs = null!, _mouthSets = null!;
     private ComputeProgram _program = null!;
     private Asked[] _asked = [];
     private double _time;
@@ -111,18 +114,20 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
         _marks = _buffers.CreateBuffer(frames * Marks * sizeof(uint), BufferUsageFlags.StorageBufferBit, host);
         _jobs = _buffers.CreateBuffer((ulong)(frames * MostJobs * sizeof(Job)), BufferUsageFlags.StorageBufferBit, host);
         _marks.GetMappedSpan<uint>()[..(int)(frames * Marks)].Clear();
+        _mouthSets = _buffers.CreateBuffer((ulong)(frames * MouthTable.Size), BufferUsageFlags.StorageBufferBit, host);
 
         var cmd = _buffers.BeginSingleTimeCommands();
         foreach (var buffer in new[] { Trust, Entries, Places }) _vulkan.Vk.CmdFillBuffer(cmd, buffer.Handle, 0, Vk.WholeSize, 0);
         _buffers.EndSingleTimeCommands(cmd);
 
         const DescriptorType storage = DescriptorType.StorageBuffer, image = DescriptorType.CombinedImageSampler;
-        _program = new ComputeProgram(_vulkan, frames, (uint)sizeof(MarkPush), DescriptorType.AccelerationStructureKhr, storage, DescriptorType.UniformBuffer, storage, storage, storage, storage, storage, storage, image, image, storage);
+        _program = new ComputeProgram(_vulkan, frames, (uint)sizeof(MarkPush), DescriptorType.AccelerationStructureKhr, storage, DescriptorType.UniformBuffer, storage, storage, storage, storage, storage, storage, image, image, storage, storage);
         _program.Bind(1, _buffers.LightBuffer, _buffers.LightBufferSize);
         _program.Bind(2, _buffers.CountsBuffer, _buffers.CountsBufferSize > 0 ? _buffers.CountsBufferSize : (ulong)sizeof(LightCounts));
         VulkanBuffer[] rest = [Probes, Entries, Places, Trust, _marks, _jobs];
         for (uint i = 0; i < rest.Length; i++) _program.Bind(3 + i, rest[i].Handle);
         _program.Bind(11, _ray.Hits.Buffer.Handle);
+        _program.Bind(12, _mouthSets.Handle);
         _program.Load(TraceShader);
         _program.Load(MarkShader);
     }
@@ -148,6 +153,14 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     {
         _sights.Clear();
         _sights.AddRange(sights.Take(ProbeTable.Frames));
+    }
+
+    /// <summary>Which wormholes light can go through this frame, the nearest first.</summary>
+    public void Bend(IReadOnlyList<MouthLight> mouths, in WormholeLens lens)
+    {
+        _through.Clear();
+        _through.AddRange(mouths);
+        _lens = lens;
     }
 
     /// <summary>Has the light at a place worked out, seen or not (tests, console).</summary>
@@ -290,11 +303,12 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
             };
             Cache.Traced(chunk);
         }
+        _mouths.Write(_mouthSets.GetMappedSpan<byte>().Slice((int)region * MouthTable.Size, MouthTable.Size), _through, _lens, Rules.LeastBend);
         _program.Bind(region, 0, _ray.Tlas.Handle);
         _program.Run(cmd, region, TraceShader, new TracePush
         {
             JobsAt = (int)region * MostJobs, Jobs = _taken.Count, MarksAt = (int)region * Marks + PixelMarks, Marks = LightMarks,
-            Look = new Vector4(Rules.Albedo, Rules.Farthest, Rules.Buried, 0f), Sun = new Vector4(sky.SunShare, 0f),
+            Look = new Vector4(Rules.Albedo, Rules.Farthest, Rules.Buried, BitConverter.UInt32BitsToSingle(region)), Sun = new Vector4(sky.SunShare, 0f),
         }, (uint)_taken.Count);
         Traced += _taken.Count;
     }
@@ -309,6 +323,6 @@ public sealed unsafe class BounceLightPass : EngineClass, IDisposable
     public void Dispose()
     {
         _program?.Dispose();
-        foreach (var buffer in new[] { Probes, Entries, Places, Trust, _entriesStaging, _marks, _jobs }) buffer?.Dispose();
+        foreach (var buffer in new[] { Probes, Entries, Places, Trust, _entriesStaging, _marks, _jobs, _mouthSets }) buffer?.Dispose();
     }
 }

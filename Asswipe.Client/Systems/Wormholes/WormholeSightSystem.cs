@@ -5,11 +5,8 @@ using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
-using Asswipe.Shared.Components.Graphics;
-using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
-using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Wormholes;
 using Silk.NET.Maths;
@@ -17,20 +14,15 @@ using Asswipe.Shared.Components.Mesh;
 
 namespace Asswipe.Client.Systems.Wormholes;
 
-/// <summary>Picks the mouth that is seen through this frame, the biggest one in the picture, or both mouths of the throat the camera is in, and
-/// says what lights the other side.</summary>
+/// <summary>Picks the mouth that is seen through this frame, the biggest one in the picture, or both mouths of the throat the camera is in.</summary>
 public sealed class WormholeSightSystem : EntitySystem
 {
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private SpaceSystem _spaces = default!;
-    [Dependency] private AirSystem _air = default!;
+    [Dependency] private PlaceLightSystem _light = default!;
     [Dependency] private WormholePass _pass = default!;
 
-    private static readonly QueryDescription Lights = new QueryDescription().WithAll<LightComponent, TransformComponent>();
-
     private static readonly QueryDescription Things = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
-
-    private readonly List<(float Strength, FarLight Light)> _lights = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Before the ground is made as fine as whoever looks at it is near.</summary>
@@ -86,9 +78,8 @@ public sealed class WormholeSightSystem : EntitySystem
 
     private WormholeViews ViewsFrom(in Vector3D<double> capture)
     {
-        Gather(capture);
-        var (up, level, down) = SkyAt(capture);
-        return new WormholeViews(capture, _lights.Select(l => l.Light).ToList(), _wormholes.Rules.Ambient + (up + level) * _wormholes.Rules.SkyShare, up, level, down);
+        var light = _light.At(capture);
+        return new WormholeViews(capture, light.Lights, light.Ambient, light.SkyUp, light.SkyLevel, light.SkyDown);
     }
 
     /// <summary>Whether there is anything to see in a throat but the throat.</summary>
@@ -124,36 +115,5 @@ public sealed class WormholeSightSystem : EntitySystem
         double near = Math.Clamp(1.0 - (hole.Length - place.Depth) / hole.Radius, 0.0, 1.0);
         if (near <= 0.0) return over;
         return Vector3D.Lerp(over, WormholeThroat.Out(hole.Back, WormholeThroat.PointAt(hole, place with { Depth = hole.Length }), out _), near);
-    }
-
-    private void Gather(Vector3D<double> capture)
-    {
-        _lights.Clear();
-        int slot = _spaces.SlotAt(capture);
-        Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent at) =>
-        {
-            if (_spaces.SlotOf(e) != slot || light.Intensity <= 0f) return;
-            var place = (at.WorldMatrix.GetTranslation() - capture).ToFloat();
-            var way = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, at.WorldMatrix.ToFloat()));
-            bool sun = light.LightType == LightType.Directional;
-            float strength = sun ? float.MaxValue : light.Intensity * light.Range / (1f + place.LengthSquared());
-            _lights.Add((strength, new FarLight(place, (float)light.LightType, way, light.Range, light.Color * light.Intensity, MathF.Cos(light.InnerConeAngle), MathF.Cos(light.OuterConeAngle))));
-        });
-        _lights.Sort((a, b) => b.Strength.CompareTo(a.Strength));
-        if (_lights.Count > WormholePass.MostLights) _lights.RemoveRange(WormholePass.MostLights, _lights.Count - WormholePass.MostLights);
-    }
-
-    /// <summary>A simple daylight sky where there is air over the ground, and black where there isn't: the real sky is only worked out for
-    /// the camera.</summary>
-    private (Vector3 Up, Vector3 Level, Vector3 Down) SkyAt(in Vector3D<double> capture)
-    {
-        var planet = _air.NearestPlanet(capture, out var centre);
-        int sun = _lights.FindIndex(l => l.Light.Kind == (float)LightType.Directional);
-        if (planet == Entity.Null || sun < 0 || _spaces.SlotOf(planet) != _spaces.SlotAt(capture) || !planet.Has<AtmosphereComponent>()) return default;
-        var up = Vector3.Normalize((capture - centre).ToFloat());
-        float high = Math.Clamp(-Vector3.Dot(_lights[sun].Light.Direction, up) * 3f, 0f, 1f);
-        var light = _lights[sun].Light.Color * high;
-        var rules = _wormholes.Rules;
-        return (rules.SkyUp * light, rules.SkyLevel * light, rules.SkyDown * light);
     }
 }
