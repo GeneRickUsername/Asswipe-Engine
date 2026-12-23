@@ -135,7 +135,7 @@ public sealed class AimCameraSystem : EntitySystem
         if (wasLane && !LaneMode && move.ArenaCarry != 0) aim.Yaw = move.ArenaCarryYaw;
         Vector2 look = InjectedLook;
         InjectedLook = Vector2.Zero;
-        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
+        aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights) && !InputActions.IsDown(GameAction.Interact));
         HasCursorTarget = false;
 
         // The operating camera is fitted to the screen's shape.

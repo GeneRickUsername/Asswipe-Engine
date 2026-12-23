@@ -339,7 +339,7 @@ public static class InputActions
             new(GameAction.PressCheck, "Press check", Fa, ActionContext.Firearm, new[] { K(Key.H) }),
             new(GameAction.CockHammer, "Cock hammer", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
 
-            new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed)", Cam, G, new[] { M(MouseButton.Right) }),
+            new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed). With Interact held: use the mop, broom, shovel or bucket in hand", Cam, G, new[] { M(MouseButton.Right) }),
             new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
             new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
 

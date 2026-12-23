@@ -1,0 +1,87 @@
+# What the mess is cleaned up with. Hold Alt and the right mouse button to draw the tool in hand over a floor or a wall.
+# Alt-click a bucket with it to wring it out, or to fill it when it is empty. Stand-in boxes until they have models.
+# CleaningTool and FluidVessel: Asswipe.Shared/Components/Spills.
+
+# Soaks up liquid. The fuller it is, the more it smears. Dried blood has to be made wet first: dip it in water.
+- type: entity
+  id: Mop
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 1.3]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Item
+    size: Large
+  - type: CleaningTool
+    kind: Mop
+    width: 0.3
+    reach: 2.2
+    length: 1.2
+    speed: 1
+    thorough: 3
+    leaves: 0.3
+    drags: 0.3
+  - type: FluidVessel
+    capacity: 1.5
+    takesPowder: false
+
+# Pushes powder along.
+- type: entity
+  id: Broom
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.04, 0.04, 1.4]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Item
+    size: Large
+  - type: CleaningTool
+    kind: Broom
+    width: 0.45
+    reach: 2.2
+    length: 1.2
+    thorough: 4
+
+# Picks powder up, and tips it out again where there is none.
+- type: entity
+  id: Shovel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.2, 0.05, 1.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Item
+    size: Large
+  - type: CleaningTool
+    kind: Scoop
+    width: 0.3
+    reach: 2
+    length: 0.9
+    speed: 10
+  - type: FluidVessel
+    capacity: 5
+    takesLiquid: false
+
+# Holds whatever goes in. It pours out, and scoops from liquid deeper than 2 cm.
+- type: entity
+  id: Bucket
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.28, 0.3, 0.28]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Item
+    size: Medium
+  - type: CleaningTool
+    kind: Scoop
+    width: 0.28
+    reach: 1.8
+    length: 0.4
+    speed: 5
+    leastDepth: 0.02
+  - type: FluidVessel
+    capacity: 10
