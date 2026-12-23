@@ -44,6 +44,8 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void BoardWorkGoesByToolRatings() { _run.Assert("tool.wrong"); _run.Assert("tool.screws"); _run.Assert("tool.knife-cuts-wires"); }
 
+    [Fact] public void AMasterworkKnifeCountsForAllFourNumbers() => _run.Assert("quality.counts");
+
     [Fact] public void SkinFluidIsAmountInBAndTypeInA() { _run.Assert("skin.painted"); _run.Assert("skin.channels"); }
 
     [Fact] public void SkinFluidFillsToCapacityAndOverflowsAsDrops() { _run.Assert("skin.fills-to-capacity"); _run.Assert("skin.overflow-drops"); }

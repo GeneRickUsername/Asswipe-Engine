@@ -21,6 +21,7 @@ public sealed class ThrowSystem : EntitySystem
 {
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
 
     public readonly List<ThrownProjectile> Projectiles = new();
     /// <summary>Recently landed throws (tests, debug).</summary>
@@ -39,6 +40,7 @@ public sealed class ThrowSystem : EntitySystem
         bool sharp = w.Sharpness >= cfg.SharpThreshold;
         var input = DamageInput.Melee(DamageType.Throwable, MathF.Max(cfg.MinMassKg, w.Kind == WeaponKind.Throwable ? w.MassKg : w.MassKg * cfg.NonThrowableMassShare), speed, WeaponZones.DamageOf(WeaponZones.StrikeZone(w, null)) * MathF.Max(0f, w.DamageMultiplier), sharp ? MathF.Max(cfg.SharpThreshold, w.Sharpness) : 0f);
         input.IsMelee = false;
+        input.AddDamage(_weaponry.ModifiersOf(e).Damage);
         Projectiles.Add(new ThrownProjectile
         {
             Thrower = e,

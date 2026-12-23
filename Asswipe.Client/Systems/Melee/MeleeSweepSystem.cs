@@ -29,6 +29,7 @@ public sealed class MeleeSweepSystem : EntitySystem
     [Dependency] private StrikePoseSystem _poses = default!;
     [Dependency] private ParrySystem _parry = default!;
     [Dependency] private BladeContactSystem _bladeContact = default!;
+    [Dependency] private CombatWeaponrySystem _weaponry = default!;
 
     public static MeleeSweepConfigComponent Config(Entity e) =>
         SkeletonHierarchy.IsAlive(e) && e.Has<MeleeSweepConfigComponent>() ? e.Get<MeleeSweepConfigComponent>() : new MeleeSweepConfigComponent();
@@ -271,6 +272,7 @@ public sealed class MeleeSweepSystem : EntitySystem
             bool hasTip = _tipVelocity.TryGetValue(e, out var tipVelocity);
             LastUnarmedImpact = _impact.ApplyUnarmedImpact(e, atk, hit, ref input, w, facing, tipVelocity, hasTip, cfg);
         }
+        if (input.BaseDamage > 0f) input.AddDamage(_weaponry.ModifiersOf(e).Damage);
         // A blow that meets a guard is parried (or softly blocked) on its own: ParrySystem.
         if (_parry.TryParry(e, ref a, w, atk, hit, input, to)) return true;
         _damage.ApplyHit(hit, input, e);
