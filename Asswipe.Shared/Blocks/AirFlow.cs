@@ -16,11 +16,11 @@ public static class AirFlow
             var a = map.Find(opening.A)!;
             var b = map.Find(opening.B);
             if (opening.EqualAt == (a.Gas.Version, b?.Gas.Version ?? 0)) continue;
-            if (!Exchange(a.Gas, a.Volume, b?.Gas, b?.Volume ?? 0.0, outside, opening.Area, seconds, settings.MaxStepShare, settings))
+            if (!Exchange(a.Gas, a.Room, b?.Gas, b?.Room ?? 0.0, outside, opening.Area, seconds, settings.MaxStepShare, settings))
                 opening.EqualAt = (a.Gas.Version, b?.Gas.Version ?? 0);
         }
 
-        foreach (var zone in map.Zones.Where(z => z.Holed && Differ(z.Gas, z.Volume, null, 0.0, outside) <= settings.SameAsOutside * GasMix.LitresPerCubicMetre).ToList()) map.Dissolve(zone);
+        foreach (var zone in map.Zones.Where(z => z.Holed && Differ(z.Gas, z.Room, null, 0.0, outside) <= settings.SameAsOutside * GasMix.LitresPerCubicMetre).ToList()) map.Dissolve(zone);
     }
 
     /// <summary>

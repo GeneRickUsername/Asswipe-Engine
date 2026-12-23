@@ -41,7 +41,7 @@ public sealed class PipeSystem : EntitySystem
             foreach (var net in map.Nets)
                 if (net.Parts.Select(p => e.Get<AirMapComponent>().Map.ZoneAt(p.Cell)).FirstOrDefault(z => z != null) is { } zone)
                 {
-                    net.Gas.Add(zone.Gas, net.CubicMetres / zone.Volume);
+                    net.Gas.Add(zone.Gas, net.CubicMetres / zone.Room);
                     net.EvenOut();
                 }
             if (e.Has<PipeLayoutComponent>()) Fill(map, e.Get<PipeGridComponent>().Grid, e.Get<PipeLayoutComponent>());
@@ -98,7 +98,7 @@ public sealed class PipeSystem : EntitySystem
     private static void TakeAir(PipeMap map, PipePart part, AirMap air)
     {
         if (map.NetOf(part) is not { } net || air.ZoneAt(part.Cell) is not { } zone) return;
-        net.Gas.Add(zone.Gas.Take(map.VolumeOf(part) / (zone.Volume * GasMix.LitresPerCubicMetre)));
+        net.Gas.Add(zone.Gas.Take(map.VolumeOf(part) / (zone.Room * GasMix.LitresPerCubicMetre)));
         net.EvenOut();
     }
 

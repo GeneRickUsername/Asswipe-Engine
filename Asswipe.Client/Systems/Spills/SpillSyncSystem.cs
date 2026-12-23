@@ -1,0 +1,91 @@
+using System.Numerics;
+using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Networking;
+using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
+using Asswipe.Shared.Network;
+using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Spills;
+using LiteNetLib;
+
+namespace Asswipe.Client.Systems.Spills;
+
+/// <summary>
+/// Between the drops on this screen and the world's mess. In single player a drop that lands is poured right there. Online
+/// the server is told what fell off the player's own body, a few times a second, and says what everyone sees.
+/// </summary>
+public sealed class SpillSyncSystem : EntitySystem
+{
+    [Dependency] private SpillSystem _spills = default!;
+    [Dependency] private ClientNetworkManager _network = default!;
+    [Dependency] private NetworkPlayerSystem _player = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
+    public override int Order => 904; // after the drops, before the puddles are drawn
+
+    private readonly Dictionary<(uint Grid, int Id), SpillLook> _told = new();
+    private readonly Dictionary<(BlockCell, BlockSide, string), (Vector3 Point, Vector3 Normal, float Litres)> _mine = new();
+    private float _waiting;
+
+    /// <summary>Litres of drops that landed so far (tests).</summary>
+    public float LitresLanded { get; private set; }
+
+    public override void RegisterSystem() => Core.NetworkMessageManager.Subscribe<SpillMessage>(OnSpills);
+
+    private void OnSpills(NetPeer? peer, SpillMessage message)
+    {
+        if (message.All) foreach (var key in _told.Keys.Where(k => k.Grid == message.GridNetId).ToList()) _told.Remove(key);
+        foreach (var patch in message.Patches)
+            if (patch.Holds.Length == 0) _told.Remove((message.GridNetId, patch.Id));
+            else _told[(message.GridNetId, patch.Id)] = patch;
+    }
+
+    /// <summary>A drop from <paramref name="body"/> has hit something.</summary>
+    public void Landed(Vector3 point, Vector3 normal, string fluid, float litres, Entity body)
+    {
+        LitresLanded += litres;
+        if (!_network.IsConnected) { _spills.Pour(point, normal, fluid, litres); return; }
+        if (body != _player.LocalPlayer) return; // whoever plays that body tells the server
+        var key = (BlockCell.At(point), BlockSides.Nearest(-normal), fluid);
+        var before = _mine.GetValueOrDefault(key);
+        float all = before.Litres + litres;
+        _mine[key] = (Vector3.Lerp(before.Point, point, litres / all), normal, all);
+    }
+
+    public override void Update(float deltaTime)
+    {
+        if (!_network.IsConnected) { _told.Clear(); _mine.Clear(); return; }
+        if ((_waiting += deltaTime) < _spills.Rules.TellSeconds || _mine.Count == 0) return;
+        _waiting = 0f;
+        if (_network.Connection.ServerPeer is { } server)
+            foreach (var part in _mine.Chunk(BodySpillMessage.Most))
+                Core.NetworkMessageManager.SendMessage(server, new BodySpillMessage
+                {
+                    BodyNetId = _player.AssignedNetId,
+                    Drops = part.Select(d => (d.Value.Point, d.Value.Normal, d.Key.Item3, d.Value.Litres)).ToArray(),
+                }, DeliveryMethod.ReliableOrdered);
+        _mine.Clear();
+    }
+
+    /// <summary>Every patch this client knows of, with its grid (<see cref="Entity.Null"/> for the open world).</summary>
+    public IEnumerable<(Entity Grid, SpillLook Look)> Known()
+    {
+        if (_network.IsConnected)
+        {
+            foreach (var ((grid, _), look) in _told)
+            {
+                if (grid == 0) { yield return (Entity.Null, look); continue; }
+                var entity = GetEntity(new NetEntity(grid));
+                if (SkeletonHierarchy.IsAlive(entity)) yield return (entity, look);
+            }
+            yield break;
+        }
+        foreach (var (grid, map) in _spills.All())
+            foreach (var p in map.Patches)
+                yield return (grid, new SpillLook(p.Id, p.Cell, p.At, p.Normal, p.Holds.Litres.Select(l => (l.Key, (float)l.Value)).ToArray()));
+    }
+
+    [Event]
+    public void OnMapLoaded(ref MapLoadedEvent ev) => _mine.Clear();
+}

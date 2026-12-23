@@ -234,7 +234,7 @@ public sealed partial class BodyDamageSystem
         string pooled = fluid == BodyDamageTextures.FluidWater ? "Water" : ParticleSystem.VenousBlood;
         // A few drops per millilitre, slow, off the skin and down.
         float amount = Math.Clamp(litres * 2000f, 0f, 60f);
-        _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, amount, 0.6f, litres, pooled);
+        _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, amount, 0.6f, litres, pooled, entity);
         SpilledLitres += litres;
         Spills++;
     }
@@ -280,7 +280,7 @@ public sealed partial class BodyDamageSystem
             {
                 if (_textures.IndexOf(entity) != layer || !entity.IsAlive()) continue;
                 float litres = body.Mesh != null ? volume * FilmLitresPerSquareMetre * body.Mesh.TexelArea : 0f;
-                _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, 0f, 0.2f, MathF.Max(litres, DripOffLitres));
+                _particles.EmitBlood(MeshToWorld(entity, meshPoint), -Vector3.UnitY, 0f, 0.2f, MathF.Max(litres, DripOffLitres), source: entity);
                 DrippedOff++;
                 break;
             }

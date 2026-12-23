@@ -4,6 +4,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Spills;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Atmosphere;
@@ -19,7 +20,11 @@ public sealed class AirSystem : EntitySystem
 
     private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
 
+    /// <summary>kPa that the liquid itself presses with, at least.</summary>
+    private const float Under = 7f;
+
     [Dependency] private RoomAirSystem _rooms = default!;
+    [Dependency] private SpillSystem _spills = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -45,6 +50,17 @@ public sealed class AirSystem : EntitySystem
     }
 
     public Air AirAt(Vector3D<double> point)
+    {
+        // A head under water breathes water. The air over it presses on it.
+        if (_spills.Over(point.ToFloat()) is { } liquid)
+        {
+            Air over = AirAround(point);
+            return Air.Of(MathF.Max(over.Pressure, Under), (float)liquid.Holds.Temperature, liquid.Holds.Litres.ToDictionary(l => l.Key, l => (float)l.Value));
+        }
+        return AirAround(point);
+    }
+
+    private Air AirAround(Vector3D<double> point)
     {
         if (_rooms.ZoneAt(point.ToFloat()) is { } zone) return _rooms.AirIn(zone);
         Entity planet = NearestPlanet(point, out var centre);

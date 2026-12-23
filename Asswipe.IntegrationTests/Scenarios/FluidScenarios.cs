@@ -5,6 +5,8 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Particles;
+using Asswipe.Client.Systems.Spills;
+using Asswipe.Shared.Spills;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -57,13 +59,14 @@ public static class FluidScenarios
 
         // ------------------------------------------------------------------ blood drops pool and vanish on landing
         var particles = Sys<ParticleSystem>();
-        var puddles = Sys<PuddleSystem>();
+        var spills = Sys<SpillSystem>();
+        var landed = Sys<SpillSyncSystem>();
         particles.Clear();
         particles.Pooling = true;
         bool onHit = particles.BloodOnHit;
         particles.BloodOnHit = false;
         int pooled0 = particles.DropsPooled;
-        float litres0 = puddles.LitresPooled;
+        float litres0 = landed.LitresLanded;
         var from = spot + new Vector3(0.8f, 1.4f, -0.4f);
         particles.EmitBlood(from, new Vector3(0.3f, 0.4f, 0.2f), 12f, 2.5f, 0.06f);
         yield return null;
@@ -80,26 +83,22 @@ public static class FluidScenarios
         // A little longer: anything that settled would still be showing.
         for (float t = 0; t < 1f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; maxLanded = Math.Max(maxLanded, particles.Landed); }
         int pooled = particles.DropsPooled - pooled0;
-        float litres = puddles.LitresPooled - litres0;
+        float litres = landed.LitresLanded - litres0;
         Report.Info($"drops: {emitted} emitted, {pooled} pooled ({litres * 1000f:0} ml) in {landTime:0.00} s, {particles.BloodInFlight} still in flight, at most {maxLanded} left on the floor");
         Report.Check("drops.emitted", emitted > 0, $"{emitted}");
         Report.Check("drops.pool", pooled > 0 && litres > 0.03f, $"{pooled} of {emitted} drops, {litres * 1000f:0} ml");
         Report.Check("drops.vanish", maxLanded == 0 && particles.BloodInFlight == 0, $"{maxLanded} lingering, {particles.BloodInFlight} in flight");
         particles.BloodOnHit = onHit;
 
-        // ------------------------------------------------------------------ tiny puddles dry up, big ones stay
-        puddles.Clear();
-        float floor = spot.Y; // the player stands on the Arena's floor
-        var tiny = puddles.Deposit(spot with { Y = floor } + new Vector3(2.5f, 0f, 0f), ParticleSystem.VenousBlood, puddles.TinyLitres * 0.5f);
-        var big = puddles.Deposit(spot with { Y = floor } + new Vector3(-2.5f, 0f, 0f), ParticleSystem.VenousBlood, 0.4f);
-        var speck = puddles.Deposit(spot with { Y = floor } + new Vector3(0f, 0f, 2.5f), ParticleSystem.VenousBlood, puddles.MinPuddleLitres * 0.5f);
-        int evaporated0 = puddles.Evaporated;
-        for (float t = 0; t < puddles.TinyDrySeconds + 1f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
-        bool tinyGone = !puddles.Puddles.Contains(tiny), bigStays = puddles.Puddles.Contains(big);
-        Report.Info($"puddles: tiny {(tinyGone ? "dried up" : "still there")}, big {(bigStays ? "still there" : "gone")}, speck {(speck == Entity.Null ? "soaked in" : "made a puddle")}, {puddles.Evaporated - evaporated0} evaporated, {puddles.Puddles.Count} left");
-        Report.Check("puddles.tiny-evaporate", tinyGone && speck == Entity.Null, $"tiny gone {tinyGone}, speck soaked in {speck == Entity.Null}");
-        Report.Check("puddles.big-stay", bigStays, $"{puddles.Puddles.Count} left");
-        puddles.Clear();
+        // ------------------------------------------------------------------ what lands is in the world's cells, and stays there
+        double pool = spills.All().Sum(m => m.Map.Total);
+        Report.Check("spill.kept", Math.Abs(pool - litres) < 0.1 * litres, $"{litres * 1000f:0} ml landed, {pool * 1000:0} ml on the floor");
+        spills.Clear();
+        spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, ParticleSystem.VenousBlood, 5.0);
+        for (float t = 0; t < 5f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
+        var map = spills.Open;
+        Report.Check("spill.spreads", map != null && Math.Abs(map.Total - 5.0) < 0.2 && map.Patches.Count is >= 4 and <= 9, $"{map?.Total:0.00} L in {map?.Patches.Count} patches");
+        spills.Clear();
 
         // ------------------------------------------------------------------ fluid on the skin: B amount, A type, capped
         var damage = Sys<BodyDamageSystem>();

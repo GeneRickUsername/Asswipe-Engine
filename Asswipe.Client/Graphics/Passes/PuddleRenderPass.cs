@@ -8,11 +8,11 @@ using Silk.NET.Vulkan;
 namespace Asswipe.Client.Graphics.Passes;
 
 /// <summary>
-/// Draws every puddle on the ground in one instanced call (6 vertices per puddle, no vertex buffer) into the g-buffer, at
+/// Draws every puddle, on floors and walls, in one instanced call (6 vertices per puddle, no vertex buffer) into the g-buffer, at
 /// the end of the g-buffer pass and before the particles. Each puddle is a flat quad scaled to its radius that samples one
 /// 256x256 texture array: layer 0 is the puddle's shape (a soft disc), layer 1 a tiling noise that eats into its edge, read
 /// at the puddle's own seed so no two outlines match. Like the particles, it writes albedo, its normal and the liquid
-/// material, blended, and the hardware depth test hides it under whatever stands on it. Fed by PuddleSystem.
+/// material, blended, and the hardware depth test hides it under whatever stands on it. Fed by SpillViewSystem.
 /// </summary>
 public sealed class PuddleRenderPass : EngineClass, IDisposable
 {

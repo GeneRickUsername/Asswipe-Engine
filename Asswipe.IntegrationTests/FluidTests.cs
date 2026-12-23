@@ -28,7 +28,7 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void BloodDropsPoolAndVanishOnLanding() { _run.Assert("drops.emitted"); _run.Assert("drops.pool"); _run.Assert("drops.vanish"); }
 
-    [Fact] public void TinyPuddlesEvaporate() { _run.Assert("puddles.tiny-evaporate"); _run.Assert("puddles.big-stay"); }
+    [Fact] public void LandedDropsStayAndPoolsSpread() { _run.Assert("spill.kept"); _run.Assert("spill.spreads"); }
 
     [Fact] public void SkinFluidIsAmountInBAndTypeInA() { _run.Assert("skin.painted"); _run.Assert("skin.channels"); }
 

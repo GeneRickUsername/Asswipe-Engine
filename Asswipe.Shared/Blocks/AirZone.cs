@@ -33,11 +33,16 @@ public sealed class AirZone
     /// <summary>m^3: every cell that holds air is one.</summary>
     public int Volume => Cells.Count;
 
+    /// <summary>m^3 that liquid takes up. Whoever moves the liquid keeps it.</summary>
+    public double Flooded { get; set; }
+    /// <summary>m^3 left for the gas.</summary>
+    public double Room => Math.Max(0.01, Volume - Flooded);
+
     /// <summary>It is open to outside through a missing block. An open door is not a hole.</summary>
     public bool Holed { get; internal set; }
 
     /// <summary>kPa.</summary>
-    public double Pressure(double standardPressure) => Gas.Fills / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+    public double Pressure(double standardPressure) => Gas.Fills / (Room * GasMix.LitresPerCubicMetre) * standardPressure;
 
     /// <summary>What one gas adds to the pressure (kPa).</summary>
     public double Pressure(string gas, double standardPressure) => Gas.Total is > 0.0 and var all ? Pressure(standardPressure) * Gas[gas] / all : 0.0;
