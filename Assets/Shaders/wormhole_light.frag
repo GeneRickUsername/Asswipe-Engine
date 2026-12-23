@@ -3,7 +3,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "wormhole.glsl"
 
-// Lights the views, six from each point, the second six below the first: the sun and the nearest lamps with their shadows, and an even light from all sides.
+// Lights the views, six from each point, each six below the ones before: the sun and the nearest lamps with their shadows, and an even light from all sides.
 // Simpler than deferred_lighting.frag, which needs tables that are only made for the camera.
 layout(set = 0, binding = 0) uniform sampler2D u_RT0;
 layout(set = 0, binding = 1) uniform sampler2D u_RT1;
@@ -32,7 +32,7 @@ void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     int size = int(holes[pc.at.x].views[0].capture.w);
     ivec2 cell = pixel / size;
-    if (cell.x > 2 || cell.y > 3) discard;
+    if (cell.x > 2 || cell.y > 7) discard;
     int at6 = cell.y / 2, face = (cell.y % 2) * 3 + cell.x;
     vec2 uv = (vec2(pixel - cell * size) + 0.5) / float(size);
     float depth = texelFetch(u_Depth, pixel, 0).r;

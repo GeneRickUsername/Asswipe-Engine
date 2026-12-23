@@ -8,7 +8,10 @@
 #   cameraGap, cameraHeight     how far off a mouth the camera stays, and how high above the feet it is pulled in to (m)
 #   seenRadii, detail           from how many times its radius a mouth is seen through, and how sharply (1 is as sharp as the rest)
 #   captureHeight               how high over the middle of the far mouth the other side is looked at from (share of its radius)
-#   bend                        how much more the rim bends light than two spheres glued together do (degrees). 0 is off
+#   bend                        how much of a real wormhole's bending of light there is around a mouth. 0 is off
+#   lensFall, lensRadii         how quickly that falls off away from the mouth (a higher number is quicker), and at how many of its
+#                               radii it ends
+#   fadeAfter                   how far around the throat light goes before it fades (radians)
 #   ambient, skyShare           light from all sides on the other side, and how much of its sky is added to it
 #   skyUp, skyLevel, skyDown    the sky there straight up, at the horizon and below it, as parts of the sunlight
 - type: wormholeRules
@@ -27,16 +30,15 @@
   seenRadii: 100
   detail: 0.75
   captureHeight: 0.5
-  bend: 15
+  bend: 1
+  lensFall: 1.4
+  lensRadii: 8
   ambient: [0.05, 0.05, 0.05]
   skyShare: 0.25
   skyUp: [0.06, 0.13, 0.32]
   skyLevel: [0.28, 0.34, 0.42]
   skyDown: [0.1, 0.1, 0.1]
   # The throat: how far it is through one is up to each part (Parts.yml, throat).
-  floorShine: 0.55
-  floorGlow: [0.1, 0.22, 0.4]
-  floorLines: 1
   fadeAfter: 9
   throatAmbient: [0.3, 0.32, 0.36]
   throatLightHeight: 3

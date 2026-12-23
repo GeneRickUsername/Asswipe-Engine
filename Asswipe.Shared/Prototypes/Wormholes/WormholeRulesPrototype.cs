@@ -28,17 +28,17 @@ public sealed class WormholeRulesPrototype : IPrototype
     public float Detail = 0.75f;
     /// <summary>How high over the middle of the far mouth the other side is looked at from, as a share of the radius.</summary>
     public float CaptureHeight = 0.5f;
-    /// <summary>How much more (degrees) the rim bends light than two spheres glued together do.</summary>
-    public float Bend = 15f;
+    /// <summary>How much of a real wormhole's bending of light there is around a mouth. 0 is none: then a mouth is only a ball with another world in it.</summary>
+    public float Bend = 1f;
+    /// <summary>How quickly that falls off away from the mouth. Light that passes at some number of radii is bent by about 1 / number ^ this.</summary>
+    public float LensFall = 1.4f;
+    /// <summary>From this many radii on light isn't bent any more. It lets off from half of that.</summary>
+    public float LensRadii = 8f;
     /// <summary>Light from all sides on the other side, and how much of its sky is added to that.</summary>
     public Vector3 Ambient = new(0.05f);
     public float SkyShare = 0.25f;
     /// <summary>The sky over ground with air, straight up, at the horizon and below it, as parts of the sunlight.</summary>
     public Vector3 SkyUp = new(0.06f, 0.13f, 0.32f), SkyLevel = new(0.28f, 0.34f, 0.42f), SkyDown = new(0.1f, 0.1f, 0.1f);
-    /// <summary>What a throat's floor gives back of the light that meets it, and the glow of the lines across it, which are this far apart (m).</summary>
-    public float FloorShine = 0.55f;
-    public Vector3 FloorGlow = new(0.1f, 0.22f, 0.4f);
-    public float FloorLines = 1f;
     /// <summary>After this many times around the throat (radians) light starts to fade.</summary>
     public float FadeAfter = 9f;
     /// <summary>Light from all sides on whoever is in a throat, seen from outside, and how high its lamps hang (m).</summary>
