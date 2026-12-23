@@ -349,6 +349,7 @@ public static class InputActions
             new(GameAction.CommChannel, "Next channel of the comm unit you wear", Vc, G, new[] { K(Key.O) }),
 
             new(GameAction.CharacterPanel, "Character panel (attributes, skills, talents, proficiencies, specializations)", Ui, G, new[] { K(Key.U) }),
+            new(GameAction.UseDevice, "Use the device in your hand (a PDA)", Ui, G, new[] { K(Key.I) }),
         };
         list.Sort((x, y) => x.Action.CompareTo(y.Action));
         for (int i = 0; i < list.Count; i++)

@@ -50,11 +50,28 @@ public sealed class MachineCursorSystem : EntitySystem
         if (!active || !InputActions.IsDown(GameAction.Attack)) MachineCursor.Release(ref op);
         else if (InputActions.IsPressed(GameAction.Attack) && op.Hover != Entity.Null)
             MachineCursor.Begin(ref op, op.Hover, ref op.Hover.Get<MachineControlComponent>(), in t, in m);
+        else if (InputActions.IsPressed(GameAction.Attack) && ScreenUnder(machine, op.Cursor) is var (screen, row)) screen.Press(row);
 
         if (op.Grab != Entity.Null && op.Grab.IsAlive())
             MachineCursor.Drag(ref op, ref op.Grab.Get<MachineControlComponent>(), in t, in m);
 
         ShowMarker(surface, op.Hover != Entity.Null || op.Grab != Entity.Null ? Over : Idle);
+    }
+
+    private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
+
+    /// <summary>The touch screen the cursor is on, and which of its rows.</summary>
+    private (PageScreenComponent Screen, int Row)? ScreenUnder(Entity machine, Vector2 cursor)
+    {
+        (PageScreenComponent, int)? found = null;
+        Core.World.Query(in Screens, (ref PageScreenComponent screen, ref MachineIndicatorComponent on) =>
+        {
+            if (on.Machine != machine) return;
+            var at = cursor - MachineCursor.PanelPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>(), on.Pivot);
+            if (MathF.Abs(at.X) <= screen.Size.X / 2f && MathF.Abs(at.Y) < screen.Size.Y / 2f)
+                found = (screen, (int)((0.5f - at.Y / screen.Size.Y) * screen.Rows));
+        });
+        return found;
     }
 
     private Entity Pick(Entity machine, in TransformComponent t, Vector3 eye, Vector3 surface)

@@ -25,6 +25,9 @@ public static class BoardYaml
             Number("max", p.Max, defaults.Max);
             Number("threshold", p.Threshold, defaults.Threshold);
             Number("high", p.High, defaults.High);
+            if (p.Chip.Length > 0) fields.Add($"chip: {Quote(p.Chip)}");
+            if (p.Turn != 0) fields.Add($"turn: {p.Turn}");
+            if (p.Pins.Count > 0) fields.Add($"pins: {{ {string.Join(", ", p.Pins.Select(pin => $"{Quote(pin.Key)}: {Quote(pin.Value)}"))} }}");
             if (p.Power.Length > 0) fields.Add($"power: {Quote(p.Power)}");
             if (p.X >= 0 && p.Y >= 0) fields.Add($"x: {p.X}, y: {p.Y}");
             text.Append("    - { ").AppendJoin(", ", fields).Append(" }\n");

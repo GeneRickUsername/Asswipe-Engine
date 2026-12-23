@@ -1,0 +1,63 @@
+# The screen of the device in your hand, up close (DevicePanelSystem): I opens and closes it. The game goes on beside it.
+- type: widget
+  id: DevicePanel
+  components:
+  - type: WidgetRect
+    anchorMin: [0.5, 0.5]
+    anchorMax: [0.5, 0.5]
+    pivot: [0.5, 0.5]
+    position: [0, 0]
+    size: [340, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 6
+    padding: [14, 10, 14, 12]
+  - type: WidgetPanel
+    color: [0.03, 0.05, 0.06, 0.96]
+    cornerRadius: 12
+    borderThickness: 3
+    borderColor: [0.20, 0.23, 0.28, 1.0]
+  - type: WidgetInteractable   # clicks on it don't swing a weapon
+  - type: DevicePanel
+    textColor: [0.35, 1.0, 0.55, 1.0]
+    buttonColor: [1.0, 0.78, 0.25, 1.0]
+    pointedColor: [1.0, 0.95, 0.7, 1.0]
+    hint: "Hold {0} and click a yellow line."
+    typingHint: "Type. Enter is done."
+    darkHint: "It is dark: no chip, or no power."
+  children:
+  - name: List
+    components:
+    - type: WidgetRect
+      size: [0, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 0
+  - widget: TextField
+    name: Typing
+    visible: false
+    components:
+    - type: WidgetTextInput
+      placeholder: Type here
+      maxLength: 64
+  - widget: DimMonoLabel
+    name: Hint
+    components:
+    - type: WidgetRect
+      size: [0, 20]
+    - type: WidgetText
+      font: default
+
+- type: widget
+  id: DevicePanelRow
+  components:
+  - type: WidgetRect
+    size: [0, 20]
+  - type: WidgetInteractable
+  - type: WidgetClickAction
+    action: device:press
+  - type: WidgetText
+    text: ""
+    font: mono
+    fontSize: 15
+    horizontalAlignment: Start

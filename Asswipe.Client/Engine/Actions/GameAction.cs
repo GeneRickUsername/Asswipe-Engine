@@ -66,6 +66,8 @@ public enum GameAction
     // Interface
     /// <summary>Opens and closes the panel with what one's character is good at.</summary>
     CharacterPanel,
+    /// <summary>Looks at the screen of the device in one's hand, and stops looking.</summary>
+    UseDevice,
 }
 
 

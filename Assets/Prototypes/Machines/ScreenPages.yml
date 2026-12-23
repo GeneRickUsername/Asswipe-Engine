@@ -1,0 +1,73 @@
+# The pages chips can put on a screen (ScreenPagePrototype). A chip only sends the number, so no two may share one.
+#   lines   text, with {0}, {1}... for the numbers on the screen's value pins; button: what touching the line sends
+#   values  how each of those numbers is read: Plain, Money, Note (its text) or Chip (its name)
+#   typing  the page takes letters
+# 100 to 199: PDA. 200 to 299: chip printer.
+- type: screenPage
+  id: PdaEmpty
+  number: 100
+  lines:
+  - { text: "NOTES" }
+  - { text: "" }
+  - { text: "NOTHING HERE YET." }
+  - { text: "" }
+  - { text: "+ NEW NOTE", button: 3 }
+
+- type: screenPage
+  id: PdaNote
+  number: 101
+  values: [Plain, Note]
+  lines:
+  - { text: "NOTES: {0}" }
+  - { text: "{1}" }
+  - { text: "" }
+  - { text: "< BEFORE", button: 1 }
+  - { text: "> NEXT", button: 2 }
+  - { text: "+ NEW NOTE", button: 3 }
+  - { text: "/ WRITE", button: 4 }
+  - { text: "- DELETE", button: 5 }
+
+- type: screenPage
+  id: PdaWrite
+  number: 102
+  typing: true
+  values: [Plain, Note]
+  lines:
+  - { text: "WRITING" }
+  - { text: "{1}_" }
+  - { text: "" }
+  - { text: "> DONE", button: 6 }
+
+- type: screenPage
+  id: PrinterPick
+  number: 200
+  values: [Chip, Plain, Plain]
+  lines:
+  - { text: "PRINT A CHIP" }
+  - { text: "{0}" }
+  - { text: "METAL {1} OF {2}" }
+  - { text: "" }
+  - { text: "< BEFORE", button: 1 }
+  - { text: "> NEXT", button: 2 }
+  - { text: "+ PRINT", button: 3 }
+
+- type: screenPage
+  id: PrinterBusy
+  number: 201
+  values: [Chip, Plain, Plain]
+  lines:
+  - { text: "PRINTING" }
+  - { text: "{0}" }
+  - { text: "{2}%" }
+
+- type: screenPage
+  id: PrinterShort
+  number: 202
+  values: [Chip, Plain, Plain]
+  lines:
+  - { text: "PRINT A CHIP" }
+  - { text: "{0}" }
+  - { text: "NEEDS {1} METAL, HAS {2}" }
+  - { text: "FEED IT METAL SCRAP" }
+  - { text: "< BEFORE", button: 1 }
+  - { text: "> NEXT", button: 2 }
