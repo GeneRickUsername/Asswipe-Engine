@@ -1,3 +1,5 @@
+using Asswipe.Shared.Components.Maps;
+using Asswipe.Client.Components.Graphics;
 using System.Numerics;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine.Extensions;
@@ -19,6 +21,8 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public bool HasSceneThisFrame { get; private set; }
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
+    /// <summary>Rays for light that is kept only see what never moves (probe_trace.comp: STILL).</summary>
+    private const byte Moves = 0x01, Everything = 0xFF;
     /// <summary>The patches of planet ground drawn this frame: the mesh, and where it is.</summary>
     public List<(uint Mesh, Matrix4x4 Place)> Ground { get; } = [];
 
@@ -104,7 +108,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             {
                 Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
                 InstanceCustomIndex = (uint)e.Id,
-                Mask = 0xFF,
+                Mask = world.Has<MapBrushComponent>(e) || world.Has<StillMeshComponent>(e) ? Everything : Moves,
                 InstanceShaderBindingTableRecordOffset = 0,
                 Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                 AccelerationStructureReference = blasAddress
@@ -112,6 +116,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             instances.Add(instance);
             if (AlsoAt?.Invoke(transform.WorldMatrix.GetTranslation()) is not { } also) return;
             instance.Transform = ConvertToVulkanMatrix((transform.WorldMatrix * also).ToFloat());
+            instance.Mask = Moves;
             instances.Add(instance);
         });
 
@@ -123,7 +128,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             instances.Add(new AccelerationStructureInstanceKHR
             {
                 Transform = ConvertToVulkanMatrix(place),
-                Mask = 0xFF,
+                Mask = Everything,
                 Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                 AccelerationStructureReference = mesh.BlasDeviceAddress
             });

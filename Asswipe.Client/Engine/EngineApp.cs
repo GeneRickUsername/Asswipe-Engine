@@ -32,6 +32,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public LightClusterGrid LightClusters { get; private set; } = null!;
     public RadianceCascadesPass RadianceCascades { get; private set; } = null!;
+    public KeptLightPass KeptLight { get; private set; } = null!;
     public AtmospherePass Atmosphere { get; private set; } = null!;
     public BloodFlowPass BloodFlow { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
@@ -169,6 +170,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         SurfaceLighting.Initialize();
         LightClusters = new LightClusterGrid();
         LightClusters.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        KeptLight = new KeptLightPass();
+        KeptLight.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         RadianceCascades = new RadianceCascadesPass();
         RadianceCascades.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Atmosphere = new AtmospherePass();
@@ -243,15 +246,12 @@ public abstract class EngineApp : EngineClass, IDisposable
         RenderFrameContext.GlobalInstanceOffset = 0;
         RenderFrameContext.LightBufferContext = new LightBufferContext
         {
-            HostProbesPtr = BufferManager.HostProbesPtr,
             HostLightsPtr = BufferManager.HostLightsPtr,
-            MaxProbes = BufferManager.MaxProbes,
             MaxLights = BufferManager.MaxLights,
-            ActiveProbeCount = 0,
             ActiveLightCount = 0
         };
 
-        BufferManager.UpdateCounts(0, 0);
+        BufferManager.UpdateCounts(0);
 
         Core.TickRender(deltaTime);
 
@@ -263,7 +263,7 @@ public abstract class EngineApp : EngineClass, IDisposable
         TextureManager.Tick();
     }
 
-    private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.ProbeBuffer, BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
+    private void OnSwapchainResized(Extent2D extent) => DeferredPass.ResizeTargets(extent, Vulkan.FindDepthFormat(), BufferManager.LightBuffer, BufferManager.LightBufferSize, BufferManager.CountsBuffer, BufferManager.CountsBufferSize);
 
     /// <summary>GLFW framebuffer-size callback: resize the swapchain to match the framebuffer in pixels.</summary>
     private void OnFramebufferResized(Silk.NET.Maths.Vector2D<int> size)

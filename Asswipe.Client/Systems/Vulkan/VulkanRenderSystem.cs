@@ -39,6 +39,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     [Dependency] private BodyDamageTextures _bodyDamage = default!;
     [Dependency] private LightClusterGrid _clusters = default!;
     [Dependency] private RadianceCascadesPass _cascades = default!;
+    [Dependency] private KeptLightPass _kept = default!;
+    [Dependency] private BounceLightSystem _bounce = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private BloodFlowPass _bloodFlow = default!;
     [Dependency] private SceneRayTracingManager _ray = default!;
@@ -48,7 +50,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     /// <summary>Gran Turismo tonemapper: max display brightness, contrast, linear start, linear length, black tightness, pedestal.</summary>
     public float TonemapMaxBrightness = 1f, TonemapContrast = 1f, TonemapLinearStart = 0.22f, TonemapLinearLength = 0.4f, TonemapBlack = 1.33f, TonemapPedestal = 0f;
 
-    /// <summary>Ambient used outside the radiance cascade volume, and everywhere while the cascades are off.</summary>
+    /// <summary>Ambient where neither the radiance cascades nor the light kept for a space reach.</summary>
     public Vector3 FallbackAmbient { get; set; } = new(0.05f, 0.05f, 0.05f);
 
     // Route execution to the Render phase in your SystemRegistry schedule
@@ -85,7 +87,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // Both feed the lighting pass; the cascades must record outside a rendering pass, so they go here.
             uint clusterRegion = _clusters.Build(frameIndex);
             Vector4 camView = RenderFrameContext.DeferredLightingPushConstants.CameraView;
-            bool cascadesOn = _cascades.Record(cmd, frameIndex, new Vector3(camView.X, camView.Y, camView.Z));
+            var eye = new Vector3(camView.X, camView.Y, camView.Z);
+            _kept.Record(cmd, frameIndex, eye, deltaTime, _bounce.Lights, _bounce.Sky, _bounce.OpenSky);
+            _cascades.Record(cmd, frameIndex, eye, deltaTime, _bounce.Lights, _bounce.Sky);
             _atmosphere.Record(cmd); // the sky's tables (SkySystem set this frame's view)
             ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
             lightingPush.CameraForward = new Vector4(RenderFrameContext.CameraForward, clusterRegion * LightClusterGrid.RegionUints);

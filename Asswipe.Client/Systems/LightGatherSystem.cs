@@ -17,9 +17,6 @@ public sealed partial class LightGatherSystem : EntitySystem
     [Dependency] private VulkanBufferManager _buffer = default!;
 
     // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
-    private readonly QueryDescription _probeQueryDesc = new QueryDescription()
-        .WithAll<TransformComponent, LightProbeComponent>();
-
     private readonly QueryDescription _lightQueryDesc = new QueryDescription()
         .WithAll<TransformComponent, LightComponent>();
 
@@ -38,34 +35,7 @@ public sealed partial class LightGatherSystem : EntitySystem
         unsafe
         {
             // =========================================================================
-            // 1. GATHER LIGHT PROBES
-            // =========================================================================
-            Core.World.Query(in _probeQueryDesc, (Entity entity, ref TransformComponent transform, ref LightProbeComponent probe) =>
-            {
-                ref var lightCtx = ref RenderFrameContext.LightBufferContext;
-
-                if (lightCtx.HostProbesPtr == null || lightCtx.ActiveProbeCount >= lightCtx.MaxProbes)
-                    return;
-
-                Vector3 worldPos = transform.WorldMatrix.GetTranslation().ToFloat();
-
-                ref GpuLightProbeData dst = ref *(lightCtx.HostProbesPtr + lightCtx.ActiveProbeCount);
-                dst.Position = new Vector4(worldPos, 1.0f);
-                dst.L0_0 = probe.L0_0;
-                dst.L1_m1 = probe.L1_m1;
-                dst.L1_0 = probe.L1_0;
-                dst.L1_p1 = probe.L1_p1;
-                dst.L2_m2 = probe.L2_m2;
-                dst.L2_m1 = probe.L2_m1;
-                dst.L2_0 = probe.L2_0;
-                dst.L2_p1 = probe.L2_p1;
-                dst.L2_p2 = probe.L2_p2;
-
-                lightCtx.ActiveProbeCount++;
-            });
-
-            // =========================================================================
-            // 2. GATHER GPU LIGHTS
+            // 1. GATHER GPU LIGHTS
             // =========================================================================
             int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
             Core.World.Query(in _lightQueryDesc, (Entity entity, ref TransformComponent transform, ref LightComponent lightComp) =>
@@ -112,8 +82,8 @@ public sealed partial class LightGatherSystem : EntitySystem
         }
 
         // =========================================================================
-        // 3. UPDATE GPU BUFFER COUNTS
+        // 2. UPDATE GPU BUFFER COUNTS
         // =========================================================================
-        _buffer.UpdateCounts(RenderFrameContext.LightBufferContext.ActiveProbeCount, RenderFrameContext.LightBufferContext.ActiveLightCount);
+        _buffer.UpdateCounts(RenderFrameContext.LightBufferContext.ActiveLightCount);
     }
 }

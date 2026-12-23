@@ -14,10 +14,6 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
     private CommandPool _commandPool => _vulkan.CommandPool;
     private Queue _queue => _vulkan.GraphicsQueue;
     // Fixed Engine Buffers
-    public Buffer ProbeBuffer { get; private set; }
-    public DeviceMemory ProbeMemory { get; private set; }
-    public GpuLightProbeData* HostProbesPtr { get; private set; }
-    public ulong ProbeBufferSize { get; private set; }
 
     public Buffer LightBuffer { get; private set; }
     public DeviceMemory LightMemory { get; private set; }
@@ -29,14 +25,12 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
     public LightCounts* HostCountsPtr { get; private set; }
     public ulong CountsBufferSize { get; private set; }
 
-    public int MaxProbes { get; }
     public int MaxLights { get; }
 
     public VulkanBufferManager(
         int maxProbes = 256,
         int maxLights = 1024)
     {
-        MaxProbes = maxProbes;
         MaxLights = maxLights;
 
         InitializeBuffers();
@@ -44,21 +38,14 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
 
     private void InitializeBuffers()
     {
-        // 1. Create Probe Buffer
-        ProbeBufferSize = (ulong)(sizeof(GpuLightProbeData) * MaxProbes);
-        var probeAlloc = CreateHostMappedBuffer(ProbeBufferSize, BufferUsageFlags.StorageBufferBit);
-        ProbeBuffer = probeAlloc.Buffer;
-        ProbeMemory = probeAlloc.Memory;
-        HostProbesPtr = (GpuLightProbeData*)probeAlloc.MappedPtr;
-
-        // 2. Create Light Buffer
+        // 1. Create Light Buffer
         LightBufferSize = (ulong)(sizeof(GpuLightData) * MaxLights);
         var lightAlloc = CreateHostMappedBuffer(LightBufferSize, BufferUsageFlags.StorageBufferBit);
         LightBuffer = lightAlloc.Buffer;
         LightMemory = lightAlloc.Memory;
         HostLightsPtr = (GpuLightData*)lightAlloc.MappedPtr;
 
-        // 3. Create Light Counts Buffer
+        // 2. Create Light Counts Buffer
         CountsBufferSize = (ulong)sizeof(LightCounts);
         var countsAlloc = CreateHostMappedBuffer(CountsBufferSize, BufferUsageFlags.UniformBufferBit);
         CountsBuffer = countsAlloc.Buffer;
@@ -66,11 +53,10 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
         HostCountsPtr = (LightCounts*)countsAlloc.MappedPtr;
     }
 
-    public void UpdateCounts(uint activeProbes, uint activeLights)
+    public void UpdateCounts(uint activeLights)
     {
         if (HostCountsPtr != null)
         {
-            HostCountsPtr->ActiveProbeCount = activeProbes;
             HostCountsPtr->ActiveLightCount = activeLights;
         }
     }
@@ -309,12 +295,8 @@ public unsafe class VulkanBufferManager : EngineClass, IDisposable
 
     public void Dispose()
     {
-        if (HostProbesPtr != null) { _vk.UnmapMemory(_device, ProbeMemory); HostProbesPtr = null; }
         if (HostLightsPtr != null) { _vk.UnmapMemory(_device, LightMemory); HostLightsPtr = null; }
         if (HostCountsPtr != null) { _vk.UnmapMemory(_device, CountsMemory); HostCountsPtr = null; }
-
-        if (ProbeBuffer.Handle != 0) _vk.DestroyBuffer(_device, ProbeBuffer, null);
-        if (ProbeMemory.Handle != 0) _vk.FreeMemory(_device, ProbeMemory, null);
 
         if (LightBuffer.Handle != 0) _vk.DestroyBuffer(_device, LightBuffer, null);
         if (LightMemory.Handle != 0) _vk.FreeMemory(_device, LightMemory, null);

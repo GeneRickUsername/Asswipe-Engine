@@ -12,16 +12,9 @@ layout(set = 0, binding = 1) uniform sampler2D u_RT1;      // RGB world normal, 
 layout(set = 0, binding = 2) uniform sampler2D u_RT2;      // R roughness, G specular, B material ID, A SSS translucency
 layout(set = 0, binding = 3) uniform sampler2D u_DepthMap; // 32-bit float, reversed Z (1 = near, 0 = far / sky)
 
-struct GpuLightProbeData {
-    vec4 position; // xyz: World Pos, w: 1.0
-    vec4 L0_0;
-    vec4 L1_m1, L1_0, L1_p1;
-    vec4 L2_m2, L2_m1, L2_0, L2_p1, L2_p2;
-};
-
-layout(std430, set = 0, binding = 4) readonly buffer ProbeBuffer {
-    GpuLightProbeData probes[];
-} u_ProbeBuffer;
+#define KEPT_PROBES 4
+#define KEPT_BLOCKS 14
+#include "probes.glsl"
 
 struct DirectLight {
     vec4 position;      // xyz: position, w: type (0=Dir, 1=Point, 2=Spot)
@@ -553,10 +546,17 @@ void main() {
         }
     }
 
-    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades, fading to a flat fallback at the edge of their volume
-    vec3 irradiance;
+    // 2. INDIRECT (AMBIENT) LIGHTING: radiance cascades near the camera, then the light kept for the space, then the sky
+    vec3 irradiance, kept;
     float cascadeWeight = SampleCascades(worldPos, N, irradiance);
-    vec3 ambient = mix(pc.ambientFallback.rgb, irradiance / 3.141593, cascadeWeight);
+    vec3 ambient = pc.ambientFallback.rgb;
+    if (cascadeWeight < 1.0) {
+        bool outside;
+        if (KeptLight(worldPos, N, kept, outside)) ambient = kept / PI;
+        // Open ground has the sky over it. Where a block has nothing yet there may be a roof, so that stays dark.
+        else if (outside && u_KeptBlocks.skyLight.a > 0.5) ambient = max(ambient, u_KeptBlocks.skyLight.rgb * mix(0.15, 0.7, clamp(N.y * 0.5 + 0.5, 0.0, 1.0)));
+    }
+    ambient = mix(ambient, irradiance / PI, cascadeWeight);
     vec3 indirectLighting = albedo * ambient * diffuseWeight;
 
     // 3. COMPOSITE DIRECT + INDIRECT

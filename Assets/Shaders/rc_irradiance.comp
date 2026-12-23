@@ -19,6 +19,7 @@ layout(push_constant) uniform Push {
     ivec4 parentDims; // w = parent N
     ivec4 parentBase; // w = parent's first ray
     vec4 extra;       // x parent spacing, y probes in the update list (0 = every probe), z cascade index, w list offset
+    vec4 sun;         // rgb what the air leaves of the sunlight
 } pc;
 
 // Cascades above 0 are cached in world space with toroidal addressing: the probe of world cell g lives at storage

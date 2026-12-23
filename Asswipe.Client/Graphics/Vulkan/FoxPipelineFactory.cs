@@ -84,7 +84,8 @@ public static class FoxPipelineFactory
             Binding(10, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // radiance cascade probe grid placement
             Binding(11, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere parameters (AtmospherePass)
             Binding(12, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit), // atmosphere transmittance
-            Binding(13, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // sky view
+            Binding(13, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit),  // sky view
+            Binding(14, DescriptorType.StorageBuffer, ShaderStageFlags.FragmentBit)); // where the kept light is (KeptLightPass)
 
     // =========================================================================
     // PIPELINE CREATION BUILDER WRAPPER

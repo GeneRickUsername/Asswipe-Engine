@@ -61,3 +61,8 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: FragmentBit
+    # The light kept for whole spaces (KeptLightPass): binding 4 has the probes, this says where they are
+    - binding: 14
+      descriptorType: StorageBuffer
+      count: 1
+      stageFlags: FragmentBit
