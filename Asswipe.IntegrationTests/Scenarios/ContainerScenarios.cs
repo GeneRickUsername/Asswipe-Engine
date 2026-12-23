@@ -41,9 +41,11 @@ public static class ContainerScenarios
         Report.Check("wear.belt", held && !kit.PiecesBySocket.ContainsKey("Waist") && kit.Holsters.Count == 0 &&
             !player.Get<WornArmorComponent>().Pieces.Contains(belt), $"held {held}, {remove}");
         if (!held) yield break;
+        thief.Get<TransformComponent>().Position = new(40, 0, 0);
+        var interactions = ItemInteractionScenarios.Run(player, belt);
+        while (interactions.MoveNext()) yield return null;
         hands.LetGo(player, belt);
         belt.Get<TransformComponent>().Position = new(500, 0, 0);
-        thief.Get<TransformComponent>().Position = new(40, 0, 0);
         var bag = armor.Equip(player, "Bag");
         bool model = bag.Get<ArmorPieceComponent>().Panels.Count > 0;
         var open = Click(bag);
@@ -82,7 +84,9 @@ public static class ContainerScenarios
             yield return null;
         }
         Input.InjectKey(Key.AltLeft, false);
-        bool stored = buttons.Count == 16 && bag.Get<InventoryGridComponent>().At(1, 1)?.Item == sample && !reach.Loose(sample) &&
+        bool storing = HandReachSystem.Busy(player) && HandsSystem.Held(active) == sample;
+        for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;
+        bool stored = storing && buttons.Count == 16 && bag.Get<InventoryGridComponent>().At(1, 1)?.Item == sample && !reach.Loose(sample) &&
             bag.Get<InventoryGridComponent>().GridOf().FreeCells() == 12;
         var take = Click(bag);
         for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;

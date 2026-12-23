@@ -5,6 +5,7 @@
 - type: entity
   id: SteelBreastplate
   components:
+  - type: Transform
   - type: ArmorPiece
     name: "Steel breastplate"
     socket: "Chest"

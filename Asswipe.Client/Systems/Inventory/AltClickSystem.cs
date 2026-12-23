@@ -36,14 +36,14 @@ public sealed class AltClickSystem : EntitySystem
     public const float ClickRadius = 0.6f;
 
     private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
-    private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<TransformComponent>().WithAny<FloorItemComponent, ItemComponent>();
+    private static readonly QueryDescription FloorItems = new QueryDescription().WithAll<TransformComponent>().WithAny<FloorItemComponent, ItemComponent, ArmorPieceComponent, ContainerComponent>();
 
     [Dependency] private AttachedPickupSystem _attached = default!;
     [Dependency] private HandReachSystem _reach = default!;
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
 
-    private Entity LocalPlayer()
+    internal Entity LocalPlayer()
     {
         Entity found = Entity.Null;
         Core.World.Query(in Players, (Entity e, ref CombatMovementComponent m) =>
@@ -139,6 +139,18 @@ public sealed class AltClickSystem : EntitySystem
             return $"{label}   {XYZ(point)}   {(point - feet).Length:F2}/{radius:F2} m";
         }
 
+        var tool = HandsSystem.Held(HandsSystem.Active(player));
+        string Use(Entity item, string label, PickupSource? source = null)
+        {
+            label += $"   use #{tool.Id}";
+            if (!InRange) return label + "   too far";
+            if (HandReachSystem.Busy(player)) return label + "   busy";
+            if (!click) return label;
+            if (!_reach.Interact(player, item, source)) return label + "   refused";
+            _pending = item;
+            return label + "   started";
+        }
+
         if (MachineUnderCursor(player, origin, dir, out var machine))
         {
             string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
@@ -164,7 +176,10 @@ public sealed class AltClickSystem : EntitySystem
             double distance = HandReachSystem.AttachedDistance(player, pos);
             InRange = HandReachSystem.CloseEnough(player, source, pos);
             string name = worn.Has<WeaponItemComponent>() ? worn.Get<WeaponItemComponent>().Weapon : source.Slot?.Name ?? "Item";
-            if (source.Action != PickupAction.Grab) name = worn.Has<InventoryGridComponent>() ? "Bag" : worn.Get<ArmorPieceComponent>().Name;
+            if (source.Action == PickupAction.Wear)
+                return Use(player, $"Wear on {tool.Get<ArmorPieceComponent>().Socket}   {XYZ(pos)}", source);
+            if (worn.Has<ArmorPieceComponent>()) name = worn.Has<InventoryGridComponent>() ? "Bag" : worn.Get<ArmorPieceComponent>().Name;
+            if (tool != Entity.Null) return Use(worn, $"{name} #{worn.Id}   {XYZ(pos)}", source);
             string action = source.Action switch
             {
                 PickupAction.Open => "open",
@@ -188,6 +203,7 @@ public sealed class AltClickSystem : EntitySystem
             var point = target.Get<TransformComponent>().Position;
             string name = target.Has<WeaponItemComponent>() ? target.Get<WeaponItemComponent>().Weapon : "Item";
             string label = Describe($"{name} #{target.Id}", point);
+            if (tool != Entity.Null) return Use(target, label);
             if ((point - feet).Length > radius) return label + "   out of reach";
             if (HandReachSystem.Busy(player)) return label + "   reaching already";
             int free = _hands.FreeHands(player);

@@ -4,6 +4,7 @@
 - type: entity
   id: LeatherBelt
   components:
+  - type: Transform
   - type: ArmorPiece
     name: "Leather belt"
     socket: "Waist"

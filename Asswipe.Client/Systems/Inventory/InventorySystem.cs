@@ -207,7 +207,12 @@ public sealed class InventorySystem : EntitySystem
         if (!item.Has<ItemComponent>()) AddComponent(item, new ItemComponent());
         AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : Asswipe.Client.Systems.Combat.WieldSystem.StartingAmmo(weapon) });
         def.Item = item;
+        RegisterHolster(e, a, weapon, container, slot, def);
+    }
 
+    private void RegisterHolster(Entity e, Applied a, CombatWeaponPrototype weapon, Entity container, int slot, ContainerSlot def)
+    {
+        if (a.Holsters.Any(h => h.Holster.Storage == def)) return;
         if (!e.Has<HolsterComponent>()) AddComponent(e, new HolsterComponent());
         ref var h = ref e.Get<HolsterComponent>();
         var holster = new HolsterSlot
@@ -222,6 +227,20 @@ public sealed class InventorySystem : EntitySystem
         };
         h.Slots.Insert(0, holster); // ahead of the body's own slots, so the weapon is assigned here
         a.Holsters.Add((holster, container, slot));
+    }
+
+    internal Applied Track(Entity owner)
+    {
+        if (!_applied.TryGetValue(owner, out var applied)) _applied[owner] = applied = new Applied();
+        return applied;
+    }
+
+    internal void TrackSlot(Entity owner, Entity container, int index, Entity item, CombatWeaponPrototype? weapon)
+    {
+        var applied = Track(owner);
+        if (weapon != null)
+            RegisterHolster(owner, applied, weapon, container, index, container.Get<ContainerComponent>().Slots[index]);
+        else applied.Attached.Add((item, container, index));
     }
 
     // Remove references owned by the kit without destroying the piece or its contents.

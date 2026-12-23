@@ -80,4 +80,6 @@
     inventory: SwordBeltKit
   - type: ArmorSockets
     sockets:
+    - { name: "Chest", bone: "chest", offset: [0.0, 0.02, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }
+    - { name: "Head", bone: "head", offset: [-0.0063, 0.0926, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.625, 1.0, 1.325] }
     - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }

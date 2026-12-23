@@ -18,6 +18,7 @@ namespace Asswipe.Client.Systems.Inventory;
 public sealed class AttachedPickupSystem : EntitySystem
 {
     [Dependency] private ArmorPieceSystem _armor = default!;
+    [Dependency] private WearSystem _wear = default!;
     [Dependency] private InventorySystem _inventory = default!;
     [Dependency] private SkillContestSystem _rolls = default!;
     [Dependency] private HandsSystem _hands = default!;
@@ -30,11 +31,11 @@ public sealed class AttachedPickupSystem : EntitySystem
     private static PickupAction? WornAction(Entity owner, Entity piece)
     {
         if (!SkeletonHierarchy.IsAlive(piece) || !piece.Has<ArmorPieceComponent>() ||
-            piece.Get<ArmorPieceComponent>().Wearer != owner || !piece.Has<ContainerComponent>() ||
+            piece.Get<ArmorPieceComponent>().Wearer != owner ||
             piece.Has<ParentComponent>() || !owner.Has<WornArmorComponent>() ||
             !owner.Get<WornArmorComponent>().Pieces.Contains(piece)) return null;
         if (piece.Has<InventoryGridComponent>() && !piece.Get<InventoryGridComponent>().IsOpen) return PickupAction.Open;
-        return piece.Get<ContainerComponent>().Slots.Any(s => SkeletonHierarchy.IsAlive(s.Item)) ? null : PickupAction.RemoveWear;
+        return piece.Has<ContainerComponent>() && piece.Get<ContainerComponent>().Slots.Any(s => SkeletonHierarchy.IsAlive(s.Item)) ? null : PickupAction.RemoveWear;
     }
 
     public bool Locate(PickupSource source, Entity item, out Vector3D<double> point)
@@ -42,6 +43,17 @@ public sealed class AttachedPickupSystem : EntitySystem
         point = default;
         var owner = source.Owner;
         if (!SkeletonHierarchy.IsAlive(owner) || !SkeletonHierarchy.IsAlive(item) || !owner.Has<TransformComponent>()) return false;
+        if (source.Action == PickupAction.Wear)
+            return item == owner && _wear.WearPoint(owner, HandsSystem.Held(HandsSystem.Active(owner)), out point);
+        if (source.Action == PickupAction.UseWorn)
+            return item.Has<ArmorPieceComponent>() && item.Get<ArmorPieceComponent>().Wearer == owner &&
+                _armor.TryWornPose(in item.Get<ArmorPieceComponent>(), out point, out _);
+        if (source.Action == PickupAction.GridStore)
+        {
+            if (!BagGridSystem.Accessible(owner, item)) return false;
+            point = SkeletonHierarchy.ComputeWorldMatrix(item).GetTranslation();
+            return true;
+        }
         if (source.Action == PickupAction.GridTake)
         {
             var bag = source.Bag;
@@ -83,6 +95,9 @@ public sealed class AttachedPickupSystem : EntitySystem
 
     public bool Pick(Entity actor, Vector3D<double> origin, Vector3 dir, out PickupSource source, out Entity target, out Vector3D<double> point)
     {
+        var active = HandsSystem.Active(actor);
+        var tool = HandsSystem.Held(active);
+        bool open = tool == Entity.Null;
         PickupSource best = default;
         Entity found = Entity.Null;
         Vector3D<double> hit = default;
@@ -90,7 +105,7 @@ public sealed class AttachedPickupSystem : EntitySystem
         float depth = float.MaxValue;
         void Test(PickupSource candidate, Entity item)
         {
-            if (item == Entity.Null || !Locate(candidate, item, out var pos)) return;
+            if (item == Entity.Null || item == tool || !Locate(candidate, item, out var pos)) return;
             var rel = (pos - origin).ToFloat();
             float along = Vector3.Dot(rel, dir);
             float distance = Vector3.Cross(dir, rel).Length();
@@ -103,14 +118,14 @@ public sealed class AttachedPickupSystem : EntitySystem
         }
         Core.World.Query(in _bodies, (Entity body) =>
         {
-            var active = HandsSystem.Active(actor);
-            bool open = HandsSystem.Valid(active) && HandsSystem.Held(active) == Entity.Null;
             foreach (var hand in HandsSystem.All(body))
-                if (body != actor || open && hand != active)
+                if (body != actor || hand != active)
                     Test(new(body, hand, null), HandsSystem.Held(hand));
-            if (open && body.Has<WornArmorComponent>() && body.Get<WornArmorComponent>().Pieces is { } pieces)
+            if (!open && body == actor && tool.Has<ArmorPieceComponent>())
+                Test(new(actor, Entity.Null, null, PickupAction.Wear), actor);
+            if (body.Has<WornArmorComponent>() && body.Get<WornArmorComponent>().Pieces is { } pieces)
                 foreach (var piece in pieces)
-                    if (WornAction(body, piece) is { } action)
+                    if ((!open ? PickupAction.UseWorn : WornAction(body, piece)) is { } action)
                         Test(new(body, Entity.Null, null, action), piece);
             if (body.Has<HolsterComponent>())
                 foreach (var slot in body.Get<HolsterComponent>().Slots)

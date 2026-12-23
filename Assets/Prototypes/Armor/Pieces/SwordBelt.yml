@@ -5,6 +5,7 @@
 - type: entity
   id: SwordBelt
   components:
+  - type: Transform
   - type: ArmorPiece
     name: "Sword belt"
     socket: "Waist"
