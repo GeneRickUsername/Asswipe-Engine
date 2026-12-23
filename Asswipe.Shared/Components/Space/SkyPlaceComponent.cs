@@ -1,0 +1,17 @@
+namespace Asswipe.Shared.Components.Space;
+
+/// <summary>
+/// Where in a solar system a map lies (<c>- type: SkyPlace</c>, beside the map's settings), and so what its sky shows. +Y is up,
+/// +X is east and -Z is north.
+/// </summary>
+public struct SkyPlaceComponent : IComponent
+{
+    /// <summary>A solarSystem prototype, and the body in it the map lies on.</summary>
+    public string System = "Sol", Body = "Earth";
+    /// <summary>Degrees.</summary>
+    public double Latitude, Longitude;
+    /// <summary>The time when the map starts, in hours, and how many times faster than real it goes from there.</summary>
+    public double Hours, Speed = 1.0;
+
+    public SkyPlaceComponent() { }
+}

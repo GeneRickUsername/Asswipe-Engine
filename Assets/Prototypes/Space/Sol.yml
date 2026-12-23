@@ -1,0 +1,21 @@
+# Stars and what goes round them (Asswipe.Shared/Data/Space/SolarSystem.cs). Everyone works out where things are from this,
+# so nothing here is ever sent. Kilometres, hours and degrees. Anything a body goes round is listed before it.
+#   mu                      the gravitational constant times the mass (km^3/s^2)
+#   distance, eccentricity  half the long axis of the path, and how stretched it is
+#   inclination, node, periapsis, meanAnomaly   how the path lies, and where on it the body is at time 0
+#   turn                    how long one turn takes against the stars. Below 0 is backwards, 0 keeps one face to what it goes round
+#   tilt, facing            how far the axis leans, and which side faces where at time 0
+# Ours, as it was at noon on 1 January 2000.
+- type: solarSystem
+  id: Sol
+  bodies:
+  - { id: Sun, radius: 695700, mu: 132712440018, color: [1.0, 0.96, 0.90], star: true, turn: 609.12 }
+  - { id: Mercury, around: Sun, radius: 2439.7, mu: 22032, distance: 57909227, eccentricity: 0.205636, inclination: 7.004979, node: 48.330766, periapsis: 29.12703, meanAnomaly: 174.792527, turn: 1407.6, tilt: 0.03, color: [0.55, 0.52, 0.5] }
+  - { id: Venus, around: Sun, radius: 6051.8, mu: 324859, distance: 108209475, eccentricity: 0.006777, inclination: 3.394676, node: 76.679843, periapsis: 54.922625, meanAnomaly: 50.376632, turn: -5832.5, tilt: 2.64, color: [0.93, 0.87, 0.72] }
+  - { id: Earth, around: Sun, radius: 6371, mu: 398600.4418, distance: 149598261, eccentricity: 0.016711, inclination: 0, node: 0, periapsis: 102.937682, meanAnomaly: 357.52689, turn: 23.9345, tilt: 23.44, color: [0.22, 0.32, 0.48], facing: 280.46 }
+  - { id: Moon, around: Earth, radius: 1737.4, mu: 4904.8695, distance: 384400, eccentricity: 0.0549, inclination: 5.145, node: 125.08, periapsis: 318.15, meanAnomaly: 135.27, color: [0.136, 0.130, 0.120] }
+  - { id: Mars, around: Sun, radius: 3389.5, mu: 42828.37, distance: 227943822, eccentricity: 0.093394, inclination: 1.849691, node: 49.559539, periapsis: 286.496831, meanAnomaly: 19.390198, turn: 24.6229, tilt: 25.19, color: [0.62, 0.32, 0.18] }
+  - { id: Jupiter, around: Sun, radius: 69911, mu: 126686534, distance: 778340817, eccentricity: 0.048386, inclination: 1.304397, node: 100.473909, periapsis: 274.254571, meanAnomaly: 19.667961, turn: 9.925, tilt: 3.13, color: [0.72, 0.6, 0.48] }
+  - { id: Saturn, around: Sun, radius: 58232, mu: 37931187, distance: 1426666414, eccentricity: 0.053862, inclination: 2.485992, node: 113.662424, periapsis: 338.936454, meanAnomaly: 317.355366, turn: 10.656, tilt: 26.73, color: [0.8, 0.7, 0.5] }
+  - { id: Uranus, around: Sun, radius: 25362, mu: 5793939, distance: 2870658171, eccentricity: 0.047257, inclination: 0.772638, node: 74.016925, periapsis: 96.937351, meanAnomaly: 142.283828, turn: -17.24, tilt: 82.23, color: [0.6, 0.78, 0.82] }
+  - { id: Neptune, around: Sun, radius: 24622, mu: 6836529, distance: 4498396417, eccentricity: 0.00859, inclination: 1.770043, node: 131.784226, periapsis: 273.180537, meanAnomaly: 259.915208, turn: 16.11, tilt: 28.32, color: [0.28, 0.42, 0.78] }
