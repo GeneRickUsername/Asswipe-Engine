@@ -27,6 +27,16 @@ public sealed class PictureEffectsPrototype : IPrototype
     public float BloomSpread = 0.6f;
     /// <summary>How many times brighter the sun itself is than its light on us. The more, the wider it glows.</summary>
     public float SunGlow = 3000f;
+    /// <summary>Glare: the glow and the streak from side to side that the lens gives every light but the sun, in its own colour. How strong for a lamp of intensity 1, the most
+    /// it gets, and at what distance (m) half of it is left.</summary>
+    public float Glare = 2f, GlareMost = 16f, GlareReach = 25f;
+    /// <summary>How wide the glow of the strongest is, as a share of the picture's height, and how many times longer half its streak is.</summary>
+    public float GlareSize = 0.3f, GlareStreak = 3.5f;
+    /// <summary>How big a lamp's bulb is taken to be (m).</summary>
+    public float BulbRadius = 0.07f;
+    /// <summary>The glare of the full moon by night, and that of a shot and for how long (s).</summary>
+    public float MoonGlare = 2.5f, ShotGlare = 16f, ShotGlareTime = 0.07f;
+
     /// <summary>Brighter than this makes lens flares, and the most that counts.</summary>
     public float FlareFrom = 8f, FlareMost = 12f;
     public float Flare = 0.12f;

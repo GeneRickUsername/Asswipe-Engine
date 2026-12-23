@@ -12,8 +12,15 @@ namespace Asswipe.Client.Graphics.Effects;
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct HotAir(Vector4 From, Vector4 Rise);
 
+/// <summary>A light that shines into the lens (glare.glsl).</summary>
+/// <param name="At">Where it is, and how big (m).</param>
+/// <param name="Light">Its glare's colour and strength, and how wide that is (share of the picture's height).</param>
+/// <param name="Seen">Filled in on the graphics card.</param>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct Glare(Vector4 At, Vector4 Light, Vector4 Seen = default);
+
 /// <summary>
-/// Takes the lit scene to the screen: depth of field, hot air, bloom, lens flares, the tone curve with the dirt on the lens, and smooth edges
+/// Takes the lit scene to the screen: depth of field, hot air, bloom, the glare of lights, lens flares, the tone curve with the dirt on the lens, and smooth edges
 /// (FXAA). Each step is a small shader that turns pictures into another.
 /// </summary>
 public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
@@ -23,12 +30,14 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     [Dependency] private VulkanPipelineManager _pipelines = default!;
     [Dependency] private EffectViewBuffer _view = default!;
 
-    public const int MostHotAirs = 16;
+    public const int MostHotAirs = 16, MostGlares = 48;
     private const int Blooms = 7;
-    private const uint FocusSet = 0, BokehSet = 1, ShapeSet = 2, DownSet = 3, UpSet = DownSet + Blooms, FlareSet = UpSet + Blooms, DirtSet = FlareSet + 1, SetCount = DirtSet + 1;
+    private const uint FocusSet = 0, BokehSet = 1, ShapeSet = 2, DownSet = 3, UpSet = DownSet + Blooms, FlareSet = UpSet + Blooms, DirtSet = FlareSet + 1, GlareSet = DirtSet + 1, SetCount = GlareSet + 1;
 
     /// <summary>What air is hot this frame, the nearest first.</summary>
     public List<HotAir> HotAirs { get; } = [];
+    /// <summary>The lights that shine into the lens this frame, the strongest first.</summary>
+    public List<Glare> Glares { get; } = [];
     /// <summary>x and y: sharp from here to there (m). z and w: most blur behind and in front, as a share of the picture's height.</summary>
     public Vector4 Focus { get; set; }
 
@@ -40,7 +49,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     public StorageImage Shown => _shown!;
 
     private ComputeProgram _program = null!;
-    private VulkanBuffer _hot = null!;
+    private VulkanBuffer _hot = null!, _glares = null!;
     private readonly StorageImage[] _blooms = new StorageImage[Blooms];
     private StorageImage? _half, _soft, _shaped, _flare, _dirt, _shown;
     private DescriptorSetLayout _toneLayout, _edgeLayout;
@@ -52,12 +61,14 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     public void Initialize()
     {
         const DescriptorType read = DescriptorType.CombinedImageSampler, buffer = DescriptorType.StorageBuffer;
-        _program = new ComputeProgram(_vulkan, SetCount, (uint)sizeof(Vector4), read, read, read, DescriptorType.StorageImage, buffer, buffer);
+        _program = new ComputeProgram(_vulkan, SetCount, (uint)sizeof(Vector4), read, read, read, DescriptorType.StorageImage, buffer, buffer, buffer);
         _hot = _buffers.CreateBuffer((ulong)(16 + MostHotAirs * sizeof(HotAir)), BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit);
+        _glares = _buffers.CreateBuffer((ulong)(16 + MostGlares * sizeof(Glare)), BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit);
         _program.Bind(4, _view.Buffer.Handle);
         _program.Bind(5, _hot.Handle);
+        _program.Bind(6, _glares.Handle);
         _linear = Samplers.Linear(_vulkan);
-        foreach (string shader in new[] { "focus", "bokeh", "shape", "bloom_down", "bloom_up", "flare", "lens_dirt" }) _program.Load(Path(shader));
+        foreach (string shader in new[] { "focus", "bokeh", "shape", "bloom_down", "bloom_up", "glare_sight", "glare", "flare", "lens_dirt" }) _program.Load(Path(shader));
 
         // As hdrInput.yml.
         DescriptorSetLayoutBinding Input(uint at) => FoxPipelineFactory.Binding(at, read, ShaderStageFlags.FragmentBit);
@@ -109,6 +120,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         }
         Step(FlareSet, _blooms[1], _flare);
         Step(DirtSet, _half, _dirt);
+        Step(GlareSet, _half, _blooms[1]);
         StorageImage[] tones = [_shaped, _blooms[0], _flare, _dirt];
         for (uint i = 0; i < tones.Length; i++) Write(_toneSet, i, tones[i]);
         Write(_edgeSet, 0, _shown);
@@ -135,7 +147,9 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         if (!bloom && !_cleared) foreach (var image in _blooms.Append(_flare!)) image.Clear(cmd, fresh: false);
         _cleared = !bloom;
 
-        SendHotAir(cmd);
+        Send(cmd, _hot, HotAirs, MostHotAirs);
+        bool glares = settings.Bloom && Glares.Count > 0;
+        if (glares) Send(cmd, _glares, Glares, MostGlares);
         if (Focus.Z > 0f || Focus.W > 0f)
         {
             Run(cmd, FocusSet, "focus", _half!, default);
@@ -145,6 +159,13 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         if (bloom)
         {
             for (uint i = 0; i < Blooms; i++) Run(cmd, DownSet + i, "bloom_down", _blooms[i], new Vector4(i == 0 ? rules.BloomFrom : -1f, rules.BloomSoftness, 0f, 0f));
+            if (glares)
+            {
+                // Into the bloom, so that it is softened with it, and shows on the dirt and in the flares.
+                Vector4 how = new(rules.GlareStreak, 0f, 0f, 0f);
+                _program.Run(cmd, GlareSet, Path("glare_sight"), how, 1);
+                Run(cmd, GlareSet, "glare", _blooms[1], how);
+            }
             if (settings.LensFlares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), rules.FlareMost, 0f, 0f));
             for (int i = Blooms - 2; i >= 0; i--) Run(cmd, UpSet + (uint)i, "bloom_up", _blooms[i], new Vector4(rules.BloomSpread, 0f, 0f, 0f));
         }
@@ -167,17 +188,18 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
 
     private void Run(CommandBuffer cmd, uint set, string shader, StorageImage to, Vector4 how) => _program.Run(cmd, set, Path(shader), how, (to.Width + 7) / 8, (to.Height + 7) / 8);
 
-    private void SendHotAir(CommandBuffer cmd)
+    /// <summary>A count, and then so many of them.</summary>
+    private void Send<T>(CommandBuffer cmd, VulkanBuffer to, List<T> what, int most) where T : unmanaged
     {
-        byte* data = stackalloc byte[16 + MostHotAirs * sizeof(HotAir)];
-        int count = Math.Min(HotAirs.Count, MostHotAirs);
+        int count = Math.Min(what.Count, most);
+        byte* data = stackalloc byte[16 + most * sizeof(T)];
         *(Vector4*)data = default;
         *(int*)data = count;
-        for (int i = 0; i < count; i++) ((HotAir*)(data + 16))[i] = HotAirs[i];
+        for (int i = 0; i < count; i++) ((T*)(data + 16))[i] = what[i];
         const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
         MemoryBarrier barrier = new() { SType = StructureType.MemoryBarrier, SrcAccessMask = all, DstAccessMask = all };
         _vulkan.Vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit, 0, 1, &barrier, 0, null, 0, null);
-        _vulkan.Vk.CmdUpdateBuffer(cmd, _hot.Handle, 0, (ulong)(16 + count * sizeof(HotAir)), data);
+        _vulkan.Vk.CmdUpdateBuffer(cmd, to.Handle, 0, (ulong)(16 + count * sizeof(T)), data);
     }
 
     private void Draw(CommandBuffer cmd, string shader, DescriptorSet set, ImageView to, Vector4* push, uint pushed)
@@ -198,6 +220,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     {
         _program?.Dispose();
         _hot?.Dispose();
+        _glares?.Dispose();
         foreach (var image in Images) image.Dispose();
         var (vk, device) = (_vulkan.Vk, _vulkan.Device);
         if (_linear.Handle != 0) vk.DestroySampler(device, _linear, null);

@@ -144,3 +144,4 @@
     color: [0.85, 0.92, 1.0]
     intensity: 3.0
     range: 9.0
+    unseen: true

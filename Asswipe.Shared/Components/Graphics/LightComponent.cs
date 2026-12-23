@@ -13,5 +13,8 @@ public struct LightComponent : IComponent
     public float InnerConeAngle;
     public float OuterConeAngle;
     public int ShadowIndex;
+
+    /// <summary>It fills a place with light and there is nothing to see where it is, so it has no glare.</summary>
+    public bool Unseen;
 }
 

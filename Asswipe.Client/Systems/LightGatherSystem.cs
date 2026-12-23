@@ -20,6 +20,9 @@ public sealed partial class LightGatherSystem : EntitySystem
     private readonly QueryDescription _lightQueryDesc = new QueryDescription()
         .WithAll<TransformComponent, LightComponent>();
 
+    /// <summary>The lamps that light the space the camera is in, where they are and which way they point, for their glare.</summary>
+    public List<(Vector3 At, Vector3 Way, LightComponent Light)> Lamps { get; } = [];
+
     // Route to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Before VulkanRenderSystem: it bins this frame's lights into clusters and the cascades trace them.</summary>
@@ -32,6 +35,7 @@ public sealed partial class LightGatherSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        Lamps.Clear();
         unsafe
         {
             // =========================================================================
@@ -78,6 +82,7 @@ public sealed partial class LightGatherSystem : EntitySystem
                 dst.SpotParams = new Vector4(MathF.Cos(lightComp.InnerConeAngle), MathF.Cos(lightComp.OuterConeAngle), 0.005f, lightComp.ShadowIndex);
 
                 lightCtx.ActiveLightCount++;
+                if (lightComp.LightType != LightType.Directional && !lightComp.Unseen) Lamps.Add((worldPos, worldDir, lightComp));
             });
         }
 

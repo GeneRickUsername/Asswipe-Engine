@@ -61,6 +61,7 @@ public sealed class MachineIndicatorSystem : EntitySystem
                 {
                     var slot = slots[0];
                     slot.ColorA = slot.ColorB = slot.ColorC = shown == 2 ? ind.OnColor : ind.OffColor;
+                    slot.Glow = shown == 2 ? ind.Glow : 0f;
                     slots[0] = slot;
                 }
                 ind.Shown = shown;

@@ -6,6 +6,9 @@
   bloomFrom: 4
   bloom: 0.35
   sunGlow: 3000
+  glare: 2
+  glareSize: 0.3
+  glareStreak: 3.5
   flareFrom: 8
   flareMost: 12
   flare: 0.12
