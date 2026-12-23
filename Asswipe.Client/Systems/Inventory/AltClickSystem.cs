@@ -145,7 +145,6 @@ public sealed class AltClickSystem : EntitySystem
             return $"{label}   {XYZ(point)}   {(point - feet).Length:F2}/{radius:F2} m";
         }
 
-<<<<<<< HEAD
         var tool = HandsSystem.Held(HandsSystem.Active(player));
         string Use(Entity item, string label, PickupSource? source = null)
         {
@@ -158,13 +157,10 @@ public sealed class AltClickSystem : EntitySystem
             return label + "   started";
         }
 
-        if (MachineUnderCursor(player, origin, dir, out var machine))
-=======
         // Holding a board tool or part, a machine's board takes the click.
         if (_boards.Use(player, origin, dir, click, out var board)) return board;
 
         if (!player.Has<AdminGhostComponent>() && MachineUnderCursor(player, origin, dir, out var machine))
->>>>>>> f612d509335bbd1d3fa475b9639f6c3bffbde40a
         {
             string label = Describe($"Machine #{machine.Id}", MachineInteraction.PickPoint(machine.Get<TransformComponent>(), machine.Get<MachineComponent>()));
             if (!click) return label;

@@ -211,19 +211,6 @@ public sealed class InventorySystem : EntitySystem
     /// <summary>Puts an existing item in a slot of a piece the body wears. False when it can't go there (yet).</summary>
     public bool StoreInSlot(Entity body, Entity container, string slotName, Entity item)
     {
-<<<<<<< HEAD
-        var id = weapon.ID + "Item";
-        var item = Proto.TryGetEntityPrototype(id) != null ? Proto.SpawnFromPrototype(id) : SpawnEntity();
-        if (!item.Has<ItemComponent>()) AddComponent(item, new ItemComponent());
-        AddComponent(item, new WeaponItemComponent { Weapon = weapon.ID, Ammo = count > 0 ? count : Asswipe.Client.Systems.Combat.WieldSystem.StartingAmmo(weapon) });
-        def.Item = item;
-        RegisterHolster(e, a, weapon, container, slot, def);
-    }
-
-    private void RegisterHolster(Entity e, Applied a, CombatWeaponPrototype weapon, Entity container, int slot, ContainerSlot def)
-    {
-        if (a.Holsters.Any(h => h.Holster.Storage == def)) return;
-=======
         if (AppliedTo(body) is not { } a || !a.PiecesBySocket.ContainsValue(container)) return false;
         var slots = container.Get<ContainerComponent>().Slots;
         int slot = slots.FindIndex(s => s.Name == slotName);
@@ -239,7 +226,6 @@ public sealed class InventorySystem : EntitySystem
     {
         var def = container.Get<ContainerComponent>().Slots[slot];
         def.Item = item;
->>>>>>> f612d509335bbd1d3fa475b9639f6c3bffbde40a
         if (!e.Has<HolsterComponent>()) AddComponent(e, new HolsterComponent());
         ref var h = ref e.Get<HolsterComponent>();
         // The slot may have its holster from a weapon it held before.
@@ -275,7 +261,7 @@ public sealed class InventorySystem : EntitySystem
     {
         var applied = Track(owner);
         if (weapon != null)
-            RegisterHolster(owner, applied, weapon, container, index, container.Get<ContainerComponent>().Slots[index]);
+            AttachWeapon(owner, applied, item, weapon, container, index);
         else applied.Attached.Add((item, container, index));
     }
 

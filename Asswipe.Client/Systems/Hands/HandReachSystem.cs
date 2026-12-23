@@ -76,11 +76,10 @@ public sealed class HandReachSystem : EntitySystem
             (actor.Get<TransformComponent>().Position - source.Owner.Get<TransformComponent>().Position).Length <= range);
     }
 
-<<<<<<< HEAD
     public bool Interact(Entity actor, Entity target, PickupSource? source = null, int x = -1, int y = -1)
     {
         if (!SkeletonHierarchy.IsAlive(actor) || !actor.Has<TransformComponent>() || Busy(actor) ||
-            !SkeletonHierarchy.IsAlive(target)) return false;
+            !SkeletonHierarchy.IsAlive(target) || !ActRules.CanAct(actor)) return false;
         var hand = HandsSystem.Active(actor);
         var tool = HandsSystem.Held(hand);
         if (tool == Entity.Null || tool == target) return false;
@@ -107,25 +106,21 @@ public sealed class HandReachSystem : EntitySystem
             Interaction = new HeldInteraction(tool, hand, x, y)
         });
         return true;
-=======
+    }
+
     /// <summary>Hands busy reaching for gear can't block or parry.</summary>
     [Event]
     public void OnCanAct(Entity<HandReachComponent> ent, ref CanActEvent ev)
     {
         if (ev.Cancelled) return;
         ev.Cancelled = ev.Kind == ActKind.Guard && ent.Comp.Busy;
->>>>>>> f612d509335bbd1d3fa475b9639f6c3bffbde40a
     }
 
     public bool Grab(Entity e, Entity item, PickupSource? source = null)
     {
-<<<<<<< HEAD
-        if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>()) return false;
+        if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>() || !ActRules.CanAct(e)) return false;
         if (HandsSystem.Held(HandsSystem.Active(e)) != Entity.Null ||
             source?.Action is PickupAction.Wear or PickupAction.UseWorn or PickupAction.GridStore) return false;
-=======
-        if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>() || !ActRules.CanAct(e)) return false;
->>>>>>> f612d509335bbd1d3fa475b9639f6c3bffbde40a
         Vector3D<double> target;
         float duration = Config(e).ReachSeconds;
         if (source is { } from)
@@ -134,13 +129,8 @@ public sealed class HandReachSystem : EntitySystem
                 !CloseEnough(e, from, target)) return false;
             duration = from.Action switch
             {
-<<<<<<< HEAD
-                PickupAction.Open => 1f,
-                PickupAction.RemoveWear => item.Has<ContainerComponent>() ? item.Get<ContainerComponent>().RemoveSeconds : 1f,
-=======
                 PickupAction.Open => item.Get<InventoryGridComponent>().OpenSeconds,
-                PickupAction.RemoveWear => item.Get<ContainerComponent>().RemoveSeconds,
->>>>>>> f612d509335bbd1d3fa475b9639f6c3bffbde40a
+                PickupAction.RemoveWear => item.Has<ContainerComponent>() ? item.Get<ContainerComponent>().RemoveSeconds : 1f,
                 _ when from.FromHand && from.Owner == e => Config(e).ReachSeconds,
                 _ => ItemRules.HandlingSeconds(item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Small)
             };
