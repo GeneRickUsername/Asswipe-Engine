@@ -35,10 +35,7 @@ public sealed class MapCollisionQuery : IWorldQuery
 
     private readonly record struct Solid(Vector3D<double> Center, Quaternion Rotation, Vector3 Half, Entity Entity);
 
-    /// <summary>What a float is off by at most as far out as there are spaces (m). The tree only says which boxes to look at.</summary>
-    private const float Rounding = 4e-3f;
-
-    private BoxTree<Solid>? _tree;
+    private PatchedBoxTree<Solid>? _tree;
     private int _seen;
     private bool _looked;
 
@@ -54,7 +51,7 @@ public sealed class MapCollisionQuery : IWorldQuery
     /// <summary>Time has passed, so boxes may have moved.</summary>
     public void Look() => _looked = false;
 
-    private BoxTree<Solid> Tree()
+    private PatchedBoxTree<Solid> Tree()
     {
         if (_tree != null && _looked) return _tree;
         _looked = true;
@@ -70,13 +67,13 @@ public sealed class MapCollisionQuery : IWorldQuery
         int now = hash.ToHashCode();
         if (_tree != null && now == _seen) return _tree;
         _seen = now;
-        var solids = new List<(Vector3, Vector3, Solid)>();
+        var solids = new List<(Vector3D<double>, Vector3, Solid)>();
         void Add(Entity e, Vector3D<double> center, Quaternion turn, Vector3 half)
         {
-            // The box around a turned box, and a little more for rounding.
+            // The box around a turned box.
             Vector3 around = Vector3.Abs(Vector3.Transform(new Vector3(half.X, 0f, 0f), turn)) + Vector3.Abs(Vector3.Transform(new Vector3(0f, half.Y, 0f), turn))
-                             + Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), turn)) + new Vector3(Rounding);
-            solids.Add((center.ToFloat() - around, center.ToFloat() + around, new Solid(center, turn, half, e)));
+                             + Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), turn));
+            solids.Add((center, around, new Solid(center, turn, half, e)));
         }
         _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
         {
@@ -86,7 +83,7 @@ public sealed class MapCollisionQuery : IWorldQuery
         {
             if (MachineSolid.TryBox(t, m, out var center, out var half)) Add(e, center, t.Rotation, half);
         });
-        return _tree = new BoxTree<Solid>(solids);
+        return _tree = new PatchedBoxTree<Solid>(solids);
     }
 
     public bool RaycastWorld(Vector3D<double> origin, Vector3 direction, float maxDistance, out WorldHit hit)
@@ -120,7 +117,7 @@ public sealed class MapCollisionQuery : IWorldQuery
         Vector3 bestNormal = Vector3.Zero;
         bool found = false;
         Entity surface = Entity.Null;
-        if (Remembers) Tree().Cast(origin.ToFloat(), dir, best, (solid, _) =>
+        if (Remembers) Tree().Cast(origin, dir, best, (solid, _) =>
         {
             if (MapMath.RayBox(Vector3.Zero, dir, (solid.Center - origin).ToFloat(), solid.Rotation, solid.Half, best, out float d, out Vector3 n) && d <= best)
                 (best, bestNormal, found, surface) = (d, n, true, solid.Entity);
