@@ -5,6 +5,7 @@
 #   visualizer:toggle:<Id>      open/close a debug window (SystemProfiler, EntityProfiler, FrameGraph)
 #   server:*                    server browser actions (ServerBrowserSystem)
 #   audio:*                     audio options (AudioMenuSystem)
+#   graphics:*                  graphics options (GraphicsMenuSystem)
 #   sp:*                        single player map list and pause menu (SinglePlayerSystem)
 #   online:*                    the menu on a server (OnlinePauseSystem)
 
@@ -665,7 +666,7 @@
     - widget: Subtitle
       components:
       - type: WidgetText
-        text: Controls and audio are saved as you change them.
+        text: Everything is saved as you change it.
     - widget: MenuButton
       name: ControlsButton
       components:
@@ -680,6 +681,13 @@
         text: Audio
       - type: WidgetClickAction
         action: screen:AudioMenu
+    - widget: MenuButton
+      name: GraphicsButton
+      components:
+      - type: WidgetText
+        text: Graphics
+      - type: WidgetClickAction
+        action: screen:GraphicsMenu
     - widget: Button
       components:
       - type: WidgetText
@@ -1050,6 +1058,67 @@
         - type: WidgetPanel
           color: [0.30, 0.75, 0.35, 1.0]
           cornerRadius: 4
+    - widget: Label
+      name: StatusLabel
+      components:
+      - type: WidgetText
+        text: ""
+        color: [0.70, 0.70, 0.74, 1.0]
+        fontSize: 15
+    - widget: Button
+      components:
+      - type: WidgetText
+        text: Back
+      - type: WidgetClickAction
+        action: screen:OptionsMenu
+
+# --- Graphics ------------------------------------------------------------------------------------------
+# GraphicsMenuSystem adds a SwitchRow for the quality and one for each effect.
+
+- type: widget
+  id: SwitchRow
+  parent: HRow
+  components:
+  - type: WidgetRect
+    size: [0, 34]
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      size: [320, 0]
+  - widget: Button
+    name: Switch
+    components:
+    - type: WidgetRect
+      size: [120, 0]
+    - type: WidgetText
+      text: ""
+    - type: WidgetClickAction
+      action: ""
+
+- type: widget
+  id: GraphicsMenu
+  parent: ScreenBackdrop
+  components:
+  - type: UiScreen
+    screenId: GraphicsMenu
+    back: OptionsMenu
+  children:
+  - widget: MenuPanel
+    components:
+    - type: WidgetRect
+      size: [496, 0]
+    children:
+    - widget: ScreenTitle
+      components:
+      - type: WidgetText
+        text: GRAPHICS
+    - name: SwitchList
+      components:
+      - type: WidgetLayout
+        direction: Vertical
+        spacing: 8
     - widget: Label
       name: StatusLabel
       components:
