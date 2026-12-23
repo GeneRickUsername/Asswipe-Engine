@@ -1,3 +1,4 @@
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Client.Systems.Machines;
@@ -211,6 +212,11 @@ public static class FluidScenarios
         Stand();
         Take("KnifeItem");
         for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { Stand(); yield return null; }
+        var plain = Sys<CombatActionSystem>().ModifiersOf(p);
+        HandsSystem.Held(HandsSystem.Active(p)).Add(new Asswipe.Shared.Components.Items.ItemQualityComponent { Quality = 2 });
+        var fine = Sys<CombatActionSystem>().ModifiersOf(p);
+        Report.Check("quality.counts", (fine.AttackRoll - plain.AttackRoll, fine.DefenseRoll - plain.DefenseRoll, fine.Speed - plain.Speed, fine.Damage - plain.Damage) == (2, 2, 2, 2),
+            $"attack {plain.AttackRoll} to {fine.AttackRoll}, defense {plain.DefenseRoll} to {fine.DefenseRoll}, speed {plain.Speed} to {fine.Speed}, damage {plain.Damage} to {fine.Damage}");
         // The first click makes the board keep its wires as a list, so what is cut shows from the second on.
         int before = -1, after = -1;
         for (float y = -0.23f; y < 0.23f && (before < 0 || after >= before); y += 0.01f)

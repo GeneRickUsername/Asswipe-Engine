@@ -66,6 +66,9 @@ public struct DamageInput
     public readonly float KineticEnergy => 0.5f * MassKg * VelocityMps * VelocityMps;
     public readonly float Momentum => MassKg * VelocityMps;
 
+    /// <summary>Flat damage on top (good or bad work). Never less than none.</summary>
+    public void AddDamage(float more) => BaseDamage = MathF.Max(0f, BaseDamage + more);
+
     public void ApplySwingSpeed(float measured, float nominal, float maxRatio)
     {
         if (!float.IsFinite(measured) || !(nominal > 0f)) return;
