@@ -32,3 +32,14 @@ public sealed class SkyTests : IClassFixture<SkyRun>
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
+
+/// <summary>Looking at the sun.</summary>
+public sealed class SunTests(SunRun fixture) : IClassFixture<SunRun>
+{
+    [Fact] public void ItGlowsFarBeyondItsDisc() => fixture.Run.Assert("glow");
+}
+
+public sealed class SunRun
+{
+    public readonly ScenarioRun Run = new("sun", ScenarioRun.Timeout(3));
+}

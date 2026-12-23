@@ -1,15 +1,17 @@
 #version 460
 // Bloom: half the size again, blurred a little (13 places, Jimenez, "Next Generation Post Processing in Call of Duty", 2014). The first
-// time only what is bright is let through. how: x from how bright on (below 0: all), y how gently it starts.
+// time only what is bright is let through; the sun keeps all its light, so that it spreads far. how: x from how bright on (below 0: all), y how gently it starts.
 #include "effect.glsl"
 
 vec3 Get(vec2 uv, vec2 off) {
-    vec3 c = min(textureLod(u_A, uv + off, 0.0).rgb, vec3(64.0));
+    vec3 c = textureLod(u_A, uv + off, 0.0).rgb;
     if (pc.how.x < 0.0) return c;
+    bool sky = textureLod(u_Depth, uv + off, 0.0).r <= 0.0;
+    if (!sky) c = min(c, vec3(64.0));
     float bright = Bright(c), soft = clamp(bright - pc.how.x + pc.how.y, 0.0, 2.0 * pc.how.y);
     soft = soft * soft / (4.0 * pc.how.y + 1e-4);
     c *= max(soft, bright - pc.how.x) / max(bright, 1e-4);
-    return c / (1.0 + Bright(c) * 0.25); // single bright pixels would flicker
+    return sky ? c : c / (1.0 + Bright(c) * 0.25); // single bright pixels would flicker
 }
 
 void main() {
