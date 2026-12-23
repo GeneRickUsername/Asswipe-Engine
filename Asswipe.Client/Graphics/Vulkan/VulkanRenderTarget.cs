@@ -26,7 +26,7 @@ public unsafe class VulkanRenderTarget : IDisposable
             physicalDevice,
             extent,
             format,
-            ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit,
+            ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit,
             ImageAspectFlags.ColorBit)
     {
     }

@@ -35,7 +35,15 @@ public sealed class SolarSystemSystem : EntitySystem
         return _systems[id] = Proto.TryIndex<SolarSystemPrototype>(id) is { } from ? new SolarSystem(from) : null;
     }
 
-    /// <summary>All there is to see from the map but the body it lies on.</summary>
+    /// <summary>The turn from the map's axes to those of the stars.</summary>
+    public System.Numerics.Quaternion Stars(in SkyPlaceComponent place, double time)
+    {
+        if (Find(place.System) is not { } system || system.IndexOf(place.Body) is var home && home < 0) return System.Numerics.Quaternion.Identity;
+        var q = system.Standing(home, place.Latitude, place.Longitude, time);
+        return new System.Numerics.Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
+    }
+
+    /// <summary>Everything as it stands around the map, the body it lies on included.</summary>
     public List<SkySight> Seen(in SkyPlaceComponent place, double time)
     {
         var seen = new List<SkySight>();
@@ -45,11 +53,10 @@ public sealed class SolarSystemSystem : EntitySystem
         var eye = system.At(home, time).Position + Vector3D.Transform(Vector3D<double>.UnitY * (system.Bodies[home].Radius * 1000.0), toSystem);
         for (int i = 0; i < system.Bodies.Count; i++)
         {
-            if (i == home) continue;
             var toward = Vector3D.Transform(system.At(i, time).Position - eye, toMap);
             double distance = toward.Length;
             var turned = Quaternion<double>.Normalize(toMap * system.Turned(i, time));
-            seen.Add(new SkySight(system.Bodies[i], (toward / distance).ToFloat(), distance, new System.Numerics.Quaternion((float)turned.X, (float)turned.Y, (float)turned.Z, (float)turned.W)));
+            seen.Add(new SkySight(system.Bodies[i], (toward / distance).ToFloat(), distance, new System.Numerics.Quaternion((float)turned.X, (float)turned.Y, (float)turned.Z, (float)turned.W), i == home));
         }
         return seen;
     }

@@ -252,7 +252,7 @@ public static unsafe class GlobChecks
         return (pixels, pass.PoolCount);
     }
 
-    private static void Move(Vk vk, CommandBuffer cmd, VulkanRenderTarget target, ImageLayout from, ImageLayout to, bool depth)
+    internal static void Move(Vk vk, CommandBuffer cmd, VulkanRenderTarget target, ImageLayout from, ImageLayout to, bool depth)
     {
         ImageMemoryBarrier barrier = new()
         {

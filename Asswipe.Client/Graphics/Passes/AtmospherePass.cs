@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Data.Space;
 using Silk.NET.Shaderc;
 using Silk.NET.Vulkan;
 using Pipeline = Silk.NET.Vulkan.Pipeline;
@@ -17,6 +18,14 @@ public enum SkyQuality : byte { Off, Low, High }
 /// <param name="SunDirection">Unit, toward the sun.</param>
 /// <param name="SunLight">Sunlight above the air, in the engine's light units.</param>
 public readonly record struct SkyView(AtmosphereOptics Air, Vector3 Centre, Vector3 Camera, Vector3 SunDirection, Vector3 SunLight);
+
+/// <summary>What else is up there this frame.</summary>
+/// <param name="Sights">Suns, planets and moons around the camera.</param>
+/// <param name="ToStars">The turn from the world's axes to those of the stars.</param>
+/// <param name="SunLight">Sunlight where the camera is, in the engine's light units.</param>
+/// <param name="Stars">How bright the stars are (0 is none).</param>
+/// <param name="Glint">How much brighter than real a planet too small to see as a disc is.</param>
+public readonly record struct SpaceView(IReadOnlyList<SkySight> Sights, Quaternion ToStars, Vector3 SunLight, float Stars, float Glint);
 
 /// <summary>
 /// The sky's lookup tables (Assets/Shaders/atmosphere.comp): transmittance and multiple scattering, redone when the
@@ -40,6 +49,8 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
     public SkyQuality Quality { get; set; } = SkyQuality.High;
     /// <summary>This frame's sky, set by SkySystem; null outside any planet with air.</summary>
     public SkyView? View { get; set; }
+    /// <summary>This frame's stars, planets and moons, set by SkySystem; null where the sky holds none.</summary>
+    public SpaceView? Space { get; set; }
     /// <summary>Frames with a sky recorded, and times the air's tables were rebuilt (tests, debug).</summary>
     public long FramesRecorded { get; private set; }
     public long TableRebuilds { get; private set; }
@@ -48,7 +59,22 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
     private struct GpuParams
     {
         public Vector4 Camera, Rayleigh, Mie, Sun, SunLight, Quality, Centre;
+        public Vector4 ToStars, SpaceLight;
+        /// <summary>How many bodies there are, how bright the stars are, and the glint of planets.</summary>
+        public Vector4 Space;
+        public fixed float Bodies[MostBodies * 12];
     }
+
+    /// <summary>One body: where it is from the camera and its size, both in thousands of km; its color and what it is; how it is turned.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GpuBody
+    {
+        public Vector4 PositionRadius, ColorKind, Turned;
+    }
+
+    /// <summary>As in deferred_lighting.frag.</summary>
+    public const int MostBodies = 16;
+    private const double Mm = 1e6;
 
     private DescriptorSetLayout _setLayout;
     private PipelineLayout _pipelineLayout;
@@ -145,7 +171,8 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
         if (!_initialized) return;
         SkyView? view = Quality == SkyQuality.Off ? null : View;
         // Already told the lighting pass there is no air: nothing to do.
-        if (view == null && !_drawing) return;
+        SpaceView? space = Quality == SkyQuality.Off ? null : Space;
+        if (view == null && space == null && !_drawing) return;
 
         var vk = _vulkan.Vk;
         GpuParams p = default;
@@ -163,13 +190,32 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
             p.Centre = new Vector4(v.Centre, 0f);
         }
 
+        if (space is { } s)
+        {
+            var bodies = (GpuBody*)p.Bodies;
+            int count = Math.Min(s.Sights.Count, MostBodies);
+            for (int i = 0; i < count; i++)
+            {
+                var sight = s.Sights[i];
+                bodies[i] = new GpuBody
+                {
+                    PositionRadius = new Vector4(sight.Direction * (float)(sight.Distance / Mm), (float)(sight.Body.Radius * 1000.0 / Mm)),
+                    ColorKind = new Vector4(sight.Body.Color, sight.Home ? 2f : sight.Body.Star ? 1f : 0f),
+                    Turned = new Vector4(sight.Turned.X, sight.Turned.Y, sight.Turned.Z, sight.Turned.W)
+                };
+            }
+            p.ToStars = new Vector4(s.ToStars.X, s.ToStars.Y, s.ToStars.Z, s.ToStars.W);
+            p.SpaceLight = new Vector4(s.SunLight, 0f);
+            p.Space = new Vector4(count, s.Stars, s.Glint, 1f);
+        }
+
         // Last frame's lighting pass read these.
         Barrier(cmd, PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit,
             PipelineStageFlags.TransferBit | PipelineStageFlags.ComputeShaderBit, AccessFlags.TransferWriteBit | AccessFlags.ShaderWriteBit);
         vk.CmdUpdateBuffer(cmd, Params.Handle, 0, (ulong)sizeof(GpuParams), &p);
         Barrier(cmd, PipelineStageFlags.TransferBit, AccessFlags.TransferWriteBit,
             PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit, AccessFlags.ShaderReadBit);
-        _drawing = view != null;
+        _drawing = view != null || space != null;
         if (view is not { } sky) return;
 
         DescriptorSet set = _set;
