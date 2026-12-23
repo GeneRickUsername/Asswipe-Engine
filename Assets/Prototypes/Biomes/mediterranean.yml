@@ -1,5 +1,5 @@
 - type: biome
   id: mediterranean
   color: [0.58, 0.55, 0.35, 1.0]
-  percipitation: 0.40
+  precipitation: 0.40
   temperature: 75

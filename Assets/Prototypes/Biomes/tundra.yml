@@ -1,5 +1,5 @@
 - type: biome
   id: tundra
   color: [0.55, 0.65, 0.70, 1.0]
-  percipitation: 0.25
+  precipitation: 0.25
   temperature: -75
