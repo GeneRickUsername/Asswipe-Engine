@@ -453,7 +453,7 @@ public static class ParryScenarios
             hands.LetGo(p, at);
             bool grabbed = wield.TryPickUp(p, knife);
             while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
-            grabbed &= wield.TryPickUp(p, plank);
+            grabbed &= !wield.TryPickUp(p, plank) && hands.SwitchHand(p) && wield.TryPickUp(p, plank);
             while (HandReachSystem.Busy(p)) { Hold(p, spot, yaw); Hold(foe, swordGap, yaw + MathF.PI); yield return null; }
             grabbed &= hands.FreeHands(p) == 0;
             bool plain = WeaponGripSystem.IsImprovised(ScenarioApp.C.World.Create(new TransformComponent()));

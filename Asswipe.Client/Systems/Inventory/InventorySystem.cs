@@ -251,6 +251,20 @@ public sealed class InventorySystem : EntitySystem
         a.Holsters.Add((holster, container, slot));
     }
 
+    internal Applied Track(Entity owner)
+    {
+        if (!_applied.TryGetValue(owner, out var applied)) _applied[owner] = applied = new Applied();
+        return applied;
+    }
+
+    internal void TrackSlot(Entity owner, Entity container, int index, Entity item, CombatWeaponPrototype? weapon)
+    {
+        var applied = Track(owner);
+        if (weapon != null)
+            AttachWeapon(owner, applied, item, weapon, container, index);
+        else applied.Attached.Add((item, container, index));
+    }
+
     // Remove references owned by the kit without destroying the piece or its contents.
     internal void RemoveWear(Entity owner, Entity piece)
     {

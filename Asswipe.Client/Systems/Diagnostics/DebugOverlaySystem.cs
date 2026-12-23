@@ -43,6 +43,7 @@ public sealed class DebugOverlaySystem : EntitySystem
     public const string CanvasWidget = "DebugOverlayCanvas";
 
     public DebugOverlayLayers Layers;
+    [Dependency] private WearSystem _wear = default!;
     [Dependency] private AltClickSystem _click = default!;
     private Entity _clickPanel = Entity.Null;
     public bool ClickPanelVisible => _clickPanel.IsAlive() && _clickPanel.Get<WidgetComponent>().Visible;
@@ -70,6 +71,10 @@ public sealed class DebugOverlaySystem : EntitySystem
         Row("Last", "Last   " + _click.Last);
         if (_click.Feet is { } feet && _click.Radius > 0)
         {
+            var actor = _click.LocalPlayer();
+            if (actor != Entity.Null && actor.Has<Asswipe.Shared.Components.Inventory.ArmorSocketsComponent>())
+                foreach (var socket in actor.Get<Asswipe.Shared.Components.Inventory.ArmorSocketsComponent>().Sockets)
+                    if (_wear.SocketPoint(actor, socket, out var center)) Pen.Point(center, SkeletonColor, 7f);
             Pen.Circle(feet, Vector3.UnitX, Vector3.UnitZ, _click.Radius, LaneColor, 48);
             if (_click.Marker is { } point)
             {

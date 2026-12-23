@@ -10,7 +10,7 @@ struct TerrainInstanceData {
     float maxElevation;
     uint biomeBufferOffset;
     uint biomeCount;
-    vec4 planetCenter;
+    vec4 planetCenter; // w: sea level as a share of the height range
 };
 
 layout(std140, set = 0, binding = 1) readonly buffer TerrainInstanceBuffer {
@@ -32,6 +32,7 @@ layout(location = 4) out float fragTemperature;
 layout(location = 5) out vec3 fragSphereDir;
 layout(location = 6) flat out uint fragBiomeOffset; // Pass offset
 layout(location = 7) flat out uint fragBiomeCount;  // Pass count
+layout(location = 8) flat out float fragSeaLevel;
 
 void getFaceVectors(uint face, out vec3 normal, out vec3 up, out vec3 right) {
     switch(face) {
@@ -59,7 +60,7 @@ vec3 cubeToSphere(vec3 p) {
 
 vec2 sphereToEquirectangular(vec3 dir) {
     float u = 0.5 + (atan(dir.z, dir.x) / (2.0 * 3.14159265359));
-    float v = 0.5 - (asin(dir.y) / 3.14159265359);
+    float v = 0.5 + (asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
     return vec2(u, v);
 }
 
@@ -95,6 +96,7 @@ void main() {
     fragUV = inPosition.xy;
     fragBiomeOffset = inst.biomeBufferOffset;
     fragBiomeCount = inst.biomeCount;
+    fragSeaLevel = inst.planetCenter.w;
 
     gl_Position = pc.viewProj * vec4(worldPos, 1.0);
 }

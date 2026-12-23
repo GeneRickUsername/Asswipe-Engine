@@ -7,6 +7,7 @@
   # boxes in game: they stay the hit geometry (the Armor Editor shows them as wireframes over the model).
   - type: LoadMesh
     meshPath: "Assets/Models/helmet.obj"
+  - type: Transform
   - type: ArmorPiece
     name: "Steel helmet"
     socket: "Head"

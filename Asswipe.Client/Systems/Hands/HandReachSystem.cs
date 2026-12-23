@@ -37,7 +37,7 @@ public sealed class HandReachSystem : EntitySystem
     private static bool WorldItem(Entity item) => !item.Has<CarriedUnseenComponent>() &&
         (!item.Has<ArmorPieceComponent>() || !SkeletonHierarchy.IsAlive(item.Get<ArmorPieceComponent>().Wearer)) &&
         item.Has<TransformComponent>() && !item.Has<ParentComponent>() &&
-        (item.Has<FloorItemComponent>() ? !item.Get<FloorItemComponent>().Falling : item.Has<ItemComponent>());
+        (item.Has<FloorItemComponent>() ? !item.Get<FloorItemComponent>().Falling : item.Has<ItemComponent>() || item.Has<ArmorPieceComponent>() || item.Has<ContainerComponent>());
 
     public bool Loose(Entity item)
     {
@@ -76,6 +76,38 @@ public sealed class HandReachSystem : EntitySystem
             (actor.Get<TransformComponent>().Position - source.Owner.Get<TransformComponent>().Position).Length <= range);
     }
 
+    public bool Interact(Entity actor, Entity target, PickupSource? source = null, int x = -1, int y = -1)
+    {
+        if (!SkeletonHierarchy.IsAlive(actor) || !actor.Has<TransformComponent>() || Busy(actor) ||
+            !SkeletonHierarchy.IsAlive(target) || !ActRules.CanAct(actor)) return false;
+        var hand = HandsSystem.Active(actor);
+        var tool = HandsSystem.Held(hand);
+        if (tool == Entity.Null || tool == target) return false;
+        Vector3D<double> point;
+        if (source is { } from)
+        {
+            if (!_attached.Locate(from, target, out point) || !CloseEnough(actor, from, point)) return false;
+        }
+        else
+        {
+            if (!Loose(target)) return false;
+            point = target.Get<TransformComponent>().Position;
+            if (!WithinReach(actor, point)) return false;
+        }
+        float duration = Config(actor).ReachSeconds;
+        if (source?.Action == PickupAction.Wear)
+            duration = tool.Has<ContainerComponent>() ? tool.Get<ContainerComponent>().RemoveSeconds : 1f;
+        else if (target.Has<ContainerComponent>() || target.Has<InventoryGridComponent>())
+            duration = ItemRules.HandlingSeconds(tool.Has<ItemComponent>() ? tool.Get<ItemComponent>().Size : ItemSize.Small);
+        var grips = HandsSystem.All(actor).Where(h => HandsSystem.Held(h) == tool).ToArray();
+        AddComponent(actor, new HandReachComponent
+        {
+            Item = target, Grips = grips, Source = source, Duration = duration, Target = point,
+            Interaction = new HeldInteraction(tool, hand, x, y)
+        });
+        return true;
+    }
+
     /// <summary>Hands busy reaching for gear can't block or parry.</summary>
     [Event]
     public void OnCanAct(Entity<HandReachComponent> ent, ref CanActEvent ev)
@@ -87,18 +119,18 @@ public sealed class HandReachSystem : EntitySystem
     public bool Grab(Entity e, Entity item, PickupSource? source = null)
     {
         if (!SkeletonHierarchy.IsAlive(e) || e == item || Busy(e) || !e.Has<TransformComponent>() || !ActRules.CanAct(e)) return false;
+        if (HandsSystem.Held(HandsSystem.Active(e)) != Entity.Null ||
+            source?.Action is PickupAction.Wear or PickupAction.UseWorn or PickupAction.GridStore) return false;
         Vector3D<double> target;
         float duration = Config(e).ReachSeconds;
         if (source is { } from)
         {
             if (!_attached.Locate(from, item, out target) ||
                 !CloseEnough(e, from, target)) return false;
-            if ((from.Action != PickupAction.Grab || from.FromHand && from.Owner == e) &&
-                HandsSystem.Held(HandsSystem.Active(e)) != Entity.Null) return false;
             duration = from.Action switch
             {
                 PickupAction.Open => item.Get<InventoryGridComponent>().OpenSeconds,
-                PickupAction.RemoveWear => item.Get<ContainerComponent>().RemoveSeconds,
+                PickupAction.RemoveWear => item.Has<ContainerComponent>() ? item.Get<ContainerComponent>().RemoveSeconds : 1f,
                 _ when from.FromHand && from.Owner == e => Config(e).ReachSeconds,
                 _ => ItemRules.HandlingSeconds(item.Has<ItemComponent>() ? item.Get<ItemComponent>().Size : ItemSize.Small)
             };
@@ -162,12 +194,13 @@ public sealed class HandReachSystem : EntitySystem
         }
 
         var item = reach.Item;
+        var expected = reach.Interaction?.Tool ?? (reach.Dropping ? item : Entity.Null);
         bool valid = SkeletonHierarchy.IsAlive(item) && reach.Grips!.All(h => HandsSystem.Valid(h)
-            && HandsSystem.All(e).Contains(h) && HandsSystem.Held(h) == (reach.Dropping ? item : Entity.Null));
+            && HandsSystem.All(e).Contains(h) && HandsSystem.Held(h) == expected);
+        if (valid && !reach.Dropping)
+            valid = HandsSystem.Active(e) == (reach.Interaction?.Hand ?? reach.Grips![0]);
         if (valid && reach.Source is { } source)
-            valid = _attached.Locate(source, item, out reach.Target) &&
-                (source.Action == PickupAction.Grab && !(source.FromHand && source.Owner == e) ||
-                 HandsSystem.Active(e) == reach.Grips![0]);
+            valid = _attached.Locate(source, item, out reach.Target);
         else if (valid && !reach.Dropping)
         {
             valid = WorldItem(item);
@@ -186,7 +219,17 @@ public sealed class HandReachSystem : EntitySystem
         e.Get<HandReachComponent>() = reach;
         if (!contact) return;
 
-        if (reach.Dropping)
+        if (reach.Interaction is { } use)
+        {
+            if (reach.Source == null && !Loose(item)) return;
+            var interaction = new ItemInteractionEvent(e, use.Hand, use.Tool, item, reach.Source, use.X, use.Y);
+            EventBus.Raise(item, ref interaction);
+            if (!interaction.Handled && HandsSystem.Held(use.Hand) == use.Tool && SkeletonHierarchy.IsAlive(item))
+                EventBus.Raise(use.Tool, ref interaction);
+            var result = new AttachedPickupResultEvent(item, reach.Source?.Owner ?? e, interaction.Handled);
+            EventBus.Raise(e, ref result);
+        }
+        else if (reach.Dropping)
         {
             if (!_hands.LetGo(e, item)) return;
             item.Get<TransformComponent>().Position = reach.Target + new Vector3D<double>(0, config.DropHeight, 0);

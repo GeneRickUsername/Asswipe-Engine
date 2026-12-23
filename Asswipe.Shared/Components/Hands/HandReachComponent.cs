@@ -7,6 +7,7 @@ namespace Asswipe.Shared.Components.Hands;
 public struct HandReachComponent : IComponent
 {
     [YamlIgnore] public Entity Item;
+    [YamlIgnore] public HeldInteraction? Interaction;
     [YamlIgnore] public PickupSource? Source;
     [YamlIgnore] public float Duration;
     [YamlIgnore] public Entity[]? Grips;
@@ -17,7 +18,8 @@ public struct HandReachComponent : IComponent
     public readonly bool Busy => Grips is { Length: > 0 };
 }
 
-public enum PickupAction { Grab, Open, RemoveWear, GridTake }
+public readonly record struct HeldInteraction(Entity Tool, Entity Hand, int X, int Y);
+public enum PickupAction { Grab, Open, RemoveWear, GridTake, Wear, UseWorn, GridStore }
 
 public readonly record struct PickupSource(Entity Owner, Entity Hand, ContainerSlot? Slot, PickupAction Action = PickupAction.Grab, Entity Bag = default)
 {

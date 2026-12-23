@@ -4,6 +4,7 @@
 - type: entity
   id: ChitinCuirass
   components:
+  - type: Transform
   - type: ArmorPiece
     name: "Chitin cuirass"
     socket: "Chest"

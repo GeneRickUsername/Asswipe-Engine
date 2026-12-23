@@ -15,6 +15,7 @@ using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Hands;
 
 namespace Asswipe.Client.Systems.Inventory;
 
@@ -48,13 +49,42 @@ public sealed class BagGridSystem : EntitySystem
     {
         if (HandReachSystem.Busy(actor) || !ActRules.CanAct(actor) || !MayView(actor, owner, bag)) return false;
         ref var grid = ref bag.Get<InventoryGridComponent>();
-        if (grid.At(x, y) is { } stored)
-            return _reach.Grab(actor, stored.Item, new PickupSource(owner, Entity.Null, null, PickupAction.GridTake, bag));
-
         var item = HandsSystem.Held(HandsSystem.Active(actor));
-        if (actor != owner || item == Entity.Null || item == bag || item.Has<ArmorPieceComponent>() ||
-            item.Has<InventoryGridComponent>() || item.Has<ContainerComponent>()) return false;
+        if (grid.At(x, y) is { } stored)
+        {
+            var from = new PickupSource(owner, Entity.Null, null, PickupAction.GridTake, bag);
+            return item == Entity.Null ? _reach.Grab(actor, stored.Item, from) : _reach.Interact(actor, stored.Item, from);
+        }
+        if (actor != owner || item == Entity.Null || item == bag) return false;
         var size = item.Has<ItemComponent>() ? item.Get<ItemComponent>() : new ItemComponent();
+        return grid.GridOf().Fits(x, y, size.CellsWide, size.CellsHigh) &&
+            _reach.Interact(actor, bag, new PickupSource(owner, Entity.Null, null, PickupAction.GridStore), x, y);
+    }
+
+    [Event]
+    public void OnUse(Entity<InventoryGridComponent> target, ref ItemInteractionEvent ev)
+    {
+        if (ev.Handled || target.Owner != ev.Target || !target.Comp.IsOpen ||
+            ev.Source is { } source && source.Owner != ev.Actor) return;
+        ev.Handled = Store(ev.Actor, target.Owner, ev.Tool, ev.X, ev.Y);
+    }
+
+    private bool Store(Entity actor, Entity bag, Entity item, int x, int y)
+    {
+        if (item == bag || item.Has<ArmorPieceComponent>() || item.Has<InventoryGridComponent>() || item.Has<ContainerComponent>()) return false;
+        ref var grid = ref bag.Get<InventoryGridComponent>();
+        var size = item.Has<ItemComponent>() ? item.Get<ItemComponent>() : new ItemComponent();
+        if (x < 0 && y < 0)
+        {
+            for (int row = 0; row < grid.Height && y < 0; row++)
+                for (int col = 0; col < grid.Width; col++)
+                    if (grid.GridOf().Fits(col, row, size.CellsWide, size.CellsHigh))
+                    {
+                        x = col;
+                        y = row;
+                        break;
+                    }
+        }
         if (!grid.Insert(item, x, y, size.CellsWide, size.CellsHigh)) return false;
         if (!_hands.LetGo(actor, item))
         {

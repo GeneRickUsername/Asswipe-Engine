@@ -419,7 +419,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                             MaxElevation = (float)planetConfig.MaxElevationInMeters,
                             BiomeBufferOffset = bOffset,
                             BiomeCount = bCount,
-                            PlanetCenter = new Vector4(planetTransform, 0.0f)
+                            PlanetCenter = new Vector4(planetTransform, planetConfig.WaterLevelRatio)
                         };
 
                         terrainBatchSize++;

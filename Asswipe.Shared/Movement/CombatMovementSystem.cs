@@ -197,6 +197,8 @@ public sealed class CombatMovementSystem : EntitySystem
 
         if (!move.Initialized) Initialize(entity, ref move, transform, up);
 
+        move.HasGroundPush = false;
+        move.GroundPush = Vector3.Zero;
         bool hasLoco = entity.Has<ProceduralLocomotionComponent>();
         if (IsDisabled(entity))
         {
@@ -612,6 +614,7 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 n = move.WallNormal;
             bool stillOnWall = TryWall(chest, -n, out var wall, BodyRadius + 0.9f) && Vector3.Dot(wall.Normal, n) > 0.8f;
             Vector3 tangent = hVel - n * Vector3.Dot(hVel, n);
+            Vector3 tangentBefore = tangent;
             // The run lives on its momentum, not a timer: nothing on the wall adds speed. The wall drags on the run
             // (WallRunFriction), gravity pulls on it, and it comes off once it has run out of speed.
             float planeSpeed = MathF.Sqrt(tangent.LengthSquared() + vUp * vUp);
@@ -633,6 +636,15 @@ public sealed class CombatMovementSystem : EntitySystem
             float along = tangent.Length();
             if (along > 1e-4f) tangent *= MathF.Max(0f, along - move.WallRunFriction * dt) / along;
             WallRunMovementSystem.UpdateWallDirection(ref move, tangent, vUp);
+            // The lean along the wall reads only what drag and steering did (not the redirect as the run caught the wall).
+            Vector3 change = tangent - tangentBefore;
+            move.GroundPush = (change - up * Vector3.Dot(change, up)) / dt;
+            move.HasGroundPush = true;
+            // The wall only holds the body up while it is moving fast along it: full from 1.5x WallRunMinSpeed, none at 0.5x.
+            float carried = MathF.Sqrt(tangent.LengthSquared() + MathF.Max(0f, vUp) * MathF.Max(0f, vUp)); // speed along and up it
+            float hold = Math.Clamp((carried - move.WallRunMinSpeed * 0.5f) / MathF.Max(0.1f, move.WallRunMinSpeed), 0f, 1f);
+            hold = hold * hold * (3f - 2f * hold);
+            move.WallHold = hold;
             // Out of momentum: too slow along the wall (and not still carried up it), or sliding down it.
             bool tooSlow = !move.WallIsFront && tangent.Length() < move.WallRunMinSpeed * 0.5f && vUp < 1f;
             bool falling = !move.WallIsFront && vUp < -2.5f;
@@ -655,13 +667,9 @@ public sealed class CombatMovementSystem : EntitySystem
             {
                 // Lighter on a run along the wall, heavier going straight up it, anything between a blend.
                 gravityScale = float.Lerp(move.WallRunGravityScale, move.WallClimbGravityScale, move.WallVertical);
-                // The wall only holds the body up while it is moving fast along it: as the run slows, gravity eases back to
-                // full and the run sags down the wall until it comes off. (Full hold from 1.5x WallRunMinSpeed, none at 0.5x.)
+                // As the run slows the hold goes: gravity eases back to full and the run sags down the wall until it comes off.
                 if (!move.WallIsFront)
                 {
-                    float carried = MathF.Sqrt(tangent.LengthSquared() + MathF.Max(0f, vUp) * MathF.Max(0f, vUp)); // speed along and up it
-                    float hold = Math.Clamp((carried - move.WallRunMinSpeed * 0.5f) / MathF.Max(0.1f, move.WallRunMinSpeed), 0f, 1f);
-                    hold = hold * hold * (3f - 2f * hold);
                     gravityScale = float.Lerp(1f, gravityScale, hold);
                     // A fast run barely sinks (feet pushing on the wall); a slow one is let slide until it is falling and
                     // comes off. So the run's length comes from its speed, never from how long it has been on the wall.
@@ -703,6 +711,13 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             Vector3 before = hVel;
             hVel = CollideWalls(pos, up, hVel, dt, move.WallClearance);
+            // Pushing into a wall that stops the body is not a push it can lean into.
+            Vector3 stopped = before - hVel;
+            if (move.HasGroundPush && stopped.LengthSquared() > 1e-8f)
+            {
+                Vector3 into = Vector3.Normalize(stopped);
+                move.GroundPush -= into * MathF.Max(0f, Vector3.Dot(move.GroundPush, into));
+            }
             // A slam: mid air roll any real hit, otherwise a high-speed one, ragdolls the body (FallSystem).
             float lost = (before - hVel).Length();
             bool flipping = move.Maneuver == Maneuver.AirFlip && !move.Grounded;
@@ -1118,50 +1133,93 @@ public sealed class CombatMovementSystem : EntitySystem
     }
 
     /// <summary>
-    /// Overgrowth movement: the keys are an acceleration and nothing more. The velocity accelerates toward the pushed
-    /// direction at the walk or run speed (<see cref="Rate"/>: brisk on the ground, a quarter of it in the air); the facing and
-    /// the tilt are reactions to the velocity that results (<see cref="StepFacingAndTilt"/>), never inputs, so the animation
-    /// can't make the controls lag.
+    /// Overgrowth movement: the keys ask for a push of the feet toward the pushed direction at the walk or run speed. In a
+    /// fight and in the air it applies at once (<see cref="Rate"/>). Otherwise the body tips into it first: a share
+    /// (<see cref="CombatMovementComponent.InstantPush"/>) starts at once and the rest grows as the lean comes up to the one
+    /// that push needs. The facing and the lean are reactions (<see cref="StepFacingAndTilt"/>), never inputs.
     /// </summary>
-    private static void OvergrowthFree(ref CombatMovementComponent move, in MovementIntent intent, Vector3 wish, Vector3 up, float speed, float dt, ref Vector3 hVel)
+    public static void OvergrowthFree(ref CombatMovementComponent move, in MovementIntent intent, Vector3 wish, Vector3 up, float speed, float dt, ref Vector3 hVel)
     {
         move.TurningInPlace = false;
         float mag = Math.Clamp(intent.Move.Length(), 0f, 1f);
         Vector3 target = wish * (mag * speed);
-        hVel = LaneMath.MoveTowards(hVel, target, Rate(move, hVel.Length(), target.Length()) * dt);
+        if (!move.Grounded || move.InCombat || move.SquaredUp || move.PushAccel <= 0f)
+        {
+            hVel = LaneMath.MoveTowards(hVel, target, Rate(move, hVel.Length(), target.Length()) * dt);
+            return;
+        }
+        float limit = target.Length() < hVel.Length() - 1e-3f && move.BrakeAccel > 0f ? move.BrakeAccel : move.PushAccel;
+        limit = MathF.Min(limit, GripLimit(move));
+        Vector3 wanted = (target - hVel) / dt;
+        float size = wanted.Length();
+        if (size > limit) wanted *= limit / size;
+        move.GroundPush = wanted;
+        move.HasGroundPush = true;
+        float square = wanted.LengthSquared();
+        if (square < 1e-6f) { hVel = target; return; }
+        // The push the present lean gives: gravity x tan(lean), the way the body tips.
+        float lean = move.Tilt.Length();
+        float progress = 0f;
+        if (lean > 1e-3f)
+        {
+            Vector3 forward = Forward(up, move.Yaw);
+            Vector3 left = -Vector3.Normalize(Vector3.Cross(forward, up));
+            Vector3 tipped = (forward * move.Tilt.X + left * move.Tilt.Y) / lean;
+            float push = GravityOf(move) * MathF.Tan(MathF.Min(lean, 60f) * MathF.PI / 180f);
+            progress = Math.Clamp(Vector3.Dot(tipped, wanted) * push / square, 0f, 1f);
+        }
+        float instant = Math.Clamp(move.InstantPush, 0f, 1f);
+        hVel += wanted * ((instant + (1f - instant) * progress) * dt);
     }
+
+    private static float GravityOf(in CombatMovementComponent move) => move.Gravity > 0f ? move.Gravity : 18f;
+
+    private static float GripLimit(in CombatMovementComponent move) => move.Grip > 0f ? move.Grip * GravityOf(move) : float.MaxValue;
 
     /// <summary>
     /// The body's reactions to its own motion. With <see cref="CombatMovementComponent.VelocityFacing"/> it turns toward
-    /// the way it is <em>actually</em> going (sliding along a wall, along the wall), at <see cref="CombatMovementComponent.FacingTurnRate"/>.
-    /// Every character tilts into its horizontal acceleration like a skater keeping its centre of mass over its feet: a
-    /// spring toward <see cref="CombatMovementComponent.TiltPerAcceleration"/> x the acceleration in the body's frame, up to
-    /// <see cref="CombatMovementComponent.MaxTilt"/>. Rolls and flips own the body's rotation, so the tilt springs back to 0.
+    /// the way it is <em>actually</em> going (sliding along a wall, along the wall), or from rest toward the push; out of a
+    /// fight no faster than the sideways push can bend its path (push / speed: quick when slow, wide when fast).
+    /// Every character lines up with the push of its feet: a spring toward atan(acceleration / gravity) in the body's
+    /// frame, up to <see cref="CombatMovementComponent.MaxTilt"/>, on the ground and along a wall alike. Fights do not lean
+    /// into their moves. Rolls and flips own the body's rotation, so the tilt springs back to 0.
     /// </summary>
     public static void StepFacingAndTilt(ref CombatMovementComponent move, Vector3 hVel, Vector3 up, float dt)
     {
         const float deg = MathF.PI / 180f;
         float groundSpeed = hVel.Length();
-        bool free = move.Maneuver == Maneuver.None && move.Mode != MovementMode.WallRun;
-        if (move.VelocityFacing && free && !move.HoldFacing && !move.SquaredUp && groundSpeed > move.FacingMinSpeed)
+        bool upright = move.Maneuver == Maneuver.None;
+        bool onWall = move.Mode == MovementMode.WallRun;
+        bool fight = move.InCombat || move.SquaredUp;
+        if (move.VelocityFacing && upright && !onWall && !move.HoldFacing && !move.SquaredUp)
         {
-            float delta = LaneMath.WrapAngle(YawOf(up, hVel) - move.Yaw);
-            float stepMax = move.FacingTurnRate * deg * dt;
-            move.Yaw += Math.Clamp(delta, -stepMax, stepMax);
+            Vector3 toward = groundSpeed > move.FacingMinSpeed ? hVel : move.GroundPush;
+            if (toward.LengthSquared() > 1e-4f)
+            {
+                float rate = move.FacingTurnRate * deg;
+                if (!fight && move.Grounded && move.PushAccel > 0f)
+                    rate = MathF.Min(rate, MathF.Min(move.PushAccel, GripLimit(move)) / MathF.Max(1f, groundSpeed));
+                float delta = LaneMath.WrapAngle(YawOf(up, toward) - move.Yaw);
+                move.Yaw += Math.Clamp(delta, -rate * dt, rate * dt);
+            }
         }
 
         Vector3 accel = dt > 1e-5f ? (hVel - move.LastGroundVelocity) / dt : Vector3.Zero;
+        if (move.HasGroundPush) accel = move.GroundPush;
         move.LastGroundVelocity = hVel;
         Vector3 forward = Forward(up, move.Yaw);
         Vector3 left = -Vector3.Normalize(Vector3.Cross(forward, up)); // +X of the body is its left
         Vector2 want = Vector2.Zero;
         // In a fight the body does not lean into its moves: the fighters spend their energy on the fight, and a lean would upset the leap.
-        if (free && move.Grounded && !move.InCombat)
+        if (upright && (move.Grounded || onWall) && !move.InCombat)
         {
-            want = new Vector2(Vector3.Dot(accel, forward), Vector3.Dot(accel, left)) * move.TiltPerAcceleration;
-            float len = want.Length();
-            if (len > move.MaxTilt && len > 1e-5f) want *= move.MaxTilt / len;
-            want += move.LeanOffset + move.BalanceLean;
+            if (!move.SquaredUp)
+            {
+                var push = new Vector2(Vector3.Dot(accel, forward), Vector3.Dot(accel, left));
+                float size = push.Length();
+                if (size > 1e-4f) want = push / size * MathF.Min(move.MaxTilt, MathF.Atan(size / GravityOf(move)) / deg);
+            }
+            if (move.Grounded) want += move.LeanOffset + move.BalanceLean;
         }
         float x = move.Tilt.X, vx = move.TiltVelocity.X, y = move.Tilt.Y, vy = move.TiltVelocity.Y;
         Asswipe.Shared.Animation.SpringDamper.Step(ref x, ref vx, want.X, move.TiltFrequency, move.TiltDamping, dt);

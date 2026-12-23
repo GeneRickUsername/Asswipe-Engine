@@ -15,5 +15,5 @@ public struct TerrainInstanceData
     public float MaxElevation;           // 4 bytes
     public uint BiomeBufferOffset;
     public uint BiomeCount;
-    public Vector4 PlanetCenter;         // 16 bytes (Total: 16 bytes)
+    public Vector4 PlanetCenter;         // 16 bytes (Total: 16 bytes); W is the sea level as a share of the height range
 }

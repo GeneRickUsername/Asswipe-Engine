@@ -150,12 +150,10 @@
     handOffFace: 0.05
     footOffFace: 0.08
   - type: ClimbPoseState
-  # Wall-run pose (WallRunAnimationSystem): the lean off the wall, the pitch along the run and the feet's wheel. Every value is the default.
+  # Wall-run pose (WallRunAnimationSystem): the wall's push (which leans the body off it) and the feet's wheel. Every value is the default.
   - type: WallRunPoseConfig
-    sideLean: 28
-    climbLean: 14
-    runForwardLean: 10
-    pitchMax: 55
+    sidePush: 9.5
+    climbPush: 4.5
     footDrop: 0.55
     footLift: 0.18
     footThickness: 0.07

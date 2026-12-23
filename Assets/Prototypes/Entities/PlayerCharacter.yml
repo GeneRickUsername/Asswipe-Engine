@@ -21,6 +21,11 @@
     runRampDownTime: 0.8
     acceleration: 18.0
     deceleration: 12.0
+    # Out of a fight the body tips before it gets going: the feet push this hard (m/s^2) to speed up or turn and to brake
+    # (10 leans 29 degrees). instantPush is the share that starts at once; raise it toward 1 if the controls feel late.
+    pushAccel: 10.0
+    brakeAccel: 10.0
+    instantPush: 0.6
     jumpSpeed: 5.2
     # Landings press the crouch spring down (crouch velocity per m/s of fall speed); the spring then pushes back up.
     landingCompression: 12.0       # crouch-spring velocity per m/s of landing speed
@@ -80,4 +85,6 @@
     inventory: SwordBeltKit
   - type: ArmorSockets
     sockets:
+    - { name: "Chest", bone: "chest", offset: [0.0, 0.02, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }
+    - { name: "Head", bone: "head", offset: [-0.0063, 0.0926, -0.0008], rotation: [-0.1752, -0.6546, 0.091, 0.7298], scale: [1.625, 1.0, 1.325] }
     - { name: "Waist", bone: "hips", offset: [0.0, 0.1227, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.275, 1.0, 1.3] }

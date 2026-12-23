@@ -7,7 +7,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
   - type: LoadMesh
-    meshPath: "Assets/Models/console_frame.obj"
+    meshPath: "Assets/Models/console_frame.fbx"
   - type: Machine
     interactRange: 1.8
     pickCenter: [0.0, 1.4, 0.35]
@@ -45,7 +45,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.1, 0.1]
   - type: LoadMesh
-    meshPath: "Assets/Models/lever_base.obj"
+    meshPath: "Assets/Models/lever_base.fbx"
   - type: Material
     slots:
     - type: Metal
@@ -62,7 +62,7 @@
     position: [0.0, 0.0, 0.0]
     scale: [0.1, 0.1, 0.1]
   - type: LoadMesh
-    meshPath: "Assets/Models/lever_handle.obj"
+    meshPath: "Assets/Models/lever_handle.fbx"
   - type: Material
     slots:
     - type: Plastic

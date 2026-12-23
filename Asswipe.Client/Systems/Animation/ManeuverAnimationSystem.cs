@@ -152,7 +152,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
         _defense.PoseDefense(rig, ev, record);
 
         if (crouch <= 0.001f && kind == Maneuver.None && air <= 0.001f && !tilted && wallLean <= 0.001f && move.GetUpKind == GetUpKind.None
-            && !_walls.IsPitched(rig) && !_jumps.IsActive(rig))
+            && !_jumps.IsActive(rig))
         {
             if (_grounding.RootBone(rig) is var idleRoot && idleRoot != Entity.Null) _avoid.KeepOffWalls(rig, idleRoot, ev, record);
             return;
@@ -274,7 +274,6 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
             }
         }
 
-        _walls.PitchAlongWall(rig, rootBone, in move, ev, record);
         if (wallLean > 0.001f) _walls.LeanOffWall(rig, rootBone, in move, ev, wallLean, record);
         _jumps.LeanIntoJump(rig, rootBone, in move, ev, air, record);
 
