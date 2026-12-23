@@ -307,5 +307,17 @@ public static class MovementManeuvers
             : move.GetUpKind != GetUpKind.None ? move.GetUpHold + move.GetUpRise * Math.Clamp(move.GetUpSpringAt, 0f, 1f)
             : MathF.Max(0f, settle) + 0.35f;
         move.GetUpSpring = !quick;
+        move.CarryFlight = false;
+    }
+
+    /// <summary>A get-up in mid-air (after <see cref="BeginGetUp"/>): CombatMovementSystem takes the body back flying at
+    /// <paramref name="velocity"/> instead of standing still.</summary>
+    public static void CarryFlight(ref CombatMovementComponent move, Vector3 velocity)
+    {
+        move.CarryFlight = true;
+        move.CarryVelocity = velocity;
+        move.Crouch = 0f;
+        move.FallTime = 0f;
+        move.PendingRoll = false; // nothing to roll on up here
     }
 }

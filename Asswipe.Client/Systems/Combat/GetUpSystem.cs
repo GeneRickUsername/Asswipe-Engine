@@ -219,6 +219,10 @@ public sealed class GetUpSystem : EntitySystem
         reaction.SelfRagdoll = false;
         reaction.StillTime = 0f;
 
+        // Ragdolled in mid-air, it gets up in mid-air: the flight carries on instead of stopping dead.
+        bool airborne = false;
+        Vector3 flight = Vector3.Zero;
+
         if (_ragdolls.TryGetRootBodyPose(entity, out var pelvis, out _) &&
             _ragdolls.Instances.TryGetValue(entity, out var instance) && instance.RootSlot >= 0 && entity.Has<TransformComponent>())
         {
@@ -234,9 +238,18 @@ public sealed class GetUpSystem : EntitySystem
             Vector3 delta = (pelvis - rootWorld.GetTranslation()).ToFloat();
             Vector3 along = delta - up * Vector3.Dot(delta, up);
             transform.Position += along.ToDouble();
+            bool floorBelow = Core.WorldQuery.RaycastWorld(pelvis.ToFloat(), -up, RootBelowPelvis + 0.3f, out var floor);
+            if (!floorBelow || floor.Distance > LyingPelvisHeight)
+            {
+                airborne = true;
+                flight = _ragdolls.RootBodyVelocity(entity);
+                // The root has to follow the body up (or down) too, not only along the ground.
+                float below = floorBelow ? MathF.Min(RootBelowPelvis, floor.Distance) : RootBelowPelvis;
+                transform.Position += (up * (Vector3.Dot(delta, up) - below)).ToDouble();
+            }
             // Which way it lies picks the get-up key, and the body turns to line up with it: face down it faces the way its
             // head points (up from hands and knees), face up the way its feet point (sitting up toward them).
-            if (!quick && TryLyingFacing(entity, up, out kind, out Vector3 heading))
+            if (!quick && !airborne && TryLyingFacing(entity, up, out kind, out Vector3 heading))
             {
                 Quaternion parentRot = Quaternion.Normalize(BoneColliderMath.ExtractRotation(rootWorld) * Quaternion.Inverse(Quaternion.Normalize(transform.Rotation)));
                 float yaw = CombatMovementSystem.YawOf(up, heading);
@@ -254,7 +267,11 @@ public sealed class GetUpSystem : EntitySystem
         // Not a glide back to idle: the snapshot of where the body lies blends into the crouch, which holds until the snapshot
         // has blended in, then the crouch spring stands the body up (the 13-keyframe set has no prone or duck stage).
         if (entity.Has<CombatMovementComponent>())
-            MovementManeuvers.BeginGetUp(ref entity.Get<CombatMovementComponent>(), quick, recoverySeconds, kind);
+        {
+            ref var move = ref entity.Get<CombatMovementComponent>();
+            MovementManeuvers.BeginGetUp(ref move, quick || airborne, recoverySeconds, kind);
+            if (airborne) MovementManeuvers.CarryFlight(ref move, flight);
+        }
         if (entity.Has<RagdollComponent>())
         {
             ref var ragdoll = ref entity.Get<RagdollComponent>();
@@ -263,6 +280,11 @@ public sealed class GetUpSystem : EntitySystem
             ragdoll.PoseMatch = poseMatch;
         }
     }
+
+    /// <summary>A pelvis this far (m) over the floor or less is lying, sitting or kneeling on it; higher, the body is in the air.</summary>
+    private const float LyingPelvisHeight = 0.6f;
+    /// <summary>Pelvis height above the root of a body getting up in the air (m).</summary>
+    private const float RootBelowPelvis = 0.95f;
 
     /// <summary>The get-up picked last (tests, debug).</summary>
     public GetUpKind LastGetUpKind { get; private set; }
