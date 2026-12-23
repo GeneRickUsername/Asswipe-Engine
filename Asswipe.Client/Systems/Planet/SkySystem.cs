@@ -123,12 +123,17 @@ public sealed partial class SkySystem : EntitySystem
     private void LookUp()
     {
         Seen = [];
+        _atmosphere.Space = null;
         var place = _solar.Place();
         if (place == Entity.Null) return;
         var at = place.Get<SkyPlaceComponent>();
-        Seen = _solar.Seen(at, _solar.TimeOf(at));
+        double time = _solar.TimeOf(at);
+        Seen = _solar.Seen(at, time);
+        if (Seen.Count == 0) return;
         Entity light = Sun();
         int star = Seen.FindIndex(s => s.Body.Star);
+        Vector3 sunLight = light == Entity.Null ? Vector3.Zero : light.Get<LightComponent>().Color * light.Get<LightComponent>().Intensity * MathF.PI;
+        _atmosphere.Space = new SpaceView(Seen, _solar.Stars(at, time), sunLight, at.Stars, at.Glint);
         if (light == Entity.Null || star < 0) return;
         ref var t = ref light.Get<TransformComponent>();
         t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, -Seen[star].Direction);

@@ -27,6 +27,7 @@ public static class Program
             "blocks" => BlockScenarios.Run(),
             "breath" => BreathScenarios.Run(),
             "gravity" => GravityScenarios.Run(),
+            "sky" => SkyScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

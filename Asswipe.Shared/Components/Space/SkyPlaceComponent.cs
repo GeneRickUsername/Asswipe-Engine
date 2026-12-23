@@ -12,6 +12,8 @@ public struct SkyPlaceComponent : IComponent
     public double Latitude, Longitude;
     /// <summary>The time when the map starts, in hours, and how many times faster than real it goes from there.</summary>
     public double Hours, Speed = 1.0;
+    /// <summary>How bright the stars are, and how much brighter than real a planet is that is too far off to look like a disc.</summary>
+    public float Stars = 1f, Glint = 30f;
 
     public SkyPlaceComponent() { }
 }
