@@ -31,6 +31,7 @@ layout(location = 4) out float fragTemperature;
 layout(location = 5) out vec3 fragSphereDir;
 layout(location = 6) flat out uint fragBiomeOffset; // Pass offset
 layout(location = 7) flat out uint fragBiomeCount;  // Pass count
+layout(location = 9) out vec3 fragPlanetPos;          // metres from the planet centre, for tiling the ground textures
 
 void getFaceVectors(uint face, out vec3 normal, out vec3 up, out vec3 right) {
     switch(face) {
@@ -88,6 +89,7 @@ void main() {
 
     vec3 localWorldPos = unitSpherePoint * totalRadius;
     vec3 worldPos = localWorldPos + inst.planetCenter.xyz;
+    fragPlanetPos = localWorldPos;
 
     fragNormal = unitSpherePoint;
     fragUV = inPosition.xy;

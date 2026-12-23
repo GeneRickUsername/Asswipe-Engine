@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Vulkan;
@@ -395,21 +396,27 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
     /// registers it. One descriptor then serves every layer, so instances that use different layers (picked per
     /// instance or per triangle in the shader) still draw in a single instanced call.
     /// </summary>
-    public unsafe uint CreateTextureArray(IReadOnlyList<byte[]> rgbaLayers, uint width, uint height, Format format = Format.R8G8B8A8Srgb)
+    public unsafe uint CreateTextureArray(IReadOnlyList<byte[]> rgbaLayers, uint width, uint height, Format format = Format.R8G8B8A8Srgb, bool mipmaps = false)
     {
         if (rgbaLayers == null || rgbaLayers.Count == 0)
             throw new ArgumentException("At least one layer is required.", nameof(rgbaLayers));
 
         uint layerCount = (uint)rgbaLayers.Count;
         ulong singleLayerBytes = (ulong)(width * height * 4);
-        ulong totalBytes = singleLayerBytes * layerCount;
         for (int i = 0; i < layerCount; i++)
         {
             if ((ulong)rgbaLayers[i].Length < singleLayerBytes)
                 throw new ArgumentException($"Layer {i} holds {rgbaLayers[i].Length} bytes; {width}x{height} RGBA needs {singleLayerBytes}.", nameof(rgbaLayers));
         }
 
-        // 2. Pack all layers contiguously into one staging buffer
+        // Mip levels are box-filtered on the CPU and uploaded with level 0 (for tiled textures seen at a distance).
+        uint mipCount = mipmaps ? (uint)BitOperations.Log2(Math.Max(width, height)) + 1 : 1;
+        ulong layerChainBytes = 0;
+        for (int m = 0; m < mipCount; m++)
+            layerChainBytes += (ulong)Math.Max(1u, width >> m) * Math.Max(1u, height >> m) * 4;
+        ulong totalBytes = layerChainBytes * layerCount;
+
+        // 2. Pack every level of all layers contiguously into one staging buffer
         CreateBuffer(
             totalBytes,
             BufferUsageFlags.TransferSrcBit,
@@ -422,11 +429,27 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         _vk.MapMemory(_device, stagingMemory, 0, totalBytes, 0, &mappedPtr);
         byte* dstBase = (byte*)mappedPtr;
 
+        var regions = new BufferImageCopy[layerCount * mipCount];
+        ulong stagingOffset = 0;
         for (int i = 0; i < layerCount; i++)
         {
-            fixed (byte* srcPtr = rgbaLayers[i])
+            byte[] level = rgbaLayers[i];
+            uint w = width, h = height;
+            for (uint m = 0; m < mipCount; m++)
             {
-                System.Buffer.MemoryCopy(srcPtr, dstBase + (ulong)i * singleLayerBytes, singleLayerBytes, singleLayerBytes);
+                ulong levelBytes = (ulong)w * h * 4;
+                fixed (byte* srcPtr = level)
+                {
+                    System.Buffer.MemoryCopy(srcPtr, dstBase + stagingOffset, levelBytes, levelBytes);
+                }
+                regions[i * mipCount + m] = new BufferImageCopy
+                {
+                    BufferOffset = stagingOffset,
+                    ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, m, (uint)i, 1),
+                    ImageExtent = new Extent3D(w, h, 1)
+                };
+                stagingOffset += levelBytes;
+                if (m + 1 < mipCount) level = HalveRgba(level, ref w, ref h);
             }
         }
 
@@ -438,7 +461,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
             SType = StructureType.ImageCreateInfo,
             ImageType = ImageType.Type2D,
             Extent = new Extent3D(width, height, 1),
-            MipLevels = 1,
+            MipLevels = mipCount,
             ArrayLayers = layerCount,
             Format = format,
             Tiling = ImageTiling.Optimal,
@@ -463,7 +486,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
         // 4. Transition all layers, copy each layer from staging offset, and transition to ShaderReadOnlyOptimal
         TransitionArrayImageLayout(arrayImage, layerCount, ImageLayout.Undefined, ImageLayout.TransferDstOptimal);
-        CopyStagingToArrayLayers(stagingBuffer, arrayImage, width, height, layerCount, singleLayerBytes);
+        CopyStagingToArrayLayers(stagingBuffer, arrayImage, regions);
         TransitionArrayImageLayout(arrayImage, layerCount, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal);
 
         _vk.DestroyBuffer(_device, stagingBuffer, null);
@@ -476,7 +499,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
             Image = arrayImage,
             ViewType = ImageViewType.Type2DArray,
             Format = format,
-            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, layerCount)
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, mipCount, 0, layerCount)
         };
         _vk.CreateImageView(_device, &viewInfo, null, out ImageView imageView);
 
@@ -494,7 +517,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
             AnisotropyEnable = true,
             MaxAnisotropy = 16,
             MinLod = 0.0f,
-            MaxLod = 1.0f,
+            MaxLod = mipmaps ? mipCount - 1 : 1.0f,
             BorderColor = BorderColor.FloatOpaqueBlack,
             UnnormalizedCoordinates = false
         };
@@ -502,6 +525,27 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
 
         var asset = new VulkanTextureAsset(_vk, _device, arrayImage, arrayMemory, imageView, sampler, format);
         return RegisterTexture(asset);
+    }
+
+    private static byte[] HalveRgba(byte[] source, ref uint width, ref uint height)
+    {
+        uint w = Math.Max(1u, width / 2), h = Math.Max(1u, height / 2);
+        var result = new byte[w * h * 4];
+        for (uint y = 0; y < h; y++)
+            for (uint x = 0; x < w; x++)
+            {
+                uint x0 = x * 2, x1 = Math.Min(x0 + 1, width - 1);
+                uint y0 = y * 2, y1 = Math.Min(y0 + 1, height - 1);
+                for (uint c = 0; c < 4; c++)
+                {
+                    int sum = source[(y0 * width + x0) * 4 + c] + source[(y0 * width + x1) * 4 + c]
+                            + source[(y1 * width + x0) * 4 + c] + source[(y1 * width + x1) * 4 + c];
+                    result[(y * w + x) * 4 + c] = (byte)((sum + 2) / 4);
+                }
+            }
+        width = w;
+        height = h;
+        return result;
     }
 
     private unsafe void TransitionArrayImageLayout(Image image, uint layerCount, ImageLayout oldLayout, ImageLayout newLayout)
@@ -516,7 +560,7 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
                 SrcQueueFamilyIndex = Vk.QueueFamilyIgnored,
                 DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
                 Image = image,
-                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, layerCount)
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, Vk.RemainingMipLevels, 0, layerCount)
             };
 
             PipelineStageFlags sourceStage;
@@ -548,31 +592,14 @@ public class VulkanTextureManager : ResourceManager<string, VulkanTextureAsset>,
         });
     }
 
-    private unsafe void CopyStagingToArrayLayers(
-        Buffer stagingBuffer,
-        Image arrayImage,
-        uint width,
-        uint height,
-        uint layerCount,
-        ulong singleLayerBytes)
+    private unsafe void CopyStagingToArrayLayers(Buffer stagingBuffer, Image arrayImage, BufferImageCopy[] regions)
     {
         _vulkan.ExecuteSingleTimeCommands(cmdBuffer =>
         {
-            BufferImageCopy* regions = stackalloc BufferImageCopy[(int)layerCount];
-            for (uint layer = 0; layer < layerCount; layer++)
+            fixed (BufferImageCopy* regionPtr = regions)
             {
-                regions[layer] = new BufferImageCopy
-                {
-                    BufferOffset = layer * singleLayerBytes,
-                    BufferRowLength = 0,
-                    BufferImageHeight = 0,
-                    ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, layer, 1),
-                    ImageOffset = new Offset3D(0, 0, 0),
-                    ImageExtent = new Extent3D(width, height, 1)
-                };
+                _vk.CmdCopyBufferToImage(cmdBuffer, stagingBuffer, arrayImage, ImageLayout.TransferDstOptimal, (uint)regions.Length, regionPtr);
             }
-
-            _vk.CmdCopyBufferToImage(cmdBuffer, stagingBuffer, arrayImage, ImageLayout.TransferDstOptimal, layerCount, regions);
         });
     }
 

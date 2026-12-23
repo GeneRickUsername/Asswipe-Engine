@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Vulkan;
+using Asswipe.Shared.Prototypes;
 using Silk.NET.Vulkan;
 using Dependency = Asswipe.Engine.DependencyAttribute;
 
@@ -52,7 +53,29 @@ public class VulkanMaterialManager : ResourceManager<MaterialKey, VulkanMaterial
     public uint SurfaceDetailArrayId { get; private set; }
     public uint EffectMaskArrayId { get; private set; }
 
+    /// <summary>Texture ids of the planet ground arrays (one layer per <see cref="GroundLayer"/>), 0 until first used.</summary>
+    public uint GroundDetailArrayId { get; private set; }
+    public uint GroundNormalHeightArrayId { get; private set; }
+
     public VulkanMaterialManager() { }
+
+    /// <summary>
+    /// Builds the ground texture arrays the terrain samples, once, when the first planet needs them (so maps without
+    /// a planet pay nothing). See <see cref="GroundTextureGenerator"/>.
+    /// </summary>
+    public void EnsureGroundTextures()
+    {
+        if (GroundDetailArrayId != 0) return;
+
+        GroundLayer[] layers = Enum.GetValues<GroundLayer>();
+        var detail = new byte[layers.Length][];
+        var normalHeight = new byte[layers.Length][];
+        Parallel.For(0, layers.Length, i => (detail[i], normalHeight[i]) = GroundTextureGenerator.Build(layers[i]));
+
+        uint size = GroundTextureGenerator.Size;
+        GroundDetailArrayId = _texture.CreateTextureArray(detail, size, size, Format.R8G8B8A8Unorm, mipmaps: true);
+        GroundNormalHeightArrayId = _texture.CreateTextureArray(normalHeight, size, size, Format.R8G8B8A8Unorm, mipmaps: true);
+    }
 
     /// <summary>
     /// Builds the surface material texture arrays and the set-2 descriptor that points at them and at the per-instance

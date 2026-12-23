@@ -364,7 +364,10 @@ public sealed partial class VulkanRenderSystem : EntitySystem
                         {
                             Color = biomeProto.Color,
                             Precipitation = biomeProto.Precipitation,
-                            Temperature = biomeProto.Temperature
+                            Temperature = biomeProto.Temperature,
+                            GroundLayer = (uint)biomeProto.Ground,
+                            ColorB = biomeProto.ColorB,
+                            ColorC = biomeProto.ColorC
                         };
                     }
 
