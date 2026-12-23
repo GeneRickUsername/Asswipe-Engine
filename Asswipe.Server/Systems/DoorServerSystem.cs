@@ -25,7 +25,7 @@ public sealed class DoorServerSystem : EntitySystem
         var actor = _net.ActiveSessions.FirstOrDefault(s => s.Peer == peer)?.PlayerEntity ?? Entity.Null;
         if (!SkeletonHierarchy.IsAlive(actor) || !actor.Has<TransformComponent>() || !ActRules.CanAct(actor)) return;
         if (!_registry.TryGetEntity(new NetEntity(message.GridNetId), out var grid) || !grid.IsAlive() || !grid.Has<BlockGridComponent>() || !grid.Has<TransformComponent>()) return;
-        if (_doors.TryDoor(grid, message.Cell, out _) && _doors.InReach(actor, grid, message.Cell, ItemPlacements.ReachSlack))
+        if (_doors.TryDoor(grid, message.Cell, out _) && _doors.InReach(actor, grid, message.Cell, (float)ItemPlacements.ReachSlack))
             _doors.Use(grid, message.Cell, message.Open);
     }
 }
