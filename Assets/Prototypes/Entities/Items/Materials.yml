@@ -1,0 +1,198 @@
+# What people build with, and things that are half made (Building/Steps.yml). They have no models yet, so each is a box.
+# A stack always looks the same, however many are in it.
+- type: entity
+  id: MetalRod
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.08, 0.06, 1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Medium
+  - type: BuildMaterial
+    material: MetalRod
+    count: 10
+
+- type: entity
+  id: MetalSheet
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.9, 0.04, 0.9]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Large
+  - type: BuildMaterial
+    material: MetalSheet
+    count: 5
+
+- type: entity
+  id: MetalScrap
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.25, 0.08, 0.25]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.45, 0.42, 0.40]
+      colorB: [0.36, 0.34, 0.32]
+      colorC: [0.27, 0.25, 0.24]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: MetalScrap
+    count: 10
+
+- type: entity
+  id: GlassPane
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.8, 0.03, 0.8]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.60, 0.80, 0.85]
+      colorB: [0.48, 0.64, 0.68]
+      colorC: [0.36, 0.48, 0.51]
+  - type: Item
+    size: Large
+  - type: BuildMaterial
+    material: Glass
+    count: 2
+
+- type: entity
+  id: SealantTube
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.22]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.85, 0.80]
+      colorB: [0.68, 0.68, 0.64]
+      colorC: [0.51, 0.51, 0.48]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Sealant
+    count: 5
+
+- type: entity
+  id: DoorMotor
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.2, 0.16, 0.3]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.80, 0.55, 0.15]
+      colorB: [0.64, 0.44, 0.12]
+      colorC: [0.48, 0.33, 0.09]
+  - type: Item
+    size: Medium
+  - type: BuildMaterial
+    material: DoorMotor
+    count: 1
+
+- type: entity
+  id: ClothPile
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.06, 0.3]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.80, 0.78, 0.70]
+      colorB: [0.64, 0.62, 0.56]
+      colorC: [0.48, 0.47, 0.42]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Cloth
+    count: 5
+
+- type: entity
+  id: RolledSheet
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.28, 0.3, 0.28]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Medium
+  - type: BuildPart
+    id: RolledSheet
+
+- type: entity
+  id: LooseBucket
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.28, 0.32, 0.28]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.52, 0.54, 0.58]
+      colorB: [0.42, 0.43, 0.46]
+      colorC: [0.31, 0.32, 0.35]
+  - type: Item
+    size: Medium
+  - type: BuildPart
+    id: LooseBucket
+
+- type: entity
+  id: WrappedRod
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.07, 1.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.74, 0.70]
+      colorB: [0.60, 0.59, 0.56]
+      colorC: [0.45, 0.44, 0.42]
+  - type: Item
+    size: Medium
+  - type: BuildPart
+    id: WrappedRod

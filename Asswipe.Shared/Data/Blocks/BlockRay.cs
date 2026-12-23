@@ -37,7 +37,7 @@ public static class BlockRay
             {
                 float best = maxDistance;
                 bool hit = false;
-                foreach (var box in catalog.ShapeOf(grid, block).Boxes)
+                foreach (var box in catalog.ShapeAt(grid, cell).Boxes)
                 {
                     if (!box.Collide) continue;
                     Vector3 center = cell.Corner + (box.Min + box.Max) * 0.5f;

@@ -80,3 +80,78 @@
   - { min: [0.74, 0, 0], max: [0.8, 0.08, 1], color: [0.7, 0.65, 0.3, 1] }
   - { min: [0.26, 0.02, 0.22], max: [0.74, 0.07, 0.28], color: [0.7, 0.65, 0.3, 1] }
   - { min: [0.26, 0.02, 0.72], max: [0.74, 0.07, 0.78], color: [0.7, 0.65, 0.3, 1] }
+
+# ---------------------------------------------------------------- what people leave half built (Building/Steps.yml)
+- type: block
+  id: Rods
+  name: Two rods
+  heatCapacity: 4
+  boxes:
+  - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0, 0], max: [1, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+
+- type: block
+  id: Frame
+  name: Frame
+  heatCapacity: 8
+  boxes:
+  - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0, 0], max: [1, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0], max: [0.94, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0.94], max: [0.94, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+
+# Looks like a wall, but nothing holds the air in until it is welded.
+- type: block
+  id: LoosePlate
+  name: Plate, not welded
+  heatCapacity: 15
+  boxes:
+  - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0, 0], max: [1, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0], max: [0.94, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0.94], max: [0.94, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.02, 0.06, 0.02], max: [0.98, 0.09, 0.98], color: [0.42, 0.44, 0.48, 1] }
+
+- type: block
+  id: LooseGlass
+  name: Window, not sealed
+  heatCapacity: 15
+  boxes:
+  - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0, 0], max: [1, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0], max: [0.94, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0.94], max: [0.94, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0, 0], max: [1, 0.09, 1], visible: false }
+
+- type: block
+  id: DoorFrame
+  name: Door frame
+  heatCapacity: 12
+  boxes:
+  - { min: [0, 0, 0], max: [0.06, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0, 0], max: [1, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0], max: [0.94, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0, 0.94], max: [0.94, 0.06, 1], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.06, 0.01, 0.42], max: [0.2, 0.12, 0.58], color: [0.8, 0.55, 0.15, 1] }
+
+# A cage of rods. Sheets go on its six sides one by one; with all of them welded it is a Structure.
+#   covers           takes sheets side by side
+#   coverThickness, coverColor, weldedColor   how thick a sheet is, and its color before and after welding
+- type: block
+  id: Girder
+  name: Girder
+  heatCapacity: 25
+  covers: true
+  boxes:
+  - { min: [0, 0, 0], max: [1, 0.06, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0.06, 0], max: [0.06, 0.94, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0, 0.06], max: [0.06, 0.06, 0.94], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0, 0.94], max: [1, 0.06, 1.0], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0.06, 0.94], max: [0.06, 0.94, 1.0], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0.94, 0.06], max: [0.06, 1.0, 0.94], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0.94, 0], max: [1, 1.0, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0.06, 0], max: [1.0, 0.94, 0.06], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0, 0.06], max: [1.0, 0.06, 0.94], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0, 0.94, 0.94], max: [1, 1.0, 1.0], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0.06, 0.94], max: [1.0, 0.94, 1.0], color: [0.5, 0.5, 0.53, 1] }
+  - { min: [0.94, 0.94, 0.06], max: [1.0, 1.0, 0.94], color: [0.5, 0.5, 0.53, 1] }

@@ -137,7 +137,7 @@ public sealed class PatchMap
             var next = cell.Next(side);
             if (!_catalog.HoldsAir(_grid, next)) continue;
             zones[s] = _air.ZoneIdAt(next);
-            if ((_catalog.ShapeOf(_grid, _grid[next]).Sealed & side.Opposite().Bit()) != 0) covered |= side.Bit();
+            if ((_catalog.ShapeAt(_grid, next).Sealed & side.Opposite().Bit()) != 0) covered |= side.Bit();
         }
         // Which way a solid block was put down makes no difference.
         return new PatchKey(solid ? new Block(block.Type, BlockSide.Down) : block, covered, zones[0], zones[1], zones[2], zones[3], zones[4], zones[5]);

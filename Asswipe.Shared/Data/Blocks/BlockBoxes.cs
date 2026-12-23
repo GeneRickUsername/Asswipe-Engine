@@ -20,7 +20,7 @@ public static class BlockBoxes
         {
             var block = chunk[x, y, z];
             if (block.IsEmpty || done[x, y, z]) continue;
-            var shape = catalog.ShapeOf(grid, block);
+            var shape = catalog.ShapeOf(grid, block, chunk.Detail(x, y, z));
 
             // A damaged block is a box of its own, darker the worse it is.
             float whole = chunk.Integrity(x, y, z), light = Darkest + (1f - Darkest) * whole;
@@ -31,7 +31,7 @@ public static class BlockBoxes
                 for (int j = y0; j < y1; j++)
                 for (int k = z0; k < z1; k++)
                 for (int i = x0; i < x1; i++)
-                    if (done[i, j, k] || chunk[i, j, k] != block || chunk.Integrity(i, j, k) != whole) return false;
+                    if (done[i, j, k] || chunk[i, j, k] != block || chunk.Integrity(i, j, k) != whole || chunk.Detail(i, j, k) != chunk.Detail(x, y, z)) return false;
                 return true;
             }
             if ((shape.JoinAxes & 1) != 0) while (ex < Size && Same(ex, ex + 1, y, ey, z, ez)) ex++;

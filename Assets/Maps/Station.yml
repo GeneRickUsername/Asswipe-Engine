@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 7 }
+meta: { format: 3, nextUid: 16 }
 entities:
 - proto: MapSettings
   entities:
@@ -44,3 +44,44 @@ entities:
     components:
     - { type: MapName, name: lampAirlock }
     - { type: Transform, position: [12, 2.5, 0] }
+- proto: MetalRod
+  entities:
+  - uid: 7
+    components:
+    - { type: Transform, position: [-1.6, 0.1, 1.2] }
+  - uid: 8
+    components:
+    - { type: Transform, position: [-1.0, 0.1, 1.2] }
+- proto: MetalSheet
+  entities:
+  - uid: 9
+    components:
+    - { type: Transform, position: [-0.4, 0.1, 1.2] }
+  - uid: 10
+    components:
+    - { type: Transform, position: [0.2, 0.1, 1.2] }
+- proto: GlassPane
+  entities:
+  - uid: 11
+    components:
+    - { type: Transform, position: [0.8, 0.1, 1.2] }
+- proto: SealantTube
+  entities:
+  - uid: 12
+    components:
+    - { type: Transform, position: [-1.6, 0.1, 1.9] }
+- proto: DoorMotor
+  entities:
+  - uid: 13
+    components:
+    - { type: Transform, position: [-1.0, 0.1, 1.9] }
+- proto: WeldingTorch
+  entities:
+  - uid: 14
+    components:
+    - { type: Transform, position: [-0.4, 0.1, 1.9] }
+- proto: MetalSaw
+  entities:
+  - uid: 15
+    components:
+    - { type: Transform, position: [0.2, 0.1, 1.9] }

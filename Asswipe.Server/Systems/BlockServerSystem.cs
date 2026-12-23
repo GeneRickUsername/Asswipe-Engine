@@ -20,6 +20,7 @@ public sealed class BlockServerSystem : EntitySystem
         {
             GridNetId = id.Id, X = ev.Cell.X, Y = ev.Cell.Y, Z = ev.Cell.Z,
             Block = ent.Comp.Grid.IdOf(ev.After), Facing = (byte)ev.After.Facing, Open = ev.After.Open,
+            Detail = ent.Comp.Grid.DetailAt(ev.Cell),
         };
         // Whoever doesn't see the grid yet gets all of it, this change included, when it comes into view.
         foreach (var session in _net.ActiveSessions)

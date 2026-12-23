@@ -296,6 +296,9 @@
 - type: entity
   id: WireSpool
   components:
+  - type: BuildMaterial
+    material: Wire
+    count: 20
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [0.06, 0.06, 0.05]

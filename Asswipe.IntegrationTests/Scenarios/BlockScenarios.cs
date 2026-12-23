@@ -9,6 +9,12 @@ using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Data.Building;
+using Asswipe.Shared.Systems.Building;
+using Asswipe.Client.Systems.Building;
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Engine.Extensions;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -27,6 +33,76 @@ public static class BlockScenarios
     static IEnumerable Wait(float seconds)
     {
         for (float t = 0; t < seconds; t += ScenarioApp.LastDelta) yield return null;
+    }
+
+    /// <summary>A plate from two rods up on the floor of the west room, down again, and a ship of one block on bare ground.</summary>
+    static IEnumerable Building(Entity player, Entity station)
+    {
+        var input = Sys<BuildInputSystem>();
+        var hands = Sys<HandsSystem>();
+        var world = ScenarioApp.C.World;
+        var grid = station.Get<BlockGridComponent>().Grid;
+        string did = "";
+
+        IEnumerable Take(string id)
+        {
+            if (HandsSystem.Held(HandsSystem.Active(player)) is var had && had != Entity.Null) { hands.LetGo(player, had); Sys<BuildingSystem>().DespawnEntity(had); }
+            if (id.Length == 0) yield break;
+            var item = ScenarioApp.C.PrototypeManager.SpawnFromPrototype(id);
+            item.Get<TransformComponent>().Position = player.Get<TransformComponent>().Position + new Silk.NET.Maths.Vector3D<double>(0, 1, 0);
+            Sys<HandReachSystem>().Grab(player, item);
+            for (int i = 0; i < 240 && HandReachSystem.Busy(player); i++) yield return null;
+        }
+        // Looks at the floor half a metre from the feet and does whatever step fits there.
+        Vector3 feet = player.Get<TransformComponent>().Position.ToFloat();
+        Vector3 target = new(MathF.Floor(feet.X) + 0.5f, 0f, MathF.Floor(feet.Z) + 1.5f), eye = target + new Vector3(0f, 1.6f, 0f);
+        BlockCell cell = BlockCell.At(BlockGridSystem.ToGrid(station.Get<TransformComponent>(), target + new Vector3(0f, 0.5f, 0f)));
+        string Step()
+        {
+            if (input.Find(player, eye.ToDouble(), -Vector3.UnitY) is not { } aim) { did += " nothing"; return grid.IdOf(grid[cell]); }
+            did += $" {aim.Move.Id}";
+            for (int i = 0; i < 60 && input.Work(player, aim, 0.5f) is > 0f and < 1f; i++) { }
+            return grid.IdOf(grid[cell]);
+        }
+        int Stock(string material)
+        {
+            int count = 0;
+            world.Query(new QueryDescription().WithAll<BuildMaterialComponent>(), (ref BuildMaterialComponent m) => count += m.Material == material ? m.Count : 0);
+            return count;
+        }
+
+        foreach (var _ in Take("MetalRod")) yield return null;
+        int rods = Stock("MetalRod");
+        bool frame = Step() == "Rods" && Step() == "Frame" && Stock("MetalRod") == rods - 4;
+        foreach (var _ in Take("MetalSheet")) yield return null;
+        int sheets = Stock("MetalSheet");
+        bool plate = Step() == "LoosePlate" && Stock("MetalSheet") == sheets - 1;
+        foreach (var _ in Take("WeldingTorch")) yield return null;
+        plate &= Step() == "Plate";
+        Report.Check("build.up", frame && plate, $"frame {frame}, plate {plate}:{did}");
+
+        did = "";
+        bool cut = Step() == "LoosePlate";
+        foreach (var _ in Take("Crowbar")) yield return null;
+        sheets = Stock("MetalSheet");
+        bool pried = Step() == "Frame" && Stock("MetalSheet") == sheets + 1;
+        foreach (var _ in Take("MetalSaw")) yield return null;
+        bool sawn = Step() == "Rods" && Stock("MetalScrap") == 4;
+        foreach (var _ in Take("")) yield return null;
+        bool gone = Step() == "";
+        Report.Check("build.down", cut && pried && sawn && gone, $"cut {cut}, pried {pried}, sawn {sawn}, gone {gone}:{did}");
+
+        var building = Sys<BuildingSystem>();
+        var grids = new QueryDescription().WithAll<BlockGridComponent>();
+        foreach (var _ in Take("MetalRod")) yield return null;
+        building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, Entity.Null, new Vector3(60, 0, 60), 0.5f), 0, 10f);
+        var ship = Find(new QueryDescription().WithAll<BuiltGridComponent, BlockGridComponent>(), _ => true);
+        bool begun = ship != Entity.Null && ship.Get<BlockGridComponent>().Grid.BlockCount == 1;
+        for (int i = 0; i < 5; i++) yield return null;
+        foreach (var _ in Take("")) yield return null;
+        if (begun) building.Work(player, Entity.Null, new BuildPlace(ship, default, BlockSide.Down, Entity.Null, default), 0, 10f);
+        for (int i = 0; i < 5; i++) yield return null;
+        Report.Check("build.ship", begun && world.CountEntities(in grids) == 1, $"begun {begun}, {world.CountEntities(in grids)} ships left");
     }
 
     public static IEnumerator Run()
@@ -59,6 +135,8 @@ public static class BlockScenarios
         var player = Find(new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>(), e => e.Get<CombatMovementComponent>().PlayerControlled);
         double feet = player == Entity.Null ? double.NaN : player.Get<TransformComponent>().Position.Y;
         Report.Check("stand", Math.Abs(feet) < 0.1, $"feet at {feet:0.00} m");
+
+        foreach (var step in Building(player, station)) yield return step;
 
         bool opened = blocks.SetOpen(station, new BlockCell(16, 1, 2), true) & blocks.SetOpen(station, new BlockCell(16, 2, 2), true);
         foreach (var _ in Wait(12f)) yield return null;

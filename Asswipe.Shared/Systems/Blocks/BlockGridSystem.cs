@@ -52,6 +52,14 @@ public sealed class BlockGridSystem : EntitySystem
         return true;
     }
 
+    /// <summary>Puts another block where one is, the same way round.</summary>
+    public bool Swap(Entity ent, BlockCell cell, string block, ushort detail = 0)
+    {
+        if (!TryGrid(ent, out var grid) || grid[cell].IsEmpty || Core.Blocks.Find(block) == null) return false;
+        Change(ent, cell, new Block(grid.TypeOf(block), grid[cell].Facing), detail);
+        return true;
+    }
+
     public bool Break(Entity ent, BlockCell cell)
     {
         if (!TryGrid(ent, out var grid) || grid[cell].IsEmpty) return false;
@@ -64,7 +72,7 @@ public sealed class BlockGridSystem : EntitySystem
     {
         if (!TryGrid(ent, out var grid) || grid[cell] is var block && (block.IsEmpty || block.Open == open)) return false;
         if (Core.Blocks.Find(grid.IdOf(block)) is not { Door: true }) return false;
-        Change(ent, cell, block.WithOpen(open));
+        Change(ent, cell, block.WithOpen(open), grid.DetailAt(cell));
         return true;
     }
 
@@ -91,17 +99,18 @@ public sealed class BlockGridSystem : EntitySystem
     }
 
     /// <summary>Sets a cell as the server says it is.</summary>
-    public void Apply(Entity ent, BlockCell cell, string block, BlockSide facing, bool open)
+    public void Apply(Entity ent, BlockCell cell, string block, BlockSide facing, bool open, ushort detail = 0)
     {
-        if (TryGrid(ent, out var grid)) Change(ent, cell, block.Length == 0 ? Block.Empty : new Block(grid.TypeOf(block), facing, open));
+        if (TryGrid(ent, out var grid)) Change(ent, cell, block.Length == 0 ? Block.Empty : new Block(grid.TypeOf(block), facing, open), detail);
     }
 
-    private void Change(Entity ent, BlockCell cell, Block to)
+    private void Change(Entity ent, BlockCell cell, Block to, ushort detail = 0)
     {
         var grid = ent.Get<BlockGridComponent>().Grid;
         var before = grid[cell];
-        if (before == to) return;
+        if (before == to && grid.DetailAt(cell) == detail) return;
         grid[cell] = to;
+        if (grid.DetailAt(cell) != detail) grid.SetDetail(cell, detail);
         var ev = new BlockChangedEvent(cell, before, to);
         EventBus.Raise(ent, ref ev);
     }

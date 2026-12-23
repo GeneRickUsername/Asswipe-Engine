@@ -62,3 +62,15 @@
     spaceTemperature: 15 # in sunlight, so it doesn't freeze while nothing heats it
   - type: AcousticSurface
     material: Metal
+
+# What someone begins on bare ground (BuildingSystem). It has the air of the map around it, and goes away with its last block.
+- type: entity
+  id: BuiltGrid
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: BuiltGrid
+  - type: BlockAir
+    spaceTemperature: 15
+  - type: AcousticSurface
+    material: Metal

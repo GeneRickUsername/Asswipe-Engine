@@ -33,6 +33,8 @@ public enum GameAction
     Interact,
     /// <summary>Switches which hand is active (the one that grabs first).</summary>
     SwitchHand,
+    /// <summary>With Interact held: turns the part in hand from flat to upright, or back.</summary>
+    TurnPart,
 
     // Firearm handling (only while a firearm is in hand; the trigger is Attack)
     EjectMagazine,

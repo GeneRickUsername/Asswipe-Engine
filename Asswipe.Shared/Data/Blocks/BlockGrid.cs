@@ -66,6 +66,19 @@ public sealed class BlockGrid
         ChunkAt(cell)?.SetIntegrity(cell.X & mask, cell.Y & mask, cell.Z & mask, integrity, seen);
     }
 
+    /// <summary>What more there is to know of a block (<see cref="BlockSkin"/>).</summary>
+    public ushort DetailAt(BlockCell cell)
+    {
+        const int mask = BlockChunk.Size - 1;
+        return ChunkAt(cell)?.Detail(cell.X & mask, cell.Y & mask, cell.Z & mask) ?? 0;
+    }
+
+    public void SetDetail(BlockCell cell, ushort detail)
+    {
+        const int mask = BlockChunk.Size - 1;
+        ChunkAt(cell)?.SetDetail(cell.X & mask, cell.Y & mask, cell.Z & mask, detail);
+    }
+
     public BlockChunk? ChunkAt(BlockCell cell) =>
         _byPlace.GetValueOrDefault(new BlockCell(cell.X >> BlockChunk.Bits, cell.Y >> BlockChunk.Bits, cell.Z >> BlockChunk.Bits));
 
