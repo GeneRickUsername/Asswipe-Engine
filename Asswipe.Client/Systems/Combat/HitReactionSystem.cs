@@ -11,7 +11,9 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Movement;
@@ -131,7 +133,7 @@ public sealed class HitReactionSystem : EntitySystem
             if (reaction.Stumbling && scfg.HitStumble)
             {
                 float severity = decision.EffectiveImpulse / MathF.Max(1f, reaction.KnockdownThreshold);
-                Vector3 dir = hit.Direction; dir.Y = 0f;
+                Vector3 dir = Upright.Level(hit.Direction, CombatMovementSystem.UpOf(target));
                 if (dir.LengthSquared() > 1e-6f)
                 {
                     Vector3 push = Vector3.Normalize(dir) * _stumble.KnockbackSpeed(target, hit.Impulse);
@@ -271,11 +273,11 @@ public sealed class HitReactionSystem : EntitySystem
         var bones = SkeletonHierarchy.BoneMap(target);
         if (!bones.TryGetValue("hips", out var hipsBone)) return false;
         Vector3 hips = SkeletonHierarchy.ComputeWorldMatrix(hipsBone).GetTranslation().ToFloat();
-        float floor = _stumble.FloorBelow(hips, out bool found);
+        float height = _stumble.HeightOverFloor(target, hips, out bool found);
         if (!found) return false;
         float muscle = StumbleSystem.Config(target).StumbleMuscle;
         if (!KnockDown(target, muscle)) return false;
-        _stumble.StartStumble(target, new HitReactionDecision(HitReactionTier.Knockdown, 0f, 0, muscle), 1f, hips.Y - floor);
+        _stumble.StartStumble(target, new HitReactionDecision(HitReactionTier.Knockdown, 0f, 0, muscle), 1f, height);
         return true;
     }
 

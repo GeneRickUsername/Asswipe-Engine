@@ -47,7 +47,7 @@ public sealed class ClimbMovementSystem : EntitySystem
         var cfg = Config(entity);
         Vector3 toward = move.Mode == MovementMode.WallRun ? -move.WallNormal : wish.LengthSquared() > 0.01f ? Vector3.Normalize(wish) : forward;
         var chest = pos + (up * _move.ProbeHeight).ToDouble();
-        if (!_move.TryWall(chest, toward, out wall, _move.BodyRadius + cfg.GrabReach)) return false;
+        if (!_move.TryWall(chest, toward, up, out wall, _move.BodyRadius + cfg.GrabReach)) return false;
         Vector3 n = wall.Normal;
         if (Vector3.Dot(toward, -n) < cfg.MinGripDot) return false;
         if (move.Grounded && move.Mode != MovementMode.WallRun && Vector3.Dot(wish, -n) < cfg.MinGripDot) return false;
@@ -113,7 +113,7 @@ public sealed class ClimbMovementSystem : EntitySystem
             if (MathF.Abs(want.X) > 1e-3f)
             {
                 var side = pos + (up * _move.ProbeHeight + right * (MathF.Sign(want.X) * cfg.SideOffset)).ToDouble();
-                if (!_move.TryWall(side, into, out var sideHit, move.ClimbDistance + cfg.SideReach) || Vector3.Dot(sideHit.Normal, n) < cfg.MinWallNormalDot) want.X = 0f;
+                if (!_move.TryWall(side, into, up, out var sideHit, move.ClimbDistance + cfg.SideReach) || Vector3.Dot(sideHit.Normal, n) < cfg.MinWallNormalDot) want.X = 0f;
             }
             float accel = cfg.Accel * dt;
             move.ClimbVelocity = new Vector2(
@@ -144,7 +144,7 @@ public sealed class ClimbMovementSystem : EntitySystem
             }
             if (move.Mode == MovementMode.Climb)
             {
-                if (_move.TryWall(chest, into, out var face, move.ClimbDistance + cfg.FaceReach) && Vector3.Dot(face.Normal, n) > cfg.MinGripDot)
+                if (_move.TryWall(chest, into, up, out var face, move.ClimbDistance + cfg.FaceReach) && Vector3.Dot(face.Normal, n) > cfg.MinGripDot)
                 {
                     // Follow the face round bends, held at the climbing distance.
                     Vector3 fn = face.Normal - up * Vector3.Dot(face.Normal, up);

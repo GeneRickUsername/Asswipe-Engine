@@ -7,6 +7,7 @@ using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Movement;
 using Silk.NET.Maths;
@@ -113,7 +114,7 @@ public sealed class WallRunAnimationSystem : EntitySystem
         float k = Math.Clamp(move.WallVertical, 0f, 1f);
         float hip = HipHeight(rig, in cfg, ev.WorkingBones);
         float push = float.Lerp(cfg.SidePush, cfg.ClimbPush, k) * move.WallHold * weight;
-        float lean = MathF.Atan(push / (move.Gravity > 0f ? move.Gravity : 18f)) / Deg;
+        float lean = MathF.Atan(push / CombatMovementSystem.GravityOf(move)) / Deg;
         if (record) { LastWallLean = lean; LastWallWeight = weight; }
         // About up x n by +a the top turns toward n (away from the wall) and the feet toward the wall.
         Vector3 axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, n));

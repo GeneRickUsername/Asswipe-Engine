@@ -1,0 +1,33 @@
+using System.Numerics;
+
+namespace Asswipe.Shared.Data.Gravity;
+
+/// <summary>Which way a standing body points when up is not +Y.</summary>
+public static class Upright
+{
+    /// <summary>
+    /// Bodies are tilted from +Y by way of this direction. A turn can't be worked out for exactly one up, the opposite of
+    /// this, and no floor, wall or ceiling faces that way.
+    /// </summary>
+    private static readonly Vector3 By = new(0.36f, 0.8f, 0.48f);
+
+    private static readonly Quaternion ToBy = QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, By);
+
+    /// <summary>The turn from +Y to <paramref name="up"/>. Headings are measured after it.</summary>
+    public static Quaternion Tilt(Vector3 up) => Vector3.Dot(up, Vector3.UnitY) >= 0.999999f
+        ? Quaternion.Identity
+        : Quaternion.Normalize(Quaternion.Concatenate(ToBy, QuaternionExtensions.CreateFromTwoVectors(By, up)));
+
+    /// <summary>The part of a direction that is along the floor.</summary>
+    public static Vector3 Level(Vector3 v, Vector3 up) => v - up * Vector3.Dot(v, up);
+
+    /// <summary>The turn that brings <paramref name="up"/> closer to <paramref name="wanted"/>, by no more than <paramref name="most"/> radians.</summary>
+    /// <param name="side">What to turn over when they are opposite.</param>
+    public static Quaternion Toward(Vector3 up, Vector3 wanted, Vector3 side, float most)
+    {
+        Vector3 axis = Vector3.Cross(up, wanted);
+        float sine = axis.Length(), angle = MathF.Atan2(sine, Vector3.Dot(up, wanted));
+        if (angle <= 1e-7f) return Quaternion.Identity;
+        return Quaternion.CreateFromAxisAngle(sine > 1e-5f ? axis / sine : side, MathF.Min(angle, most));
+    }
+}

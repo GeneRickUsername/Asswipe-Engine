@@ -9,7 +9,9 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Animation;
 using Asswipe.Shared.Physics;
 using Asswipe.Systems.Physics;
@@ -162,7 +164,7 @@ public sealed class FallSystem : EntitySystem
                 return;
             }
         }
-        float down = -move.Velocity.Y;
+        float down = -Vector3.Dot(move.Velocity, CombatMovementSystem.UpOf(rig));
         state.FastTime = !move.Grounded && down > FlailSpeed ? state.FastTime + dt : 0f;
         // Any knockdown that sends the body flying (a launch, a big hit, a fall off a ledge mid-ragdoll) is driven by the
         // same three poses while it moves fast (Overgrowth's active ragdoll: flail in the open, curl up near a surface,
@@ -247,9 +249,10 @@ public sealed class FallSystem : EntitySystem
 
         // Follow the body down with the root (camera, kill height, get-up spot).
         Vector3 p = pelvis.ToFloat();
-        float rootY = p.Y - RootBelowPelvis;
-        if (Core.WorldQuery.RaycastWorld(p, -Vector3.UnitY, RootBelowPelvis + 0.3f, out var floor)) rootY = p.Y - floor.Distance;
-        transform.Position = new Vector3D<double>(p.X, rootY, p.Z);
+        Vector3 up = CombatMovementSystem.UpOf(rig);
+        Quaternion tilt = Upright.Tilt(up);
+        float below = Core.WorldQuery.RaycastWorld(p, -up, RootBelowPelvis + 0.3f, out var floor) ? floor.Distance : RootBelowPelvis;
+        transform.Position = pelvis - (up * below).ToDouble();
         state.PlacedRoot = transform.Position;
         if (!rig.Has<TransformDirtyComponent>()) AddComponent(rig, new TransformDirtyComponent());
 
@@ -274,7 +277,7 @@ public sealed class FallSystem : EntitySystem
             chestForward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(m)); // +Z is forward on this rig
         }
         float nearest = float.PositiveInfinity;
-        foreach (var dir in ProbeDirections)
+        foreach (var dir in ProbeDirections.Select(d => Vector3.Transform(d, tilt)))
             if (Core.WorldQuery.RaycastWorld(chest, dir, ProtectRange, out var hit)) nearest = MathF.Min(nearest, hit.Distance);
         float front = float.PositiveInfinity;
         if (Core.WorldQuery.RaycastWorld(chest, chestForward, BraceRange, out var ahead)) front = ahead.Distance;
@@ -317,12 +320,13 @@ public sealed class FallSystem : EntitySystem
 
         _bones = SkeletonHierarchy.BoneMap(rig);
         float head = float.PositiveInfinity, face = float.PositiveInfinity;
+        Quaternion tilt = Upright.Tilt(CombatMovementSystem.UpOf(rig));
         if (_bones.TryGetValue("head", out var headBone))
         {
             var m = SkeletonHierarchy.ComputeWorldMatrix(headBone);
             Vector3 p = m.GetTranslation().ToFloat();
             Vector3 forward = Vector3.Transform(Vector3.UnitZ, BoneColliderMath.ExtractRotation(m)); // the face (+Z on this rig)
-            foreach (var dir in ProbeDirections)
+            foreach (var dir in ProbeDirections.Select(d => Vector3.Transform(d, tilt)))
                 if (Core.WorldQuery.RaycastWorld(p, dir, HeadGuardRange, out var hit)) head = MathF.Min(head, hit.Distance);
             if (Core.WorldQuery.RaycastWorld(p, forward, FaceGuardRange, out var ahead)) face = ahead.Distance;
         }

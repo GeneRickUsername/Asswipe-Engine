@@ -6,6 +6,10 @@ namespace Asswipe.Shared.Components.Planet;
 public struct PlanetComponent : IComponent
 {
     public float Radius;
+    /// <summary>The pull at its surface, in g. 0 is 1 g.</summary>
+    public float Gravity;
+    /// <summary>How far from its center it pulls (m). 0 is everywhere.</summary>
+    public float GravityReach;
     public int ChunkResolution;
     public float WaterLevelRatio;
     public int TectonicPointCount;

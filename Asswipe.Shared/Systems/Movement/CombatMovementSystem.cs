@@ -8,7 +8,9 @@ using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Physics;
-using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Gravity;
+using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Physics;
@@ -52,6 +54,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private ClimbMovementSystem _climbs = default!;
     [Dependency] private WallRunMovementSystem _wallRuns = default!;
     [Dependency] private LaneTrackSystem _lanes = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
     public void SetLeftLane(Entity e, bool left) => _leftLane[e] = left;
@@ -66,10 +69,8 @@ public sealed class CombatMovementSystem : EntitySystem
 
 
     private readonly QueryDescription _movers = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
-    private readonly QueryDescription _planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
 
     private readonly List<Entity> _entities = new();
-    private readonly List<(Vector3D<double> Center, double Radius)> _planetList = new();
     private readonly Dictionary<Entity, bool> _laneAxisHeld = new();
     private readonly Dictionary<Entity, float> _hopSpeed = new();
     private readonly Dictionary<Entity, bool> _leftLane = new();
@@ -87,9 +88,6 @@ public sealed class CombatMovementSystem : EntitySystem
         if (dt <= 0f) return;
 
         _lanes.Refresh();
-        _planetList.Clear();
-        Core.World.Query(in _planets, (ref PlanetComponent p, ref TransformComponent t) =>
-            _planetList.Add((t.WorldMatrix.GetTranslation().LengthSquared > 1e-6 ? t.WorldMatrix.GetTranslation() : t.Position, p.Radius)));
 
         _entities.Clear();
         Core.World.Query(in _movers, (Entity e) => _entities.Add(e));
@@ -142,7 +140,7 @@ public sealed class CombatMovementSystem : EntitySystem
             if (!SkeletonHierarchy.IsAlive(e) || !e.Has<CombatMovementComponent>() || !e.Has<TransformComponent>() || IsDisabled(e)) continue;
             var pos = e.Get<TransformComponent>().Position;
             bool ours = Core.IsServer || !e.Has<NetworkIdComponent>() || e.Has<PredictedLocallyComponent>();
-            _bumpers.Add((e, pos, UpAt(pos), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
+            _bumpers.Add((e, pos, UpOf(e), MathF.Max(1f, e.Get<CombatMovementComponent>().Mass), ours));
         }
         for (int i = 0; i < _bumpers.Count; i++)
             for (int j = i + 1; j < _bumpers.Count; j++)
@@ -191,10 +189,11 @@ public sealed class CombatMovementSystem : EntitySystem
 
     private void Step(Entity entity, float dt)
     {
+        if (!entity.Has<BodyUpComponent>()) AddComponent(entity, new BodyUpComponent());
         ref var move = ref entity.Get<CombatMovementComponent>();
         ref var transform = ref entity.Get<TransformComponent>();
+        Vector3 up = _gravity.Stand(entity, ref move, ref transform, dt);
         Vector3D<double> pos = transform.Position;
-        Vector3 up = UpAt(pos);
 
         if (!move.Initialized) Initialize(entity, ref move, transform, up);
 
@@ -377,7 +376,7 @@ public sealed class CombatMovementSystem : EntitySystem
             MovementManeuvers.StartManeuver(ref move, Maneuver.Leap, side * MathF.Sign(intent.Move.X), move.LeapDistance, move.LeapTime);
             // A hop off the ground (LeapHeight up, at the body's gravity). It can get out of a blow's way, but the body is
             // not invulnerable while it does: no evade frames.
-            float hop = MathF.Sqrt(2f * MathF.Max(0f, move.Gravity) * move.LeapHeight);
+            float hop = MathF.Sqrt(2f * MathF.Max(0f, move.Gravity * move.Weight) * move.LeapHeight);
             MovementManeuvers.AddImpulse(in move, ref hVel, ref vUp, up, up * (move.Mass * hop));
             move.Grounded = false;
             move.Mode = MovementMode.Airborne;
@@ -581,7 +580,7 @@ public sealed class CombatMovementSystem : EntitySystem
             Vector3 side = Vector3.Normalize(Vector3.Cross(dir, up));
             foreach (var probe in new[] { side, -side, dir })
             {
-                if (!TryWall(chest, probe, out var wall)) continue;
+                if (!TryWall(chest, probe, up, out var wall)) continue;
                 if (MathF.Abs(Vector3.Dot(dir, wall.Normal)) > 0.6f) continue; // glancing: head-on runs need a jump press
                 if (_wallRuns.Spent(entity, wall.Normal)) continue; // this run already ended on it
                 _wallRuns.StartWallRun(entity, ref move, wall.Normal, MathF.Max(0f, Vector3.Dot(hVel, -wall.Normal)), ref hVel, ref vUp);
@@ -613,7 +612,7 @@ public sealed class CombatMovementSystem : EntitySystem
         {
             move.WallRunTime += dt;
             Vector3 n = move.WallNormal;
-            bool stillOnWall = TryWall(chest, -n, out var wall, BodyRadius + 0.9f) && Vector3.Dot(wall.Normal, n) > 0.8f;
+            bool stillOnWall = TryWall(chest, -n, up, out var wall, BodyRadius + 0.9f) && Vector3.Dot(wall.Normal, n) > 0.8f;
             Vector3 tangent = hVel - n * Vector3.Dot(hVel, n);
             Vector3 tangentBefore = tangent;
             // The run lives on its momentum, not a timer: nothing on the wall adds speed. The wall drags on the run
@@ -706,7 +705,7 @@ public sealed class CombatMovementSystem : EntitySystem
         hVel += move.PendingHitVelocity - up * Vector3.Dot(move.PendingHitVelocity, up);
         move.PendingHitVelocity = Vector3.Zero;
         if (!move.Grounded || move.Mode is MovementMode.Airborne or MovementMode.WallRun)
-            vUp -= move.Gravity * gravityScale * dt;
+            vUp -= move.Gravity * move.Weight * gravityScale * dt;
 
         if (move.Mode != MovementMode.WallRun)
         {
@@ -769,7 +768,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.Grounded = false;
             }
         }
-        else if (_planetList.Count > 0)
+        else if (_gravity.Field.OnWorlds)
         {
             // On a planet, nothing below means its terrain colliders have not streamed in yet: hold the height.
             move.Grounded = true;
@@ -968,13 +967,13 @@ public sealed class CombatMovementSystem : EntitySystem
     // Climbing
     // =========================================================================================================
 
-    public bool TryWall(Vector3D<double> chest, Vector3 dir, out WorldHit hit, float reach = 0f)
+    public bool TryWall(Vector3D<double> chest, Vector3 dir, Vector3 up, out WorldHit hit, float reach = 0f)
     {
         hit = default;
         if (dir.LengthSquared() < 1e-6f) return false;
         Vector3 d = Vector3.Normalize(dir);
         if (reach <= 0f) reach = BodyRadius + 0.45f;
-        return Core.WorldQuery.RaycastWorld(chest.ToFloat(), d, reach, out hit) && MathF.Abs(hit.Normal.Y) < 0.7f;
+        return Core.WorldQuery.RaycastWorld(chest.ToFloat(), d, reach, out hit) && MathF.Abs(Vector3.Dot(hit.Normal, up)) < 0.7f;
     }
 
     /// <summary>Removes the part of the velocity that would push the body into a wall (knee, chest and head probes along
@@ -1019,7 +1018,7 @@ public sealed class CombatMovementSystem : EntitySystem
     private Vector3D<double> Depenetrate(Vector3D<double> pos, Vector3 up, float clearance, ref Vector3 hVel)
     {
         if (clearance <= 0f) return pos;
-        Quaternion toUp = global::QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
+        Quaternion toUp = Upright.Tilt(up);
         for (int pass = 0; pass < 2; pass++)
         {
             Vector3 push = Vector3.Zero;
@@ -1053,25 +1052,15 @@ public sealed class CombatMovementSystem : EntitySystem
     // Frames
     // =========================================================================================================
 
-    private Vector3 UpAt(Vector3D<double> pos)
-    {
-        double best = double.MaxValue;
-        Vector3 up = Vector3.UnitY;
-        foreach (var (center, _) in _planetList)
-        {
-            var d = pos - center;
-            double l = d.LengthSquared;
-            if (l >= best || l < 1e-6) continue;
-            best = l;
-            up = Vector3.Normalize(d.ToFloat());
-        }
-        return up;
-    }
+    /// <summary>Which way is up for a character: its own up, or how it stands before it has moved.</summary>
+    public static Vector3 UpOf(Entity e) => e.Has<BodyUpComponent>() && e.Get<BodyUpComponent>().Up is var up && up.LengthSquared() > 0.5f
+        ? up
+        : Vector3.Normalize(Vector3.Transform(Vector3.UnitY, e.Get<TransformComponent>().Rotation));
 
     /// <summary>Rotation taking +Y to <paramref name="up"/>, then yawing about it.</summary>
     public static Quaternion Orientation(Vector3 up, float yaw)
     {
-        Quaternion align = global::QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up);
+        Quaternion align = Upright.Tilt(up);
         return Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw), align));
     }
 
@@ -1080,7 +1069,7 @@ public sealed class CombatMovementSystem : EntitySystem
     /// <summary>Yaw (about <paramref name="up"/>) whose forward is <paramref name="direction"/> projected on the ground plane.</summary>
     public static float YawOf(Vector3 up, Vector3 direction)
     {
-        Quaternion inv = Quaternion.Inverse(global::QuaternionExtensions.CreateFromTwoVectors(Vector3.UnitY, up));
+        Quaternion inv = Quaternion.Inverse(Upright.Tilt(up));
         Vector3 local = Vector3.Transform(direction, inv);
         if (local.X * local.X + local.Z * local.Z < 1e-8f) return 0f;
         return MathF.Atan2(local.X, local.Z);
@@ -1173,7 +1162,8 @@ public sealed class CombatMovementSystem : EntitySystem
         hVel += wanted * ((instant + (1f - instant) * progress) * dt);
     }
 
-    private static float GravityOf(in CombatMovementComponent move) => move.Gravity > 0f ? move.Gravity : 18f;
+    /// <summary>What pulls on the body, with a little left where nothing does, since pushes are divided by it.</summary>
+    public static float GravityOf(in CombatMovementComponent move) => (move.Gravity > 0f ? move.Gravity : 18f) * MathF.Max(0.05f, move.Weight);
 
     private static float GripLimit(in CombatMovementComponent move) => move.Grip > 0f ? move.Grip * GravityOf(move) : float.MaxValue;
 
