@@ -10,6 +10,8 @@ public struct SkyPlaceComponent : IComponent
     public string System = "Sol", Body = "Earth";
     /// <summary>Degrees.</summary>
     public double Latitude, Longitude;
+    /// <summary>How high over its ground (m). At 0 it lies on it. Any higher, the body is in the sky below.</summary>
+    public double Height;
     /// <summary>The time when the map starts, in hours, and how many times faster than real it goes from there.</summary>
     public double Hours, Speed = 1.0;
     /// <summary>How bright the stars are, and how much brighter than real a planet is that is too far off to look like a disc.</summary>
