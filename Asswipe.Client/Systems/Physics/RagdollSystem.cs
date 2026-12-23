@@ -72,6 +72,8 @@ public sealed partial class RagdollSystem : EntitySystem
         public Vector3 PrevVelocity;
         public bool HasPrev;
         public float ImpactCooldown;
+        /// <summary>Seconds before this body can report another touch (<see cref="BodyContactEvent"/>).</summary>
+        public float ContactCooldown;
         /// <summary>Seconds left of the slack after a limb impact (its muscle eases back in).</summary>
         public float SlackTime;
         /// <summary>Relaxed orientation of the body in its parent body's frame (the tension's target).</summary>
@@ -132,6 +134,12 @@ public sealed partial class RagdollSystem : EntitySystem
     public readonly List<RagdollImpactEvent> RecentImpacts = new();
 
     private readonly List<RagdollImpactEvent> _pendingImpacts = new();
+
+    /// <summary>Slowest speed (m/s, into the surface) at which a body part touching something is reported, however little it hurts.</summary>
+    public float ContactMinSpeed { get; set; } = 0.8f;
+
+    private readonly List<BodyContactEvent> _pendingContacts = new();
+    private readonly List<BodyContactEvent> _rigContacts = new();
 
     /// <summary>Dynamic ragdoll bodies alive right now (all rigs).</summary>
     public int TotalDynamicBodies { get; private set; }
@@ -232,6 +240,13 @@ public sealed partial class RagdollSystem : EntitySystem
             EventBus.Send(ref impact);
         }
         _pendingImpacts.Clear();
+
+        for (int i = 0; i < _pendingContacts.Count; i++)
+        {
+            var contact = _pendingContacts[i];
+            EventBus.Send(ref contact);
+        }
+        _pendingContacts.Clear();
     }
 
     private readonly List<(Entity Rig, string Bone, Vector3 Impulse, Vector3D<double> Point, int FramesLeft)> _pendingImpulses = new();
@@ -1304,7 +1319,8 @@ public sealed partial class RagdollSystem : EntitySystem
 
     /// <summary>
     /// A body that lost a lot of speed in one frame while touching something hit a surface: queues a
-    /// <see cref="RagdollImpactEvent"/> with damage from the rig's impact settings.
+    /// <see cref="RagdollImpactEvent"/> with damage from the rig's impact settings. Every other body that touched something,
+    /// however softly, queues a <see cref="BodyContactEvent"/>.
     /// </summary>
     private void DetectImpacts(RagdollInstance instance, in RagdollComponent ragdoll, float dt)
     {
@@ -1312,9 +1328,12 @@ public sealed partial class RagdollSystem : EntitySystem
         // One event per rig per frame: the hardest-hit body, plus a share of the others (a flat landing spreads the blow).
         RagdollImpactEvent? hardest = null;
         float others = 0f;
+        float touch = MathF.Min(ContactMinSpeed, threshold);
+        _rigContacts.Clear();
         foreach (var slot in instance.Slots)
         {
             slot.ImpactCooldown = MathF.Max(0f, slot.ImpactCooldown - dt);
+            slot.ContactCooldown = MathF.Max(0f, slot.ContactCooldown - dt);
             if (!slot.Exists || slot.Body.Kinematic) { slot.HasPrev = false; continue; }
 
             Vector3 now = _bepu.GetVelocity(slot.Body.Handle).Linear;
@@ -1322,10 +1341,10 @@ public sealed partial class RagdollSystem : EntitySystem
             bool had = slot.HasPrev;
             slot.PrevVelocity = now;
             slot.HasPrev = true;
-            if (!had || slot.ImpactCooldown > 0f || instance.LastStepTime <= 0f) continue;
+            if (!had || (slot.ImpactCooldown > 0f && slot.ContactCooldown > 0f) || instance.LastStepTime <= 0f) continue;
 
             float prevSpeed = prev.Length();
-            if (prevSpeed < threshold) continue;
+            if (prevSpeed < touch) continue;
             var pose = _bepu.GetPose(slot.Body.Handle);
             Vector3 expected = prev + _bepu.GravityAt(pose.Position) * instance.LastStepTime;
             Vector3 dir = prev / prevSpeed;
@@ -1333,10 +1352,17 @@ public sealed partial class RagdollSystem : EntitySystem
             // blow: friction from a slide along the floor takes speed out too, but sideways, and does not hurt.
             Vector3 push = now - expected;
             float pushSpeed = push.Length();
-            if (pushSpeed < threshold || !_bepu.HasContact(slot.Body.Handle)) continue;
+            if (pushSpeed < touch || !_bepu.HasContact(slot.Body.Handle)) continue;
             FindSurface(pose.Position, dir, push / pushSpeed, out Vector3 normal, out Vector3 point);
             float lost = Vector3.Dot(push, normal);
-            if (lost < threshold) continue;
+            if (lost < touch) continue;
+
+            if (slot.ContactCooldown <= 0f)
+            {
+                slot.ContactCooldown = ImpactCooldown;
+                _rigContacts.Add(new BodyContactEvent(instance.Rig, slot.Def.Bone, slot.Def.Zone, point.ToDouble(), normal, lost));
+            }
+            if (slot.ImpactCooldown > 0f || prevSpeed < threshold || pushSpeed < threshold || lost < threshold) continue;
 
             float damage = ImpactDamageFor(instance, slot, ragdoll, lost, threshold);
             slot.ImpactCooldown = ImpactCooldown;
@@ -1350,7 +1376,11 @@ public sealed partial class RagdollSystem : EntitySystem
         }
 
         if (hardest is { } top)
+        {
             _pendingImpacts.Add(top with { Damage = top.Damage + others * SpreadImpactShare });
+            _rigContacts.RemoveAll(c => c.Bone == top.Bone); // the impact stands for it
+        }
+        BodyContactEvent.AddHardest(_rigContacts, _pendingContacts);
     }
 
     /// <summary>How far (m) from a body's centre the surface it hit is looked for.</summary>

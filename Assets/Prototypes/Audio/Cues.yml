@@ -34,6 +34,7 @@
     GuardBroken: GuardBreak
     None: Block
   bodyImpact: BodySlam
+  bodyTap: BodyTap
   itemPickup: ItemPickup
   itemDrop: ItemDrop
   controlPress: ButtonPress

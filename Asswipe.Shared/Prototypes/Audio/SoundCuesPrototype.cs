@@ -49,6 +49,11 @@ public sealed class SoundCuesPrototype : IPrototype
     public ProtoId<SoundPrototype> BodyImpact;
     /// <summary>Speed (m/s) of a full-volume body slam.</summary>
     public float ImpactFullSpeed = 9f;
+    /// <summary>A body part touching something (hands and feet make a step instead).</summary>
+    public ProtoId<SoundPrototype> BodyTap;
+    /// <summary>Speed (m/s) of a full-volume touch, and the volume of the softest.</summary>
+    public float ContactFullSpeed = 6f;
+    public float ContactMinVolume = 0.15f;
 
     // ---- things and machines
     public ProtoId<SoundPrototype> ItemPickup;
