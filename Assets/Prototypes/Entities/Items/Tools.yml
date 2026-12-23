@@ -1,0 +1,96 @@
+# Tools for building and for patients. They have no models yet, so each is a box of its size. What each is good for goes
+# from 1 to 5 (Tools/Tools.yml).
+- type: entity
+  id: Scalpel
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.01, 0.015, 0.15]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.70, 0.72, 0.75]
+      colorB: [0.56, 0.58, 0.60]
+      colorC: [0.42, 0.43, 0.45]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Cutting: 3, Precision: 5 }
+
+- type: entity
+  id: BoneSaw
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.015, 0.08, 0.28]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.70, 0.72, 0.75]
+      colorB: [0.56, 0.58, 0.60]
+      colorC: [0.42, 0.43, 0.45]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Sawing: 3, Precision: 3 }
+
+- type: entity
+  id: MetalSaw
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.02, 0.11, 0.4]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.25, 0.35, 0.60]
+      colorB: [0.20, 0.28, 0.48]
+      colorC: [0.15, 0.21, 0.36]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Sawing: 4, Precision: 1 }
+
+- type: entity
+  id: NeedleAndThread
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.02, 0.02, 0.08]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.85, 0.85, 0.80]
+      colorB: [0.68, 0.68, 0.64]
+      colorC: [0.51, 0.51, 0.48]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Sewing: 4, Precision: 4 }
+
+- type: entity
+  id: WeldingTorch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.09, 0.24]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.75, 0.50, 0.10]
+      colorB: [0.60, 0.40, 0.08]
+      colorC: [0.45, 0.30, 0.06]
+  - type: Item
+    size: Small
+  - type: Tool
+    ratings: { Heating: 5, Precision: 1 }

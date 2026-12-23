@@ -17,12 +17,14 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Tools;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Machines;
 
 /// <summary>
 /// Work on a machine's board bay with what is in your hands, by Alt-click, the same for a character and the admin ghost.
+/// Any tool will do that is good enough for the step (Assets/Prototypes/Tools/Tools.yml).
 /// A screwdriver takes the cover's screws out; behind it parts are placed and lifted, and wires laid, soldered, cut and
 /// pulsed. An empty hand tilts the mount open by its bar, which frees the board; a crowbar then pries it out, into the
 /// hand that holds it or onto the floor. A board goes back in the open mount and is swung shut by hand.
@@ -32,14 +34,17 @@ public sealed class BoardToolSystem : EntitySystem
 {
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private LooseBodySystem _bodies = default!;
+    [Dependency] private ToolSystem _tools = default!;
     [Dependency] private ClientNetworkManager _network = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => 6; // after the admin ghost has placed its hands
 
     private const float ShowRange = 3f;
-    /// <summary>Seconds of prying that free a board, and how fast (1/s) a mount let go halfway finishes its travel.</summary>
-    private const float PrySeconds = 1.2f, MountSpeed = 6f;
+    /// <summary>How fast (1/s) a mount let go halfway finishes its travel.</summary>
+    private const float MountSpeed = 6f;
+    /// <summary>The kinds of work a tool can do here (toolStep prototypes).</summary>
+    private const string Screw = "BoardScrew", Solder = "BoardSolder", Cut = "BoardCut", Pry = "BoardPry";
 
     private static readonly QueryDescription Bays = new QueryDescription().WithAll<BoardBayComponent, BoardComponent, TransformComponent>();
     private static readonly QueryDescription Grips = new QueryDescription().WithAll<BayGripComponent>();
@@ -84,10 +89,12 @@ public sealed class BoardToolSystem : EntitySystem
 
     private static bool Is(Entity item, BoardTool tool) => item != Entity.Null && item.Has<BoardToolComponent>() && item.Get<BoardToolComponent>().Tool == tool;
 
-    private static bool Workable(Entity item) => item != Entity.Null && (item.Has<BoardToolComponent>() || item.Has<BoardPartItemComponent>() ||
+    private bool Can(Entity item, string step) => item != Entity.Null && _tools.Fit(item, step).Able;
+
+    private bool Workable(Entity item) => item != Entity.Null && (item.Has<BoardToolComponent>() || Can(item, Screw) || Can(item, Solder) || Can(item, Cut) || Can(item, Pry) || item.Has<BoardPartItemComponent>() ||
         item.Has<BayCoverComponent>() || item.Has<BoardComponent>());
 
-    private static bool Working(Entity actor) => actor != Entity.Null && actor.Has<HandsComponent>() &&
+    private bool Working(Entity actor) => actor != Entity.Null && actor.Has<HandsComponent>() &&
         HandsSystem.All(actor).Any(hand => Workable(HandsSystem.Held(hand)));
 
     /// <summary>Where a line meets a bay's plane, and how far along.</summary>
@@ -166,7 +173,7 @@ public sealed class BoardToolSystem : EntitySystem
     {
         ref var bay = ref machine.Get<BoardBayComponent>();
         bool unscrewed = BoardBays.Unscrewed(in bay);
-        if (Is(item, BoardTool.Screwdriver))
+        if (Can(item, Screw))
         {
             int screw = BoardBays.ScrewAt(at);
             message = screw < 0 ? "panel cover: click its screws" : (bay.ScrewsOut >> screw & 1) == 0 ? "screw: take out" : "screw: put in";
@@ -216,14 +223,14 @@ public sealed class BoardToolSystem : EntitySystem
             machine.Get<BoardBayComponent>().BoardOut = false;
             return true;
         }
-        if (Is(item, BoardTool.Crowbar))
+        if (Can(item, Pry) && (BoardBays.Unlocked(in bay) || !Can(item, Cut) && !Can(item, Solder)))
         {
             bool ready = !bay.BoardOut && BoardBays.Unlocked(in bay);
             message = ready ? "pry the board out: hold the button" : bay.BoardOut ? "no board" : "the mount holds the board: open it first";
             if (ready && click && Able(actor, machine, at, ref message)) _work = new Work(machine, Job.Pry);
             return true;
         }
-        if (Is(item, BoardTool.Screwdriver)) { message = "the cover is off"; return true; }
+        if (Can(item, Screw)) { message = "the cover is off"; return true; }
 
         if (item == Entity.Null && BoardBays.OnBar(at))
         {
@@ -327,17 +334,25 @@ public sealed class BoardToolSystem : EntitySystem
             DespawnEntity(item);
             Commit(machine, parts, wires);
         }
-        else if (item != Entity.Null && item.Has<BoardToolComponent>())
+        else if (item != Entity.Null)
         {
-            var tool = item.Get<BoardToolComponent>().Tool;
-            if (tool == BoardTool.Cutter && pin == null && run != null)
+            if (pin == null && run != null && Can(item, Cut))
             {
                 BoardEditing.CutWire(ref wires, run);
                 Commit(machine, parts, wires);
                 return;
             }
             if (pin is not { } target) return;
-            switch (tool)
+            if (!item.Has<BoardToolComponent>())
+            {
+                // One that can do both solders where there is something to solder.
+                if (Can(item, Solder) && BoardEditing.Solder(ref wires, target)) Commit(machine, parts, wires);
+                else if (Can(item, Cut) && BoardEditing.CutPin(ref wires, target)) Commit(machine, parts, wires);
+                else if (Can(item, Cut)) message += ": nothing to cut";
+                else if (Can(item, Solder)) message += BoardEditing.NeedsSolder(in target) ? ": no loose wire here" : ": hooks need no solder";
+                return;
+            }
+            switch (item.Get<BoardToolComponent>().Tool)
             {
                 case BoardTool.Wire:
                     if (Selected is not { } first || first.Machine != machine)
@@ -349,14 +364,6 @@ public sealed class BoardToolSystem : EntitySystem
                     Selected = null;
                     if (BoardEditing.Lay(ref wires, first.Pin, target)) Commit(machine, parts, wires);
                     else message += ": already wired";
-                    break;
-                case BoardTool.Solder:
-                    if (BoardEditing.Solder(ref wires, target)) Commit(machine, parts, wires);
-                    else message += BoardEditing.NeedsSolder(in target) ? ": no loose wire here" : ": hooks need no solder";
-                    break;
-                case BoardTool.Cutter:
-                    if (BoardEditing.CutPin(ref wires, target)) Commit(machine, parts, wires);
-                    else message += ": nothing to cut";
                     break;
                 case BoardTool.Pulser:
                     // A hook is driven by its own name; a part's pin by its node's.
@@ -447,9 +454,9 @@ public sealed class BoardToolSystem : EntitySystem
             _work = work with { From = from, Moved = work.Moved || MathF.Abs(at.Y - from) > 0.01f };
             return true;
         }
-        if (!Is(held, BoardTool.Crowbar) || bay.BoardOut || !BoardBays.Unlocked(in bay) ||
+        if (held == Entity.Null || _tools.Seconds(held, Pry) is not { } seconds || bay.BoardOut || !BoardBays.Unlocked(in bay) ||
             !Meets(WorkFrame(work.Machine), origin, dir, out var on, out _) || !BoardBays.Contains(on)) return false;
-        bay.Pry = MathF.Min(1f, bay.Pry + deltaTime / PrySeconds);
+        bay.Pry = MathF.Min(1f, bay.Pry + deltaTime / MathF.Max(0.1f, seconds));
         if (bay.Pry < 1f) return true;
         TakeBoard(actor, work.Machine);
         return false;

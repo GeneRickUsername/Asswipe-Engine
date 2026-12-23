@@ -8,6 +8,8 @@
     position: [0.0, 0.0, 0.0]
   - type: Item
     size: Large
+  - type: Tool
+    ratings: { Striking: 4 }
   - type: WeaponItem
     weapon: Hammer
   - type: CombatWeapon
