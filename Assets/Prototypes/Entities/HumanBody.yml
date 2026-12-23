@@ -95,6 +95,23 @@
   # Breathing (BreathingSystem): the air at the head and the lungs decide how much oxygen the blood gets. What a lung
   # breathes is its kind (Assets/Prototypes/Body/Lungs.yml): give an organ above `lung: <id>` for another than Human.
   - type: Breathing
+  # What pressure the body can bear (kPa) and how it gets at each part (BodyPressureSystem). Under about 6 kPa water boils
+  # at body heat. Limbs are hurt where they are bare; the lungs and stomach through the nose and mouth; what lies behind a
+  # deep open wound through that. The heart, liver and brain are closed in. Suits, masks and hides: PressureProtection.
+  - type: PressureLimits
+    least: 6
+    most: 400
+    damage: 0.5
+    limbs:
+      ArmL: [upper_arm.L, forearm.L, hand.L]
+      ArmR: [upper_arm.R, forearm.R, hand.R]
+      LegL: [thigh.L, shin.L, foot.L]
+      LegR: [thigh.R, shin.R, foot.R]
+    organs:
+    - { kind: Lung, throughMouth: true, behind: chest }
+    - { kind: Stomach, throughMouth: true, behind: spine, strength: 0.5 }
+    - { kind: Heart, behind: chest }
+    - { kind: Liver, behind: spine }
   # Body fluids (FluidSystem, shared, ticks once a second; fluids are Assets/Prototypes/Body/Fluids.yml). The containers
   # only hold fluids: fluids in one container react, the stomach passes water and nutrients into the bloodstream, and the
   # spinal cavity makes its cerebrospinal fluid back. A container with an organ is attached to that organ and leaks (into

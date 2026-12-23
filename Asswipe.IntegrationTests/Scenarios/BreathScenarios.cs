@@ -1,12 +1,15 @@
 using System.Collections;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Pipes;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Pipes;
 using Asswipe.Shared.Pipes;
@@ -64,6 +67,35 @@ public static class BreathScenarios
         b = player.Get<BreathingComponent>();
         var c = player.Get<CirculationComponent>();
         Report.Check("no-air", b is { Share: 0f, AirShare: 0f } && c.Oxygen < c.OxygenLine, $"share {b.Share:0.00}, oxygen {c.Oxygen:0.00}");
+
+        // The same emptiness with a mask, then a full suit, then a torn one.
+        float Limbs() { var l = player.Get<LimbConditionComponent>(); return l.ArmL + l.ArmR + l.LegL + l.LegR; }
+        float Lungs() => player.Get<BodyComponent>().OrganEntities!.Where(o => o.Has<LungComponent>()).Sum(o => o.Get<OrganComponent>().Health);
+        var armor = ScenarioApp.Sys<ArmorPieceSystem>();
+        var bodies = ScenarioApp.Sys<BodySystem>();
+        Report.Check("burst", Lungs() < 72f && Limbs() > 2f, $"lungs {Lungs():0.0} of 90, limbs hurt {Limbs():0.0}");
+        bodies.Restore(player);
+        ScenarioApp.Sys<LimbConditionSystem>().Restore(player);
+        var mask = armor.Equip(player, "OxygenMask");
+        foreach (var _ in Wait(3.5f)) yield return null;
+        b = player.Get<BreathingComponent>();
+        float holds = mask.Get<AirTankComponent>().Litres;
+        Report.Check("mask", Lungs() > 89.9f && Limbs() > 4f && b.AirShare > 0.99f && holds < 200f && holds > 195f,
+            $"lungs {Lungs():0.0}, limbs hurt {Limbs():0.0}, air {b.AirShare:0.00}, {holds:0.00} L left");
+        armor.StripAll(player);
+        ScenarioApp.Sys<LimbConditionSystem>().Restore(player);
+        foreach (string id in new[] { "PressureHelmet", "PressureSuit", "PressureGloveLeft", "PressureGloveRight", "PressureBootLeft", "PressureBootRight" }) armor.Equip(player, id);
+        foreach (var _ in Wait(2.5f)) yield return null;
+        // What pressure alone does: a body that passes out also bruises its limbs in the fall.
+        float Hurting() => player.Get<PressureLimitsComponent>().Hurting;
+        string Hit() => $"last blow {ScenarioApp.Sys<LimbConditionSystem>().LastLimbHit}, awake {!player.Get<NerveComponent>().Unconscious}, on its feet {!player.Get<HitReactionComponent>().KnockedDown}";
+        Report.Check("suit", Lungs() > 89.9f && Hurting() == 0f, $"lungs {Lungs():0.0}, {Hurting():0.00} damage a second, limbs hurt {Limbs():0.0}, {Hit()}");
+        var torn = WornGear.Tear(ScenarioApp.C.World, player, "forearm.L", 20f);
+        foreach (var _ in Wait(2.5f)) yield return null;
+        var hurt = player.Get<LimbConditionComponent>();
+        Report.Check("torn", torn.Count == 1 && hurt.ArmL > 0.5f && MathF.Abs(Hurting() - player.Get<PressureLimitsComponent>().Damage) < 0.02f,
+            $"{torn.Count} torn, {Hurting():0.00} damage a second, left arm {hurt.ArmL:0.0}, right {hurt.ArmR:0.0}, legs {hurt.LegL:0.0} {hurt.LegR:0.0}, {Hit()}");
+        armor.StripAll(player);
 
         // The oxygen tank in the same room, behind a valve.
         var pipes = station.Get<PipeMapComponent>().Map;

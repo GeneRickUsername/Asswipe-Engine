@@ -49,13 +49,7 @@ public sealed class LimbConditionSystem : EntitySystem
         }
         ref var c = ref rig.Get<LimbConditionComponent>();
         float d = ev.Result.BodyDamage;
-        switch (limb)
-        {
-            case Limb.ArmL: c.ArmL += d; break;
-            case Limb.ArmR: c.ArmR += d; break;
-            case Limb.LegL: c.LegL += d; break;
-            default: c.LegR += d; break;
-        }
+        c.Hurt(limb, d);
         LastLimbHit = (rig, limb, d);
     }
 
