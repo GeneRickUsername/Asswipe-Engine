@@ -45,7 +45,7 @@ public sealed class GlareSystem : EntitySystem
     [Event]
     public void OnShot(ref FirearmTriggerEvent ev)
     {
-        if (ev.Result == TriggerResult.Fired && !Core.IsServer) _flashes.Add(new Flash(ev.Origin + ev.Direction * FromMuzzle, 0f));
+        if (ev.Result == TriggerResult.Fired && !Core.IsServer) _flashes.Add(new Flash((ev.Origin + (ev.Direction * FromMuzzle).ToDouble()).ToFloat(), 0f));
     }
 
     /// <summary>How much of a light's glare is left at a distance.</summary>
