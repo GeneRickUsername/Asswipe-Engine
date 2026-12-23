@@ -4,6 +4,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -11,6 +12,7 @@ using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
@@ -107,6 +109,22 @@ public static class LegScenarios
         Sys<BalanceSystem>().Push(foe, new Vector3(0.9f, 0f, 0.6f));
         foreach (var _ in Go(1.5f, 0f)) yield return null;
         Report.Check("one.pushed", Up() && Sys<BalanceSystem>().StepCount > steps, $"{Sys<BalanceSystem>().StepCount - steps} steps; {How()}");
+
+        // ------------------------------------------------------------------ with a crutch
+        float slow = foe.Get<CombatMovementComponent>().SpeedFactor;
+        var crutch = C.PrototypeManager.SpawnFromPrototype("Crutch");
+        var hand = HandsSystem.All(foe).First(h => h.Get<HandComponent>().Left);
+        var held = hand.Get<HandComponent>().Held;
+        hand.Get<HandComponent>().Held = crutch;
+        foreach (var _ in Go(0.3f, 0f)) yield return null;
+        steps = Sys<BalanceSystem>().StepCount;
+        // Toward the crutch, which is where the missing leg would have caught it.
+        Sys<BalanceSystem>().Push(foe, Vector3.Transform(Vector3.UnitX * 0.9f, foe.Get<TransformComponent>().Rotation));
+        foreach (var _ in Go(1f, 0f)) yield return null;
+        Report.Check("one.crutch", Up() && foe.Get<CombatMovementComponent>().SpeedFactor > slow + 0.2f && Sys<BalanceSystem>().StepCount == steps,
+            $"{Sys<BalanceSystem>().StepCount - steps} steps, speed x{slow:0.00} without; {How()}");
+        hand.Get<HandComponent>().Held = held;
+        Sys<BalanceSystem>().DespawnEntity(crutch);
 
         // ------------------------------------------------------------------ none
         made.Clear();

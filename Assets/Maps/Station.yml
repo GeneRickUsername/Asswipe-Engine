@@ -115,6 +115,16 @@ entities:
   - uid: 21
     components:
     - { type: Transform, position: [0.8, 0.1, 2.6] }
+- proto: MachineLeg
+  entities:
+  - uid: 24
+    components:
+    - { type: Transform, position: [0.5, 0.1, 2.6] }
+- proto: Crutch
+  entities:
+  - uid: 25
+    components:
+    - { type: Transform, position: [0.2, 0.1, 2.6] }
 - proto: MachineHeart
   entities:
   - uid: 22

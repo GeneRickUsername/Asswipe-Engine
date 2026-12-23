@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Items;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
@@ -101,8 +102,8 @@ public sealed class LimbConditionSystem : EntitySystem
             float speed = new System.Numerics.Vector2(m.Velocity.X, m.Velocity.Z).Length();
             float walk = MathF.Max(0.1f, m.WalkSpeed), run = MathF.Max(walk + 0.1f, m.RunSpeed);
             draw += c.WalkOxygen * Math.Clamp(speed / walk, 0f, 1f) + c.SprintOxygen * Math.Clamp((speed - walk) / (run - walk), 0f, 1f);
-            // One leg hopping, or the arms alone, does the work of two legs.
-            if (rig.Has<LostLegsComponent>() && rig.Get<LostLegsComponent>().Any is var lost and > 0f)
+            // One leg hopping, or the arms alone, does the work of two legs. A crutch takes part of a hop.
+            if (rig.Has<LostLegsComponent>() && rig.Get<LostLegsComponent>() is var legs && MathF.Max(legs.Hop * (1f - CrutchComponent.Help(rig)), legs.Crawl) is var lost and > 0f)
                 draw += c.WalkOxygen * (MathF.Max(1f, c.HopEffort) - 1f) * lost * Math.Clamp(speed / (walk * 0.5f), 0f, 1f);
         }
         blood.LimbDraw += draw;

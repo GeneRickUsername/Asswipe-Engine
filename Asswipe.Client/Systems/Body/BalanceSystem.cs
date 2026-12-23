@@ -7,6 +7,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Items;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Data.Body;
@@ -102,6 +103,7 @@ public sealed class BalanceSystem : EntitySystem
     private readonly Dictionary<Entity, State> _states = new();
     private readonly List<Entity> _scratch = new();
     private readonly List<(Leg Leg, Vector3 At)> _feet = new();
+    private static readonly Leg Stick = new();
     private readonly List<(Entity Rig, Vector3 Velocity)> _falls = new();
     private readonly QueryDescription _query = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent, RagdollComponent>();
     private readonly Random _random = new(9137);
@@ -179,11 +181,13 @@ public sealed class BalanceSystem : EntitySystem
         ref var move = ref rig.Get<CombatMovementComponent>();
         var cond = rig.Has<LimbConditionComponent>() ? rig.Get<LimbConditionComponent>() : new LimbConditionComponent();
         // What the legs can stand on: mostly the better one (a hurt leg limps; one good leg still holds the body up).
-        float legs = LegsComponent.Strength(rig), gain = cond.MotorGain;
+        // A crutch makes up for some of what they lack.
+        float legs = LegsComponent.Strength(rig), gain = cond.MotorGain, without = 1f - CrutchComponent.Help(rig);
+        legs = 1f - (1f - legs) * without;
         float fL = cond.Function(Limb.LegL), fR = cond.Function(Limb.LegR);
 
         // The body's state shows whether pushed or not: the pace the legs allow, the knees sagging under pain, a limp.
-        move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain) * (1f - LimpSlow * LegsComponent.Limp(rig));
+        move.SpeedFactor = (0.35f + 0.65f * legs) * (0.55f + 0.45f * gain) * (1f - LimpSlow * LegsComponent.Limp(rig) * without);
 
         // Without legs it drags itself along, as fast as the arms can. Nothing is left to balance on.
         bool crawls = LegsComponent.Standing(rig).Count == 0;
@@ -354,6 +358,10 @@ public sealed class BalanceSystem : EntitySystem
             feet.Add((leg, At(leg.Toe) is { } toe ? (ankle + toe) * 0.5f : ankle));
         }
         if (feet.Count == 0) return false;
+        // A crutch stands on the ground beside the body, as one more foot.
+        var stands = rig.Get<TransformComponent>();
+        foreach (var (crutch, left) in CrutchComponent.Of(rig))
+            feet.Add((Stick, stands.Position.ToFloat() + Vector3.Transform(Vector3.UnitX * (left ? crutch.Side : -crutch.Side), stands.Rotation) + up * Vector3.Dot(feet[0].At - stands.Position.ToFloat(), up)));
 
         var profileId = rig.Get<RagdollComponent>().Profile;
         var profile = profileId.IsValid ? Proto.TryIndex<RagdollProfilePrototype>(profileId.Id!) : null;
