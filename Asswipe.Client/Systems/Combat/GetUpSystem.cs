@@ -279,9 +279,9 @@ public sealed class GetUpSystem : EntitySystem
             || !_boneLookup.TryGetValue("thigh.R", out var thighR)) return false;
         Entity upper = _boneLookup.TryGetValue("chest", out var c) ? c : _boneLookup.TryGetValue("spine", out var sp) ? sp : Entity.Null;
         if (upper == Entity.Null) return false;
-        Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
-        Vector3 left = P(thighL) - P(thighR);
-        Vector3 along = P(upper) - P(hips);
+        Vector3 Between(Entity a, Entity b) => (SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation() - SkeletonHierarchy.ComputeWorldMatrix(a).GetTranslation()).ToFloat();
+        Vector3 left = Between(thighR, thighL);
+        Vector3 along = Between(hips, upper);
         if (left.LengthSquared() < 1e-6f || along.LengthSquared() < 1e-6f) return false;
         // Rig frame: +X left, +Y up, +Z front, so front = left x up.
         Vector3 front = Vector3.Normalize(Vector3.Cross(Vector3.Normalize(left), Vector3.Normalize(along)));

@@ -53,7 +53,7 @@ public sealed class DefensePointSystem : EntitySystem
                             AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb)), out var liveRoot, out var liveHandAt))
                     {
                         Vector3 liveLimb = (liveHandAt - liveRoot).ToFloat();
-                        Vector3 drawn = drawnTip - drawnGrip;
+                        Vector3 drawn = (drawnTip - drawnGrip).ToFloat();
                         if (liveLimb.LengthSquared() > 1e-6f && drawn.LengthSquared() > 1e-6f)
                         {
                             Vector3 from0 = Vector3.Normalize(liveLimb), to0 = Vector3.Normalize(drawn);
@@ -71,18 +71,18 @@ public sealed class DefensePointSystem : EntitySystem
             if (_blades.TryBladeSegment(attacker, out var liveGrip, out var liveTip, out _, out _))
             {
                 float k = Math.Clamp(cfg.InterceptMid, 0f, 1f);
-                Vector3 travel0 = (finalHand - liveGrip.ToDouble()).ToFloat();
+                Vector3 travel0 = (finalHand - liveGrip).ToFloat();
                 if (travel0.LengthSquared() > 1e-4f) travelDir = Vector3.Normalize(travel0);
-                root = Vector3D.Lerp(liveGrip.ToDouble(), finalHand, k);
-                tip = Vector3D.Lerp(liveTip.ToDouble(), tip, k);
+                root = Vector3D.Lerp(liveGrip, finalHand, k);
+                tip = Vector3D.Lerp(liveTip, tip, k);
                 // Once the blade is moving (the sweep has its speed), the drawn blade itself is the best guide: carry it a short way
                 // along its own motion instead of rebuilding it from the pose, which does not know how the sword sits in the hand.
                 if (CombatRules.CurrentAttackerActive(attacker) && _sweep.TryTipVelocity(attacker, out var bladeVel) && bladeVel.LengthSquared() > 1f)
                 {
                     float ahead0 = Math.Clamp(cfg.BladeLookAhead, 0f, cfg.BladeLookAheadMax);
                     travelDir = Vector3.Normalize(bladeVel);
-                    root = liveGrip.ToDouble() + (bladeVel * (ahead0 * cfg.BladeGripAheadShare)).ToDouble();
-                    tip = liveTip.ToDouble() + (bladeVel * ahead0).ToDouble();
+                    root = liveGrip + (bladeVel * (ahead0 * cfg.BladeGripAheadShare)).ToDouble();
+                    tip = liveTip + (bladeVel * ahead0).ToDouble();
                 }
             }
             else if (SkeletonHierarchy.BoneMap(attacker).TryGetValue(AttackAnimationSystem.EffectorBone(CombatRules.PhysicalLimb(attacker, atk.Limb)), out var liveBone) && SkeletonHierarchy.IsAlive(liveBone))

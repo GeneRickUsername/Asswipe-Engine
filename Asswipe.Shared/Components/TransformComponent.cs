@@ -1,15 +1,34 @@
 using System.Numerics;
+using Asswipe.Shared.Data.Space;
 using Silk.NET.Maths;
+using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components;
 
 public struct TransformComponent : IComponent
 {
-    public Vector3D<double> Position;
+    /// <summary>Where it is, as floats from the middle of its patch. For something with a parent: from the parent.</summary>
+    [YamlIgnore] public PatchPlace Place;
     public Quaternion Rotation;
     public Vector3 Scale;
 
-    public Matrix4X4<double> WorldMatrix;
+    [YamlIgnore] public PatchMatrix WorldPlace;
+
+    /// <summary><see cref="Place"/>, counted from the middle of the world.</summary>
+    [StandsFor(nameof(Place))]
+    public Vector3D<double> Position
+    {
+        readonly get => Place.World;
+        set => Place = PatchPlace.Of(value);
+    }
+
+    /// <summary><see cref="WorldPlace"/>, counted from the middle of the world.</summary>
+    [StandsFor(nameof(WorldPlace))]
+    public Matrix4X4<double> WorldMatrix
+    {
+        readonly get => WorldPlace.World;
+        set => WorldPlace = PatchMatrix.Of(value);
+    }
 
     public TransformComponent()
     {

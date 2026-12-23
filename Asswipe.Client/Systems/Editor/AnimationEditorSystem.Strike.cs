@@ -73,7 +73,7 @@ public sealed partial class AnimationEditorSystem
         foreach (var p in _heldView.Placed(_preview))
         {
             if (p.Where != HeldWeaponViewSystem.Where.InHand || p.Weapon != def.ID) continue;
-            return new Dictionary<string, Vector3> { [def.HandBone] = frame.ToLocal(p.ToWorld(tipLocal).ToDouble()) };
+            return new Dictionary<string, Vector3> { [def.HandBone] = frame.ToLocal(p.ToWorld(tipLocal)) };
         }
         return null;
     }

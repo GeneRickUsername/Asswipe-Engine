@@ -35,6 +35,27 @@ public sealed class SightTests
     }
 
     [Fact]
+    public void PlayersOnBothSidesOfAPlanetHitTheirOwnWallsExactly()
+    {
+        using var world = World.Create();
+        // On the ground, high over it, and on the other side of a planet as big as Earth.
+        Vector3D<double>[] places = [new(0.1, 0.2, 0.3), new(6371000.1, 12.34, -7.7), new(6371000.1, 90012.34, -7.7), new(-6371000.3, 0.1, 42.6)];
+        foreach (var at in places)
+            for (int i = 0; i < 20; i++)
+                world.Create(new MapBrushComponent { Collide = true, Size = Vector3.One }, new TransformComponent { Position = at + new Vector3D<double>(5 + i * 20, 0, 0) });
+        var query = new MapCollisionQuery(world, null!) { Remembers = true };
+        foreach (var at in places)
+        {
+            // Two points a tenth of a millimetre apart don't hit at the same distance.
+            Assert.True(query.RaycastWorld(at, Vector3.UnitX, 100f, out var hit));
+            Assert.Equal(4.5f, hit.Distance, 5e-5f);
+            Assert.True(query.RaycastWorld(at + new Vector3D<double>(1e-4, 0, 0), Vector3.UnitX, 100f, out hit));
+            Assert.Equal(4.4999f, hit.Distance, 5e-5f);
+            Assert.False(query.RaycastWorld(at, -Vector3.UnitX, 100f, out _));
+        }
+    }
+
+    [Fact]
     public void ARayThroughTheTreeHitsWhatItHitsWithoutIt()
     {
         using var world = World.Create();

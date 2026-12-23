@@ -101,14 +101,14 @@ public sealed partial class PrototypeManager
                 if (protoName.Length > 0) LogInfo($"Added missing component override '{compType.Name}' to prototype '{protoName}'");
             }
 
-            var fieldMap = compType.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+            var fieldMap = ComponentMember.Of(compType).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
             foreach (var (rawFieldName, overrideVal) in fieldOverrides)
             {
                 if (overrideVal == null || !fieldMap.TryGetValue(rawFieldName.ToLowerInvariant(), out var field)) continue;
                 try
                 {
                     string valYaml = _serializer.Serialize(overrideVal);
-                    field.SetValue(targetComp, _deserializer.Deserialize(valYaml, field.FieldType));
+                    field.SetValue(targetComp, _deserializer.Deserialize(valYaml, field.Type));
                 }
                 catch (Exception ex)
                 {

@@ -182,7 +182,7 @@ public sealed class ParrySystem : EntitySystem
         // A rail can be a proxy hit on the arm, so only use its actual blade geometry.
         Vector3 normal = onWeapon ? Vector3.Zero : hit.Normal;
         if (onWeapon && _blades.TryBladeSegment(target, out var bladeA, out var bladeB, out _, out _))
-            normal = BladeGeometrySystem.BladeNormal(bladeA, bladeB, dir);
+            normal = BladeGeometrySystem.BladeNormal((bladeB - bladeA).ToFloat(), dir);
         if (ParryMath.TryContact(dir, normal, out var recoil, out float incidence))
         {
             kickDir = recoil;

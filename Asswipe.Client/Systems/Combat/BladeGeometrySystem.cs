@@ -1,5 +1,7 @@
 ﻿using System.Numerics;
 using Arch.Core.Extensions;
+using Silk.NET.Maths;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
@@ -42,10 +44,9 @@ public sealed class BladeGeometrySystem : EntitySystem
 
     /// <summary>The normal of a blade (grip to tip) at a hit by a blow travelling along <paramref name="blow"/>: the part of the
     /// way back the blow came that is square to the blade, so the weapon that struck it is thrown off its flat.</summary>
-    public static Vector3 BladeNormal(Vector3 grip, Vector3 tip, Vector3 blow)
+    public static Vector3 BladeNormal(Vector3 blade, Vector3 blow)
     {
-        Vector3 axis = tip - grip;
-        axis = axis.LengthSquared() > 1e-8f ? Vector3.Normalize(axis) : Vector3.UnitY;
+        Vector3 axis = blade.LengthSquared() > 1e-8f ? Vector3.Normalize(blade) : Vector3.UnitY;
         Vector3 back = -blow;
         Vector3 n = back - axis * Vector3.Dot(back, axis);
         return n.LengthSquared() > 1e-6f ? Vector3.Normalize(n) : (back.LengthSquared() > 1e-8f ? Vector3.Normalize(back) : Vector3.UnitZ);
@@ -56,7 +57,7 @@ public sealed class BladeGeometrySystem : EntitySystem
     /// socket), with the radius of its block rails (a capsule). False for bare hands, holstered weapons and anything with no
     /// melee tip.
     /// </summary>
-    public bool TryBladeSegment(Entity e, out Vector3 grip, out Vector3 tip, out float radius, out bool left)
+    public bool TryBladeSegment(Entity e, out Vector3D<double> grip, out Vector3D<double> tip, out float radius, out bool left)
     {
         grip = tip = default; radius = FallbackRadius; left = false;
         foreach (var p in _heldWeapons.Placed(e))
@@ -72,7 +73,7 @@ public sealed class BladeGeometrySystem : EntitySystem
             if (edge != null) radius = MathF.Max(MinRadius, edge.Radius);
             else if (def.BlockRails.Count > 0) radius = MathF.Max(MinRadius, def.BlockRails.Max(r => r.Radius));
             left = string.Equals(NaturalWeaponsComponent.HandBoneOf(e, def.HandBone), NaturalWeaponsComponent.DefaultLeftBone, StringComparison.Ordinal);
-            return (tip - grip).LengthSquared() > 1e-4f;
+            return (tip - grip).LengthSquared > 1e-4;
         }
         return false;
     }
@@ -96,12 +97,12 @@ public sealed class BladeGeometrySystem : EntitySystem
             foreach (var h in def.HitShapes)
             {
                 if (def.FindSocket(h.From) is not { } from) continue;
-                var a = p.ToWorld(from.Position);
+                var a = p.ToWorld(from.Position).ToFloat();
                 var b = a;
                 if (!h.IsPoint)
                 {
                     if (def.FindSocket(h.To) is not { } to) continue;
-                    b = p.ToWorld(to.Position);
+                    b = p.ToWorld(to.Position).ToFloat();
                 }
                 shapes.Add(new WorldHitShape(h.Name, a, b, h.Radius, h.Damage, left));
             }

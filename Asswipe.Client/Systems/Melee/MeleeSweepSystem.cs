@@ -131,7 +131,7 @@ public sealed class MeleeSweepSystem : EntitySystem
             !_blades.TryBladeSegment(e, out _, out var tip, out _, out bool left) ||
             left != CombatRules.LeftLimb(CombatRules.PhysicalLimb(e, attack.Limb))) return;
 
-        _lastTip[e] = tip.ToDouble();
+        _lastTip[e] = tip;
         foreach (var shape in _blades.HitShapesOf(e))
             if ((shape.B - shape.A).LengthSquared() <= 1e-6f)
                 _lastShapePos[(e, shape.Name)] = shape.B.ToDouble();
@@ -176,8 +176,8 @@ public sealed class MeleeSweepSystem : EntitySystem
             if (w.Kind != WeaponKind.Unarmed && atk.Limb is AttackLimb.HandL or AttackLimb.HandR
                 && _blades.TryBladeSegment(e, out var bladeGrip, out var bladeTip, out float bladeRadius, out bool bladeLeft) && bladeLeft == CombatRules.LeftLimb(striking))
             {
-                root = bladeGrip.ToDouble();
-                tipOut = bladeTip.ToDouble();
+                root = bladeGrip;
+                tipOut = bladeTip;
                 drawnBlade = true;
                 // The sweep is as thick as the blade's own edge shape, not the default fist-sized capsule.
                 if (Proto.TryIndex<WeaponDefinitionPrototype>(w.ID)?.HitShapes.Any(h => !h.IsPoint) == true) bladeSweepRadius = MathF.Max(cfg.MinBladeRadius, bladeRadius);

@@ -23,8 +23,28 @@ public sealed class SpaceConsoleCommands : EntitySystem
     [Dependency] private MapSystem _maps = default!;
     [Dependency] private SpaceSystem _spaces = default!;
 
-    public override void RegisterSystem() => _console.Commands.Register("space", "space [open <map> | go <number> | close <number>]",
+    [Dependency] private SolarSystemSystem _solar = default!;
+
+    public override void RegisterSystem()
+    {
+        _console.Commands.Register("where", "where", "Where you are on every level: patch, space, planet and sun.", Where);
+        _console.Commands.Register("space", "space [open <map> | go <number> | close <number>]",
         "Lists the spaces, loads a map as another one, goes to one (0 is where you started) or takes one away.", Run);
+    }
+
+    private void Where(ConsoleContext ctx)
+    {
+        if (_game.PlayerEntity is var player && (player == Entity.Null || !player.IsAlive())) { ctx.Error("You have no body."); return; }
+        var t = player.Get<TransformComponent>();
+        int slot = _spaces.SlotAt(t.Position);
+        var (at, patch) = (t.Position - _spaces.Map.Middle(slot), t.Place);
+        ctx.Print(string.Create(CultureInfo.InvariantCulture, $"Patch {patch.X} {patch.Y} {patch.Z}: {patch.Offset.X:0.000} {patch.Offset.Y:0.000} {patch.Offset.Z:0.000} m from its middle"));
+        ctx.Print(string.Create(CultureInfo.InvariantCulture, $"Space {slot}: {at.X:0.000} {at.Y:0.000} {at.Z:0.000} m from its middle"));
+        if (!_solar.TryLevels(t.Position, out var system, out var place, out double time)) { ctx.Print("This space doesn't say which planet it is on."); return; }
+        var body = system.Bodies[place.Body];
+        ctx.Print(string.Create(CultureInfo.InvariantCulture, $"{body.Id}: {place.At.Length / 1000.0 - body.Radius:0.000} km over its ground"));
+        ctx.Print(string.Create(CultureInfo.InvariantCulture, $"{system.Bodies[0].Id}: {system.FromSun(place, time).Length / 1000.0:0} km away"));
+    }
 
     private void Run(ConsoleContext ctx)
     {

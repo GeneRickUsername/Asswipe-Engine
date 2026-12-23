@@ -113,4 +113,28 @@ public sealed class OrbitTests
             Assert.True(Vector3D.Dot(face, toward) > 0.98, $"day {day}: {Vector3D.Dot(face, toward)}");
         }
     }
+
+    [Fact]
+    public void PlacesAreCountedFromTheirPlanetAndPlanetsFromTheSun()
+    {
+        double time = 12345.6;
+        int earth = Sol.IndexOf("Earth"), moon = Sol.IndexOf("Moon"), mars = Sol.IndexOf("Mars"), neptune = Sol.IndexOf("Neptune");
+        // However a body is reached, it is in the same place.
+        foreach (var (a, b) in new[] { (earth, moon), (moon, earth), (moon, mars), (0, neptune), (neptune, moon), (mars, mars) })
+            Assert.InRange((Sol.Between(a, b, time) - (Sol.At(b, time).Position - Sol.At(a, time).Position)).Length, 0, 0.01);
+
+        // Neptune is too far from the sun to count a millimetre from there. Two people on it are still that far apart.
+        var here = Sol.PlaceOn(neptune, 10, 20, 0, V(1, 0, 2));
+        var there = Sol.PlaceOn(neptune, 10, 20, 0, V(1.001, 0, 2));
+        Assert.Equal(1e-3, Sol.Between(here, there, time).Length, 1e-7);
+
+        // A station over Rome is as high as it says, and its distance to the moon is that from Earth, give or take a planet.
+        var station = Sol.PlaceOn(earth, 41.9, 12.5, 400_000, default);
+        Assert.Equal(6_771_000, station.At.Length, 1e-3);
+        var crater = Sol.PlaceOn(moon, 0, 0, 0, default);
+        Assert.InRange(Sol.Between(station, crater, time).Length - Sol.Between(earth, moon, time).Length, -9e6, 9e6);
+        Assert.InRange(Sol.FromSun(station, time).Length, 1.45e11, 1.53e11);
+        // From there to the moon is as far as it looks when both are counted from the sun.
+        Assert.InRange((Sol.Between(station, crater, time) - (Sol.FromSun(crater, time) - Sol.FromSun(station, time))).Length, 0, 0.01);
+    }
 }

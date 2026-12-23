@@ -103,7 +103,10 @@ public sealed class LegAlignmentSystem : EntitySystem
         }
 
         // ---- knee over the foot: turn the leg about the hip-ankle line
-        Vector3 hip = P(thigh), knee = P(shin), ankle = P(foot), toeP = P(toe);
+        // Measured from the hip.
+        var from = SkeletonHierarchy.ComputeWorldMatrix(thigh).GetTranslation();
+        Vector3 P(Entity bone) => (SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation() - from).ToFloat();
+        Vector3 hip = Vector3.Zero, knee = P(shin), ankle = P(foot), toeP = P(toe);
         Vector3 axis = ankle - hip;
         float kneeOff = 0f;
         if (axis.LengthSquared() > 1e-4f)
@@ -149,8 +152,6 @@ public sealed class LegAlignmentSystem : EntitySystem
         }
         Last[(rig, side)] = (kneeOff, roll * 180f / MathF.PI);
     }
-
-    private static Vector3 P(Entity bone) => SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation().ToFloat();
 
     private static void SetWorldRotation(Entity bone, Quaternion world)
     {

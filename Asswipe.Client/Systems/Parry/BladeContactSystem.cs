@@ -53,7 +53,8 @@ public sealed class BladeContactSystem : EntitySystem
         best = default;
         float bestAlong = beforeDistance;
         bool found = false;
-        Vector3 p0 = from.ToFloat(), p1 = to.ToFloat();
+        // Measured from where the sweep starts.
+        Vector3 p0 = Vector3.Zero, p1 = (to - from).ToFloat();
         var attackerCfg = ParrySystem.Config(e);
         float slack = attackerCfg.BladeContactSlack;
         var action = e.Has<CombatActionComponent>() ? e.Get<CombatActionComponent>() : default;
@@ -73,7 +74,7 @@ public sealed class BladeContactSystem : EntitySystem
             float reach = radius;
             if (_blades.TryBladeSegment(target, out var gripAt, out var tipAt, out var bladeRadius, out bool bladeLeft))
             {
-                q0 = gripAt; q1 = tipAt; reach = MathF.Max(radius, bladeRadius);
+                q0 = (gripAt - from).ToFloat(); q1 = (tipAt - from).ToFloat(); reach = MathF.Max(radius, bladeRadius);
                 handName = bladeLeft ? cfg.LeftHandBone : cfg.RightHandBone;
                 SkeletonHierarchy.BuildBoneNameMap(target, _clashBones);
             }
@@ -88,8 +89,8 @@ public sealed class BladeContactSystem : EntitySystem
                 string armName = left ? cfg.LeftArmBone : cfg.RightArmBone;
                 if (!_clashBones.TryGetValue(handName, out var hand) || !_clashBones.TryGetValue(armName, out var fore)
                     || !SkeletonHierarchy.IsAlive(hand) || !SkeletonHierarchy.IsAlive(fore)) continue;
-                Vector3 h = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
-                Vector3 f = SkeletonHierarchy.ComputeWorldMatrix(fore).GetTranslation().ToFloat();
+                Vector3 h = (SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation() - from).ToFloat();
+                Vector3 f = (SkeletonHierarchy.ComputeWorldMatrix(fore).GetTranslation() - from).ToFloat();
                 Vector3 along = h - f;
                 if (along.LengthSquared() < 1e-6f) continue;
                 q0 = h; q1 = h + Vector3.Normalize(along) * length;
@@ -100,7 +101,7 @@ public sealed class BladeContactSystem : EntitySystem
             // The whole attacker's blade counts, not just its tip's path: two blades cross anywhere along their length.
             if (!crossed && _blades.TryBladeSegment(e, out var ownGrip, out var ownTip, out float ownRadius, out _))
             {
-                BlockMath.ClosestPoints(ownGrip, ownTip, q0, q1, out var onOwn, out var onOther);
+                BlockMath.ClosestPoints((ownGrip - from).ToFloat(), (ownTip - from).ToFloat(), q0, q1, out var onOwn, out var onOther);
                 if ((onOwn - onOther).Length() <= reach + ownRadius + slack) { crossed = true; onBlade = onOther; distance = 0f; }
             }
             if (!crossed || distance >= bestAlong) continue;
@@ -115,7 +116,7 @@ public sealed class BladeContactSystem : EntitySystem
             var def = _damage.ProfileOf(target)?.Find(handName);
             if (def == null) continue;
             Vector3 normal = Vector3.Normalize(p0 - p1 + new Vector3(1e-4f));
-            best = new CharacterRayHit(target, handName, def, onBlade.ToDouble(), normal, distance);
+            best = new CharacterRayHit(target, handName, def, from + onBlade.ToDouble(), normal, distance);
             bestAlong = distance;
             found = true;
         }
