@@ -26,6 +26,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public GBufferRenderPass GBufferPass { get; private set; } = null!;
     public ParticleRenderPass ParticlePass { get; private set; } = null!;
     public PuddleRenderPass PuddlePass { get; private set; } = null!;
+    public WormholePass Wormholes { get; private set; } = null!;
     public BodyDamageTextures BodyDamage { get; private set; } = null!;
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
@@ -190,6 +191,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         ParticlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         PuddlePass = new PuddleRenderPass();
         PuddlePass.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        Wormholes = new WormholePass();
+        Wormholes.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
 
         Core.Initialize();
         PipelineManager.CompileShaderPrototypes(PipelineManager);

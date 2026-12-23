@@ -3,6 +3,7 @@ using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Client.Systems.Movement;
 using Asswipe.Systems.Physics;
@@ -14,6 +15,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Weapons;
+using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Wormholes;
@@ -32,12 +34,41 @@ public static class WormholeScenarios
         for (float t = 0; t < seconds; t += ScenarioApp.LastDelta) yield return null;
     }
 
+    /// <summary>The picture in the mouth agrees with where C# says each ray ends: on something in the other space, or in its black sky.</summary>
+    static IEnumerable LookThrough(Wormhole hole)
+    {
+        var holes = Sys<WormholeSystem>();
+        var pass = Sys<WormholePass>();
+        float bend = holes.Rules.Bend;
+        holes.Rules.Bend = 0f; // rays in C# only follow the flat rule
+        for (int i = 0; i < 3; i++) yield return null;
+        var picture = SkyScenarios.Take();
+        var eye = RenderFrameContext.CameraPosition.ToDouble();
+        float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f), wide = high * RenderFrameContext.CameraAspect;
+        int looked = 0, right = 0, things = 0;
+        for (int y = 4; y < picture.Height; y += 9)
+            for (int x = 4; x < picture.Width; x += 9)
+            {
+                float u = (x + 0.5f) / picture.Width * 2f - 1f, v = 1f - (y + 0.5f) / picture.Height * 2f;
+                var way = Vector3.Normalize(RenderFrameContext.CameraForward + RenderFrameContext.CameraRight * u * wide + RenderFrameContext.CameraUp * v * high);
+                var line = Wormhole.Along([hole], eye, way, 300f, 1);
+                if (line.Count < 2 || ScenarioApp.C.WorldQuery.RaycastWorld(eye.ToFloat(), way, line[0].Length, out var _)) continue;
+                bool hits = ScenarioApp.C.WorldQuery.RaycastWorld(line[1].Origin.ToFloat(), line[1].Direction, line[1].Length, out var _);
+                looked++;
+                if (hits) things++;
+                if (hits == picture.Light(x, y) > 0.004f) right++;
+            }
+        holes.Rules.Bend = bend;
+        Report.Check("seen", pass.FramesShown > 0 && looked > 100 && things > looked / 5 && things < looked && right > looked * 0.85f, $"{right} of {looked} rays end as the picture shows, {things} of them on something, {pass.Sight?.Size} pixels to a view");
+    }
+
     public static IEnumerator Run()
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
         var spaces = Sys<SpaceSystem>();
         var holes = Sys<WormholeSystem>();
+        holes.Rules.Detail = 0.12f; // the test has no graphics card
         bool playing = sp.Play("Arena");
         foreach (var _ in Wait(0.5f)) yield return null;
         var player = sp.PlayerEntity;
@@ -75,8 +106,9 @@ public static class WormholeScenarios
         var hole = holes.Open.First(h => spaces.SlotAt(h.Near.Center) == 0);
 
         // The machine stands in front of its mouth, so walk in from beside it.
-        spaces.Cross(player, new Vector3D<double>(33, 0, -4), Quaternion.Identity);
+        spaces.Cross(player, new Vector3D<double>(33, 0, -4), turned); // facing it
         foreach (var _ in Wait(1f)) yield return null;
+        foreach (var _ in LookThrough(hole)) yield return null;
         var from = At();
         double jump = 0, height = 0;
         int through = 0;
