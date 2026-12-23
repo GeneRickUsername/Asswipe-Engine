@@ -16,6 +16,8 @@
       colorB: [0.24, 0.288, 0.336]
       colorC: [0.18, 0.216, 0.252]
   - type: Machine
+    solidSize: [1.0, 1.0, 1.0]
+    solidCenter: [0.0, 0.5, 0.0]
     interactRange: 1.8
     pickCenter: [0.0, 0.81, 0.5]
     pickRadius: 0.35

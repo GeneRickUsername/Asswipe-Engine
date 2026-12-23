@@ -15,7 +15,7 @@ public sealed class MachineSolidTests
     public void EveryMachineStopsALineFromAnySide(bool remembers)
     {
         string folder = Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Entities");
-        foreach (string id in new[] { "MachineConsole", "PowerConsole", "ShipHelm", "GravityConsole", "CommConsole", "MachineShell", "VendingMachine" })
+        foreach (string id in new[] { "MachineConsole", "PowerConsole", "ShipHelm", "GravityConsole", "CommConsole", "MachineShell", "VendingMachine", "ChipPrinter" })
         {
             using var world = Arch.Core.World.Create();
             var protos = new PrototypeManager(world, new Asswipe.Shared.Engine.ComponentRegistry());
