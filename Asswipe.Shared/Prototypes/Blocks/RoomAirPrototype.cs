@@ -38,8 +38,23 @@ public sealed class RoomAirPrototype : IPrototype
     /// <summary>A zone with a hole whose air is this close to outside's (share of the standard pressure, every gas) is outside.</summary>
     public float SameAsOutside = 0.005f;
 
-    /// <summary>Degrees Celsius in every room, until rooms hold heat.</summary>
+    /// <summary>Degrees Celsius that rooms start with, and of the air outside where there is any.</summary>
     public float Temperature = 15f;
+
+    /// <summary>Seconds between steps of heat passing, which is slow.</summary>
+    public float HeatSeconds = 1f;
+
+    /// <summary>W that pass between 1 m^2 and air at normal pressure for each degree between them. Thin air takes less.</summary>
+    public float AirHeat = 10f;
+
+    /// <summary>Share (0..1) of a perfect radiator's heat that bare metal gives off in vacuum.</summary>
+    public float Emissivity = 0.9f;
+
+    /// <summary>Degrees Celsius of empty space, in shade.</summary>
+    public float SpaceTemperature = -270f;
+
+    /// <summary>Two things this close (degrees) are equally warm and pass no heat.</summary>
+    public float EquallyWarm = 0.01f;
 
     /// <summary>How many times faster than real people use up a room's air. Real breathing takes days to spoil a room.</summary>
     public float BreathScale = 10f;

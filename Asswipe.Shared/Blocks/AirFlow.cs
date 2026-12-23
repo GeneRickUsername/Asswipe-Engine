@@ -2,7 +2,7 @@ using Asswipe.Shared.Prototypes.Blocks;
 
 namespace Asswipe.Shared.Blocks;
 
-/// <summary>Moves gas through the openings between zones. Nothing is made or lost, except to and from outside.</summary>
+/// <summary>Moves gas through the openings between zones. Nothing is made or lost, except to and from outside. The gas takes its heat along.</summary>
 public static class AirFlow
 {
     /// <param name="outside">Litres of each gas in 1 m^3 outside. It never changes, whatever flows in or out.</param>
@@ -35,8 +35,8 @@ public static class AirFlow
     {
         if (Differ(a, volumeA, b, volumeB, outside) <= settings.Equal * GasMix.LitresPerCubicMetre) return false;
 
-        double outsideLitres = outside.Total;
-        double pa = a.Total / volumeA, pb = b != null ? b.Total / volumeB : outsideLitres;
+        double outsideLitres = outside.Fills;
+        double pa = a.Fills / volumeA, pb = b != null ? b.Fills / volumeB : outsideLitres;
         double high = Math.Max(pa, pb), low = Math.Min(pa, pb);
         // The m^3 that would make the two sides equal at once.
         double equalizing = (b != null ? volumeA * volumeB / (volumeA + volumeB) : volumeA) * share;
@@ -60,18 +60,18 @@ public static class AirFlow
 
         GasMix Take(GasMix? mix, double litres)
         {
-            if (mix != null) return mix.Total is > 0.0 and var all ? mix.Take(litres / all) : new GasMix();
-            var taken = new GasMix();
+            if (mix != null) return mix.Take(mix.Fills is > 0.0 and var all ? litres / all : 0.0);
+            var taken = a.Take(0.0);
             if (outsideLitres > 0.0) taken.Add(outside, litres / outsideLitres);
             return taken;
         }
     }
 
-    /// <summary>The biggest difference in any gas, in litres per m^3.</summary>
+    /// <summary>The biggest difference in any gas or in how much they press, in litres per m^3.</summary>
     private static double Differ(GasMix a, double volumeA, GasMix? b, double volumeB, GasMix outside)
     {
         double InB(string gas) => b != null ? b[gas] / volumeB : outside[gas];
-        double biggest = 0.0;
+        double biggest = Math.Abs(a.Fills / volumeA - (b != null ? b.Fills / volumeB : outside.Fills));
         foreach (var (gas, litres) in a.Litres) biggest = Math.Max(biggest, Math.Abs(litres / volumeA - InB(gas)));
         foreach (string gas in (b ?? outside).Litres.Keys) biggest = Math.Max(biggest, Math.Abs(a[gas] / volumeA - InB(gas)));
         return biggest;

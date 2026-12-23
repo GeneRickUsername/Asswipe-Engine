@@ -24,7 +24,7 @@ public sealed class BreathTests : IClassFixture<BreathRun>
 
     private static (AirMap Map, AirZone Zone) Room()
     {
-        var map = new AirMap(Blocks.Grid(Blocks.Box(5, 3, 4)), Blocks.Catalog(), v => GasMix.Filling(v, Blocks.Air.Breathable, Normal, Normal));
+        var map = new AirMap(Blocks.Grid(Blocks.Box(5, 3, 4)), Blocks.Catalog(), v => GasMix.Filling(Blocks.Substances, v, Blocks.Air.Breathable, Normal, Normal));
         return (map, map.Zones.MaxBy(z => z.Volume)!);
     }
 

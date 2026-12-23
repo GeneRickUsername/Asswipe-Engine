@@ -2,14 +2,18 @@
 # container that things cross at once. Only the parts below with a rate or an area limit how fast it fills and empties.
 #   carries       what it is made for: Gas, Liquid or Powder. They never join each other, but any state can end up in any
 #   volume        litres of room inside
-#   device        Valve or Pump. The pipes behind and in front of it (the side it faces) are always two nets
-#   rate          litres a second of a pump, or a liquid or powder valve (gas at normal pressure)
-#   area          m2 a gas valve opens
+#   device        Valve, Pump or Through (a radiator or heater: always open). The pipes behind and in front of it (the side it
+#                 faces) are always two nets
+#   rate          litres a second of a pump, or of a valve, radiator or heater for liquid or powder (gas at normal pressure)
+#   area          m2 a gas valve, radiator or heater opens
 #   blockedAt     share of a net that has to be solid to block a device; less slows it
 #   mostPressure  a pump gives up at this pressure (kPa) ahead of it
 #   only          a filter: a pump that carries only these substances
 #   ventArea      a vent: m2 between the net and the room it faces
 #   leakArea, leakRate  what a broken end lets out: gas through m2, anything else in litres a second
+#   heatArea      m2 that trade heat with the room or with space; left out, the surface of 1 m of bare pipe of that volume.
+#                 Insulation is a small one. A radiator's cools the net in front of it
+#   heat, heatTo  a heater: kW it gives to the net in front of it while it is on, up to this many degrees Celsius
 #   width, bodySize, offset, color  how it is drawn (m); the offset keeps the three kinds apart in one cell
 - type: pipePart
   id: GasPipe
@@ -43,6 +47,27 @@
   bodySize: 0.34
   offset: [0, 0.3, 0]
   color: [0.35, 0.55, 0.35, 1]
+
+- type: pipePart
+  id: GasRadiator
+  name: Gas radiator
+  device: Through
+  volume: 2
+  heatArea: 2
+  bodySize: 0.5
+  offset: [0, 0.3, 0]
+  color: [0.8, 0.8, 0.82, 1]
+
+- type: pipePart
+  id: GasHeater
+  name: Gas heater
+  device: Through
+  volume: 2
+  heat: 2
+  heatTo: 40
+  bodySize: 0.34
+  offset: [0, 0.3, 0]
+  color: [0.8, 0.45, 0.15, 1]
 
 - type: pipePart
   id: GasTank
@@ -86,6 +111,41 @@
   bodySize: 0.34
   offset: [0.25, 0, 0.25]
   color: [0.3, 0.45, 0.65, 1]
+
+# A thin panel of 1 m2 that gives off heat on both sides.
+- type: pipePart
+  id: LiquidRadiator
+  name: Liquid radiator
+  rate: 50
+  carries: Liquid
+  device: Through
+  volume: 2
+  heatArea: 2
+  bodySize: 0.5
+  offset: [0.25, 0, 0.25]
+  color: [0.8, 0.8, 0.82, 1]
+
+- type: pipePart
+  id: LiquidHeater
+  name: Liquid heater
+  rate: 50
+  carries: Liquid
+  device: Through
+  volume: 2
+  heat: 5
+  heatTo: 60
+  bodySize: 0.34
+  offset: [0.25, 0, 0.25]
+  color: [0.8, 0.45, 0.15, 1]
+
+- type: pipePart
+  id: InsulatedLiquidPipe
+  name: Insulated liquid pipe
+  carries: Liquid
+  heatArea: 0.03
+  width: 0.2
+  offset: [0.25, 0, 0.25]
+  color: [0.8, 0.75, 0.5, 1]
 
 - type: pipePart
   id: LiquidTank

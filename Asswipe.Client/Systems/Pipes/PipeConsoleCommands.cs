@@ -79,7 +79,7 @@ public sealed class PipeConsoleCommands : EntitySystem
     private void Read(ConsoleContext ctx, Entity ship, PipePart part)
     {
         if (!ship.Has<PipeMapComponent>() || ship.Get<PipeMapComponent>().Map.NetOf(part) is not { } net) return;
-        string holds = string.Join(", ", net.Gas.Litres.Concat(net.Rest.Litres).Select(l => $"{l.Key} {l.Value:0.0} L"));
-        ctx.Print($"{part.Part} ({(part.On ? "on" : "off")}): a {net.Carries} net of {net.Parts.Count} parts and {net.Volume:0} L, {net.Pressure(_air.Settings.StandardPressure):0.0} kPa. {(holds.Length > 0 ? holds : "Empty")}.");
+        string holds = string.Join(", ", net.Gas.Litres.Concat(net.Rest.Litres).Select(l => $"{l.Key} {l.Value:0.##} L"));
+        ctx.Print($"{part.Part} ({(part.On ? "on" : "off")}): a {net.Carries} net of {net.Parts.Count} parts and {net.Volume:0} L, {net.Pressure(_air.Settings.StandardPressure):0.0} kPa, {net.Temperature:0.0} C. {(holds.Length > 0 ? holds : "Empty")}.");
     }
 }

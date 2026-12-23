@@ -24,10 +24,10 @@ public sealed class AirZone
     public bool Holed { get; internal set; }
 
     /// <summary>kPa.</summary>
-    public double Pressure(double standardPressure) => Gas.Total / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+    public double Pressure(double standardPressure) => Gas.Fills / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
 
     /// <summary>What one gas adds to the pressure (kPa).</summary>
-    public double Pressure(string gas, double standardPressure) => Gas[gas] / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+    public double Pressure(string gas, double standardPressure) => Gas.Total is > 0.0 and var all ? Pressure(standardPressure) * Gas[gas] / all : 0.0;
 }
 
 /// <summary>Where air passes between two zones, or a zone and outside.</summary>
@@ -57,5 +57,5 @@ public sealed class Room
     public bool Holed => Zones.Any(z => z.Holed);
     public double Litres => Zones.Sum(z => z.Gas.Total);
     /// <summary>Average pressure (kPa).</summary>
-    public double Pressure(double standardPressure) => Litres / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
+    public double Pressure(double standardPressure) => Zones.Sum(z => z.Gas.Fills) / (Volume * GasMix.LitresPerCubicMetre) * standardPressure;
 }
