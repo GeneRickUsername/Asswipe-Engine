@@ -2,18 +2,21 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Buffers;
+using Asswipe.Client.Graphics.Globs;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Prototypes.Spills;
 
 namespace Asswipe.Client.Systems.Spills;
 
 /// <summary>
-/// Draws the mess: a disc for each patch, facing the way its surface does, as wide as its liquid lies at the fluids' film
-/// thickness and in their mixed color. It spreads out to that size instead of jumping there.
+/// Draws the mess: a soft shape for each patch, as wide as its liquid lies at the fluids' film thickness, as deep as it
+/// stands and in their mixed color. The shaders grow the shapes together. Each one spreads, swells and trails on its own
+/// spring (<see cref="GlobWobble"/>), and a drop that just landed is a small shape of its own for a moment.
 /// </summary>
 public sealed class SpillViewSystem : EntitySystem
 {
@@ -23,58 +26,115 @@ public sealed class SpillViewSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 905; // after the particles have landed this frame
 
-    /// <summary>Seconds for a patch to spread most of the way (63%) to its size.</summary>
-    public float SpreadTime { get; set; } = 0.6f;
-    /// <summary>Widest disc (m): a full cell and enough past it to join the next ones.</summary>
-    public float WidestRadius { get; set; } = 0.8f;
-    /// <summary>How far off the surface it is drawn (m), so it never fights it in the depth test.</summary>
-    public float Lift { get; set; } = 0.003f;
-    public float Roughness { get; set; } = 0.05f;
-    public float Specular { get; set; } = 0.5f;
+    private sealed class Shape(float radius, float depth)
+    {
+        public readonly GlobWobble Wobble = new(radius, depth);
+        public float Litres;
+        /// <summary>Where its cell was and how fast it moved, to tell when its grid speeds up.</summary>
+        public Vector3? Was, Speed;
+        public bool Seen;
+    }
 
-    private readonly Dictionary<(Entity Grid, int Id), float> _radii = new();
-    private readonly HashSet<(Entity Grid, int Id)> _seen = new();
-    private readonly List<GpuPuddle> _discs = new();
-    private GpuPuddle[] _gpu = new GpuPuddle[PuddleRenderPass.MaxPuddlesPerFrame];
+    private record struct Drop(Vector3 Point, Vector3 Normal, Vector4 Color, float Radius, float Age);
+
+    private readonly Dictionary<(Entity Grid, int Id), Shape> _shapes = new();
+    private readonly List<Drop> _drops = new();
+    private readonly List<GpuPuddle> _all = new();
+    private readonly GlobLinker _linker = new();
+    private readonly GpuPuddle[] _gpu = new GpuPuddle[PuddleRenderPass.MaxPuddlesPerFrame];
+    private SpillLookPrototype? _look;
+
+    public SpillLookPrototype Look => _look ??= Proto.TryIndex<SpillLookPrototype>(SpillLookPrototype.DefaultId) ?? new SpillLookPrototype();
+
+    [Event]
+    public void OnDropLanded(ref DropLandedEvent ev)
+    {
+        if (_drops.Count >= Look.MostDrops) return;
+        // Half a ball of its volume.
+        float radius = MathF.Cbrt(1.5f * ev.Litres * 0.001f / MathF.PI);
+        _drops.Add(new Drop(ev.Point, ev.Normal, (Proto.TryIndex<FluidPrototype>(ev.Fluid) ?? new FluidPrototype()).Color, radius, 0f));
+    }
 
     public override void Update(float deltaTime)
     {
-        float closer = 1f - MathF.Exp(-Math.Clamp(deltaTime, 0f, 0.1f) / MathF.Max(0.05f, SpreadTime));
-        _seen.Clear();
-        _discs.Clear();
-        foreach (var (grid, look) in _sync.Known())
+        float dt = Math.Clamp(deltaTime, 1e-4f, 0.1f);
+        _all.Clear();
+        foreach (var shape in _shapes.Values) shape.Seen = false;
+        foreach (var (grid, look) in _sync.Known()) _all.Add(Draw(grid, look, dt));
+        foreach (var gone in _shapes.Where(s => !s.Value.Seen).Select(s => s.Key).ToList()) _shapes.Remove(gone);
+
+        for (int i = _drops.Count - 1; i >= 0; i--)
         {
-            var (color, litres, film) = Mix(look);
-            float target = MathF.Min(WidestRadius, MathF.Sqrt(litres * 0.001f / (MathF.PI * MathF.Max(1e-4f, film))));
-            var key = (grid, look.Id);
-            _seen.Add(key);
-            if (!_radii.TryGetValue(key, out float radius)) radius = target / 3f;
-            _radii[key] = radius += (target - radius) * closer;
-
-            Vector3 point = look.Cell.Corner + look.At + look.Normal * (Lift + (look.Normal.Y > 0.7f ? litres * 0.001f : 0f)), normal = look.Normal;
-            if (grid != Entity.Null && grid.Has<TransformComponent>())
-            {
-                var t = grid.Get<TransformComponent>();
-                point = t.Position.ToFloat() + Vector3.Transform(point, t.Rotation);
-                normal = Vector3.Transform(normal, t.Rotation);
-            }
-            // Its own outline, the same on every machine.
-            var seed = new Vector2(look.Id * 0.61803f % 1f, look.Id * 0.41421f % 1f);
-            _discs.Add(new GpuPuddle { CenterRadius = new Vector4(point, radius), Color = color, Params = new Vector4(seed, Roughness, Specular), Normal = new Vector4(normal, 0f) });
+            var drop = _drops[i] with { Age = _drops[i].Age + dt };
+            float left = 1f - drop.Age / MathF.Max(0.01f, Look.DropTime);
+            if (left <= 0f) { _drops.RemoveAt(i); continue; }
+            _drops[i] = drop;
+            _all.Add(Shaped(drop.Point, drop.Normal, Along(drop.Normal), Vector2.Zero, drop.Radius * left, drop.Radius * left, drop.Color, true));
         }
-        foreach (var gone in _radii.Keys.Where(k => !_seen.Contains(k)).ToList()) _radii.Remove(gone);
 
-        if (_discs.Count > _gpu.Length)
+        if (_all.Count > _gpu.Length)
         {
             Vector4 view = RenderFrameContext.DeferredLightingPushConstants.CameraView;
             var eye = new Vector3(view.X, view.Y, view.Z);
-            _discs.Sort((a, b) => Away(a).CompareTo(Away(b)));
-            float Away(in GpuPuddle p) => Vector3.DistanceSquared(new Vector3(p.CenterRadius.X, p.CenterRadius.Y, p.CenterRadius.Z), eye);
+            _all.Sort((a, b) => Vector3.DistanceSquared(a.Center, eye).CompareTo(Vector3.DistanceSquared(b.Center, eye)));
         }
-        int count = Math.Min(_discs.Count, _gpu.Length);
-        _discs.CopyTo(0, _gpu, 0, count);
-        _renderPass.Stage(_gpu, count);
+        int count = Math.Min(_all.Count, _gpu.Length);
+        _all.CopyTo(0, _gpu, 0, count);
+        int films = _linker.Link(_gpu.AsSpan(0, count), Look.PoolDepth);
+        _renderPass.Stage(_gpu, films, count, Look);
     }
+
+    private GpuPuddle Draw(Entity grid, in SpillLook look, float dt)
+    {
+        var (color, litres, film) = Mix(look);
+        float volume = litres * 0.001f;
+        film = MathF.Max(1e-4f, film);
+        float radius = MathF.Min(Look.Widest, MathF.Sqrt(volume / (MathF.PI * film)) * Look.Widen);
+        float depth = MathF.Max(film, volume); // a cell is one square metre
+
+        Vector3 corner = look.Cell.Corner, point = corner + look.At, normal = Vector3.Normalize(look.Normal), along = Along(normal);
+        var on = new Vector2(Vector3.Dot(point, along), Vector3.Dot(point, Vector3.Cross(along, normal)));
+        bool rides = grid != Entity.Null && grid.Has<TransformComponent>();
+        if (rides)
+        {
+            var t = grid.Get<TransformComponent>();
+            var origin = t.Position.ToFloat();
+            corner = origin + Vector3.Transform(corner, t.Rotation);
+            point = origin + Vector3.Transform(point, t.Rotation);
+            normal = Vector3.Transform(normal, t.Rotation);
+            along = Vector3.Transform(along, t.Rotation);
+        }
+
+        var key = (grid, look.Id);
+        if (!_shapes.TryGetValue(key, out var shape)) _shapes[key] = shape = new Shape(radius / 3f, depth) { Litres = litres };
+        shape.Seen = true;
+        if (litres > shape.Litres) shape.Wobble.Splash((litres - shape.Litres) / litres, Look);
+        shape.Litres = litres;
+        Vector3 speedingUp = Vector3.Zero;
+        if (rides)
+        {
+            Vector3? speed = shape.Was is { } was ? (corner - was) / dt : null;
+            if (speed is { } now && shape.Speed is { } before) speedingUp = (now - before) / dt;
+            (shape.Was, shape.Speed) = (corner, speed);
+        }
+        shape.Wobble.Step(radius, depth, speedingUp, dt, Look);
+
+        Vector3 trail = shape.Wobble.Trail;
+        return Shaped(point + trail - normal * Vector3.Dot(trail, normal), normal, along, on, shape.Wobble.Radius, shape.Wobble.Depth, color, false);
+    }
+
+    private GpuPuddle Shaped(Vector3 point, Vector3 normal, Vector3 along, Vector2 on, float radius, float depth, Vector4 color, bool drop) => new()
+    {
+        CenterReach = new Vector4(point, MathF.Max(1e-3f, GlobField.Reach(radius, Look))),
+        Color = color,
+        Params = new Vector4(on, Look.Roughness, Look.Specular),
+        NormalDepth = new Vector4(normal, depth),
+        Along = new Vector4(along, drop ? 1f : 0f),
+    };
+
+    /// <summary>A direction along a surface, the same for every patch on it.</summary>
+    private static Vector3 Along(Vector3 normal) =>
+        Vector3.Normalize(Vector3.Cross(normal, MathF.Abs(normal.Z) < 0.9f ? Vector3.UnitZ : -Vector3.UnitX));
 
     /// <summary>The fluids' colors and film thickness by their share of the volume.</summary>
     private (Vector4 Color, float Litres, float Film) Mix(in SpillLook look)

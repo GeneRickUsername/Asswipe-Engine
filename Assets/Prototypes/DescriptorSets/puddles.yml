@@ -6,7 +6,7 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: VertexBit | FragmentBit
-    # 256x256 array: layer 0 the puddle's shape, layer 1 the noise that roughs up its edge
+    # 256x256 array of one layer: the noise that roughs up the edges
     - binding: 1
       descriptorType: CombinedImageSampler
       count: 1

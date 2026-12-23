@@ -30,6 +30,14 @@ public sealed class FluidTests : IClassFixture<FluidRun>
 
     [Fact] public void LandedDropsStayAndPoolsSpread() { _run.Assert("spill.kept"); _run.Assert("spill.spreads"); }
 
+    [Fact] public void TheShadersFieldMatchesTheOneInCSharp() => _run.Assert("glob.field");
+
+    [Fact] public void PoolsAreDrawnAtTheirLevelOncePerPixel() { _run.Assert("glob.pool"); _run.Assert("glob.under"); }
+
+    [Fact] public void CoveredFloorIsDrawnWithoutGaps() => _run.Assert("glob.film");
+
+    [Fact] public void PuddlesAndPoolsAreDrawnInTheGame() { _run.Assert("glob.drawn"); _run.Assert("glob.pools"); }
+
     [Fact] public void SkinFluidIsAmountInBAndTypeInA() { _run.Assert("skin.painted"); _run.Assert("skin.channels"); }
 
     [Fact] public void SkinFluidFillsToCapacityAndOverflowsAsDrops() { _run.Assert("skin.fills-to-capacity"); _run.Assert("skin.overflow-drops"); }
