@@ -10,6 +10,7 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Physics;
 using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
@@ -56,6 +57,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private LaneTrackSystem _lanes = default!;
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private FloatMovementSystem _floating = default!;
+    [Dependency] private WindSystem _wind = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
     public void SetLeftLane(Entity e, bool left) => _leftLane[e] = left;
@@ -746,6 +748,9 @@ public sealed class CombatMovementSystem : EntitySystem
             }
         }
         Vector3 pull = free && !move.VelocityFacing && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? _lanes.LanePull(pos, hVel) : Vector3.Zero;
+        // The wind makes the feet slip. Magnetic boots don't.
+        if (move.Grounded && _wind.Field.Any && !entity.Get<BodyUpComponent>().Held)
+            pull += Upright.Level(_wind.Field.PushAt(pos.ToFloat() + up * _gravity.Rules.CenterHeight, hVel), up) * _wind.Rules.Slip;
         pos += ((hVel + pull) * dt + up * (vUp * dt)).ToDouble();
         if (move.Mode != MovementMode.WallRun) pos = Depenetrate(pos, up, move.WallClearance, ref hVel);
 

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Data.Space;
 using Silk.NET.Maths;
 
@@ -55,8 +56,14 @@ public sealed class GravityField
         return Spaces?.Moves(Spaces.SlotAt(at)) != true && OfWorlds(at) != Vector3.Zero;
     }
 
-    /// <summary>The push to the side (m/s^2) on something that moves, in a place that turns. A gravity machine holds against it.</summary>
-    public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity)
+    /// <summary>The wind there is.</summary>
+    public WindField Wind = WindField.Still;
+
+    /// <summary>What else moves something (m/s^2): the wind, and in a place that turns the push to the side.</summary>
+    public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity) => TurnAt(at, velocity) + Wind.PushAt(at.ToFloat(), velocity);
+
+    /// <summary>The push to the side in a place that turns. A gravity machine holds against it.</summary>
+    private Vector3 TurnAt(in Vector3D<double> at, Vector3 velocity)
     {
         if (Spaces is null || Spaces.Drift(Spaces.SlotAt(at), velocity) is var push && push == Vector3.Zero) return Vector3.Zero;
         foreach (var room in _rooms) push *= 1f - room.ShareAt(at);

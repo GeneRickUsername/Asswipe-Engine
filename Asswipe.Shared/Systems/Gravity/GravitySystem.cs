@@ -41,7 +41,7 @@ public sealed class GravitySystem : EntitySystem
     /// <summary>The pull somewhere, in g.</summary>
     public Vector3 At(in Vector3D<double> at) => Field.At(at);
 
-    /// <summary>The push to the side (m/s^2) on something that moves, in a place that turns.</summary>
+    /// <summary>What else moves something (m/s^2): the wind, and in a place that turns the push to the side.</summary>
     public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity) => Field.DriftAt(at, velocity);
 
     /// <summary>Which way is up somewhere: against the pull, or +Y where nothing pulls.</summary>

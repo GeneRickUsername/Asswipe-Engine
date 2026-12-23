@@ -16,8 +16,9 @@ public static class AirFlow
             var a = map.Find(opening.A)!;
             var b = map.Find(opening.B);
             if (opening.EqualAt == (a.Gas.Version, b?.Gas.Version ?? 0)) continue;
-            if (!Exchange(a.Gas, a.Room, b?.Gas, b?.Room ?? 0.0, outside, opening.Area, seconds, settings.MaxStepShare, settings))
-                opening.EqualAt = (a.Gas.Version, b?.Gas.Version ?? 0);
+            bool differed = Exchange(a.Gas, a.Room, b?.Gas, b?.Room ?? 0.0, outside, opening.Area, seconds, settings.MaxStepShare, settings, out double blown);
+            opening.Flow = blown / seconds;
+            if (!differed) opening.EqualAt = (a.Gas.Version, b?.Gas.Version ?? 0);
         }
 
         foreach (var zone in map.Zones.Where(z => z.Holed && Differ(z.Gas, z.Room, null, 0.0, outside) <= settings.SameAsOutside * GasMix.LitresPerCubicMetre).ToList()) map.Dissolve(zone);
@@ -31,8 +32,13 @@ public static class AirFlow
     /// <param name="outside">Litres of each gas in 1 m^3 outside. It never changes.</param>
     /// <param name="area">m^2 of the opening.</param>
     /// <param name="share">Most of the way to equal this may go. Below 1 when many openings of one space are stepped together.</param>
-    public static bool Exchange(GasMix a, double volumeA, GasMix? b, double volumeB, GasMix outside, double area, double seconds, double share, RoomAirPrototype settings)
+    public static bool Exchange(GasMix a, double volumeA, GasMix? b, double volumeB, GasMix outside, double area, double seconds, double share, RoomAirPrototype settings) =>
+        Exchange(a, volumeA, b, volumeB, outside, area, seconds, share, settings, out _);
+
+    /// <summary>The same, and how many m^3 (at the high side's pressure) blew from a to b. Below 0 the other way.</summary>
+    public static bool Exchange(GasMix a, double volumeA, GasMix? b, double volumeB, GasMix outside, double area, double seconds, double share, RoomAirPrototype settings, out double blown)
     {
+        blown = 0.0;
         if (Differ(a, volumeA, b, volumeB, outside) <= settings.Equal * GasMix.LitresPerCubicMetre) return false;
 
         double outsideLitres = outside.Fills;
@@ -45,6 +51,7 @@ public static class AirFlow
         double moved = Math.Min((high - low) * equalizing, high * Rate(low / high, settings) * area * seconds);
         if (moved > 0.0)
         {
+            blown = (pa > pb ? moved : -moved) / high;
             var taken = Take(pa > pb ? a : b, moved);
             if (pa > pb) b?.Add(taken);
             else a.Add(taken);

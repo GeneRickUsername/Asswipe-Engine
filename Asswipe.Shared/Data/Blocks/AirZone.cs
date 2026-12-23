@@ -61,6 +61,12 @@ public sealed class AirOpening
     /// <summary>Only open doors and leaks: the two sides are different rooms.</summary>
     public bool Doorway { get; internal set; } = true;
 
+    /// <summary>Its middle in the grid, and the way from A to B, straight through it.</summary>
+    public System.Numerics.Vector3 Middle { get; internal set; }
+    public System.Numerics.Vector3 Way { get; internal set; }
+    /// <summary>m^3 a second that blow through it, from A to B. Below 0 the other way.</summary>
+    public double Flow { get; internal set; }
+
     /// <summary>The gas on both sides (<see cref="GasMix.Version"/>) when they were last found equal: nothing to do until it changes.</summary>
     internal (int A, int B) EqualAt = (-1, -1);
 }
