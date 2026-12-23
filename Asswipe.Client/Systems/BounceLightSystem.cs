@@ -74,7 +74,7 @@ public sealed class BounceLightSystem : EntitySystem
         for (int i = 0; lights.HostLightsPtr != null && i < lights.ActiveLightCount; i++) _lights.Add(new LightKey(lights.HostLightsPtr[i]));
 
         Sky = SkyLight.Of(_atmosphere.View, _atmosphere.Space);
-        OpenSky = _atmosphere.View != null;
+        OpenSky = _atmosphere.View != null || _atmosphere.Space != null;
 
         int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
         if ((_wait -= deltaTime) > 0f && slot == _slot) return;
