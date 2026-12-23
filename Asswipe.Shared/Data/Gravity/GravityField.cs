@@ -1,19 +1,21 @@
 using System.Numerics;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Data.Space;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Data.Gravity;
 
 /// <summary>
 /// Answers what the gravity is somewhere: which way, and how strong in g. Machines win over worlds, and the smaller of two
-/// machines or worlds that overlap wins. With no world at all it is flat ground, with 1 g toward -Y.
+/// machines or worlds that overlap wins. A space with no world has one pull everywhere: flat ground, a ship's deck, or nothing at all.
 /// </summary>
 public sealed class GravityField
 {
     private readonly List<GravityPlanet> _planets = [];
     private readonly List<GravityRoom> _rooms = [];
 
-    public bool OnWorlds => _planets.Count > 0;
+    /// <summary>The spaces there are, each with its own worlds. Without it there is one.</summary>
+    public SpaceMap? Spaces;
 
     /// <summary>Replaces everything that pulls.</summary>
     public void Set(IEnumerable<GravityPlanet> planets, IEnumerable<GravityRoom> rooms)
@@ -22,6 +24,14 @@ public sealed class GravityField
         _planets.AddRange(planets);
         _rooms.Clear();
         _rooms.AddRange(rooms.OrderByDescending(r => r.Volume));
+    }
+
+    /// <summary>There is a planet or moon in the space of a point.</summary>
+    public bool OnWorld(in Vector3D<double> at)
+    {
+        int slot = Spaces?.SlotAt(at) ?? 0;
+        foreach (var planet in _planets) if (planet.Slot == slot) return true;
+        return false;
     }
 
     /// <summary>The pull, in g.</summary>
@@ -38,17 +48,20 @@ public sealed class GravityField
 
     private Vector3 OfWorlds(in Vector3D<double> at)
     {
-        if (_planets.Count == 0) return -Vector3.UnitY;
+        int slot = Spaces?.SlotAt(at) ?? 0;
+        bool world = false;
         double reach = double.PositiveInfinity, nearest = double.PositiveInfinity;
         Vector3 pull = Vector3.Zero;
         foreach (var planet in _planets)
         {
+            if (planet.Slot != slot) continue;
+            world = true;
             var toward = planet.Center - at;
             double distance = toward.Length;
             if (distance > planet.Reach || distance < 1e-6 || planet.Reach > reach || planet.Reach == reach && distance >= nearest) continue;
             (reach, nearest) = (planet.Reach, distance);
             pull = (toward / distance).ToFloat() * planet.Strength;
         }
-        return pull;
+        return world ? pull : Spaces?.Pull(slot) ?? -Vector3.UnitY;
     }
 }

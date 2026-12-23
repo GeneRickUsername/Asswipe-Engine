@@ -3,6 +3,7 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Engine;
@@ -11,6 +12,7 @@ namespace Asswipe.Systems;
 
 public sealed partial class LightGatherSystem : EntitySystem
 {
+    [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private VulkanBufferManager _buffer = default!;
 
     // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
@@ -64,12 +66,15 @@ public sealed partial class LightGatherSystem : EntitySystem
             // =========================================================================
             // 2. GATHER GPU LIGHTS
             // =========================================================================
+            int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
             Core.World.Query(in _lightQueryDesc, (Entity entity, ref TransformComponent transform, ref LightComponent lightComp) =>
             {
                 ref var lightCtx = ref RenderFrameContext.LightBufferContext;
 
                 if (lightCtx.HostLightsPtr == null || lightCtx.ActiveLightCount >= lightCtx.MaxLights)
                     return;
+
+                if (_spaces.Map.Several && _spaces.SlotOf(entity) != slot) return;
 
                 Vector3 worldPos = transform.WorldMatrix.GetTranslation().ToFloat();
                 Vector3 worldDir = Vector3.Normalize(Vector3.TransformNormal(-Vector3.UnitZ, transform.WorldMatrix.ToFloat()));

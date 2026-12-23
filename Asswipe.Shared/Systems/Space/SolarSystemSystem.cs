@@ -11,17 +11,12 @@ namespace Asswipe.Shared.Systems.Space;
 /// <summary>Knows what is in the sky of the map, from the clock everyone shares.</summary>
 public sealed class SolarSystemSystem : EntitySystem
 {
-    private static readonly QueryDescription Places = new QueryDescription().WithAll<SkyPlaceComponent>();
-
     private readonly Dictionary<string, SolarSystem?> _systems = new();
 
-    /// <summary>The map's settings entity, when it says where it lies.</summary>
-    public Entity Place()
-    {
-        var found = Entity.Null;
-        Core.World.Query(in Places, (Entity e) => found = e);
-        return found;
-    }
+    [Dependency] private SpaceSystem _spaces = default!;
+
+    /// <summary>The settings entity of the space at a point, when it says where it lies.</summary>
+    public Entity Place(in Vector3D<double> at) => _spaces.EntityOf(_spaces.SlotAt(at)) is var space && space != Entity.Null && space.Has<SkyPlaceComponent>() ? space : Entity.Null;
 
     /// <summary>The time in a map's sky (s).</summary>
     public double TimeOf(in SkyPlaceComponent place) => place.Hours * 3600.0 + Core.NetworkMessageManager.Clock.Now.TotalSeconds * place.Speed;

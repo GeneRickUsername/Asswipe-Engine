@@ -1,0 +1,5 @@
+# Spaces are places of their own, such as a ship or a piece of a planet (Asswipe.Shared/Data/Space/SpaceMap.cs).
+#   apart   between the middles of two spaces (m). Has to be more than anyone sees (Sight.yml) plus the size of a space.
+- type: spaceRules
+  id: Default
+  apart: 8000

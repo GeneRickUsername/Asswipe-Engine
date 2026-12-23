@@ -1,4 +1,5 @@
-﻿using Asswipe.Shared.Components.Graphics;
+﻿using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Components.Graphics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
@@ -24,6 +25,7 @@ namespace Asswipe.Client.Systems.Vulkan;
 
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
+    [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanMaterialManager _material = default!;
     [Dependency] private VulkanMeshManager _mesh = default!;
@@ -93,10 +95,13 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
             List<RenderBatchItem> items = new();
 
+            int slot = _spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble());
             Core.World.Query(in _renderQueryDesc, (Entity e, ref RenderMeshComponent meshComp, ref TransformComponent transform) =>
             {
                 uint meshId = meshComp.MeshId;
                 if (_mesh.GetMesh(meshId) == null) return;
+                // Only the space the camera is in is drawn.
+                if (_spaces.Map.Several && _spaces.SlotAt(transform.WorldMatrix.GetTranslation()) != slot) return;
 
                 // Upload this frame's palette. Offsets are absolute indices into the bone SSBO (frame region base
                 // included) so the shader can index globalBones[] directly.
@@ -339,6 +344,7 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             Core.World.Query(in _terrainQueryDesc, (Entity e, ref RenderTerrainComponent renderTag, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent transform) =>
             {
                 Entity planetEntity = node.PlanetEntity;
+                if (_spaces.SlotOf(planetEntity) != slot) return;
                 ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
 
                 if (_mesh.GetMesh(planetConfig.MeshId) == null) return;

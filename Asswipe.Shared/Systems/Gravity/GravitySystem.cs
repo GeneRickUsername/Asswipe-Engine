@@ -11,6 +11,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Prototypes.Gravity;
 using Asswipe.Shared.Systems.Movement;
+using Asswipe.Shared.Systems.Space;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Systems.Gravity;
@@ -21,6 +22,8 @@ namespace Asswipe.Shared.Systems.Gravity;
 /// </summary>
 public sealed class GravitySystem : EntitySystem
 {
+    [Dependency] private SpaceSystem _spaces = default!;
+
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
     private static readonly QueryDescription Boxes = new QueryDescription().WithAll<GravityBoxComponent, TransformComponent>();
 
@@ -55,13 +58,14 @@ public sealed class GravitySystem : EntitySystem
         Rules = Proto.TryIndex<GravityRulesPrototype>(GravityRulesPrototype.DefaultId) ?? Rules;
         _planets.Clear();
         _rooms.Clear();
-        Core.World.Query(in Planets, (ref PlanetComponent planet, ref TransformComponent t) =>
+        Core.World.Query(in Planets, (Entity e, ref PlanetComponent planet, ref TransformComponent t) =>
         {
             var center = t.WorldMatrix.GetTranslation();
             _planets.Add(new GravityPlanet(center.LengthSquared > 1e-6 ? center : t.Position, planet.Gravity > 0f ? planet.Gravity : 1f,
-                planet.GravityReach > 0f ? planet.GravityReach : double.PositiveInfinity));
+                planet.GravityReach > 0f ? planet.GravityReach : double.PositiveInfinity, _spaces.SlotOf(e)));
         });
         Core.World.Query(in Boxes, (ref GravityBoxComponent box, ref TransformComponent t) => _rooms.Add(new GravityRoom(t.Position, t.Rotation, box.Size * 0.5f, box.Strength, Rules.Border)));
+        Field.Spaces = _spaces.Map;
         Field.Set(_planets, _rooms);
     }
 

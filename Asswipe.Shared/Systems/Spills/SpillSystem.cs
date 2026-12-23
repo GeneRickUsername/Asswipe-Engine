@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Reactions;
 using Asswipe.Shared.Data.Spills;
@@ -24,6 +25,7 @@ namespace Asswipe.Shared.Systems.Spills;
 /// </summary>
 public sealed class SpillSystem : EntitySystem
 {
+    [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private RoomAirSystem _air = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
@@ -35,7 +37,6 @@ public sealed class SpillSystem : EntitySystem
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
     private static readonly QueryDescription Aired = new QueryDescription().WithAll<AirMapComponent, BlockGridComponent>();
     private static readonly QueryDescription Spilled = new QueryDescription().WithAll<SpillMapComponent>();
-    private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
 
     private readonly List<Entity> _scratch = new();
     private readonly List<(Entity Grid, ReactionEvent Event)> _ran = new();
@@ -112,9 +113,7 @@ public sealed class SpillSystem : EntitySystem
 
     private double OpenPressure()
     {
-        float pressure = new MapInfoComponent().AirPressure;
-        Core.World.Query(in Maps, (ref MapInfoComponent map) => pressure = map.AirPressure);
-        return pressure;
+        return _spaces.InfoAt(default).AirPressure; // open ground outside the first space has its air too, for now
     }
 
     private SpillMap MapOf(Entity grid)

@@ -19,6 +19,7 @@ using Asswipe.Shared.Machines;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Building;
 using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Tools;
 
 namespace Asswipe.Shared.Systems.Building;
@@ -31,6 +32,7 @@ namespace Asswipe.Shared.Systems.Building;
 public sealed class BuildingSystem : EntitySystem
 {
     [Dependency] private BlockGridSystem _blocks = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ToolSystem _tools = default!;
     [Dependency] private BuildStockSystem _stock = default!;
     [Dependency] private MachineShellSystem _shells = default!;
@@ -39,7 +41,6 @@ public sealed class BuildingSystem : EntitySystem
 
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
     private static readonly QueryDescription Shells = new QueryDescription().WithAll<MachineShellComponent, TransformComponent>();
-    private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
 
     /// <summary>Seconds of work done on things that are not finished, by thing and step.</summary>
     private readonly Dictionary<(Entity On, BlockCell Cell, BlockSide Side, BlockSide Edge, string Move), float> _begun = new();
@@ -376,9 +377,7 @@ public sealed class BuildingSystem : EntitySystem
         if (ent.Has<BlockAirComponent>())
         {
             ref var air = ref ent.Get<BlockAirComponent>();
-            float pressure = new MapInfoComponent().AirPressure;
-            Core.World.Query(in Maps, (ref MapInfoComponent map) => pressure = map.AirPressure);
-            air.OutsidePressure = pressure;
+            air.OutsidePressure = _spaces.InfoAt(t.Position).AirPressure;
         }
         AddComponent(ent, new BlockGridComponent());
         var made = new BuildMadeEvent(ent, Grid: true);

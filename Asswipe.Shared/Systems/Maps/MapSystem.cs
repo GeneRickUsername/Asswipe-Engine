@@ -4,6 +4,9 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
 using Asswipe.Shared.Maps;
@@ -32,7 +35,7 @@ public sealed class MapSystem : EntitySystem
 
     private readonly List<Entity> _scratch = new();
     private int _nextPlayerSpawn;
-    private float _killHeight;
+    [Dependency] private SpaceSystem _spaces = default!;
 
     public string CurrentMapId { get; private set; } = string.Empty;
     public string CurrentPath { get; private set; } = string.Empty;
@@ -55,6 +58,19 @@ public sealed class MapSystem : EntitySystem
         if (!MapSerializer.TryLoad(path, out var doc, out error)) return false;
         Load(doc, Path.GetFileNameWithoutExtension(path), mapInit);
         CurrentPath = path;
+        return true;
+    }
+
+    /// <summary>Loads a map beside the current one, as a space with its middle at <paramref name="origin"/> (see
+    /// <see cref="Asswipe.Shared.Systems.Space.SpaceSystem"/>).</summary>
+    public bool LoadInto(string idOrPath, Vector3D<double> origin, int slot, bool mapInit, out string error)
+    {
+        string? path = MapFiles.Resolve(idOrPath);
+        if (path == null) { error = $"No map '{idOrPath}' in {MapFiles.EnsureDirectory()}."; return false; }
+        if (!MapSerializer.TryLoad(path, out var doc, out error)) return false;
+        string mapId = Path.GetFileNameWithoutExtension(path);
+        var spawned = Instantiate(doc, mapId, mapInit, origin, slot);
+        LogInfo($"Loaded map '{mapId}' as space {slot} ({spawned.Count} of {doc.Entities.Count} entities).");
         return true;
     }
 
@@ -89,21 +105,23 @@ public sealed class MapSystem : EntitySystem
     /// Spawns every entity of <paramref name="doc"/> in uid order and returns them; with <paramref name="mapInit"/>,
     /// <see cref="MapInitEvent"/> is then raised on each.
     /// </summary>
-    public List<Entity> Instantiate(MapDocument doc, string mapId, bool mapInit)
+    public List<Entity> Instantiate(MapDocument doc, string mapId, bool mapInit, Vector3D<double> origin = default, int slot = 0)
     {
         var spawned = new List<Entity>();
-        _killHeight = new MapInfoComponent().KillHeight;
 
         foreach (var entry in doc.Entities.OrderBy(e => e.Uid))
         {
-            var e = Proto.SpawnMapEntity(entry);
+            var e = Proto.SpawnMapEntity(entry, origin);
             if (e == Entity.Null || !Core.World.IsAlive(e)) { LogWarning($"Map '{mapId}': entity {entry.Uid} has unknown prototype '{entry.Proto}'."); continue; }
+            if (e.Has<MapInfoComponent>()) MakeSpace(e, origin, slot);
+            else if (slot != 0 && e.Has<PlanetComponent>() && !e.Has<InSpaceComponent>()) AddComponent(e, new InSpaceComponent { Slot = slot });
             if (e.Has<TransformComponent>() && !e.Has<TransformDirtyComponent>()) AddComponent(e, new TransformDirtyComponent());
-            if (e.Has<MapInfoComponent>()) _killHeight = e.Get<MapInfoComponent>().KillHeight;
             Tag(e, mapId, entry.Uid);
             spawned.Add(e);
         }
 
+        if (spawned.All(e => !e.Has<SpaceComponent>())) spawned.Add(MakeSpace(Proto.SpawnFromPrototype(MapDocument.SettingsPrototype), origin, slot, mapId));
+        _spaces.Look();
         foreach (var e in spawned) EntitySpawned?.Invoke(e);
 
         if (mapInit)
@@ -115,6 +133,17 @@ public sealed class MapSystem : EntitySystem
             }
         }
         return spawned;
+    }
+
+    /// <summary>A map's settings entity stands for the space the map fills.</summary>
+    private Entity MakeSpace(Entity settings, Vector3D<double> origin, int slot, string? mapId = null)
+    {
+        if (mapId != null) Tag(settings, mapId, 0);
+        if (!settings.Has<SpaceComponent>()) AddComponent(settings, new SpaceComponent());
+        settings.Get<SpaceComponent>().Slot = slot;
+        if (!settings.Has<TransformComponent>()) AddComponent(settings, new TransformComponent());
+        settings.Get<TransformComponent>().Position = origin;
+        return settings;
     }
 
     /// <summary>Enemy and item spawn points place their prototype when the map initializes.</summary>
@@ -144,20 +173,20 @@ public sealed class MapSystem : EntitySystem
 
     /// <summary>
     /// The next spawn of <paramref name="kind"/> (round robin across calls for players). Falls back to the map origin
-    /// (2 m up) when the map has none, so a map without spawns is still playable.
+    /// (2 m up) when the map has none, so a map without spawns is still playable. <paramref name="slot"/> is the space to look in.
     /// </summary>
-    public SpawnSite FindSpawn(SpawnKind kind = SpawnKind.Player)
+    public SpawnSite FindSpawn(SpawnKind kind = SpawnKind.Player, int slot = 0)
     {
         var found = new List<(int Order, SpawnSite Site)>();
         Core.World.Query(in SpawnPoints, (Entity e, ref SpawnPointComponent s, ref TransformComponent t) =>
         {
-            if (s.Kind != kind) return;
+            if (s.Kind != kind || _spaces.SlotAt(t.Position) != slot) return;
             int order = e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
             found.Add((order, new SpawnSite(t.Position, YawOf(t.Rotation), s.Prototype ?? string.Empty, s.Team)));
         });
         // Uid order, so "the first player spawn" is the oldest one.
         var sites = found.OrderBy(x => x.Order).Select(x => x.Site).ToList();
-        if (sites.Count == 0) return new SpawnSite(new Vector3D<double>(0, 2, 0), 0f, string.Empty, 0);
+        if (sites.Count == 0) return new SpawnSite(_spaces.Map.Middle(slot) + new Vector3D<double>(0, 2, 0), 0f, string.Empty, 0);
         var site = sites[_nextPlayerSpawn % sites.Count];
         if (kind == SpawnKind.Player) _nextPlayerSpawn++;
         return site;
@@ -190,19 +219,22 @@ public sealed class MapSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        if (Current == null || _killHeight == 0f) return;
-        float kill = _killHeight;
+        if (Current == null) return;
         _scratch.Clear();
-        Core.World.Query(in Characters, (Entity e, ref TransformComponent t) => { if (t.Position.Y < kill) _scratch.Add(e); });
+        Core.World.Query(in Characters, (Entity e, ref TransformComponent t) =>
+        {
+            float kill = _spaces.InfoAt(t.Position).KillHeight;
+            if (kill != 0f && t.Position.Y - _spaces.Map.Middle(_spaces.SlotAt(t.Position)).Y < kill) _scratch.Add(e);
+        });
         foreach (var e in _scratch)
         {
             bool player = e.Get<CombatMovementComponent>().PlayerControlled;
-            var site = FindSpawn(player ? SpawnKind.Player : SpawnKind.Enemy);
+            var site = FindSpawn(player ? SpawnKind.Player : SpawnKind.Enemy, _spaces.SlotAt(e.Get<TransformComponent>().Position));
             Place(e, site.Position.ToFloat(), MapMath.Yaw(site.YawDegrees), null);
             ref var m = ref e.Get<CombatMovementComponent>();
             m.Velocity = Vector3.Zero;
             m.Initialized = false;
-            LogInfo($"#{e.Id} fell below the kill height ({kill} m) and was respawned.");
+            LogInfo($"#{e.Id} fell below the kill height and was respawned.");
         }
     }
 

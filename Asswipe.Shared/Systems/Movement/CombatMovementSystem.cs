@@ -768,7 +768,7 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.Grounded = false;
             }
         }
-        else if (_gravity.Field.OnWorlds)
+        else if (_gravity.Field.OnWorld(pos))
         {
             // On a planet, nothing below means its terrain colliders have not streamed in yet: hold the height.
             move.Grounded = true;

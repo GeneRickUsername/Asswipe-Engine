@@ -4,6 +4,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
+using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.YAML;
@@ -27,7 +28,7 @@ public sealed partial class PrototypeManager
         LogInfo($"Cached Entity Prototype Blueprint: '{bp.ID}'");
     }
 
-    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<Type, Dictionary<string, object>>? componentOverrides = null)
+    public Entity SpawnFromPrototype(ProtoId<EntityPrototype> protoName, Dictionary<Type, Dictionary<string, object>>? componentOverrides = null, Vector3D<double> origin = default)
     {
         if (!_prototypes.TryGetValue(protoName.Id, out EntityPrototype bp))
         {
@@ -46,6 +47,7 @@ public sealed partial class PrototypeManager
 
         // 2. Apply runtime component overrides if provided
         ApplyOverrides(componentsToInstantiate, componentOverrides, protoName.Id ?? string.Empty);
+        Move(componentsToInstantiate, origin);
 
         componentsToInstantiate.RemoveAll(c => c is SpawnedFromComponent);
         componentsToInstantiate.Add(new SpawnedFromComponent { Prototype = protoName.Id ?? string.Empty });
@@ -58,7 +60,8 @@ public sealed partial class PrototypeManager
     /// Spawns one map entity: its prototype with the map's overrides, or, with no prototype, just the components the map
     /// lists. <see cref="Entity.Null"/> when the prototype doesn't exist.
     /// </summary>
-    public Entity SpawnMapEntity(MapEntity entry)
+    /// <param name="origin">Where the map's own origin is in the world.</param>
+    public Entity SpawnMapEntity(MapEntity entry, Vector3D<double> origin = default)
     {
         var overrides = new Dictionary<Type, Dictionary<string, object>>();
         foreach (var component in entry.Components)
@@ -68,11 +71,21 @@ public sealed partial class PrototypeManager
             overrides[compType] = component.Where(f => f.Key != "type" && f.Value != null).ToDictionary(f => f.Key, f => f.Value);
         }
 
-        if (entry.Proto.Length > 0) return SpawnFromPrototype(entry.Proto, overrides);
+        if (entry.Proto.Length > 0) return SpawnFromPrototype(entry.Proto, overrides, origin);
 
         var components = new List<object>();
         ApplyOverrides(components, overrides, string.Empty);
+        Move(components, origin);
         return CreateEntityWithComponents(components);
+    }
+
+    /// <summary>Places are relative to the origin of their map. Done before anything can ask where the entity is.</summary>
+    private static void Move(List<object> components, Vector3D<double> origin)
+    {
+        if (origin == default || components.FindIndex(c => c is TransformComponent) is var i && i < 0) return;
+        var transform = (TransformComponent)components[i];
+        transform.Position += origin;
+        components[i] = transform;
     }
 
     private void ApplyOverrides(List<object> components, Dictionary<Type, Dictionary<string, object>>? componentOverrides, string protoName)
