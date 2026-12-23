@@ -47,4 +47,4 @@
     band: High
     distance: 1.75
     effectors:
-    - { bone: "hand.R", offset: [-0.0368, -0.0108, -0.0795] }
+    - { bone: "hand.R", offset: [-0.0368, -0.0108, -0.0795], tip: [-0.0076, -0.0481, 0.7734] }

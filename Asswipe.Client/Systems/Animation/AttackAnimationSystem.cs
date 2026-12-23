@@ -421,17 +421,21 @@ public sealed partial class AttackAnimationSystem : EntitySystem
 
     private readonly HashSet<Entity> _poledRigs = new();
 
-    /// <summary>The pole vector the move's pose authors for a foot's chain (its knee bends toward it), in the world; mirrored with the pose.</summary>
-    private bool LegPole(Entity rig, AttackDefinition node, string foot, out Vector3D<double> pole)
+    /// <summary>
+    /// Where a foot chain's knee is guided to, in the world, when the move's pose authors a pole for that foot: where the
+    /// blended pose has the knee this frame. The pose is baked with its pole, so the knee ends up on the authored side, and
+    /// gets there with the rest of the body instead of jumping at the start of the move.
+    /// </summary>
+    private bool LegPole(Entity rig, AttackDefinition node, string foot, in PoseEvaluationEvent ev, out Vector3D<double> pole)
     {
         pole = default;
         if (!node.Pose.IsValid || node.Pose.Id is not { Length: > 0 } id) return false;
         if (NaturalWeaponsComponent.LeadsLeft(rig)) id = PoseCache.MirroredId(id);
         _poses.TryGet(id, out _); // loads (and registers a mirror)
         var proto = Proto.TryIndex<PosePrototype>(id);
-        var effector = proto?.Effectors.FirstOrDefault(x => x != null && x.Bone == foot && x.Pole.HasValue);
-        if (effector == null) return false;
-        pole = RigPoseMath.ToWorld(rig, effector.Pole!.Value);
+        if (proto?.Effectors.Any(x => x != null && x.Bone == foot && x.Pole.HasValue) != true) return false;
+        if (!_bones.TryGetValue(foot == "foot.L" ? "shin.L" : "shin.R", out var knee) || !SkeletonHierarchy.IsAlive(knee)) return false;
+        pole = RigPoseMath.ToWorld(rig, RigPoseMath.CharPosition(rig, knee, ev.WorkingBones));
         return IsFinite(pole);
     }
 
@@ -473,8 +477,8 @@ public sealed partial class AttackAnimationSystem : EntitySystem
             // A foot is only claimed when it strikes (a kick) or is aimed: the other foot stays on the gait's target, planted on the
             // ground (TurnStepAnimationSystem), instead of being pinned to the body by the pose, which slid it over the floor.
             bool posed = name == striker || (arm && upper) || (leg && lower && attack.HasChain) || aimed != null;
-            // The legs take their knees' direction from the pose (its effector's pole), whether or not the foot itself is posed.
-            if (leg && LegPole(rig, attack, name, out var legPole))
+            // The legs take their knees' direction from the blended pose, whether or not the foot itself is posed.
+            if (leg && LegPole(rig, attack, name, ev, out var legPole))
             {
                 var poled = chains[i];
                 poled.HasPole = true; poled.PolePosition = legPole;
