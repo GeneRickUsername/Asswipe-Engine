@@ -7,7 +7,9 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Prototypes.Audio;
+using Asswipe.Shared.Systems.Wormholes;
 using LiteNetLib;
 
 namespace Asswipe.Server.Systems;
@@ -19,6 +21,7 @@ namespace Asswipe.Server.Systems;
 public sealed class VoiceServerSystem : EntitySystem
 {
     [Dependency] private ServerNetworkManager _net = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     private sealed class Allowance
     {
@@ -58,7 +61,7 @@ public sealed class VoiceServerSystem : EntitySystem
             bool listenerGhost = GhostRules.IsGhost(listener);
             if (!GhostRules.CanPerceive(listenerGhost, ghost)) continue;
             // Only a ghost's own machine knows where it is, so ghosts get everything and drop what is too far.
-            if (!listenerGhost && Placed(listener.PlayerEntity) && Vector3.Distance(PositionOf(listener.PlayerEntity), from) > range) continue;
+            if (!listenerGhost && Placed(listener.PlayerEntity) && Wormhole.Apparent(_wormholes.Open, PositionOf(listener.PlayerEntity).ToDouble(), from.ToDouble(), out _) > range) continue;
             Core.NetworkMessageManager.SendMessage(listener.Peer, heard, DeliveryMethod.Unreliable);
         }
     }

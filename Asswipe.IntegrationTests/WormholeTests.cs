@@ -99,6 +99,22 @@ public sealed class WormholeTests
     }
 
     [Fact]
+    public void SomethingSoundsAsFarAwayAsItLooks()
+    {
+        var hole = new Wormhole(new WormholeEnd(default, Quaternion.Identity), new WormholeEnd(new Vector3D<double>(8000, 0, 0), Quaternion.Identity), 3.0);
+        Wormhole[] holes = [hole, hole.Back];
+        // The design doc: 7 m before a mouth, 20 m past it.
+        Assert.Equal(27 + 2 * 7 * 20 / 3.0, Wormhole.Apparent(holes, new(0, 0, 10), new(8000, 0, 23), out var through), 1e-6);
+        Assert.Equal(hole, through);
+        Assert.Equal(5.0, Wormhole.Apparent(holes, new(0, 0, 10), new(0, 0, 15), out through), 1e-6);
+        Assert.Null(through);
+        // Walking through changes nothing.
+        double before = Wormhole.Apparent(holes, new(0, 0, 3.001), new(8000, 0, -23), out _);
+        double after = Wormhole.Apparent(holes, hole.Across(new Vector3D<double>(0, 0, 2.999), out _), new(8000, 0, -23), out _);
+        Assert.InRange(Math.Abs(before - after), 0.0, 0.05);
+    }
+
+    [Fact]
     public void AnEyeBehindAMouthSeesLessFar()
     {
         var grid = new SightGrid<string>((64, 300), (512, 5000));
