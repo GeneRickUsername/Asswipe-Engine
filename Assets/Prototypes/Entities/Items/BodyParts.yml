@@ -228,6 +228,29 @@
     charge: 7200
     mostCharge: 7200
 
+# Held in a hand, it takes weight off a bad or missing leg (Asswipe.Shared/Components/Items/CrutchComponent.cs).
+#   takes  the share of what the legs lack that it makes up for
+#   side   how far out to the side it stands (m)
+- type: entity
+  id: Crutch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 1.2]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Large
+  - type: Crutch
+    takes: 0.6
+    side: 0.35
+
 - type: entity
   id: Battery
   components:

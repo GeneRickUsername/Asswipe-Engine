@@ -9,6 +9,8 @@ public sealed class LegPlayTests(LegRun fixture) : IClassFixture<LegRun>
 
     [Fact] public void OneLegHopsAndStaysUp() { fixture.Run.Assert("one.stands"); fixture.Run.Assert("one.hops"); fixture.Run.Assert("one.pushed"); }
 
+    [Fact] public void ACrutchHelps() => fixture.Run.Assert("one.crutch");
+
     [Fact] public void NoLegsCrawl() { fixture.Run.Assert("none.lies"); fixture.Run.Assert("none.crawls"); }
 
     [Fact] public void MachineLegsStand() => fixture.Run.Assert("machine");
