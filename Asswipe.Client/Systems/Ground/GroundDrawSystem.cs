@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
@@ -16,6 +17,7 @@ using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.YAML;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Ground;
 
@@ -34,6 +36,7 @@ public sealed class GroundDrawSystem : EntitySystem
 
     private readonly Dictionary<Entity, GroundTree> _trees = new();
     private readonly List<Entity> _planets = [];
+    private readonly List<Vector3D<double>> _eyes = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Before VulkanRenderSystem draws it.</summary>
@@ -68,9 +71,13 @@ public sealed class GroundDrawSystem : EntitySystem
             }
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             // From aboard a ship the planet moves, and its own coordinates stay.
-            bool near = _ships.Between(slot, _spaces.SlotOf(planet), out var pose);
-            if (!near) _ships.Between(far, _spaces.SlotOf(planet), out pose);
-            tree.Look(frame.In(pose.Of(near ? camera : through)));
+            bool near = _ships.Between(slot, _spaces.SlotOf(planet), out var pose), behind = _ships.Between(far, _spaces.SlotOf(planet), out var other);
+            // Both mouths may be on the same planet.
+            _eyes.Clear();
+            if (near) _eyes.Add(frame.In(pose.Of(camera)));
+            else pose = other;
+            if (behind && _wormhole.Sight != null) _eyes.Add(frame.In(other.Of(through)));
+            tree.Look(CollectionsMarshal.AsSpan(_eyes));
             var back = pose.Back;
             foreach (var (mesh, at) in tree.Visible)
                 _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat())));

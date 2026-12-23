@@ -73,7 +73,8 @@ public sealed class WormholeMachineSystem : EntitySystem
 
     private void Hold((Entity Host, WormholePartComponent Part) a, (Entity Host, WormholePartComponent Part) b, float deltaTime)
     {
-        var hole = new Wormhole(End(a.Host, a.Part), End(b.Host, b.Part), MathF.Max(Rules.Smallest, MathF.Min(a.Part.Radius, b.Part.Radius)));
+        float raise = MathF.Min(a.Part.Raise, b.Part.Raise);
+        var hole = new Wormhole(End(a.Host, a.Part, raise), End(b.Host, b.Part, raise), MathF.Max(Rules.Smallest, MathF.Min(a.Part.Radius, b.Part.Radius)), raise);
         // Once open, a mouth stays when its machine does.
         if (!Same(a.Host, hole) || !Same(b.Host, hole.Back))
         {
@@ -81,7 +82,7 @@ public sealed class WormholeMachineSystem : EntitySystem
             _waiting[a.Host] = wait;
             if (wait > 0f) return;
             _waiting[a.Host] = Rules.Retry;
-            if ((hole.Near.Center - hole.Far.Center).Length < hole.Radius * 2.0 || !Clear(hole.Near, hole.Radius) || !Clear(hole.Far, hole.Radius)) return;
+            if ((hole.Near.Center - hole.Far.Center).Length < hole.Radius * 2.0 || !Clear(hole) || !Clear(hole.Back)) return;
             Set(a.Host, hole);
             Set(b.Host, hole.Back);
             _waiting.Remove(a.Host);
@@ -90,10 +91,10 @@ public sealed class WormholeMachineSystem : EntitySystem
         _held.Add(b.Host);
     }
 
-    private static WormholeEnd End(Entity host, in WormholePartComponent part)
+    private static WormholeEnd End(Entity host, in WormholePartComponent part, float raise)
     {
         var at = host.Get<TransformComponent>();
-        return new WormholeEnd(at.Position + Vector3.Transform(part.Offset, at.Rotation).ToDouble(), at.Rotation);
+        return new WormholeEnd(at.Position + Vector3.Transform(part.Offset + Vector3.UnitY * raise, at.Rotation).ToDouble(), at.Rotation);
     }
 
     private static bool Same(Entity host, in Wormhole hole) => host.Has<WormholeMouthComponent>() && host.Get<WormholeMouthComponent>().Hole() == hole;
@@ -106,17 +107,19 @@ public sealed class WormholeMachineSystem : EntitySystem
         DirtyReliable<WormholeMouthComponent>(host);
     }
 
-    /// <summary>No wall and no one inside.</summary>
-    private bool Clear(in WormholeEnd end, double radius)
+    /// <summary>No wall and no one inside the near mouth.</summary>
+    private bool Clear(Wormhole hole)
     {
-        var middle = end.Center;
+        var end = hole.Near;
         bool someone = false;
-        Core.World.Query(in Bodies, (ref TransformComponent at) => someone |= (at.Position - middle).LengthSquared < radius * radius);
+        Core.World.Query(in Bodies, (ref TransformComponent at) => someone |= hole.Takes(at.Position));
         if (someone || Core.WorldQuery is not { } world) return !someone;
         Vector3 up = Vector3.Transform(Vector3.UnitY, end.Facing);
-        Vector3 from = middle.ToFloat() + up * Rules.LookHeight;
-        if (world.RaycastWorld(from, up, (float)radius - Rules.LookHeight, out _)) return false;
-        float side = MathF.Sqrt((float)(radius * radius) - Rules.LookHeight * Rules.LookHeight);
+        // Looked at from so high over the middle.
+        float radius = (float)hole.Radius, high = Rules.LookHeight - (float)hole.Raise;
+        Vector3 from = end.Center.ToFloat() + up * high;
+        if (world.RaycastWorld(from, up, radius - high, out _)) return false;
+        float side = MathF.Sqrt(MathF.Max(0f, radius * radius - high * high));
         for (int i = 0; i < Rules.LookDirections; i++)
         {
             float angle = MathF.Tau * i / Rules.LookDirections;

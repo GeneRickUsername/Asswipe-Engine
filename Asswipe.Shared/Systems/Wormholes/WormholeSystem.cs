@@ -15,8 +15,8 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Wormholes;
 
 /// <summary>
-/// Knows the wormholes that are open, and takes whoever walks into a mouth to the other side: by their feet, so that people on
-/// level ground stay upright. Client and server do the same with the same numbers. Runs right after everyone has moved.
+/// Knows the wormholes that are open, and takes whoever walks into a mouth to the other side (<see cref="Wormhole.Takes"/>), so that
+/// people on level ground stay upright. Client and server do the same with the same numbers. Runs right after everyone has moved.
 /// </summary>
 public sealed class WormholeSystem : EntitySystem
 {
@@ -47,9 +47,9 @@ public sealed class WormholeSystem : EntitySystem
             // The server moves the others.
             if (!Core.IsServer && e.Has<ReplicatedTag>() && !e.Has<PredictedLocallyComponent>()) return;
             foreach (var hole in _open)
-                if (hole.Holds(transform.Position)) { _crossing.Add((e, hole)); return; }
+                if (hole.Takes(transform.Position)) { _crossing.Add((e, hole)); return; }
         });
-        foreach (var (who, hole) in _crossing) _spaces.Cross(who, hole.Across(who.Get<TransformComponent>().Position, out var turn), turn);
+        foreach (var (who, hole) in _crossing) _spaces.Cross(who, hole.Carry(who.Get<TransformComponent>().Position, out var turn), turn);
     }
 
     /// <summary>Finds the mouths there are.</summary>
@@ -71,7 +71,7 @@ public sealed class WormholeSystem : EntitySystem
     /// <summary>The straight pieces of a line that goes through every mouth in its way.</summary>
     public List<LinePiece> Along(in Vector3D<double> origin, Vector3 direction, float length) => Wormhole.Along(_open, origin, direction, length, Rules.ShotCrossings);
 
-    /// <summary>The same place seen from the side of a mouth that is nearest to <paramref name="reference"/>: someone who has just gone
+    /// <summary>Where someone stands, seen from the side of a mouth that is nearest to <paramref name="reference"/>: someone who has just gone
     /// through for one of client and server, and not yet for the other, is still in almost the same place.</summary>
     public Vector3D<double> SameSide(in Vector3D<double> point, in Vector3D<double> reference)
     {
@@ -80,7 +80,7 @@ public sealed class WormholeSystem : EntitySystem
         foreach (var hole in _open)
         {
             if ((point - hole.Near.Center).LengthSquared > hole.Radius * hole.Radius * 4.0) continue;
-            var across = hole.Across(point, out _);
+            var across = hole.Carry(point, out _);
             double distance = (across - reference).LengthSquared;
             if (distance < nearest) (best, nearest) = (across, distance);
         }

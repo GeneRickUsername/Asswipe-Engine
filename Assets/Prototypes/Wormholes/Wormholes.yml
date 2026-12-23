@@ -13,7 +13,7 @@
 #   skyUp, skyLevel, skyDown    the sky there straight up, at the horizon and below it, as parts of the sunlight
 - type: wormholeRules
   id: Default
-  smallest: 2
+  smallest: 1.5
   retry: 1
   lookHeight: 1
   lookDirections: 16

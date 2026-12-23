@@ -16,10 +16,11 @@ public readonly record struct LinePiece(Vector3D<double> Origin, Vector3 Directi
 /// surface as it was inside. Space is flat outside them. Gluing them alone would turn everyone into their mirror image, so the
 /// far side is mirrored once more, from front to back.
 /// </summary>
-public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double Radius)
+/// <param name="Raise">How high the middle of both mouths is over the floor (m). At 0 half a ball stands on it.</param>
+public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double Radius, double Raise = 0.0)
 {
     /// <summary>The same wormhole from the other side.</summary>
-    public Wormhole Back => new(Far, Near, Radius);
+    public Wormhole Back => new(Far, Near, Radius, Raise);
 
     public bool Holds(in Vector3D<double> point) => (point - Near.Center).LengthSquared < Radius * Radius;
 
@@ -34,6 +35,20 @@ public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double
         local.Z = -local.Z;
         return Far.Center + Vector3.Normalize(Vector3.Transform(local, Far.Facing)).ToDouble() * (2.0 * Radius - length);
     }
+
+    /// <summary>Whether someone with their feet at a point has gone in. What counts is the part of them that is level with the middle, so
+    /// that people on level ground stay upright and the two floors join.</summary>
+    public bool Takes(in Vector3D<double> feet) => Holds(feet + Lift(Near));
+
+    /// <summary><see cref="Across"/> for a whole body, from its feet to its feet.</summary>
+    public Vector3D<double> Carry(in Vector3D<double> feet, out Quaternion turn)
+    {
+        var lift = Lift(Near);
+        var there = Across(feet + lift, out turn);
+        return there - Vector3.Transform(lift.ToFloat(), turn).ToDouble();
+    }
+
+    private Vector3D<double> Lift(in WormholeEnd end) => Vector3.Transform(Vector3.UnitY, end.Facing).ToDouble() * Raise;
 
     /// <summary>How something that crosses where the sphere faces <paramref name="normal"/> gets turned: turned back by the sphere and
     /// mirrored from front to back, which together are a rotation.</summary>

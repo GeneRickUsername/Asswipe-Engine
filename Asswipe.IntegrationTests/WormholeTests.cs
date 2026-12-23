@@ -70,6 +70,28 @@ public sealed class WormholeTests
         Assert.Equal(MathF.Cos(MathF.PI / 6f), Vector3.Transform(Vector3.UnitY, turn).Y, 1e-3f);
     }
 
+    /// <summary>A whole ball stands over the floor, between two places on a round world where up is not the same way.</summary>
+    [Fact]
+    public void ARaisedMouthJoinsTheFloorsAndKeepsPeopleUpright()
+    {
+        var over = Around(Vector3.UnitZ, -76f);
+        Vector3 up = Vector3.Transform(Vector3.UnitY, over);
+        var floor = new Vector3D<double>(3000, -2300, 0);
+        var hole = new Wormhole(new WormholeEnd(new(0, 1, 0), Around(Vector3.UnitY, 40f)), new WormholeEnd(floor + up.ToDouble(), over), 1.5, 1.0);
+        for (int angle = 0; angle < 360; angle += 20)
+        {
+            var way = new Vector3(MathF.Sin(angle), 0f, MathF.Cos(angle));
+            Assert.False(hole.Takes((way * 1.51f).ToDouble()));
+            Assert.True(hole.Takes((way * 1.49f).ToDouble()));
+            var feet = hole.Carry((way * 1.49f).ToDouble(), out var turn);
+            Same(up, Vector3.Transform(Vector3.UnitY, turn));
+            Assert.Equal(0.0, Vector3D.Dot(feet - floor, up.ToDouble()), 1e-3);
+            Assert.Equal(1.51, (feet - floor).Length, 1e-3);
+            Assert.False(hole.Back.Takes(feet));
+            Same(way * 1.49f, hole.Back.Carry(feet, out _).ToFloat(), 2e-3f);
+        }
+    }
+
     [Fact]
     public void AMouthMakesWhatIsBehindItLookSmaller()
     {

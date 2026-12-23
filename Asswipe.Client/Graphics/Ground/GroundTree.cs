@@ -6,12 +6,12 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Graphics.Ground;
 
 /// <summary>
-/// The drawn ground of one planet: patches that are cut in four as the camera nears. Patches are made on other threads, and a
+/// The drawn ground of one planet: patches that are cut in four where someone looks at them from nearby. Patches are made on other threads, and a
 /// large one stays until all four that replace it are ready, so there is never a hole.
 /// </summary>
 public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshManager meshes) : IDisposable
 {
-    /// <summary>A patch is cut when the camera is nearer than this many times its width.</summary>
+    /// <summary>A patch is cut when an eye is nearer than this many times its width.</summary>
     private const double Near = 2.0;
     private const int MostAtOnce = 3, UploadsPerFrame = 6, KeptFrames = 240;
 
@@ -32,8 +32,8 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
     /// <summary>Everything the camera should see is there.</summary>
     public bool Settled { get; private set; }
 
-    /// <param name="eye">The camera, from the middle of the planet.</param>
-    public void Look(in Vector3D<double> eye)
+    /// <param name="eyes">Where the ground is looked at from, from the middle of the planet: the camera, and what it sees through a wormhole.</param>
+    public void Look(ReadOnlySpan<Vector3D<double>> eyes)
     {
         _frame++;
         for (int i = 0; i < UploadsPerFrame && _done.TryDequeue(out var done); i++)
@@ -43,7 +43,7 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         }
         Visible.Clear();
         Settled = true;
-        for (int side = 0; side < CubeSphere.Sides; side++) Look(new GroundPatch(side, 0, 0, 0), eye);
+        for (int side = 0; side < CubeSphere.Sides; side++) Look(new GroundPatch(side, 0, 0, 0), eyes);
 
         _old.Clear();
         foreach (var (patch, made) in _patches) if (_frame - made.Used > KeptFrames && made.Mesh != 0) _old.Add(patch);
@@ -69,32 +69,43 @@ public sealed class GroundTree(PlanetGround ground, float relief, VulkanMeshMana
         return made.Mesh != 0;
     }
 
-    private void Look(GroundPatch patch, in Vector3D<double> eye)
+    private void Look(GroundPatch patch, ReadOnlySpan<Vector3D<double>> eyes)
     {
         var middle = GroundMesher.Middle(ground, patch);
         double width = ground.Radius * Math.PI / 2 / (1 << patch.Level);
-        if (Hidden(middle, width, eye) || !Ready(patch)) return;
-        if (patch.Level < ground.Levels)
+        if (Hidden(middle, width, eyes) || !Ready(patch)) return;
+        if (patch.Level < ground.Levels && Close(middle, width, eyes))
         {
-            // As if the camera stood at that height: hills are high next to the finest patches.
-            double off = Vector3D.Distance(eye * (middle.Length / Math.Max(eye.Length, 1)), middle), over = Math.Max(0, eye.Length - ground.Radius - ground.Highest);
-            if (off * off + over * over < width * Near * width * Near)
+            bool all = true;
+            for (int i = 0; i < 4; i++)
             {
-                bool all = true;
-                for (int i = 0; i < 4; i++)
-                {
-                    var quarter = patch.Quarter(i);
-                    double size = width / 2;
-                    if (!Hidden(GroundMesher.Middle(ground, quarter), size, eye)) all &= Ready(quarter);
-                }
-                if (all)
-                {
-                    for (int i = 0; i < 4; i++) Look(patch.Quarter(i), eye);
-                    return;
-                }
+                var quarter = patch.Quarter(i);
+                if (!Hidden(GroundMesher.Middle(ground, quarter), width / 2, eyes)) all &= Ready(quarter);
+            }
+            if (all)
+            {
+                for (int i = 0; i < 4; i++) Look(patch.Quarter(i), eyes);
+                return;
             }
         }
         Visible.Add((_patches[patch].Mesh, middle));
+    }
+
+    private bool Close(in Vector3D<double> middle, double width, ReadOnlySpan<Vector3D<double>> eyes)
+    {
+        foreach (var eye in eyes)
+        {
+            // As if the eye were at that height: hills are high next to the finest patches.
+            double off = Vector3D.Distance(eye * (middle.Length / Math.Max(eye.Length, 1)), middle), over = Math.Max(0, eye.Length - ground.Radius - ground.Highest);
+            if (off * off + over * over < width * Near * width * Near) return true;
+        }
+        return false;
+    }
+
+    private bool Hidden(in Vector3D<double> middle, double width, ReadOnlySpan<Vector3D<double>> eyes)
+    {
+        foreach (var eye in eyes) if (!Hidden(middle, width, eye)) return false;
+        return true;
     }
 
     /// <summary>Behind the horizon, whatever stands there.</summary>
