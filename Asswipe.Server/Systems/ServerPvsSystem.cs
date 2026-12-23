@@ -109,15 +109,23 @@ public sealed class ServerPvsSystem : EntitySystem
                 slot = own;
             }
             // A mouth nearby is an eye at its other end, which sees less far the further away the mouth is.
+            var throat = _wormholes.ThroatAt(camPos);
             foreach (var hole in _wormholes.Open)
             {
-                if (_spaces.SlotAt(hole.Near.Center) != slot) continue;
-                double before = Math.Max(0.0, (camPos - hole.Near.Center).Length - hole.Radius);
+                // From inside a throat both ends are seen.
+                bool inside = throat is { } own && (own == hole || own == hole.Back);
+                if (!inside && _spaces.SlotAt(hole.Near.Center) != slot) continue;
+                double before = inside ? 0.0 : Math.Max(0.0, (camPos - hole.Near.Center).Length - hole.Radius);
                 double people = hole.Reach(_wormholes.Rules.PeopleReach, before);
                 if (people <= 0.0) continue;
                 int here = slot;
                 slot = _spaces.SlotAt(hole.Far.Center);
                 _grid.Around(hole.Far.Center, hole.Radius + hole.Reach(_wormholes.Rules.ItemReach, before), hole.Radius + people, See);
+                if (hole.HasThroat && !inside)
+                {
+                    slot = _spaces.SlotAt(hole.Throat);
+                    _grid.Around(hole.Throat, See);
+                }
                 slot = here;
             }
 

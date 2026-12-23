@@ -13,18 +13,27 @@ namespace Asswipe.Client.Graphics.Passes;
 /// <summary>One lamp or sun on the far side: where it is, which way it shines, its color with its strength, and its cone.</summary>
 public readonly record struct FarLight(Vector3 Place, float Kind, Vector3 Direction, float Range, Vector3 Color, float Inner, float Outer);
 
-/// <summary>What is seen through a mouth this frame.</summary>
+/// <summary>Six views from one point, and what lights what they show.</summary>
+/// <param name="SkyUp">The sky straight up, at the horizon and below it.</param>
+public readonly record struct WormholeViews(Vector3D<double> From, IReadOnlyList<FarLight> Lights, Vector3 Ambient, Vector3 SkyUp, Vector3 SkyLevel, Vector3 SkyDown);
+
+/// <summary>How a throat's floor and what lies far around it look (WormholeRulesPrototype).</summary>
+public readonly record struct ThroatLook(float FadeAfter, float FloorShine, Vector3 FloorGlow, float FloorLines);
+
+/// <summary>What is seen through a mouth this frame, or from inside a throat.</summary>
 /// <param name="Hole">From the camera's side.</param>
-/// <param name="Capture">Where the views are taken from: the far mouth's middle, or closer to where the camera would come out.</param>
 /// <param name="Size">Pixels along one view.</param>
 /// <param name="Bend">How much the rim bends light (radians).</param>
-/// <param name="SkyUp">The sky straight up, at the horizon and below it.</param>
-public readonly record struct WormholeSight(Wormhole Hole, Vector3D<double> Capture, int Size, float Bend, IReadOnlyList<FarLight> Lights,
-    Vector3 Ambient, Vector3 SkyUp, Vector3 SkyLevel, Vector3 SkyDown);
+/// <param name="Inside">The camera is in the throat.</param>
+/// <param name="Eye">Where in the throat the camera is, or where the second views are taken from when it is outside.</param>
+/// <param name="Views">From the far mouth's middle, or closer to where the camera would come out. From inside the throat the same for the
+/// near mouth comes second; from outside, the throat itself does while someone is in it.</param>
+public readonly record struct WormholeSight(Wormhole Hole, int Size, float Bend, bool Inside, ThroatPlace Eye, ThroatLook Look, IReadOnlyList<WormholeViews> Views);
 
 /// <summary>
 /// Shows the other side of a wormhole (wormhole_light.frag, wormhole_view.frag): the far space is drawn into six views around a
-/// point in the far mouth, which get lit, and then every pixel of the near mouth follows its ray through into them.
+/// point in the far mouth, which get lit, and then every pixel of the near mouth follows its ray through into them. Inside the
+/// throat both sides are drawn so.
 /// </summary>
 public sealed unsafe class WormholePass : EngineClass, IDisposable
 {
@@ -34,7 +43,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     [Dependency] private DeferredRenderPass _deferred = default!;
     [Dependency] private ShadowRenderPass _shadow = default!;
 
-    public const int Faces = 6, MostSize = 512, MostLights = 16;
+    public const int Faces = 6, MostViews = 2, MostSize = 512, MostLights = 16;
     private const float Near = 0.05f, Far = 5000f;
     /// <summary>A little wider than a right angle, so that the views overlap.</summary>
     private const float Wide = 1.02f;
@@ -50,12 +59,19 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct GpuHole
+    private struct GpuViews
     {
         public fixed float ToFace[Faces * 16];
         public fixed float FromFace[Faces * 16];
-        public Vector4 Capture, Near, NearFacing, FarFacing, Far, Forward, Right, Up, SkyUp, SkyLevel, SkyDown, Ambient;
+        public Vector4 Capture, SkyUp, SkyLevel, SkyDown, Ambient;
         public fixed float Lights[MostLights * 16];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GpuHole
+    {
+        public GpuViews First, Second;
+        public Vector4 Near, NearFacing, FarFacing, Far, NearFrom, Forward, Right, Up, Throat, Eye, FloorLook, FloorShine;
     }
 
     private VulkanRenderTarget? _rt0, _rt1, _rt2, _lit;
@@ -89,9 +105,9 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         return ((Matrix4X4.CreateTranslation(-capture) * here).ToFloat(), here.ToFloat());
     }
 
-    /// <summary>Draws the views and lights them. Outside any rendering pass, before the main one; <paramref name="draw"/> draws the far
-    /// space into the g-buffer that is bound.</summary>
-    public void Record(CommandBuffer cmd, uint frame, bool shadows, float exposure, Action<Matrix4x4> draw)
+    /// <summary>Draws the views and lights them. Outside any rendering pass, before the main one; <paramref name="draw"/> draws what
+    /// one of the sight's views show into the g-buffer that is bound.</summary>
+    public void Record(CommandBuffer cmd, uint frame, bool shadows, float exposure, Action<WormholeViews, Matrix4x4> draw)
     {
         if (Sight is not { } sight || !Prepare()) return;
         var vk = _vulkan.Vk;
@@ -102,17 +118,18 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         foreach (var target in colors) VulkanBarrierHelper.TransitionImageLayout(vk, cmd, target.Image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal);
         VulkanBarrierHelper.TransitionImageLayout(vk, cmd, _depth.Image, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, depthAspect);
 
-        var area = new Rect2D { Extent = new Extent2D((uint)sight.Size * 3, (uint)sight.Size * 2) };
+        var area = new Rect2D { Extent = new Extent2D((uint)sight.Size * 3, (uint)(sight.Size * 2 * sight.Views.Count)) };
         RenderingAttachmentInfo* attachments = stackalloc RenderingAttachmentInfo[3];
         for (int i = 0; i < 3; i++) attachments[i] = Attachment(colors[i].ImageView, ImageLayout.ColorAttachmentOptimal);
         var depth = Attachment(_depth.ImageView, ImageLayout.DepthStencilAttachmentOptimal);
         RenderingInfo info = new() { SType = StructureType.RenderingInfo, RenderArea = area, LayerCount = 1, ColorAttachmentCount = 3, PColorAttachments = attachments, PDepthAttachment = &depth };
         vk.CmdBeginRendering(cmd, &info);
-        for (int face = 0; face < Faces; face++)
-        {
-            Look(cmd, face % 3 * sight.Size, face / 3 * sight.Size, (uint)sight.Size, (uint)sight.Size);
-            draw(View(sight.Capture, face).World);
-        }
+        for (int i = 0; i < sight.Views.Count; i++)
+            for (int face = 0; face < Faces; face++)
+            {
+                Look(cmd, face % 3 * sight.Size, (face / 3 + i * 2) * sight.Size, (uint)sight.Size, (uint)sight.Size);
+                draw(sight.Views[i], View(sight.Views[i].From, face).World);
+            }
         vk.CmdEndRendering(cmd);
 
         foreach (var target in colors) VulkanBarrierHelper.TransitionImageLayout(vk, cmd, target.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal);
@@ -179,38 +196,51 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
 
     private void Write(in WormholeSight sight, uint frame, bool shadows, float exposure)
     {
-        static Vector4 Of(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+        static Vector4 Turned(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
         var hole = sight.Hole;
         GpuHole gpu = default;
+        gpu.First = Of(sight.Views[0], sight.Size, shadows);
+        if (sight.Views.Count > 1) gpu.Second = Of(sight.Views[1], sight.Size, shadows);
+        float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
+        gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.CameraPosition.ToDouble()).ToFloat(), (float)hole.Radius);
+        gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Bend);
+        if (sight.Views.Count > 1) gpu.NearFrom = new Vector4((hole.Near.Center - sight.Views[1].From).ToFloat(), 0f);
+        (gpu.NearFacing, gpu.FarFacing) = (Turned(hole.Near.Facing), Turned(hole.Far.Facing));
+        gpu.Forward = new Vector4(RenderFrameContext.CameraForward, RenderFrameContext.CameraNear);
+        gpu.Right = new Vector4(RenderFrameContext.CameraRight * high * RenderFrameContext.CameraAspect, RenderFrameContext.CameraFar);
+        gpu.Up = new Vector4(RenderFrameContext.CameraUp * high, exposure);
+        gpu.Throat = new Vector4((float)hole.Length, sight.Inside ? 1f : 0f, !sight.Inside && sight.Views.Count > 1 ? 1f : 0f, sight.Look.FadeAfter);
+        gpu.Eye = new Vector4((float)sight.Eye.Side, (float)sight.Eye.Up, (float)sight.Eye.Depth, hole.Flipped ? -1f : 1f);
+        gpu.FloorLook = new Vector4(sight.Look.FloorGlow, MathF.Max(sight.Look.FloorLines, 0.01f));
+        gpu.FloorShine = new Vector4(sight.Look.FloorShine, 0f, 0f, 0f);
+        _holes.GetMappedSpan<GpuHole>()[(int)(frame % _regions)] = gpu;
+    }
+
+    private static GpuViews Of(in WormholeViews views, int size, bool shadows)
+    {
+        GpuViews gpu = default;
         for (int face = 0; face < Faces; face++)
         {
-            var here = View(sight.Capture, face).Here;
+            var here = View(views.From, face).Here;
             Matrix4x4.Invert(here, out var back);
             ((Matrix4x4*)gpu.ToFace)[face] = here;
             ((Matrix4x4*)gpu.FromFace)[face] = back;
         }
-        float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
-        gpu.Capture = new Vector4(sight.Capture.ToFloat(), sight.Size);
-        gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.CameraPosition.ToDouble()).ToFloat(), (float)hole.Radius);
-        gpu.Far = new Vector4((hole.Far.Center - sight.Capture).ToFloat(), sight.Bend);
-        (gpu.NearFacing, gpu.FarFacing) = (Of(hole.Near.Facing), Of(hole.Far.Facing));
-        gpu.Forward = new Vector4(RenderFrameContext.CameraForward, RenderFrameContext.CameraNear);
-        gpu.Right = new Vector4(RenderFrameContext.CameraRight * high * RenderFrameContext.CameraAspect, RenderFrameContext.CameraFar);
-        gpu.Up = new Vector4(RenderFrameContext.CameraUp * high, exposure);
-        int lights = Math.Min(sight.Lights.Count, MostLights);
-        gpu.SkyUp = new Vector4(sight.SkyUp, lights);
-        gpu.SkyLevel = new Vector4(sight.SkyLevel, 0f);
-        gpu.SkyDown = new Vector4(sight.SkyDown, 0f);
-        gpu.Ambient = new Vector4(sight.Ambient, shadows ? 1f : 0f);
+        gpu.Capture = new Vector4(views.From.ToFloat(), size);
+        int lights = Math.Min(views.Lights.Count, MostLights);
+        gpu.SkyUp = new Vector4(views.SkyUp, lights);
+        gpu.SkyLevel = new Vector4(views.SkyLevel, 0f);
+        gpu.SkyDown = new Vector4(views.SkyDown, 0f);
+        gpu.Ambient = new Vector4(views.Ambient, shadows ? 1f : 0f);
         for (int i = 0; i < lights; i++)
         {
-            var light = sight.Lights[i];
+            var light = views.Lights[i];
             ((GpuLight*)gpu.Lights)[i] = new GpuLight
             {
                 Place = new Vector4(light.Place, light.Kind), Direction = new Vector4(light.Direction, light.Range), Color = new Vector4(light.Color, 0f), Cone = new Vector4(light.Inner, light.Outer, 0f, 0f)
             };
         }
-        _holes.GetMappedSpan<GpuHole>()[(int)(frame % _regions)] = gpu;
+        return gpu;
     }
 
     /// <summary>Makes what only a wormhole needs the first time there is one.</summary>
@@ -221,7 +251,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         if (_set.Handle == 0)
         {
             if (!_pipelines.DescriptorSetLayouts.TryGetValue("wormhole", out var layout)) return false;
-            var size = new Extent2D(MostSize * 3, MostSize * 2);
+            var size = new Extent2D(MostSize * 3, MostSize * 2 * MostViews);
             VulkanRenderTarget Target(Format format) => new(vk, device, _vulkan.PhysicalDevice, size, format);
             (_rt0, _rt1, _rt2, _lit) = (Target(Format.R8G8B8A8Unorm), Target(Format.R8G8B8A8Unorm), Target(Format.R8G8B8A8Unorm), Target(DeferredRenderPass.HdrFormat));
             _depth = new VulkanDepthTarget(vk, device, _vulkan.PhysicalDevice, size, _vulkan.FindDepthFormat());

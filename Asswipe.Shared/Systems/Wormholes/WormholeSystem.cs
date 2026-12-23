@@ -15,7 +15,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Wormholes;
 
 /// <summary>
-/// Knows the wormholes that are open, and takes whoever walks into a mouth to the other side: by their feet, so that people on
+/// Knows the wormholes that are open, and takes whoever walks into a mouth to its throat, and from there to the other side: by their feet, so that people on
 /// level ground stay upright. Client and server do the same with the same numbers. Runs right after everyone has moved.
 /// </summary>
 public sealed class WormholeSystem : EntitySystem
@@ -24,6 +24,9 @@ public sealed class WormholeSystem : EntitySystem
 
     private static readonly QueryDescription Mouths = new QueryDescription().WithAll<WormholeMouthComponent>();
     private static readonly QueryDescription Bodies = new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>();
+
+    /// <summary>How far past the seam someone goes on (m), so that they don't jump back and forth on it.</summary>
+    private const double Seam = 0.5;
 
     private readonly List<Wormhole> _open = [];
     private readonly List<(Entity Who, Wormhole Hole)> _crossing = [];
@@ -47,10 +50,29 @@ public sealed class WormholeSystem : EntitySystem
             // The server moves the others.
             if (!Core.IsServer && e.Has<ReplicatedTag>() && !e.Has<PredictedLocallyComponent>()) return;
             foreach (var hole in _open)
-                if (hole.Holds(transform.Position)) { _crossing.Add((e, hole)); return; }
+                if (Passes(hole, transform.Position)) { _crossing.Add((e, hole)); return; }
         });
-        foreach (var (who, hole) in _crossing) _spaces.Cross(who, hole.Across(who.Get<TransformComponent>().Position, out var turn), turn);
+        foreach (var (who, hole) in _crossing) _spaces.Cross(who, Next(hole, who.Get<TransformComponent>().Position, out var turn), turn);
     }
+
+    /// <summary>Whether someone there goes on to somewhere else: into the near mouth, or out of the throat by it. From its other side a
+    /// wormhole looks after the other end.</summary>
+    private static bool Passes(in Wormhole hole, in Vector3D<double> point) =>
+        hole.Holds(point) || WormholeThroat.Holds(hole, point) && WormholeThroat.At(hole, point) is var place && (place.Depth < 0.0 || Math.Abs(place.Side) > WormholeThroat.AroundLength(hole) / 2.0 + Seam);
+
+    private static Vector3D<double> Next(in Wormhole hole, in Vector3D<double> point, out Quaternion turn)
+    {
+        if (!hole.HasThroat) return hole.Across(point, out turn);
+        if (hole.Holds(point)) return WormholeThroat.Into(hole, point, out turn);
+        var place = WormholeThroat.At(hole, point);
+        if (place.Depth < 0.0) return WormholeThroat.Out(hole, point, out turn);
+        turn = Quaternion.Identity;
+        return Around(hole, place);
+    }
+
+    /// <summary>The same place, from the other side of the seam.</summary>
+    private static Vector3D<double> Around(in Wormhole hole, in ThroatPlace place) =>
+        WormholeThroat.PointAt(hole, place with { Side = place.Side - Math.Sign(place.Side) * WormholeThroat.AroundLength(hole) });
 
     /// <summary>Finds the mouths there are.</summary>
     public void Look()
@@ -77,13 +99,41 @@ public sealed class WormholeSystem : EntitySystem
     {
         var best = point;
         double nearest = (point - reference).LengthSquared;
-        foreach (var hole in _open)
+        void Try(in Vector3D<double> across, in Vector3D<double> to)
         {
-            if ((point - hole.Near.Center).LengthSquared > hole.Radius * hole.Radius * 4.0) continue;
-            var across = hole.Across(point, out _);
-            double distance = (across - reference).LengthSquared;
+            double distance = (across - to).LengthSquared;
             if (distance < nearest) (best, nearest) = (across, distance);
         }
+        foreach (var hole in _open)
+        {
+            if (WormholeThroat.Holds(hole, point))
+            {
+                Try(WormholeThroat.Out(hole, point, out _), reference);
+                Try(Around(hole, WormholeThroat.At(hole, point)), reference);
+            }
+            else if ((point - hole.Near.Center).LengthSquared <= hole.Radius * hole.Radius * 4.0)
+                Try(hole.HasThroat ? WormholeThroat.Into(hole, point, out _) : hole.Across(point, out _), reference);
+        }
         return best;
+    }
+
+    /// <summary>The wormhole whose throat a point is in, from either side.</summary>
+    public Wormhole? ThroatAt(in Vector3D<double> point) => WormholeThroat.Around(_open, point);
+
+    /// <summary>Puts everyone in a throat outside, each at the end that is nearer.</summary>
+    public void Clear(in Wormhole hole)
+    {
+        _crossing.Clear();
+        var both = hole;
+        Core.World.Query(in Bodies, (Entity e, ref TransformComponent transform) =>
+        {
+            if (WormholeThroat.Holds(both, transform.Position)) _crossing.Add((e, WormholeThroat.At(both, transform.Position).Depth * 2.0 > both.Length ? both.Back : both));
+        });
+        foreach (var (who, side) in _crossing)
+        {
+            var at = who.Get<TransformComponent>().Position;
+            var place = WormholeThroat.At(side, at) with { Depth = -Seam };
+            _spaces.Cross(who, WormholeThroat.Out(side, WormholeThroat.PointAt(side, place), out var turn), turn);
+        }
     }
 }
