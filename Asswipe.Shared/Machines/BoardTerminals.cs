@@ -1,4 +1,6 @@
+using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Power;
 
 namespace Asswipe.Shared.Machines;
 
@@ -21,9 +23,9 @@ public static class BoardTerminals
         {
             if (c.Machine == machine && !string.IsNullOrEmpty(s.Pin)) sources.Add(s.Pin);
         });
-        world.Query(in Indicators, (ref MachineIndicatorComponent i) =>
+        world.Query(in Indicators, (Entity e, ref MachineIndicatorComponent i) =>
         {
-            if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) sinks.Add(i.Net);
+            if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) (e.Has<PowerCableComponent>() ? sources : sinks).Add(i.Net);
         });
         return (sources.ToList(), sinks.ToList());
     }

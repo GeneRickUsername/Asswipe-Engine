@@ -6,6 +6,7 @@ using Asswipe.Shared.Events.Pipes;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Pipes;
+using Asswipe.Shared.Components.Power;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Pipes;
@@ -50,6 +51,7 @@ public sealed class PipeSystem : EntitySystem
                 }
             if (e.Has<PipeLayoutComponent>()) Fill(map, e.Get<PipeGridComponent>().Grid, e.Get<PipeLayoutComponent>());
             AddComponent(e, new PipeMapComponent { Map = map });
+            AddComponent(e, new ShipPowerComponent());
         }
 
         _scratch.Clear();
@@ -68,7 +70,11 @@ public sealed class PipeSystem : EntitySystem
                 PipeStress.Step(pipes.Map, air, _air.Settings, _patches.Rules, outside, step, part => _burst.Add(part));
             }
             for (pipes.HeatWaiting += deltaTime; pipes.HeatWaiting >= heatStep; pipes.HeatWaiting -= heatStep)
+            {
                 PipeHeat.Step(pipes.Map, blocks, Core.Blocks, air, patches, _air.Settings, _patches.Rules, outside, heatStep);
+                ref var power = ref e.Get<ShipPowerComponent>();
+                power.CouldMake = (float)HeatPower.Step(pipes.Map, power.Wanted, heatStep);
+            }
             foreach (var part in _burst) Break(e, part.Cell, part.Carries);
         }
     }

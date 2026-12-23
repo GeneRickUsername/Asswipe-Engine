@@ -1,5 +1,6 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Power;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Machines;
@@ -25,6 +26,7 @@ public sealed class MachineBoardSystem : EntitySystem
     private readonly List<(string Net, float Level, float Previous)> _changed = new();
     private readonly List<BoardPart> _fired = new();
     private static readonly QueryDescription Slots = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
+    private static readonly QueryDescription Cables = new QueryDescription().WithAll<PowerCableComponent, MachineIndicatorComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
     private float _pending;
@@ -59,6 +61,14 @@ public sealed class MachineBoardSystem : EntitySystem
             e.Get<MachineSlotComponent>().Remaining = slot.Remaining - Tick;
             if (!_inputs.TryGetValue(machine, out var levels)) _inputs[machine] = levels = new();
             levels[slot.Pin] = 1.2f;
+        });
+
+        // A power cable drives its net with what the ship can give.
+        Core.World.Query(in Cables, (ref PowerCableComponent cable, ref MachineIndicatorComponent fitted) =>
+        {
+            if (fitted.Machine == Entity.Null || string.IsNullOrEmpty(fitted.Net)) return;
+            if (!_inputs.TryGetValue(fitted.Machine, out var levels)) _inputs[fitted.Machine] = levels = new();
+            levels[fitted.Net] = MathF.Max(levels.GetValueOrDefault(fitted.Net), cable.Gives);
         });
 
         // A pulser drives its net while its pulse lasts.

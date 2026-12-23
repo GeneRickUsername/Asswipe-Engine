@@ -59,6 +59,17 @@ public sealed class RoomAirSystem : EntitySystem
     /// <summary>The room a world point is in, or null outside.</summary>
     public Room? RoomAt(Vector3 point) => At(point, (map, cell) => map.RoomAt(cell));
 
+    /// <summary>The grid with a room around a world point.</summary>
+    public Entity? GridAt(Vector3 point)
+    {
+        Entity? found = null;
+        Core.World.Query(in Placed, (Entity e, ref AirMapComponent zones, ref TransformComponent t) =>
+        {
+            if (found == null && zones.Map.RoomAt(BlockCell.At(BlockGridSystem.ToGrid(t, point))) != null) found = e;
+        });
+        return found;
+    }
+
     /// <summary>What 1 m^3 outside a grid holds.</summary>
     public GasMix Outside(in BlockAirComponent air) => Fill(1.0, air.OutsidePressure);
 
