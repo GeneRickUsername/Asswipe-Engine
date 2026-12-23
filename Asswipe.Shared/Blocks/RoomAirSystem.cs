@@ -60,6 +60,9 @@ public sealed class RoomAirSystem : EntitySystem
     /// <summary>What 1 m^3 outside a grid holds.</summary>
     public GasMix Outside(in BlockAirComponent air) => Fill(1.0, air.OutsidePressure);
 
+    /// <summary>What is outside a grid.</summary>
+    public Surroundings Around(in BlockAirComponent air) => new(Outside(air), air.SpaceTemperature);
+
     /// <summary>What a zone's air is like.</summary>
     public Air AirIn(AirZone zone) =>
         Atmosphere.Air.Of((float)zone.Pressure(Settings.StandardPressure), (float)zone.Gas.Temperature, zone.Gas.Litres.ToDictionary(g => g.Key, g => (float)g.Value));

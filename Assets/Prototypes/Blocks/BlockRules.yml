@@ -1,0 +1,16 @@
+# How all blocks take heat and pressure (Asswipe.Shared/Prototypes/Blocks/BlockRulesPrototype.cs). What one type holds is
+# in Blocks.yml.
+#   sharesHeatWithin  matching blocks share one temperature while they are this close (degrees)
+#   pipeHeat          W that pass for each degree between a block and 1 m2 of pipe running through it
+#   damagePerSecond   share of a whole block lost each second at twice the pressure it holds
+#   breaksAt          times that pressure at which it breaks at once
+#   strengthVaries    some blocks hold up to this share more, so a wall doesn't give way all at once
+#   tellStep          clients hear of a block's damage each time it lost another share this big
+- type: blockRules
+  id: Default
+  sharesHeatWithin: 2
+  pipeHeat: 10
+  damagePerSecond: 0.2
+  breaksAt: 3
+  strengthVaries: 0.2
+  tellStep: 0.1

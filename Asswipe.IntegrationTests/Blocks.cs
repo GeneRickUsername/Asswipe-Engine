@@ -22,6 +22,7 @@ internal static class Blocks
     public static RoomAirPrototype Air => Protos.Index<RoomAirPrototype>(RoomAirPrototype.DefaultId);
     private static readonly Lazy<SubstanceCatalog> Known = new(() => new SubstanceCatalog(Protos));
     public static SubstanceCatalog Substances => Known.Value;
+    public static BlockRulesPrototype Rules => Protos.Index<BlockRulesPrototype>(BlockRulesPrototype.DefaultId);
     public static BlockCatalog Catalog() => new(id => Protos.TryIndex<BlockPrototype>(id));
 
     /// <summary>Floors of rows ('#' = structure), lowest first.</summary>

@@ -10,6 +10,9 @@ namespace Asswipe.Shared.Pipes;
 /// </summary>
 public sealed class PipeNet
 {
+    /// <summary>kPa it takes to press water into no room at all, if it kept up: 1% too much is 22,000 kPa.</summary>
+    private const double Stiffness = 2.2e6;
+
     private readonly SubstanceCatalog _substances;
     private (int Gas, int Others) _settledAt = (-1, -1);
 
@@ -53,12 +56,16 @@ public sealed class PipeNet
     /// <summary>kJ in it, counted as in <see cref="GasMix.Heat"/>.</summary>
     public double Heat => Gas.Heat + Rest.Heat;
 
-    /// <summary>kPa. A net without any gas in it has none.</summary>
+    /// <summary>How whole (0..1) it is. Too much pressure wears it down until a part bursts.</summary>
+    public double Integrity { get; internal set; } = 1.0;
+
+    /// <summary>kPa. A net without any gas in it has none, until ice needs more room than there is.</summary>
     public double Pressure(double standardPressure) => PressureAfter(0.0, standardPressure);
 
     /// <summary>kPa once this many litres of liquid or solid have come in (or, negative, gone).</summary>
     internal double PressureAfter(double litresIn, double standardPressure) =>
-        Gas.Fills is > 0.0 and var gas ? gas / Math.Max(1e-6, Free - litresIn) * standardPressure : 0.0;
+        (Gas.Fills is > 0.0 and var gas ? gas / Math.Max(1e-6, Free - litresIn) * standardPressure : 0.0)
+        + Math.Max(0.0, (Rest.Total + litresIn) / Volume - 1.0) * Stiffness;
 
     /// <summary>Share (0..1) of the room inside that is solid.</summary>
     public double SolidShare => Litres(SubstanceState.Powder) / Volume;

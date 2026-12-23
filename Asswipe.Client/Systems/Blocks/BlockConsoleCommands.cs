@@ -2,14 +2,16 @@ using System.Numerics;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Context;
+using Arch.Core.Extensions;
 using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Blocks;
 
 namespace Asswipe.Client.Systems.Blocks;
 
 /// <summary>
-/// <c>block place &lt;id&gt;</c>, <c>block break</c>, <c>block door</c> work on the block the camera looks at; <c>block air</c>
+/// <c>block place &lt;id&gt;</c>, <c>block break</c>, <c>block door</c>, <c>block read</c> work on the block the camera looks at; <c>block air</c>
 /// reads the air it is in. Single player only: online, blocks and air belong to the server.
 /// </summary>
 public sealed class BlockConsoleCommands : EntitySystem
@@ -22,7 +24,7 @@ public sealed class BlockConsoleCommands : EntitySystem
     private const float Reach = 20f;
 
     public override void RegisterSystem() =>
-        _console.Commands.Register("block", "block [place <id>|break|door|air]", "Places or breaks the block you look at, opens or shuts a door block, or reads the air where you are.", Run);
+        _console.Commands.Register("block", "block [place <id>|break|door|read|air]", "Places or breaks the block you look at, opens or shuts a door block, reads its heat and damage, or reads the air where you are.", Run);
 
     private void Run(ConsoleContext ctx)
     {
@@ -54,8 +56,13 @@ public sealed class BlockConsoleCommands : EntitySystem
                 if (!_blocks.TryGrid(grid, out var blocks) || !_blocks.SetOpen(grid, cell, !blocks[cell].Open)) ctx.Error("That is not a door.");
                 else ctx.Success(blocks[cell].Open ? "Opened." : "Shut.");
                 return;
+            case "read":
+                if (!_blocks.TryGrid(grid, out var read) || !grid.Has<PatchMapComponent>() || grid.Get<PatchMapComponent>().Map.At(cell) is not { } patch) { ctx.Error("Nothing known of it."); return; }
+                double push = BlockStress.On(patch, grid.Get<AirMapComponent>().Map, _air.Around(grid.Get<BlockAirComponent>()), _air.Settings.StandardPressure);
+                ctx.Print($"{read.IdOf(read[cell])}: {patch.Temperature:0.0} C in a patch of {patch.Cells.Count}, {read.IntegrityAt(cell) * 100:0}% whole, {push:0} of {BlockStress.Holds(patch.Kind, patch.Temperature):0} kPa.");
+                return;
             default:
-                ctx.Error("block [place <id>|break|door|air]");
+                ctx.Error("block [place <id>|break|door|read|air]");
                 return;
         }
     }

@@ -59,5 +59,6 @@
   - type: Transform
     position: [0, 0, 0]
   - type: BlockAir
+    spaceTemperature: 15 # in sunlight, so it doesn't freeze while nothing heats it
   - type: AcousticSurface
     material: Metal

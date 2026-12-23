@@ -5,6 +5,9 @@ public static class BlockBoxes
 {
     private const int Size = BlockChunk.Size;
 
+    /// <summary>How dark a block is just before it breaks.</summary>
+    private const float Darkest = 0.35f;
+
     /// <summary>The chunk's boxes in the grid's coordinates, for drawing and collision.</summary>
     public static List<BlockShape.Box> Build(BlockGrid grid, BlockChunk chunk, BlockCatalog catalog)
     {
@@ -19,13 +22,16 @@ public static class BlockBoxes
             if (block.IsEmpty || done[x, y, z]) continue;
             var shape = catalog.ShapeOf(grid, block);
 
+            // A damaged block is a box of its own, darker the worse it is.
+            float whole = chunk.Integrity(x, y, z), light = Darkest + (1f - Darkest) * whole;
+
             int ex = x + 1, ey = y + 1, ez = z + 1;
             bool Same(int x0, int x1, int y0, int y1, int z0, int z1)
             {
                 for (int j = y0; j < y1; j++)
                 for (int k = z0; k < z1; k++)
                 for (int i = x0; i < x1; i++)
-                    if (done[i, j, k] || chunk[i, j, k] != block) return false;
+                    if (done[i, j, k] || chunk[i, j, k] != block || chunk.Integrity(i, j, k) != whole) return false;
                 return true;
             }
             if ((shape.JoinAxes & 1) != 0) while (ex < Size && Same(ex, ex + 1, y, ey, z, ez)) ex++;
@@ -38,7 +44,11 @@ public static class BlockBoxes
 
             var first = origin + new System.Numerics.Vector3(x, y, z);
             var last = origin + new System.Numerics.Vector3(ex - 1, ey - 1, ez - 1);
-            foreach (var box in shape.Boxes) boxes.Add(box with { Min = first + box.Min, Max = last + box.Max });
+            foreach (var box in shape.Boxes) boxes.Add(box with
+            {
+                Min = first + box.Min, Max = last + box.Max,
+                Color = new(box.Color.X * light, box.Color.Y * light, box.Color.Z * light, box.Color.W),
+            });
         }
         return boxes;
     }
