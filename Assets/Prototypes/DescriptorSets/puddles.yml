@@ -1,7 +1,7 @@
 - type: descriptorSet
   id: puddles
   bindings:
-    # Puddle SSBO (GpuPuddle), filled each frame by PuddleSystem
+    # Puddle SSBO (GpuPuddle), filled each frame by SpillViewSystem
     - binding: 0
       descriptorType: StorageBuffer
       count: 1

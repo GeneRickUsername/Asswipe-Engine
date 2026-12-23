@@ -19,7 +19,7 @@ public static class HeatTrade
         if (zone != null || air.Total > 0.0)
         {
             if (Math.Abs(temperature - air.Temperature) <= settings.EquallyWarm) return 0.0;
-            double thick = Math.Min(1.0, air.Total / ((zone?.Volume ?? 1.0) * GasMix.LitresPerCubicMetre));
+            double thick = Math.Min(1.0, air.Total / ((zone?.Room ?? 1.0) * GasMix.LitresPerCubicMetre));
             double lost = Warmth.Passed(settings.AirHeat / 1000.0 * thick * area, temperature, capacity,
                 air.Temperature, zone != null ? air.HeatCapacity : double.PositiveInfinity, seconds);
             zone?.Gas.Warm(lost);

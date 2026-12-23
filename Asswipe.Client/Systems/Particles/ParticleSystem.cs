@@ -1,6 +1,7 @@
 using System.Numerics;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Context;
+using Asswipe.Client.Systems.Spills;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
@@ -22,13 +23,13 @@ namespace Asswipe.Client.Systems.Particles;
 /// <item>Rain: streaks spawned in a box above the emitter or the camera. Each drop finds the ground under it once (one
 /// world raycast at spawn) and splashes there.</item>
 /// <item>Blood: droplets sprayed from a point with gravity and drag. Each carries some litres of blood: where it lands
-/// it pours them into a puddle (<see cref="PuddleSystem"/>) and is gone (with pooling off it leaves a stain that fades). Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
+/// it pours them into a puddle (<see cref="SpillSyncSystem"/>) and is gone (with pooling off it leaves a stain that fades). Hits (<see cref="CharacterHitEvent"/>) spray blood on their own; <see cref="EmitBlood"/> does it by hand.</item>
 /// </list>
 /// </summary>
 public sealed class ParticleSystem : EntitySystem
 {
     [Dependency] private ParticleRenderPass _renderPass = default!;
-    [Dependency] private PuddleSystem _puddles = default!;
+    [Dependency] private SpillSyncSystem _spills = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 900; // after cameras and transforms settle
@@ -38,6 +39,8 @@ public sealed class ParticleSystem : EntitySystem
     private const float Gravity = 9.81f;
     private const float RainStretch = 0.025f;   // a streak covers 25 ms of its fall
     private const float BloodStretch = 0.012f;
+    /// <summary>How far ahead a drop looks for a wall (s of flight), and how level a surface is no wall any more.</summary>
+    private const float WallSeconds = 0.4f, WallUp = 0.7f;
     private const float StainLifetime = 6f;
     // The liquid's g-buffer material (lit with the Liquid row of SurfaceLighting.yml).
     private const float DropRoughness = 0.08f;
@@ -69,8 +72,11 @@ public sealed class ParticleSystem : EntitySystem
         public float GroundY;   // dies (rain) or settles (blood) when it falls below this
         public bool OnGround;   // GroundY is real ground (a raycast hit), not a fallback under the void
         public Kind Kind;
-        public float Litres;    // fluid it carries: it pools there when it lands (PuddleSystem)
+        public float Litres;    // fluid it carries: it is spilled where it lands (SpillSyncSystem)
         public string? Fluid;
+        public Entity Source;   // the body it came out of
+        public bool HasWall;    // a wall in its way, seen when it left
+        public Vector3 WallPoint, WallNormal;
     }
 
     private readonly Particle[] _particles = new Particle[MaxParticles];
@@ -146,7 +152,7 @@ public sealed class ParticleSystem : EntitySystem
     /// <paramref name="litres"/> is the blood they carry between them, pooled where they land (negative:
     /// <see cref="SprayDropLitres"/> each); <paramref name="fluid"/> is what it pools as.
     /// </summary>
-    public void EmitBlood(Vector3 point, Vector3 direction, float amount, float speed = 3.2f, float litres = -1f, string fluid = VenousBlood)
+    public void EmitBlood(Vector3 point, Vector3 direction, float amount, float speed = 3.2f, float litres = -1f, string fluid = VenousBlood, Entity source = default)
     {
         int count = (int)Math.Clamp(6f + amount * 1.5f, 4f, 160f);
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
@@ -162,9 +168,10 @@ public sealed class ParticleSystem : EntitySystem
             Vector3 d = i % 5 == 0 ? -dir : dir;
             d = Vector3.Normalize(d + RandomInSphere() * 0.55f + new Vector3(0f, 0.35f, 0f));
             float s = speed * (0.35f + _rng.NextSingle() * 0.9f);
-            Spawn(new Particle
+            SpawnDrop(new Particle
             {
                 Kind = Kind.Blood,
+                Source = source,
                 Position = point + RandomInSphere() * 0.03f,
                 Velocity = d * s,
                 Color = baseColor * new Vector4(0.8f + _rng.NextSingle() * 0.4f, 1f, 1f, 1f),
@@ -183,16 +190,17 @@ public sealed class ParticleSystem : EntitySystem
     /// <paramref name="direction"/> at about <paramref name="speed"/> m/s (no back-spatter), so it arcs out and falls.
     /// Each drop carries <paramref name="litresPerDrop"/> of oxygenated blood to pool where it lands.
     /// </summary>
-    public void EmitBloodJet(Vector3 point, Vector3 direction, int count, float speed, float spread = 0.08f, float litresPerDrop = 0.0005f)
+    public void EmitBloodJet(Vector3 point, Vector3 direction, int count, float speed, float spread = 0.08f, float litresPerDrop = 0.0005f, Entity source = default)
     {
         Vector3 dir = direction.LengthSquared() > 1e-6f ? Vector3.Normalize(direction) : Vector3.UnitY;
         float ground = GroundBelow(point, point.Y - 3f, out bool onGround);
         for (int i = 0; i < count; i++)
         {
             Vector3 d = Vector3.Normalize(dir + RandomInSphere() * spread);
-            Spawn(new Particle
+            SpawnDrop(new Particle
             {
                 Kind = Kind.Blood,
+                Source = source,
                 Position = point + RandomInSphere() * 0.006f,
                 Velocity = d * speed * (0.85f + _rng.NextSingle() * 0.3f),
                 Color = DefaultBloodColor * new Vector4(0.9f + _rng.NextSingle() * 0.3f, 1f, 1f, 1f),
@@ -211,7 +219,7 @@ public sealed class ParticleSystem : EntitySystem
     {
         if (!BloodOnHit || ev.Damage <= 0f || (ev.Flags & HitFlags.Blocked) != 0) return;
         float amount = (ev.Flags & HitFlags.Glancing) != 0 ? ev.Damage * 0.3f : ev.Damage;
-        EmitBlood(ev.Point.ToFloat(), ev.Direction, amount);
+        EmitBlood(ev.Point.ToFloat(), ev.Direction, amount, source: ev.Target);
     }
 
     private void RunEmitters(float dt, Vector3 camera)
@@ -294,6 +302,19 @@ public sealed class ParticleSystem : EntitySystem
         }
     }
 
+    /// <summary>A drop that a wall may stop: the first one straight ahead, as far as it gets before it falls much.</summary>
+    private void SpawnDrop(Particle p)
+    {
+        float speed = p.Velocity.Length();
+        if (speed > 1e-3f && Core.WorldQuery is { } world && world.RaycastWorld(p.Position, p.Velocity / speed, speed * WallSeconds, out var hit) && MathF.Abs(hit.Normal.Y) < WallUp)
+        {
+            p.HasWall = true;
+            p.WallPoint = p.Position + p.Velocity / speed * hit.Distance;
+            p.WallNormal = hit.Normal;
+        }
+        Spawn(p);
+    }
+
     private void Spawn(in Particle p)
     {
         if (_count >= MaxParticles) return; // full: drop new ones rather than pop live ones
@@ -336,12 +357,19 @@ public sealed class ParticleSystem : EntitySystem
                     p.Velocity.Y -= Gravity * dt;
                     p.Velocity *= MathF.Max(0f, 1f - 0.6f * dt); // air drag
                     p.Position += p.Velocity * dt;
+                    if (p.HasWall && p.Position.Y > p.GroundY && Vector3.Dot(p.Position - p.WallPoint, p.WallNormal) is <= 0f and var through)
+                    {
+                        if (Pooling && p.Litres > 0f && p.Fluid != null) _spills.Landed(p.Position - p.WallNormal * through, p.WallNormal, p.Fluid, p.Litres, p.Source);
+                        DropsPooled++;
+                        Kill(i);
+                        continue;
+                    }
                     if (p.Position.Y <= p.GroundY)
                     {
                         // Pool what it carries and vanish: the puddle shows it from here on.
                         if (Pooling && p.OnGround && p.Litres > 0f && p.Fluid != null)
                         {
-                            _puddles.Deposit(new Vector3(p.Position.X, p.GroundY, p.Position.Z), p.Fluid, p.Litres);
+                            _spills.Landed(new Vector3(p.Position.X, p.GroundY, p.Position.Z), Vector3.UnitY, p.Fluid, p.Litres, p.Source);
                             DropsPooled++;
                             Kill(i);
                             continue;

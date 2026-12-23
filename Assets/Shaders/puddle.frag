@@ -4,6 +4,7 @@ struct Puddle {
     vec4 centerRadius;
     vec4 color;
     vec4 params;
+    vec4 normal;       // xyz away from the surface
 };
 
 layout(std430, set = 0, binding = 0) readonly buffer PuddleBuffer {
@@ -37,6 +38,12 @@ float field(vec2 uv, vec2 seed) {
     return body + ((broad - 0.5) + (fine - 0.5) * 0.35) * WOBBLE * smoothstep(0.0, 0.5, body + 0.2);
 }
 
+// Two directions along the surface; on a level floor they are X and Z.
+void plane(vec3 n, out vec3 u, out vec3 v) {
+    u = normalize(cross(n, abs(n.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(-1.0, 0.0, 0.0)));
+    v = cross(u, n);
+}
+
 void main() {
     Puddle p = puddles[v_Index];
     vec2 seed = p.params.xy;
@@ -54,7 +61,9 @@ void main() {
     float fx = field(v_Uv + vec2(texel.x * 2.0, 0.0), seed) - field(v_Uv - vec2(texel.x * 2.0, 0.0), seed);
     float fz = field(v_Uv + vec2(0.0, texel.y * 2.0), seed) - field(v_Uv - vec2(0.0, texel.y * 2.0), seed);
     float rim = 1.0 - depth;
-    vec3 N = normalize(vec3(-fx * 6.0 * rim, 1.0, -fz * 6.0 * rim));
+    vec3 u, v;
+    plane(p.normal.xyz, u, v);
+    vec3 N = normalize(p.normal.xyz - (u * fx + v * fz) * 6.0 * rim);
 
     // The material switches to liquid where the puddle is solid (IDs do not blend).
     float solid = step(0.5, cover) * step(0.25, p.color.a);

@@ -196,7 +196,7 @@ public sealed class WoundBleedSystem : EntitySystem
         speed *= 1f - PressedJetSlow * press; // squirts out between the fingers
         int count = Math.Min(40, (int)w.JetPending);
         w.JetPending -= count;
-        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed, 0.08f + 0.45f * press, 1f / MathF.Max(1f, JetDropsPerLitre));
+        _particles.EmitBloodJet(point, Vector3.Normalize(outDir + new Vector3(0f, 0.15f, 0f)), count, speed, 0.08f + 0.45f * press, 1f / MathF.Max(1f, JetDropsPerLitre), w.Target);
         JetDrops += count;
         LastJetSpeed = speed;
     }
@@ -259,7 +259,7 @@ public sealed class WoundBleedSystem : EntitySystem
                 Vector3 local = w.Local + w.CutLocal * t;
                 Vector3 point = Vector3D.Transform(new Vector3D<double>(local.X, local.Y, local.Z), world).ToFloat();
                 // A drip of a circulation's bleed carries its share of the litres lost; a wound without one, a nominal drip.
-                _particles.EmitBlood(point, drip, 0f, DripSpeed, w.Bleed != null ? 1f / MathF.Max(1f, DripsPerLitre) : -1f); // a few droplets per drip
+                _particles.EmitBlood(point, drip, 0f, DripSpeed, w.Bleed != null ? 1f / MathF.Max(1f, DripsPerLitre) : -1f, source: w.Target); // a few droplets per drip
                 Drips++;
                 LastDrip = point;
             }

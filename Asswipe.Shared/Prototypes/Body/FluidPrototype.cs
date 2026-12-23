@@ -34,6 +34,9 @@ public sealed class FluidPrototype : IPrototype
     public StateChange? Freezes;
     public StateChange? Boils;
 
+    /// <summary>A liquid that dries into the vapor of another one (blood into water vapor). Null: into what it boils into.</summary>
+    public DriesInto? Dries;
+
     /// <summary>A gas: litres of it that a litre of blood takes up from air holding it at normal pressure (101 kPa).</summary>
     public float Solubility;
 

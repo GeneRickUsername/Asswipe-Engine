@@ -1,0 +1,284 @@
+using System.Numerics;
+using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Prototypes.Spills;
+using Asswipe.Shared.Substances;
+
+namespace Asswipe.Shared.Spills;
+
+/// <summary>
+/// Everything spilled in one grid, or in the open world, in <see cref="SpillPatch"/>es of 1 m cells. Liquid falls first, then
+/// covers the floor with a film, then flows to lower neighbors, then rises into the cell above. Nothing is lost on the way.
+/// </summary>
+public sealed class SpillMap
+{
+    public const double LitresPerCell = 1000.0;
+    /// <summary>Fewer litres than this are as good as none.</summary>
+    public const double Least = 1e-6;
+    private static readonly BlockSide[] Around = [BlockSide.West, BlockSide.East, BlockSide.North, BlockSide.South];
+
+    private readonly SubstanceCatalog _substances;
+    private readonly Func<string, FluidPrototype?> _kinds;
+    private readonly Dictionary<BlockCell, List<SpillPatch>> _cells = new();
+    private readonly Dictionary<int, SpillPatch> _patches = new();
+    private readonly List<int> _gone = new();
+    private readonly List<(SpillPatch From, BlockCell To, double Litres)> _flows = new();
+    private int _nextId = 1;
+
+    public SpillMap(ISpillGround ground, SubstanceCatalog substances, SpillRulesPrototype rules, Func<string, FluidPrototype?> kinds) =>
+        (Ground, _substances, Rules, _kinds) = (ground, substances, rules, kinds);
+
+    public ISpillGround Ground { get; }
+    public SpillRulesPrototype Rules { get; }
+    public IReadOnlyCollection<SpillPatch> Patches => _patches.Values;
+    public IReadOnlyList<SpillPatch> At(BlockCell cell) => _cells.TryGetValue(cell, out var list) ? list : [];
+    public double Total => _patches.Values.Sum(p => p.Holds.Total);
+    /// <summary>Litres that fell out of the map.</summary>
+    public double Lost { get; private set; }
+
+    // ------------------------------------------------------------------ what a patch is like
+
+    public bool IsLiquid(string id) => _substances.StateOf(id) == SubstanceState.Liquid;
+
+    public double Liquid(SpillPatch patch)
+    {
+        double sum = 0.0;
+        foreach (var (id, litres) in patch.Holds.Litres) if (IsLiquid(id)) sum += litres;
+        return sum;
+    }
+
+    /// <summary>Litres of its liquids that a square metre of floor holds as a film.</summary>
+    public double Film(SpillPatch patch)
+    {
+        double liquid = 0.0, film = 0.0;
+        foreach (var (id, litres) in patch.Holds.Litres)
+        {
+            if (!IsLiquid(id)) continue;
+            liquid += litres;
+            film += litres * (_kinds(id)?.FilmThickness ?? new FluidPrototype().FilmThickness);
+        }
+        return liquid > 0.0 ? film / liquid * LitresPerCell : 0.0;
+    }
+
+    public bool Lies(SpillPatch patch) => patch.Normal.Y >= Rules.FloorAt;
+
+    private double Holds(SpillPatch patch) => patch.Afloat ? 0.0 : Film(patch) * (Lies(patch) ? 1.0 : patch.Normal.Y <= -Rules.FloorAt ? Rules.CeilingHolds : Rules.WallHolds);
+
+    private SpillPatch? Lying(BlockCell cell)
+    {
+        SpillPatch? lowest = null;
+        foreach (var p in At(cell)) if (Lies(p) && (lowest == null || p.At.Y < lowest.At.Y)) lowest = p;
+        return lowest;
+    }
+
+    /// <summary>Litres that still fit over a patch in its cell.</summary>
+    private static double Free(SpillPatch patch) => (1.0 - patch.At.Y) * LitresPerCell - patch.Holds.Total;
+
+    private bool Full(BlockCell cell) => Lying(cell) is { } p && Free(p) <= Rules.Settled;
+
+    /// <summary>What liquid in a cell rests on (0..1 m): its floor, or the liquid that fills the cell below. Null: nothing.</summary>
+    private float? Support(BlockCell cell) => Ground.Floor(cell) ?? (Full(cell.Next(BlockSide.Down)) ? 0f : null);
+
+    /// <summary>The liquid that rests on this one.</summary>
+    private SpillPatch? OnTop(SpillPatch patch) =>
+        Ground.Open(patch.Cell, BlockSide.Up) && Lying(patch.Cell.Next(BlockSide.Up)) is { Afloat: true } above ? above : null;
+
+    /// <summary>How high the liquid stands there, counting what rests on top of it (m).</summary>
+    public double Level(SpillPatch patch)
+    {
+        while (OnTop(patch) is { } above) patch = above;
+        return patch.Cell.Y + patch.At.Y + patch.Holds.Total / LitresPerCell;
+    }
+
+    /// <summary>What a point is under, or null when it is not under liquid.</summary>
+    public SpillPatch? Over(Vector3 point) => Lying(BlockCell.At(point)) is { } p && Liquid(p) > 0.0 && Level(p) > point.Y ? p : null;
+
+    // ------------------------------------------------------------------ adding and taking
+
+    /// <summary>Puts something on a surface. <paramref name="at"/> is from the cell's corner.</summary>
+    public SpillPatch? Add(BlockCell cell, Vector3 at, Vector3 normal, GasMix litres) => Put(cell, at, normal, litres, afloat: false);
+
+    private SpillPatch? Put(BlockCell cell, Vector3 at, Vector3 normal, GasMix litres, bool afloat)
+    {
+        if (litres.Total <= 0.0) return null;
+        at = Vector3.Clamp(at, Vector3.Zero, Vector3.One);
+        if (!_cells.TryGetValue(cell, out var list)) _cells[cell] = list = new();
+        float alike = MathF.Cos(Rules.MergeAngle * MathF.PI / 180f);
+        var into = list.Find(p => Vector3.Dot(p.Normal, normal) >= alike && MathF.Abs(Vector3.Dot(p.At - at, normal)) <= Rules.MergeDistance);
+        if (into == null)
+        {
+            into = new SpillPatch(_nextId++, cell, at, normal, new GasMix(_substances, litres.Temperature), afloat);
+            list.Add(into);
+            _patches[into.Id] = into;
+        }
+        else into.At = Vector3.Lerp(into.At, at with { Y = Lies(into) ? into.At.Y : at.Y }, (float)(litres.Total / (into.Holds.Total + litres.Total)));
+        into.Holds.Add(litres);
+        Wake(cell);
+        return into;
+    }
+
+    /// <summary>Lets something fall in a cell until a floor or liquid stops it. Null: it fell out of the map.</summary>
+    public SpillPatch? Drop(BlockCell cell, Vector3 at, GasMix litres)
+    {
+        for (int fallen = 0; fallen <= Rules.MostFall; fallen++, cell = cell.Next(BlockSide.Down))
+            if (Support(cell) is { } floor) return Put(cell, at with { Y = floor }, Vector3.UnitY, litres, afloat: Ground.Floor(cell) == null);
+        Lost += litres.Total;
+        return null;
+    }
+
+    /// <summary>Call after a patch's contents changed.</summary>
+    public void Touch(SpillPatch patch)
+    {
+        Wake(patch.Cell);
+        if (patch.Holds.Total <= Least) Remove(patch);
+    }
+
+    private void Remove(SpillPatch patch)
+    {
+        if (!_patches.Remove(patch.Id)) return;
+        _gone.Add(patch.Id);
+        _cells[patch.Cell].Remove(patch);
+        if (_cells[patch.Cell].Count == 0) _cells.Remove(patch.Cell);
+    }
+
+    private void Wake(BlockCell cell)
+    {
+        foreach (var p in At(cell)) p.Awake = true;
+        for (int s = 0; s < BlockSides.Count; s++) foreach (var p in At(cell.Next((BlockSide)s))) p.Awake = true;
+    }
+
+    /// <summary>Call after the ground changed: what lost its surface falls, and a new block pushes liquid out.</summary>
+    public void Changed(BlockCell cell)
+    {
+        var loose = At(cell).ToList();
+        for (int s = 0; s < BlockSides.Count; s++) loose.AddRange(At(cell.Next((BlockSide)s)));
+        Wake(cell);
+        foreach (var patch in loose)
+        {
+            bool buried = Ground.Floor(patch.Cell) != null && Enumerable.Range(0, BlockSides.Count).All(s => !Ground.Open(patch.Cell, (BlockSide)s));
+            if (!buried && (patch.Afloat || !Ground.Open(patch.Cell, patch.Against))) continue;
+            Remove(patch);
+            var to = buried ? Beside(patch.Cell) : patch.Cell;
+            Drop(to, patch.At, patch.Holds);
+        }
+
+        // Out of a closed cell it goes to one that still has room, up if there is none at the side.
+        BlockCell Beside(BlockCell from)
+        {
+            foreach (var side in Around.Append(BlockSide.Up).Append(BlockSide.Down))
+                if (Enumerable.Range(0, BlockSides.Count).Any(s => Ground.Open(from.Next(side), (BlockSide)s))) return from.Next(side);
+            return from;
+        }
+    }
+
+    // ------------------------------------------------------------------ flowing
+
+    /// <summary>One step of flowing. Returns whether anything moved.</summary>
+    public bool Step()
+    {
+        _flows.Clear();
+        var awake = _patches.Values.Where(p => p.Awake).ToList();
+        foreach (var patch in awake)
+        {
+            patch.Awake = false;
+            if (Lies(patch)) Plan(patch);
+        }
+        bool moved = false;
+        foreach (var (from, to, litres) in _flows)
+        {
+            var taken = TakeLiquid(from, litres);
+            Wake(from.Cell);
+            Vector3 toward = to.Center - from.Cell.Center; // it comes in over the side they share
+            Drop(to, new Vector3(0.5f, 0f, 0.5f) - toward * 0.3f, taken);
+            moved = true;
+        }
+        foreach (var patch in awake)
+        {
+            if (!_patches.ContainsKey(patch.Id)) continue;
+            moved |= Lies(patch) ? Rise(patch) : RunDown(patch);
+            if (patch.Holds.Total <= Least) Remove(patch);
+        }
+        return moved;
+    }
+
+    private void Plan(SpillPatch patch)
+    {
+        double spare = Liquid(patch) - Holds(patch);
+        if (spare <= Least) return;
+        if (patch.Afloat && Ground.Floor(patch.Cell) == null && Lying(patch.Cell.Next(BlockSide.Down)) is var below)
+        {
+            // Down first: into what the cell below has room for.
+            double room = below == null ? LitresPerCell : Free(below);
+            if (room > Rules.Settled)
+            {
+                _flows.Add((patch, patch.Cell.Next(BlockSide.Down), Math.Min(room, spare)));
+                patch.Awake = true;
+                return;
+            }
+        }
+        double level = Level(patch), all = 0.0;
+        bool covered = OnTop(patch) != null;
+        int first = _flows.Count;
+        foreach (var side in Around)
+        {
+            if (!Ground.Open(patch.Cell, side)) continue;
+            var to = patch.Cell.Next(side);
+            if (covered && Full(to)) continue; // what is on top evens out by itself
+            double there = Support(to) is not { } floor ? to.Y - 1.0 : Lying(to) is { } other ? Level(other) : to.Y + floor;
+            double wants = (level - there) * LitresPerCell;
+            if (wants <= Rules.Settled) continue;
+            wants *= Rules.Spread;
+            _flows.Add((patch, to, wants));
+            all += wants;
+        }
+        if (all <= spare) return;
+        for (int i = first; i < _flows.Count; i++) _flows[i] = _flows[i] with { Litres = _flows[i].Litres * spare / all };
+    }
+
+    /// <summary>What a cell has no room for goes into the one above.</summary>
+    private bool Rise(SpillPatch patch)
+    {
+        double over = -Free(patch);
+        if (over <= Rules.Settled || !Ground.Open(patch.Cell, BlockSide.Up)) return false;
+        var up = patch.Cell.Next(BlockSide.Up);
+        Put(up, patch.At with { Y = Ground.Floor(up) ?? 0f }, Vector3.UnitY, TakeLiquid(patch, over), afloat: Ground.Floor(up) == null);
+        return true;
+    }
+
+    /// <summary>What a wall or a ceiling can't hold.</summary>
+    private bool RunDown(SpillPatch patch)
+    {
+        double over = Liquid(patch) - Holds(patch);
+        if (over <= Least) return false;
+        Drop(patch.Cell, patch.At, TakeLiquid(patch, over));
+        return true;
+    }
+
+    /// <summary>Takes litres of liquid out, of each kind in proportion. Powder stays.</summary>
+    public GasMix TakeLiquid(SpillPatch patch, double litres)
+    {
+        var taken = new GasMix(_substances, patch.Holds.Temperature);
+        double share = Liquid(patch) is > 0.0 and var all ? Math.Min(1.0, litres / all) : 0.0;
+        foreach (string id in patch.Holds.Litres.Keys.Where(IsLiquid).ToArray())
+            taken.Add(id, -patch.Holds.Add(id, share >= 1.0 ? double.NegativeInfinity : -patch.Holds[id] * share));
+        return taken;
+    }
+
+    // ------------------------------------------------------------------ telling clients
+
+    /// <summary>What changed enough since the last call, and the ids of patches that are gone.</summary>
+    public (List<SpillPatch> Changed, List<int> Gone) TakeChanges()
+    {
+        var changed = new List<SpillPatch>();
+        foreach (var p in _patches.Values)
+        {
+            double now = p.Holds.Total;
+            if (p.Told.Kinds == p.Holds.KindsVersion && Math.Abs(now - p.Told.Litres) <= Rules.TellShare * Math.Max(now, p.Told.Litres)) continue;
+            p.Told = (now, p.Holds.KindsVersion);
+            changed.Add(p);
+        }
+        var gone = _gone.ToList();
+        _gone.Clear();
+        return (changed, gone);
+    }
+}

@@ -1,0 +1,29 @@
+# How everything that is spilled moves and dries (Asswipe.Shared/Prototypes/Spills/SpillRulesPrototype.cs). How thick a
+# fluid lies (filmThickness) and what it leaves behind (dries) is in Body/Fluids.yml.
+#   spread        share of the difference in height that flows to each lower neighbor in one step (at most 0.2)
+#   wallHolds     share of a floor's film that stays on a wall; the rest runs down
+#   drySpeed      how fast puddles dry: 400 is about 5 minutes for a film of water in normal dry air
+#   outdoorDamp   how damp the air outside is already (0..1)
+#   warmSeconds   how fast a puddle takes on the temperature of what it lies on
+#   tellShare     clients hear of a puddle again once its volume changed by this share
+#   reportReach   how far (m) from a body its blood can land
+#   bodyRefill    litres a second a body can make again: a client can't report more blood than that and what the body held
+- type: spillRules
+  id: Default
+  flowSeconds: 0.1
+  drySeconds: 1
+  spread: 0.2
+  settled: 0.05
+  wallHolds: 0.2
+  ceilingHolds: 0.05
+  mergeAngle: 30
+  mergeDistance: 0.05
+  mostFall: 64
+  drySpeed: 400
+  leastPressure: 1
+  outdoorDamp: 0.5
+  warmSeconds: 20
+  tellSeconds: 0.25
+  tellShare: 0.1
+  reportReach: 12
+  bodyRefill: 0.01

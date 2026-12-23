@@ -39,7 +39,7 @@ public static class PipeFlow
             var zone = air.ZoneAt(cell);
             if (net.Free <= Brim || opening.EqualAt == (net.Gas.Version, zone?.Gas.Version ?? 0)) continue;
             double area = opening.Vent ? kind.VentArea : kind.LeakArea;
-            if (!AirFlow.Exchange(net.Gas, net.Free / GasMix.LitresPerCubicMetre, zone?.Gas, zone?.Volume ?? 0.0, outside, area, seconds, 1.0, settings))
+            if (!AirFlow.Exchange(net.Gas, net.Free / GasMix.LitresPerCubicMetre, zone?.Gas, zone?.Room ?? 0.0, outside, area, seconds, 1.0, settings))
                 opening.EqualAt = (net.Gas.Version, zone?.Gas.Version ?? 0);
             else net.EvenOut();
         }
