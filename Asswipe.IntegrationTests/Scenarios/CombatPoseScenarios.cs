@@ -93,8 +93,8 @@ public static class CombatPoseScenarios
         if (rest == null || fist == null || !bones.ContainsKey("head")) yield break;
         bool wallCfg = p.Has<WallRunPoseConfigComponent>() && p.Has<WallRunPoseStateComponent>();
         var wc = wallCfg ? p.Get<WallRunPoseConfigComponent>() : default;
-        Report.Check("wallrun.config", wallCfg && wc.SideLean > 0f && wc.Stride > 0f && wc.FootDrop > 0f,
-            $"components {wallCfg}, side lean {wc.SideLean}, stride {wc.Stride}, foot drop {wc.FootDrop}");
+        Report.Check("wallrun.config", wallCfg && wc.SidePush > 0f && wc.Stride > 0f && wc.FootDrop > 0f,
+            $"components {wallCfg}, side push {wc.SidePush}, stride {wc.Stride}, foot drop {wc.FootDrop}");
         bool defCfg = p.Has<DefensePoseConfigComponent>();
         var dc = defCfg ? p.Get<DefensePoseConfigComponent>() : default;
         Report.Check("defense.config", defCfg && dc.ForearmHandRise > 0f && dc.ShinFootDrop > 0f && dc.HandLeftBone == "hand.L",

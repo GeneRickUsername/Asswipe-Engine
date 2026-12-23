@@ -57,9 +57,19 @@ public struct CombatMovementComponent : IComponent
     public float FacingTurnRate;
     /// <summary>Ground speed (m/s) below which the facing holds still instead of chasing a tiny velocity.</summary>
     public float FacingMinSpeed;
-    /// <summary>Acceleration tilt: degrees of lean per m/s^2 of horizontal acceleration, and the most it leans.</summary>
-    public float TiltPerAcceleration;
+    /// <summary>The most the body leans (degrees). The lean itself is atan(acceleration / <see cref="Gravity"/>): the body
+    /// lines up with the push of the feet.</summary>
     public float MaxTilt;
+    /// <summary>Out of a fight (<see cref="VelocityFacing"/>, on the ground): the push of the feet (m/s^2) to speed up or
+    /// turn, and to brake. In a fight <see cref="Acceleration"/> and <see cref="Deceleration"/> are used, at once.</summary>
+    public float PushAccel;
+    public float BrakeAccel;
+    /// <summary>Share (0..1) of that push that starts at once; the rest grows as the body tips into it. Raise it toward 1
+    /// if the controls feel late.</summary>
+    public float InstantPush;
+    /// <summary>The most the feet can push, as a share of the weight on them (friction): low gravity and slick ground give
+    /// slow starts and wide turns.</summary>
+    public float Grip;
     /// <summary>Tilt spring: natural frequency (Hz) and damping ratio (below 1 it rocks back a little after a stop).</summary>
     public float TiltFrequency;
     public float TiltDamping;
@@ -206,6 +216,8 @@ public struct CombatMovementComponent : IComponent
     /// step; above ~0.55 the body faces the wall (<see cref="WallIsFront"/>).
     /// </summary>
     [YamlIgnore] public float WallVertical;
+    /// <summary>How much the wall run still holds the body up (1 at speed, 0 run out): the wall's push fades with it.</summary>
+    [YamlIgnore] public float WallHold;
     /// <summary>Off a wall run that ran out of momentum: the body keeps the facing it had on the wall (it does not swing
     /// round to its velocity) until it lands, catches a ledge or runs again.</summary>
     [YamlIgnore] public bool HoldFacing;
@@ -354,10 +366,14 @@ public struct CombatMovementComponent : IComponent
     [YamlIgnore] public float GetUpStanding;
     /// <summary>
     /// Acceleration tilt (degrees) in the body's frame: X leans forward (+) / back, Y leans to the body's left (+) / right.
-    /// A spring toward <see cref="TiltPerAcceleration"/> x the horizontal acceleration, so it is reactive and settles.
+    /// A spring toward atan(horizontal acceleration / gravity), so it is reactive and settles.
     /// </summary>
     [YamlIgnore] public Vector2 Tilt;
     [YamlIgnore] public Vector2 TiltVelocity;
+    /// <summary>This step's push of the feet (world, m/s^2), when the movement knows it: the body leans into it as it is
+    /// asked for, before the velocity has changed. Without it the lean reads the measured acceleration.</summary>
+    [YamlIgnore] public Vector3 GroundPush;
+    [YamlIgnore] public bool HasGroundPush;
     /// <summary>Last step's horizontal velocity (the tilt's acceleration is its change).</summary>
     [YamlIgnore] public Vector3 LastGroundVelocity;
     /// <summary>
@@ -401,7 +417,7 @@ public struct CombatMovementComponent : IComponent
         RollMinSpeed = 3.0f; RollMaxSpeed = 7.5f; RollFriction = 1.5f; RollContinueSpeed = 4.5f; RollRadius = 0.45f; RollExitWindow = 18f; Mass = 75f;
         RollRunSpeed = 2.6f; FlipTime = 0.9f; FlipAirControl = 6f; QuickGetUpDelay = 0.9f; FlipAnticipation = 1.7f; RollEase = 0.6f;
         VelocityFacing = false; FacingTurnRate = 720f; FacingMinSpeed = 0.35f;
-        TiltPerAcceleration = 1.6f; MaxTilt = 18f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
+        MaxTilt = 35f; PushAccel = 10f; BrakeAccel = 10f; InstantPush = 0.6f; Grip = 1f; TiltFrequency = 2.4f; TiltDamping = 0.6f;
         CrouchFrequency = 3.2f; CrouchDamping = 0.55f; LandingCompression = 3.5f; LandingPulseTime = 0f;
         WallRunMinSpeed = 3.5f; WallRunFriction = 1.3f; WallRunGravityScale = 0.15f;
         WallJumpOutSpeed = 5.5f; WallJumpUpSpeed = 5f; WallClimbSpeed = 6f;

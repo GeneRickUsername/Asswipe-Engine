@@ -26,7 +26,7 @@ public sealed class CombatMovementRulesTests
 
     private static float TiltAfterBraking(bool inCombat)
     {
-        var move = new CombatMovementComponent { TiltPerAcceleration = 1.6f, MaxTilt = 18f, TiltFrequency = 2.4f, TiltDamping = 0.6f, Grounded = true, InCombat = inCombat };
+        var move = new CombatMovementComponent { Gravity = 18f, MaxTilt = 35f, TiltFrequency = 2.4f, TiltDamping = 0.6f, Grounded = true, InCombat = inCombat };
         // Running at 5 m/s, then stopping hard over a few frames: a big deceleration.
         move.LastGroundVelocity = new Vector3(0f, 0f, 5f);
         float worst = 0f;

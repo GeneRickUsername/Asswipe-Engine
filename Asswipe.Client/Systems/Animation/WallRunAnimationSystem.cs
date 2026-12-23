@@ -14,8 +14,8 @@ using Silk.NET.Maths;
 namespace Asswipe.Client.Systems.Animation;
 
 /// <summary>
-/// Running on a wall: the body leans out from the wall about the hips (back from it going up), turns in the wall plane to
-/// point the pelvis up or down the run, and the feet are IK on the face, a surveyor wheel in the run's direction. The hands
+/// Running on a wall: the body leans out from the wall about the hips (back from it going up) as far as the wall's push asks,
+/// and the feet are IK on the face, a surveyor wheel in the run's direction. The hands
 /// keep the run key's pump unless the key would put one into the wall.
 ///
 /// <para>Split out of ManeuverAnimationSystem, which still calls these at the same points of its overlay and IK-overrides
@@ -24,8 +24,6 @@ namespace Asswipe.Client.Systems.Animation;
 /// </summary>
 public sealed class WallRunAnimationSystem : EntitySystem
 {
-    /// <summary>Last frame's in-plane turn of the body toward the run direction (degrees, + = up) (tests, debug).</summary>
-    public float LastWallPitch { get; private set; }
     /// <summary>Last frame's wall-run blend weight (tests, debug).</summary>
     public float LastWallWeight { get; private set; }
     /// <summary>Last frame's wall-run lean off the wall (degrees, the player) (tests, debug).</summary>
@@ -39,9 +37,6 @@ public sealed class WallRunAnimationSystem : EntitySystem
 
     /// <summary>True while the rig owes a wall-run lean (on the wall, or easing off it).</summary>
     public bool IsLeaning(Entity rig) => Has(rig) && rig.Get<WallRunPoseStateComponent>().LeanActive;
-
-    /// <summary>True while the rig holds an in-plane pitch (on the wall, or until the feet land).</summary>
-    public bool IsPitched(Entity rig) => Has(rig) && rig.Get<WallRunPoseStateComponent>().PitchActive;
 
     private float HipHeight(Entity rig, in WallRunPoseConfigComponent cfg, Dictionary<string, BonePoseSample> working) =>
         SkeletonHierarchy.BoneMap(rig).TryGetValue(cfg.HipsBone, out var hips)
@@ -65,6 +60,10 @@ public sealed class WallRunAnimationSystem : EntitySystem
         if (!st.LeanActive)
         {
             st.LeanActive = true; st.Weight = 0f; st.Velocity = 0f; st.Normal = move.WallNormal; st.Distance = cfg.FallbackFaceDistance;
+            st.BothFeetOn = false;
+            // The foot on the wall's side steps on first (head-on: the left).
+            Vector3 left = rig.Has<TransformComponent>() ? Vector3.Transform(Vector3.UnitX, rig.Get<TransformComponent>().Rotation) : Vector3.UnitX;
+            st.LeadRight = Vector3.Dot(move.WallNormal, left) > 0.2f;
         }
         float w = st.Weight, v = st.Velocity;
         if (on) SpringDamper.Step(ref w, ref v, 1f, cfg.LeanFrequency, cfg.LeanDamping, MathF.Max(0f, dt));
@@ -88,13 +87,16 @@ public sealed class WallRunAnimationSystem : EntitySystem
             if (move.PlayerControlled) LastWallLean = 0f;
             return 0f;
         }
+        if (w >= 0.99f) st.BothFeetOn = true;
         st.Weight = w; st.Velocity = v; st.Normal = normal; st.Distance = distance;
         return w;
     }
 
     /// <summary>
-    /// The wall-run body: leaned out from the wall about the hips (more running along it, less going up it, where the body
-    /// faces the wall and leans back), and forward into a run along it. The legs are not in the key: they are IK on the wall
+    /// The wall-run body lines up with the push of its feet: the wall's push out from the face added to the upward hold, so
+    /// it leans off the wall by atan(push / gravity) about the hips (back from it going up). The wall's push fades as the run
+    /// slows (<see cref="CombatMovementComponent.WallHold"/>) and with the lean spring as the body gets on and comes off; the
+    /// lean along the wall is the movement's own acceleration tilt. The legs are not in the key: they are IK on the wall
     /// (<see cref="ClaimLimbs"/>), so the body reads as running on the wall, not walking beside it at a tilt.
     /// </summary>
     public void LeanOffWall(Entity rig, Entity rootBone, in CombatMovementComponent move, in PoseEvaluationEvent ev, float weight, bool record)
@@ -110,70 +112,13 @@ public sealed class WallRunAnimationSystem : EntitySystem
         n = Vector3.Normalize(n);
         float k = Math.Clamp(move.WallVertical, 0f, 1f);
         float hip = HipHeight(rig, in cfg, ev.WorkingBones);
-        float lean = float.Lerp(cfg.SideLean, cfg.ClimbLean, k) * weight;
-        float forward = cfg.RunForwardLean * (1f - k) * weight;
+        float push = float.Lerp(cfg.SidePush, cfg.ClimbPush, k) * move.WallHold * weight;
+        float lean = MathF.Atan(push / (move.Gravity > 0f ? move.Gravity : 18f)) / Deg;
         if (record) { LastWallLean = lean; LastWallWeight = weight; }
-        // About up x n by +a the top turns toward n (away from the wall) and the feet toward the wall; about +X the top
-        // turns toward +Z (forward).
+        // About up x n by +a the top turns toward n (away from the wall) and the feet toward the wall.
         Vector3 axis = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, n));
-        var rotation = Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitX, forward * Deg),
-                                              Quaternion.CreateFromAxisAngle(axis, lean * Deg));
-        RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, rotation, new Vector3(0f, hip, 0f), Vector3.Zero);
-    }
-
-    /// <summary>
-    /// The pelvis points along the run in the wall plane: on a diagonal run the body turns about the wall's normal so its
-    /// forward follows the run up (or down) the wall, by less as the facing turns toward the wall (1 - WallVertical; going
-    /// straight up it faces the wall and the climb lean takes over). Sprung on the wall. Off the wall it is held, not
-    /// righted toward the direction of travel, until the feet land (then it eases back out).
-    /// </summary>
-    public void PitchAlongWall(Entity rig, Entity rootBone, in CombatMovementComponent move, in PoseEvaluationEvent ev, bool record)
-    {
-        if (!Has(rig)) return;
-        ref readonly var cfg = ref rig.Get<WallRunPoseConfigComponent>();
-        ref var st = ref rig.Get<WallRunPoseStateComponent>();
-        bool on = move.Mode == MovementMode.WallRun && move.WallNormal.LengthSquared() > 0.5f;
-        if (!on && !st.PitchActive) { if (move.PlayerControlled && record) LastWallPitch = 0f; return; }
-        if (!rig.Has<TransformComponent>()) return;
-        Quaternion rigRot = rig.Get<TransformComponent>().Rotation;
-        if (!st.PitchActive)
-        {
-            st.PitchActive = true; st.PitchAngle = 0f; st.PitchVelocity = 0f; st.PitchNormal = move.WallNormal;
-        }
-        float pa = st.PitchAngle, pv = st.PitchVelocity;
-        Vector3 normal = on ? move.WallNormal : st.PitchNormal;
-        float dt = MathF.Max(0f, ev.DeltaTime);
-        bool airborne = !move.Grounded && move.Mode == MovementMode.Airborne;
-        if (on)
-        {
-            Vector3 vWorld = move.Velocity - normal * Vector3.Dot(move.Velocity, normal);
-            Vector3 vBody = Vector3.Transform(vWorld, Quaternion.Inverse(rigRot));
-            float alongSpeed = MathF.Sqrt(vBody.X * vBody.X + vBody.Z * vBody.Z);
-            float side = 1f - Math.Clamp(move.WallVertical, 0f, 1f);
-            float want = alongSpeed > cfg.PitchMinSpeed ? Math.Clamp(MathF.Atan2(vBody.Y, alongSpeed) / Deg, -cfg.PitchMax, cfg.PitchMax) * side : 0f;
-            SpringDamper.Step(ref pa, ref pv, want, cfg.PitchFrequency, cfg.PitchDamping, dt);
-        }
-        else if (airborne)
-            pv *= MathF.Exp(-cfg.PitchAirHoldRate * dt); // held: no righting in the air, just the spring's motion dying away
-        else
-            SpringDamper.Step(ref pa, ref pv, 0f, cfg.PitchOutFrequency, cfg.PitchOutDamping, dt);
-        pa += !on && airborne ? pv * dt : 0f;
-        if (!on && MathF.Abs(pa) < cfg.PitchSettleAngle && MathF.Abs(pv) < cfg.PitchSettleVelocity)
-        {
-            st.PitchActive = false; st.PitchAngle = 0f; st.PitchVelocity = 0f;
-            if (move.PlayerControlled && record) LastWallPitch = 0f;
-            return;
-        }
-        st.PitchAngle = pa; st.PitchVelocity = pv; st.PitchNormal = normal;
-        if (record) LastWallPitch = pa;
-        Vector3 n = Vector3.Transform(normal, Quaternion.Inverse(rigRot));
-        n.Y = 0f;
-        if (n.LengthSquared() < 1e-6f || MathF.Abs(pa) < cfg.PitchMinApplied) return;
-        n = Vector3.Normalize(n);
-        // About the wall normal: pick the sign that turns forward (+Z) toward up (+Y) for a positive angle.
-        Vector3 axis = Vector3.Dot(Vector3.Cross(n, Vector3.UnitZ), Vector3.UnitY) >= 0f ? n : -n;
-        float hip = HipHeight(rig, in cfg, ev.WorkingBones);
-        RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.CreateFromAxisAngle(axis, pa * Deg), new Vector3(0f, hip, 0f), Vector3.Zero);
+        RigPoseMath.TransformRoot(rig, rootBone, ev.WorkingBones, Quaternion.CreateFromAxisAngle(axis, lean * Deg),
+            new Vector3(0f, hip, 0f), Vector3.Zero);
     }
 
     /// <summary>
@@ -181,7 +126,8 @@ public sealed class WallRunAnimationSystem : EntitySystem
     /// direction in the wall plane (along it, up it, or diagonally), landing below the hips; planted while the body passes
     /// over them, then swinging off the face and ahead. The hands keep the run key's arm pump, except that a hand the key
     /// would put into the wall is claimed and pushed back out to <see cref="WallRunPoseConfigComponent.HandClearance"/>. The
-    /// claims blend with the lean spring, so the limbs come off the wall smoothly when the run ends.
+    /// claims blend with the lean spring, so the limbs come off the wall smoothly when the run ends. Getting on, one foot
+    /// lands on the wall while the other is still leaving the floor.
     /// </summary>
     public void ClaimLimbs(Entity rig, in CombatMovementComponent move, List<FabrikChainSpec> chains)
     {
@@ -248,10 +194,12 @@ public sealed class WallRunAnimationSystem : EntitySystem
             Vector3D<double> target;
             if (bone == cfg.FootLeftBone || bone == cfg.FootRightBone)
             {
-                target = posed + ((bone == cfg.FootLeftBone ? footL : footR) - posed) * w;
+                bool isLeft = bone == cfg.FootLeftBone;
+                float footWeight = st.BothFeetOn ? w : Math.Clamp(isLeft != st.LeadRight ? w * 2f : w * 2f - 1f, 0f, 1f);
+                target = posed + ((isLeft ? footL : footR) - posed) * footWeight;
                 // Blending on or off, the lean can put the keyed foot past the face: never aim the foot into the wall.
                 float gap = Vector3.Dot((target - facePoint).ToFloat(), n);
-                if (gap < thickness) target += (n * (thickness - gap)).ToDouble();
+                if (gap < thickness && footWeight > 0f) target += (n * (thickness - gap)).ToDouble();
             }
             else if (bone == cfg.HandLeftBone || bone == cfg.HandRightBone)
             {
