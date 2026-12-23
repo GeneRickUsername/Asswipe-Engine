@@ -1,0 +1,204 @@
+# Arms and organs that are not in a body (Body/Surgery.yml). They have no models yet, so each is a box.
+# Flesh ones come out of someone, and what they are like is filled in then. Machine ones run on a battery:
+#   strength            how well it works when it is whole, against flesh
+#   charge, mostCharge  seconds of power
+
+- type: entity
+  id: ArmPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.09, 0.65]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.80, 0.60, 0.50]
+      colorB: [0.66, 0.46, 0.38]
+      colorC: [0.48, 0.32, 0.27]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Arm
+
+- type: entity
+  id: HeartPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.16, 0.14]
+      colorB: [0.42, 0.11, 0.10]
+      colorC: [0.30, 0.07, 0.07]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Heart
+    health: 40
+    maxHealth: 40
+
+- type: entity
+  id: LungPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.12, 0.08, 0.2]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.16, 0.14]
+      colorB: [0.42, 0.11, 0.10]
+      colorC: [0.30, 0.07, 0.07]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Lung
+    health: 40
+    maxHealth: 40
+
+- type: entity
+  id: LiverPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.18, 0.08, 0.12]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.16, 0.14]
+      colorB: [0.42, 0.11, 0.10]
+      colorC: [0.30, 0.07, 0.07]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Liver
+    health: 40
+    maxHealth: 40
+
+- type: entity
+  id: StomachPart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.15, 0.08, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.16, 0.14]
+      colorB: [0.42, 0.11, 0.10]
+      colorC: [0.30, 0.07, 0.07]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Stomach
+    health: 40
+    maxHealth: 40
+
+- type: entity
+  id: MachineArm
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.65]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Large
+  - type: BodyPart
+    slot: Arm
+    item: MachineArm
+    machine: true
+    health: 120
+    maxHealth: 120
+    strength: 1.2
+    charge: 3600
+    mostCharge: 3600
+
+- type: entity
+  id: MachineHeart
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Heart
+    item: MachineHeart
+    machine: true
+    health: 60
+    maxHealth: 60
+    charge: 7200
+    mostCharge: 7200
+
+- type: entity
+  id: MachineLung
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.12, 0.08, 0.2]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.62, 0.64, 0.68]
+      colorB: [0.50, 0.51, 0.54]
+      colorC: [0.37, 0.38, 0.41]
+  - type: Item
+    size: Small
+  - type: BodyPart
+    slot: Lung
+    item: MachineLung
+    machine: true
+    health: 60
+    maxHealth: 60
+    strength: 1.2
+    charge: 7200
+    mostCharge: 7200
+
+- type: entity
+  id: Battery
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.20, 0.45, 0.25]
+      colorB: [0.15, 0.34, 0.19]
+      colorC: [0.10, 0.24, 0.13]
+  - type: Item
+    size: Small
+  - type: BuildMaterial
+    material: Battery
+    count: 2

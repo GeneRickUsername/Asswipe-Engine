@@ -17,4 +17,20 @@ public enum SurgeryDeed : byte
     Close,
     /// <summary>The organ behind it works better.</summary>
     Mend,
+
+    /// <summary>The organ behind it comes out, the one in hand goes in its empty place, or that is joined.</summary>
+    TakeOrgan,
+    PutOrgan,
+    JoinOrgan,
+
+    /// <summary>The blood to an arm is held back.</summary>
+    TieOff,
+    /// <summary>The arm comes off, the one in hand goes in its place, or that is joined.</summary>
+    TakeArm,
+    PutArm,
+    JoinArm,
+
+    /// <summary>A machine part gets power, or is repaired.</summary>
+    Charge,
+    Repair,
 }

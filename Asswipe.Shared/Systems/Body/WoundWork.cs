@@ -16,7 +16,7 @@ public static class WoundWork
     /// <summary>Harm that goes on, like a burn or thin air.</summary>
     public static void Hurt(Entity body, string wound, Limb limb, float damage, string? bone = null)
     {
-        if (damage <= 0f || !SkeletonHierarchy.IsAlive(body) || !body.Has<LimbConditionComponent>()) return;
+        if (damage <= 0f || !SkeletonHierarchy.IsAlive(body) || !body.Has<LimbConditionComponent>() || ArmSystem.Of(body, limb) is { Flesh: false }) return;
         if (Of(body) is { } list && list.Type(wound) is { } type)
         {
             list.Worsen(type, bone ?? LimbConditionComponent.BoneOf(limb), limb, damage);

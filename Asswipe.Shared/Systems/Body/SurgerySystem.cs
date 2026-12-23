@@ -28,6 +28,7 @@ public sealed class SurgerySystem : EntitySystem
     [Dependency] private BuildStockSystem _stock = default!;
     [Dependency] private SkillWorkSystem _skill = default!;
     [Dependency] private WoundSystem _wounds = default!;
+    [Dependency] private ArmSystem _arms = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
@@ -56,13 +57,46 @@ public sealed class SurgerySystem : EntitySystem
             if (w.Bone == bone || far < Rules.Near || !w.HasLocal && limb != null && w.Limb == limb) near.Add((far, w));
         }
         foreach (var (_, wound) in near.OrderBy(n => n.Far).ThenByDescending(n => n.Wound.Damage))
-            if (Best(held, step => step.Fits(wound) && DirtFits(step, wound, list.Rules) && (step.Does != SurgeryDeed.Mend || OrganAt(patient, wound.Bone, point) != Entity.Null)) is { } step)
-                return new SurgeryAim(patient, bone, PointOf(patient, wound) ?? point, normal, wound, step);
+            if (Best(held, step => step.Wounds.Count > 0 && step.Fits(wound) && DirtFits(step, wound, list.Rules) && FitsBody(step, patient, wound.Bone, point, held)) is { } step)
+                return new SurgeryAim(patient, wound.Bone, point, normal, wound, step);
         // Nobody opens themselves up.
-        if (actor == patient) return null;
-        bool opened = list.All.Any(w => w.Bone == bone && w.Layer != WoundLayer.None);
-        return !opened && Best(held, step => step.Does == SurgeryDeed.CutOpen && step.FitsBone(bone)) is { } cut ? new SurgeryAim(patient, bone, point, normal, null, cut) : null;
+        bool whole = actor != patient && !list.All.Any(w => w.Bone == bone && w.Layer != WoundLayer.None);
+        return Best(held, step => step.Wounds.Count == 0 && step.FitsBone(bone) && (whole || step.Does != SurgeryDeed.CutOpen) && FitsBody(step, patient, bone, point, held)) is { } other
+            ? new SurgeryAim(patient, bone, point, normal, null, other) : null;
     }
+
+    /// <summary>Whether the arm or organ there, and the part in hand, are as a step needs them.</summary>
+    private static bool FitsBody(SurgeryStepPrototype step, Entity patient, string bone, Vector3 point, Entity held)
+    {
+        var limb = LimbConditionComponent.LimbOf(bone);
+        var arm = limb is { } l ? ArmSystem.Of(patient, l) : null;
+        bool isArm = limb is Limb.ArmL or Limb.ArmR, aboutArm = step.Arm != null || step.Tied != null || step.Does is SurgeryDeed.TieOff or SurgeryDeed.TakeArm or SurgeryDeed.PutArm or SurgeryDeed.JoinArm;
+        if (aboutArm && !isArm || isArm && ((step.Arm ?? arm?.State ?? ArmState.On) != (arm?.State ?? ArmState.On) || (step.Tied ?? arm?.Tied ?? false) != (arm?.Tied ?? false) || (step.Machine ?? arm?.Part.Machine ?? false) != (arm?.Part.Machine ?? false))) return false;
+        if (step.PutsPart && (!SkeletonHierarchy.IsAlive(held) || !held.Has<BodyPartComponent>())) return false;
+        return step.Does switch
+        {
+            SurgeryDeed.PutArm => held.Get<BodyPartComponent>().Slot == PartSlot.Arm,
+            SurgeryDeed.Charge when isArm => arm is { State: ArmState.On, Part.Machine: true } && arm.Part.Charge < arm.Part.MostCharge * FullEnough,
+            SurgeryDeed.Repair => arm is { State: not ArmState.Gone, Part.Machine: true } && arm.Part.Health < arm.Part.MaxHealth,
+            _ => !NeedsOrgan(step.Does) || OrganAt(patient, bone, point, step.Does, held) != Entity.Null,
+        };
+    }
+
+    /// <summary>Share of its power under which a machine part can be charged.</summary>
+    private const float FullEnough = 0.95f;
+
+    private static bool NeedsOrgan(SurgeryDeed deed) =>
+        deed is SurgeryDeed.Mend or SurgeryDeed.TakeOrgan or SurgeryDeed.PutOrgan or SurgeryDeed.JoinOrgan or SurgeryDeed.Charge;
+
+    private static bool OrganFits(in OrganComponent o, SurgeryDeed deed, Entity held) => deed switch
+    {
+        SurgeryDeed.Mend => o is { Destroyed: false, Machine: false, Loose: false } && o.Health < o.MaxHealth,
+        SurgeryDeed.TakeOrgan => !o.Out && OrganSwap.SlotOf(o.Kind) != null,
+        SurgeryDeed.PutOrgan => o.Out && held.Get<BodyPartComponent>().Slot == OrganSwap.SlotOf(o.Kind),
+        SurgeryDeed.JoinOrgan => o.Loose,
+        SurgeryDeed.Charge => o is { Out: false, Machine: true } && o.Charge < o.MostCharge * FullEnough,
+        _ => false,
+    };
 
     private static bool DirtFits(SurgeryStepPrototype step, Wound wound, WoundHealingPrototype rules) =>
         step.Does == SurgeryDeed.Clean ? wound.Dirt > 0f : step.Dirty is not { } dirty || dirty == wound.Dirt >= rules.DirtyAt;
@@ -86,8 +120,8 @@ public sealed class SurgerySystem : EntitySystem
         wound.HasLocal && SkeletonHierarchy.BoneMap(patient).TryGetValue(wound.Bone, out var bone) && SkeletonHierarchy.IsAlive(bone)
             ? Vector3D.Transform(new Vector3D<double>(wound.Local.X, wound.Local.Y, wound.Local.Z), bone.Get<TransformComponent>().WorldMatrix).ToFloat() : null;
 
-    /// <summary>The hurt organ behind a bone that is nearest to a point. A destroyed one can't be mended.</summary>
-    private static Entity OrganAt(Entity patient, string bone, Vector3 point)
+    /// <summary>The organ behind a bone that is nearest to a point, of those that something can be done with.</summary>
+    private static Entity OrganAt(Entity patient, string bone, Vector3 point, SurgeryDeed deed, Entity held)
     {
         var nearest = Entity.Null;
         float least = float.MaxValue;
@@ -95,7 +129,7 @@ public sealed class SurgerySystem : EntitySystem
         var world = on.Get<TransformComponent>().WorldMatrix;
         foreach (var organ in BodyFluidSystem.Organs(patient))
         {
-            if (!SkeletonHierarchy.IsAlive(organ) || organ.Get<OrganComponent>() is not { Destroyed: false } o || o.Bone != bone || o.Health >= o.MaxHealth) continue;
+            if (!SkeletonHierarchy.IsAlive(organ) || organ.Get<OrganComponent>() is var o && (o.Bone != bone || !OrganFits(o, deed, held))) continue;
             float far = Vector3.Distance(Vector3D.Transform(new Vector3D<double>(o.Offset.X, o.Offset.Y, o.Offset.Z), world).ToFloat(), point);
             if (far < least) (nearest, least) = (organ, far);
         }
@@ -111,8 +145,11 @@ public sealed class SurgerySystem : EntitySystem
         int other = step.Difficulty + (step.Uses.Count > 0 ? 0 : _tools.Fit(held, step.Needs).Bonus);
         if (Awake(aim.Patient)) other -= Rules.Awake;
         if (actor == aim.Patient) other -= Rules.Self;
-        return _skill.ChanceOf(actor, Workmanship, actor.Has<MedicComponent>() ? actor.Get<MedicComponent>().In(step.Branch) : 0, other);
+        return _skill.ChanceOf(actor, RulesOf(step), step.Workmanship.Length == 0 && actor.Has<MedicComponent>() ? actor.Get<MedicComponent>().In(step.Branch) : 0, other);
     }
+
+    private WorkmanshipPrototype RulesOf(SurgeryStepPrototype step) =>
+        step.Workmanship.Length > 0 && Proto.TryIndex<WorkmanshipPrototype>(step.Workmanship) is { } own ? own : Workmanship;
 
     public static bool Awake(Entity patient) => !patient.Has<DeadComponent>() && !(patient.Has<NerveComponent>() && patient.Get<NerveComponent>().Unconscious);
 
@@ -133,7 +170,7 @@ public sealed class SurgerySystem : EntitySystem
             return _begun[key] = done;
         }
         _begun.Remove(key);
-        int? went = _skill.Roll(actor, Workmanship, ChanceOf(actor, held, aim), step.Difficulty);
+        int? went = _skill.Roll(actor, RulesOf(step), ChanceOf(actor, held, aim), step.Difficulty);
         Finish(actor, held, aim, went);
         return 1f;
     }
@@ -144,14 +181,18 @@ public sealed class SurgerySystem : EntitySystem
         var (patient, step, wound) = (aim.Patient, aim.Step, aim.Wound);
         if (step.Pain > 0f && Awake(patient) && patient.Has<NerveComponent>()) patient.Get<NerveComponent>().PendingPain += step.Pain;
         var (local, outward) = LocalOf(aim);
-        if (went is { } well) wound = Do(aim, wound, well, local, outward);
+        bool took = false;
+        if (went is { } well && step.Wounds.Count == 0 && step.Does != SurgeryDeed.CutOpen || went != null && NeedsOrgan(step.Does)) took = DoPart(actor, held, aim, went ?? 0);
+        else if (went is { } done) wound = Do(aim, wound, done, local, outward);
+        else if (ArmOf(aim) is { Part.Machine: true }) ArmSystem.Absorb(patient, aim.Bone, step.HarmDamage);
         else
         {
             var harm = _wounds.Make(patient, step.Harm, wound?.Bone ?? aim.Bone, local, outward, step.HarmDamage, 1f);
-            if (step.Does == SurgeryDeed.Mend) OrganWork.Wear(OrganAt(patient, aim.Bone, aim.Point), step.HarmDamage, "surgery");
+            if (NeedsOrgan(step.Does)) OrganWork.Wear(OrganAt(patient, aim.Bone, aim.Point, step.Does, held), step.HarmDamage, "surgery");
             wound ??= harm;
         }
         if (step.Uses.Count > 0) _stock.Take(actor, held, step.Uses.First().Value);
+        else if (took) _stock.Take(actor, held, 1);
         else if (wound is { Type.Open: true }) Soil(held, patient, wound);
         WoundWork.Sync(patient);
         var ev = new SurgeryDoneEvent(patient, step, wound, went);
@@ -178,10 +219,7 @@ public sealed class SurgerySystem : EntitySystem
             case SurgeryDeed.Clean: (wound.Dirt, wound.Foul) = (0f, 0f); break;
             case SurgeryDeed.Pull: wound.Stuck.Clear(); break;
             case SurgeryDeed.Set: wound.Set = true; break;
-            case SurgeryDeed.Mend when OrganAt(aim.Patient, wound.Bone, aim.Point) is var organ && organ != Entity.Null:
-                ref var o = ref organ.Get<OrganComponent>();
-                o.Health = MathF.Min(o.MaxHealth, o.Health + step.Mends * (well < 0 ? 0.5f : 1f));
-                break;
+            case SurgeryDeed.TakeArm: TakeArm(aim, wound); return null;
             case SurgeryDeed.Close:
                 (wound.Shut, wound.Layer, wound.Quiet) = (true, WoundLayer.None, 0f);
                 wound.Care = wound.Care < 0 ? wound.Care : well;
@@ -191,6 +229,77 @@ public sealed class SurgerySystem : EntitySystem
         if (step.Bleeds > 0f) _wounds.Bleed(aim.Patient, wound, step.Bleeds);
         return wound;
     }
+
+    private static Arm? ArmOf(in SurgeryAim aim) => LimbConditionComponent.LimbOf(aim.Bone) is { } limb ? ArmSystem.Of(aim.Patient, limb) : null;
+
+    // ------------------------------------------------------------------ parts
+
+    /// <summary>What isn't done to a wound. Returns whether the thing in hand is in the body now.</summary>
+    private bool DoPart(Entity actor, Entity held, in SurgeryAim aim, int well)
+    {
+        var (patient, step) = (aim.Patient, aim.Step);
+        if (LimbConditionComponent.LimbOf(aim.Bone) is { } limb && _arms.Open(patient, limb) is { } arm)
+        {
+            switch (step.Does)
+            {
+                case SurgeryDeed.TieOff: arm.Tied = true; break;
+                case SurgeryDeed.TakeArm: TakeArm(aim, null); break;
+                case SurgeryDeed.PutArm: PutArm(patient, limb, arm, held); return true;
+                case SurgeryDeed.JoinArm: (arm.State, arm.Tied) = (ArmState.On, false); break;
+                case SurgeryDeed.Charge: arm.Part.Charge = arm.Part.MostCharge; break;
+                case SurgeryDeed.Repair: arm.Part.Health = MathF.Min(arm.Part.MaxHealth, arm.Part.Health + step.Mends * (well < 0 ? 0.5f : 1f)); break;
+            }
+            return false;
+        }
+        var organ = OrganAt(patient, aim.Bone, aim.Point, step.Does, held);
+        if (organ == Entity.Null) return false;
+        ref var o = ref organ.Get<OrganComponent>();
+        switch (step.Does)
+        {
+            case SurgeryDeed.Mend: o.Health = MathF.Min(o.MaxHealth, o.Health + step.Mends * (well < 0 ? 0.5f : 1f)); break;
+            case SurgeryDeed.JoinOrgan: o.Loose = false; break;
+            case SurgeryDeed.Charge: o.Charge = o.MostCharge; break;
+            case SurgeryDeed.TakeOrgan:
+                var part = OrganSwap.TakeOut(organ);
+                Drop(part, part.Slot + "Part", aim);
+                break;
+            case SurgeryDeed.PutOrgan: OrganSwap.PutIn(organ, held.Get<BodyPartComponent>()); return true;
+        }
+        return false;
+    }
+
+    /// <summary>The arm comes off with its wounds. One of flesh leaves a stump, which bleeds unless it is tied off.</summary>
+    private void TakeArm(in SurgeryAim aim, Wound? cut)
+    {
+        var patient = aim.Patient;
+        if (LimbConditionComponent.LimbOf(aim.Bone) is not { } limb || _arms.Open(patient, limb) is not { } arm || WoundWork.Of(patient) is not { } list) return;
+        var part = arm.Part;
+        bool flesh = arm.Flesh;
+        if (flesh) part.Health = MathF.Max(0f, part.MaxHealth - list.Damage(limb));
+        foreach (var w in list.All) if (w.Limb == limb) StopBleeding(patient, w);
+        list.Remove(limb);
+        arm.State = ArmState.Gone;
+        if (flesh && cut != null) _wounds.Make(patient, "Stump", cut.Bone, cut.Local, cut.LocalOut, aim.Step.Hurts, arm.Tied ? 0.1f : 1f);
+        arm.Tied = false;
+        Drop(part, "ArmPart", aim);
+    }
+
+    private static void PutArm(Entity patient, Limb limb, Arm arm, Entity held)
+    {
+        var list = WoundWork.Of(patient)!;
+        foreach (var w in list.All) if (w.Limb == limb) StopBleeding(patient, w);
+        list.Remove(limb);
+        (arm.Part, arm.State, arm.Tied) = (held.Get<BodyPartComponent>(), ArmState.Loose, false);
+        // It is as hurt as it was when it came off.
+        if (arm.Flesh && arm.Part.Health < arm.Part.MaxHealth) WoundWork.Hurt(patient, "Bruise", limb, arm.Part.MaxHealth - arm.Part.Health);
+    }
+
+    private void Drop(BodyPartComponent part, string flesh, in SurgeryAim aim) =>
+        _stock.Make(part.Item.Length > 0 ? part.Item : flesh, aim.Point, item =>
+        {
+            if (item.Has<BodyPartComponent>()) item.Set(part);
+            else AddComponent(item, part);
+        });
 
     private static void StopBleeding(Entity patient, Wound wound)
     {

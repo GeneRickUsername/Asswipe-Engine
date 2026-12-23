@@ -10,9 +10,11 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
+using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Data.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
 using Asswipe.Shared.Components.IK;
 using Asswipe.Shared.Components.Physics;
@@ -215,6 +217,46 @@ public static class WoundScenarios
         foreach (string tool in new[] { "Scalpel", "", "BoneSaw", "NeedleAndThread", "", "NeedleAndThread", "SwabPack", "NeedleAndThread" }) Treat(liver.Get<OrganComponent>().Bone, tool);
         Report.Check("surgery.organ", liver.Get<OrganComponent>().Health > 30f && list.All.Where(w => w.Bone == liver.Get<OrganComponent>().Bone && w.Type.Open).All(w => w is { Shut: true, Layer: WoundLayer.None }),
             $"liver {liver.Get<OrganComponent>().Health:0}, {string.Join(" ", made)}: {All()}");
+
+        // ------------------------------------------------------------------ a machine arm and heart
+        made.Clear();
+        BalanceScenarios.Heal(foe);
+        yield return null;
+        cut = new Wound(new WoundPrototype(), "", null);
+        foreach (string tool in new[] { "ClothPile", "Scalpel", "MetalSaw" }) Treat("upper_arm.L", tool);
+        for (int i = 0; i < 3; i++) yield return null;
+        float without = foe.Get<LimbConditionComponent>().Function(Limb.ArmL);
+        var mesh = foe.Has<SkinnedMeshComponent>() ? foe.Get<SkinnedMeshComponent>().FinalBoneMatrices : null;
+        bool hidden = mesh != null && mesh[BoneOf("hand.L").Get<BoneComponent>().BoneIndex].GetDeterminant() < 1e-6f;
+        foreach (string tool in new[] { "MachineArm", "Screwdriver" }) Treat("upper_arm.L", tool);
+        for (int i = 0; i < 3; i++) yield return null;
+        float with = foe.Get<LimbConditionComponent>().Function(Limb.ArmL), bled = foe.Get<CirculationComponent>().Bleeding;
+        int woundsBefore = list.All.Count;
+        damage.Strike(foe, "forearm.L", DamageInput.Melee(DamageType.Blade, 1.2f, 12f, 18f, 0.9f) with { IgnoreGuard = true }, -Vector3.UnitX, out _);
+        yield return null;
+        var arm = foe.Get<ArmsComponent>().Left;
+        bool dry = foe.Get<CirculationComponent>().Bleeding <= bled + 1e-4f && list.All.Count == woundsBefore && arm.Part.Health < arm.Part.MaxHealth;
+        arm.Part.Charge = 0.01f;
+        for (int i = 0; i < 3; i++) yield return null;
+        float flat = foe.Get<LimbConditionComponent>().Function(Limb.ArmL);
+        Treat("upper_arm.L", "Battery");
+        for (int i = 0; i < 3; i++) yield return null;
+        Report.Check("parts.arm", without == 0f && hidden && with > 1f && dry && flat == 0f && foe.Get<LimbConditionComponent>().Function(Limb.ArmL) > 0.5f,
+            $"without {without:0.00}, hidden {hidden}, with {with:0.00}, dry {dry}, flat {flat:0.00}, health {arm.Part.Health:0}: {string.Join(" ", made)}: {All()}");
+
+        made.Clear();
+        var heart = Sys<BodySystem>().Organs(foe).First(o => o.Get<OrganComponent>().Kind == OrganKind.Heart);
+        heart.Get<OrganComponent>().Health = 30f;
+        foreach (string tool in new[] { "Scalpel", "", "BoneSaw", "Scalpel" }) Treat("chest", tool);
+        var took = Sys<BodySystem>().Organs(foe).First(o => o.Get<OrganComponent>().Out);
+        string slot = took.Get<OrganComponent>().Kind.ToString();
+        bool stopped = took.Get<OrganComponent>().Function == 0f;
+        var loose = Entity.Null;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<BodyPartComponent>(), (Entity e, ref BodyPartComponent b) => { if (b.Slot.ToString() == slot && !b.Machine) loose = e; });
+        float kept = loose == Entity.Null ? -1f : loose.Get<BodyPartComponent>().Health;
+        foreach (string tool in new[] { "Machine" + slot, "NeedleAndThread", "", "NeedleAndThread", "NeedleAndThread" }) Treat("chest", tool);
+        Report.Check("parts.organ", stopped && kept > 0f && took.Get<OrganComponent>() is { Machine: true, Loose: false, Function: > 0.9f }, $"{slot} kept {kept:0}, {string.Join(" ", made)}: {All()}");
+        if (loose != Entity.Null && loose.IsAlive()) Sys<SurgerySystem>().DespawnEntity(loose);
         foreach (var tool in tools.Values) if (tool.IsAlive()) Sys<SurgerySystem>().DespawnEntity(tool);
     }
 }

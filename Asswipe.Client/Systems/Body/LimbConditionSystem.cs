@@ -25,6 +25,8 @@ public sealed class LimbConditionSystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
 
+    [Dependency] private ArmSystem _arms = default!;
+
     private readonly QueryDescription _query = new QueryDescription().WithAll<LimbConditionComponent>();
     private readonly QueryDescription _fighters = new QueryDescription()
         .WithAll<NerveComponent, CombatMovementComponent, CirculationComponent>().WithNone<LimbConditionComponent>();
@@ -126,6 +128,7 @@ public sealed class LimbConditionSystem : EntitySystem
     {
         if (!rig.IsAlive() || !rig.Has<LimbConditionComponent>()) return;
         WoundWork.Clear(rig);
+        _arms.Restore(rig);
         ref var c = ref rig.Get<LimbConditionComponent>();
         c.ArmL = c.ArmR = c.LegL = c.LegR = 0f;
         c.BuckleL = c.BuckleR = 0f;

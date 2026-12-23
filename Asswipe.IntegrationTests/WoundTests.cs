@@ -20,6 +20,8 @@ public sealed class WoundTests : IClassFixture<WoundRun>
 
     [Fact] public void WoundsAreTreatedByHand() { _run.Assert("surgery.close"); _run.Assert("surgery.organ"); }
 
+    [Fact] public void PartsCanBeSwapped() { _run.Assert("parts.arm"); _run.Assert("parts.organ"); }
+
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
 

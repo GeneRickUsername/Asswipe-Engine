@@ -94,3 +94,11 @@
   of: Cloth
   kg: 0.01
   stack: 20
+
+- type: buildMaterial
+  id: Battery
+  name: batteries
+  item: Battery
+  of: Battery
+  kg: 0.5
+  stack: 5

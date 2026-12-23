@@ -116,22 +116,7 @@ public sealed class BodySystem : EntitySystem
             scale = Vector3.Max(scale, new Vector3(1e-4f));
             var organ = SpawnEntity();
             AddComponent(organ, new TransformComponent { Position = (def.Offset / scale).ToDouble(), Rotation = Quaternion.Identity, Scale = Vector3.One });
-            AddComponent(organ, new OrganComponent
-            {
-                Id = string.IsNullOrEmpty(def.Id) ? def.Kind.ToString() : def.Id,
-                Kind = def.Kind,
-                Owner = rig,
-                Bone = def.Bone,
-                Offset = def.Offset,
-                HalfExtents = Vector3.Max(def.HalfExtents, new Vector3(0.005f)),
-                Health = def.MaxHealth,
-                MaxHealth = def.MaxHealth,
-                PainScale = def.Pain,
-                BleedScale = def.Bleed,
-                OxygenDemand = def.OxygenDemand >= 0f ? def.OxygenDemand : OrganDefaults.Demand(def.Kind),
-                ShockSensitivity = def.ShockSensitivity >= 0f ? def.ShockSensitivity : OrganDefaults.Shock(def.Kind),
-                PressureSensitivity = def.PressureSensitivity >= 0f ? def.PressureSensitivity : OrganDefaults.Pressure(def.Kind)
-            });
+            AddComponent(organ, Grown(rig, def));
             if (def.Kind == OrganKind.Lung) AddComponent(organ, new LungComponent { Kind = def.Lung });
             _hierarchy.AttachChild(bone, organ);
             spawned.Add(organ);
@@ -149,6 +134,25 @@ public sealed class BodySystem : EntitySystem
                 if (organ.Get<OrganComponent>().Kind == container.Definition.Organ) { container.Attached = organ; break; }
         }
     }
+
+    private static OrganComponent Grown(Entity rig, OrganDefinition def) => new()
+    {
+        Id = string.IsNullOrEmpty(def.Id) ? def.Kind.ToString() : def.Id,
+        Kind = def.Kind,
+        Owner = rig,
+        Bone = def.Bone,
+        Offset = def.Offset,
+        HalfExtents = Vector3.Max(def.HalfExtents, new Vector3(0.005f)),
+        Health = def.MaxHealth,
+        MaxHealth = def.MaxHealth,
+        Strength = 1f,
+        Item = string.Empty,
+        PainScale = def.Pain,
+        BleedScale = def.Bleed,
+        OxygenDemand = def.OxygenDemand >= 0f ? def.OxygenDemand : OrganDefaults.Demand(def.Kind),
+        ShockSensitivity = def.ShockSensitivity >= 0f ? def.ShockSensitivity : OrganDefaults.Shock(def.Kind),
+        PressureSensitivity = def.PressureSensitivity >= 0f ? def.PressureSensitivity : OrganDefaults.Pressure(def.Kind),
+    };
 
     /// <summary>The character's organ entities (empty until spawned).</summary>
     public IReadOnlyList<Entity> Organs(Entity rig)
@@ -227,6 +231,13 @@ public sealed class BodySystem : EntitySystem
         {
             if (!SkeletonHierarchy.IsAlive(o)) continue;
             ref var c = ref o.Get<OrganComponent>();
+            // Its own organs again, whatever was put in.
+            string id = c.Id;
+            if ((c.Out || c.Loose || c.Item.Length > 0 || c.Machine) && rig.Get<BodyComponent>().Organs?.Find(d => (string.IsNullOrEmpty(d.Id) ? d.Kind.ToString() : d.Id) == id) is { } grown)
+            {
+                c = Grown(rig, grown);
+                if (o.Has<LungComponent>()) o.Get<LungComponent>().Kind = grown.Lung;
+            }
             c.Health = c.MaxHealth;
         }
     }

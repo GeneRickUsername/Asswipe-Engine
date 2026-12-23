@@ -15,7 +15,7 @@ public sealed class HandsSystem : EntitySystem
     [Dependency] private EntityHierarchySystem _hierarchy = default!;
     [Dependency] private LooseBodySystem _bodies = default!;
 
-    public static bool Valid(Entity hand) => SkeletonHierarchy.IsAlive(hand) && hand.Has<HandComponent>();
+    public static bool Valid(Entity hand) => SkeletonHierarchy.IsAlive(hand) && hand.Has<HandComponent>() && !hand.Has<UselessHandComponent>();
 
     public static Entity[] All(Entity owner) =>
         SkeletonHierarchy.IsAlive(owner) && owner.Has<HandsComponent>() ? owner.Get<HandsComponent>().Hands ?? [] : [];
