@@ -5,15 +5,18 @@ using static Asswipe.Client.Graphics.SurfaceTextureGenerator;
 namespace Asswipe.Client.Graphics;
 
 /// <summary>
-/// Procedural planet ground textures. Every layer tiles and covers <see cref="TileMeters"/> on a side. Each has two
+/// Planet ground textures. Every layer tiles and covers <see cref="TileMeters"/> on a side. Each has two
 /// RGBA8 (UNORM) images, matching what terrain.frag reads:
 /// <list type="bullet">
 /// <item>Detail: R = where the biome's colorB shows, G = where colorC shows, B = grain (0.5 = neutral brightness),
 /// A = roughness variation (0.5 = neutral). The textures hold no colour of their own; the biome tints them.</item>
 /// <item>Normal + height: RGB = tangent-space normal (+X along U, +Y along V), A = height.</item>
 /// </list>
-/// A PNG in <see cref="Folder"/> overrides a generated image: <c>&lt;layer&gt;_detail.png</c>,
-/// <c>&lt;layer&gt;_height.png</c> (grey) and <c>&lt;layer&gt;_normal.png</c>, e.g. <c>leaf_litter_height.png</c>.
+/// The game loads them from PNGs in <see cref="Folder"/>: <c>&lt;layer&gt;_detail.png</c>, <c>&lt;layer&gt;_height.png</c>
+/// (grey) and <c>&lt;layer&gt;_normal.png</c>, e.g. <c>leaf_litter_height.png</c>. A missing file is generated instead, so
+/// after painting a new height map, delete its normal map to have one worked out from it.
+/// Changing a recipe here needs a new bake, from the repo root:
+/// <c>dotnet run --project Asswipe.Client -- --bake-ground Assets/Textures/Ground</c>. It overwrites painted files.
 /// </summary>
 public static class GroundTextureGenerator
 {
@@ -26,36 +29,71 @@ public static class GroundTextureGenerator
     /// <summary>Snake_case file name stem of a layer.</summary>
     public static string FileName(GroundLayer layer) => layer == GroundLayer.LeafLitter ? "leaf_litter" : layer.ToString().ToLowerInvariant();
 
-    /// <summary>Generates (or loads the overrides of) one layer. Safe to call for several layers in parallel.</summary>
-    public static (byte[] Detail, byte[] NormalHeight) Build(GroundLayer layer, int size = Size)
+    /// <summary>Loads one layer's baked images, generating whichever are missing. Safe to call for several layers in parallel.</summary>
+    public static (byte[] Detail, byte[] NormalHeight) Build(GroundLayer layer)
     {
         string stem = Path.Combine(Folder, FileName(layer));
-        byte[]? detail = Load(stem + "_detail.png", size);
-        byte[]? height = Load(stem + "_height.png", size);
-        byte[]? normal = Load(stem + "_normal.png", size);
+        byte[]? detail = Load(stem + "_detail.png");
+        byte[]? height = Load(stem + "_height.png");
+        byte[]? normal = Load(stem + "_normal.png");
 
-        var heights = new float[size * size];
+        float[] heights;
         if (detail == null || height == null)
         {
-            Func<float, float, Texel> texel = Recipe(layer);
-            var generated = new byte[size * size * 4];
-            for (int y = 0; y < size; y++)
-                for (int x = 0; x < size; x++)
-                {
-                    Texel t = texel((x + 0.5f) / size, (y + 0.5f) / size);
-                    int i = y * size + x;
-                    heights[i] = Math.Clamp(t.Height, 0f, 1f);
-                    generated[i * 4 + 0] = ToByte(t.MaskB);
-                    generated[i * 4 + 1] = ToByte(t.MaskC);
-                    generated[i * 4 + 2] = ToByte(t.Grain);
-                    generated[i * 4 + 3] = ToByte(t.Roughness);
-                }
+            (byte[] generated, heights) = Generate(layer);
             detail ??= generated;
+        }
+        else
+        {
+            heights = new float[Size * Size];
         }
         if (height != null)
             for (int i = 0; i < heights.Length; i++) heights[i] = height[i * 4] / 255f;
 
-        return (detail, PackNormalHeight(heights, normal, size, Relief(layer)));
+        return (detail, PackNormalHeight(heights, normal, Relief(layer)));
+    }
+
+    /// <summary>Generates every layer and writes its three PNGs to <paramref name="folder"/>, replacing what is there.</summary>
+    public static void Bake(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        Parallel.ForEach(Enum.GetValues<GroundLayer>(), layer =>
+        {
+            (byte[] detail, float[] heights) = Generate(layer);
+            byte[] normalHeight = PackNormalHeight(heights, null, Relief(layer));
+
+            var height = new byte[Size * Size];
+            var normal = new byte[Size * Size * 3];
+            for (int i = 0; i < height.Length; i++)
+            {
+                Buffer.BlockCopy(normalHeight, i * 4, normal, i * 3, 3);
+                height[i] = normalHeight[i * 4 + 3];
+            }
+
+            string stem = Path.Combine(folder, FileName(layer));
+            Save(stem + "_detail.png", detail, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha);
+            Save(stem + "_height.png", height, StbImageWriteSharp.ColorComponents.Grey);
+            Save(stem + "_normal.png", normal, StbImageWriteSharp.ColorComponents.RedGreenBlue);
+        });
+    }
+
+    private static (byte[] Detail, float[] Heights) Generate(GroundLayer layer)
+    {
+        Func<float, float, Texel> texel = Recipe(layer);
+        var detail = new byte[Size * Size * 4];
+        var heights = new float[Size * Size];
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+            {
+                Texel t = texel((x + 0.5f) / Size, (y + 0.5f) / Size);
+                int i = y * Size + x;
+                heights[i] = Math.Clamp(t.Height, 0f, 1f);
+                detail[i * 4 + 0] = ToByte(t.MaskB);
+                detail[i * 4 + 1] = ToByte(t.MaskC);
+                detail[i * 4 + 2] = ToByte(t.Grain);
+                detail[i * 4 + 3] = ToByte(t.Roughness);
+            }
+        return (detail, heights);
     }
 
     /// <summary>Peak-to-trough height of a layer in metres, which sets how steep its normals are.</summary>
@@ -70,22 +108,22 @@ public static class GroundTextureGenerator
         _ => 0.035f,
     };
 
-    private static byte[] PackNormalHeight(float[] heights, byte[]? normal, int size, float relief)
+    private static byte[] PackNormalHeight(float[] heights, byte[]? normal, float relief)
     {
-        var data = new byte[size * size * 4];
-        float slope = relief / (2f * TileMeters / size); // height difference over two texels -> gradient
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
+        var data = new byte[Size * Size * 4];
+        float slope = relief / (2f * TileMeters / Size); // height difference over two texels -> gradient
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
             {
-                int i = y * size + x;
+                int i = y * Size + x;
                 if (normal != null)
                 {
                     Buffer.BlockCopy(normal, i * 4, data, i * 4, 3);
                 }
                 else
                 {
-                    float du = (heights[y * size + Wrap(x + 1, size)] - heights[y * size + Wrap(x - 1, size)]) * slope;
-                    float dv = (heights[Wrap(y + 1, size) * size + x] - heights[Wrap(y - 1, size) * size + x]) * slope;
+                    float du = (heights[y * Size + Wrap(x + 1, Size)] - heights[y * Size + Wrap(x - 1, Size)]) * slope;
+                    float dv = (heights[Wrap(y + 1, Size) * Size + x] - heights[Wrap(y - 1, Size) * Size + x]) * slope;
                     Vector3 n = Vector3.Normalize(new Vector3(-du, -dv, 1f));
                     data[i * 4 + 0] = ToByte(n.X * 0.5f + 0.5f);
                     data[i * 4 + 1] = ToByte(n.Y * 0.5f + 0.5f);
@@ -96,14 +134,20 @@ public static class GroundTextureGenerator
         return data;
     }
 
-    private static byte[]? Load(string path, int size)
+    private static byte[]? Load(string path)
     {
         if (!File.Exists(path)) return null;
         using var stream = File.OpenRead(path);
         var image = StbImageSharp.ImageResult.FromStream(stream, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
-        if (image.Width != size || image.Height != size)
-            throw new InvalidOperationException($"Ground texture '{path}' is {image.Width}x{image.Height}; it must be {size}x{size}.");
+        if (image.Width != Size || image.Height != Size)
+            throw new InvalidOperationException($"Ground texture '{path}' is {image.Width}x{image.Height}; it must be {Size}x{Size}.");
         return image.Data;
+    }
+
+    private static void Save(string path, byte[] pixels, StbImageWriteSharp.ColorComponents components)
+    {
+        using var stream = File.Create(path);
+        new StbImageWriteSharp.ImageWriter().WritePng(pixels, Size, Size, components, stream);
     }
 
     private static byte ToByte(float v) => (byte)(Math.Clamp(v, 0f, 1f) * 255f + 0.5f);
@@ -131,21 +175,23 @@ public static class GroundTextureGenerator
         float ripple = MathF.Pow(0.5f + 0.5f * MathF.Sin(phase * MathF.Tau), 1.6f);
         float grain = Value(u, v, 512, 102);
         float patches = Smooth(0.45f, 0.7f, Fbm(u, v, 3, 4, 103));
-        float pebbles = Smooth(0.86f, 0.93f, Value(u, v, 160, 104));
+        float pebbles = Scattered(u, v, 90, 104, 0.05f);
         return new Texel(0.2f + ripple * 0.55f + grain * 0.08f + pebbles * 0.15f,
-            patches * 0.8f, pebbles, 0.5f + (grain - 0.5f) * 0.3f, 0.55f + (grain - 0.5f) * 0.2f);
+            patches * 0.8f, Smooth(0f, 0.3f, pebbles), 0.5f + (grain - 0.5f) * 0.3f, 0.55f + (grain - 0.5f) * 0.2f);
     }
 
     private static Texel Rock(float u, float v)
     {
         float mass = Fbm(u, v, 3, 6, 111);
         float ridge = 1f - MathF.Abs(Fbm(u, v, 5, 5, 112) * 2f - 1f);
-        float crack = Smooth(0.93f, 0.99f, 1f - MathF.Abs(Fbm(u, v, 7, 4, 113) * 2f - 1f));
+        // Thin cracks that fade in and out along their length instead of closing into outlines.
+        float crack = Smooth(0.955f, 1f, 1f - MathF.Abs(Fbm(u, v, 5, 6, 113) * 2f - 1f))
+                    * Smooth(0.42f, 0.65f, Fbm(u, v, 6, 3, 117));
         float strata = 0.5f + 0.5f * MathF.Sin((v * 7f + Fbm(u, v, 3, 3, 114) * 3f) * MathF.Tau);
         float lichen = Smooth(0.6f, 0.72f, Fbm(u, v, 9, 4, 115));
         float grain = Value(u, v, 384, 116);
-        return new Texel(mass * 0.6f + ridge * ridge * 0.35f - crack * 0.3f + grain * 0.04f,
-            Smooth(0.4f, 0.8f, strata), lichen, 0.5f + (grain - 0.5f) * 0.3f - crack * 0.25f, 0.45f + mass * 0.2f);
+        return new Texel(mass * 0.6f + ridge * ridge * 0.35f - crack * 0.22f + grain * 0.04f,
+            Smooth(0.4f, 0.8f, strata), lichen, 0.5f + (grain - 0.5f) * 0.3f - crack * 0.18f, 0.45f + mass * 0.2f);
     }
 
     private static Texel Gravel(float u, float v)
@@ -167,10 +213,10 @@ public static class GroundTextureGenerator
         float clods = Fbm(u, v, 12, 5, 131);
         float crumbs = 1f - Cellular(u, v, 64, 132);
         float damp = Smooth(0.5f, 0.75f, Fbm(u, v, 3, 4, 133));
-        float stones = Smooth(0.8f, 0.9f, Value(u, v, 56, 134));
+        float stones = Scattered(u, v, 40, 134, 0.12f);
         float grain = Value(u, v, 384, 135);
         return new Texel(clods * 0.6f + crumbs * 0.2f + stones * 0.2f,
-            damp, stones, 0.5f + (grain - 0.5f) * 0.3f + (clods - 0.5f) * 0.25f, 0.55f - damp * 0.15f);
+            damp, Smooth(0f, 0.3f, stones), 0.5f + (grain - 0.5f) * 0.3f + (clods - 0.5f) * 0.25f, 0.55f - damp * 0.15f);
     }
 
     private static Texel Grass(float u, float v)
@@ -197,7 +243,7 @@ public static class GroundTextureGenerator
         float vein = Value(u, v, 256, 153);
         float moss = Smooth(0.58f, 0.72f, Fbm(u, v, 4, 5, 154));
         return new Texel(Smooth(0f, 0.3f, body) * (0.4f + t * 0.4f) + moss * 0.15f + vein * 0.05f,
-            Smooth(0.4f, 0.65f, t), moss, 0.35f + Smooth(0f, 0.25f, body) * 0.15f + (vein - 0.5f) * 0.2f, 0.5f);
+            0.55f + Smooth(0.1f, 0.6f, t) * 0.45f, moss, 0.25f + Smooth(0f, 0.25f, body) * 0.15f + t * 0.25f + (vein - 0.5f) * 0.2f, 0.5f);
     }
 
     private static Texel Snow(float u, float v)
@@ -208,6 +254,13 @@ public static class GroundTextureGenerator
         float shade = Smooth(0.55f, 0.8f, 1f - drift);
         return new Texel(drift * 0.8f + crust * 0.15f, Smooth(0.5f, 0.75f, crust) * 0.5f, shade * 0.6f,
             0.5f + sparkle * 0.08f + (crust - 0.5f) * 0.06f, 0.4f - sparkle * 0.3f);
+    }
+
+    /// <summary>Like <see cref="Stone"/>, but only about <paramref name="share"/> of the pieces are there.</summary>
+    private static float Scattered(float u, float v, int period, int seed, float share)
+    {
+        float height = Stone(u, v, period, seed, out float tone);
+        return tone < share ? height : 0f;
     }
 
     /// <summary>
