@@ -22,6 +22,10 @@ public sealed class SpillRulesPrototype : IPrototype
     public float MergeAngle = 30f, MergeDistance = 0.05f;
     /// <summary>A surface this level (the up part of its normal) is a floor, or a ceiling the other way round.</summary>
     public float FloorAt = 0.7f;
+    /// <summary>Degrees. Powder slides to a neighbor where a heap is steeper than this.</summary>
+    public float PowderSlope = 35f;
+    /// <summary>Heaps are solid in steps this high (m), and grow under someone's feet this fast (m/s).</summary>
+    public float PileStep = 0.1f, PileRise = 2f;
     /// <summary>Most cells it falls. Deeper than that it is gone.</summary>
     public int MostFall = 64;
 
@@ -37,6 +41,8 @@ public sealed class SpillRulesPrototype : IPrototype
 
     /// <summary>Seconds between messages about what changed, and the share of its volume a patch has to change by.</summary>
     public float TellSeconds = 0.25f, TellShare = 0.1f;
+    /// <summary>With powder in it, a change of this many litres is always told.</summary>
+    public float TellPowder = 10f;
     /// <summary>How far (m) from a body its blood can land.</summary>
     public float ReportReach = 12f;
     /// <summary>Litres a second that a body can make again, for how much a client may say it spilled.</summary>

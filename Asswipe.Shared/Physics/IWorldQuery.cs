@@ -10,5 +10,8 @@ namespace Asswipe.Shared.Physics;
 public interface IWorldQuery
 {
     bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit);
+
+    /// <summary>The same, but straight through heaps of powder to what they lie on.</summary>
+    bool RaycastUnderPiles(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit) => RaycastWorld(origin, direction, maxDistance, out hit);
 }
 

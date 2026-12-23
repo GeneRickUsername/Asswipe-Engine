@@ -6,6 +6,7 @@ using Asswipe.Shared.Systems.Spills;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Network.Messages;
 using LiteNetLib;
 
@@ -18,6 +19,7 @@ namespace Asswipe.Client.Systems.Spills;
 public sealed class SpillSyncSystem : EntitySystem
 {
     [Dependency] private SpillSystem _spills = default!;
+    [Dependency] private PileSystem _piles = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private NetworkPlayerSystem _player = default!;
 
@@ -31,7 +33,18 @@ public sealed class SpillSyncSystem : EntitySystem
     /// <summary>Litres of drops that landed so far (tests).</summary>
     public float LitresLanded { get; private set; }
 
-    public override void RegisterSystem() => Core.NetworkMessageManager.Subscribe<SpillMessage>(OnSpills);
+    public override void RegisterSystem()
+    {
+        Core.NetworkMessageManager.Subscribe<SpillMessage>(OnSpills);
+        _piles.Told = () => _network.IsConnected ? Heaps() : null;
+    }
+
+    private IEnumerable<PileSystem.Heap> Heaps()
+    {
+        foreach (var (grid, look) in Known())
+            if (look.Normal.Y >= _spills.Rules.FloorAt)
+                yield return new PileSystem.Heap(grid, look.Cell, look.At.Y, look.Holds.Sum(h => Core.Substances.StateOf(h.Fluid) == SubstanceState.Liquid ? 0.0 : h.Litres));
+    }
 
     private void OnSpills(NetPeer? peer, SpillMessage message)
     {

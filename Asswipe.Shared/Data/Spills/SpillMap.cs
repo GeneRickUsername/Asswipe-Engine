@@ -8,7 +8,8 @@ namespace Asswipe.Shared.Data.Spills;
 
 /// <summary>
 /// Everything spilled in one grid, or in the open world, in <see cref="SpillPatch"/>es of 1 m cells. Liquid falls first, then
-/// covers the floor with a film, then flows to lower neighbors, then rises into the cell above. Nothing is lost on the way.
+/// covers the floor with a film, then flows to lower neighbors, then rises into the cell above. Powder piles up instead
+/// (<see cref="PowderSlide"/>). Nothing is lost on the way.
 /// </summary>
 public sealed class SpillMap
 {
@@ -22,11 +23,15 @@ public sealed class SpillMap
     private readonly Dictionary<BlockCell, List<SpillPatch>> _cells = new();
     private readonly Dictionary<int, SpillPatch> _patches = new();
     private readonly List<int> _gone = new();
-    private readonly List<(SpillPatch From, BlockCell To, double Litres)> _flows = new();
+    private readonly List<SpillFlow> _flows = new();
+    private readonly PowderSlide _slide;
     private int _nextId = 1;
 
-    public SpillMap(ISpillGround ground, SubstanceCatalog substances, SpillRulesPrototype rules, Func<string, FluidPrototype?> kinds) =>
+    public SpillMap(ISpillGround ground, SubstanceCatalog substances, SpillRulesPrototype rules, Func<string, FluidPrototype?> kinds)
+    {
         (Ground, _substances, Rules, _kinds) = (ground, substances, rules, kinds);
+        _slide = new PowderSlide(this);
+    }
 
     public ISpillGround Ground { get; }
     public SpillRulesPrototype Rules { get; }
@@ -49,6 +54,14 @@ public sealed class SpillMap
 
     /// <summary>Litres in it that are not liquid.</summary>
     public double Powder(SpillPatch patch) => patch.Holds.Total - Liquid(patch);
+
+    /// <summary>Litres of powder in it that would fall off a wall.</summary>
+    private double Loose(SpillPatch patch)
+    {
+        double sum = 0.0;
+        foreach (var (id, litres) in patch.Holds.Litres) if (!IsLiquid(id) && _kinds(id)?.Sticks != true) sum += litres;
+        return sum;
+    }
 
     /// <summary>Litres of all that is in it that lie on a square metre.</summary>
     public double Thickness(SpillPatch patch)
@@ -79,7 +92,8 @@ public sealed class SpillMap
 
     private double Holds(SpillPatch patch) => patch.Afloat ? 0.0 : Film(patch) * (Lies(patch) ? 1.0 : patch.Normal.Y <= -Rules.FloorAt ? Rules.CeilingHolds : Rules.WallHolds);
 
-    private SpillPatch? Lying(BlockCell cell)
+    /// <summary>What lies on the floor of a cell, or on the full cell below.</summary>
+    internal SpillPatch? Lying(BlockCell cell)
     {
         SpillPatch? lowest = null;
         foreach (var p in At(cell)) if (Lies(p) && (lowest == null || p.At.Y < lowest.At.Y)) lowest = p;
@@ -87,7 +101,7 @@ public sealed class SpillMap
     }
 
     /// <summary>Litres that still fit over a patch in its cell.</summary>
-    private static double Free(SpillPatch patch) => (1.0 - patch.At.Y) * LitresPerCell - patch.Holds.Total;
+    internal static double Free(SpillPatch patch) => (1.0 - patch.At.Y) * LitresPerCell - patch.Holds.Total;
 
     private bool Full(BlockCell cell) => Lying(cell) is { } p && Free(p) <= Rules.Settled;
 
@@ -95,7 +109,7 @@ public sealed class SpillMap
     private float? Support(BlockCell cell) => Ground.Floor(cell) ?? (Full(cell.Next(BlockSide.Down)) ? 0f : null);
 
     /// <summary>The liquid that rests on this one.</summary>
-    private SpillPatch? OnTop(SpillPatch patch) =>
+    internal SpillPatch? OnTop(SpillPatch patch) =>
         Ground.Open(patch.Cell, BlockSide.Up) && Lying(patch.Cell.Next(BlockSide.Up)) is { Afloat: true } above ? above : null;
 
     /// <summary>How high the liquid stands there, counting what rests on top of it (m).</summary>
@@ -104,6 +118,10 @@ public sealed class SpillMap
         while (OnTop(patch) is { } above) patch = above;
         return patch.Cell.Y + patch.At.Y + patch.Holds.Total / LitresPerCell;
     }
+
+    /// <summary>The heap of powder a point is in, or null.</summary>
+    public SpillPatch? Heap(Vector3 point) =>
+        Lying(BlockCell.At(point)) is { } p && p.Cell.Y + p.At.Y <= point.Y && p.Cell.Y + p.At.Y + Powder(p) / LitresPerCell >= point.Y ? p : null;
 
     /// <summary>What a point is under, or null when it is not under liquid.</summary>
     public SpillPatch? Over(Vector3 point) => Lying(BlockCell.At(point)) is { } p && Liquid(p) > 0.0 && Level(p) > point.Y ? p : null;
@@ -196,12 +214,14 @@ public sealed class SpillMap
         foreach (var patch in awake)
         {
             patch.Awake = false;
-            if (Lies(patch)) Plan(patch);
+            if (!Lies(patch)) continue;
+            Plan(patch);
+            _slide.Plan(patch, _flows);
         }
         bool moved = false;
-        foreach (var (from, to, litres) in _flows)
+        foreach (var (from, to, litres, powder) in _flows)
         {
-            var taken = TakeLiquid(from, litres);
+            var taken = powder ? TakePowder(from, litres) : TakeLiquid(from, litres);
             Wake(from.Cell);
             Vector3 toward = to.Center - from.Cell.Center; // it comes in over the side they share
             Drop(to, new Vector3(0.5f, 0f, 0.5f) - toward * 0.3f, taken);
@@ -210,7 +230,7 @@ public sealed class SpillMap
         foreach (var patch in awake)
         {
             if (!_patches.ContainsKey(patch.Id)) continue;
-            moved |= Lies(patch) ? Rise(patch) : RunDown(patch);
+            moved |= Lies(patch) ? _slide.Sink(patch) | Rise(patch) : RunDown(patch);
             if (patch.Holds.Total <= Least) Remove(patch);
         }
         return moved;
@@ -226,7 +246,7 @@ public sealed class SpillMap
             double room = below == null ? LitresPerCell : Free(below);
             if (room > Rules.Settled)
             {
-                _flows.Add((patch, patch.Cell.Next(BlockSide.Down), Math.Min(room, spare)));
+                _flows.Add(new SpillFlow(patch, patch.Cell.Next(BlockSide.Down), Math.Min(room, spare), Powder: false));
                 patch.Awake = true;
                 return;
             }
@@ -243,7 +263,7 @@ public sealed class SpillMap
             double wants = (level - there) * LitresPerCell;
             if (wants <= Rules.Settled) continue;
             wants *= Rules.Spread;
-            _flows.Add((patch, to, wants));
+            _flows.Add(new SpillFlow(patch, to, wants, Powder: false));
             all += wants;
         }
         if (all <= spare) return;
@@ -256,30 +276,34 @@ public sealed class SpillMap
         double over = -Free(patch);
         if (over <= Rules.Settled || !Ground.Open(patch.Cell, BlockSide.Up)) return false;
         var up = patch.Cell.Next(BlockSide.Up);
-        Put(up, patch.At with { Y = Ground.Floor(up) ?? 0f }, Vector3.UnitY, TakeLiquid(patch, over), afloat: Ground.Floor(up) == null);
+        var rising = TakeLiquid(patch, over);
+        if (over - rising.Total > Least) rising.Add(TakePowder(patch, over - rising.Total));
+        Put(up, patch.At with { Y = Ground.Floor(up) ?? 0f }, Vector3.UnitY, rising, afloat: Ground.Floor(up) == null);
         return true;
     }
 
-    /// <summary>What a wall or a ceiling can't hold.</summary>
+    /// <summary>What a wall or a ceiling can't hold: most liquid, and all powder that doesn't stick.</summary>
     private bool RunDown(SpillPatch patch)
     {
         double over = Liquid(patch) - Holds(patch);
-        if (over <= Least) return false;
-        Drop(patch.Cell, patch.At, TakeLiquid(patch, over));
-        return true;
+        bool moved = false;
+        if (over > Least) { Drop(patch.Cell, patch.At, TakeLiquid(patch, over)); moved = true; }
+        if (Loose(patch) > Least) { Drop(patch.Cell, patch.At, Take(patch, id => !IsLiquid(id) && _kinds(id)?.Sticks != true, 1.0)); moved = true; }
+        return moved;
     }
 
     /// <summary>Takes litres of liquid out, of each kind in proportion. Powder stays.</summary>
-    public GasMix TakeLiquid(SpillPatch patch, double litres) => Take(patch, litres, Liquid(patch), liquid: true);
+    public GasMix TakeLiquid(SpillPatch patch, double litres) => Take(patch, IsLiquid, Share(litres, Liquid(patch)));
 
     /// <summary>Takes litres of powder out, of each kind in proportion. Liquid stays.</summary>
-    public GasMix TakePowder(SpillPatch patch, double litres) => Take(patch, litres, Powder(patch), liquid: false);
+    public GasMix TakePowder(SpillPatch patch, double litres) => Take(patch, id => !IsLiquid(id), Share(litres, Powder(patch)));
 
-    private GasMix Take(SpillPatch patch, double litres, double all, bool liquid)
+    private static double Share(double litres, double all) => all > 0.0 ? Math.Min(1.0, litres / all) : 0.0;
+
+    private GasMix Take(SpillPatch patch, Func<string, bool> which, double share)
     {
         var taken = new GasMix(_substances, patch.Holds.Temperature);
-        double share = all > 0.0 ? Math.Min(1.0, litres / all) : 0.0;
-        foreach (string id in patch.Holds.Litres.Keys.Where(id => IsLiquid(id) == liquid).ToArray())
+        foreach (string id in patch.Holds.Litres.Keys.Where(which).ToArray())
             taken.Add(id, -patch.Holds.Add(id, share >= 1.0 ? double.NegativeInfinity : -patch.Holds[id] * share));
         return taken;
     }
@@ -293,7 +317,9 @@ public sealed class SpillMap
         foreach (var p in _patches.Values)
         {
             double now = p.Holds.Total;
-            if (p.Told.Kinds == p.Holds.KindsVersion && Math.Abs(now - p.Told.Litres) <= Rules.TellShare * Math.Max(now, p.Told.Litres)) continue;
+            double enough = Rules.TellShare * Math.Max(now, p.Told.Litres);
+            if (Powder(p) > Least) enough = Math.Min(enough, Rules.TellPowder); // someone may stand on it
+            if (p.Told.Kinds == p.Holds.KindsVersion && Math.Abs(now - p.Told.Litres) <= enough) continue;
             p.Told = (now, p.Holds.KindsVersion);
             changed.Add(p);
         }

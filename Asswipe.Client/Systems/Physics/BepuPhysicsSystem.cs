@@ -76,9 +76,13 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         private readonly BepuPhysicsSystem _bepu;
         public BepuWorldQuery(BepuPhysicsSystem bepu) => _bepu = bepu;
 
-        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit)
+        public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: false);
+
+        public bool RaycastUnderPiles(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit) => Cast(origin, direction, maxDistance, out hit, underPiles: true);
+
+        private bool Cast(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit, bool underPiles)
         {
-            bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h);
+            bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h, underPiles: underPiles);
             hit = new WorldHit { Distance = h.Distance, Normal = h.Normal, Surface = ok ? _bepu.OwnerOf(h.Collidable) : Entity.Null };
             return ok;
         }

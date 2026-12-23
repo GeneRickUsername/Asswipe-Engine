@@ -86,7 +86,7 @@ public sealed class SpillViewSystem : EntitySystem
 
     private GpuPuddle Draw(Entity grid, in SpillLook look, float dt)
     {
-        var (color, litres, film) = Mix(look);
+        var (color, litres, film, powder) = Mix(look);
         float volume = litres * 0.001f;
         film = MathF.Max(1e-4f, film);
         float radius = MathF.Min(Look.Widest, MathF.Sqrt(volume / (MathF.PI * film)) * Look.Widen);
@@ -108,7 +108,7 @@ public sealed class SpillViewSystem : EntitySystem
         var key = (grid, look.Id);
         if (!_shapes.TryGetValue(key, out var shape)) _shapes[key] = shape = new Shape(radius / 3f, depth) { Litres = litres };
         shape.Seen = true;
-        if (litres > shape.Litres) shape.Wobble.Splash((litres - shape.Litres) / litres, Look);
+        if (litres > shape.Litres) shape.Wobble.Splash((litres - shape.Litres) / litres * (1f - powder), Look);
         shape.Litres = litres;
         Vector3 speedingUp = Vector3.Zero;
         if (rides)
@@ -119,15 +119,15 @@ public sealed class SpillViewSystem : EntitySystem
         }
         shape.Wobble.Step(radius, depth, speedingUp, dt, Look);
 
-        Vector3 trail = shape.Wobble.Trail;
-        return Shaped(point + trail - normal * Vector3.Dot(trail, normal), normal, along, on, shape.Wobble.Radius, shape.Wobble.Depth, color, false);
+        Vector3 trail = shape.Wobble.Trail * (1f - powder);
+        return Shaped(point + trail - normal * Vector3.Dot(trail, normal), normal, along, on, shape.Wobble.Radius, shape.Wobble.Depth, color, false, powder);
     }
 
-    private GpuPuddle Shaped(Vector3 point, Vector3 normal, Vector3 along, Vector2 on, float radius, float depth, Vector4 color, bool drop) => new()
+    private GpuPuddle Shaped(Vector3 point, Vector3 normal, Vector3 along, Vector2 on, float radius, float depth, Vector4 color, bool drop, float powder = 0f) => new()
     {
         CenterReach = new Vector4(point, MathF.Max(1e-3f, GlobField.Reach(radius, Look))),
         Color = color,
-        Params = new Vector4(on, Look.Roughness, Look.Specular),
+        Params = new Vector4(on, float.Lerp(Look.Roughness, Look.PowderRoughness, powder), float.Lerp(Look.Specular, Look.PowderSpecular, powder)),
         NormalDepth = new Vector4(normal, depth),
         Along = new Vector4(along, drop ? 1f : 0f),
     };
@@ -136,18 +136,19 @@ public sealed class SpillViewSystem : EntitySystem
     private static Vector3 Along(Vector3 normal) =>
         Vector3.Normalize(Vector3.Cross(normal, MathF.Abs(normal.Z) < 0.9f ? Vector3.UnitZ : -Vector3.UnitX));
 
-    /// <summary>The fluids' colors and film thickness by their share of the volume.</summary>
-    private (Vector4 Color, float Litres, float Film) Mix(in SpillLook look)
+    /// <summary>The fluids' colors and film thickness by their share of the volume, and how much of it is powder (0..1).</summary>
+    private (Vector4 Color, float Litres, float Film, float Powder) Mix(in SpillLook look)
     {
         Vector4 color = Vector4.Zero;
-        float all = 0f, film = 0f;
+        float all = 0f, film = 0f, powder = 0f;
         foreach (var (fluid, litres) in look.Holds)
         {
             var kind = Proto.TryIndex<FluidPrototype>(fluid) ?? new FluidPrototype();
             all += litres;
             color += kind.Color * litres;
             film += kind.FilmThickness * litres;
+            if (kind.State != SubstanceState.Liquid) powder += litres;
         }
-        return all > 0f ? (color / all, all, film / all) : default;
+        return all > 0f ? (color / all, all, film / all, powder / all) : default;
     }
 }

@@ -106,8 +106,8 @@ public static class FluidScenarios
         Report.Check("spill.spreads", map != null && Math.Abs(map.Total - 5.0) < 0.2 && map.Patches.Count is >= 4 and <= 9, $"{map?.Total:0.00} L in {map?.Patches.Count} patches");
         var pass = IoCManager.Resolve<PuddleRenderPass>();
         Report.Check("glob.drawn", pass.PuddleCount == map?.Patches.Count && pass.PoolCount == 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
-        // A tub's worth in one place stands deep enough to be a pool until it has run out over the floor.
-        spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, "Water", 200.0);
+        // A tank's worth in one place stands deep enough to be a pool until it has run out over the floor, however few frames a second there are.
+        spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, "Water", 4000.0);
         int pools = 0;
         for (int i = 0; i < 20; i++) { HoldPlayer(); yield return null; pools = Math.Max(pools, pass.PoolCount); }
         Report.Check("glob.pools", pools > 0, $"{pass.PuddleCount} drawn, at most {pools} as pools");
@@ -115,6 +115,8 @@ public static class FluidScenarios
 
         // ------------------------------------------------------------------ a mop in the player's hand
         foreach (var step in Mopping(p, spot, HoldPlayer)) yield return step;
+        foreach (var step in Heap(p, spot)) yield return step;
+        for (int i = 0; i < 10; i++) { HoldPlayer(); yield return null; }
 
         // ------------------------------------------------------------------ fluid on the skin: B amount, A type, capped
         var damage = Sys<BodyDamageSystem>();
@@ -162,6 +164,29 @@ public static class FluidScenarios
     }
 
     /// <summary>The player draws a mop over blood on the floor and wrings it into a bucket. Nothing gets lost on the way.</summary>
+    static IEnumerable Heap(Entity p, Vector3 spot)
+    {
+        var spills = Sys<SpillSystem>();
+        double Feet() => p.Get<TransformComponent>().Position.Y;
+        double before = Feet();
+        spills.Pour(spot, Vector3.UnitY, "Sand", 3000);
+        double most = 0.0, fastest = 0.0, last = before;
+        for (float t = 0f; t < 2f; t += ScenarioApp.LastDelta)
+        {
+            yield return null;
+            fastest = Math.Max(fastest, Feet() - last);
+            last = Feet();
+            most = Math.Max(most, last - before);
+        }
+        int boxes = Sys<PileColliderSystem>().Count;
+        double all = spills.All().Sum(m => m.Map.Total);
+        spills.Clear();
+        for (float t = 0f; t < 1.5f; t += ScenarioApp.LastDelta) yield return null;
+        double after = Feet() - before;
+        Report.Check("pile.lifts", most is > 0.7 and < 1.4 && fastest < 0.35 && Math.Abs(all - 3000) < 0.01 && boxes >= 5 && Math.Abs(after) < 0.1 && Sys<PileColliderSystem>().Count == 0,
+            $"lifted {most:0.00} m, at most {fastest:0.00} m in a frame, {boxes} boxes, {all:0.0} L, {after:0.00} m after it was gone");
+    }
+
     static IEnumerable Mopping(Entity p, Vector3 spot, Action hold)
     {
         var spills = Sys<SpillSystem>();

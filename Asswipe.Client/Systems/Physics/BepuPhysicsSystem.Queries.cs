@@ -22,8 +22,15 @@ public sealed partial class BepuPhysicsSystem
     public Entity OwnerOf(CollidableReference collidable) =>
         collidable.Mobility == CollidableMobility.Static && _staticOwners.TryGetValue(collidable.StaticHandle, out var owner) ? owner : Entity.Null;
 
+    private readonly HashSet<StaticHandle> _piles = new();
+
+    /// <summary>Marks a static as a heap of powder, for rays that look for the ground under it.</summary>
+    public void MarkPile(StaticHandle handle) => _piles.Add(handle);
+
     private struct ClosestHitHandler : IRayHitHandler
     {
+        /// <summary>Statics it goes through.</summary>
+        public HashSet<StaticHandle>? Through;
         public bool IncludeKinematic;
         public float T;
         public Vector3 Normal;
@@ -31,7 +38,7 @@ public sealed partial class BepuPhysicsSystem
         public bool Hit;
 
         public bool AllowTest(CollidableReference collidable) =>
-            collidable.Mobility == CollidableMobility.Static || (IncludeKinematic && collidable.Mobility == CollidableMobility.Kinematic);
+            collidable.Mobility == CollidableMobility.Static ? Through?.Contains(collidable.StaticHandle) != true : (IncludeKinematic && collidable.Mobility == CollidableMobility.Kinematic);
 
         public bool AllowTest(CollidableReference collidable, int childIndex) => true;
 
@@ -50,13 +57,13 @@ public sealed partial class BepuPhysicsSystem
     /// Closest static (and optionally kinematic) hit along a ray. <paramref name="direction"/> must be normalised; the
     /// hit normal is unit length and faces the ray origin.
     /// </summary>
-    public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldRayHit hit, bool includeKinematic = false)
+    public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldRayHit hit, bool includeKinematic = false, bool underPiles = false)
     {
         hit = default;
         var simulation = _physics?.Simulation;
         if (simulation == null || maxDistance <= 0f) return false;
 
-        var handler = new ClosestHitHandler { IncludeKinematic = includeKinematic, T = float.MaxValue };
+        var handler = new ClosestHitHandler { IncludeKinematic = includeKinematic, Through = underPiles ? _piles : null, T = float.MaxValue };
         simulation.RayCast(origin, direction, maxDistance, ref handler);
         if (!handler.Hit) return false;
 

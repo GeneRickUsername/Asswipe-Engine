@@ -27,6 +27,8 @@
   widen: 1.15
   roughness: 0.05
   specular: 0.5
+  powderRoughness: 0.95
+  powderSpecular: 0.1
   spreadTime: 0.6
   wobbleRate: 2.5
   wobbleDamping: 0.25
