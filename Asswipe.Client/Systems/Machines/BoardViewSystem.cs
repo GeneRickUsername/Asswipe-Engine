@@ -26,8 +26,8 @@ public sealed class BoardViewSystem : EntitySystem
     private static readonly QueryDescription LooseBoards = new QueryDescription().WithAll<BoardComponent, ItemComponent, TransformComponent>()
         .WithNone<StoredMeshComponent, CarriedUnseenComponent>();
 
-    /// <summary>What a piece moves with.</summary>
-    private enum Rides : byte { Bay, Board, Mount }
+    /// <summary>What a piece moves with: the bay, or the mount and the board in it.</summary>
+    private enum Rides : byte { Bay, Board }
 
     private readonly record struct Piece(Entity Entity, Vector2 At, float Lift, float Turn, Rides On);
 
@@ -35,7 +35,7 @@ public sealed class BoardViewSystem : EntitySystem
     private readonly record struct Look(bool Bay, bool Open, int Screws, bool Board, List<BoardPart>? Parts, List<BoardWire>? Wires,
         string Hooks, BoardPin? Selected);
 
-    private readonly record struct Place(BoardFrame Frame, float Mount, float Lift);
+    private readonly record struct Place(BoardFrame Bay, BoardFrame Board);
 
     private sealed class Drawing
     {
@@ -62,7 +62,8 @@ public sealed class BoardViewSystem : EntitySystem
             var look = new Look(true, bay.CoverOff, bay.ScrewsOut, board, board ? machine.Get<BoardComponent>().Parts : null,
                 board ? machine.Get<BoardComponent>().Wires : null, $"{string.Join(",", sources)}|{string.Join(",", sinks)}",
                 _tools.Selected is { } s && s.Machine == machine ? s.Pin : null);
-            var place = new Place(BoardBays.FrameOf(in machine.Get<TransformComponent>(), in bay), bay.Mount, BoardBays.LiftOf(in bay));
+            var frame = BoardBays.FrameOf(in machine.Get<TransformComponent>(), in bay);
+            var place = new Place(frame, BoardBays.MountFrame(in frame, in bay));
             Show(machine, look, place, sources, sinks);
         }
 
@@ -70,7 +71,7 @@ public sealed class BoardViewSystem : EntitySystem
         {
             var board = item.Get<BoardComponent>();
             var frame = BoardFrame.From(SkeletonHierarchy.ComputeWorldMatrix(item).GetTranslation(), FABRIKSolverSystem.ComputeWorldRotation(item));
-            Show(item, new Look(false, false, 0, true, board.Parts, board.Wires, "", null), new Place(frame, 0f, 0f), new(), new());
+            Show(item, new Look(false, false, 0, true, board.Parts, board.Wires, "", null), new Place(frame, frame), new(), new());
         }
 
         _gone.Clear();
@@ -103,14 +104,14 @@ public sealed class BoardViewSystem : EntitySystem
         }
         if (drawing.At == place) return;
         drawing.At = place;
-        var facing = place.Frame.Rotation;
+        var (bayTurn, boardTurn) = (place.Bay.Rotation, place.Board.Rotation);
         foreach (var piece in drawing.Pieces)
         {
             if (!piece.Entity.IsAlive()) continue;
             ref var t = ref piece.Entity.Get<TransformComponent>();
-            var at = piece.On == Rides.Mount ? piece.At + new Vector2(0f, BoardBays.MountHeight(place.Mount)) : piece.At;
-            t.Position = place.Frame.World(at, piece.Lift + (piece.On == Rides.Board ? place.Lift : 0f));
-            t.Rotation = facing * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, piece.Turn);
+            bool rides = piece.On == Rides.Board;
+            t.Position = (rides ? place.Board : place.Bay).World(piece.At, piece.Lift);
+            t.Rotation = (rides ? boardTurn : bayTurn) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, piece.Turn);
             t.WorldMatrix = t.LocalMatrix;
         }
     }
@@ -142,8 +143,8 @@ public sealed class BoardViewSystem : EntitySystem
             return;
         }
         // The mount: a bar over the board's top edge, with a grip in the middle.
-        Box(drawing, "BayMount", Rides.Mount, Vector2.Zero, 0.05f, new Vector3(BoardBays.BoardSize.X, 0.012f, 0.04f));
-        Box(drawing, "BayMount", Rides.Mount, new Vector2(0f, 0.004f), 0.082f, new Vector3(0.16f, 0.022f, 0.026f));
+        Box(drawing, "BayMount", Rides.Board, new Vector2(0f, BoardBays.MountTop), 0.02f, new Vector3(BoardBays.BoardSize.X, 0.012f, 0.04f));
+        Box(drawing, "BayMount", Rides.Board, new Vector2(0f, BoardBays.MountTop + 0.004f), 0.04f, new Vector3(0.16f, 0.022f, 0.026f));
     }
 
     private void DrawBoard(Drawing drawing, Look look, List<string> sources, List<string> sinks)

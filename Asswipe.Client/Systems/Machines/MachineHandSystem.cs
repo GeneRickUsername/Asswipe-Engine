@@ -95,12 +95,12 @@ public sealed class MachineHandSystem : EntitySystem
         var grip = e.Get<BayGripComponent>();
         if (!grip.Machine.IsAlive() || !grip.Machine.Has<BoardBayComponent>()) return;
         var bay = grip.Machine.Get<BoardBayComponent>();
-        var frame = BoardBays.FrameOf(in grip.Machine.Get<TransformComponent>(), in bay);
+        var frame = BoardBays.MountFrame(BoardBays.FrameOf(in grip.Machine.Get<TransformComponent>(), in bay), in bay);
         if (grip.MountHand != Entity.Null)
-            Put(grip.MountHand, frame.World(new Vector2(grip.MountAt, BoardBays.MountHeight(bay.Mount)), BoardBays.CoverLift).ToFloat(),
+            Put(grip.MountHand, frame.World(new Vector2(grip.MountAt, BoardBays.MountTop), 0.06f).ToFloat(),
                 frame.Normal, frame.Up);
         if (grip.BoardHand != Entity.Null)
-            Put(grip.BoardHand, frame.World(grip.BoardAt, BoardBays.LiftOf(in bay)).ToFloat(), frame.Normal, frame.Up);
+            Put(grip.BoardHand, frame.World(grip.BoardAt).ToFloat(), frame.Normal, frame.Up);
     }
 
     private static bool TryArm(Entity hand, out Vector3 shoulder, out float reach)

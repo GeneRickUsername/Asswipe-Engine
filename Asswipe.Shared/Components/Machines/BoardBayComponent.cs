@@ -5,7 +5,7 @@ namespace Asswipe.Shared.Components.Machines;
 
 /// <summary>
 /// Where a machine's logic board sits (<c>- type: BoardBay</c>), like a tape in a cassette player: a shallow box behind a
-/// screwed-on cover, with the hooks its doodads' wires hang from and a mount that is pulled down to free the board.
+/// screwed-on cover, with the hooks its doodads' wires hang from and a mount that tilts open to free the board.
 /// Sizes and rules are in <see cref="Asswipe.Shared.Machines.BoardBays"/>. See machine-interaction/DESIGN.md section 28.
 /// </summary>
 public struct BoardBayComponent : IComponent
@@ -19,7 +19,7 @@ public struct BoardBayComponent : IComponent
     /// <summary>One bit for each screw that is out.</summary>
     [YamlIgnore] public int ScrewsOut;
     [YamlIgnore] public bool CoverOff, BoardOut;
-    /// <summary>The mount: 0 = up, holding the board and connecting it to the hooks; 1 = down, letting it go.</summary>
+    /// <summary>The mount: 0 = shut, holding the board and connecting it to the hooks; 1 = tilted open, letting it go.</summary>
     [YamlIgnore] public float Mount;
     /// <summary>How far a crowbar has worked the board out (0 to 1).</summary>
     [YamlIgnore] public float Pry;

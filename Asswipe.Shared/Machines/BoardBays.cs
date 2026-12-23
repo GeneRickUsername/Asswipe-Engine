@@ -31,10 +31,12 @@ public static class BoardBays
     public static readonly Vector2 BoardSize = new(0.8f, 0.48f);
     /// <summary>How far off the bay's back the board and the cover are (m).</summary>
     public const float BoardLift = 0.03f, CoverLift = 0.09f;
-    /// <summary>How much further out the board comes when the mount lets go, and when it is pried all the way (m).</summary>
-    public const float FreeLift = 0.015f, PryLift = 0.05f;
-    /// <summary>The mount's bar: its height when up, how far it comes down, and how near it a hand must be (m).</summary>
-    public const float MountTop = 0.278f, MountTravel = 0.06f, MountRadius = 0.022f;
+    /// <summary>How far out of the mount the board comes when it is pried all the way (m).</summary>
+    public const float PryLift = 0.05f;
+    /// <summary>The bar along the mount's top, which a hand opens it by: its height, and how near a hand must be (m).</summary>
+    public const float MountTop = 0.278f, MountRadius = 0.022f;
+    /// <summary>How far the mount tilts open about the board's bottom edge (degrees), and how far down a hand moves to do it (m).</summary>
+    public const float MountTilt = 20f, MountTravel = 0.12f;
     public const float ScrewRadius = 0.03f;
 
     public static readonly Vector2[] Screws = { new(-0.46f, 0.27f), new(0.46f, 0.27f), new(0.46f, -0.27f), new(-0.46f, -0.27f) };
@@ -50,9 +52,23 @@ public static class BoardBays
         return new BoardFrame(center, right, Vector3.Cross(normal, right), normal);
     }
 
+    /// <summary>
+    /// The plane of the board in its mount, or where one would sit. Like a cassette player's door, the mount turns about
+    /// its bottom edge, so its top comes out of the bay.
+    /// </summary>
+    public static BoardFrame MountFrame(in BoardFrame bayFrame, in BoardBayComponent bay)
+    {
+        float half = BoardSize.Y / 2f;
+        var hinge = bayFrame.World(new Vector2(0f, -half), BoardLift);
+        var (sin, cos) = MathF.SinCos(bay.Mount * MountTilt * MathF.PI / 180f);
+        var up = bayFrame.Up * cos + bayFrame.Normal * sin;
+        var normal = bayFrame.Normal * cos - bayFrame.Up * sin;
+        return new BoardFrame(hinge + (up * half + normal * (bay.Pry * PryLift)).ToDouble(), bayFrame.Right, up, normal);
+    }
+
     public static bool Contains(Vector2 at) => MathF.Abs(at.X) <= HalfSize.X && MathF.Abs(at.Y) <= HalfSize.Y;
 
-    /// <summary>The mount is down: the board can be held, pried out or slid in.</summary>
+    /// <summary>The mount is open: the board can be held, pried out or slid in.</summary>
     public static bool Unlocked(in BoardBayComponent bay) => bay.Mount >= 0.5f;
 
     /// <summary>The board is in and the mount presses it to the hooks. Otherwise the machine does nothing.</summary>
@@ -63,14 +79,9 @@ public static class BoardBays
     /// <summary>The screw at a point, or -1.</summary>
     public static int ScrewAt(Vector2 at) => Array.FindIndex(Screws, s => Vector2.Distance(s, at) <= ScrewRadius);
 
-    public static float MountHeight(float mount) => MountTop - mount * MountTravel;
+    /// <summary>Whether a point of <see cref="MountFrame"/> is on the mount's bar.</summary>
+    public static bool OnBar(Vector2 at) => MathF.Abs(at.X) <= BoardSize.X / 2f && MathF.Abs(at.Y - MountTop) <= MountRadius;
 
-    public static bool OnMount(in BoardBayComponent bay, Vector2 at) =>
-        MathF.Abs(at.X) <= BoardSize.X / 2f && MathF.Abs(at.Y - MountHeight(bay.Mount)) <= MountRadius;
-
-    /// <summary>Where the mount is after the hand that took it at height <paramref name="from"/> has moved to <paramref name="now"/>.</summary>
+    /// <summary>How far open the mount is after the hand that took it at height <paramref name="from"/> has moved to <paramref name="now"/>.</summary>
     public static float Dragged(float start, float from, float now) => Math.Clamp(start + (from - now) / MountTravel, 0f, 1f);
-
-    /// <summary>How far the board stands off the bay's back.</summary>
-    public static float LiftOf(in BoardBayComponent bay) => BoardLift + bay.Mount * FreeLift + bay.Pry * PryLift;
 }

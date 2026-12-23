@@ -1,6 +1,6 @@
 # Held items for working on machine boards: tools, loose parts, and the cover and board of a bay (BoardToolSystem). Spawn them from the spawn menu.
 - type: entity
-  id: BoardSolderIron
+  id: SolderingIron
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
@@ -19,7 +19,7 @@
     tool: Solder
 
 - type: entity
-  id: BoardCutter
+  id: WireCutters
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
@@ -38,7 +38,7 @@
     tool: Cutter
 
 - type: entity
-  id: BoardPulser
+  id: Pulser
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
@@ -293,7 +293,7 @@
     kind: Pulse
 
 - type: entity
-  id: BoardWireSpool
+  id: WireSpool
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
@@ -312,7 +312,7 @@
     tool: Wire
 
 - type: entity
-  id: BoardScrewdriver
+  id: Screwdriver
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]
@@ -331,7 +331,7 @@
     tool: Screwdriver
 
 - type: entity
-  id: BoardCrowbar
+  id: Crowbar
   components:
   - type: Transform
     position: [0.0, 0.0, 0.0]

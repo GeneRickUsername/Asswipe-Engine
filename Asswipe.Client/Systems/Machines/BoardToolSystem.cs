@@ -24,8 +24,9 @@ namespace Asswipe.Client.Systems.Machines;
 /// <summary>
 /// Work on a machine's board bay with what is in your hands, by Alt-click, the same for a character and the admin ghost.
 /// A screwdriver takes the cover's screws out; behind it parts are placed and lifted, and wires laid, soldered, cut and
-/// pulsed. An empty hand drags the mount down, which frees the board; a crowbar then pries it out, into the hand that
-/// holds it or onto the floor. Offline only. <see cref="BoardViewSystem"/> draws it all.
+/// pulsed. An empty hand tilts the mount open by its bar, which frees the board; a crowbar then pries it out, into the
+/// hand that holds it or onto the floor. A board goes back in the open mount and is swung shut by hand.
+/// Offline only. <see cref="BoardViewSystem"/> draws it all.
 /// </summary>
 public sealed class BoardToolSystem : EntitySystem
 {
@@ -49,12 +50,25 @@ public sealed class BoardToolSystem : EntitySystem
     /// <summary>The pin a wire is being run from.</summary>
     public (Entity Machine, BoardPin Pin)? Selected { get; private set; }
 
-    /// <summary>What the held attack button is doing: dragging a mount (from a height, from a value) or prying.</summary>
-    private readonly record struct Work(Entity Machine, bool Pry, float From = 0f, float Start = 0f);
+    private enum Job : byte { Bar, Board, Pry }
+
+    /// <summary>
+    /// What the held attack button is doing: swinging the mount by its bar or by the board in it (from a height on the
+    /// bay, known a moment after the click, and from how far open), or prying.
+    /// </summary>
+    private readonly record struct Work(Entity Machine, Job Job, float Start = 0f, float? From = null, bool Held = false, bool Moved = false);
     private Work? _work;
 
     private static BoardFrame FrameOf(Entity machine) =>
         BoardBays.FrameOf(in machine.Get<TransformComponent>(), in machine.Get<BoardBayComponent>());
+
+    /// <summary>The plane being worked on: the cover, or the mount behind it however far it is open.</summary>
+    private static BoardFrame WorkFrame(Entity machine)
+    {
+        var bay = machine.Get<BoardBayComponent>();
+        var frame = FrameOf(machine);
+        return bay.CoverOff ? BoardBays.MountFrame(in frame, in bay) : frame;
+    }
 
     /// <summary>The ghost if there is one, else the local character.</summary>
     private Entity Actor()
@@ -98,7 +112,7 @@ public sealed class BoardToolSystem : EntitySystem
         float best = float.MaxValue;
         Core.World.Query(in Bays, (Entity e) =>
         {
-            if (!Meets(FrameOf(e), origin, dir, out var hit, out float distance) || distance >= best || !BoardBays.Contains(hit)) return;
+            if (!Meets(WorkFrame(e), origin, dir, out var hit, out float distance) || distance >= best || !BoardBays.Contains(hit)) return;
             (found, where, best) = (e, hit, distance);
         });
         (machine, at) = (found, where);
@@ -183,8 +197,9 @@ public sealed class BoardToolSystem : EntitySystem
         var bay = machine.Get<BoardBayComponent>();
         if (item != Entity.Null && item.Has<BayCoverComponent>())
         {
-            message = "put the cover on";
-            if (!click || !Able(actor, machine, at, ref message) || !_hands.LetGo(actor, item)) return true;
+            bool shut = !BoardBays.Unlocked(in bay);
+            message = shut ? "put the cover on" : "shut the mount first";
+            if (!click || !shut || !Able(actor, machine, at, ref message) || !_hands.LetGo(actor, item)) return true;
             DespawnEntity(item);
             machine.Get<BoardBayComponent>().CoverOff = false; // its screws are still out
             return true;
@@ -192,7 +207,7 @@ public sealed class BoardToolSystem : EntitySystem
         if (item != Entity.Null && item.Has<BoardComponent>())
         {
             message = !bay.BoardOut ? "there is a board in it already"
-                : !BoardBays.Unlocked(in bay) ? "pull the mount down first" : "slide the board in";
+                : !BoardBays.Unlocked(in bay) ? "open the mount first" : "put the board in the mount";
             if (!click || !bay.BoardOut || !BoardBays.Unlocked(in bay) || !Able(actor, machine, at, ref message)) return true;
             var board = item.Get<BoardComponent>();
             if (!_hands.LetGo(actor, item)) return true;
@@ -204,17 +219,17 @@ public sealed class BoardToolSystem : EntitySystem
         if (Is(item, BoardTool.Crowbar))
         {
             bool ready = !bay.BoardOut && BoardBays.Unlocked(in bay);
-            message = ready ? "pry the board out: hold the button" : bay.BoardOut ? "no board" : "the mount holds the board: pull it down first";
-            if (ready && click && Able(actor, machine, at, ref message)) _work = new Work(machine, Pry: true);
+            message = ready ? "pry the board out: hold the button" : bay.BoardOut ? "no board" : "the mount holds the board: open it first";
+            if (ready && click && Able(actor, machine, at, ref message)) _work = new Work(machine, Job.Pry);
             return true;
         }
         if (Is(item, BoardTool.Screwdriver)) { message = "the cover is off"; return true; }
 
-        if (item == Entity.Null && BoardBays.OnMount(in bay, at))
+        if (item == Entity.Null && BoardBays.OnBar(at))
         {
-            message = BoardBays.Unlocked(in bay) ? "mount: drag up to lock the board" : "mount: drag down to free the board";
+            message = BoardBays.Unlocked(in bay) ? "mount: drag up to shut it" : "mount: drag down to open it";
             if (!click || !Able(actor, machine, at, ref message)) return true;
-            _work = new Work(machine, Pry: false, at.Y, bay.Mount);
+            _work = new Work(machine, Job.Bar, bay.Mount);
             var grip = GripOn(actor, machine);
             grip.MountHand = HandsSystem.Active(actor);
             grip.MountAt = at.X;
@@ -228,9 +243,10 @@ public sealed class BoardToolSystem : EntitySystem
             var hand = HandsSystem.Active(actor);
             var grip = GripOn(actor, machine);
             bool holding = grip.BoardHand == hand;
-            message = holding ? "let go of the board" : "hold the board";
+            message = holding ? "board: drag up to shut it in, or click to let go" : "board: click to hold it, or drag up to shut it in";
             if (!click || !Able(actor, machine, at, ref message)) return true;
-            grip.BoardHand = holding ? Entity.Null : hand;
+            _work = new Work(machine, Job.Board, bay.Mount, Held: holding);
+            grip.BoardHand = hand;
             grip.BoardAt = at;
             AddComponent(actor, grip);
             return true;
@@ -398,14 +414,20 @@ public sealed class BoardToolSystem : EntitySystem
     {
         var actor = Actor();
         bool ray = EditorViewport.TryMouseRay(out var origin, out var dir);
-        if (_work is { } work && !Continue(work, actor, ray, origin, dir, deltaTime)) _work = null;
+        if (_work is { } work && !Continue(work, actor, ray, origin, dir, deltaTime))
+        {
+            _work = null;
+            // A click on a board already held, without moving it, lets go of it.
+            if (work is { Job: Job.Board, Held: true, Moved: false } && actor.IsAlive() && actor.Has<BayGripComponent>())
+                actor.Get<BayGripComponent>().BoardHand = Entity.Null;
+        }
         Settle(deltaTime);
         CheckGrips(actor);
         if (Selected is { } from && (!from.Machine.IsAlive() || !Is(HandsSystem.Held(HandsSystem.Active(actor)), BoardTool.Wire))) Selected = null;
         ShowHint(actor, ray, origin, dir);
     }
 
-    /// <summary>One frame of dragging a mount or prying. False when it stops.</summary>
+    /// <summary>One frame of swinging a mount or prying. False when it stops.</summary>
     private bool Continue(Work work, Entity actor, bool ray, Vector3D<double> origin, Vector3 dir, float deltaTime)
     {
         if (!ray || actor == Entity.Null || !work.Machine.IsAlive() || !work.Machine.Has<BoardBayComponent>() || !ActRules.CanAct(actor) ||
@@ -414,14 +436,19 @@ public sealed class BoardToolSystem : EntitySystem
             return false;
         ref var bay = ref work.Machine.Get<BoardBayComponent>();
         var held = HandsSystem.Held(HandsSystem.Active(actor));
-        if (!work.Pry)
+        if (work.Job != Job.Pry)
         {
-            // The hand that took the mount, still empty: switching hands lets go.
-            if (held != Entity.Null || !actor.Has<BayGripComponent>() || actor.Get<BayGripComponent>().MountHand != HandsSystem.Active(actor)) return false;
-            bay.Mount = BoardBays.Dragged(work.Start, work.From, at.Y);
+            // The hand that took it, still empty: switching hands lets go.
+            if (held != Entity.Null || !actor.Has<BayGripComponent>()) return false;
+            var grip = actor.Get<BayGripComponent>();
+            if ((work.Job == Job.Bar ? grip.MountHand : grip.BoardHand) != HandsSystem.Active(actor)) return false;
+            float from = work.From ?? at.Y;
+            bay.Mount = BoardBays.Dragged(work.Start, from, at.Y);
+            _work = work with { From = from, Moved = work.Moved || MathF.Abs(at.Y - from) > 0.01f };
             return true;
         }
-        if (!Is(held, BoardTool.Crowbar) || bay.BoardOut || !BoardBays.Unlocked(in bay) || !BoardBays.Contains(at)) return false;
+        if (!Is(held, BoardTool.Crowbar) || bay.BoardOut || !BoardBays.Unlocked(in bay) ||
+            !Meets(WorkFrame(work.Machine), origin, dir, out var on, out _) || !BoardBays.Contains(on)) return false;
         bay.Pry = MathF.Min(1f, bay.Pry + deltaTime / PrySeconds);
         if (bay.Pry < 1f) return true;
         TakeBoard(actor, work.Machine);
@@ -434,9 +461,9 @@ public sealed class BoardToolSystem : EntitySystem
         Core.World.Query(in Bays, (Entity e, ref BoardBayComponent bay) =>
         {
             bool worked = _work is { } work && work.Machine == e;
-            if (!worked || _work!.Value.Pry)
+            if (!worked || _work!.Value.Job == Job.Pry)
                 bay.Mount = BoardBays.Unlocked(in bay) ? MathF.Min(1f, bay.Mount + MountSpeed * deltaTime) : MathF.Max(0f, bay.Mount - MountSpeed * deltaTime);
-            if (!worked || !_work!.Value.Pry) bay.Pry = MathF.Max(0f, bay.Pry - 2f * deltaTime);
+            if (!worked || _work!.Value.Job != Job.Pry) bay.Pry = MathF.Max(0f, bay.Pry - 2f * deltaTime);
         });
     }
 
@@ -451,12 +478,12 @@ public sealed class BoardToolSystem : EntitySystem
             bool Free(Entity hand) => HandsSystem.Valid(hand) && HandsSystem.All(e).Contains(hand) && HandsSystem.Held(hand) == Entity.Null;
             bool near = e == actor && grip.Machine.IsAlive() && grip.Machine.Has<BoardBayComponent>() && !HandReachSystem.Busy(e) &&
                 ActRules.CanAct(e) && !e.Has<MachineOperatorComponent>() && InReach(e, grip.Machine, Vector2.Zero);
-            if (!near || _work is not { Pry: false } || !Free(grip.MountHand)) grip.MountHand = Entity.Null;
+            if (!near || _work is not { Job: Job.Bar } || !Free(grip.MountHand)) grip.MountHand = Entity.Null;
             if (!near || !Free(grip.BoardHand)) grip.BoardHand = Entity.Null;
             else
             {
                 var bay = grip.Machine.Get<BoardBayComponent>();
-                if (!bay.CoverOff || bay.BoardOut || !BoardBays.Unlocked(in bay)) grip.BoardHand = Entity.Null;
+                if (!bay.CoverOff || bay.BoardOut || !BoardBays.Unlocked(in bay) && _work is not { Job: Job.Board }) grip.BoardHand = Entity.Null;
             }
             if (grip.MountHand == Entity.Null && grip.BoardHand == Entity.Null) RemoveComponent<BayGripComponent>(e);
             else e.Get<BayGripComponent>() = grip;
