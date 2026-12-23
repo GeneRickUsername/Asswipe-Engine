@@ -5,6 +5,7 @@
 #   peopleReach, itemReach      how far past a wormhole things are sent to a player who stands right at it (m). Further back it
 #                               shrinks by itself: 7 m in front of a 3 m mouth, 2000 is 350
 #   shotCrossings               how many mouths one shot can go through
+#   cameraNear, cameraClose     how far from a mouth (m) the camera starts to come closer to the player, and how close it then is (m)
 #   cameraGap, cameraHeight     how far off a mouth the camera stays, and how high above the feet it is pulled in to (m)
 #   seenRadii, detail           from how many times its radius a mouth is seen through, and how sharply (1 is as sharp as the rest)
 #   captureHeight               how high over the middle of the far mouth the other side is looked at from (share of its radius)
@@ -25,8 +26,8 @@
   itemReach: 300
   shotCrossings: 4
   cameraGap: 0.15
-  cameraFollow: 3
-  cameraNear: 1.5
+  cameraNear: 4.5
+  cameraClose: 1
   cameraHeight: 1.7
   seenRadii: 100
   detail: 0.75

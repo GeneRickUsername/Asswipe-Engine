@@ -48,8 +48,8 @@ public static class WormholeScenarios
         var eye = RenderFrameContext.CameraPosition.ToDouble();
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f), wide = high * RenderFrameContext.CameraAspect;
         int looked = 0, right = 0, things = 0;
-        for (int y = 4; y < picture.Height; y += 9)
-            for (int x = 4; x < picture.Width; x += 9)
+        for (int y = 4; y < picture.Height; y += 6)
+            for (int x = 4; x < picture.Width; x += 6)
             {
                 float u = (x + 0.5f) / picture.Width * 2f - 1f, v = 1f - (y + 0.5f) / picture.Height * 2f;
                 var way = Vector3.Normalize(RenderFrameContext.CameraForward + RenderFrameContext.CameraRight * u * wide + RenderFrameContext.CameraUp * v * high);
@@ -215,7 +215,7 @@ public static class WormholeScenarios
         var hole = holes.Open.First(h => spaces.SlotAt(h.Near.Center) == 0);
 
         // The machine stands in front of its mouth, so walk in from beside it.
-        spaces.Cross(player, new Vector3D<double>(33, 0, -4), turned); // facing it
+        spaces.Cross(player, new Vector3D<double>(35, 0, -4), turned); // facing it, from where the camera is still its usual distance away
         foreach (var _ in Wait(1f)) yield return null;
         holes.Rules.Detail = 0.5f; // the way through is small from here
         foreach (var _ in LookThrough([hole], "seen", At())) yield return null;
@@ -225,7 +225,7 @@ public static class WormholeScenarios
         double jump = 0, height = 0;
         int through = 0;
         float within = 0f;
-        float lean = 1f, camera = 0f;
+        float lean = 1f, camera = 0f, zoom = 0f;
         bool looked = false;
         for (float t = 0; t < 6f && through < 30; t += ScenarioApp.LastDelta)
         {
@@ -245,7 +245,11 @@ public static class WormholeScenarios
                 }
             }
             var before = At();
+            float CameraAway() => (float)(RenderFrameContext.Eye - At()).Length;
+            float wasAway = CameraAway();
             yield return null;
+            // The camera comes closer and goes back no faster than the player moves, and doesn't jump where they cross.
+            zoom = MathF.Max(zoom, MathF.Abs(CameraAway() - wasAway));
             // Into the throat and out of it, nobody lands anywhere else than where they were going.
             if (spaces.SlotOf(player) != spaces.SlotAt(before)) jump = Math.Max(jump, (holes.SameSide(before, At()) - At()).Length);
             if (spaces.SlotOf(player) == slot) through++;
@@ -258,7 +262,7 @@ public static class WormholeScenarios
         Report.Check("walk", through > 0 && within > 0.7f && jump < 0.4 && height < 0.05 && lean > 0.99f && after.X < 25.2 && player.Get<CombatMovementComponent>().Grounded && player.Get<RagdollComponent>().Mode == RagdollMode.Animated,
             $"in from {from}, out at {after}; {jump:0.00} m at most in a step across, {within:0.00} s in the throat, at most {height:0.000} m off the floor, up.Y at least {lean:0.000}, {player.Get<RagdollComponent>().Mode}");
         double inside = holes.Open.Min(h => (RenderFrameContext.CameraPosition.ToDouble() - h.Near.Center).Length - h.Radius);
-        Report.Check("camera", camera < 6f && inside > 0, $"at most {camera:0.0} m from the player, {inside:0.00} m off the mouth");
+        Report.Check("camera", camera < 6f && inside > 0 && zoom < 0.6f, $"at most {camera:0.0} m from the player, {inside:0.00} m off the mouth, {zoom:0.00} m closer or further at most in a frame");
 
         // Back again, falling: the whole body goes, and keeps falling.
         spaces.Cross(player, middle + new Vector3D<double>(22.8, 0, -4), Quaternion.Identity);

@@ -13,7 +13,7 @@ using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Wormholes;
 
-/// <summary>Puts a dark sphere where a mouth is that isn't seen through (WormholeSightSystem), and keeps the camera out of it: someone who has just come through has the mouth right
+/// <summary>Puts a dark sphere where a mouth is that isn't seen through (WormholeSightSystem), keeps the camera out of it, and has it come close to the player on their way through (WormholeZoom): someone who has just come through has the mouth right
 /// behind them, where the camera wants to be. Runs before CameraSystem builds the view.</summary>
 public sealed class WormholeViewSystem : EntitySystem
 {
@@ -74,7 +74,13 @@ public sealed class WormholeViewSystem : EntitySystem
         if (length < 1e-6) return;
         way /= length;
         var feet = _aim.Player.Get<TransformComponent>().Position;
-        if (_wormholes.ThroatAt(feet) is { } around)
+        // It comes closer on the way in, stays close in the throat, and goes back on the way out.
+        double away = double.PositiveInfinity;
+        var throat = _wormholes.ThroatAt(feet);
+        if (throat is { } within) away = Math.Min(WormholeThroat.At(within, feet).Depth, within.Length - WormholeThroat.At(within, feet).Depth);
+        else foreach (var hole in _wormholes.Open) away = Math.Min(away, hole.Before(feet));
+        length = WormholeZoom.Length(length, away, throat != null, _wormholes.Rules.CameraClose, _wormholes.Rules.CameraNear, gap);
+        if (throat is { } around)
         {
             // Between both ends of the throat. Near one it is right behind the player, who has just come in or is about to go out.
             var place = WormholeThroat.At(around, from);
@@ -84,9 +90,6 @@ public sealed class WormholeViewSystem : EntitySystem
         }
         foreach (var hole in _wormholes.Open)
         {
-            // It draws in as the player gets to a mouth with a throat, to go in right behind them.
-            double off = hole.Before(feet);
-            if (hole.HasThroat && off < _wormholes.Rules.CameraNear) length = Math.Min(length, Math.Max(gap, off * _wormholes.Rules.CameraFollow));
             var wide = hole with { Radius = hole.Radius + gap };
             if (!wide.Meets(from, way.ToFloat(), out double at) || at >= length) continue;
             length = at;
