@@ -10,21 +10,30 @@ using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Client.Services;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.Planet;
 
 /// <summary>
 /// Tells <see cref="AtmospherePass"/> what sky to draw: the air of the planet nearest the camera, lit by the first
-/// directional light. Also the <c>sun</c> and <c>sky</c> console commands.
+/// directional light. Also the <c>sun</c>, <c>time</c> and <c>sky</c> console commands.
 /// </summary>
 public sealed partial class SkySystem : EntitySystem
 {
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private AirSystem _air = default!;
+    [Dependency] private SolarSystemSystem _solar = default!;
+    [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
 
     private static readonly QueryDescription Lights = new QueryDescription().WithAll<LightComponent, TransformComponent>();
+
+    /// <summary>What is in the sky this frame, when the map says where in space it lies.</summary>
+    public List<SkySight> Seen { get; private set; } = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Before VulkanRenderSystem records the sky.</summary>
@@ -48,11 +57,33 @@ public sealed partial class SkySystem : EntitySystem
             }
             Entity sun = Sun();
             if (sun == Entity.Null) { ctx.Error("There is no directional light here."); return; }
+            if (_solar.Place() is var place && place != Entity.Null) RemoveComponent<SkyPlaceComponent>(place); // it no longer follows the time
             ref var t = ref Core.World.Get<TransformComponent>(sun);
             // A light shines along -Z: pitch it down by the elevation, then turn it.
             t.Rotation = Quaternion.CreateFromYawPitchRoll(bearing * MathF.PI / 180f, -elevation * MathF.PI / 180f, 0f);
             if (!sun.Has<TransformDirtyComponent>()) AddComponent(sun, new TransformDirtyComponent());
             ctx.Success($"Sun at {elevation} degrees up, bearing {bearing}.");
+        });
+        _console.Commands.Register("time", "time [hours] [speed]", "The time in the sky, and how many times faster than real it goes.", ctx =>
+        {
+            var place = _solar.Place();
+            if (place == Entity.Null) { ctx.Error("The sky here doesn't move."); return; }
+            ref var at = ref place.Get<SkyPlaceComponent>();
+            double time = _solar.TimeOf(at);
+            if (ctx.Args.Length > 0)
+            {
+                if (_network.IsConnected) { ctx.Error("This only works in single player."); return; }
+                double speed = at.Speed;
+                if (!double.TryParse(ctx.Args[0], CultureInfo.InvariantCulture, out double hours) || !double.IsFinite(hours)
+                    || ctx.Args.Length > 1 && (!double.TryParse(ctx.Args[1], CultureInfo.InvariantCulture, out speed) || !double.IsFinite(speed)))
+                {
+                    ctx.Error("Usage: time [hours] [speed]");
+                    return;
+                }
+                at.Speed = speed;
+                _solar.SetTime(ref at, time = hours * 3600.0);
+            }
+            ctx.Print(string.Create(CultureInfo.InvariantCulture, $"{time / 3600.0:0.00} hours, going {at.Speed:0.##} times as fast as real time."));
         });
         _console.Commands.Register("sky", "sky <high|low|off>", "Sky quality.", ctx =>
         {
@@ -72,6 +103,7 @@ public sealed partial class SkySystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _atmosphere.View = null;
+        LookUp();
         Vector3 camera = RenderFrameContext.CameraPosition;
         Entity planet = _air.NearestPlanet(camera.ToDouble(), out var centre);
         if (planet == Entity.Null || !planet.Has<AtmosphereComponent>()) return;
@@ -85,6 +117,23 @@ public sealed partial class SkySystem : EntitySystem
         // The lighting pass shades a diffuse surface as albedo * light, so the light's irradiance is pi times that.
         Vector3 sunLight = light.Color * light.Intensity * MathF.PI;
         _atmosphere.View = new SkyView(optics, centre.ToFloat(), (camera.ToDouble() - centre).ToFloat(), toSun, sunLight);
+    }
+
+    /// <summary>Turns the sunlight to where the sun is, when the map says where in space it lies.</summary>
+    private void LookUp()
+    {
+        Seen = [];
+        var place = _solar.Place();
+        if (place == Entity.Null) return;
+        var at = place.Get<SkyPlaceComponent>();
+        Seen = _solar.Seen(at, _solar.TimeOf(at));
+        Entity light = Sun();
+        int star = Seen.FindIndex(s => s.Body.Star);
+        if (light == Entity.Null || star < 0) return;
+        ref var t = ref light.Get<TransformComponent>();
+        t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, -Seen[star].Direction);
+        t.WorldMatrix = t.LocalMatrix;
+        if (!light.Has<TransformDirtyComponent>()) AddComponent(light, new TransformDirtyComponent());
     }
 
     private Entity Sun()

@@ -6,7 +6,9 @@ entities:
   entities:
   - uid: 1
     components:
-    - { type: MapInfo, name: "Sky Test", author: Asswipe, description: "On top of the small test planet, to look at its air. Open the console: sun <elevation>, sky <high|low|off>, ghost.", killHeight: -10000, airPressure: 0 }
+    - { type: MapInfo, name: "Sky Test", author: Asswipe, description: "On top of the small test planet, to look at its air. Its sky is Earth's, 60 times faster. Open the console: time <hours> [speed], sun <elevation>, sky <high|low|off>, ghost.", killHeight: -10000, airPressure: 0 }
+    # The evening of 21 March 2000 in Rome, a while before sunset.
+    - { type: SkyPlace, system: Sol, body: Earth, latitude: 41.9, longitude: 12.5, hours: 1924, speed: 60 }
 - proto: Planet
   entities:
   - uid: 2
