@@ -6,6 +6,8 @@
     position: [0.0, 0.0, 0.0]
   - type: Item
     size: Small
+  - type: Tool
+    ratings: { Cutting: 3, Prying: 1, Precision: 2 }
   - type: WeaponItem
     weapon: Knife
   - type: CombatWeapon

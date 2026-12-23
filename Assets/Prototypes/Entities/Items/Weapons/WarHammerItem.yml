@@ -6,6 +6,8 @@
     position: [0.0, 0.0, 0.0]
   - type: Item
     size: Huge
+  - type: Tool
+    ratings: { Striking: 5, Prying: 1 }
   - type: WeaponItem
     weapon: WarHammer
   - type: CombatWeapon

@@ -2,9 +2,10 @@ using Asswipe.Shared.Network;
 
 namespace Asswipe.Shared.Components.Machines;
 
-public enum BoardTool : byte { Solder, Cutter, Pulser, Wire, Screwdriver, Crowbar }
+public enum BoardTool : byte { Pulser, Wire }
 
-/// <summary>On an item: a tool for working on a machine's board (<c>- type: BoardTool</c>). Taking parts needs only a hand.</summary>
+/// <summary>On an item: something made for a machine's board and nothing else (<c>- type: BoardTool</c>). The rest of the
+/// work there goes by tool ratings (<see cref="Tools.ToolComponent"/>), and taking parts needs only a hand.</summary>
 [NotReplicated]
 public struct BoardToolComponent : IComponent
 {

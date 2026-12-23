@@ -1,3 +1,6 @@
+using Asswipe.Shared.Machines;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Client.Systems.Machines;
 using System.Collections;
 using System.Numerics;
 using Arch.Core;
@@ -161,6 +164,66 @@ public static class FluidScenarios
         Report.Check("skin.fills-to-capacity", fuller > 0 && over == 0, $"{fuller} took more, {over} bad");
         Report.Check("skin.overflow-drops", spilledUnits > 0 && damage.Spills > spills0 && maxInFlight > inFlight0, $"{spilledUnits} units, {damage.Spills - spills0} spills, {maxInFlight - inFlight0} drops");
         damage.BloodFlow = true;
+
+        foreach (var step in BoardWork(p)) yield return step;
+    }
+
+    /// <summary>Any tool that is good enough does the work on a machine's board.</summary>
+    static IEnumerable BoardWork(Entity p)
+    {
+        var tools = Sys<BoardToolSystem>();
+        var hands = Sys<HandsSystem>();
+        var proto = ScenarioApp.C.PrototypeManager;
+        var machine = proto.SpawnFromPrototype("VendingMachine");
+        var stand = p.Get<TransformComponent>().Position;
+        machine.Get<TransformComponent>().Position = stand + new Silk.NET.Maths.Vector3D<double>(20, 0, 0);
+        for (int i = 0; i < 3; i++) yield return null;
+        BoardFrame Bay() => BoardBays.FrameOf(in machine.Get<TransformComponent>(), in machine.Get<BoardBayComponent>());
+        void Stand()
+        {
+            var at = Bay().Center + (Bay().Normal * 0.55f).ToDouble();
+            BalanceScenarios.Place(p, new Vector3((float)at.X, (float)stand.Y, (float)at.Z), MathF.Atan2(-Bay().Normal.X, -Bay().Normal.Z));
+        }
+        bool Use(Vector2 at, bool click, out string message) =>
+            tools.Use(p, Bay().World(at) + Bay().Normal.ToDouble(), -Bay().Normal, click, out message);
+        Entity Take(string id)
+        {
+            if (HandsSystem.Held(HandsSystem.Active(p)) is var had && had != Entity.Null) hands.LetGo(p, had);
+            var item = proto.SpawnFromPrototype(id);
+            item.Get<TransformComponent>().Position = p.Get<TransformComponent>().Position + new Silk.NET.Maths.Vector3D<double>(0, 1, 0);
+            Sys<HandReachSystem>().Grab(p, item);
+            return item;
+        }
+
+        string said = "";
+        int Out() => BitOperations.PopCount((uint)machine.Get<BoardBayComponent>().ScrewsOut);
+        foreach (string id in new[] { "KnifeItem", "Screwdriver" })
+        {
+            Stand();
+            Take(id);
+            for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { Stand(); yield return null; }
+            foreach (var screw in BoardBays.Screws) { Stand(); Use(screw, true, out said); yield return null; }
+            if (id == "KnifeItem") Report.Check("tool.wrong", Out() == 0, $"{Out()} screws out with a knife: {said}");
+        }
+        Report.Check("tool.screws", machine.Get<BoardBayComponent>().CoverOff, $"{Out()} screws out: {said}");
+        if (!machine.Get<BoardBayComponent>().CoverOff) yield break;
+
+        Stand();
+        Take("KnifeItem");
+        for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { Stand(); yield return null; }
+        // The first click makes the board keep its wires as a list, so what is cut shows from the second on.
+        int before = -1, after = -1;
+        for (float y = -0.23f; y < 0.23f && (before < 0 || after >= before); y += 0.01f)
+        for (float x = -0.39f; x < 0.39f && (before < 0 || after >= before); x += 0.01f)
+        {
+            if (!Use(new Vector2(x, y), false, out said) || said != "wire") continue;
+            before = after < 0 ? int.MaxValue : after;
+            Stand();
+            Use(new Vector2(x, y), true, out said);
+            after = machine.Get<BoardComponent>().Wires?.Count ?? -1;
+            if (before == int.MaxValue) before = -1;
+        }
+        Report.Check("tool.knife-cuts-wires", before > 0 && after == before - 1, $"{before} wires, then {after}: {said}");
     }
 
     /// <summary>The player draws a mop over blood on the floor and wrings it into a bucket. Nothing gets lost on the way.</summary>
