@@ -1,5 +1,6 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Silk.NET.Maths;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
@@ -36,11 +37,11 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     public enum Where : byte { Hidden, InHand, InOffhand, Holstered }
 
     /// <summary>Where each shown weapon is this frame.</summary>
-    public readonly record struct Placement(int Slot, string Weapon, Where Where, Vector3 Position, Quaternion Rotation, bool Mirror = false)
+    public readonly record struct Placement(int Slot, string Weapon, Where Where, Vector3D<double> Position, Quaternion Rotation, bool Mirror = false)
     {
         /// <summary>A point of the weapon's own frame in the world. In a left hand the weapon is the reflection of the right-handed
         /// one across its plane of symmetry (x flipped), so its locations flip with it.</summary>
-        public Vector3 ToWorld(Vector3 local) => Position + Vector3.Transform(Mirror ? FlipX(local) : local, Rotation);
+        public Vector3D<double> ToWorld(Vector3 local) => Position + Vector3.Transform(Mirror ? FlipX(local) : local, Rotation).ToDouble();
     }
 
     /// <summary>A location reflected across the plane of symmetry (x → −x).</summary>
@@ -89,7 +90,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             // Flat on whatever it lies on.
             Vector3 up = it.Get<FloorItemComponent>().To.Up;
             Quaternion lies = up.LengthSquared() > 0.5f ? Upright.Tilt(up) : Quaternion.Identity;
-            Vector3 at = it.Get<TransformComponent>().Position.ToFloat() + Vector3.Transform(Vector3.UnitY * 0.03f + (grip?.Position ?? Vector3.Zero), lies);
+            var at = it.Get<TransformComponent>().Position + Vector3.Transform(Vector3.UnitY * 0.03f + (grip?.Position ?? Vector3.Zero), lies).ToDouble();
             Place(it, 0, def, at, Quaternion.Normalize(Quaternion.Concatenate(gripRot, lies)), Where.Holstered, _floorPlaced);
         }
         _floorPlaced.Clear();
@@ -199,7 +200,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
     }
 
     /// <summary>Places the weapon so its Grip socket sits on <paramref name="gripPos"/> with the grip's frame at <paramref name="gripRot"/>.</summary>
-    private void Place(Entity rig, int slot, WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, Where where, List<Placement> placed, bool mirror = false)
+    private void Place(Entity rig, int slot, WeaponDefinitionPrototype def, in Vector3D<double> gripPos, Quaternion gripRot, Where where, List<Placement> placed, bool mirror = false)
     {
         var grip = def.FindSocket(WeaponSocketKind.Grip);
         Quaternion gripLocalRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
@@ -207,7 +208,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         Vector3 gripLocalPos = mirror ? FlipX(grip?.Position ?? Vector3.Zero) : grip?.Position ?? Vector3.Zero;
         // gripWorld = gripLocal then weaponWorld  =>  weaponWorld = inverse(gripLocal) then gripWorld.
         Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(gripLocalRot), gripRot));
-        Vector3 origin = gripPos - Vector3.Transform(gripLocalPos, rot);
+        var origin = gripPos - Vector3.Transform(gripLocalPos, rot).ToDouble();
 
         var parts = EnsureModel(rig, slot, def);
         if (HasModel(def))
@@ -217,7 +218,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
                 Quaternion modelRot = def.ModelRotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(def.ModelRotation) : Quaternion.Identity;
                 if (mirror) modelRot = FlipX(modelRot);
                 ref var t = ref parts[0].Get<TransformComponent>();
-                t.Position = (origin + Vector3.Transform(mirror ? FlipX(def.ModelPosition) : def.ModelPosition, rot)).ToDouble();
+                t.Position = origin + Vector3.Transform(mirror ? FlipX(def.ModelPosition) : def.ModelPosition, rot).ToDouble();
                 t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(modelRot, rot));
                 t.Scale = def.ModelScale;
                 t.WorldMatrix = t.LocalMatrix;
@@ -230,7 +231,7 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             var part = def.Parts[i];
             if (!SkeletonHierarchy.IsAlive(parts[i])) continue;
             ref var t = ref parts[i].Get<TransformComponent>();
-            t.Position = (origin + Vector3.Transform(mirror ? FlipX(part.Position) : part.Position, rot)).ToDouble();
+            t.Position = origin + Vector3.Transform(mirror ? FlipX(part.Position) : part.Position, rot).ToDouble();
             t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(mirror ? FlipX(part.Rotation) : part.Rotation, rot));
             t.Scale = part.Size;
             t.WorldMatrix = t.LocalMatrix;
@@ -238,19 +239,19 @@ public sealed class HeldWeaponViewSystem : EntitySystem
         placed.Add(new Placement(slot, def.ID, where, origin, rot, mirror));
     }
 
-    private static void AddRails(WeaponDefinitionPrototype def, Vector3 gripPos, Quaternion gripRot, List<BlockRailWorld> into, bool mirror = false)
+    private static void AddRails(WeaponDefinitionPrototype def, in Vector3D<double> gripPos, Quaternion gripRot, List<BlockRailWorld> into, bool mirror = false)
     {
         var grip = def.FindSocket(WeaponSocketKind.Grip);
         Quaternion gripLocalRot = grip?.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(grip!.Rotation) : Quaternion.Identity;
         if (mirror) gripLocalRot = FlipX(gripLocalRot);
         Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Inverse(gripLocalRot), gripRot));
-        Vector3 origin = gripPos - Vector3.Transform(mirror ? FlipX(grip?.Position ?? Vector3.Zero) : grip?.Position ?? Vector3.Zero, rot);
+        var origin = gripPos - Vector3.Transform(mirror ? FlipX(grip?.Position ?? Vector3.Zero) : grip?.Position ?? Vector3.Zero, rot).ToDouble();
         foreach (var r in def.BlockRails)
             into.Add(new BlockRailWorld
             {
                 Name = def.ID + "/" + r.Name,
-                A = origin + Vector3.Transform(mirror ? FlipX(r.Start) : r.Start, rot),
-                B = origin + Vector3.Transform(mirror ? FlipX(r.End) : r.End, rot),
+                A = (origin + Vector3.Transform(mirror ? FlipX(r.Start) : r.Start, rot).ToDouble()).ToFloat(),
+                B = (origin + Vector3.Transform(mirror ? FlipX(r.End) : r.End, rot).ToDouble()).ToFloat(),
                 Radius = r.Radius,
                 Absorb = r.Absorb,
                 CanParry = r.CanParry,

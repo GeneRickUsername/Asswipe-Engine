@@ -58,10 +58,10 @@ public sealed class HolsterSystem : EntitySystem
     private sealed class State
     {
         public bool Swapping;
-        public Vector3 SwapStartPos;
+        public Vector3D<double> SwapStartPos;
         public Quaternion SwapStartRot = Quaternion.Identity;
         public bool GuardInit;
-        public Vector3 GuardPos, ShieldPos;
+        public Vector3D<double> GuardPos, ShieldPos;
         public Quaternion GuardRot = Quaternion.Identity, ShieldRot = Quaternion.Identity;
         public readonly HashSet<string> Driven = new(StringComparer.Ordinal);
         public int HeldSlot = -1;
@@ -120,7 +120,7 @@ public sealed class HolsterSystem : EntitySystem
             {
                 st.Swapping = true;
                 if (!TryHandSocket(e, "hand.R", out st.SwapStartPos, out st.SwapStartRot))
-                    (st.SwapStartPos, st.SwapStartRot) = (frame.ToWorld(new Vector3(-0.3f, 1.05f, 0.2f)).ToFloat(), frame.Rotation);
+                    (st.SwapStartPos, st.SwapStartRot) = (frame.ToWorld(new Vector3(-0.3f, 1.05f, 0.2f)), frame.Rotation);
             }
             st.HeldSlot = t < PutAwayAt ? weapons.Current : t < DrawAt ? -1 : a.SwapTarget;
 
@@ -134,7 +134,7 @@ public sealed class HolsterSystem : EntitySystem
                 var to = HolsterOf(e, frame, source, out bool hasTo);
                 if (!hasFrom) from = start;
                 if (!hasTo) to = from;
-                (Vector3 P, Quaternion R) target;
+                (Vector3D<double> P, Quaternion R) target;
                 if (t < PutAwayAt) target = Blend(start, from, Ease(t / PutAwayAt));
                 else if (t < DrawAt) target = Blend(from, to, Ease((t - PutAwayAt) / (DrawAt - PutAwayAt)));
                 else target = Blend(to, start, Ease((t - DrawAt) / (1f - DrawAt)));
@@ -155,11 +155,11 @@ public sealed class HolsterSystem : EntitySystem
             {
                 zones.Active = zones.Forced >= 0 && zones.Forced < zones.Zones.Count ? zones.Forced : PickZone(e, frame, zones.Zones);
                 var zone = zones.Zones[zones.Active];
-                Vector3 pos = frame.ToWorld(zone.GuardHand).ToFloat();
+                var pos = frame.ToWorld(zone.GuardHand);
                 Quaternion rot = Quaternion.Normalize(Quaternion.Concatenate(LookRotation(zone.GuardForward, zone.GuardUp), frame.Rotation));
                 float k = 1f - MathF.Exp(-GuardSharpness * dt);
                 if (!st.GuardInit) { st.GuardPos = pos; st.GuardRot = rot; }
-                st.GuardPos = Vector3.Lerp(st.GuardPos, pos, k);
+                st.GuardPos = Vector3D.Lerp(st.GuardPos, pos, k);
                 st.GuardRot = Quaternion.Slerp(st.GuardRot, rot, k);
                 // Unarmed, a body whose holsters don't take the guard zones (the player) guards with the Atk_Guard key
                 // instead (ManeuverAnimationSystem).
@@ -175,10 +175,10 @@ public sealed class HolsterSystem : EntitySystem
                 var shield = offId.IsValid ? Proto.TryIndex<CombatWeaponPrototype>(offId.Id!) : null;
                 if (shield != null && !(weapon?.TwoHanded ?? false))
                 {
-                    Vector3 sp = frame.ToWorld(zone.Center with { Z = zone.GuardHand.Z + 0.08f, X = zone.Center.X + 0.12f }).ToFloat();
+                    var sp = frame.ToWorld(zone.Center with { Z = zone.GuardHand.Z + 0.08f, X = zone.Center.X + 0.12f });
                     Quaternion sr = Quaternion.Normalize(Quaternion.Concatenate(LookRotation(Vector3.UnitZ, Vector3.UnitY), frame.Rotation));
                     if (!st.GuardInit) { st.ShieldPos = sp; st.ShieldRot = sr; }
-                    st.ShieldPos = Vector3.Lerp(st.ShieldPos, sp, k);
+                    st.ShieldPos = Vector3D.Lerp(st.ShieldPos, sp, k);
                     st.ShieldRot = Quaternion.Slerp(st.ShieldRot, sr, k);
                     SetHand(e, "hand.L", st.ShieldPos, st.ShieldRot);
                 }
@@ -221,7 +221,7 @@ public sealed class HolsterSystem : EntitySystem
     private CombatWeaponPrototype? Weapon(in WeaponView weapons, int slot) =>
         slot >= 0 && slot < weapons.Count && weapons.IdAt(slot) is { } id ? Proto.TryIndex<CombatWeaponPrototype>(id) : null;
 
-    private static (Vector3 P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot? slot, out bool ok)
+    private static (Vector3D<double> P, Quaternion R) HolsterOf(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot? slot, out bool ok)
     {
         ok = false;
         if (slot == null) return default;
@@ -230,7 +230,7 @@ public sealed class HolsterSystem : EntitySystem
     }
 
     /// <summary>World transform of a holster socket (the stowed weapon's frame: its grip goes here).</summary>
-    public static bool TryHolsterWorld(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot slot, out Vector3 position, out Quaternion rotation)
+    public static bool TryHolsterWorld(Entity e, PoseAuthoring.RigFrame frame, HolsterSlot slot, out Vector3D<double> position, out Quaternion rotation)
     {
         position = default;
         rotation = Quaternion.Identity;
@@ -240,7 +240,7 @@ public sealed class HolsterSystem : EntitySystem
             if (!TryBone(e, slot.Bone, out var bone)) return false;
             basePoint = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
         }
-        position = (basePoint + Vector3.Transform(slot.Position, frame.Rotation).ToDouble()).ToFloat();
+        position = basePoint + Vector3.Transform(slot.Position, frame.Rotation).ToDouble();
         Quaternion local = slot.Rotation.LengthSquared() > 1e-8f ? Quaternion.Normalize(slot.Rotation) : Quaternion.Identity;
         rotation = Quaternion.Normalize(Quaternion.Concatenate(local, frame.Rotation));
         return true;
@@ -269,7 +269,7 @@ public sealed class HolsterSystem : EntitySystem
     public static readonly Dictionary<(Entity Rig, string Hand), FabrikChainSpec> EditorSockets = new();
 
     /// <summary>World transform of a hand's grip socket (the chain's effector socket), from the current bones.</summary>
-    public static bool TryHandSocket(Entity rig, string hand, out Vector3 position, out Quaternion rotation)
+    public static bool TryHandSocket(Entity rig, string hand, out Vector3D<double> position, out Quaternion rotation)
     {
         position = default;
         rotation = Quaternion.Identity;
@@ -282,10 +282,10 @@ public sealed class HolsterSystem : EntitySystem
         // A rig staged without its IK chains (the pose editors) keeps the grip sockets here.
         if (!found && EditorSockets.TryGetValue((rig, hand), out var staged)) { spec = staged; found = true; }
         Quaternion handRot = FABRIKSolverSystem.ComputeWorldRotation(bone);
-        Vector3 handPos = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation().ToFloat();
+        var handPos = SkeletonHierarchy.ComputeWorldMatrix(bone).GetTranslation();
         if (found && spec.HasEffectorSocket)
         {
-            position = handPos + Vector3.Transform(spec.EffectorSocketPosition, handRot);
+            position = handPos + Vector3.Transform(spec.EffectorSocketPosition, handRot).ToDouble();
             rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Normalize(spec.EffectorSocketRotation), handRot));
         }
         else
@@ -293,10 +293,10 @@ public sealed class HolsterSystem : EntitySystem
             position = handPos;
             rotation = handRot;
         }
-        return FabrikSolver.IsFinite(position);
+        return double.IsFinite(position.X + position.Y + position.Z);
     }
 
-    private void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
+    private void SetHand(Entity e, string bone, in Vector3D<double> position, Quaternion rotation)
     {
         if (!e.Has<FabrikChainSourceComponent>()) return;
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
@@ -305,7 +305,7 @@ public sealed class HolsterSystem : EntitySystem
         {
             if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
             var spec = chains[i];
-            spec.TargetPosition = position.ToDouble(); spec.Claimed = true;
+            spec.TargetPosition = position; spec.Claimed = true;
             bool socket = spec.HasEffectorSocket;
             spec.TargetRotation = rotation;
             spec.HasTargetRotation = socket;
@@ -331,8 +331,8 @@ public sealed class HolsterSystem : EntitySystem
         }
     }
 
-    private static (Vector3, Quaternion) Blend((Vector3 P, Quaternion R) a, (Vector3 P, Quaternion R) b, float t) =>
-        (Vector3.Lerp(a.P, b.P, t), Quaternion.Slerp(a.R, b.R, t));
+    private static (Vector3D<double>, Quaternion) Blend((Vector3D<double> P, Quaternion R) a, (Vector3D<double> P, Quaternion R) b, float t) =>
+        (Vector3D.Lerp(a.P, b.P, (double)t), Quaternion.Slerp(a.R, b.R, t));
 
     private static float Ease(float t)
     {

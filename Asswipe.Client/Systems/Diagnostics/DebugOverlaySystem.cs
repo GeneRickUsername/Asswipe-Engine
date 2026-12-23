@@ -216,7 +216,7 @@ public sealed class DebugOverlaySystem : EntitySystem
         Core.World.Query(in Fighters, (Entity e) => _entities.Add(e));
         var segs = new List<(Entity E, Vector3 A, Vector3 B, float R)>();
         foreach (var e in _entities)
-            if (SkeletonHierarchy.IsAlive(e) && _blades.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g, tip, r));
+            if (SkeletonHierarchy.IsAlive(e) && _blades.TryBladeSegment(e, out var g, out var tip, out float r, out _)) segs.Add((e, g.ToFloat(), tip.ToFloat(), r));
         for (int i = 0; i < segs.Count; i++)
         {
             var (e, a, b, r) = segs[i];

@@ -137,9 +137,9 @@ public static class SwordBeltScenarios
             bool onHip = false;
             if (placed.Weapon == "Sword" && HolsterSystem.TryBone(e, "hips", out var hips))
             {
-                var hipsPos = SkeletonHierarchy.ComputeWorldMatrix(hips).GetTranslation().ToFloat();
+                var hipsPos = SkeletonHierarchy.ComputeWorldMatrix(hips).GetTranslation();
                 var frame = PoseAuthoring.GetRigFrame(e);
-                var local = Vector3.Transform(placed.Position - hipsPos, Quaternion.Inverse(frame.Rotation));
+                var local = Vector3.Transform((placed.Position - hipsPos).ToFloat(), Quaternion.Inverse(frame.Rotation));
                 float dist = local.Length();
                 onHip = placed.Where == HeldWeaponViewSystem.Where.Holstered && dist < 0.45f && local.X < -0.05f;
                 where = $"{placed.Where}, {dist.ToString("0.00", CultureInfo.InvariantCulture)} m from the hips at ({local.X:0.00}, {local.Y:0.00}, {local.Z:0.00}) rig";

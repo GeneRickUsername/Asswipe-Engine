@@ -78,7 +78,7 @@ public sealed class AttachedPickupSystem : EntitySystem
             foreach (var socket in owner.Get<HolsterComponent>().Slots)
                 if (socket.Storage == source.Slot && HolsterSystem.TryHolsterWorld(owner, PoseAuthoring.GetRigFrame(owner), socket, out var pos, out _))
                 {
-                    point = pos.ToDouble();
+                    point = pos;
                     return true;
                 }
         if (_inventory.AppliedTo(owner) is not { } applied) return false;

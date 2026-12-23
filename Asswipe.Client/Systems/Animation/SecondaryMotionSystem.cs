@@ -36,7 +36,7 @@ public sealed class SecondaryMotionSystem : EntitySystem
     {
         public Entity SkeletonRoot;
         public readonly List<(Entity Bone, Vector3 Tip, float Softness)> Bones = new();
-        public Vector3[] Position = Array.Empty<Vector3>();
+        public Vector3D<double>[] Position = [];
         public Vector3[] Velocity = Array.Empty<Vector3>();
         public bool Primed;
         /// <summary>Rig's world matrix last frame (the springs are carried along by the character's own travel).</summary>
@@ -122,8 +122,7 @@ public sealed class SecondaryMotionSystem : EntitySystem
             for (int i = 0; i < state.Bones.Count; i++)
             {
                 var pos = state.Position[i];
-                var moved = Vector3D.Transform(new Vector3D<double>(pos.X, pos.Y, pos.Z), delta);
-                state.Position[i] = Vector3.Lerp(pos, new Vector3((float)moved.X, (float)moved.Y, (float)moved.Z), carry);
+                state.Position[i] = Vector3D.Lerp(pos, Vector3D.Transform(pos, delta), (double)carry);
                 state.Velocity[i] = Vector3.Transform(state.Velocity[i], turn);
             }
         }
@@ -139,21 +138,22 @@ public sealed class SecondaryMotionSystem : EntitySystem
             Quaternion world = WorldRotation(bone);
             Matrix4X4<double> m = SkeletonHierarchy.ComputeWorldMatrix(bone);
             if (!SkeletonHierarchy.IsFinite(m)) continue;
-            Vector3 head = m.GetTranslation().ToFloat();
+            // Measured from the bone's own place.
+            var from = m.GetTranslation();
             Vector3D<double> tipD = Vector3D.Transform(new Vector3D<double>(tipLocal.X, tipLocal.Y, tipLocal.Z), m);
-            Vector3 target = new((float)tipD.X, (float)tipD.Y, (float)tipD.Z);
+            Vector3 target = (tipD - from).ToFloat();
 
             // Teleports, spawns and the first frame start at rest on the pose.
-            if (!state.Primed || !IsFinite(state.Position[i]) || Vector3.DistanceSquared(state.Position[i], target) > 1f)
+            if (!state.Primed || !((state.Position[i] - tipD).LengthSquared <= 1.0))
             {
-                state.Position[i] = target;
+                state.Position[i] = tipD;
                 state.Velocity[i] = Vector3.Zero;
             }
 
             float s = Math.Clamp(softness * weight, 0f, 1f);
             if (s <= 0.001f || _claimed.Contains(bone))
             {
-                state.Position[i] = target;
+                state.Position[i] = tipD;
                 state.Velocity[i] = Vector3.Zero;
                 LastLag[(rig, bone.Get<BoneComponent>().BoneName)] = 0f;
                 continue;
@@ -162,17 +162,17 @@ public sealed class SecondaryMotionSystem : EntitySystem
             // Spring toward the animated tip, implicit Euler (stable at any frame rate, even a stiff spring at 30 fps).
             float freq = settings.StiffFrequency + (settings.SoftFrequency - settings.StiffFrequency) * s;
             float w = 2f * MathF.PI * MathF.Max(0.1f, freq);
-            Vector3 x = state.Position[i] - target;
+            Vector3 x = (state.Position[i] - tipD).ToFloat();
             Vector3 v = state.Velocity[i];
             v = (v - w * w * dt * x) / (1f + 2f * zeta * w * dt + w * w * dt * dt);
             x += v * dt;
 
             // Keep the tip on the bone's sphere, within the largest lag.
-            Vector3 animDir = target - head;
+            Vector3 animDir = target;
             float len = animDir.Length();
             if (len < 1e-4f) continue;
             animDir /= len;
-            Vector3 simDir = x + target - head;
+            Vector3 simDir = x + target;
             if (simDir.LengthSquared() < 1e-8f) simDir = animDir;
             simDir = Vector3.Normalize(simDir);
             float angle = MathF.Acos(Math.Clamp(Vector3.Dot(animDir, simDir), -1f, 1f));
@@ -191,11 +191,11 @@ public sealed class SecondaryMotionSystem : EntitySystem
                     if (vo > 0f) v -= outward * vo;
                 }
             }
-            Vector3 simTip = head + simDir * len;
+            var simTip = from + (simDir * len).ToDouble();
             state.Position[i] = simTip;
             state.Velocity[i] = v;
             LastLag[(rig, bone.Get<BoneComponent>().BoneName)] = angle * 180f / MathF.PI;
-            DebugSprings.Add((rig, i, head, target, simTip, v.Length()));
+            DebugSprings.Add((rig, i, from.ToFloat(), tipD.ToFloat(), simTip.ToFloat(), v.Length()));
 
             if (angle < 1e-5f) continue;
             // World swing D, then back into the bone's local frame: W' = D W, L' = P^-1 D P L with P = W L^-1.
@@ -254,7 +254,7 @@ public sealed class SecondaryMotionSystem : EntitySystem
         }
         // Keep the count check above stable even when a listed bone is missing.
         while (state.Bones.Count < (settings.Bones?.Count ?? 0)) state.Bones.Add((Entity.Null, Vector3.UnitY * 0.1f, 0f));
-        state.Position = new Vector3[state.Bones.Count];
+        state.Position = new Vector3D<double>[state.Bones.Count];
         state.Velocity = new Vector3[state.Bones.Count];
         _states[rig] = state;
         return state;
@@ -301,5 +301,4 @@ public sealed class SecondaryMotionSystem : EntitySystem
     private static Quaternion SafeNormalize(Quaternion q) =>
         q.LengthSquared() > 1e-12f && float.IsFinite(q.W) ? Quaternion.Normalize(q) : Quaternion.Identity;
 
-    private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 }
