@@ -45,9 +45,11 @@ public sealed class SceneGeometrySystem : EntitySystem
     private const string MeshPipeline = "gbuffer", GroundPipeline = "terrain";
     /// <summary>A whole number of ground texture tiles (m).</summary>
     private const double TexturePeriod = 16384;
+    /// <summary>A ball this many times as wide as a ground patch, around its middle, holds all of it with its hills.</summary>
+    private const float PatchReach = 1.5f;
 
     private readonly record struct Batch(uint MeshId, uint Count, uint FirstInstance);
-    private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material);
+    private readonly record struct Patch(uint MeshId, uint Instance, DescriptorSet Material, Vector3 Middle, float Radius);
 
     /// <param name="origin">What its places are measured from.</param>
     private sealed class Scene(Vector3D<double> origin)
@@ -193,22 +195,23 @@ public sealed class SceneGeometrySystem : EntitySystem
                 };
             }
             var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-            foreach (var (meshId, at, _) in tree.Visible)
+            foreach (var (meshId, at, width) in tree.Visible)
             {
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.
                 float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
                 var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
+                var middle = (pose.Of(frame.Out(at)) - scene.Origin).ToFloat();
                 patches[region + _patches] = new TerrainInstanceData
                 {
-                    Middle = new Vector4((pose.Of(frame.Out(at)) - scene.Origin).ToFloat(), settings.WaterLevelRatio),
+                    Middle = new Vector4(middle, settings.WaterLevelRatio),
                     Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), 0f),
                     Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
                     Up = Vector3.Normalize(at.ToFloat()),
                     BiomeBufferOffset = firstBiome,
                     BiomeCount = _biomes - firstBiome
                 };
-                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet));
+                scene.Patches.Add(new Patch(meshId, (uint)(region + _patches++), planet.Get<MaterialComponent>().DescriptorSet, middle, (float)width * PatchReach));
             }
         }
     }
@@ -233,8 +236,10 @@ public sealed class SceneGeometrySystem : EntitySystem
         if (scene.Patches.Count == 0) return;
         var ground = Bind(cmd, GroundPipeline, &viewProjection);
         DescriptorSet bound = default;
+        var bounds = new ViewBounds(viewProjection);
         foreach (var patch in scene.Patches)
         {
+            if (!bounds.Shows(patch.Middle, patch.Radius)) continue;
             if (patch.Material.Handle != bound.Handle)
             {
                 bound = patch.Material;

@@ -1,3 +1,5 @@
+using Asswipe.Client.Graphics;
+using Asswipe.Client.Graphics.Passes;
 using System.Numerics;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Data.Sight;
@@ -196,6 +198,20 @@ public sealed class WormholeTests
         var level = WormholeThroat.Follow(hole, hole.Throat + new Vector3D<double>(0, WormholeThroat.Sunk(hole) * 1.5, 0), Vector3.UnitX, 9f);
         Assert.Equal(9f, level.Length, 1e-3f);
         Assert.Equal(3, Wormhole.Along(holes, new Vector3D<double>(0, 1.2, 5), -Vector3.UnitZ, 30f, most: 4).Count);
+    }
+
+    [Fact]
+    public void EachViewSkipsWhatItCantSee()
+    {
+        for (int face = 0; face < WormholePass.Faces; face++)
+        {
+            var bounds = new ViewBounds(WormholePass.View(face).ToFloat());
+            int seen = 0;
+            foreach (var way in (Vector3[])[Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ]) if (bounds.Shows(way * 100f, 1f)) seen++;
+            Assert.Equal(1, seen);
+            Assert.True(bounds.Shows(Vector3.Zero, 5f));
+            Assert.True(bounds.Shows(new Vector3(30f, -20f, 10f), 60f));
+        }
     }
 
     [Fact]
