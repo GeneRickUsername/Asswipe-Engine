@@ -1,5 +1,4 @@
 using System.Numerics;
-using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -19,14 +18,12 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public bool HasSceneThisFrame { get; private set; }
     private readonly SkinnedBlasCache _skinnedBlas;
     public VulkanMeshManager MeshManager;
-    public uint TerrainId = 0;
+    /// <summary>The patches of planet ground drawn this frame: the mesh, and where it is.</summary>
+    public List<(uint Mesh, Matrix4x4 Place)> Ground { get; } = [];
 
     // Arch: Declarative query descriptions for ray tracing instance collection
     private readonly QueryDescription _meshQueryDesc = new QueryDescription()
         .WithAll<RenderMeshComponent, TransformComponent>();
-
-    private readonly QueryDescription _terrainQueryDesc = new QueryDescription()
-        .WithAll<QuadtreeComponent, TransformComponent>();
 
     public SceneRayTracingManager()
     {
@@ -41,7 +38,6 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public void Initialize(VulkanMeshManager meshManager)
     {
         MeshManager = meshManager;
-        TerrainId = MeshManager.GetOrLoadMesh("Assets/Models/shared_terrain_base_grid.obj");
     }
 
     public void BuildAccelerationStructure(CommandBuffer cmd, World world, VulkanBufferManager bufferManager, VulkanContext Vulkan)
@@ -110,21 +106,17 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
             });
         });
 
-        // 2. Collect terrain chunks sharing the single base grid BLAS using Arch query
-        VulkanMeshAsset? sharedTerrainMesh = MeshManager.GetMesh(TerrainId);
-        if (sharedTerrainMesh != null && sharedTerrainMesh.BlasDeviceAddress != 0)
+        // 2. The ground of planets, exactly as it is drawn
+        foreach (var (meshId, place) in Ground)
         {
-            world.Query(in _terrainQueryDesc, (Entity e, ref QuadtreeComponent node, ref TransformComponent transform) =>
+            VulkanMeshAsset? mesh = MeshManager.GetMesh(meshId);
+            if (mesh == null || mesh.BlasDeviceAddress == 0) continue;
+            instances.Add(new AccelerationStructureInstanceKHR
             {
-                instances.Add(new AccelerationStructureInstanceKHR
-                {
-                    Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
-                    InstanceCustomIndex = (uint)e.Id, // Used in RT shaders to lookup chunk height parameters
-                    Mask = 0xFF,
-                    InstanceShaderBindingTableRecordOffset = 1, // Separate hit group for terrain raymarching
-                    Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
-                    AccelerationStructureReference = sharedTerrainMesh.BlasDeviceAddress
-                });
+                Transform = ConvertToVulkanMatrix(place),
+                Mask = 0xFF,
+                Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+                AccelerationStructureReference = mesh.BlasDeviceAddress
             });
         }
 

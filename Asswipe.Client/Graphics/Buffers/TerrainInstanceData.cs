@@ -1,19 +1,21 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-using Silk.NET.Maths;
-
 namespace Asswipe.Client.Graphics.Buffers;
 
+/// <summary>One patch of ground (terrain.vert).</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct TerrainInstanceData
 {
-    public Vector2D<float> NodePosition; // 8 bytes
-    public float NodeSize;               // 4 bytes
-    public uint FaceIndex;               // 4 bytes (Total: 16 bytes)
-    public float PlanetRadius;           // 4 bytes
-    public float MaxElevation;           // 4 bytes
+    /// <summary>Its middle in the world. W is the sea level as a share of the height range.</summary>
+    public Vector4 Middle;
+    /// <summary>Its middle as the ground textures count: from the middle of the planet, less whole kilometres.</summary>
+    public Vector4 Texture;
+    /// <summary>From the planet's axes to the world's (a quaternion).</summary>
+    public Vector4 Turn;
+    /// <summary>Away from the planet's middle, along the planet's axes.</summary>
+    public Vector3 Up;
     public uint BiomeBufferOffset;
     public uint BiomeCount;
-    public Vector4 PlanetCenter;         // 16 bytes (Total: 16 bytes); W is the sea level as a share of the height range
+    private readonly uint _a, _b, _c;
 }

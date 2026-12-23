@@ -1,17 +1,15 @@
 #version 450
 
 layout(location = 0) in vec3 fragNormal;
-layout(location = 1) in vec2 fragUV;
-layout(location = 9) in vec3 fragPlanetPos;
-layout(location = 2) in float fragHeightSample;
-layout(location = 3) in float fragPrecipitation;
-layout(location = 4) in float fragTemperature;
-layout(location = 5) in vec3 fragSphereDir;
-layout(location = 6) flat in uint fragBiomeOffset;
-layout(location = 7) flat in uint fragBiomeCount;
-layout(location = 8) flat in float fragSeaLevel;
+layout(location = 1) in vec3 fragClimate;
+layout(location = 2) in vec3 fragTexturePos;
+layout(location = 3) flat in vec3 fragUp;
+layout(location = 4) flat in uint fragBiomeOffset;
+layout(location = 5) flat in uint fragBiomeCount;
+layout(location = 6) flat in float fragSeaLevel;
+layout(location = 7) flat in vec4 fragTurn; // everything else is along the planet's axes
 
-layout(set = 0, binding = 0) uniform sampler2D heightmapTexture;
+vec3 Turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
 struct BiomeData {
     vec4 color;
@@ -36,12 +34,6 @@ layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outMaterial;
 
-
-vec2 sphereToEquirectangular(vec3 dir) {
-    float u = 0.5 + (atan(dir.z, dir.x) / (2.0 * 3.14159265359));
-    float v = 0.5 + (asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265359);
-    return vec2(u, v);
-}
 
 const float TILE_METERS = 4.0;           // matches GroundTextureGenerator.TileMeters
 const uint ROCK_LAYER = 1u;              // GroundLayer.Rock
@@ -159,25 +151,15 @@ Ground heightBlend(Ground a, Ground b, float t) {
 }
 
 void main() {
-    vec3 dir = normalize(fragSphereDir);
-    vec2 uv = sphereToEquirectangular(dir);
-
-    vec2 dx = dFdx(uv);
-    vec2 dy = dFdy(uv);
-    // If dx.x jumps by ~1.0 across the seam, wrap the derivative
-    if (abs(dx.x) > 0.5) dx.x -= sign(dx.x);
-    if (abs(dy.x) > 0.5) dy.x -= sign(dy.x);
-
-    vec4 pixelClimate = textureGrad(heightmapTexture, uv, dx, dy);
-    float height = pixelClimate.r;
-    float precipitation = pixelClimate.g;
-    float temperature = pixelClimate.b;
+    float height = fragClimate.x;
+    float precipitation = fragClimate.y;
+    float temperature = fragClimate.z;
 
     float seaLevel = fragSeaLevel;
     if (height < seaLevel) {
         vec3 waterColor = mix(vec3(0.04, 0.15, 0.4), vec3(0.10, 0.40, 0.7), clamp(height / max(seaLevel, 1e-5), 0.0, 1.0));
         outAlbedo = vec4(waterColor, 1.0);
-        outNormal = vec4(normalize(fragNormal) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
+        outNormal = vec4(Turn(fragTurn, normalize(fragUp)) * 0.5 + 0.5, 0.0);     // A: view-dependent roughness (none)
         outMaterial = vec4(0.05, 0.5, 0.0, 0.0);                      // roughness, specular, material ID 0 (default), no SSS
         return;
     }
@@ -209,11 +191,11 @@ void main() {
     }
 
     vec3 up = normalize(fragNormal);
-    vec3 posDx = dFdx(fragPlanetPos);
-    vec3 posDy = dFdy(fragPlanetPos);
+    vec3 posDx = dFdx(fragTexturePos);
+    vec3 posDy = dFdy(fragTexturePos);
 
     Projection proj;
-    proj.p = fragPlanetPos / TILE_METERS;
+    proj.p = fragTexturePos / TILE_METERS;
     proj.dpdx = posDx / TILE_METERS;
     proj.dpdy = posDy / TILE_METERS;
     proj.far = smoothstep(0.15, 0.6, max(length(proj.dpdx), length(proj.dpdy)));
@@ -231,15 +213,13 @@ void main() {
         ground = heightBlend(ground, sampleGround(b.groundLayer, b.color.rgb, b.colorB.rgb, b.colorC.rgb, proj), border);
     }
 
-    // Bare rock on steep ground, from the slope of the drawn triangle.
-    vec3 face = cross(posDx, posDy);
-    float flatness = dot(face, face) > 0.0 ? abs(dot(normalize(face), up)) : 1.0;
-    float steep = smoothstep(0.12, 0.3, 1.0 - flatness);
+    // Bare rock on steep ground.
+    float steep = smoothstep(0.12, 0.3, 1.0 - dot(up, normalize(fragUp)));
     if (steep > 0.0) {
         ground = heightBlend(ground, sampleGround(ROCK_LAYER, ROCK_COLOR, ROCK_COLOR_B, ROCK_COLOR_C, proj), steep);
     }
 
     outAlbedo = vec4(ground.albedo, 1.0);
-    outNormal = vec4(normalize(up + ground.normalDelta) * 0.5 + 0.5, 0.0);
+    outNormal = vec4(Turn(fragTurn, normalize(up + ground.normalDelta)) * 0.5 + 0.5, 0.0);
     outMaterial = vec4(ground.roughness, 0.5, 0.0, 0.0);
 }

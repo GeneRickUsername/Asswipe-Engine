@@ -8,13 +8,11 @@
   - type: Planet
     # radius: 6731000
     radius: 3000
-    waterLevelRatio: 0.3
-    chunkResolution: 8
+    waterLevelRatio: 0.4
     tectonicPointCount: 12
     plateCellCount: 500
-    textureResolution: 1024
     maxElevationInMeters: 100
-    seed: 25
+    seed: 24
     biomeList:
     - desert
     - grassland

@@ -41,6 +41,9 @@ public sealed class MapCollisionQuery : IWorldQuery
     /// </summary>
     public bool Remembers { get; set; }
 
+    /// <summary>The ground of planets.</summary>
+    public Func<IGroundQuery?>? Ground { get; init; }
+
     /// <summary>Time has passed, so boxes may have moved.</summary>
     public void Look() => _looked = false;
 
@@ -127,6 +130,7 @@ public sealed class MapCollisionQuery : IWorldQuery
             found = true;
             surface = e;
         });
+        if (Ground?.Invoke() is { } ground && ground.Raycast(origin, dir, best, out var below)) (best, bestNormal, found, surface) = (below.Distance, below.Normal, true, Entity.Null);
         if (!found) return false;
         hit = new WorldHit { Distance = best, Normal = bestNormal, Surface = surface };
         return true;

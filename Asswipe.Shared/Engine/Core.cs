@@ -17,6 +17,8 @@ public sealed class Core : EngineClass, IDisposable
 
     /// <summary>Static-geometry ray casts (map boxes by default; the client's Bepu system swaps in its statics).</summary>
     public IWorldQuery WorldQuery { get; set; } = null!;
+    /// <summary>The ground of planets, once GroundSystem is there.</summary>
+    public IGroundQuery? Ground { get; set; }
     /// <summary>Ray against characters (aim traces). Null until a system provides one.</summary>
     public CharacterRaycast? CharacterQuery { get; set; }
 
@@ -66,7 +68,7 @@ public sealed class Core : EngineClass, IDisposable
         NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
-        WorldQuery = new MapCollisionQuery(World, Blocks, Piles);
+        WorldQuery = new MapCollisionQuery(World, Blocks, Piles) { Ground = () => Ground };
     }
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")

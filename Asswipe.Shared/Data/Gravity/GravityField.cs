@@ -26,14 +26,6 @@ public sealed class GravityField
         _rooms.AddRange(rooms.OrderByDescending(r => r.Volume));
     }
 
-    /// <summary>There is a planet or moon in the space of a point.</summary>
-    public bool OnWorld(in Vector3D<double> at)
-    {
-        int slot = Spaces?.SlotAt(at) ?? 0;
-        foreach (var planet in _planets) if (planet.Slot == slot) return true;
-        return false;
-    }
-
     /// <summary>The pull, in g.</summary>
     public Vector3 At(in Vector3D<double> at)
     {

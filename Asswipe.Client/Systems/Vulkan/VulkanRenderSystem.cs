@@ -1,10 +1,11 @@
-﻿using Asswipe.Shared.Systems.Space;
+﻿using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Components.Graphics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Ground;
 using Asswipe.Client.Components.Graphics;
-using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
@@ -26,6 +27,7 @@ namespace Asswipe.Client.Systems.Vulkan;
 public sealed partial class VulkanRenderSystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private GroundDrawSystem _ground = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanMaterialManager _material = default!;
     [Dependency] private VulkanMeshManager _mesh = default!;
@@ -60,9 +62,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
     // Arch: Define declarative QueryDescriptions instead of World.Query<...>()
     private readonly QueryDescription _renderQueryDesc = new QueryDescription()
         .WithAll<RenderMeshComponent, TransformComponent>();
-
-    private readonly QueryDescription _terrainQueryDesc = new QueryDescription()
-        .WithAll<RenderTerrainComponent, QuadtreeComponent, TerrainChunkComponent, TransformComponent>();
 
     // Route execution to the Render phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -337,145 +336,9 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             }
 
             // =========================================================================
-            // 3.5. PROCESS GPU-DISPLACED TERRAIN INSTANCES
+            // 3.5. THE GROUND OF PLANETS
             // =========================================================================
-            List<TerrainBatchItem> terrainItems = new();
-
-            Core.World.Query(in _terrainQueryDesc, (Entity e, ref RenderTerrainComponent renderTag, ref QuadtreeComponent node, ref TerrainChunkComponent chunk, ref TransformComponent transform) =>
-            {
-                Entity planetEntity = node.PlanetEntity;
-                if (_spaces.SlotOf(planetEntity) != slot) return;
-                ref readonly var planetConfig = ref planetEntity.Get<PlanetComponent>();
-
-                if (_mesh.GetMesh(planetConfig.MeshId) == null) return;
-
-                terrainItems.Add(new TerrainBatchItem(node, planetEntity, planetConfig, transform, planetConfig.MeshId));
-            });
-
-            if (terrainItems.Count > 0)
-            {
-                Dictionary<Entity, uint> planetBiomeOffsets = new();
-                uint currentGlobalBiomeIndex = 0;
-                Span<GpuBiomeData> globalBiomeSpan = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
-
-                foreach (var item in terrainItems)
-                {
-                    if (planetBiomeOffsets.ContainsKey(item.PlanetEntity)) continue;
-
-                    uint count = (uint)item.PlanetConfig.BiomeList.Count;
-                    planetBiomeOffsets[item.PlanetEntity] = currentGlobalBiomeIndex;
-
-                    for (int i = 0; i < count; i++)
-                    {
-                        var biomeProto = Proto.Index(item.PlanetConfig.BiomeList[i]);
-                        globalBiomeSpan[(int)(currentGlobalBiomeIndex + i)] = new GpuBiomeData
-                        {
-                            Color = biomeProto.Color,
-                            Precipitation = biomeProto.Precipitation,
-                            Temperature = biomeProto.Temperature,
-                            GroundLayer = (uint)biomeProto.Ground,
-                            ColorB = biomeProto.ColorB,
-                            ColorC = biomeProto.ColorC
-                        };
-                    }
-
-                    currentGlobalBiomeIndex += count;
-                }
-
-                terrainItems.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
-
-                var terrainPipeline = _pipeline.GetPipeline("terrain");
-                _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, terrainPipeline.Pipeline);
-
-                int terrainBatchStart = 0;
-                Span<TerrainInstanceData> mappedTerrainSsbo = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
-                var terrainSpan = CollectionsMarshal.AsSpan(terrainItems);
-
-                while (terrainBatchStart < terrainItems.Count)
-                {
-                    ref readonly var firstTerrainItem = ref terrainSpan[terrainBatchStart];
-                    uint currentMeshId = firstTerrainItem.MeshId;
-                    Entity currentPlanetEntity = firstTerrainItem.PlanetEntity;
-                    PlanetComponent currentPlanetConfig = firstTerrainItem.PlanetConfig;
-
-                    int terrainBatchSize = 0;
-
-                    while (terrainBatchStart + terrainBatchSize < terrainSpan.Length && terrainBatchSize < MaxInstancesPerBatch)
-                    {
-                        ref readonly var nextItem = ref terrainSpan[terrainBatchStart + terrainBatchSize];
-
-                        if (nextItem.MeshId != currentMeshId || nextItem.PlanetEntity != currentPlanetEntity)
-                            break;
-
-                        var node = nextItem.Node;
-                        var planetEntity = nextItem.PlanetEntity;
-                        var planetConfig = nextItem.PlanetConfig;
-
-                        var planetTransform = planetEntity.Has<TransformComponent>()
-                            ? (Vector3)planetEntity.Get<TransformComponent>().WorldMatrix.GetTranslation()
-                            : Vector3.Zero;
-
-                        uint bOffset = planetBiomeOffsets[planetEntity];
-                        uint bCount = (uint)planetConfig.BiomeList.Count;
-
-                        mappedTerrainSsbo[terrainBatchSize] = new TerrainInstanceData
-                        {
-                            NodePosition = new Vector2D<float>((float)node.Position.X, (float)node.Position.Y),
-                            NodeSize = (float)node.Size,
-                            FaceIndex = (uint)node.Face,
-                            PlanetRadius = (float)node.PlanetRadius,
-                            MaxElevation = (float)planetConfig.MaxElevationInMeters,
-                            BiomeBufferOffset = bOffset,
-                            BiomeCount = bCount,
-                            PlanetCenter = new Vector4(planetTransform, planetConfig.WaterLevelRatio)
-                        };
-
-                        terrainBatchSize++;
-                    }
-
-                    VulkanMeshAsset sharedTerrainMesh = _mesh.GetMesh(currentMeshId)!;
-                    Buffer vBuffer = sharedTerrainMesh.VertexBuffer;
-                    ulong offset = 0;
-                    _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vBuffer, &offset);
-                    _vulkan.Vk.CmdBindIndexBuffer(cmd, sharedTerrainMesh.IndexBuffer, 0, IndexType.Uint32);
-
-                    DescriptorSet terrainDescriptorSet = currentPlanetEntity.Has<MaterialComponent>()
-                        ? currentPlanetEntity.Get<MaterialComponent>().DescriptorSet
-                        : _material.DefaultMaterialDescriptorSet;
-
-                    _vulkan.Vk.CmdBindDescriptorSets(
-                        cmd,
-                        PipelineBindPoint.Graphics,
-                        terrainPipeline.PipelineLayout,
-                        firstSet: 0,
-                        descriptorSetCount: 1,
-                        pDescriptorSets: &terrainDescriptorSet,
-                        dynamicOffsetCount: 0,
-                        pDynamicOffsets: null
-                    );
-
-                    Matrix4x4 viewProj = RenderFrameContext.ViewProjectionMatrix;
-                    _vulkan.Vk.CmdPushConstants(
-                        cmd,
-                        terrainPipeline.PipelineLayout,
-                        ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
-                        0,
-                        (uint)sizeof(Matrix4x4),
-                        &viewProj
-                    );
-
-                    _vulkan.Vk.CmdDrawIndexed(
-                        cmd,
-                        indexCount: sharedTerrainMesh.IndexCount,
-                        instanceCount: (uint)terrainBatchSize,
-                        firstIndex: 0,
-                        vertexOffset: 0,
-                        firstInstance: 0
-                    );
-
-                    terrainBatchStart += terrainBatchSize;
-                }
-            }
+            DrawGround(cmd, frameIndex);
 
             // =========================================================================
             // 3.75. PUDDLES and PARTICLES (rain / blood): blended into the g-buffer, depth-tested by the hardware
@@ -584,6 +447,68 @@ public sealed partial class VulkanRenderSystem : EntitySystem
 
     private static RenderingAttachmentInfo CreateAttachmentInfo(ImageView view, ImageLayout layout, ClearValue clear)
         => new() { SType = StructureType.RenderingAttachmentInfo, ImageView = view, ImageLayout = layout, LoadOp = AttachmentLoadOp.Clear, StoreOp = AttachmentStoreOp.Store, ClearValue = clear };
+
+    private unsafe void DrawGround(CommandBuffer cmd, uint frameIndex)
+    {
+        int first = (int)frameIndex * GBufferRenderPass.MaxGroundPatchesPerFrame, drawn = 0;
+        uint biomes = 0;
+        bool bound = false;
+        foreach (var (planet, tree) in _ground.Trees)
+        {
+            if (tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
+            var settings = planet.Get<PlanetComponent>();
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            var pipeline = _pipeline.GetPipeline("terrain");
+            if (!bound) _vulkan.Vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipeline.Pipeline);
+            bound = true;
+
+            var biomeSpan = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
+            uint firstBiome = biomes;
+            foreach (var id in settings.BiomeList)
+            {
+                if (biomes >= biomeSpan.Length) break;
+                var biome = Proto.Index(id);
+                biomeSpan[(int)biomes++] = new GpuBiomeData
+                {
+                    Color = biome.Color,
+                    Precipitation = biome.Precipitation,
+                    Temperature = biome.Temperature,
+                    GroundLayer = (uint)biome.Ground,
+                    ColorB = biome.ColorB,
+                    ColorC = biome.ColorC
+                };
+            }
+
+            var set = planet.Get<MaterialComponent>().DescriptorSet;
+            _vulkan.Vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, pipeline.PipelineLayout, 0, 1, &set, 0, null);
+            Matrix4x4 viewProj = RenderFrameContext.ViewProjectionMatrix;
+            _vulkan.Vk.CmdPushConstants(cmd, pipeline.PipelineLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, (uint)sizeof(Matrix4x4), &viewProj);
+
+            var patches = _gbuffer.TerrainInstanceSsbo.GetMappedSpan<TerrainInstanceData>();
+            foreach (var (meshId, at) in tree.Visible)
+            {
+                if (drawn >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) is not { } mesh) continue;
+                // Textures repeat, so they only need the last few kilometres of where they are.
+                float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
+                patches[first + drawn] = new TerrainInstanceData
+                {
+                    Middle = new Vector4(frame.Out(at).ToFloat(), settings.WaterLevelRatio),
+                    Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), 0f),
+                    Turn = new Vector4(frame.TurnFloat.X, frame.TurnFloat.Y, frame.TurnFloat.Z, frame.TurnFloat.W),
+                    Up = Vector3.Normalize(at.ToFloat()),
+                    BiomeBufferOffset = firstBiome,
+                    BiomeCount = biomes - firstBiome
+                };
+                Buffer vertices = mesh.VertexBuffer;
+                ulong offset = 0;
+                _vulkan.Vk.CmdBindVertexBuffers(cmd, 0, 1, &vertices, &offset);
+                _vulkan.Vk.CmdBindIndexBuffer(cmd, mesh.IndexBuffer, 0, IndexType.Uint32);
+                _vulkan.Vk.CmdDrawIndexed(cmd, mesh.IndexCount, 1, 0, 0, (uint)(first + drawn));
+                drawn++;
+            }
+        }
+    }
+
+    /// <summary>A whole number of ground texture tiles (m).</summary>
+    private const double TexturePeriod = 16384;
 }
-
-

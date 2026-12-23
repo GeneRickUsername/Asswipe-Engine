@@ -13,8 +13,8 @@ entities:
   entities:
   - uid: 2
     components:
-    # The planet hangs below: the origin is 75 m above its sea level, just above its highest peaks.
-    - { type: Transform, position: [0, -3105, 0] }
+    # Turned so that the origin lies on dry, even ground at 40 degrees north, 15 m above its sea.
+    - { type: Transform, position: [0, -3055, 0], rotation: [50, 0, 0] }
 - proto: LightSun
   entities:
   - uid: 3

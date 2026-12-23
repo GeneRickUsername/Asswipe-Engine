@@ -1,3 +1,4 @@
+using Asswipe.Client.Graphics.Ground;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Graphics.Vulkan;
@@ -257,6 +258,7 @@ public class VulkanPipelineManager : EngineClass, IDisposable
             (VertexInputBindingDescription? binding, VertexInputAttributeDescription[]? attributes) = proto.VertexLayout.ToLowerInvariant() switch
             {
                 "ui" => (UiVertex.GetBindingDescription(), UiVertex.GetAttributeDescriptions()),
+                "ground" => (GroundVertex.GetBindingDescription(), GroundVertex.GetAttributeDescriptions()),
                 "none" => ((VertexInputBindingDescription?)null, (VertexInputAttributeDescription[]?)null),
                 _ => (Vertex.GetBindingDescription(), Vertex.GetAttributeDescriptions())
             };

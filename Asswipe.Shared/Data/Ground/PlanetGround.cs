@@ -1,0 +1,254 @@
+using System.Collections.Concurrent;
+using System.Numerics;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Prototypes.Ground;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Data.Ground;
+
+/// <summary>
+/// The ground of a planet: how high it is in any direction from the planet's middle. It is worked out the same way for the eye, the
+/// feet and the server, from nothing but the planet's own settings, so nobody has to send or save it.
+/// <para>Continents and mountain ranges come from a small map that is made once. Hills and bumps are added on top, down to a few
+/// metres. What is stood on is that ground at points a metre apart (<see cref="Step"/>) with flat triangles between them, and the
+/// nearest drawn ground and the physics use the same points.</para>
+/// </summary>
+public sealed class PlanetGround
+{
+    /// <summary>Points along a tile of the ground that is stood on.</summary>
+    public const int TilePoints = 32;
+    private const int TilesKept = 2048;
+
+    private readonly GroundRulesPrototype _rules;
+    private readonly GroundPoint[] _map;
+    private readonly float[] _rugged;
+    private readonly int _width, _high;
+    private readonly float _relief, _sea;
+    private readonly uint _seed;
+    private readonly (double Size, float Steep)[] _hills;
+    private ConcurrentDictionary<long, float[]> _tiles = new(), _older = new();
+
+    public double Radius { get; }
+
+    /// <summary>How many steps the ground that is stood on has along a side of the cube. It is a whole power of two times
+    /// <see cref="TilePoints"/>.</summary>
+    public int Steps { get; }
+
+    /// <summary>How often a side is cut in half to get tiles.</summary>
+    public int Levels { get; }
+
+    /// <summary>The highest and lowest the ground can be, over the radius (m).</summary>
+    public float Highest { get; }
+    public float Lowest { get; }
+
+    public PlanetGround(double radius, float relief, float seaLevel, int plates, int cells, int seed, GroundRulesPrototype rules)
+    {
+        (Radius, _relief, _sea, _rules, _seed) = (Math.Max(radius, 10.0), relief, seaLevel, rules, (uint)seed * 0x9E3779B9u);
+        double side = Radius * Math.PI / 2;
+        Levels = Math.Clamp((int)Math.Round(Math.Log2(side / (Math.Max(rules.Step, 0.1f) * TilePoints))), 0, 24);
+        Steps = TilePoints << Levels;
+
+        _width = Math.Clamp(rules.MapWidth, 64, 8192) & ~1;
+        _high = _width / 2;
+        _map = new GroundPoint[_width * _high];
+        _rugged = new float[_width * _high];
+        var plan = new PlatePlan(plates, cells, seaLevel, Radius, seed, rules);
+        float highest = 0f;
+        var tops = new float[_high];
+        Parallel.For(0, _high, row =>
+        {
+            double latitude = ((row + 0.5) / _high - 0.5) * Math.PI;
+            for (int column = 0; column < _width; column++)
+            {
+                double longitude = (column + 0.5) / _width * Math.Tau - Math.PI;
+                var crust = plan.At(new Vector3((float)(Math.Cos(latitude) * Math.Cos(longitude)), (float)Math.Sin(latitude), (float)(Math.Cos(latitude) * Math.Sin(longitude))));
+                _map[row * _width + column] = new GroundPoint(crust.Height * relief, 0f, 0f);
+                _rugged[row * _width + column] = crust.Rugged;
+                tops[row] = MathF.Max(tops[row], crust.Height * relief);
+            }
+        });
+        highest = tops.Max();
+
+        // Hills start where the map gets too coarse, and each kind is half the size of the last.
+        var hills = new List<(double, float)>();
+        for (double size = Radius * Math.Tau / _width * 6; size >= rules.Smallest; size *= 0.5) hills.Add((size, size < rules.BumpsBelow ? rules.BumpSteepness : 0f));
+        _hills = hills.ToArray();
+        float most = 0f;
+        foreach (var (size, steep) in _hills) most += MathF.Min((float)size * MathF.Max(steep, rules.Rugged), relief * rules.HillShare);
+        (Highest, Lowest) = (highest * 1.1f + most, -most - relief * 0.1f);
+    }
+
+    /// <summary>The ground in a direction from the middle of the planet, a unit vector. <paramref name="smallest"/> leaves out hills
+    /// smaller than that (m), for ground that is drawn too coarsely to show them.</summary>
+    public GroundPoint At(in Vector3D<double> direction, double smallest = 0)
+    {
+        var (land, rugged) = Map(direction);
+        var from = direction * Radius;
+        float height = land;
+        Vector3 slope = Vector3.Zero;
+        float steepness = _rules.Plain + (_rules.Rugged - _rules.Plain) * rugged;
+        // The sea floor is smoother.
+        float calm = Math.Clamp((land - _sea * _relief) / (0.08f * _relief + 1f) * 0.5f + 0.75f, 0.3f, 1f);
+        for (int i = 0; i < _hills.Length; i++)
+        {
+            var (size, own) = _hills[i];
+            if (size < smallest) break;
+            float high = MathF.Min((float)size * (own > 0f ? own : steepness), _relief * _rules.HillShare) * calm;
+            float bump = GroundNoise.At(from / size, _seed ^ (uint)i * 0x1F35u, out var rise);
+            // In the mountains hills have sharp crests.
+            float crest = 0.6f - 2f * MathF.Abs(bump);
+            float shape = bump + (crest - bump) * rugged * (own > 0f ? 0f : 0.7f);
+            slope += rise * (float)(high / size);
+            height += shape * high / (1f + slope.LengthSquared() * _rules.Erosion * 10f);
+        }
+
+        // The same climate as ever: cold at the poles and up high, and rain in bands and on mountains.
+        float north = MathF.Abs(MathF.Asin(Math.Clamp((float)direction.Y, -1f, 1f))) / (MathF.PI / 2f);
+        float wander = GroundNoise.At(direction * 5.0, _seed ^ 0xC1u) * 0.08f;
+        float above = MathF.Max(0f, height / MathF.Max(_relief, 1f) - _sea);
+        float warmth = (Math.Clamp(110f - 220f * MathF.Pow(Math.Clamp(north + wander, 0f, 1f), 1.25f) - above * 100f, -150f, 150f) + 150f) / 300f;
+        float rain = Math.Clamp(MathF.Sin(Math.Clamp(north + wander, 0f, 1f) * MathF.PI * 1.2f), 0f, 1f) * 0.6f + Math.Clamp(rugged * 0.5f + above * 0.3f, 0f, 1f) * 0.4f + GroundNoise.At(direction * 9.0, _seed ^ 0xC2u) * 0.1f;
+        return new GroundPoint(height, Math.Clamp(rain, 0f, 1f), warmth);
+    }
+
+    private (float Land, float Rugged) Map(in Vector3D<double> direction)
+    {
+        double u = (Math.Atan2(direction.Z, direction.X) / Math.Tau + 0.5) * _width - 0.5, v = (Math.Asin(Math.Clamp(direction.Y, -1.0, 1.0)) / Math.PI + 0.5) * _high - 0.5;
+        int column = (int)Math.Floor(u), row = (int)Math.Floor(v);
+        float fu = (float)(u - column), fv = (float)(v - row);
+        Span<float> across = stackalloc float[4], down = stackalloc float[4];
+        Weights(fu, across);
+        Weights(fv, down);
+        float land = 0f, rugged = 0f;
+        for (int y = 0; y < 4; y++)
+        {
+            int r = row + y - 1, turn = 0;
+            // Past a pole it goes on down the other side.
+            if (r < 0) (r, turn) = (-1 - r, _width / 2);
+            else if (r >= _high) (r, turn) = (2 * _high - 1 - r, _width / 2);
+            for (int x = 0; x < 4; x++)
+            {
+                int c = (column + x - 1 + turn + _width * 2) % _width, at = r * _width + c;
+                float share = across[x] * down[y];
+                land += _map[at].Height * share;
+                rugged += _rugged[at] * share;
+            }
+        }
+        return (land, Math.Clamp(rugged, 0f, 1f));
+    }
+
+    /// <summary>A smooth curve through four points (cubic B-spline).</summary>
+    private static void Weights(float t, Span<float> w)
+    {
+        float back = 1f - t;
+        w[0] = back * back * back / 6f;
+        w[1] = (4f - 6f * t * t + 3f * t * t * t) / 6f;
+        w[2] = (4f - 6f * back * back + 3f * back * back * back) / 6f;
+        w[3] = t * t * t / 6f;
+    }
+
+    // =========================================================================================================
+    // What is stood on
+    // =========================================================================================================
+
+    /// <summary>Which way a point of the ground is: <paramref name="x"/> and <paramref name="y"/> count steps along a side.</summary>
+    public Vector3D<double> Direction(int side, int x, int y) => CubeSphere.Direction(side, x * 2.0 / Steps - 1, y * 2.0 / Steps - 1);
+
+    /// <summary>The height at a point of the ground (m over the radius).</summary>
+    public float HeightAt(int side, int x, int y)
+    {
+        int tileX = Math.Min(x / TilePoints, (1 << Levels) - 1), tileY = Math.Min(y / TilePoints, (1 << Levels) - 1);
+        var tile = Tile(((long)side << 50) | (long)tileX << 25 | (uint)tileY);
+        ref float height = ref tile[(y - tileY * TilePoints) * (TilePoints + 1) + x - tileX * TilePoints];
+        // Two threads may both work it out, and get the same.
+        if (float.IsNaN(height)) height = At(Direction(side, x, y)).Height;
+        return height;
+    }
+
+    private float[] Tile(long key)
+    {
+        if (_tiles.TryGetValue(key, out var tile)) return tile;
+        if (!_older.TryGetValue(key, out tile))
+        {
+            tile = new float[(TilePoints + 1) * (TilePoints + 1)];
+            Array.Fill(tile, float.NaN);
+        }
+        // The ones nobody asked for in a while are forgotten.
+        if (_tiles.Count >= TilesKept) (_older, _tiles) = (_tiles, new());
+        return _tiles.GetOrAdd(key, tile);
+    }
+
+    /// <summary>The height underfoot (m over the radius), on the flat triangles between the points.</summary>
+    public float Underfoot(in Vector3D<double> direction)
+    {
+        var (side, x, y) = Square(direction, out float fx, out float fy);
+        float across = HeightAt(side, x + 1, y), up = HeightAt(side, x, y + 1);
+        return fx + fy <= 1f
+            ? HeightAt(side, x, y) is var near ? near + (across - near) * fx + (up - near) * fy : 0f
+            : HeightAt(side, x + 1, y + 1) is var far ? far + (up - far) * (1f - fx) + (across - far) * (1f - fy) : 0f;
+    }
+
+    private (int Side, int X, int Y) Square(in Vector3D<double> direction, out float fx, out float fy)
+    {
+        var (side, x, y) = CubeSphere.Place(direction);
+        double px = (x + 1) * 0.5 * Steps, py = (y + 1) * 0.5 * Steps;
+        int cx = Math.Clamp((int)Math.Floor(px), 0, Steps - 1), cy = Math.Clamp((int)Math.Floor(py), 0, Steps - 1);
+        (fx, fy) = (Math.Clamp((float)(px - cx), 0f, 1f), Math.Clamp((float)(py - cy), 0f, 1f));
+        return (side, cx, cy);
+    }
+
+    /// <summary>Which way the ground underfoot faces.</summary>
+    public Vector3 Facing(in Vector3D<double> direction)
+    {
+        var (side, x, y) = Square(direction, out float fx, out float fy);
+        Vector3D<double> Corner(int cx, int cy) => Direction(side, cx, cy) * (Radius + HeightAt(side, cx, cy));
+        var across = Corner(x + 1, y);
+        var up = Corner(x, y + 1);
+        var third = fx + fy <= 1f ? Corner(x, y) : Corner(x + 1, y + 1);
+        var facing = Vector3D.Cross(across - third, up - third);
+        return Vector3D.Normalize(Vector3D.Dot(facing, direction) < 0 ? -facing : facing).ToFloat();
+    }
+
+    /// <summary>
+    /// Where a ray meets the ground from above. Everything is from the middle of the planet, and <paramref name="way"/> is a unit
+    /// vector. A ray that begins under the ground meets nothing.
+    /// </summary>
+    public bool Ray(in Vector3D<double> from, in Vector3D<double> way, double reach, out double distance, out Vector3 facing)
+    {
+        (distance, facing) = (0, Vector3.UnitY);
+        double Over(double at, Vector3D<double> from, Vector3D<double> way)
+        {
+            var p = from + way * at;
+            double far = p.Length;
+            if (far < 1) return -Radius;
+            double sky = far - Radius - Highest;
+            if (sky > 50) return sky;
+            var direction = p / far;
+            // Fine ground only where it can matter.
+            double over = far - Radius - At(direction).Height;
+            return over > 5 ? over : far - Radius - Underfoot(direction);
+        }
+        double here = 0, high = Over(0, from, way);
+        if (high < 0) return false;
+        while (here < reach)
+        {
+            // No slope is steeper than this allows for, or it is a crag thinner than the step.
+            double next = Math.Min(reach, here + Math.Max(0.25, high * 0.45)), then = Over(next, from, way);
+            if (then < 0)
+            {
+                for (int i = 0; i < 24 && next - here > 1e-5; i++)
+                {
+                    double middle = (here + next) / 2;
+                    if (Over(middle, from, way) >= 0) here = middle; else next = middle;
+                }
+                distance = next;
+                facing = Facing(Vector3D.Normalize(from + way * next));
+                return true;
+            }
+            // Going up and away over the highest peak: nothing more to meet.
+            if (then > Highest - Lowest + 50 && Vector3D.Dot(from + way * next, way) >= 0) return false;
+            (here, high) = (next, then);
+        }
+        return false;
+    }
+}
