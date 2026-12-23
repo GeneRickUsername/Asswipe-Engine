@@ -13,6 +13,8 @@ public sealed class SourceAcoustics
 
     // Running averages of the randomly sampled part.
     internal bool Primed;
+    /// <summary>Which of the listener's rays it is tested against next.</summary>
+    internal int Cursor;
     internal Vector3 ScatteredEnergy, ReverbEnergy, ScatteredDirection;
     internal float ScatteredLength;
 

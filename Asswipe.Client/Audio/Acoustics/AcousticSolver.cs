@@ -11,6 +11,7 @@ namespace Asswipe.Client.Audio.Acoustics;
 /// <item>the rest, sampled over the listener's bounces (<see cref="ListenerFan"/>): the first two bounces' scatter as one
 /// arrival, which is what comes through a doorway when the source is out of sight, and later ones as reverb.</item>
 /// </list>
+/// One solver works on one sound at a time. Several can share a scene and a fan that nothing is changing.
 /// </summary>
 public sealed class AcousticSolver
 {
@@ -21,7 +22,6 @@ public sealed class AcousticSolver
     private readonly AcousticsPrototype _settings;
     private readonly ObstructionSolver _obstruction;
     private readonly EchoSolver _echoes;
-    private int _cursor;
 
     public AcousticSolver(AcousticsPrototype settings)
     {
@@ -56,7 +56,7 @@ public sealed class AcousticSolver
         float length = 0f, weight = 0f;
         for (int i = 0; i < rays; i++)
         {
-            var bounces = fan.BouncesOf((_cursor + i * stride) % fan.RayCount);
+            var bounces = fan.BouncesOf((result.Cursor + i * stride) % fan.RayCount);
             for (int order = 0; order < bounces.Length; order++)
             {
                 ref readonly var bounce = ref bounces[order];
@@ -87,7 +87,7 @@ public sealed class AcousticSolver
                 }
             }
         }
-        _cursor = (_cursor + 1) % fan.RayCount;
+        result.Cursor = (result.Cursor + 1) % fan.RayCount;
 
         float scale = 4f / rays;
         float blend = result.Primed ? 1f - MathF.Exp(-elapsed / MathF.Max(_settings.SmoothTime, 1e-3f)) : 1f;

@@ -17,6 +17,12 @@ public sealed class AcousticsPrototype : IPrototype
     [YamlMember(Alias = "id")]
     public string ID { get; set; } = DefaultId;
 
+    // ---- the CPU
+    /// <summary>Threads sound rays may use at once, the main one included. 1: only the main one. 0: half of what the CPU has, 4 at most.</summary>
+    public int RayThreads = 0;
+    /// <summary>Fewer fan rays than this in a frame aren't worth waking other threads for.</summary>
+    public int MinSharedFanRays = 32;
+
     // ---- the rays bouncing around the listener
     /// <summary>Directions looked in; a full turn of them takes FanRays / RaysPerFrame frames.</summary>
     public int FanRays = 128;

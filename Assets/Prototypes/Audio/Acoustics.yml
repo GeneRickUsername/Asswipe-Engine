@@ -4,6 +4,8 @@
   maxVoices: 32
   masterVolume: 0.8
   reverbGain: 0.7
+  # CPU threads sound rays may use at once. 1: only the main one. 0: half of what the CPU has, 4 at most.
+  rayThreads: 0
   # What a surface is made of when it has no AcousticSurface component: first by its look, then by its map tag.
   defaultSurface: Soil
   materialSurfaces:

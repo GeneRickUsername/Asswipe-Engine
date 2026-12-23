@@ -37,7 +37,8 @@ public sealed class ListenerFan
     }
 
     private readonly AcousticsPrototype _settings;
-    private readonly Random _random;
+    private readonly int _seed;
+    private readonly Action<int> _traceJob;
     private readonly Bounce[] _bounces;
     private readonly int[] _counts;
     private readonly RayStats[] _stats;
@@ -45,6 +46,7 @@ public sealed class ListenerFan
     private Vector3 _last;
     private bool _traced;
     private int _next, _lap, _planeId;
+    private IAcousticScene _scene = null!;
 
     public int RayCount { get; }
     public int MaxBounces { get; }
@@ -55,7 +57,8 @@ public sealed class ListenerFan
     public ListenerFan(AcousticsPrototype settings, int seed = 1)
     {
         _settings = settings;
-        _random = new Random(seed);
+        _seed = seed;
+        _traceJob = i => TraceRay(_scene, _last, _next + i);
         RayCount = Math.Max(8, settings.FanRays);
         MaxBounces = Math.Max(1, settings.MaxBounces);
         _bounces = new Bounce[RayCount * MaxBounces];
@@ -69,7 +72,8 @@ public sealed class ListenerFan
     public void Reset() => _traced = false;
 
     /// <summary>Refreshes the next few rays, or all of them the first time and after a jump.</summary>
-    public void Update(IAcousticScene scene, Vector3 listener)
+    /// <param name="workers">Shares the rays out when there are enough of them. What comes out is the same with or without.</param>
+    public void Update(IAcousticScene scene, Vector3 listener, RayWorkers? workers = null)
     {
         int rays = Math.Clamp(_settings.RaysPerFrame, 1, RayCount);
         if (!_traced || Vector3.Distance(listener, _last) > _settings.TeleportDistance)
@@ -81,10 +85,19 @@ public sealed class ListenerFan
             rays = RayCount;
         }
         _last = listener;
-        for (int i = 0; i < rays; i++)
+        _scene = scene;
+        while (rays > 0)
         {
-            TraceRay(scene, listener, _next);
-            if (++_next < RayCount) continue;
+            int batch = Math.Min(rays, RayCount - _next);
+            if (workers != null && batch >= _settings.MinSharedFanRays) workers.Run(batch, _traceJob);
+            else for (int i = 0; i < batch; i++) _traceJob(i);
+
+            // Every ray may add to the same planes, so that part goes one by one.
+            for (int ray = _next; ray < _next + batch; ray++)
+                if (_counts[ray] > 0) SeePlane(_bounces[ray * MaxBounces].Position, _bounces[ray * MaxBounces].Normal);
+            rays -= batch;
+            _next += batch;
+            if (_next < RayCount) continue;
             _next = 0;
             EndLap();
         }
@@ -100,8 +113,10 @@ public sealed class ListenerFan
         return new Vector3(r * MathF.Cos(around), y, r * MathF.Sin(around));
     }
 
+    /// <summary>Writes only this ray's own slots, and draws from its own random numbers: rays can be traced at the same time.</summary>
     private void TraceRay(IAcousticScene scene, Vector3 origin, int ray)
     {
+        var random = new RayRandom(_seed, _lap, ray);
         Vector3 arrival = DirectionOf(ray), direction = arrival, throughput = Vector3.One;
         var stats = new RayStats();
         int count = 0;
@@ -125,9 +140,8 @@ public sealed class ListenerFan
                 Travelled = stats.Length,
                 Scattering = Math.Clamp(hit.Material.Scattering, 0f, 1f),
             };
-            if (count == 0) SeePlane(point, hit.Normal);
             count++;
-            direction = _random.NextSingle() < hit.Material.Scattering ? Scatter(hit.Normal) : Vector3.Normalize(Vector3.Reflect(direction, hit.Normal));
+            direction = random.NextSingle() < hit.Material.Scattering ? Scatter(hit.Normal, ref random) : Vector3.Normalize(Vector3.Reflect(direction, hit.Normal));
             origin = point + hit.Normal * Lift;
         }
         _counts[ray] = count;
@@ -135,9 +149,9 @@ public sealed class ListenerFan
     }
 
     /// <summary>A direction off a rough surface, likelier the closer it is to the normal (Lambert).</summary>
-    private Vector3 Scatter(Vector3 normal)
+    private static Vector3 Scatter(Vector3 normal, ref RayRandom random)
     {
-        float y = 1f - 2f * _random.NextSingle(), around = MathF.Tau * _random.NextSingle();
+        float y = 1f - 2f * random.NextSingle(), around = MathF.Tau * random.NextSingle();
         float r = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
         Vector3 d = normal + new Vector3(r * MathF.Cos(around), y, r * MathF.Sin(around));
         return d.LengthSquared() > 1e-6f ? Vector3.Normalize(d) : normal;
