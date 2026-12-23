@@ -12,3 +12,10 @@
   abilities: [Agility]
   universal: true
   experienceCost: 100
+# Building by hand, and everything made that way (Building/Workmanship.yml).
+- type: skill
+  id: Construction
+  name: "Construction"
+  abilities: [Strength, Agility]
+  universal: false
+  experienceCost: 100

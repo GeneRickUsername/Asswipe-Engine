@@ -2,6 +2,7 @@
 #   item    the entity that is a stack of it (its BuildMaterial component says how many)
 #   of, kg  what it is made of, and how much one weighs: no step makes more of a substance than it takes
 #   stack   most in one stack
+#   scrapsTo   the material a ruined step leaves of it; left out, nothing of use
 - type: buildMaterial
   id: MetalRod
   name: metal rods
@@ -9,6 +10,7 @@
   of: Metal
   kg: 4
   stack: 20
+  scrapsTo: MetalScrap
 
 - type: buildMaterial
   id: MetalSheet
@@ -17,6 +19,7 @@
   of: Metal
   kg: 16
   stack: 10
+  scrapsTo: MetalScrap
 
 - type: buildMaterial
   id: MetalScrap
@@ -49,6 +52,7 @@
   of: Motor
   kg: 8
   stack: 2
+  scrapsTo: MetalScrap
 
 - type: buildMaterial
   id: Cloth

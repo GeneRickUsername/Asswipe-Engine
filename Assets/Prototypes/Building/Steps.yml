@@ -10,6 +10,8 @@
 #   needs      ratings the tool in hand must have (Tools/Tools.yml), for a step that uses nothing
 #   gives      materials it leaves besides
 #   seconds    with a tool that just suits it
+#   difficulty   added to the builder's side of the roll (Workmanship.yml): 90 is easy, -10 very hard; left out, 90
+#   branch       what a builder can specialize in: Structures (left out), Smithing, Electronics, Plumbing
 #   undo       the way back: name, needs, seconds, gives (left out: everything it used). A bare hand is a tool too
 - type: buildRules
   id: Default
@@ -71,6 +73,7 @@
 
 - type: buildStep
   id: WeldPlate
+  difficulty: 80
   name: weld this edge
   from: LoosePlate
   to: Plate
@@ -90,6 +93,7 @@
 
 - type: buildStep
   id: SealWindow
+  difficulty: 80
   name: seal the rim
   from: LooseGlass
   to: Window
@@ -109,6 +113,7 @@
 
 - type: buildStep
   id: HangDoor
+  difficulty: 40
   name: fit the hinges and the motor
   from: Frame
   to: DoorFrame
@@ -118,6 +123,7 @@
 
 - type: buildStep
   id: SheetOnDoor
+  difficulty: 80
   name: hang the sheet on the hinges
   from: DoorFrame
   to: Door
@@ -148,6 +154,7 @@
 
 - type: buildStep
   id: WeldGirder
+  difficulty: 80
   name: weld this side
   from: Girder
   to: Structure
@@ -159,6 +166,8 @@
 # ---------------------------------------------------------------- smaller things
 - type: buildStep
   id: RollSheet
+  branch: Smithing
+  difficulty: 40
   name: beat the sheet into a tube
   item: true
   from: MetalSheet
@@ -169,6 +178,8 @@
 
 - type: buildStep
   id: BucketBottom
+  branch: Smithing
+  difficulty: 80
   name: put a bottom under it
   item: true
   from: RolledSheet
@@ -180,6 +191,8 @@
 
 - type: buildStep
   id: WeldBucket
+  branch: Smithing
+  difficulty: 80
   name: weld it watertight
   item: true
   from: LooseBucket
@@ -190,6 +203,7 @@
 
 - type: buildStep
   id: ClothOnRod
+  branch: Smithing
   name: wrap the cloth around the rod
   item: true
   from: MetalRod
@@ -200,6 +214,8 @@
 
 - type: buildStep
   id: TieMop
+  branch: Smithing
+  difficulty: 80
   name: tie the cloth on with wire
   item: true
   from: WrappedRod
