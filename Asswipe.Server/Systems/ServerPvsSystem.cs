@@ -6,7 +6,11 @@ using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Data.Sight;
 using Asswipe.Shared.Network;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Sight;
+using Silk.NET.Maths;
 using LiteNetLib;
 using LiteNetLib.Utils;
 
@@ -21,7 +25,10 @@ public sealed class ServerPvsSystem : EntitySystem
     private readonly QueryDescription _pvsQueryDesc = new QueryDescription()
         .WithAll<TransformComponent, NetworkIdComponent, ReplicatedTag>();
 
-    private const float PvsViewRadius = 5000.0f; // 5km visibility radius
+    /// <summary>Bags in bags in hands: where an item is, is where the last one is.</summary>
+    private const int MostHolders = 8;
+
+    private SightGrid<(Entity Entity, uint Id)>? _grid;
     private readonly NetDataWriter _writer = new();
     private NetworkEntityReferences _references = null!;
     private static readonly HashSet<Type> Replicated = EntityComponentHelper.GetReplicatedComponentTypes().ToHashSet();
@@ -37,11 +44,18 @@ public sealed class ServerPvsSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
+        // Shots and characters ray cast against the map all through the tick.
+        if (Core.WorldQuery is MapCollisionQuery map)
+        {
+            map.Remembers = true;
+            map.Look();
+        }
+        if (_net.ActiveSessions.Any()) FillGrid();
         foreach (var session in _net.ActiveSessions)
         {
             var camEnt = GetEntity(session.CameraEntity);
             // A ghost's last body may be gone; the ghost itself is only on its client, and must keep getting the world.
-            Vector3 camPos = camEnt.IsAlive() ? camEnt.Get<TransformComponent>().Position.ToFloat() : Vector3.Zero;
+            var camPos = camEnt.IsAlive() ? camEnt.Get<TransformComponent>().Position : Vector3D<double>.Zero;
 
             HashSet<uint> currentTickVisible = new();
             List<Entity> enteringEntities = new();
@@ -49,17 +63,12 @@ public sealed class ServerPvsSystem : EntitySystem
             List<Entity> stayingEntities = new();
             bool seesGhosts = GhostSight.Sees(session);
 
-            // 1. Evaluate PVS Range for all replicated entities using Arch world.Query
-            Core.World.Query(in _pvsQueryDesc, (Entity e, ref TransformComponent transform, ref NetworkIdComponent netId) =>
+            // 1. What is near enough to this session's eye
+            _grid!.Around(camPos, near =>
             {
-                Vector3 entPos = transform.Position.ToFloat();
-                bool global = Core.World.Has<PlanetComponent>(e); // Arch uses world.Has<T>(entity)
-
-                if (Vector3.DistanceSquared(camPos, entPos) > (PvsViewRadius * PvsViewRadius) && !global)
-                    return;
+                var (e, id) = near;
                 if (!GhostSight.Visible(e, session.GhostEntity, seesGhosts)) return;
 
-                uint id = netId.NetId.Id;
                 currentTickVisible.Add(id);
 
                 if (!session.VisibleEntities.Contains(id))
@@ -136,6 +145,25 @@ public sealed class ServerPvsSystem : EntitySystem
 
         // Clear dirty manager state at the end of the tick after all sessions have synced
         _dirty.ClearAll();
+    }
+
+    private void FillGrid()
+    {
+        if (_grid == null)
+        {
+            var rules = Proto.TryIndex<SightRulesPrototype>(SightRulesPrototype.DefaultId) ?? new SightRulesPrototype();
+            _grid = new((rules.SmallCell, rules.SmallRange), (rules.LargeCell, rules.LargeRange));
+        }
+        _grid.Clear();
+        Core.World.Query(in _pvsQueryDesc, (Entity e, ref TransformComponent transform, ref NetworkIdComponent netId) =>
+        {
+            // What someone carries is seen as far as they are.
+            var holder = e;
+            for (int i = 0; i < MostHolders && holder.Has<ItemPlacementComponent>() && holder.Get<ItemPlacementComponent>() is { Kind: not PlacementKind.Floor } place
+                            && place.Holder != Entity.Null && place.Holder.IsAlive() && place.Holder.Has<TransformComponent>(); i++) holder = place.Holder;
+            var level = holder.Has<PlanetComponent>() ? SightLevel.Everywhere : holder.Has<ItemComponent>() ? SightLevel.Small : SightLevel.Large;
+            _grid.Add(level, holder == e ? transform.Position : holder.Get<TransformComponent>().Position, (e, netId.NetId.Id));
+        });
     }
 
     private readonly NetDataWriter _entityWriter = new();
