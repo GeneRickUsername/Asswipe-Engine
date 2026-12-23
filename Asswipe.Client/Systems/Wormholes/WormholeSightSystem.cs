@@ -73,7 +73,7 @@ public sealed class WormholeSightSystem : EntitySystem
         _pass.Sight = new WormholeSight(through, SizeOf(widest), false, from, 0.0, Lens, views);
     }
 
-    private WormholeLens Lens => _wormholes.Rules is var rules ? new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter) : default;
+    private WormholeLens Lens => _wormholes.Rules is var rules ? new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter, rules.LensBehind) : default;
 
     private WormholeViews Throat(in Wormhole hole, in ThroatPlace from) => ViewsFrom(WormholeThroat.PointAt(hole, from)) with { Ambient = _wormholes.Rules.ThroatAmbient };
 

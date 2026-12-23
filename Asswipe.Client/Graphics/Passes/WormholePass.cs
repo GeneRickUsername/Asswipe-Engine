@@ -18,7 +18,7 @@ public readonly record struct FarLight(Vector3 Place, float Kind, Vector3 Direct
 public readonly record struct WormholeViews(Vector3D<double> From, IReadOnlyList<FarLight> Lights, Vector3 Ambient, Vector3 SkyUp, Vector3 SkyLevel, Vector3 SkyDown);
 
 /// <summary>How a wormhole bends light around it (WormholeRulesPrototype).</summary>
-public readonly record struct WormholeLens(float Bend, float Fall, float Radii, float FadeAfter);
+public readonly record struct WormholeLens(float Bend, float Fall, float Radii, float FadeAfter, float Behind);
 
 /// <summary>What is seen through a mouth this frame, or from inside a throat.</summary>
 /// <param name="Hole">From the camera's side.</param>
@@ -211,7 +211,7 @@ public sealed unsafe class WormholePass : EngineClass, IDisposable
         for (int i = 0; i < sight.Views.Count; i++) gpu.Views[i] = Of(sight.Views[i], sight.Size, shadows);
         float high = MathF.Tan(RenderFrameContext.CameraFovY / 2f);
         gpu.Near = new Vector4((hole.Near.Center - RenderFrameContext.Eye).ToFloat(), (float)hole.Radius);
-        gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), 0f);
+        gpu.Far = new Vector4((hole.Far.Center - sight.Views[0].From).ToFloat(), sight.Lens.Behind);
         gpu.NearFrom = new Vector4((hole.Near.Center - sight.Views[1].From).ToFloat(), (float)WormholeThroat.Sunk(hole));
         (gpu.NearFacing, gpu.FarFacing) = (Turned(hole.Near.Facing), Turned(hole.Far.Facing));
         gpu.Forward = new Vector4(RenderFrameContext.CameraForward, RenderFrameContext.CameraNear);

@@ -103,6 +103,9 @@ public static class WormholeScenarios
                 float toward = Vector3.Dot(middle, way), past = (middle - way * toward).Length() / (float)hole.Radius;
                 if (toward <= 0f || past is < 1.03f or > 2f || world.RaycastWorld(eye, way, toward, out var _)) continue;
                 double before = Extra(past, hole.Radius / middle.Length(), 1 / past, rules.LensFall), after = Extra(past, 0, 1 / past, rules.LensFall), gone = 1e9;
+                // What stands close behind the mouth is bent less.
+                double behind = world.RaycastWorld(eye, way, 300f, out var straightOn) ? Math.Min((straightOn.Distance - toward) / (hole.Radius * rules.LensBehind), 1) : 1, much = behind * behind * (3 - 2 * behind);
+                (before, after) = (before * much, after * much);
                 var axis = Vector3.Normalize(Vector3.Cross(way, middle));
                 bool under = false;
                 Vector3 seen = way;

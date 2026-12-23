@@ -22,6 +22,14 @@ public sealed class WormholeTests
 
     private static void Same(Vector3 expected, Vector3 actual, float within = 1e-3f) => Assert.True(Vector3.Distance(expected, actual) < within, $"{actual} instead of {expected}");
 
+    [Theory]
+    [InlineData("wormhole_view.frag"), InlineData("wormhole_light.frag")]
+    public void ShadersCompile(string file)
+    {
+        using var compiler = new RuntimeShaderCompiler();
+        Assert.NotEmpty(compiler.LoadShaderFromFile(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", file), Silk.NET.Shaderc.ShaderKind.FragmentShader));
+    }
+
     [Fact]
     public void ThereAndBackIsTheSamePlaceTurnedTheSameWay()
     {
