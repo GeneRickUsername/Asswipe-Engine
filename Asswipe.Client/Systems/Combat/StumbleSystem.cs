@@ -124,8 +124,7 @@ public sealed class StumbleSystem : EntitySystem
             if (!move.Grounded || move.GettingUp || move.Mode == MovementMode.Disabled) { LastStumbleRefusal = "not on its feet"; return false; }
         }
         if (target.Has<KnockoutComponent>() && target.Get<KnockoutComponent>().State is KnockoutState.Falling or KnockoutState.Out) { LastStumbleRefusal = "knocked out"; return false; }
-        strength = LimbConditionComponent.GainOf(target);
-        if (target.Has<LimbConditionComponent>()) strength *= target.Get<LimbConditionComponent>().StandingLegs;
+        strength = GetUpSystem.StandingStrength(target);
         strength *= RagdollComponent.ConsciousFactor(target.Get<RagdollComponent>().Consciousness);
         // Just over the knockdown line it has a real chance; near a launch the legs have little to fight with.
         float margin = Math.Clamp((decision.EffectiveImpulse - rc.KnockdownThreshold) / MathF.Max(1f, rc.LaunchThreshold - rc.KnockdownThreshold), 0f, 1f);
