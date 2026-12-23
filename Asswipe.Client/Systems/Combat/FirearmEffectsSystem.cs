@@ -1,4 +1,6 @@
 using System.Numerics;
+using Asswipe.Shared.Data.Wormholes;
+using Asswipe.Shared.Systems.Wormholes;
 using Arch.Core.Extensions;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Systems.Movement;
@@ -32,6 +34,7 @@ public sealed class FirearmEffectsSystem : EntitySystem
     [Dependency] private DamageSystem _damage = default!;
     [Dependency] private AimCameraSystem _aimCamera = default!;
     [Dependency] private DevConsoleSystem _console = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -60;
@@ -95,8 +98,14 @@ public sealed class FirearmEffectsSystem : EntitySystem
         if (ammo == null) return;
         float range = ev.Shooter.Has<FirearmComponent>() ? ev.Shooter.Get<FirearmComponent>().Range : 300f;
         // DamageSystem.Fire only sees characters: stop the round at the first wall.
-        if (Core.WorldQuery.RaycastWorld(ev.Origin, ev.Direction, range, out var wall)) range = wall.Distance;
-        var hits = _damage.Fire(ev.Origin.ToDouble(), ev.Direction, ammo.ToInput(), ev.Shooter, range);
+        var path = new List<LinePiece>();
+        foreach (var piece in _wormholes.Along(ev.Origin.ToDouble(), ev.Direction, range))
+        {
+            bool stopped = Core.WorldQuery.RaycastWorld(piece.Origin.ToFloat(), piece.Direction, piece.Length, out var wall);
+            path.Add(stopped ? piece with { Length = wall.Distance } : piece);
+            if (stopped) break;
+        }
+        var hits = _damage.Fire(path, ammo.ToInput(), ev.Shooter);
         LocalShotsResolved++;
         LocalHits += hits.Count;
     }

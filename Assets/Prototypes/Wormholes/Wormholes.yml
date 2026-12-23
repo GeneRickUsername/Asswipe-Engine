@@ -1,0 +1,19 @@
+# Wormholes (Asswipe.Shared/Data/Wormholes/Wormhole.cs): two spheres that share one surface.
+#   smallest                    no mouth is smaller (m)
+#   retry                       seconds until a machine tries again when a wall or a person is in the way
+#   lookHeight, lookDirections  where and in how many directions it looks for walls
+#   peopleReach, itemReach      how far past a wormhole things are sent to a player who stands right at it (m). Further back it
+#                               shrinks by itself: 7 m in front of a 3 m mouth, 2000 is 350
+#   shotCrossings               how many mouths one shot can go through
+#   cameraGap, cameraHeight     how far off a mouth the camera stays, and how high above the feet it is pulled in to (m)
+- type: wormholeRules
+  id: Default
+  smallest: 2
+  retry: 1
+  lookHeight: 1
+  lookDirections: 16
+  peopleReach: 2000
+  itemReach: 300
+  shotCrossings: 4
+  cameraGap: 0.15
+  cameraHeight: 1.7

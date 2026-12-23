@@ -1,0 +1,116 @@
+# Parts that open wormholes (Asswipe.Shared/Systems/Wormholes). Two of the same color belong together: each goes into its own
+# machine, and while both get power on their "wormhole" hook there is a mouth behind each machine. With a third one, none open.
+
+- type: entity
+  id: WormholePartBlue
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.09, 0.12]
+  - type: LoadMesh
+    meshPath: "Assets/Models/sphere.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.3, 0.9]
+      colorB: [0.1, 0.3, 0.9]
+      colorC: [0.1, 0.3, 0.9]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: WormholePartBlue
+    fits: FittedWormholePartBlue
+
+- type: entity
+  id: FittedWormholePartBlue
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.09, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/sphere.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.015, 0.045, 0.135]
+      colorB: [0.015, 0.045, 0.135]
+      colorC: [0.015, 0.045, 0.135]
+  - type: MachineIndicator
+    kind: Lamp
+    net: wormhole
+    pivot: [0.0, 0.0, 0.51]
+    onColor: [0.2, 0.6, 3.0]
+  - type: WormholePart
+    pair: Blue
+    radius: 3
+    offset: [0.0, 0.0, -4.5]
+
+- type: entity
+  id: WormholePartAmber
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.09, 0.12]
+  - type: LoadMesh
+    meshPath: "Assets/Models/sphere.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.5, 0.05]
+      colorB: [0.9, 0.5, 0.05]
+      colorC: [0.9, 0.5, 0.05]
+  - type: Item
+    size: Small
+  - type: DoodadItem
+    id: WormholePartAmber
+    fits: FittedWormholePartAmber
+
+- type: entity
+  id: FittedWormholePartAmber
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.09, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/sphere.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.135, 0.075, 0.007]
+      colorB: [0.135, 0.075, 0.007]
+      colorC: [0.135, 0.075, 0.007]
+  - type: MachineIndicator
+    kind: Lamp
+    net: wormhole
+    pivot: [0.0, 0.0, 0.51]
+    onColor: [3.0, 1.6, 0.2]
+  - type: WormholePart
+    pair: Amber
+    radius: 3
+    offset: [0.0, 0.0, -4.5]
+
+# One mouth without a machine, for maps. Two with the same pair are always open.
+- type: entity
+  id: WormholeMouth
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: WormholePart
+    pair: Map
+
+# What an open mouth looks like. Placed by the client.
+- type: entity
+  id: WormholeSurface
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/sphere.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.03, 0.08]
+      colorB: [0.02, 0.03, 0.08]
+      colorC: [0.02, 0.03, 0.08]

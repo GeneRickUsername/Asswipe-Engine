@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.Events.Space;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -554,6 +555,23 @@ public sealed partial class RagdollSystem : EntitySystem
 
         _bepu.ApplyImpulse(s.Body.Handle, impulse, worldPoint.ToFloat());
         return true;
+    }
+
+    /// <summary>A body that lies or falls goes through a wormhole as it is.</summary>
+    [Event]
+    public void OnCrossed(Entity<RagdollComponent> rig, ref SpaceCrossedEvent ev)
+    {
+        if (!_instances.TryGetValue(rig.Owner, out var instance)) return;
+        foreach (var slot in instance.Slots)
+        {
+            if (!slot.Exists) continue;
+            var pose = _bepu.GetPose(slot.Body.Handle);
+            var velocity = _bepu.GetVelocity(slot.Body.Handle);
+            var offset = (pose.Position.ToDouble() - ev.From).ToFloat();
+            _bepu.Teleport(slot.Body.Handle, new RigidPose((ev.To + Vector3.Transform(offset, ev.Turn).ToDouble()).ToFloat(), Quaternion.Normalize(ev.Turn * pose.Orientation)));
+            _bepu.SetVelocity(slot.Body.Handle, new BodyVelocity(Vector3.Transform(velocity.Linear, ev.Turn), Vector3.Transform(velocity.Angular, ev.Turn)));
+            slot.HasPrev = false; // not something that hit it
+        }
     }
 
     /// <summary>World pose of the simulated root body (pelvis), e.g. to stand the character up where it fell.</summary>

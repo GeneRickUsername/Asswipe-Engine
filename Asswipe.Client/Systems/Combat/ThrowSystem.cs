@@ -1,5 +1,6 @@
 using Asswipe.Engine.Extensions;
 using System.Numerics;
+using Asswipe.Shared.Systems.Wormholes;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
@@ -24,6 +25,7 @@ public sealed class ThrowSystem : EntitySystem
     [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private BepuPhysicsSystem _bepu = default!;
     [Dependency] private CombatWeaponrySystem _weaponry = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     public readonly List<ThrownProjectile> Projectiles = new();
     /// <summary>Recently landed throws (tests, debug).</summary>
@@ -66,24 +68,30 @@ public sealed class ThrowSystem : EntitySystem
             Vector3 step = p.Velocity * dt;
             float len = step.Length();
             if (len < 1e-5f) continue;
-            Vector3 dir = step / len;
 
             bool done = false;
-            if (_damage.Raycast(p.Position, dir, len, out var hit, p.Thrower, cfg.SweepRadius))
+            foreach (var piece in _wormholes.Along(p.Position, step / len, len))
             {
-                var input = p.Input;
-                input.VelocityMps = p.Velocity.Length();
-                input = input.WithDirection(dir);
-                p.Hit = _damage.ApplyHit(hit, input, p.Thrower);
-                p.Position = hit.Point;
-                done = true;
+                Vector3 dir = piece.Direction;
+                p.Position = piece.Origin;
+                p.Velocity = dir * p.Velocity.Length();
+                if (_damage.Raycast(p.Position, dir, piece.Length, out var hit, p.Thrower, cfg.SweepRadius))
+                {
+                    var input = p.Input;
+                    input.VelocityMps = p.Velocity.Length();
+                    input = input.WithDirection(dir);
+                    p.Hit = _damage.ApplyHit(hit, input, p.Thrower);
+                    p.Position = hit.Point;
+                    done = true;
+                }
+                else if (_bepu.RaycastWorld(p.Position.ToFloat(), dir, piece.Length, out var world))
+                {
+                    p.Position += (dir * world.Distance).ToDouble();
+                    done = true;
+                }
+                else p.Position += (dir * piece.Length).ToDouble();
+                if (done) break;
             }
-            else if (_bepu.RaycastWorld(p.Position.ToFloat(), dir, len, out var world))
-            {
-                p.Position += (dir * world.Distance).ToDouble();
-                done = true;
-            }
-            else p.Position += step.ToDouble();
 
             if (done || p.Age > cfg.MaxAge)
             {

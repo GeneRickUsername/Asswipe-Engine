@@ -54,27 +54,35 @@ public sealed class SightGrid<T>((float Cell, float Range) small, (float Cell, f
     public void Around(in Vector3D<double> eye, Action<T> found)
     {
         foreach (var item in _everywhere) found(item);
-        Around(_small, eye, found);
-        Around(_large, eye, found);
+        Around(_small, eye, _small.Range, found);
+        Around(_large, eye, _large.Range, found);
     }
 
-    private void Around(Level level, in Vector3D<double> eye, Action<T> found)
+    /// <summary>The same for an eye that sees small and large things less far than usual.</summary>
+    public void Around(in Vector3D<double> eye, double small, double large, Action<T> found)
+    {
+        foreach (var item in _everywhere) found(item);
+        if (small > 0.0) Around(_small, eye, Math.Min(small, _small.Range), found);
+        if (large > 0.0) Around(_large, eye, Math.Min(large, _large.Range), found);
+    }
+
+    private void Around(Level level, in Vector3D<double> eye, double range, Action<T> found)
     {
         if (level.Cells.Count == 0 || !double.IsFinite(eye.X + eye.Y + eye.Z)) return;
-        var reach = new Vector3D<double>(level.Range);
+        var reach = new Vector3D<double>(range);
         Cell from = level.CellOf(eye - reach), to = level.CellOf(eye + reach);
         long box = (to.X - from.X + 1L) * (to.Y - from.Y + 1L) * (to.Z - from.Z + 1L);
         if (box > level.Cells.Count)
         {
             // Fewer cells have anything in them than are in reach.
             foreach (var (cell, items) in level.Cells)
-                if (cell.X >= from.X && cell.X <= to.X && cell.Y >= from.Y && cell.Y <= to.Y && cell.Z >= from.Z && cell.Z <= to.Z) Look(items, eye, level.Range, found);
+                if (cell.X >= from.X && cell.X <= to.X && cell.Y >= from.Y && cell.Y <= to.Y && cell.Z >= from.Z && cell.Z <= to.Z) Look(items, eye, range, found);
             return;
         }
         for (int x = from.X; x <= to.X; x++)
         for (int y = from.Y; y <= to.Y; y++)
         for (int z = from.Z; z <= to.Z; z++)
-            if (level.Cells.TryGetValue(new Cell(x, y, z), out var items)) Look(items, eye, level.Range, found);
+            if (level.Cells.TryGetValue(new Cell(x, y, z), out var items)) Look(items, eye, range, found);
     }
 
     private void Look(List<Entry> items, in Vector3D<double> eye, double range, Action<T> found)

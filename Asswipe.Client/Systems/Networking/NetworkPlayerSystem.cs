@@ -15,6 +15,7 @@ using LiteNetLib;
 using Silk.NET.Maths;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Systems.Wormholes;
 
 namespace Asswipe.Client.Systems.Networking;
 
@@ -40,6 +41,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private CombatActionSystem _combat = default!;
     [Dependency] private AdminGhostSystem _ghosts = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -203,6 +205,8 @@ public sealed class NetworkPlayerSystem : EntitySystem
             a = s1.Pos;
             if (s2.Seq == ack + 2) b = s2.Pos;
         }
+        // One of us may have gone through a wormhole a moment before the other.
+        server.Position = _wormholes.SameSide(server.Position, a);
         var ab = b - a;
         double len2 = Vector3D.Dot(ab, ab);
         double t = len2 > 1e-9 ? Math.Clamp(Vector3D.Dot(server.Position - a, ab) / len2, 0, 1) : 0;
@@ -219,9 +223,9 @@ public sealed class NetworkPlayerSystem : EntitySystem
             Corrections++;
             LogInfo($"Corrected prediction by {LastError:0.00} m (input {ack}, speed {speed:0.0} m/s).");
         }
-        else if (atRest && (server.Position - local.Position).Length > 0.01)
+        else if (atRest && _wormholes.SameSide(LastServerPosition, local.Position) - local.Position is { Length: > 0.01 } off)
         {
-            local.Position += (server.Position - local.Position) * 0.2;
+            local.Position += off * 0.2;
         }
     }
 
