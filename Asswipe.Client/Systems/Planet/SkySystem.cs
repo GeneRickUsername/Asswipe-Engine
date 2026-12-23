@@ -27,6 +27,7 @@ public sealed partial class SkySystem : EntitySystem
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private AirSystem _air = default!;
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
     [Dependency] private SolarSystemSystem _solar = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
@@ -125,19 +126,25 @@ public sealed partial class SkySystem : EntitySystem
     {
         Seen = [];
         _atmosphere.Space = null;
-        var place = _solar.Place(Camera);
-        if (place == Entity.Null) return;
+        // A ship is under the sky of the space it flies in, and turns beneath it.
+        int slot = _spaces.SlotAt(Camera), under = slot;
+        while (_solar.PlaceOf(under) == Entity.Null && _ships.Around(under) is >= 0 and var around) under = around;
+        var place = _solar.PlaceOf(under);
+        if (place == Entity.Null || !_ships.Between(under, slot, out var pose)) return;
+        var turn = pose.TurnFloat;
         var at = place.Get<SkyPlaceComponent>();
         double time = _solar.TimeOf(at);
         Seen = _solar.Seen(at, time);
         if (Seen.Count == 0) return;
         Entity light = Sun();
+        bool own = light != Entity.Null && _spaces.SlotOf(light) == slot;
         int star = Seen.FindIndex(s => s.Body.Star);
         Vector3 sunLight = light == Entity.Null ? Vector3.Zero : light.Get<LightComponent>().Color * light.Get<LightComponent>().Intensity * MathF.PI;
-        _atmosphere.Space = new SpaceView(Seen, _solar.Stars(at, time), sunLight, at.Stars, at.Glint);
+        _atmosphere.Space = new SpaceView(turn.IsIdentity ? Seen : Seen.Select(s => s with { Direction = Vector3.Transform(s.Direction, turn), Turned = Quaternion.Normalize(turn * s.Turned) }).ToList(),
+            Quaternion.Normalize(_solar.Stars(at, time) * Quaternion.Conjugate(turn)), sunLight, at.Stars, at.Glint);
         if (light == Entity.Null || star < 0) return;
         ref var t = ref light.Get<TransformComponent>();
-        t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, -Seen[star].Direction);
+        t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, own ? -Vector3.Transform(Seen[star].Direction, turn) : -Seen[star].Direction);
         t.WorldMatrix = t.LocalMatrix;
         if (!light.Has<TransformDirtyComponent>()) AddComponent(light, new TransformDirtyComponent());
     }
@@ -147,11 +154,12 @@ public sealed partial class SkySystem : EntitySystem
     private Entity Sun()
     {
         Entity sun = Entity.Null;
-        int slot = _spaces.SlotAt(Camera);
-        Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
-        {
-            if (sun == Entity.Null && light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot) sun = e;
-        });
+        // A ship without a sun of its own has the one outside.
+        for (int slot = _spaces.SlotAt(Camera); sun == Entity.Null && slot >= 0; slot = _ships.Around(slot))
+            Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
+            {
+                if (sun == Entity.Null && light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot) sun = e;
+            });
         return sun;
     }
 }

@@ -14,6 +14,7 @@ using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Mesh;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
@@ -24,12 +25,13 @@ using Buffer = Silk.NET.Vulkan.Buffer;
 namespace Asswipe.Client.Systems.Vulkan;
 
 /// <summary>
-/// The solid things of one space, ready to be drawn into the g-buffer from any number of points: what the camera sees, and what
+/// The solid things of one space and of the ships in and around it, ready to be drawn into the g-buffer from any number of points: what the camera sees, and what
 /// is seen through a wormhole. Everything about them is uploaded once each frame (<see cref="Gather"/>).
 /// </summary>
 public sealed class SceneGeometrySystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
     [Dependency] private GroundDrawSystem _ground = default!;
     [Dependency] private VulkanPipelineManager _pipeline = default!;
     [Dependency] private VulkanMaterialManager _material = default!;
@@ -78,13 +80,18 @@ public sealed class SceneGeometrySystem : EntitySystem
     {
         if (_scenes.ContainsKey(slot)) return;
         var scene = _scenes[slot] = new Scene();
-        var items = new List<(Entity Entity, uint MeshId)>();
+        var items = new List<(Entity Entity, uint MeshId, SpacePose? Pose)>();
         Core.World.Query(in Meshes, (Entity e, ref RenderMeshComponent mesh, ref TransformComponent transform) =>
         {
             if (_mesh.GetMesh(mesh.MeshId) == null) return;
-            if (_spaces.Map.Several && _spaces.SlotAt(transform.WorldMatrix.GetTranslation()) != slot) return;
+            SpacePose? pose = null;
+            if (_spaces.Map.Several && _spaces.SlotAt(transform.WorldMatrix.GetTranslation()) is var at && at != slot)
+            {
+                if (!_ships.Between(at, slot, out var from)) return;
+                pose = from;
+            }
             if (e.Has<SkinnedMeshComponent>()) UploadBones(ref e.Get<SkinnedMeshComponent>());
-            items.Add((e, mesh.MeshId));
+            items.Add((e, mesh.MeshId, pose));
         });
         // Materials are per-instance data, so all instances of a mesh draw in one call.
         items.Sort((a, b) => a.MeshId.CompareTo(b.MeshId));
@@ -97,7 +104,7 @@ public sealed class SceneGeometrySystem : EntitySystem
             int count = 0;
             for (; start + count < items.Count && items[start + count].MeshId == mesh && count < MaxInstancesPerBatch
                    && RenderFrameContext.GlobalInstanceOffset < GBufferRenderPass.MaxInstancesPerFrame; count++, RenderFrameContext.GlobalInstanceOffset++)
-                instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(items[start + count].Entity);
+                instances[region + (int)RenderFrameContext.GlobalInstanceOffset] = InstanceOf(items[start + count].Entity, items[start + count].Pose);
             if (count == 0)
             {
                 Warn(ref _instanceOverflowWarned, $"Instance SSBO full ({GBufferRenderPass.MaxInstancesPerFrame} instances per frame); remaining meshes skipped.");
@@ -127,7 +134,8 @@ public sealed class SceneGeometrySystem : EntitySystem
         _bones += (uint)palette.Length;
     }
 
-    private InstanceData InstanceOf(Entity e)
+    /// <param name="pose">Where its space lies in the one that is drawn, when it is in another.</param>
+    private InstanceData InstanceOf(Entity e, in SpacePose? pose)
     {
         // Per-instance surface materials: copy this entity's slots into the frame's region of the slot SSBO.
         uint slotOffset = 0, slotCount = 0;
@@ -145,7 +153,7 @@ public sealed class SceneGeometrySystem : EntitySystem
         }
         return new InstanceData
         {
-            WorldMatrix = e.Get<TransformComponent>().WorldMatrix.ToFloat(),
+            WorldMatrix = (pose is { } there ? e.Get<TransformComponent>().WorldMatrix * there.Matrix : e.Get<TransformComponent>().WorldMatrix).ToFloat(),
             BoneBufferOffset = e.Has<SkinnedMeshComponent>() ? e.Get<SkinnedMeshComponent>().BoneMatrixOffset : 0,
             MaterialSlotOffset = slotOffset,
             MaterialSlotCount = slotCount,
@@ -159,7 +167,7 @@ public sealed class SceneGeometrySystem : EntitySystem
         int region = (int)_frame * GBufferRenderPass.MaxGroundPatchesPerFrame;
         foreach (var (planet, tree) in _ground.Trees)
         {
-            if (_spaces.SlotOf(planet) != slot || tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
+            if (!_ships.Between(_spaces.SlotOf(planet), slot, out var pose) || tree.Visible.Count == 0 || !planet.Has<MaterialComponent>() || planet.Get<MaterialComponent>().DescriptorSet.Handle == 0) continue;
             var settings = planet.Get<PlanetComponent>();
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             var biomes = _gbuffer.GlobalBiomeSsbo.GetMappedSpan<GpuBiomeData>();
@@ -184,11 +192,12 @@ public sealed class SceneGeometrySystem : EntitySystem
                 if (_patches >= GBufferRenderPass.MaxGroundPatchesPerFrame || _mesh.GetMesh(meshId) == null) continue;
                 // Textures repeat, so they only need the last few kilometres of where they are.
                 float Near(double v) => (float)Math.IEEERemainder(v, TexturePeriod);
+                var turn = Quaternion.Normalize(pose.TurnFloat * frame.TurnFloat);
                 patches[region + _patches] = new TerrainInstanceData
                 {
-                    Middle = new Vector4(frame.Out(at).ToFloat(), settings.WaterLevelRatio),
+                    Middle = new Vector4(pose.Of(frame.Out(at)).ToFloat(), settings.WaterLevelRatio),
                     Texture = new Vector4(Near(at.X), Near(at.Y), Near(at.Z), 0f),
-                    Turn = new Vector4(frame.TurnFloat.X, frame.TurnFloat.Y, frame.TurnFloat.Z, frame.TurnFloat.W),
+                    Turn = new Vector4(turn.X, turn.Y, turn.Z, turn.W),
                     Up = Vector3.Normalize(at.ToFloat()),
                     BiomeBufferOffset = firstBiome,
                     BiomeCount = _biomes - firstBiome

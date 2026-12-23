@@ -8,6 +8,7 @@ using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Prototypes.Wormholes;
 using Silk.NET.Maths;
 
@@ -64,11 +65,8 @@ public sealed class WormholeMachineSystem : EntitySystem
         var host = part;
         if (part.Has<MachineIndicatorComponent>())
         {
-            var fitted = part.Get<MachineIndicatorComponent>();
-            host = fitted.Machine;
-            if (host == Entity.Null || !SkeletonHierarchy.IsAlive(host) || !host.Has<MachineIndicatorStateComponent>()) return null;
-            var levels = host.Get<MachineIndicatorStateComponent>().Levels;
-            if (fitted.Net.Length == 0 || fitted.Index < 0 || fitted.Index >= levels.Count || levels[fitted.Index] < fitted.Threshold) return null;
+            float level = PartPower.Of(part, out host);
+            if (host == Entity.Null || level < part.Get<MachineIndicatorComponent>().Threshold) return null;
         }
         return host.Has<TransformComponent>() && Decides(host) ? host : null;
     }

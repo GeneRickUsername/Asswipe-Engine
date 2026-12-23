@@ -16,7 +16,9 @@ public sealed class SolarSystemSystem : EntitySystem
     [Dependency] private SpaceSystem _spaces = default!;
 
     /// <summary>The settings entity of the space at a point, when it says where it lies.</summary>
-    public Entity Place(in Vector3D<double> at) => _spaces.EntityOf(_spaces.SlotAt(at)) is var space && space != Entity.Null && space.Has<SkyPlaceComponent>() ? space : Entity.Null;
+    public Entity Place(in Vector3D<double> at) => PlaceOf(_spaces.SlotAt(at));
+
+    public Entity PlaceOf(int slot) => _spaces.EntityOf(slot) is var space && space != Entity.Null && space.Has<SkyPlaceComponent>() ? space : Entity.Null;
 
     /// <summary>The time in a map's sky (s).</summary>
     public double TimeOf(in SkyPlaceComponent place) => place.Hours * 3600.0 + Core.NetworkMessageManager.Clock.Now.TotalSeconds * place.Speed;

@@ -1,0 +1,64 @@
+# Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
+# component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
+meta: { format: 3, nextUid: 12 }
+entities:
+# A small ship, open at the back. Its front is -Z. Whoever is in the hull's box is aboard.
+- proto: MapSettings
+  entities:
+  - uid: 1
+    components:
+    - { type: MapInfo, name: Shuttle, author: Asswipe, description: "A small ship with a helm. Fly it with the levers: ahead and back, up and down, left and right.", killHeight: -400 }
+    - { type: Ship, hullCenter: [0, 1.4, 0], hullSize: [5, 3.6, 8] }
+- proto: MapBrush
+  entities:
+  - uid: 2
+    components:
+    - { type: MapName, name: deck }
+    - { type: Transform, position: [0, -0.2, 0] }
+    - { type: MapBrush, size: [5, 0.4, 8], color: [0.4, 0.42, 0.46, 1] }
+  - uid: 3
+    components:
+    - { type: MapName, name: roof }
+    - { type: Transform, position: [0, 3, 0] }
+    - { type: MapBrush, tag: Wall, size: [5, 0.4, 8], color: [0.7, 0.05, 0.03, 1] }
+  - uid: 4
+    components:
+    - { type: MapName, name: left }
+    - { type: Transform, position: [-2.35, 1.4, 0] }
+    - { type: MapBrush, tag: Wall, size: [0.3, 2.8, 8], color: [0.7, 0.05, 0.03, 1] }
+  - uid: 5
+    components:
+    - { type: MapName, name: right }
+    - { type: Transform, position: [2.35, 1.4, 0] }
+    - { type: MapBrush, tag: Wall, size: [0.3, 2.8, 8], color: [0.7, 0.05, 0.03, 1] }
+  - uid: 6
+    components:
+    - { type: MapName, name: nose }
+    - { type: Transform, position: [0, 0.5, -3.85] }
+    - { type: MapBrush, tag: Wall, size: [4.4, 1, 0.3], color: [0.7, 0.05, 0.03, 1] }
+  - uid: 7
+    components:
+    - { type: MapName, name: brow }
+    - { type: Transform, position: [0, 2.6, -3.85] }
+    - { type: MapBrush, tag: Wall, size: [4.4, 0.4, 0.3], color: [0.7, 0.05, 0.03, 1] }
+  - uid: 8
+    components:
+    - { type: MapName, name: helmFoot }
+    - { type: Transform, position: [0, 0.6, -2.9] }
+    - { type: MapBrush, tag: Wall, size: [1.6, 1.2, 0.5], color: [0.4, 0.42, 0.46, 1] }
+- proto: ShipHelm
+  entities:
+  - uid: 9
+    components:
+    - { type: Transform, position: [0, 0, -2.9] }
+- proto: Light
+  entities:
+  - uid: 10
+    components:
+    - { type: Transform, position: [0, 2.6, 0.5] }
+    - { type: Light, intensity: 3, range: 12 }
+- proto: PlayerSpawn
+  entities:
+  - uid: 11
+    components:
+    - { type: Transform, position: [0, 0, 1], rotation: [0, 180, 0] }

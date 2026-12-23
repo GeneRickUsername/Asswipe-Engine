@@ -25,6 +25,7 @@ public sealed class ServerPvsSystem : EntitySystem
     [Dependency] private NetworkDirtyManager _dirty = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private WormholeSystem _wormholes = default!;
+    [Dependency] private ShipSystem _ships = default!;
 
     // Arch: Use QueryDescription instead of QueryBuilder
     private readonly QueryDescription _pvsQueryDesc = new QueryDescription()
@@ -50,7 +51,7 @@ public sealed class ServerPvsSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         // Shots and characters ray cast against the map all through the tick.
-        if (Core.WorldQuery is MapCollisionQuery map)
+        if ((Core.WorldQuery is ShipWorldQuery ships ? ships.Inner : Core.WorldQuery) is MapCollisionQuery map)
         {
             map.Remembers = true;
             map.Look();
@@ -95,6 +96,18 @@ public sealed class ServerPvsSystem : EntitySystem
             }
             slot = _spaces.SlotAt(camPos);
             _grid!.Around(camPos, See);
+            // Aboard a ship and outside it, one sees the other.
+            if (_ships.Slots.Any())
+            {
+                int own = slot;
+                foreach (int other in _spaces.Map.Open)
+                {
+                    if (other == own || !_ships.Between(own, other, out var pose)) continue;
+                    slot = other;
+                    _grid.Around(pose.Of(camPos), See);
+                }
+                slot = own;
+            }
             // A mouth nearby is an eye at its other end, which sees less far the further away the mouth is.
             foreach (var hole in _wormholes.Open)
             {

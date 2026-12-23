@@ -1,0 +1,195 @@
+# Flying a ship (Asswipe.Shared/Systems/Space/ShipDriveSystem.cs): a console with three levers. In the middle a lever does nothing.
+# Its lamps are the drives: they push and turn the ship the console stands in, as hard as their net says.
+#   push   at full power, along the ship's axes (m/s^2). A ship's front is -Z
+#   turn   at full power, about the ship's axes (degrees a second, each second)
+- type: entity
+  id: ShipHelm
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/console_frame.fbx"
+    offset: [0.0, 0.4, 0.0]
+  - type: Machine
+    interactRange: 1.8
+    pickCenter: [0.0, 1.4, 0.35]
+    pickRadius: 0.6
+    panelNormal: [0.0, 0.6, 0.8]
+    panelHalfSize: [0.82, 0.25]
+    controls: [ShipHelmAhead, ShipHelmUp, ShipHelmTurn]
+    indicators: [ShipDriveAhead, ShipDriveUp, ShipDriveTurn]
+  # Every lever is wired straight to its drive.
+  - type: BoardBay
+    center: [0.0, 0.33, 0.402]
+    normal: [0.0, 0.0, 1.0]
+    eject: 0.45
+  - type: Board
+    parts: []
+  - type: Material
+    slots:
+    - type: Metal
+      colorA: [0.32, 0.33, 0.35]
+      colorB: [0.24, 0.24, 0.25]
+      colorC: [0.22, 0.15, 0.09]
+      dirty: 0.15
+      damage: 0.15
+
+- type: entity
+  id: ShipHelmAhead
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+  - type: MachineControl
+    id: ahead
+    kind: Lever
+    pivot: [-0.45, 1.384, 0.362]
+    axis: [1.0, 0.0, 0.0]
+    handle: [-0.45, 1.534, 0.562]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: -28
+    max: 28
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: ahead
+    map: [{ at: 0.0, level: -1.5 }, { at: 1.0, level: 1.5 }]
+
+- type: entity
+  id: ShipHelmUp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+  - type: MachineControl
+    id: up
+    kind: Lever
+    pivot: [0.0, 1.384, 0.362]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.0, 1.534, 0.562]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: -28
+    max: 28
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: up
+    map: [{ at: 0.0, level: -1.5 }, { at: 1.0, level: 1.5 }]
+
+- type: entity
+  id: ShipHelmTurn
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.1, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/Machines/lever_handle.fbx"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.55, 0.03, 0.02]
+      colorB: [0.45, 0.02, 0.02]
+      colorC: [0.35, 0.02, 0.01]
+  - type: MachineControl
+    id: turn
+    kind: Lever
+    pivot: [0.45, 1.384, 0.362]
+    axis: [1.0, 0.0, 0.0]
+    handle: [0.45, 1.534, 0.562]
+    mountDegrees: [53.13, 0.0, 0.0]
+    radius: 0.09
+    min: -28
+    max: 28
+    damping: 14
+    grabStiffness: 200
+  - type: DoodadOutput
+    pin: turn
+    map: [{ at: 0.0, level: -1.5 }, { at: 1.0, level: 1.5 }]
+
+- type: entity
+  id: ShipDriveAhead
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: ahead
+    pivot: [-0.45, 1.5, 0.29]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    threshold: 0.25
+  - type: ShipDrive
+    push: [0.0, 0.0, -4.0]
+
+- type: entity
+  id: ShipDriveUp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: up
+    pivot: [0.0, 1.5, 0.29]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    threshold: 0.25
+  - type: ShipDrive
+    push: [0.0, 3.0, 0.0]
+
+- type: entity
+  id: ShipDriveTurn
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.05, 0.05, 0.03]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.04, 0.04, 0.04]
+      colorB: [0.04, 0.04, 0.04]
+      colorC: [0.04, 0.04, 0.04]
+  - type: MachineIndicator
+    kind: Lamp
+    net: turn
+    pivot: [0.45, 1.5, 0.29]
+    mountDegrees: [-36.87, 0.0, 0.0]
+    threshold: 0.25
+  - type: ShipDrive
+    turn: [0.0, -15.0, 0.0]

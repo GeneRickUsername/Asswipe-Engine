@@ -92,16 +92,21 @@ public sealed class SpaceSystem : EntitySystem
     /// Takes something from one point to another, in the same space or not, turned by <paramref name="turn"/>. What it holds goes
     /// with it. It keeps its speed as <paramref name="turn"/> turns it.
     /// </summary>
-    public void Cross(Entity who, in Vector3D<double> to, Quaternion turn)
+    /// <param name="added">Speed (m/s) it gets on top, when the other space moves.</param>
+    public void Cross(Entity who, in Vector3D<double> to, Quaternion turn, Vector3 added = default)
     {
         ref var transform = ref who.Get<TransformComponent>();
         var from = transform.Position;
         transform.Position = to;
         transform.Rotation = Quaternion.Normalize(Quaternion.Concatenate(transform.Rotation, turn));
         transform.WorldMatrix = transform.LocalMatrix;
-        if (who.Has<CombatMovementComponent>()) Turn(who, turn);
+        if (who.Has<CombatMovementComponent>())
+        {
+            Turn(who, turn);
+            who.Get<CombatMovementComponent>().Velocity += added;
+        }
         if (!who.Has<TransformDirtyComponent>()) AddComponent(who, new TransformDirtyComponent());
-        var crossed = new SpaceCrossedEvent(from, to, turn);
+        var crossed = new SpaceCrossedEvent(from, to, turn, added);
         EventBus.Raise(who, ref crossed);
     }
 
@@ -122,6 +127,15 @@ public sealed class SpaceSystem : EntitySystem
     [Event]
     public void OnMapInit(Entity<MapSpaceComponent> ent, ref MapInitEvent ev)
     {
-        if (SlotOf(ent.Owner) == 0 && Open(ent.Comp.Map, mapInit: true, out string error) < 0) LogWarning(error);
+        if (SlotOf(ent.Owner) != 0) return;
+        int slot = Open(ent.Comp.Map, mapInit: true, out string error);
+        if (slot < 0) { LogWarning(error); return; }
+        // A ship starts where its marker stands.
+        if (EntityOf(slot) is var space && space != Entity.Null && space.Has<ShipComponent>() && ent.Owner.Has<TransformComponent>())
+        {
+            ref var ship = ref space.Get<ShipComponent>();
+            var at = ent.Owner.Get<TransformComponent>();
+            ship.Motion = new ShipMotion(at.Position, new Quaternion<double>(at.Rotation.X, at.Rotation.Y, at.Rotation.Z, at.Rotation.W), default, default, default);
+        }
     }
 }
