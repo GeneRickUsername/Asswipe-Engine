@@ -3,5 +3,7 @@
   id: Default
   # Rays traced in a frame for the light kept for a whole ship or map. Fewer is faster, and slower to follow a change.
   raysPerFrame: 50000
+  # Rays traced in a frame for the probes near the camera. Fewer is faster, and slower to follow a change.
+  liveRays: 262144
   fade: 0.3
   sunStep: 1

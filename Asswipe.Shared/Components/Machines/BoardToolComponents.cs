@@ -23,10 +23,13 @@ public struct BoardPartItemComponent : IComponent
     public string Id;
     public BoardPartKind Kind;
     public float Value, Min, Max, Threshold, High;
+    /// <summary>A chip's kind, and its mind once it has been on a board.</summary>
+    public string Chip;
+    [YamlDotNet.Serialization.YamlIgnore] public Entity? Mind { get; set; }
 
     public BoardPartItemComponent()
     {
-        Id = string.Empty;
+        Id = Chip = string.Empty;
         Value = 1f;
         Max = float.MaxValue;
         Threshold = 1f;

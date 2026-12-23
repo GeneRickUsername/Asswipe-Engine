@@ -1,0 +1,115 @@
+# Chips (machine-interaction/DESIGN.md section 30): each has a mind (its data and what its system looks for) and a loose
+# item. Sizes, pins and what they cost are in Machines/Chips.yml.
+- type: entity
+  id: PdaChipMind
+  components:
+  - type: NotPossessable
+  - type: Chip
+    kind: PdaChip
+  - type: PdaChip
+    emptyPage: 100
+    notePage: 101
+    writePage: 102
+
+- type: entity
+  id: PrinterChipMind
+  components:
+  - type: NotPossessable
+  - type: Chip
+    kind: PrinterChip
+  - type: PrinterChip
+    pickPage: 200
+    busyPage: 201
+    shortPage: 202
+
+- type: entity
+  id: PdaChipItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.1, 0.02, 0.075]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.08, 0.08, 0.1]
+      colorB: [0.064, 0.064, 0.08]
+      colorC: [0.048, 0.048, 0.06]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    id: chip
+    kind: Chip
+    chip: PdaChip
+
+- type: entity
+  id: PrinterChipItem
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.15, 0.02, 0.1]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.08, 0.08, 0.1]
+      colorB: [0.064, 0.064, 0.08]
+      colorC: [0.048, 0.048, 0.06]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    id: chip
+    kind: Chip
+    chip: PrinterChip
+
+# A small computer to carry. I looks at its screen; a screwdriver takes its chip out, and any 4 x 3 chip goes in.
+- type: entity
+  id: Pda
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.09, 0.16, 0.015]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.16, 0.18, 0.22]
+      colorB: [0.128, 0.144, 0.176]
+      colorC: [0.096, 0.108, 0.132]
+  - type: Item
+    size: Small
+  - type: Machine
+    interactRange: 0
+    pickRadius: 0   # it is picked up, not stood at
+    indicators: [PdaScreen]
+  - type: ChipSocket
+    part: chip
+    width: 4
+    height: 3
+    nets: [power, keys, touch, value, note, page]
+  - type: Board
+    parts:
+    - { id: battery, kind: Source, value: 1.2, out: power }
+    - { id: chip, kind: Chip, chip: PdaChip, pins: { power: power, keys: keys, touch: touch, value: value, note: note, page: page } }
+
+- type: entity
+  id: PdaScreen
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: page
+    pivot: [0.0, 0.012, 0.0095]
+  - type: PageScreen
+    values: [value, note]
+    touch: touch
+    keys: keys
+    size: [0.08, 0.12]
+    columns: 20
+    rows: 14

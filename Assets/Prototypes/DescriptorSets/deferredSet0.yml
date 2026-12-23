@@ -39,7 +39,7 @@
       descriptorType: StorageBuffer
       count: 1
       stageFlags: FragmentBit
-    # Radiance cascades (RadianceCascadesPass): L1 SH irradiance probes, then their grid placement
+    # Live light (LiveLightPass): L1 SH probes, then where their grids are
     - binding: 9
       descriptorType: StorageBuffer
       count: 1

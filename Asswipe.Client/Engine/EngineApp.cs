@@ -31,7 +31,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public SurfaceLightingLut SurfaceLighting { get; private set; } = null!;
     public DeferredRenderPass DeferredPass { get; private set; } = null!;
     public LightClusterGrid LightClusters { get; private set; } = null!;
-    public RadianceCascadesPass RadianceCascades { get; private set; } = null!;
+    public LiveLightPass LiveLight { get; private set; } = null!;
     public KeptLightPass KeptLight { get; private set; } = null!;
     public GpuTimers GpuTimers { get; private set; } = null!;
     public AtmospherePass Atmosphere { get; private set; } = null!;
@@ -175,8 +175,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         GpuTimers.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         KeptLight = new KeptLightPass();
         KeptLight.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
-        RadianceCascades = new RadianceCascadesPass();
-        RadianceCascades.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        LiveLight = new LiveLightPass();
+        LiveLight.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         Atmosphere = new AtmospherePass();
         Atmosphere.Initialize();
         DeferredPass = new DeferredRenderPass();

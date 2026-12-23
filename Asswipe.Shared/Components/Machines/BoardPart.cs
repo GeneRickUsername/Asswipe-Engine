@@ -1,6 +1,9 @@
+using Asswipe.Shared.Prototypes.Machines;
+using YamlDotNet.Serialization;
+
 namespace Asswipe.Shared.Components.Machines;
 
-/// <summary>A wire between two points on a board: "src:net", "sink:net" (terminals) or "part:id:in:0", "part:id:pw", "part:id:out".</summary>
+/// <summary>A wire between two points on a board: "src:net", "sink:net" (terminals) or "part:id:in:0", "part:id:pw", "part:id:out", "part:id:pin:name" (a chip's).</summary>
 public sealed class BoardWire
 {
     public string A = string.Empty, B = string.Empty;
@@ -8,7 +11,7 @@ public sealed class BoardWire
     public bool LooseA, LooseB;
 }
 
-public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse }
+public enum BoardPartKind : byte { Source, Amplifier, Attenuator, Window, Clamp, Not, And, Or, Comparator, Latch, Actuator, Pulse, Chip }
 
 /// <summary>One part on a logic board (a pulse is true for one tick each time its input becomes true). A net is just a name; a net nothing drives reads 0.</summary>
 public sealed class BoardPart
@@ -33,10 +36,19 @@ public sealed class BoardPart
     /// <summary>Where it sits on the board (column, row); below 0 = wherever there is room.</summary>
     public int X = -1, Y = -1;
 
+    /// <summary>A chip's kind (<see cref="ChipPrototype"/>), its quarter turns clockwise, and the net on each of its pins by name.</summary>
+    public string Chip = string.Empty;
+    public int Turn;
+    public Dictionary<string, string> Pins = new();
+    /// <summary>What the chip looks like and its mind, filled in by <see cref="Systems.Machines.ChipSystem"/>.</summary>
+    [YamlIgnore] public ChipPrototype? Shape { get; set; }
+    [YamlIgnore] public Entity Mind { get; set; } = Entity.Null;
+
     public BoardPart Copy()
     {
         var copy = (BoardPart)MemberwiseClone();
         copy.In = new List<string>(In);
+        copy.Pins = new Dictionary<string, string>(Pins);
         return copy;
     }
 }

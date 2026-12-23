@@ -40,7 +40,7 @@ public sealed class LogicBoardTests
         var board = new LogicBoard(new[] { Part("a", BoardPartKind.Amplifier, "x", "y"), Part("b", BoardPartKind.Amplifier, "y", "x"), Part("s", BoardPartKind.Source, "x") });
         for (int i = 0; i < 1000; i++) board.Step(Levels());
         Assert.True(board.HasUnlatchedLoop);
-        Assert.InRange(board.Level("x"), 1f, LogicBoard.MaxLevel);
+        Assert.InRange(board.Level("x"), 1f, LogicBoard.MostAmplified);
     }
 
     [Fact]

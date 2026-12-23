@@ -273,3 +273,42 @@
     net: lamp
     pivot: [0.0, 0.0, 0.51]
     onColor: [0.1, 1.0, 0.15]
+
+- type: entity
+  id: PageScreenDoodad
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.2, 0.04]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.05, 0.06, 0.08]
+      colorB: [0.04, 0.048, 0.064]
+      colorC: [0.03, 0.036, 0.048]
+  - type: Item
+    size: Medium
+  - type: DoodadItem
+    id: PageScreenDoodad
+    fits: FittedPageScreen
+
+- type: entity
+  id: FittedPageScreen
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MachineIndicator
+    kind: Page
+    net: page
+    pivot: [0.0, 0.0, 0.503]
+  - type: PageScreen
+    values: [value, note]
+    touch: touch
+    keys: keys
+    size: [0.3, 0.2]
+    columns: 20
+    rows: 10
