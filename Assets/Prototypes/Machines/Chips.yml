@@ -1,0 +1,43 @@
+# Every kind of chip (ChipPrototype). Pins go clockwise from the notch at the top left: one for each square on the edge
+# except the corners, so 4 x 3 has 6 and 6 x 4 has 12. Squares without a pin here stay empty.
+#   number  what a wire calls it: a chip printer is told what to print by this
+#   mind    the entity with its data and behavior; item: the loose chip
+#   metal   pieces of scrap it takes to print, and seconds
+- type: chip
+  id: PdaChip
+  number: 1
+  name: PDA chip
+  width: 4
+  height: 3
+  mind: PdaChipMind
+  item: PdaChipItem
+  metal: 2
+  seconds: 10
+  pins:
+  - { id: power, way: Power }
+  - { id: keys, way: In }
+  - { id: touch, way: In }
+  - { id: value, way: Out }
+  - { id: note, way: Out }
+  - { id: page, way: Out }
+
+- type: chip
+  id: PrinterChip
+  number: 2
+  name: Printer chip
+  width: 6
+  height: 4
+  mind: PrinterChipMind
+  item: PrinterChipItem
+  metal: 6
+  seconds: 20
+  pins:
+  - { id: power, way: Power }
+  - { id: touch, way: In }
+  - { id: metal, way: In }
+  - { id: progress, way: In }
+  - { id: page, way: Out }
+  - { id: chip, way: Out }
+  - { id: cost, way: Out }
+  - { id: amount, way: Out }
+  - { id: print, way: Out }

@@ -22,7 +22,7 @@ namespace Asswipe.Client.Systems;
 public sealed class BounceLightSystem : EntitySystem
 {
     [Dependency] private KeptLightPass _kept = default!;
-    [Dependency] private RadianceCascadesPass _live = default!;
+    [Dependency] private LiveLightPass _live = default!;
     [Dependency] private AtmospherePass _atmosphere = default!;
     [Dependency] private SpaceSystem _spaces = default!;
 
@@ -39,6 +39,7 @@ public sealed class BounceLightSystem : EntitySystem
     public override int Order => -5;
 
     public KeptLightPass Kept => _kept;
+    public LiveLightPass Live => _live;
     /// <summary>The light of the sky this frame.</summary>
     public SkyLight Sky { get; private set; } = SkyLight.Plain;
     /// <summary>What lies outside of the space's walls is under that sky.</summary>
@@ -53,6 +54,7 @@ public sealed class BounceLightSystem : EntitySystem
     public void OnMapUnloaded(ref MapUnloadedEvent ev)
     {
         _kept.Clear();
+        _live.Clear();
         _slot = -1;
     }
 
@@ -63,7 +65,6 @@ public sealed class BounceLightSystem : EntitySystem
         ref var place = ref ent.Owner.Get<TransformComponent>();
         Vector3 at = place.Position.ToFloat() + Vector3.Transform(ev.Cell.Center, place.Rotation);
         _kept.Disturb(at);
-        _live.Disturb(at);
         _wait = MathF.Min(_wait, 0.1f); // it may have outgrown its probes
     }
 

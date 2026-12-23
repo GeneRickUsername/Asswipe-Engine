@@ -4,7 +4,8 @@ namespace Asswipe.Client.Audio.Mixing;
 
 /// <summary>
 /// Reads a voice's recent past at a moving distance back, weighed per band, and adds it to an output. Delay and gain glide
-/// to where they are sent; a gliding delay is what makes the pitch bend as things move (Doppler).
+/// to where they are sent; a gliding delay is what makes the pitch bend as things move (Doppler). The history is split
+/// into bands once, when written, so every path of a voice shares that work.
 /// </summary>
 internal struct DelayChannel
 {
@@ -13,7 +14,6 @@ internal struct DelayChannel
 
     private double _delay;
     private Vector3 _gain;
-    private BandSplit _bands;
 
     public float TargetDelay;
     public Vector3 TargetGain;
@@ -28,13 +28,12 @@ internal struct DelayChannel
     {
         _delay = TargetDelay;
         _gain = fadeIn ? Vector3.Zero : TargetGain;
-        _bands.Clear();
     }
 
-    /// <param name="ring">The voice's history, a power of two long.</param>
+    /// <param name="ring">The voice's history in bands (<see cref="BandSplit.Split"/>), a power of two long.</param>
     /// <param name="start">Index of this block's first sample in it (already written).</param>
     /// <param name="follow">Share of the way to the targets covered in this block.</param>
-    public void Render(float[] ring, int start, Span<float> output, float follow)
+    public void Render(Vector3[] ring, int start, Span<float> output, float follow)
     {
         int count = output.Length, mask = ring.Length - 1;
         // At least one sample back, so interpolating never reads past what was written; at most what the ring still holds.
@@ -45,14 +44,14 @@ internal struct DelayChannel
         {
             delay += delayStep;
             gain += gainStep;
-            double at = i - delay;
-            int whole = (int)Math.Floor(at);
+            // Never negative (the delay is shorter than the ring), so truncating rounds down.
+            double at = start + ring.Length + i - delay;
+            int whole = (int)at;
             float part = (float)(at - whole);
-            float a = ring[(start + whole) & mask], b = ring[(start + whole + 1) & mask];
-            output[i] += _bands.Apply(a + (b - a) * part, gain);
+            Vector3 a = ring[whole & mask], b = ring[(whole + 1) & mask];
+            output[i] += Vector3.Dot(a + (b - a) * part, gain);
         }
         _delay = end;
         _gain = goal;
-        _bands.Settle();
     }
 }

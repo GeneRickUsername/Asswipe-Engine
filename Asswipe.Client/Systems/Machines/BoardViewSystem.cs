@@ -5,6 +5,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Data.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
 using Asswipe.Systems.IK;
@@ -24,7 +25,7 @@ public sealed class BoardViewSystem : EntitySystem
 
     private static readonly QueryDescription Bays = new QueryDescription().WithAll<BoardBayComponent, TransformComponent>();
     private static readonly QueryDescription LooseBoards = new QueryDescription().WithAll<BoardComponent, ItemComponent, TransformComponent>()
-        .WithNone<StoredMeshComponent, CarriedUnseenComponent>();
+        .WithNone<StoredMeshComponent, CarriedUnseenComponent, MachineComponent>();
 
     /// <summary>What a piece moves with: the bay, or the mount and the board in it.</summary>
     private enum Rides : byte { Bay, Board }
@@ -158,6 +159,15 @@ public sealed class BoardViewSystem : EntitySystem
         foreach (var part in parts)
         {
             if (part.X < 0 || part.Y < 0) continue;
+            if (part.Shape is { } chip)
+            {
+                // Its pins stick out from under it, and a light dot marks the notch.
+                var body = ChipLayout.Size(chip.Width, chip.Height, part.Turn) - new Vector2(ChipLayout.Square);
+                var notch = ChipLayout.Turned(new Vector2(-(chip.Width - 2.2f), chip.Height - 2.2f) * ChipLayout.Square / 2f, part.Turn);
+                Box(drawing, "BoardBlockChip", Rides.Board, BoardEditing.Center(part), 0.011f, new Vector3(body.X, body.Y, 0.016f));
+                Box(drawing, "BoardChipNotch", Rides.Board, BoardEditing.Center(part) + notch, 0.02f, new Vector3(0.007f, 0.007f, 0.002f));
+                continue;
+            }
             string block = part.Kind switch
             {
                 BoardPartKind.Actuator => "BoardBlockActuator",
@@ -181,7 +191,7 @@ public sealed class BoardViewSystem : EntitySystem
                 Box(drawing, hook, Rides.Bay, pin.At + new Vector2(0f, 0.008f), 0.05f, new Vector3(0.008f, 0.024f, 0.008f));
                 continue;
             }
-            string pad = picked ? "BoardPinPicked" : pin.Kind == BoardPinKind.Out ? "BoardPinOut" : "BoardPinIn";
+            string pad = picked ? "BoardPinPicked" : pin.Kind == BoardPinKind.Out ? "BoardPinOut" : pin.Net.Length > 0 && pin.Kind == BoardPinKind.Power ? "BoardPinPower" : "BoardPinIn";
             Box(drawing, pad, Rides.Board, pin.At, 0.018f, new Vector3(0.014f, 0.014f, 0.012f));
         }
 

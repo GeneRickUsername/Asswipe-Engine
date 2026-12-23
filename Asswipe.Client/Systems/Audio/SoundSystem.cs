@@ -50,6 +50,8 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     /// <summary>One for each sound solved in a frame, so they can be solved at the same time.</summary>
     private AcousticSolver[] _solvers = default!;
     private Action<int> _solveJob = default!;
+    /// <summary>Which of the playing sounds each solver has this frame.</summary>
+    private int[] _due = default!;
     private SoundFactory _factory = default!;
     private AudioOutput? _output;
     private string _device = string.Empty;
@@ -77,7 +79,8 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         _fan = new ListenerFan(_settings);
         _solvers = new AcousticSolver[Math.Max(1, _settings.SolvesPerFrame)];
         for (int i = 0; i < _solvers.Length; i++) _solvers[i] = new AcousticSolver(_settings);
-        _solveJob = i => Solve(_solvers[i], _active[(_next + i) % _active.Count]);
+        _due = new int[_solvers.Length];
+        _solveJob = i => Solve(_solvers[i], _active[_due[i]]);
         Workers = new RayWorkers(_settings.RayThreads);
         Mixer = new AudioMixer(_settings.MaxVoices);
         var clips = new ClipLibrary(LogWarning);
@@ -167,9 +170,7 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
         // Each job has a sound and a solver to itself; the world, the fan and the clock stand still until all are done.
         started = Stopwatch.GetTimestamp();
-        int solves = Math.Min(_settings.SolvesPerFrame, _active.Count);
-        Workers.Run(solves, _solveJob);
-        _next = solves > 0 ? (_next + solves) % _active.Count : 0;
+        Workers.Run(PickDue(), _solveJob);
         RayMilliseconds += ((fanTime + Stopwatch.GetElapsedTime(started)).TotalMilliseconds - RayMilliseconds) * TimeBlend;
 
         // Every sound is placed every frame, so turning the camera is smooth between solves.
@@ -178,6 +179,20 @@ public sealed class SoundSystem : EntitySystem, IDisposable
             Place(sound);
             Mixer.Aim(sound.Voice, _mix);
         }
+    }
+
+    /// <summary>Takes the sounds in turn, those not solved lately, as many as a frame has room for. Returns how many.</summary>
+    private int PickDue()
+    {
+        int count = 0, start = _next;
+        for (int i = 0; i < _active.Count && count < _due.Length; i++)
+        {
+            int at = (start + i) % _active.Count;
+            if (_time - _active[at].SolvedAt < _settings.SolveInterval) continue;
+            _due[count++] = at;
+            _next = at + 1;
+        }
+        return count;
     }
 
     private void ApplyOptions()

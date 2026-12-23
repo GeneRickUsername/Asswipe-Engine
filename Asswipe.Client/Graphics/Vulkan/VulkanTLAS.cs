@@ -160,7 +160,7 @@ public class VulkanTLAS : IDisposable
 
         AccelerationStructureBuildRangeInfoKHR* pRangeInfo = &rangeInfo;
 
-        // The previous frame's ray queries (lighting, radiance cascades) read this same TLAS and its build used the same
+        // The previous frame's ray queries (lighting, light probes) read this same TLAS and its build used the same
         // scratch: finish those before rebuilding over them.
         MemoryBarrier before = new()
         {

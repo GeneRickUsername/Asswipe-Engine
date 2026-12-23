@@ -60,7 +60,8 @@ vec4 Look(vec3 from, vec3 dir, inout float inside) {
     vec3 light = vec3(0.0), kept;
     for (int i = 0; i < pc.work.w; i++) light += LightOn(lights[jobs[pc.work.z + i]], p, n, STILL, true);
     bool outside;
-    if (KeptLight(p, n, kept, outside)) light += kept / PI;
+    float apart;
+    if (KeptLight(p, n, kept, outside, apart)) light += kept / PI;
     return vec4(light * pc.look.x, 0.0);
 }
 

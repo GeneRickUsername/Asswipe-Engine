@@ -56,3 +56,36 @@
     pivot: [0.05, 1.56, 0.31]
     onText: PICK A OR B
     offText: INSERT COIN
+
+# What PageScreenViewSystem draws a page screen from: its glass, and the text of rows that can be touched.
+- type: entity
+  id: PageScreenGlass
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.3, 0.2, 0.004]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.02, 0.03, 0.04]
+      colorB: [0.016, 0.024, 0.032]
+      colorC: [0.012, 0.018, 0.024]
+
+- type: entity
+  id: PageScreenTouchPixel
+  components:
+  - type: NotPossessable
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.008, 0.008, 0.003]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [1, 0.7, 0.15]
+      colorB: [1, 0.7, 0.15]
+      colorC: [1, 0.7, 0.15]

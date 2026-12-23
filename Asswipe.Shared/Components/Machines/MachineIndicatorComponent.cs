@@ -3,7 +3,7 @@ using YamlDotNet.Serialization;
 
 namespace Asswipe.Shared.Components.Machines;
 
-public enum IndicatorKind : byte { Lamp, Needle, Screen }
+public enum IndicatorKind : byte { Lamp, Needle, Screen, Page }
 
 /// <summary>
 /// An output a player reads (<c>- type: MachineIndicator</c>): a lamp, a needle gauge or a text screen showing one net of its machine's

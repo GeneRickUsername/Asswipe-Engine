@@ -1,0 +1,177 @@
+using System.Collections;
+using System.Numerics;
+using Arch.Core;
+using Arch.Core.Extensions;
+using Asswipe.Client.Engine;
+using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Machines;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
+using Silk.NET.Input;
+using static Asswipe.IntegrationTests.Scenarios.ScenarioApp;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>Writes notes on a PDA, moves its chip to another one, and prints a new chip.</summary>
+public static class ChipScenarios
+{
+    static IEnumerable Wait(float seconds)
+    {
+        for (float t = 0; t < seconds; t += LastDelta) yield return null;
+    }
+
+    static Entity ScreenOf(Entity machine)
+    {
+        var found = Entity.Null;
+        C.World.Query(new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>(), (Entity e, ref MachineIndicatorComponent on) => { if (on.Machine == machine) found = e; });
+        return found;
+    }
+
+    static string Says(Entity machine) => ScreenOf(machine) is var s && s != Entity.Null ? string.Join(" | ", s.Get<PageScreenComponent>().Shown.Select(r => r.Text)) : "no screen";
+
+    static bool Touch(Entity machine, string text)
+    {
+        var screen = ScreenOf(machine).Get<PageScreenComponent>();
+        return screen.Press(screen.Shown.FindIndex(r => r.Text.Contains(text)));
+    }
+
+    static Entity Named(string name)
+    {
+        var found = Entity.Null;
+        C.World.Query(new QueryDescription().WithAll<WidgetComponent, WidgetTextComponent>(), (Entity e, ref WidgetComponent w) => { if (w.Name == name) found = e; });
+        return found;
+    }
+
+    static Entity Spawn(string prototype) => C.PrototypeManager.SpawnFromPrototype(prototype);
+
+    static bool Holds(Entity who, Entity item) => HandsSystem.All(who).Any(h => HandsSystem.Held(h) == item);
+
+    /// <summary>Picks something up and waits until it is in a hand.</summary>
+    static IEnumerable Hold(Entity who, Entity item)
+    {
+        item.Get<TransformComponent>().Position = who.Get<TransformComponent>().Position;
+        Sys<HandReachSystem>().Grab(who, item);
+        for (float t = 0; t < 3f && !Holds(who, item); t += LastDelta) yield return null;
+    }
+
+    static IEnumerable Press(Key key)
+    {
+        Input.InjectKey(key, true);
+        yield return null;
+        yield return null;
+        Input.InjectKey(key, false);
+        yield return null;
+    }
+
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var sp = Sys<SinglePlayerSystem>();
+        bool playing = sp.Play("Station");
+        for (int i = 0; i < 10; i++) yield return null;
+        var player = sp.PlayerEntity;
+        Report.Check("load", playing && player != Entity.Null, sp.LastError ?? "");
+        if (player == Entity.Null) yield break;
+
+        // ------------------------------------------------------------------ writing a note
+        var pda = Spawn("Pda");
+        foreach (var _ in Hold(player, pda)) yield return null;
+        bool held = Holds(player, pda);
+        foreach (var _ in Wait(0.4f)) yield return null;
+        Report.Check("pda.starts", held && Says(pda).Contains("NOTHING HERE YET"), Says(pda));
+
+        var panel = Sys<DevicePanelSystem>();
+        foreach (var _ in Press(Key.I)) yield return null;
+        bool open = panel.IsOpen;
+        bool touched = Touch(pda, "NEW NOTE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        bool blocked = Input.IsKeyboardCapturedByUi;
+        var field = Named("Typing");
+        if (field != Entity.Null) field.Get<WidgetTextComponent>().Text = "Door code 4417";
+        foreach (var _ in Wait(1.5f)) yield return null;
+        Report.Check("pda.writes", open && touched && blocked && Says(pda).Contains("Door code 4417_"), $"open {open}, touched {touched}, keyboard taken {blocked}: {Says(pda)}");
+
+        Touch(pda, "DONE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        bool free = !Input.IsKeyboardCapturedByUi;
+        foreach (var _ in Press(Key.I)) yield return null;
+        int pixels = 0;
+        C.World.Query(new QueryDescription().WithAll<TransformComponent>(), (Entity e, ref TransformComponent t) =>
+        {
+            if (t.Scale.Z < 0.0011f && Vector3.Distance(t.Position.ToFloat(), SkeletonHierarchy.ComputeWorldMatrix(pda).GetTranslation().ToFloat()) < 0.12f) pixels++;
+        });
+        Report.Check("pda.shows", free && !panel.IsOpen && Says(pda).StartsWith("NOTES: 1 | Door code 4417") && pixels > 50, $"keyboard free {free}, {pixels} blocks lit on it: {Says(pda)}");
+
+        // ------------------------------------------------------------------ its chip in another one
+        var sockets = Sys<ChipSocketSystem>();
+        var chip = sockets.Eject(player, pda);
+        foreach (var _ in Wait(0.3f)) yield return null;
+        bool dark = Says(pda) == "";
+        var other = Spawn("Pda");
+        other.Get<TransformComponent>().Position = player.Get<TransformComponent>().Position;
+        foreach (var _ in Wait(0.3f)) yield return null;
+        bool full = chip != Entity.Null && !sockets.Insert(player, chip, other);
+        var blank = sockets.Eject(player, other);
+        if (blank != Entity.Null) { Sys<HandsSystem>().LetGo(player, blank); sockets.DespawnEntity(blank); }
+        foreach (var _ in Wait(5.2f)) yield return null; // longer than it takes to clear away minds nobody has
+        bool moved = chip != Entity.Null && sockets.Insert(player, chip, other);
+        foreach (var _ in Wait(0.4f)) yield return null;
+        int minds = 0;
+        C.World.Query(new QueryDescription().WithAll<PdaChipComponent>(), (Entity _) => minds++);
+        Report.Check("chip.moves", dark && full && moved && Says(other).Contains("Door code 4417"), $"dark {dark}, a full socket refuses {full}, moved {moved}, {minds} minds: {Says(other)}");
+
+        // ------------------------------------------------------------------ printing one
+        var printer = Entity.Null;
+        C.World.Query(new QueryDescription().WithAll<ChipPrinterComponent>(), (Entity e) => printer = e);
+        Report.Check("printer.short", printer != Entity.Null && Says(printer).Contains("PDA chip") && Says(printer).Contains("NEEDS 2 METAL, HAS 0"), Says(printer));
+        if (printer == Entity.Null) yield break;
+
+        Sys<HandsSystem>().LetGo(player, pda);
+        var scrap = Spawn("MetalScrap");
+        int had = scrap.Get<BuildMaterialComponent>().Count;
+        foreach (var _ in Hold(player, scrap)) yield return null;
+        Sys<HopperSystem>().Feed(player, printer);
+        foreach (var _ in Wait(0.4f)) yield return null;
+        string fed = Says(printer);
+        Touch(printer, "NEXT");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        string next = Says(printer);
+        Touch(printer, "BEFORE");
+        foreach (var _ in Wait(0.4f)) yield return null;
+        Touch(printer, "+ PRINT");
+        foreach (var _ in Wait(1f)) yield return null;
+        string busy = Says(printer);
+        Report.Check("printer.prints", !scrap.IsAlive() && fed.Contains($"METAL 2 OF {had}") && next.Contains("Printer chip") && busy.StartsWith("PRINTING | PDA chip"), $"{fed}; {next}; {busy}");
+
+        printer.Get<ChipPrinterComponent>().Spent += 8.7f;
+        foreach (var _ in Wait(1f)) yield return null;
+        var made = Entity.Null;
+        C.World.Query(new QueryDescription().WithAll<BoardPartItemComponent, TransformComponent>(), (Entity e, ref BoardPartItemComponent part) => { if (part.Chip == "PdaChip") made = e; });
+        double high = made == Entity.Null ? 0 : made.Get<TransformComponent>().Position.Y;
+        Report.Check("printer.done", made != Entity.Null && high > 0.9 && printer.Get<ChipPrinterComponent>().Metal == had - 2 && Says(printer).Contains($"METAL 2 OF {had - 2}"), $"chip at {high:0.00} m: {Says(printer)}");
+
+        // ------------------------------------------------------------------ at the machine: the cursor touches the screen
+        var place = printer.Get<TransformComponent>();
+        player.Get<TransformComponent>().Position = place.Position + Vector3.Transform(new Vector3(0f, 0f, 1.1f), place.Rotation).ToDouble();
+        bool entered = MachineInteraction.TryEnter(C.World, player, printer, out string why);
+        foreach (var _ in Wait(0.6f)) yield return null;
+        var screen = ScreenOf(printer);
+        var view = screen.Get<PageScreenComponent>();
+        int row = view.Shown.FindIndex(r => r.Text.Contains("NEXT"));
+        if (entered)
+        {
+            var middle = MachineCursor.PanelPoint(printer.Get<TransformComponent>(), printer.Get<MachineComponent>(), screen.Get<MachineIndicatorComponent>().Pivot);
+            player.Get<MachineOperatorComponent>().Cursor = middle + new Vector2(0f, (0.5f - (row + 0.5f) / view.Rows) * view.Size.Y);
+            foreach (var _ in Press(Key.J)) yield return null; // the other attack button
+        }
+        foreach (var _ in Wait(0.4f)) yield return null;
+        Report.Check("printer.touch", entered && Says(printer).Contains("Printer chip"), $"entered {entered} {why}, row {row}: {Says(printer)}");
+        sp.Leave();
+    }
+}

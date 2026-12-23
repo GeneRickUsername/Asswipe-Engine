@@ -9,12 +9,15 @@ namespace Asswipe.Shared.Machines;
 /// </summary>
 public sealed class LogicBoard
 {
-    /// <summary>No net goes above this, so an amplifier feeding itself stops somewhere.</summary>
-    public const float MaxLevel = 100f;
+    /// <summary>An amplifier puts out no more than this, so one feeding itself stops somewhere.</summary>
+    public const float MostAmplified = 100f;
+    /// <summary>No net goes above this: whole numbers (cards, notes, money) stay exact up to here.</summary>
+    public const float MaxLevel = 16_777_216f;
     /// <summary>A powered part needs at least this on its power net.</summary>
     public const float PowerMinimum = 1f;
 
     private readonly BoardPart[] _parts;
+    public IReadOnlyList<BoardPart> Parts => _parts;
     private readonly BoardPart[] _order;
     private readonly HashSet<BoardPart> _on = new(); // latches that are set, actuators and pulses whose input is true
     private Dictionary<string, float> _levels = new();
@@ -62,8 +65,12 @@ public sealed class LogicBoard
             switch (part.Kind)
             {
                 case BoardPartKind.Source: level = part.Value; break;
-                case BoardPartKind.Amplifier: level = a * part.Value; break;
-                case BoardPartKind.Attenuator: level = part.Value != 0f ? a / part.Value : 0f; break;
+                case BoardPartKind.Amplifier: level = Math.Clamp(a * part.Value, -MostAmplified, MostAmplified); break;
+                case BoardPartKind.Attenuator: 
+                    // One that divides by less than 1 amplifies too.
+                    float most = MathF.Max(MathF.Abs(a), MostAmplified);
+                    level = part.Value != 0f ? Math.Clamp(a / part.Value, -most, most) : 0f;
+                    break;
                 case BoardPartKind.Window: level = a >= part.Min && a <= part.Max ? a : 0f; break;
                 case BoardPartKind.Clamp: level = Math.Clamp(a, part.Min, Math.Max(part.Min, part.Max)); break;
                 case BoardPartKind.Not: level = high ? 0f : part.High; break;

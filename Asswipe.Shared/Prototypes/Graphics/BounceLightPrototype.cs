@@ -15,6 +15,8 @@ public sealed class BounceLightPrototype : IPrototype
     public float Spacing = 1f;
     /// <summary>Rays a probe looks along (the square of this), and how many are traced in a frame.</summary>
     public int Directions = 16, RaysPerFrame = 50000;
+    /// <summary>Rays traced in a frame for the probes near the camera, and how many each looks along (the square of this).</summary>
+    public int LiveRays = 262144, LiveDirections = 8;
     /// <summary>How far they go (m).</summary>
     public float Farthest = 200f;
     /// <summary>How often a new space is traced: the light bounces that many times.</summary>
@@ -30,8 +32,6 @@ public sealed class BounceLightPrototype : IPrototype
     public float SteadyAfter = 1f;
     /// <summary>How far (degrees) the sun moves before its bounced light is traced again.</summary>
     public float SunStep = 1f;
-    /// <summary>How much brighter or darker (share) the sky gets before the live rays look again.</summary>
-    public float SkyStep = 0.04f;
     /// <summary>How far (m) from a wall that is built or broken light is traced again.</summary>
     public float Reach = 10f;
     /// <summary>Seconds between two looks at how big a space is.</summary>

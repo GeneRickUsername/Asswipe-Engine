@@ -34,8 +34,10 @@ public sealed class AcousticsPrototype : IPrototype
 
     // ---- per sound
     public int SolvesPerFrame = 6;
+    /// <summary>Seconds before a sound is traced again. Which side it is on still follows the camera every frame.</summary>
+    public float SolveInterval = 0.1f;
     /// <summary>Fan rays each sound is tested against per solve, and for its first one (which has nothing to average with).</summary>
-    public int SourceRays = 10;
+    public int SourceRays = 16;
     public int FirstSourceRays = 32;
     /// <summary>Mirror surfaces tried for one-bounce echoes, and how many of the largest are paired up for two-bounce ones.</summary>
     public int MirrorPlanes = 12;
