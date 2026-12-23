@@ -35,6 +35,7 @@ public static class Program
             "legs" => LegScenarios.Run(),
             "light" => LightScenarios.Run(),
             "panel" => PanelScenarios.Run(),
+            "chips" => ChipScenarios.Run(),
             "gravity" => GravityScenarios.Run(),
             "planet" => PlanetScenarios.Run(),
             "spaces" => SpaceScenarios.Run(),

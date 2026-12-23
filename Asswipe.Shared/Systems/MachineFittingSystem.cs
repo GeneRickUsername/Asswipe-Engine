@@ -93,6 +93,7 @@ public sealed class MachineFittingSystem : EntitySystem
         {
             ref var lamp = ref made.Get<MachineIndicatorComponent>();
             (lamp.Machine, lamp.Index, lamp.Net) = (shell, index, hook);
+            if (made.Has<PageScreenComponent>()) made.Get<PageScreenComponent>().Hook = hook.Length > 0 ? $"_{index + 1}" : null;
         }
     }
 }

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Data.Machines;
 
 namespace Asswipe.Shared.Machines;
 
@@ -7,8 +8,8 @@ namespace Asswipe.Shared.Machines;
 public enum BoardPinKind : byte { In, Power, Out, Source, Sink }
 
 /// <summary>
-/// One pin. <see cref="Part"/> is the part's id (empty for a terminal); <see cref="Index"/> the input number (for And and
-/// Or, one past the last is "add an input"); <see cref="Net"/> the terminal's net. <see cref="At"/> is on the board's
+/// One pin. <see cref="Part"/> is the part's id (empty for a terminal); <see cref="Index"/> the input number, or a chip's pin number (for And and
+/// Or, one past the last is "add an input"); <see cref="Net"/> the terminal's net, or the name of a chip's pin. <see cref="At"/> is on the board's
 /// plane: metres right and up of its middle.
 /// </summary>
 public readonly record struct BoardPin(BoardPinKind Kind, string Part, int Index, string Net, Vector2 At);
@@ -42,33 +43,54 @@ public static class BoardEditing
     private static bool Takes(BoardPartKind kind) => kind != BoardPartKind.Source;
     private static bool Many(BoardPartKind kind) => kind is BoardPartKind.And or BoardPartKind.Or;
 
+    /// <summary>How many cells a part takes, across and down. Its own place is the top left one.</summary>
+    public static (int Across, int Down) Cells(BoardPart part) => part.Shape is { } shape ? ChipLayout.Cells(shape.Width, shape.Height, part.Turn) : (1, 1);
+
+    /// <summary>The middle of a part on the board.</summary>
+    public static Vector2 Center(BoardPart part)
+    {
+        var (across, down) = Cells(part);
+        return (CellCenter(part.X, part.Y) + CellCenter(part.X + across - 1, part.Y + down - 1)) / 2f;
+    }
+
+    private static bool Free(IEnumerable<BoardPart> parts, BoardPart part, int x, int y)
+    {
+        var (across, down) = Cells(part);
+        if (x < 0 || y < 0 || x + across > Columns || y + down > Rows) return false;
+        for (int i = 0; i < across * down; i++)
+            if (PartAt(parts, x + i % across, y + i / across) is { } other && other != part) return false;
+        return true;
+    }
+
     /// <summary>Copies the parts, giving each one without a place the first free cell.</summary>
     public static List<BoardPart> Laid(IEnumerable<BoardPart>? parts)
     {
         var list = parts?.Select(p => p.Copy()).ToList() ?? new();
-        var used = list.Where(p => p.X >= 0 && p.Y >= 0).Select(p => (p.X, p.Y)).ToHashSet();
-        int next = 0;
         foreach (var part in list.Where(p => p.X < 0 || p.Y < 0))
-        {
-            while (next < Columns * Rows && used.Contains((next % Columns, next / Columns))) next++;
-            if (next >= Columns * Rows) break; // more parts than cells: the rest stay off the board
-            (part.X, part.Y) = (next % Columns, next / Columns);
-            used.Add((part.X, part.Y));
-        }
+            for (int next = 0; next < Columns * Rows; next++) // one that fits nowhere stays off the board
+            {
+                if (!Free(list, part, next % Columns, next / Columns)) continue;
+                (part.X, part.Y) = (next % Columns, next / Columns);
+                break;
+            }
         return list;
     }
 
-    public static BoardPart? PartAt(IEnumerable<BoardPart> parts, int x, int y) => parts.FirstOrDefault(p => p.X == x && p.Y == y);
+    public static BoardPart? PartAt(IEnumerable<BoardPart> parts, int x, int y) => 
+        parts.FirstOrDefault(p => p.X >= 0 && p.Y >= 0 && x >= p.X && y >= p.Y && x < p.X + Cells(p).Across && y < p.Y + Cells(p).Down);
 
     /// <summary>The name a pin goes by in <see cref="BoardWire"/>.</summary>
     public static string Point(in BoardPin pin) => pin.Kind switch
     {
         BoardPinKind.Source => "src:" + pin.Net,
         BoardPinKind.Sink => "sink:" + pin.Net,
+        _ when pin.Net.Length > 0 => ChipPoint(pin.Part, pin.Net),
         BoardPinKind.In => $"part:{pin.Part}:in:{pin.Index}",
         BoardPinKind.Power => $"part:{pin.Part}:pw",
         _ => $"part:{pin.Part}:out"
     };
+
+    private static string ChipPoint(string part, string pin) => $"part:{part}:pin:{pin}";
 
     private static string In(BoardPart p, int i) => $"part:{p.Id}:in:{i}";
 
@@ -88,6 +110,15 @@ public static class BoardEditing
         foreach (var p in parts)
         {
             if (p.X < 0 || p.Y < 0) continue;
+            if (p.Kind == BoardPartKind.Chip)
+            {
+                if (p.Shape is not { } shape) continue;
+                var places = ChipLayout.Pins(shape.Width, shape.Height, p.Turn);
+                for (int i = 0; i < Math.Min(places.Count, shape.Pins.Count); i++)
+                    pins.Add(new BoardPin(shape.Pins[i].Way switch { ChipPinWay.Power => BoardPinKind.Power, ChipPinWay.Out => BoardPinKind.Out, _ => BoardPinKind.In },
+                        p.Id, i, shape.Pins[i].Id, Center(p) + places[i]));
+                continue;
+            }
             var c = CellCenter(p.X, p.Y);
             int inputs = !Takes(p.Kind) ? 0 : p.Kind is BoardPartKind.Latch or BoardPartKind.Comparator ? 2 : 1;
             // And and Or show their wired inputs and one more.
@@ -151,6 +182,7 @@ public static class BoardEditing
             On(p.Out, $"part:{p.Id}:out");
             On(p.Power, $"part:{p.Id}:pw");
             for (int i = 0; i < p.In.Count; i++) On(p.In[i], In(p, i));
+            foreach (var (pin, net) in p.Pins) On(net, ChipPoint(p.Id, pin));
         }
         return nets.Values.SelectMany(points => points.Skip(1).Select(b => new BoardWire { A = points[0], B = b })).ToList();
     }
@@ -190,6 +222,12 @@ public static class BoardEditing
         {
             p.Out = net($"part:{p.Id}:out");
             p.Power = net($"part:{p.Id}:pw");
+            if (p.Kind == BoardPartKind.Chip)
+            {
+                p.Pins = (p.Shape?.Pins ?? new()).Select(pin => (pin.Id, Net: net(ChipPoint(p.Id, pin.Id)))).Where(pin => pin.Net.Length > 0).ToDictionary(pin => pin.Id, pin => pin.Net);
+                p.In = new();
+                continue;
+            }
             p.In = Enumerable.Range(0, 4).Select(i => net(In(p, i))).ToList();
             if (Many(p.Kind)) p.In.RemoveAll(n => n.Length == 0);
             else while (p.In.Count > 0 && p.In[^1].Length == 0) p.In.RemoveAt(p.In.Count - 1);
@@ -201,13 +239,14 @@ public static class BoardEditing
     public static bool Place(ref List<BoardPart> parts, BoardPart part, int x, int y)
     {
         var list = Laid(parts);
-        if (PartAt(list, x, y) != null) return false;
+        if (!Free(list, part, x, y)) return false;
         var added = part.Copy();
         (added.X, added.Y) = (x, y);
         string stem = added.Id.Length > 0 ? added.Id : added.Kind.ToString().ToLowerInvariant();
         added.Id = stem;
         for (int n = 2; list.Any(p => p.Id == added.Id); n++) added.Id = $"{stem}_{n}";
         added.In = new();
+        added.Pins = new();
         added.Out = added.Power = "";
         list.Add(added);
         parts = list;

@@ -15,8 +15,10 @@ using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.UI;
+using Asswipe.Shared.Data.Machines;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Machines;
 using Asswipe.Shared.Systems.Tools;
 using Silk.NET.Maths;
 
@@ -35,6 +37,8 @@ public sealed class BoardToolSystem : EntitySystem
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private LooseBodySystem _bodies = default!;
     [Dependency] private ToolSystem _tools = default!;
+    [Dependency] private ChipSocketSystem _sockets = default!;
+    [Dependency] private ChipSystem _chips = default!;
     [Dependency] private ClientNetworkManager _network = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -51,6 +55,8 @@ public sealed class BoardToolSystem : EntitySystem
     private static readonly QueryDescription Players = new QueryDescription().WithAll<HandsComponent, CombatMovementComponent>();
     private readonly List<Entity> _scratch = new();
     private Entity _hint = Entity.Null;
+    /// <summary>How the chip in hand will lie on the board: quarter turns clockwise.</summary>
+    public int Turn { get; private set; }
 
     /// <summary>The pin a wire is being run from.</summary>
     public (Entity Machine, BoardPin Pin)? Selected { get; private set; }
@@ -92,7 +98,10 @@ public sealed class BoardToolSystem : EntitySystem
     private bool Can(Entity item, string step) => item != Entity.Null && _tools.Fit(item, step).Able;
 
     private bool Workable(Entity item) => item != Entity.Null && (item.Has<BoardToolComponent>() || Can(item, Screw) || Can(item, Solder) || Can(item, Cut) || Can(item, Pry) || item.Has<BoardPartItemComponent>() ||
-        item.Has<BayCoverComponent>() || item.Has<BoardComponent>());
+        item.Has<BayCoverComponent>() || LooseBoard(item));
+
+    /// <summary>A board by itself. A device in hand has one too, but inside.</summary>
+    private static bool LooseBoard(Entity item) => item.Has<BoardComponent>() && !item.Has<MachineComponent>();
 
     private bool Working(Entity actor) => actor != Entity.Null && actor.Has<HandsComponent>() &&
         HandsSystem.All(actor).Any(hand => Workable(HandsSystem.Held(hand)));
@@ -144,6 +153,8 @@ public sealed class BoardToolSystem : EntitySystem
         string wire = others > 0 ? $"joined to {others} other pin{(others == 1 ? "" : "s")}" : "not wired";
         int loose = BoardEditing.LooseEnds(wires, pin);
         if (loose > 0) wire += $", {loose} loose wire end{(loose == 1 ? "" : "s")} to solder";
+        if (pin.Part.Length > 0 && pin.Net.Length > 0)
+            return $"{pin.Part} pin {pin.Index + 1}, {pin.Net} ({pin.Kind switch { BoardPinKind.Power => "power", BoardPinKind.Out => "out", _ => "in" }}), {wire}";
         return pin.Kind switch
         {
             BoardPinKind.Source => $"hook '{pin.Net}' (from a control), {wire}",
@@ -211,7 +222,7 @@ public sealed class BoardToolSystem : EntitySystem
             machine.Get<BoardBayComponent>().CoverOff = false; // its screws are still out
             return true;
         }
-        if (item != Entity.Null && item.Has<BoardComponent>())
+        if (item != Entity.Null && LooseBoard(item))
         {
             message = !bay.BoardOut ? "there is a board in it already"
                 : !BoardBays.Unlocked(in bay) ? "open the mount first" : "put the board in the mount";
@@ -314,8 +325,10 @@ public sealed class BoardToolSystem : EntitySystem
 
         message = pin is { } p ? Describe(wires, in p)
             : run != null ? BoardEditing.Carries(run) ? "wire" : "wire, not soldered"
-            : part != null ? $"{part.Id} ({part.Kind})"
+            : part != null ? part.Shape is { } chip ? $"{chip.Name} ({chip.Width} x {chip.Height} chip)" : $"{part.Id} ({part.Kind})"
             : cell != null ? "empty slot" : "board";
+        if (item != Entity.Null && item.Has<BoardPartItemComponent>() && item.Get<BoardPartItemComponent>().Kind == BoardPartKind.Chip)
+            message += $", {InputActions.Short(GameAction.TurnPart)} turns the chip ({Turn * 90} degrees)";
         if (!click || !Able(actor, machine, at, ref message)) return;
 
         if (item != Entity.Null && item.Has<BoardPartItemComponent>())
@@ -324,8 +337,11 @@ public sealed class BoardToolSystem : EntitySystem
             var added = new BoardPart
             {
                 Id = data.Id ?? "", Kind = data.Kind, Value = data.Value, Min = data.Min, Max = data.Max,
-                Threshold = data.Threshold, High = data.High
+                Threshold = data.Threshold, High = data.High, Chip = data.Chip ?? "", Shape = _chips.ShapeOf(data.Chip ?? ""), Mind = data.Mind ?? Entity.Null,
+                Turn = data.Kind == BoardPartKind.Chip ? Turn : 0
             };
+            if (added.Kind == BoardPartKind.Chip && added.Shape is { } fits && ChipLayout.Cells(fits.Width, fits.Height, Turn) is var (across, down) && (across > 1 || down > 1))
+                message += $", needs {across} x {down} slots from here to the right and down";
             if (cell is not { } free || !BoardEditing.Place(ref parts, added, free.X, free.Y) || !_hands.LetGo(actor, item))
             {
                 message += ": put it in an empty slot";
@@ -402,10 +418,9 @@ public sealed class BoardToolSystem : EntitySystem
 
     private Entity SpawnPart(BoardPart part, Vector3D<double> at)
     {
-        var item = Proto.SpawnFromPrototype($"Board{part.Kind}");
+        var item = part.Shape is { } shape ? _sockets.Loose(part, shape) : Proto.SpawnFromPrototype($"Board{part.Kind}");
         if (item == Entity.Null) return item;
-        ref var data = ref item.Get<BoardPartItemComponent>();
-        data = new BoardPartItemComponent
+        if (part.Shape == null) item.Get<BoardPartItemComponent>() = new BoardPartItemComponent
         {
             Id = part.Id, Kind = part.Kind, Value = part.Value, Min = part.Min, Max = part.Max,
             Threshold = part.Threshold, High = part.High
@@ -420,6 +435,7 @@ public sealed class BoardToolSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         var actor = Actor();
+        if (InputActions.IsDown(GameAction.Interact) && InputActions.IsPressed(GameAction.TurnPart)) Turn = (Turn + 1) % 4;
         bool ray = EditorViewport.TryMouseRay(out var origin, out var dir);
         if (_work is { } work && !Continue(work, actor, ray, origin, dir, deltaTime))
         {

@@ -4,6 +4,7 @@ using Asswipe.Shared.Components.Power;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Machines;
 using Asswipe.Shared.Machines;
+using Asswipe.Shared.Systems.Machines;
 
 namespace Asswipe.Shared.Systems;
 
@@ -13,6 +14,8 @@ namespace Asswipe.Shared.Systems;
 /// </summary>
 public sealed class MachineBoardSystem : EntitySystem
 {
+    [Dependency] private ChipSystem _chips = default!;
+
     private const float Tick = 1f / 30f;
 
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
@@ -27,6 +30,8 @@ public sealed class MachineBoardSystem : EntitySystem
     private readonly List<BoardPart> _fired = new();
     private static readonly QueryDescription Slots = new QueryDescription().WithAll<MachineControlComponent, MachineSlotComponent>();
     private static readonly QueryDescription Cables = new QueryDescription().WithAll<PowerCableComponent, MachineIndicatorComponent>();
+    private static readonly QueryDescription Screens = new QueryDescription().WithAll<PageScreenComponent, MachineIndicatorComponent>();
+    private static readonly QueryDescription Hooks = new QueryDescription().WithAll<MachineHooksComponent, BoardComponent>();
     private static readonly QueryDescription Indicators = new QueryDescription().WithAll<MachineIndicatorComponent>();
     private readonly Dictionary<(Entity Machine, int Index), string> _nets = new();
     private float _pending;
@@ -71,6 +76,23 @@ public sealed class MachineBoardSystem : EntitySystem
             levels[fitted.Net] = MathF.Max(levels.GetValueOrDefault(fitted.Net), cable.Gives);
         });
 
+        // A touch screen sends which button is touched and what is typed.
+        Core.World.Query(in Screens, (ref PageScreenComponent screen, ref MachineIndicatorComponent fitted) =>
+        {
+            if (fitted.Machine == Entity.Null) return;
+            if (!_inputs.TryGetValue(fitted.Machine, out var levels)) _inputs[fitted.Machine] = levels = new();
+            float touched = screen.Touched.Next(), typed = screen.Typed.Next();
+            if (screen.On(screen.Touch) is { Length: > 0 } touch) levels[touch] = touched;
+            if (screen.On(screen.Keys) is { Length: > 0 } keys) levels[keys] = typed;
+        });
+
+        // The machine tells its board how it is doing.
+        Core.World.Query(in Hooks, (Entity machine, ref MachineHooksComponent hooks) =>
+        {
+            if (!_inputs.TryGetValue(machine, out var levels)) _inputs[machine] = levels = new();
+            foreach (var (net, level) in hooks.Gives) levels[net] = level;
+        });
+
         // A pulser drives its net while its pulse lasts.
         Core.World.Query(in Boards, (Entity machine) =>
         {
@@ -93,6 +115,7 @@ public sealed class MachineBoardSystem : EntitySystem
 
         _scratch.Clear();
         Core.World.Query(in Boards, (Entity e) => _scratch.Add(e));
+        _chips.Begin();
         foreach (var machine in _scratch)
         {
             if (!machine.IsAlive()) continue;
@@ -107,6 +130,7 @@ public sealed class MachineBoardSystem : EntitySystem
             if (logic == null)
             {
                 var board = machine.Get<BoardComponent>();
+                foreach (var part in board.Parts ?? new()) if (part.Kind == BoardPartKind.Chip) _chips.MindOf(part);
                 if (board.Wires == null) logic = new LogicBoard(board.Parts);
                 else
                 {
@@ -119,10 +143,13 @@ public sealed class MachineBoardSystem : EntitySystem
 
             _changed.Clear();
             _fired.Clear();
-            logic.Step(_inputs.GetValueOrDefault(machine) ?? new Dictionary<string, float>(), _changed, _fired);
+            var driven = _inputs.GetValueOrDefault(machine) ?? new Dictionary<string, float>();
+            ChipSystem.Drive(logic.Parts, driven);
+            logic.Step(driven, _changed, _fired);
 
             ShowLevels(machine, logic);
 
+            _chips.Tell(logic.Parts, logic);
             foreach (var (net, level, previous) in _changed)
             {
                 var ev = new PinChangedEvent { Net = net, Level = level, Previous = previous };
@@ -136,6 +163,7 @@ public sealed class MachineBoardSystem : EntitySystem
                 RaiseLocalEvent(machine, ref ev, broadcast: true);
             }
         }
+        _chips.End();
     }
 
     /// <summary>Puts the levels the machine's indicators watch where they (and clients) can read them.</summary>

@@ -26,7 +26,17 @@ public static class BoardTerminals
         world.Query(in Indicators, (Entity e, ref MachineIndicatorComponent i) =>
         {
             if (i.Machine == machine && !string.IsNullOrEmpty(i.Net)) (e.Has<PowerCableComponent>() ? sources : sinks).Add(i.Net);
+            if (i.Machine != machine || !e.Has<PageScreenComponent>()) return;
+            var screen = e.Get<PageScreenComponent>();
+            foreach (var net in screen.Values) if (screen.On(net) is { Length: > 0 } value) sinks.Add(value);
+            if (screen.On(screen.Touch) is { Length: > 0 } touch) sources.Add(touch);
+            if (screen.On(screen.Keys) is { Length: > 0 } keys) sources.Add(keys);
         });
+        if (machine.Has<MachineHooksComponent>())
+        {
+            sources.UnionWith(machine.Get<MachineHooksComponent>().Gives.Keys);
+            sinks.UnionWith(machine.Get<MachineHooksComponent>().Takes);
+        }
         return (sources.ToList(), sinks.ToList());
     }
 }
