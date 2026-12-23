@@ -3,9 +3,11 @@ using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Items;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Systems.Body;
+using Asswipe.Shared.Systems.Movement;
 
 namespace Asswipe.Client.Systems.Body;
 
@@ -99,7 +101,7 @@ public sealed class LimbConditionSystem : EntitySystem
         if (rig.Has<CombatMovementComponent>())
         {
             var m = rig.Get<CombatMovementComponent>();
-            float speed = new System.Numerics.Vector2(m.Velocity.X, m.Velocity.Z).Length();
+            float speed = Upright.Level(m.Velocity, CombatMovementSystem.UpOf(rig)).Length();
             float walk = MathF.Max(0.1f, m.WalkSpeed), run = MathF.Max(walk + 0.1f, m.RunSpeed);
             draw += c.WalkOxygen * Math.Clamp(speed / walk, 0f, 1f) + c.SprintOxygen * Math.Clamp((speed - walk) / (run - walk), 0f, 1f);
             // One leg hopping, or the arms alone, does the work of two legs. A crutch takes part of a hop.
