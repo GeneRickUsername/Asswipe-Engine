@@ -32,8 +32,8 @@ entities:
   - uid: 5
     components:
     - { type: Transform, position: [-9.003, 1.106, 11.004], rotation: [-0.267, 140.7, 0] }
-    - { type: WormholePart, pair: Planet, radius: 1.5, raise: 1 }
+    - { type: WormholePart, pair: Planet, radius: 1.5, raise: 1, throat: 0 }
   - uid: 6
     components:
     - { type: Transform, position: [2964.632, -2323.647, -160.234], rotation: [-3.004, 2.353, -76.142] }
-    - { type: WormholePart, pair: Planet, radius: 1.5, raise: 1 }
+    - { type: WormholePart, pair: Planet, radius: 1.5, raise: 1, throat: 0 }

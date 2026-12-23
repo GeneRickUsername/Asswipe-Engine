@@ -6,8 +6,10 @@ using Asswipe.Shared.Systems.Spills;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Components.Wormholes;
 using Asswipe.Shared.Engine;
 using Silk.NET.Maths;
+using Arch.Core.Extensions;
 
 namespace Asswipe.Shared.Systems.Atmosphere;
 
@@ -67,6 +69,12 @@ public sealed class AirSystem : EntitySystem
     private Air AirAround(Vector3D<double> point)
     {
         if (_rooms.ZoneAt(point.ToFloat()) is { } zone) return _rooms.AirIn(zone);
+        // The throat of a wormhole has the air of the mouth that is nearer.
+        if (_spaces.EntityOf(_spaces.SlotAt(point)) is var space && space != Entity.Null && space.Has<WormholeThroatComponent>())
+        {
+            var throat = space.Get<WormholeThroatComponent>();
+            return AirAround(point.Z >= space.Get<TransformComponent>().Position.Z ? throat.Front : throat.Back);
+        }
         Entity planet = NearestPlanet(point, out var centre);
         if (planet != Entity.Null && Core.World.Has<AtmosphereComponent>(planet))
         {

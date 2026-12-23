@@ -1,5 +1,5 @@
 # A vending machine (machine-interaction/DESIGN.md sections 5 and 18). There is no model yet: the map builds its body and
-# tray ledge from stand-in boxes. Pull the coin lever all the way down (no money is asked for yet), then press a button:
+# tray ledge from stand-in boxes to look at; what is solid is the machine's own box. Pull the coin lever all the way down (no money is asked for yet), then press a button:
 # the left one drops a canteen, the right one a knife. The machine's own space has +Z out of its front.
 - type: entity
   id: VendingMachine
@@ -7,7 +7,11 @@
   - type: Transform
     position: [0.0, 0.0, 0.0]
     scale: [1.0, 1.0, 1.0]
+  - type: AcousticSurface
+    material: Metal
   - type: Machine
+    solidSize: [1.0, 1.9, 0.6]
+    solidCenter: [0.0, 0.95, 0.0]
     interactRange: 1.8
     pickCenter: [0.05, 1.25, 0.3]
     pickRadius: 0.5

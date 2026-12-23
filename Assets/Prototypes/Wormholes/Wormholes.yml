@@ -21,6 +21,8 @@
   itemReach: 300
   shotCrossings: 4
   cameraGap: 0.15
+  cameraFollow: 3
+  cameraNear: 1.5
   cameraHeight: 1.7
   seenRadii: 100
   detail: 0.75
@@ -31,3 +33,10 @@
   skyUp: [0.06, 0.13, 0.32]
   skyLevel: [0.28, 0.34, 0.42]
   skyDown: [0.1, 0.1, 0.1]
+  # The throat: how far it is through one is up to each part (Parts.yml, throat).
+  floorShine: 0.55
+  floorGlow: [0.1, 0.22, 0.4]
+  floorLines: 1
+  fadeAfter: 9
+  throatAmbient: [0.3, 0.32, 0.36]
+  throatLightHeight: 3

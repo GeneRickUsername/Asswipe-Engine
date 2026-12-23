@@ -89,7 +89,11 @@ public sealed class ThrowSystem : EntitySystem
                     p.Position += (dir * world.Distance).ToDouble();
                     done = true;
                 }
-                else p.Position += (dir * piece.Length).ToDouble();
+                else
+                {
+                    p.Position += (dir * piece.Length).ToDouble();
+                    p.Velocity = piece.Onward * p.Velocity.Length();
+                }
                 if (done) break;
             }
 

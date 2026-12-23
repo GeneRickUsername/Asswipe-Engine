@@ -4,6 +4,7 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Data.Wormholes;
@@ -12,10 +13,12 @@ using Asswipe.Shared.Systems.Atmosphere;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Wormholes;
 using Silk.NET.Maths;
+using Asswipe.Shared.Components.Mesh;
 
 namespace Asswipe.Client.Systems.Wormholes;
 
-/// <summary>Picks the mouth that is seen through this frame, the biggest one in the picture, and says what lights the other side.</summary>
+/// <summary>Picks the mouth that is seen through this frame, the biggest one in the picture, or both mouths of the throat the camera is in, and
+/// says what lights the other side.</summary>
 public sealed class WormholeSightSystem : EntitySystem
 {
     [Dependency] private WormholeSystem _wormholes = default!;
@@ -24,6 +27,8 @@ public sealed class WormholeSightSystem : EntitySystem
     [Dependency] private WormholePass _pass = default!;
 
     private static readonly QueryDescription Lights = new QueryDescription().WithAll<LightComponent, TransformComponent>();
+
+    private static readonly QueryDescription Things = new QueryDescription().WithAll<RenderMeshComponent, TransformComponent>();
 
     private readonly List<(float Strength, FarLight Light)> _lights = [];
 
@@ -35,6 +40,13 @@ public sealed class WormholeSightSystem : EntitySystem
     {
         _pass.Sight = null;
         var camera = RenderFrameContext.CameraPosition.ToDouble();
+        if (_wormholes.ThroatAt(camera) is { } around)
+        {
+            var eye = WormholeThroat.At(around, camera);
+            int full = SizeOf(1.0);
+            _pass.Sight = new WormholeSight(around, full, 0f, true, eye, Look, [ViewsFrom(CaptureInside(around, camera)), ViewsFrom(CaptureInside(around.Back, camera))]);
+            return;
+        }
         Wormhole? seen = null;
         double widest = 0.0;
         foreach (var hole in _wormholes.Open)
@@ -47,14 +59,41 @@ public sealed class WormholeSightSystem : EntitySystem
             (seen, widest) = (hole, wide);
         }
         if (seen is not { } through) return;
-        double pixels = widest * RenderFrameContext.ViewportHeight / Math.Tan(RenderFrameContext.CameraFovY / 2.0) * _wormholes.Rules.Detail;
-        int size = Math.Clamp((int)(pixels / 32.0) * 32, 64, WormholePass.MostSize);
-        var capture = CaptureOf(through, camera, _wormholes.Rules.CaptureHeight);
         // Light that passes a long way off gets bent the most. Right at the mouth there is nothing left to bend.
         float bend = _wormholes.Rules.Bend * MathF.PI / 180f * (float)(1.0 - widest);
+        List<WormholeViews> views = [ViewsFrom(CaptureOf(through, camera, _wormholes.Rules.CaptureHeight))];
+        ThroatPlace from = default;
+        if (through.HasThroat && Peopled(through))
+        {
+            // From before its near end, on the camera's side of it, so that everyone in it is ahead.
+            from = WormholeThroat.At(through, WormholeThroat.Into(through, camera, out _)) with { Up = _wormholes.Rules.CameraHeight, Depth = -1.0 };
+            views.Add(ViewsFrom(WormholeThroat.PointAt(through, from)) with { Ambient = _wormholes.Rules.ThroatAmbient });
+        }
+        _pass.Sight = new WormholeSight(through, SizeOf(widest), bend, false, from, Look, views);
+    }
+
+    private ThroatLook Look => _wormholes.Rules is var rules ? new ThroatLook(rules.FadeAfter, rules.FloorShine, rules.FloorGlow, rules.FloorLines) : default;
+
+    /// <summary>Pixels along a view, for a mouth that is <paramref name="wide"/> against its distance.</summary>
+    private int SizeOf(double wide)
+    {
+        double pixels = wide * RenderFrameContext.ViewportHeight / Math.Tan(RenderFrameContext.CameraFovY / 2.0) * _wormholes.Rules.Detail;
+        return Math.Clamp((int)(pixels / 32.0) * 32, 64, WormholePass.MostSize);
+    }
+
+    private WormholeViews ViewsFrom(in Vector3D<double> capture)
+    {
         Gather(capture);
         var (up, level, down) = SkyAt(capture);
-        _pass.Sight = new WormholeSight(through, capture, size, bend, _lights.Select(l => l.Light).ToList(), _wormholes.Rules.Ambient + (up + level) * _wormholes.Rules.SkyShare, up, level, down);
+        return new WormholeViews(capture, _lights.Select(l => l.Light).ToList(), _wormholes.Rules.Ambient + (up + level) * _wormholes.Rules.SkyShare, up, level, down);
+    }
+
+    /// <summary>Whether there is anything to see in a throat but the throat.</summary>
+    private bool Peopled(Wormhole hole)
+    {
+        bool any = false;
+        Core.World.Query(in Things, (Entity e, ref TransformComponent at) => any = any || WormholeThroat.Holds(hole, at.WorldMatrix.GetTranslation()) && !e.Has<MapBrushComponent>());
+        return any;
     }
 
     /// <summary>Whether a ball that way, <paramref name="wide"/> being its radius against its distance, reaches into the corners of the picture.</summary>
@@ -70,8 +109,18 @@ public sealed class WormholeSightSystem : EntitySystem
     public static Vector3D<double> CaptureOf(in Wormhole hole, in Vector3D<double> camera, float high)
     {
         var over = hole.Far.Center + (Vector3.Transform(Vector3.UnitY, hole.Far.Facing) * high * (float)hole.Radius).ToDouble();
-        double near = Math.Clamp(2.0 - (camera - hole.Near.Center).Length / hole.Radius, 0.0, 1.0);
+        double near = Math.Clamp(2.0 - ((camera - hole.Near.Center).Length + hole.Length) / hole.Radius, 0.0, 1.0);
         return near > 0.0 ? Vector3D.Lerp(over, hole.Across(camera, out _), near) : over;
+    }
+
+    /// <summary>The same for a camera in the throat and the far mouth.</summary>
+    private Vector3D<double> CaptureInside(in Wormhole hole, in Vector3D<double> camera)
+    {
+        var over = hole.Far.Center + (Vector3.Transform(Vector3.UnitY, hole.Far.Facing) * _wormholes.Rules.CaptureHeight * (float)hole.Radius).ToDouble();
+        var place = WormholeThroat.At(hole, camera);
+        double near = Math.Clamp(1.0 - (hole.Length - place.Depth) / hole.Radius, 0.0, 1.0);
+        if (near <= 0.0) return over;
+        return Vector3D.Lerp(over, WormholeThroat.Out(hole.Back, WormholeThroat.PointAt(hole, place with { Depth = hole.Length }), out _), near);
     }
 
     private void Gather(Vector3D<double> capture)

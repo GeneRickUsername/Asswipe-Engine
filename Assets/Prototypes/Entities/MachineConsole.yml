@@ -1,5 +1,5 @@
 # A machine console (machine-interaction/DESIGN.md): the frame from Assets/Models/Machines/ConsoleFrame.blend, its
-# slanted panel facing +Z. Alt-click the panel to operate it. Collision is the map's job (an invisible box).
+# slanted panel facing +Z. Alt-click the panel to operate it. Its solid box is the frame's bounds.
 - type: entity
   id: MachineConsole
   components:
@@ -10,6 +10,8 @@
     meshPath: "Assets/Models/Machines/console_frame.fbx"
     offset: [0.0, 0.4, 0.0] # its origin is 0.4 m above its foot
   - type: Machine
+    solidSize: [2.6, 1.6, 1.2]
+    solidCenter: [0.0, 0.8, 0.05]
     interactRange: 1.8
     pickCenter: [0.0, 1.4, 0.35]
     pickRadius: 0.6
