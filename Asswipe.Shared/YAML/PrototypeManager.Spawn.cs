@@ -1,6 +1,8 @@
 using System.Reflection;
 using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
 using YamlDotNet.Serialization;
 
@@ -43,42 +45,64 @@ public sealed partial class PrototypeManager
         }
 
         // 2. Apply runtime component overrides if provided
-        if (componentOverrides != null)
-        {
-            foreach (var (compType, fieldOverrides) in componentOverrides)
-            {
-                object? targetComp = componentsToInstantiate.FirstOrDefault(c => c.GetType() == compType);
-                if (targetComp == null)
-                {
-                    targetComp = Activator.CreateInstance(compType)!;
-                    componentsToInstantiate.Add(targetComp);
-                    LogInfo($"Added missing component override '{compType.Name}' to prototype '{protoName.Id}'");
-                }
+        ApplyOverrides(componentsToInstantiate, componentOverrides, protoName.Id ?? string.Empty);
 
-                var fieldMap = compType.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
-                foreach (var (rawFieldName, overrideVal) in fieldOverrides)
-                {
-                    string fieldKey = rawFieldName.ToLowerInvariant();
-                    if (overrideVal != null && fieldMap.TryGetValue(fieldKey, out var field))
-                    {
-                        try
-                        {
-                            string valYaml = _serializer.Serialize(overrideVal);
-                            object? convertedVal = _deserializer.Deserialize(valYaml, field.FieldType);
-
-                            field.SetValue(targetComp, convertedVal);
-                        }
-                        catch (Exception ex)
-                        {
-                            LogError($"Failed to apply override for field '{rawFieldName}' on '{compType.Name}': {ex.Message}");
-                        }
-                    }
-                }
-            }
-        }
+        componentsToInstantiate.RemoveAll(c => c is SpawnedFromComponent);
+        componentsToInstantiate.Add(new SpawnedFromComponent { Prototype = protoName.Id ?? string.Empty });
 
         // 3. Create entity in Arch with all components and fire spawn/component events
         return CreateEntityWithComponents(componentsToInstantiate);
+    }
+
+    /// <summary>
+    /// Spawns one map entity: its prototype with the map's overrides, or, with no prototype, just the components the map
+    /// lists. <see cref="Entity.Null"/> when the prototype doesn't exist.
+    /// </summary>
+    public Entity SpawnMapEntity(MapEntity entry)
+    {
+        var overrides = new Dictionary<Type, Dictionary<string, object>>();
+        foreach (var component in entry.Components)
+        {
+            if (!component.TryGetValue("type", out var type) || type is not string name) continue;
+            if (!ComponentRegistry.TryGetType(name, out Type compType)) { LogWarning($"Map entity {entry.Uid}: unknown component '{name}'."); continue; }
+            overrides[compType] = component.Where(f => f.Key != "type" && f.Value != null).ToDictionary(f => f.Key, f => f.Value);
+        }
+
+        if (entry.Proto.Length > 0) return SpawnFromPrototype(entry.Proto, overrides);
+
+        var components = new List<object>();
+        ApplyOverrides(components, overrides, string.Empty);
+        return CreateEntityWithComponents(components);
+    }
+
+    private void ApplyOverrides(List<object> components, Dictionary<Type, Dictionary<string, object>>? componentOverrides, string protoName)
+    {
+        if (componentOverrides == null) return;
+        foreach (var (compType, fieldOverrides) in componentOverrides)
+        {
+            object? targetComp = components.FirstOrDefault(c => c.GetType() == compType);
+            if (targetComp == null)
+            {
+                targetComp = Activator.CreateInstance(compType)!;
+                components.Add(targetComp);
+                if (protoName.Length > 0) LogInfo($"Added missing component override '{compType.Name}' to prototype '{protoName}'");
+            }
+
+            var fieldMap = compType.GetFields(BindingFlags.Public | BindingFlags.Instance).ToDictionary(f => f.Name.ToLowerInvariant(), f => f);
+            foreach (var (rawFieldName, overrideVal) in fieldOverrides)
+            {
+                if (overrideVal == null || !fieldMap.TryGetValue(rawFieldName.ToLowerInvariant(), out var field)) continue;
+                try
+                {
+                    string valYaml = _serializer.Serialize(overrideVal);
+                    field.SetValue(targetComp, _deserializer.Deserialize(valYaml, field.FieldType));
+                }
+                catch (Exception ex)
+                {
+                    LogError($"Failed to apply override for field '{rawFieldName}' on '{compType.Name}': {ex.Message}");
+                }
+            }
+        }
     }
 
     /// <summary>

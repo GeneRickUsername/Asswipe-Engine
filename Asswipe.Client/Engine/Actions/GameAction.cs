@@ -53,6 +53,11 @@ public enum GameAction
     Ragdoll,
     /// <summary>Hold: press a hand on the worst wound (it bleeds less and clots faster; an artery only slows).</summary>
     PressWound,
+
+    // Voice
+    /// <summary>Hold to talk, when voice chat is set to push to talk.</summary>
+    Talk,
+    MuteVoice,
 }
 
 

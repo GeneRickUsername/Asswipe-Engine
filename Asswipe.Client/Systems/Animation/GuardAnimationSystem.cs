@@ -1,3 +1,5 @@
+using Asswipe.Shared.Combat;
+using Asswipe.Shared.Events.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Combat;
@@ -90,6 +92,7 @@ public sealed class GuardAnimationSystem : EntitySystem
             && (unarmed || armedGuard) && notClimbing;
         // Combat stance: squared up to a nearby character (the target override), the fists come up too.
         blocking |= move.SquaredUp && (unarmed || armedGuard);
+        blocking &= ActRules.CanAct(rig, ActKind.Guard);
         if (!blocking && !st.Active) { st.Applied = 0f; if (record) LastGuardWeight = 0f; return; }
         float w = st.Active ? st.Weight : 0f, v = st.Active ? st.Velocity : 0f;
         SpringDamper.Step(ref w, ref v, blocking ? 1f : 0f, cfg.Frequency, cfg.Damping, MathF.Max(0f, ev.DeltaTime));

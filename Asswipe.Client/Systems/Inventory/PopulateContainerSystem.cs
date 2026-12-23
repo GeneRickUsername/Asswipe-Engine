@@ -1,6 +1,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 
 namespace Asswipe.Client.Systems.Inventory;
@@ -8,7 +9,7 @@ namespace Asswipe.Client.Systems.Inventory;
 /// <summary>
 /// Fills containers that carry a <see cref="PopulateContainerComponent"/>: each listed entity is spawned and inserted into
 /// the container's grid at the first free spot. A full grid refuses the insertion and the entity stays spawned where the
-/// container is (with collision it falls, as any entity would). Done once per entity.
+/// container is (with collision it falls, as any entity would). Done once per entity. A server fills its own containers.
 /// </summary>
 public sealed class PopulateContainerSystem : EntitySystem
 {
@@ -24,7 +25,7 @@ public sealed class PopulateContainerSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _list.Clear();
-        Core.World.Query(in _query, (Entity e) => { if (!e.Get<PopulateContainerComponent>().Done) _list.Add(e); });
+        Core.World.Query(in _query, (Entity e) => { if (!e.Get<PopulateContainerComponent>().Done && !e.Has<NetworkIdComponent>()) _list.Add(e); });
         foreach (var e in _list) Populate(e);
     }
 

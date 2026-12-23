@@ -79,7 +79,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         public bool RaycastWorld(System.Numerics.Vector3 origin, System.Numerics.Vector3 direction, float maxDistance, out WorldHit hit)
         {
             bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h);
-            hit = new WorldHit { Distance = h.Distance, Normal = h.Normal };
+            hit = new WorldHit { Distance = h.Distance, Normal = h.Normal, Surface = ok ? _bepu.OwnerOf(h.Collidable) : Entity.Null };
             return ok;
         }
     }
@@ -147,6 +147,7 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
             if (proto == null || proto.Colliders.Count == 0) return;
             set.StaticHandle = AddStaticCollider(proto, transform.Position.ToFloat(), transform.Rotation, transform.Scale);
             set.StaticCreated = true;
+            SetStaticOwner(set.StaticHandle, entity);
         });
 
         // =========================================================================

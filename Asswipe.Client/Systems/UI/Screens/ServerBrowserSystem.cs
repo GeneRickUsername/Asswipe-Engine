@@ -1,26 +1,32 @@
 using System.Diagnostics;
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Client.Engine;
 using Asswipe.Client.Services;
+using Asswipe.Client.Systems.Networking;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Engine;
+using Silk.NET.Input;
 
 namespace Asswipe.Client.Systems.UI.Screens;
 
 /// <summary>
 /// Drives the "ServerBrowser" screen: LAN discovery through <see cref="ClientNetworkManager"/>, direct queries,
 /// a pooled list of <c>ServerRow</c> widgets (one <see cref="ListRowComponent"/> per row, Key = address),
-/// selection and connecting. All view state lives on the screen's widgets; this system only keeps handles
+/// selection, and joining with the username and password in the login panel (<see cref="AccountSystem"/>). All view state lives on the screen's widgets; this system only keeps handles
 /// to them, which are dropped the moment the screen root dies.
 /// </summary>
 public sealed class ServerBrowserSystem : EntitySystem
 {
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private UiScreenSystem _screens = default!;
+    [Dependency] private AccountSystem _accounts = default!;
+    [Dependency] private WidgetInteractionSystem _interaction = default!;
 
     public const string ScreenId = "ServerBrowser";
     private const int MaxVisibleRows = 8;
     private const double DoubleClickSeconds = 0.4;
+    private const int ErrorLineLength = 34; // characters that fit the login panel's width
 
     private static readonly Vector4 RowNormal = new(0.11f, 0.11f, 0.12f, 1f);
     private static readonly Vector4 RowHovered = new(0.17f, 0.17f, 0.19f, 1f);
@@ -36,6 +42,9 @@ public sealed class ServerBrowserSystem : EntitySystem
     private Entity _empty = Entity.Null;
     private Entity _address = Entity.Null;
     private Entity _connect = Entity.Null;
+    private Entity _username = Entity.Null;
+    private Entity _password = Entity.Null;
+    private Entity _loginError = Entity.Null;
     private readonly List<Entity> _rows = new();
 
     private int _shownRevision = -1;
@@ -67,6 +76,13 @@ public sealed class ServerBrowserSystem : EntitySystem
             Refresh();
 
         UpdateConnectButton();
+        SetText(_loginError, Wrap(_accounts.Error, ErrorLineLength));
+
+        if (Input.IsKeyPressedRaw(Key.Tab))
+        {
+            if (_interaction.FocusedWidget == _username) _interaction.Focus(_password);
+            else if (_interaction.FocusedWidget == _password) _interaction.Focus(_username);
+        }
     }
 
     private void Attach(Entity root)
@@ -77,6 +93,11 @@ public sealed class ServerBrowserSystem : EntitySystem
         _empty = Proto.FindWidget(root, "EmptyLabel");
         _address = Proto.FindWidget(root, "AddressInput");
         _connect = Proto.FindWidget(root, "ConnectButton");
+        _username = Proto.FindWidget(root, "UsernameInput");
+        _password = Proto.FindWidget(root, "PasswordInput");
+        _loginError = Proto.FindWidget(root, "LoginError");
+        SetText(_username, _accounts.Username);
+        SetText(_password, _accounts.Password);
         _rows.Clear();
         _selected = string.Empty;
         _shownRevision = -1;
@@ -87,7 +108,7 @@ public sealed class ServerBrowserSystem : EntitySystem
     private void Detach()
     {
         // The widgets were despawned with the screen; just forget the handles.
-        _root = _list = _status = _empty = _address = _connect = Entity.Null;
+        _root = _list = _status = _empty = _address = _connect = _username = _password = _loginError = Entity.Null;
         _rows.Clear();
         _shownRevision = -1;
     }
@@ -108,7 +129,7 @@ public sealed class ServerBrowserSystem : EntitySystem
                 _selected = key;
                 _lastRowClick.Restart();
                 _shownRevision = -1; // redraw selection
-                if (doubleClick) _network.Connect(key);
+                if (doubleClick) Join(key);
                 break;
 
             case "server:query":
@@ -120,10 +141,26 @@ public sealed class ServerBrowserSystem : EntitySystem
 
             case "server:connect":
                 string target = _selected.Length > 0 ? _selected : GetText(_address).Trim();
-                if (target.Length > 0)
-                    _network.Connect(target);
+                if (target.Length > 0) Join(target);
                 break;
         }
+    }
+
+    private void Join(string address)
+    {
+        if (!_accounts.Joining) _accounts.Join(address, GetText(_username).Trim(), GetText(_password));
+    }
+
+    /// <summary>Breaks lines between words; labels don't wrap by themselves.</summary>
+    private static string Wrap(string text, int length)
+    {
+        var lines = new List<string> { string.Empty };
+        foreach (string word in text.Split(' '))
+        {
+            if (lines[^1].Length > 0 && lines[^1].Length + 1 + word.Length > length) lines.Add(word);
+            else lines[^1] += (lines[^1].Length > 0 ? " " : "") + word;
+        }
+        return string.Join('\n', lines);
     }
 
     private void Refresh()
@@ -182,12 +219,13 @@ public sealed class ServerBrowserSystem : EntitySystem
         if (!_connect.IsAlive()) return;
 
         string label = _network.IsConnecting ? "Connecting..."
-            : _selected.Length > 0 ? $"Connect to {_selected}"
-            : "Connect to address";
+            : _accounts.Joining ? "Logging in..."
+            : _selected.Length > 0 ? $"Join {_selected}"
+            : "Join address";
 
         SetText(_connect, label);
 
-        bool canConnect = !_network.IsConnecting && (_selected.Length > 0 || GetText(_address).Trim().Length > 0);
+        bool canConnect = !_accounts.Joining && (_selected.Length > 0 || GetText(_address).Trim().Length > 0);
         _connect.Get<WidgetInteractableComponent>().Enabled = canConnect;
     }
 

@@ -1,3 +1,4 @@
+using Asswipe.Shared.Events.Body;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -215,7 +216,12 @@ public sealed class BodySystem : EntitySystem
     public void Restore(Entity rig)
     {
         _pendingDeaths.RemoveAll(p => p.Rig == rig);
-        if (IsDead(rig)) RemoveComponent<DeadComponent>(rig);
+        if (IsDead(rig))
+        {
+            RemoveComponent<DeadComponent>(rig);
+            var revived = new BodyRevivedEvent();
+            EventBus.Raise(rig, ref revived);
+        }
         foreach (var o in Organs(rig))
         {
             if (!SkeletonHierarchy.IsAlive(o)) continue;
@@ -227,6 +233,13 @@ public sealed class BodySystem : EntitySystem
     // =========================================================================================================
     // Damage routing
     // =========================================================================================================
+
+    [Event]
+    public void OnCanAct(Entity<DeadComponent> ent, ref CanActEvent ev)
+    {
+        if (ev.Cancelled) return;
+        ev.Cancelled = true;
+    }
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev)
@@ -344,6 +357,8 @@ public sealed class BodySystem : EntitySystem
         BonePoint(rig, "chest", out var point, out var dir);
         var hit = new CharacterHitEvent(rig, "chest", point, dir, 0f, 0f, HitFlags.Lethal);
         EventBus.Send(ref hit);
+        var died = new BodyDiedEvent(cause);
+        EventBus.Raise(rig, ref died);
     }
 
     /// <summary>True once the character is dead (<see cref="DeadComponent"/>).</summary>

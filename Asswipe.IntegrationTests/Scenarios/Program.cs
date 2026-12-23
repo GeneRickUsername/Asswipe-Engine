@@ -23,6 +23,7 @@ public static class Program
             "pose-graph-weapon" => PoseGraphWeaponScenarios.Run(),
             "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),
             "weapon-editor-model" => WeaponEditorModelScenarios.Run(),
+            "maps" => MapScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)
@@ -31,7 +32,7 @@ public static class Program
             return 2;
         }
         using var app = new ScenarioApp();
-        app.InitializeAndRun(standalone: false);
+        app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }
 

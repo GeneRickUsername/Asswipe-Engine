@@ -1,6 +1,6 @@
 using Arch.Core.Extensions;
-using Asswipe.Client.Components.Networking;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
@@ -17,12 +17,16 @@ public class ClientPacketConsumerSystem : EntitySystem
     [Dependency] private Core _core = default!;
     [Dependency] private NetworkEntityRegistry _net = default!;
 
+    private NetworkEntityReferences _references = null!;
+    /// <summary>Components that point at entities which haven't arrived: read again when one does.</summary>
+    private readonly Dictionary<(Entity Entity, Type Type), (byte[] Data, uint[] Missing)> _waiting = new();
+
     // Route execution to the PrePhysics phase in your SystemRegistry schedule
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
 
     public override void RegisterSystem()
     {
-        // Initialization if needed
+        _references = new NetworkEntityReferences(_net);
     }
 
     public override void Update(float deltaTime)
@@ -56,67 +60,45 @@ public class ClientPacketConsumerSystem : EntitySystem
                 HandleEntityDespawn(reader);
                 break;
 
+            case PacketType.ComponentRemoveSync:
+                HandleComponentRemoval(reader);
+                break;
+
             case PacketType.Message:
                 Core.NetworkMessageManager.InvokeHandler(null, reader);
                 break;
         }
     }
 
-    private readonly QueryDescription _localMapQuery = new QueryDescription().WithAll<LocalMapEntityComponent>();
-    private readonly List<Entity> _localMapEntities = new();
-
-    /// <summary>
-    /// A standalone client loads the map itself; a server replicates the same map entities under NetIds, which
-    /// <see cref="HandleEntitySpawn"/> can't match to the local ones. Keeping both put two copies of every map entity on
-    /// top of each other (two player meshes per spot, each running its own locomotion and IK toward the same targets).
-    /// Drop the local copies (children cascade via ParentCleanupSystem) once the server starts sending entities.
-    /// </summary>
-    private void DropLocalMapCopy()
-    {
-        _localMapEntities.Clear();
-        Core.World.Query(in _localMapQuery, (Entity entity) => _localMapEntities.Add(entity));
-        if (_localMapEntities.Count == 0) return;
-
-        foreach (var entity in _localMapEntities)
-        {
-            if (entity.IsAlive())
-                DespawnEntity(entity);
-        }
-
-        LogInfo($"Server is replicating the world; despawned {_localMapEntities.Count} entities from the local standalone map.");
-    }
-
     private void HandleEntitySpawn(NetDataReader reader)
     {
         ushort count = reader.GetUShort();
-        if (count > 0)
-            DropLocalMapCopy();
         LogInfo($"Processing {count} spawning entities...");
 
+        // 1. Every id comes first: create and register the new entities before reading components that may refer to them.
+        var entities = new (Entity Entity, uint NetId, bool Known)[count];
         for (int i = 0; i < count; i++)
         {
             uint netIdValue = reader.GetUInt();
             var netEntity = new NetEntity(netIdValue);
-
-            // 1. Already known (e.g. it left and re-entered view): refresh its components instead of dropping the payload.
             if (_net.TryGetEntity(netEntity, out Entity existingEntity) && existingEntity.IsAlive())
             {
-                ReadComponents(existingEntity, reader);
+                entities[i] = (existingEntity, netIdValue, true);
                 continue;
             }
 
-            // 2. Spawn a brand new entity in the client Arch world
             Entity localEntity = SpawnEntity();
-
-            // 3. Register it in the client's network registry
             _net.Register(localEntity, netEntity);
-
-            // 4. Attach NetworkId and ReplicatedTag components locally using Arch world APIs
             AddComponent(localEntity, new NetworkIdComponent { NetId = netEntity });
             AddComponent(localEntity, new ReplicatedTag());
+            entities[i] = (localEntity, netIdValue, false);
+        }
 
-            // 5. Read component count and deserialize attached components sent by the server
+        foreach (var (localEntity, netIdValue, known) in entities)
+        {
+            // 2. Deserialize the components sent by the server. One already known (it left and re-entered view) is refreshed.
             ushort componentCount = ReadComponents(localEntity, reader);
+            if (known) continue;
 
             // The rig's pole/camera are per-machine entities: the server's ids mean nothing here, so the client builds its own.
             if (localEntity.Has<CharacterRigComponent>())
@@ -129,10 +111,56 @@ public class ClientPacketConsumerSystem : EntitySystem
             EntityReplicated?.Invoke(localEntity, netIdValue);
             LogInfo($"Spawned Replicated Entity #{localEntity.Id} (NetId: {netIdValue}) with {componentCount} components.");
         }
+        ResolveWaiting();
     }
+
+    /// <summary>Reads a component onto the entity, and keeps its data while it points at something that isn't here yet.</summary>
+    private void Apply(Entity entity, Type type, NetDataReader reader)
+    {
+        int start = reader.Position;
+        _references.Missing.Clear();
+        EntityComponentHelper.DeserializeComponentDynamic(Core.World, entity, type, reader, _references);
+        if (_references.Missing.Count == 0) _waiting.Remove((entity, type));
+        else _waiting[(entity, type)] = (reader.RawData[start..reader.Position], _references.Missing.ToArray());
+    }
+
+    private void ResolveWaiting()
+    {
+        foreach (var (key, wait) in _waiting.ToArray())
+        {
+            if (!key.Entity.IsAlive()) _waiting.Remove(key);
+            else if (wait.Missing.Any(id => _net.TryGetEntity(new NetEntity(id), out _)) && !SkipsServer(key.Entity, key.Type))
+                Apply(key.Entity, key.Type, new NetDataReader(wait.Data));
+        }
+    }
+
+    private static bool SkipsServer(Entity entity, Type type) => entity.Has<PredictedLocallyComponent>() &&
+        (PredictedOwned.Contains(type) || type == typeof(FirearmComponent) || type == typeof(TransformComponent));
+
+    private void HandleComponentRemoval(NetDataReader reader)
+    {
+        ushort count = reader.GetUShort();
+        for (int i = 0; i < count; i++)
+        {
+            bool known = _net.TryGetEntity(new NetEntity(reader.GetUInt()), out var entity) && entity.IsAlive();
+            ushort types = reader.GetUShort();
+            for (int t = 0; t < types; t++)
+            {
+                if (ResolveType(reader.GetString()) is not { } type || !known) continue;
+                _waiting.Remove((entity, type));
+                if (EntityComponentHelper.HasComponentDynamic(entity, type)) RemoveDynamic(entity, type);
+            }
+        }
+    }
+
+    private void RemoveDynamic(Entity entity, Type type) =>
+        typeof(EntitySystem).GetMethod(nameof(RemoveComponent))!.MakeGenericMethod(type).Invoke(this, [entity]);
 
     /// <summary>Fired after a new replicated entity has all its components (the local player binds here).</summary>
     public event Action<Entity, uint>? EntityReplicated;
+
+    /// <summary>Before a replicated entity is removed because the server says so.</summary>
+    public event Action<Entity>? EntityLeaving;
 
     /// <summary>Simulation state the client predicts for its own character; the server's copy is not applied over it.</summary>
     private static readonly HashSet<Type> PredictedOwned = new()
@@ -188,18 +216,25 @@ public class ClientPacketConsumerSystem : EntitySystem
                 continue;
             }
 
+            // In a hand here, an item's transform is relative to that hand.
+            if (type == typeof(TransformComponent) && entity.Has<ItemPlacementComponent>() && entity.Has<ParentComponent>())
+            {
+                EntityComponentHelper.ReadComponentBoxed(type, reader);
+                continue;
+            }
+
             if (type == typeof(CharacterRigComponent) && entity.Has<CharacterRigComponent>())
             {
                 // Tuning may change, but keep this machine's own pole/camera entities.
                 var keep = entity.Get<CharacterRigComponent>();
-                EntityComponentHelper.DeserializeComponentDynamic(Core.World, entity, type, reader);
+                Apply(entity, type, reader);
                 ref var rig = ref entity.Get<CharacterRigComponent>();
                 rig.Pole = keep.Pole;
                 rig.Camera = keep.Camera;
                 continue;
             }
 
-            EntityComponentHelper.DeserializeComponentDynamic(Core.World, entity, type, reader);
+            Apply(entity, type, reader);
         }
         if (serverTransform is { } st)
             PredictedTransformReceived?.Invoke(entity, st);
@@ -249,6 +284,7 @@ public class ClientPacketConsumerSystem : EntitySystem
             {
                 if (localEntity.IsAlive())
                 {
+                    EntityLeaving?.Invoke(localEntity);
                     DespawnEntity(localEntity);
                 }
                 _net.Unregister(localEntity);

@@ -10,9 +10,9 @@ namespace Asswipe.Shared.Components.Skills;
 public struct SkillsComponent : IComponent
 {
     /// <summary>Mastery (0 to 100) by skill.</summary>
-    public Dictionary<ProtoId<SkillPrototype>, int> Skills { get; set; } = new();
+    public Dictionary<ProtoId<SkillPrototype>, int> Skills = new();
     /// <summary>Experience gathered by skill since its last improvement roll.</summary>
-    public Dictionary<ProtoId<SkillPrototype>, int> CurrentExperience { get; set; } = new();
+    public Dictionary<ProtoId<SkillPrototype>, int> CurrentExperience = new();
     public SkillsComponent() { }
 
     public readonly int MasteryOf(ProtoId<SkillPrototype> skill) => Skills != null && Skills.TryGetValue(skill, out var m) ? m : 0;

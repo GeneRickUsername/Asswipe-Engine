@@ -1,0 +1,93 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Engine;
+using Asswipe.Client.Engine.Actions;
+using Asswipe.Client.Systems.Maps;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Mesh;
+using Asswipe.Shared.Components.Player;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
+
+namespace Asswipe.Client.Systems.Machines;
+
+/// <summary>
+/// The local player's mouse at a machine: moves the cursor over the panel (a small box), hovers controls, and holds,
+/// drags and releases them with the attack button.
+/// </summary>
+public sealed class MachineCursorSystem : EntitySystem
+{
+    [Dependency] private MapBrushSystem _brushes = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+    public override int Order => -58;
+
+    private static readonly QueryDescription Controls = new QueryDescription().WithAll<MachineControlComponent>();
+    private static readonly Vector4 Idle = new(0.85f, 0.85f, 0.85f, 1f), Over = new(1f, 0.75f, 0.1f, 1f);
+    private Entity _marker = Entity.Null;
+
+    public override void Update(float deltaTime)
+    {
+        var player = LocalOperator.Find(Core.World);
+        Entity machine = player == Entity.Null ? Entity.Null : player.Get<MachineOperatorComponent>().Machine;
+        if (machine == Entity.Null || !machine.IsAlive() || !machine.Has<MachineComponent>() || !player.Has<CharacterRigComponent>())
+        {
+            ShowMarker(null, Idle);
+            return;
+        }
+
+        var t = machine.Get<TransformComponent>();
+        var m = machine.Get<MachineComponent>();
+        ref var op = ref player.Get<MachineOperatorComponent>();
+        // Alt frees the mouse (to leave), and menus take it: then nothing is held.
+        bool active = Input.CursorMode == EngineCursorMode.Raw && !Input.IsGameplayBlockedByUi;
+        if (active) op.Cursor = MachineCursor.Move(op.Cursor, Input.MouseDelta, MachineView.Panel(in t, in m).HalfSize);
+        Vector3 surface = MachineCursor.SurfacePoint(in t, in m, op.Cursor);
+        op.Hover = Pick(machine, in t, player.Get<CharacterRigComponent>().MachineCameraPosition, surface);
+
+        if (!active || !InputActions.IsDown(GameAction.Attack)) MachineCursor.Release(ref op);
+        else if (InputActions.IsPressed(GameAction.Attack) && op.Hover != Entity.Null)
+            MachineCursor.Begin(ref op, op.Hover, ref op.Hover.Get<MachineControlComponent>(), in t, in m);
+
+        if (op.Grab != Entity.Null && op.Grab.IsAlive())
+            MachineCursor.Drag(ref op, ref op.Grab.Get<MachineControlComponent>(), in t, in m);
+
+        ShowMarker(surface, op.Hover != Entity.Null || op.Grab != Entity.Null ? Over : Idle);
+    }
+
+    private Entity Pick(Entity machine, in TransformComponent t, Vector3 eye, Vector3 surface)
+    {
+        var transform = t;
+        Entity found = Entity.Null;
+        float best = float.PositiveInfinity;
+        Core.World.Query(in Controls, (Entity e) =>
+        {
+            var c = e.Get<MachineControlComponent>();
+            if (c.Machine != machine) return;
+            var grip = MachineControlGeometry.ToWorld(in transform, MachineControlGeometry.LocalHandle(in c, c.Value));
+            float miss = MachineCursor.Miss(eye, surface, grip, c.Radius);
+            if (miss < best) { best = miss; found = e; }
+        });
+        return found;
+    }
+
+    private void ShowMarker(Vector3? at, Vector4 color)
+    {
+        if (at == null && !SkeletonHierarchy.IsAlive(_marker)) return;
+        uint mesh = _brushes.CubeMesh(color);
+        if (mesh == 0) return;
+        if (!SkeletonHierarchy.IsAlive(_marker))
+        {
+            _marker = SpawnEntity();
+            AddComponent(_marker, new TransformComponent { Scale = Vector3.Zero });
+            AddComponent(_marker, new RenderMeshComponent { MeshId = mesh });
+        }
+        else _marker.Get<RenderMeshComponent>().MeshId = mesh;
+        ref var mt = ref _marker.Get<TransformComponent>();
+        if (at is { } p) mt.Position = p.ToDouble();
+        mt.Scale = at == null ? Vector3.Zero : new Vector3(0.014f);
+        mt.WorldMatrix = mt.LocalMatrix;
+    }
+}

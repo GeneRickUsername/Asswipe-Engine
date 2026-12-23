@@ -1,0 +1,97 @@
+using System.Collections;
+using Arch.Core;
+using Asswipe.Engine;
+using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Editor;
+using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Maps;
+using Asswipe.Shared.YAML;
+
+namespace Asswipe.IntegrationTests.Scenarios;
+
+/// <summary>Loads the Arena and works on a map in the Map Editor. Every check prints a RESULT line.</summary>
+public static class MapScenarios
+{
+    static T Sys<T>() where T : class => ScenarioApp.Sys<T>();
+
+    static List<MapEntityComponent> MapEntities()
+    {
+        var found = new List<MapEntityComponent>();
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<MapEntityComponent>(), (Entity e) => found.Add(e.Get<MapEntityComponent>()));
+        return found;
+    }
+
+    public static IEnumerator Run()
+    {
+        for (int i = 0; i < 5; i++) yield return null;
+        var sp = Sys<SinglePlayerSystem>();
+        bool playing = sp.Play("Arena");
+        Report.Check("load", playing, sp.LastError ?? "");
+        if (!playing) yield break;
+        for (int i = 0; i < 30; i++) yield return null;
+
+        var doc = Sys<MapSystem>().Current!;
+        var uids = MapEntities().Where(m => m.Uid != 0).Select(m => m.Uid).Order().ToList();
+        Report.Check("load.uids", uids.SequenceEqual(doc.Entities.Select(e => e.Uid).Order()), $"{uids.Count} of {doc.Entities.Count}");
+
+        bool lane = false, brush = false;
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<LaneTrackComponent>(), (Entity e) => { var l = e.Get<LaneTrackComponent>(); lane |= l.LaneCount == 3 && l.EndMin == LaneEndMode.Arena && l.PullSpeed > 0; });
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<MapBrushComponent, TransformComponent>(), (Entity e) => { var b = e.Get<MapBrushComponent>(); brush |= b.Size.X == 44f && b.Collide && e.Get<TransformComponent>().Position.Y == -0.25; });
+        Report.Check("load.overrides", lane && brush, $"lane {lane}, brush {brush}");
+
+        // Enemy spawn points placed their characters (uid 0), beside the player.
+        int foes = doc.Entities.Count(e => e.Proto == "EnemySpawn");
+        int characters = MapEntities().Count(m => m.Uid == 0);
+        Report.Check("init.foes", characters == foes + 1, $"{characters} characters for {foes} enemy spawns and the player");
+        sp.Leave();
+
+        bool shown = Sys<UiScreenSystem>().Show(MapEditorSystem.ScreenId);
+        Report.Check("editor", shown);
+        if (!shown) yield break;
+        for (int i = 0; i < 30; i++) yield return null;
+
+        var ed = Sys<MapEditorSystem>();
+        var proto = Sys<PrototypeManager>();
+        ed.LoadFile("Arena");
+        for (int i = 0; i < 10; i++) yield return null;
+        Report.Check("init.editor-none", MapEntities().Count > 0 && MapEntities().All(m => m.Uid != 0), $"{MapEntities().Count(m => m.Uid == 0)} characters in the editor");
+
+        ed.NewMap();
+        int before = ed.Document.Entities.Count;
+        ed.Handle("map:add-enemy");
+        int enemy = ed.SelectedUid;
+        ed.Handle("map:add-wall");
+        int wall = ed.SelectedUid;
+        Report.Check("editor.add", ed.Document.Entities.Count == before + 2 && ed.SelectedKind == MapObjectKind.Brush && wall == enemy + 1);
+
+        var entry = ed.Document.Find(wall)!;
+        bool stepped = ed.StepProperty("Size X", 1) && ed.StepProperty("Collide", 1);
+        var edited = proto.Get<MapBrushComponent>(entry);
+        Report.Check("editor.edit", stepped && edited.Size.X == 8f + ed.Grid && !edited.Collide && entry.GetOverride("MapBrush", "collide") as string == "false"
+                                    && entry.GetOverride("MapBrush", "visible") == null, $"size {edited.Size}, collide {edited.Collide}");
+
+        // Back to the prototype's value: the override goes away.
+        ed.StepProperty("Collide", 1);
+        Report.Check("editor.revert", entry.GetOverride("MapBrush", "collide") == null && proto.Get<MapBrushComponent>(entry).Collide);
+
+        const string id = "MapScenarioTemp";
+        bool saved = ed.Save(id);
+        Report.Check("save", saved, ed.StatusText);
+        if (!saved) yield break;
+        var expected = ed.Document.Entities.Select(e => e.Uid).Order().ToList();
+        int next = ed.Document.NextUid;
+        var reloaded = ed.LoadFile(id);
+        Report.Check("save.uids", reloaded && ed.Document.Entities.Select(e => e.Uid).Order().SequenceEqual(expected)
+                                  && ed.Document.Find(wall) is { } w && proto.Get<MapBrushComponent>(w).Size.X == edited.Size.X);
+        ed.Select(wall);
+        ed.Handle("map:delete");
+        ed.Handle("map:add-floor");
+        Report.Check("save.no-reuse", ed.SelectedUid == next && ed.SelectedUid > wall, $"new uid {ed.SelectedUid}, expected {next}");
+
+        foreach (string dir in new[] { MapFiles.EnsureDirectory(), MapFiles.SourceDirectory() })
+            File.Delete(Path.Combine(dir, id + ".yml"));
+    }
+}

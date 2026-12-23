@@ -1,0 +1,112 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Machines;
+
+namespace Asswipe.Shared.Machines;
+
+/// <summary>
+/// The operator's cursor: it slides over the machine's panel, picks the control seen under it, and while one is held
+/// turns cursor travel into the value the hand wants. Pure but for the control it holds.
+/// See machine-interaction/DESIGN.md section 8.
+/// </summary>
+public static class MachineCursor
+{
+    /// <summary>Panel metres per pixel of mouse travel.</summary>
+    public const float Sensitivity = 0.0012f;
+    /// <summary>A knob's angle is not read this close to its middle (m).</summary>
+    public const float KnobDeadZone = 0.012f;
+
+    /// <summary>Moves by a mouse delta in pixels (screen Y is down) and keeps the cursor on the panel.</summary>
+    public static Vector2 Move(Vector2 cursor, Vector2 mouse, Vector2 halfSize) =>
+        Vector2.Clamp(cursor + new Vector2(mouse.X, -mouse.Y) * Sensitivity, -halfSize, halfSize);
+
+    public static Vector3 SurfacePoint(in TransformComponent t, in MachineComponent m, Vector2 cursor)
+    {
+        var (anchor, _, right, up, _) = MachineView.Panel(in t, in m);
+        return anchor + right * cursor.X + up * cursor.Y;
+    }
+
+    /// <summary>
+    /// How near the line of sight (from the eye through the cursor) passes to a control's grip, or infinity when it
+    /// misses: what is picked is what the cursor is seen over, even for a lever standing proud of the panel.
+    /// </summary>
+    public static float Miss(Vector3 eye, Vector3 surface, Vector3 grip, float radius)
+    {
+        Vector3 ray = surface - eye;
+        if (ray.LengthSquared() < 1e-8f) return float.PositiveInfinity;
+        float miss = Vector3.Cross(Vector3.Normalize(ray), grip - eye).Length();
+        return miss <= radius ? miss : float.PositiveInfinity;
+    }
+
+    /// <summary>Takes hold of a control where the cursor is.</summary>
+    public static void Begin(ref MachineOperatorComponent op, Entity control, ref MachineControlComponent c, in TransformComponent t, in MachineComponent m)
+    {
+        op.Grab = control;
+        op.GrabCursor = op.Cursor;
+        op.GrabValue = c.Value;
+        op.GrabTurn = 0f;
+        op.GrabAngle = Angle(op.Cursor, PanelPoint(in t, in m, c.Pivot));
+        c.Grabbed = true;
+        // A button goes down as soon as it is taken; a switch flips to its other end.
+        c.Target = c.Kind switch
+        {
+            ControlKind.Button => c.Max,
+            ControlKind.Switch => c.Latching || c.Value < (c.Min + c.Max) * 0.5f ? c.Max : c.Min,
+            _ => c.Value,
+        };
+    }
+
+    /// <summary>Updates the held control's target from where the cursor is now.</summary>
+    public static void Drag(ref MachineOperatorComponent op, ref MachineControlComponent c, in TransformComponent t, in MachineComponent m)
+    {
+        if (c.Kind is ControlKind.Button or ControlKind.Switch) return;
+        var (_, normal, right, up, _) = MachineView.Panel(in t, in m);
+        Vector3 axis = Vector3.Normalize(Vector3.Transform(c.Axis, t.Rotation));
+        float facing = Vector3.Dot(axis, normal);
+
+        // A knob facing the player turns with the cursor's angle about it.
+        if (c.Kind == ControlKind.Rotary && MathF.Abs(facing) > 0.7f)
+        {
+            Vector2 pivot = PanelPoint(in t, in m, c.Pivot);
+            if (Vector2.Distance(op.Cursor, pivot) < KnobDeadZone) return;
+            float now = Angle(op.Cursor, pivot);
+            float step = now - op.GrabAngle;
+            step -= 360f * MathF.Round(step / 360f);
+            op.GrabAngle = now;
+            op.GrabTurn += step * MathF.Sign(facing);
+            c.Target = MachineJoint.Clamp(in c, op.GrabValue + op.GrabTurn);
+            // At a stop the turn does not wind up past it.
+            op.GrabTurn = c.Target - op.GrabValue;
+            return;
+        }
+
+        // Everything else follows the cursor along the way its grip travels across the panel.
+        float probe = MachineControlGeometry.Turns(c.Kind) ? 1f : 0.01f;
+        Vector3 from = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, op.GrabValue));
+        Vector3 to = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, op.GrabValue + probe));
+        Vector3 travel = (to - from) / probe;
+        var across = new Vector2(Vector3.Dot(travel, right), Vector3.Dot(travel, up));
+        float lengthSquared = across.LengthSquared();
+        if (lengthSquared < 1e-10f) return;
+        c.Target = MachineJoint.Clamp(in c, op.GrabValue + Vector2.Dot(op.Cursor - op.GrabCursor, across) / lengthSquared);
+    }
+
+    /// <summary>Lets go of whatever is held.</summary>
+    public static void Release(ref MachineOperatorComponent op)
+    {
+        if (op.Grab != Entity.Null && op.Grab.IsAlive() && op.Grab.Has<MachineControlComponent>())
+            op.Grab.Get<MachineControlComponent>().Grabbed = false;
+        op.Grab = Entity.Null;
+    }
+
+    /// <summary>A machine-space point in cursor coordinates.</summary>
+    public static Vector2 PanelPoint(in TransformComponent t, in MachineComponent m, Vector3 local)
+    {
+        var (anchor, _, right, up, _) = MachineView.Panel(in t, in m);
+        Vector3 d = MachineControlGeometry.ToWorld(in t, local) - anchor;
+        return new Vector2(Vector3.Dot(d, right), Vector3.Dot(d, up));
+    }
+
+    private static float Angle(Vector2 at, Vector2 about) => MathF.Atan2(at.Y - about.Y, at.X - about.X) * 180f / MathF.PI;
+}

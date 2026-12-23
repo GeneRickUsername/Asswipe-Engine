@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Asswipe.Shared.Events.Body;
+using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
 using Asswipe.Engine.Extensions;
@@ -71,6 +72,15 @@ public sealed class HitReactionSystem : EntitySystem
     // =========================================================================================================
     // Entry points
     // =========================================================================================================
+
+    /// <summary>A killed or dying body can't act (some deaths only mark the reaction, with no DeadComponent).</summary>
+    [Event]
+    public void OnCanAct(Entity<HitReactionComponent> ent, ref CanActEvent ev)
+    {
+        if (ev.Cancelled) return;
+        ref readonly var r = ref ent.Comp;
+        ev.Cancelled = r.Dead || r.Dying;
+    }
 
     [Event]
     public void OnCharacterHit(ref CharacterHitEvent ev) => React(ev);

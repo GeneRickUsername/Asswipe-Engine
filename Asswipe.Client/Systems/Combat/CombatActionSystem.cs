@@ -2,6 +2,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Combat;
+using Asswipe.Shared.Events.Body;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
@@ -107,8 +108,15 @@ public sealed class CombatActionSystem : EntitySystem
         a.Intent.SwapStep = 0;
         var cfg = Config(e);
 
-        if (_posture.Disabled(e))
+        // Off the floor (ragdolled, knocked down, dead) or unable to act (pain, a knockout): back to idle, no guard.
+        if (_posture.Disabled(e) || !ActRules.CanAct(e))
         {
+            if (a.State is CombatActionState.Windup or CombatActionState.Active)
+            {
+                CombatRules.EndChain(ref a);
+                _contact.Clear(e);
+                _sweep.ForgetTips(e);
+            }
             a.BlockedLockout = _dynamics.OnLine(e) ? 0f : cfg.OffLineLockout;
             a.Defense = AutoDefense.None; a.DefendWeight = a.DefendVelocity = 0f; a.DefendFrom = Entity.Null; a.DefendTimer = -1f;
             a.QueuedStart = false; a.GuardRaise = 0f; a.State = CombatActionState.Idle; a.DrawAmount = 0f;
@@ -152,7 +160,15 @@ public sealed class CombatActionSystem : EntitySystem
         bool pressing = intent.Attack || intent.Heavy;
         // Only from neutral: every pose of the graph is full body, so a guard that claimed a limb mid-move would override the strike's own animation.
         bool defendState = a.State == CombatActionState.Idle && !pressing;
-        _defense.StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, _blocks.BusyLimbs(a, weapon, e));
+        // Hands on something else (reaching for gear): no guard, no auto-defence.
+        bool mayGuard = ActRules.CanAct(e, ActKind.Guard);
+        if (mayGuard) _defense.StepDefense(e, ref a, dt, speed, defendState && weapon != null && !weapon.IsRanged, intent.Block, _blocks.BusyLimbs(a, weapon, e));
+        else
+        {
+            intent.Block = canGuard = false;
+            a.Defense = AutoDefense.None; a.DefendWeight = a.DefendVelocity = 0f; a.DefendFrom = Entity.Null; a.DefendTimer = -1f;
+            a.GuardRaise = 0f;
+        }
         bool wasBlocking = a.Blocking;
         a.Blocking = (intent.Block && canGuard) || (a.State == CombatActionState.Idle && CombatRules.DefenseBlocks(a));
         // The guard comes up over the guarding weapon's raise time (at agility) and only counts once it is up.

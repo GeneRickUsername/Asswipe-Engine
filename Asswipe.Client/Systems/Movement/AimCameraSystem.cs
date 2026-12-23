@@ -9,6 +9,7 @@ using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Movement;
 using Asswipe.Shared.Components;
 
@@ -135,6 +136,20 @@ public sealed class AimCameraSystem : EntitySystem
         InjectedLook = Vector2.Zero;
         aim.Aiming = InjectedAds ?? (inGame && InputActions.IsDown(GameAction.AimDownSights));
         HasCursorTarget = false;
+
+        // The operating camera is fitted to the screen's shape.
+        var screen = Input.FramebufferSize;
+        if (screen.X > 0 && screen.Y > 0) Player.Get<CharacterRigComponent>().ViewAspect = (float)screen.X / screen.Y;
+
+        // At a machine the mouse belongs to the panel: no look, no aim. It stays locked (Alt still frees it to leave).
+        if (MachineInteraction.Operating(Core.World, Player) != Entity.Null)
+        {
+            aim.Aiming = false;
+            var cursor = InputActions.IsDown(GameAction.Interact) ? EngineCursorMode.Normal : EngineCursorMode.Raw;
+            // Only on a change: setting the mode drops the frame's mouse movement.
+            if (inGame && Input.CursorMode != cursor) Input.SetCursorMode(cursor);
+            return;
+        }
 
         if (LaneMode)
         {

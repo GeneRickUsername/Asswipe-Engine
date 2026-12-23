@@ -2,8 +2,10 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Hands;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Hands;
+using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Hands;
+using Asswipe.Shared.Items;
 using Asswipe.Shared.Prototypes.Combat;
 
 namespace Asswipe.Client.Systems.Combat;
@@ -33,7 +35,7 @@ public sealed class WeaponGripSystem : EntitySystem
     {
         if (Proto.TryIndex<CombatWeaponPrototype>(id) is not { } weapon) return false;
         var item = SpawnEntity();
-        AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = WieldSystem.StartingAmmo(weapon) });
+        AddComponent(item, new WeaponItemComponent { Weapon = id, Ammo = ItemFactory.StartingAmmo(weapon) });
         if (_hands.Grip(owner, item, HandsSystem.SelectFree(owner, item))) return true;
         DespawnEntity(item);
         return false;
@@ -41,7 +43,8 @@ public sealed class WeaponGripSystem : EntitySystem
 
     public void Start(Entity owner)
     {
-        if (!owner.Has<StartingWeaponComponent>() || HandsSystem.All(owner).Length == 0) return;
+        // A server's bodies get their weapon from the server.
+        if (!owner.Has<StartingWeaponComponent>() || owner.Has<NetworkIdComponent>() || HandsSystem.All(owner).Length == 0) return;
         var id = owner.Get<StartingWeaponComponent>().Weapon;
         RemoveComponent<StartingWeaponComponent>(owner);
         Give(owner, id);
@@ -52,7 +55,7 @@ public sealed class WeaponGripSystem : EntitySystem
     {
         if (!ev.Item.Has<WeaponItemComponent>()) return;
         ref var item = ref ev.Item.Get<WeaponItemComponent>();
-        if (item.Ammo < 0) item.Ammo = WieldSystem.StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(item.Weapon));
+        if (item.Ammo < 0) item.Ammo = ItemFactory.StartingAmmo(Proto.TryIndex<CombatWeaponPrototype>(item.Weapon));
     }
 
     public static HolsterSlot? Destination(List<HolsterSlot> slots, CombatWeaponPrototype weapon, HolsterSlot? source)

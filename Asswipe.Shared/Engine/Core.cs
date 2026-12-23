@@ -66,8 +66,6 @@ public sealed class Core : EngineClass, IDisposable
         return PrototypeManager.SpawnFromPrototype(protoName, fieldOverrides);
     }
 
-    public Dictionary<int, Entity> SpawnMapFromFilePath(string filePath) => PrototypeManager.SpawnMapFromFilePath(filePath);
-
     public void TickUpdate(float deltaTime)
     {
         _elapsedTime += deltaTime;

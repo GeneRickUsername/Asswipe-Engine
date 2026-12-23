@@ -13,6 +13,15 @@ namespace Asswipe.Systems.Physics;
 /// </summary>
 public sealed partial class BepuPhysicsSystem
 {
+    private readonly Dictionary<StaticHandle, Entity> _staticOwners = new();
+
+    /// <summary>Records which entity a static collider belongs to, so a ray can tell what it hit.</summary>
+    public void SetStaticOwner(StaticHandle handle, Entity owner) => _staticOwners[handle] = owner;
+
+    /// <summary>The entity a static belongs to, or <see cref="Entity.Null"/>.</summary>
+    public Entity OwnerOf(CollidableReference collidable) =>
+        collidable.Mobility == CollidableMobility.Static && _staticOwners.TryGetValue(collidable.StaticHandle, out var owner) ? owner : Entity.Null;
+
     private struct ClosestHitHandler : IRayHitHandler
     {
         public bool IncludeKinematic;

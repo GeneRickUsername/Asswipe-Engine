@@ -4,6 +4,7 @@ using Asswipe.Client.Systems.Animation;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Animation;
+using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Animation;
 using Asswipe.Shared.Components.Body;
@@ -128,7 +129,7 @@ public sealed class ClinchSystem : EntitySystem
 
     private bool Able(Entity e)
     {
-        if (!SkeletonHierarchy.IsAlive(e) || e.Has<DeadComponent>()) return false;
+        if (!SkeletonHierarchy.IsAlive(e) || !ActRules.CanAct(e)) return false;
         var mode = e.Has<RagdollComponent>() ? e.Get<RagdollComponent>().Mode : RagdollMode.Animated;
         if (mode is RagdollMode.Active or RagdollMode.Limp) return false;
         var move = e.Get<CombatMovementComponent>();

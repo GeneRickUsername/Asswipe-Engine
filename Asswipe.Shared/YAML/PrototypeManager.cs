@@ -1,4 +1,5 @@
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -279,18 +280,5 @@ public sealed partial class PrototypeManager : EngineClass
             return (T)proto;
         }
         return null;
-    }
-
-    public Dictionary<int, Entity> SpawnMapFromFilePath(string mapFilePath)
-    {
-        if (!File.Exists(mapFilePath))
-        {
-            LogError($"Map file path not found: '{mapFilePath}'");
-            return new Dictionary<int, Entity>();
-        }
-
-        string rawYaml = File.ReadAllText(mapFilePath);
-        var mapLoader = new MapLoader(_world, this);
-        return mapLoader.LoadMapFromYaml(rawYaml);
     }
 }

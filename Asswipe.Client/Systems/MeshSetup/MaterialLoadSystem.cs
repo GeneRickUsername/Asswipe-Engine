@@ -1,3 +1,4 @@
+using Asswipe.Shared.Components.Graphics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components.Graphics;
 using Asswipe.Client.Graphics.Passes;
@@ -28,10 +29,10 @@ public sealed partial class MaterialLoadSystem : EntitySystem
             return;
 
         ref var matComp = ref ev.Entity.Get<MaterialComponent>();
-        if (matComp.ResourcePaths == null || matComp.ResourcePaths.Length == 0)
+        if (matComp.ResourcePaths == null || matComp.ResourcePaths.Count == 0)
         {
             // Surface-material-only components (Slots, no descriptor resources) need no descriptor set of their own.
-            if (matComp.Slots is { Length: > 0 })
+            if (matComp.Slots is { Count: > 0 })
                 return;
 
             LogError($"Material ResourcePaths are empty for entity {ev.Entity.Id}");
@@ -77,7 +78,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
     // Zero logic in Update - fully event-driven via Observer
     public override void Update(float deltaTime) { }
 
-    public unsafe DescriptorSet BuildDescriptorSetFromComponent(ProtoId<DescriptorSetPrototype> protoId, string[] resourcePaths, DescriptorSetLayout layout)
+    public unsafe DescriptorSet BuildDescriptorSetFromComponent(ProtoId<DescriptorSetPrototype> protoId, List<string> resourcePaths, DescriptorSetLayout layout)
     {
         // 1. Fetch the prototype schema dynamically
         if (!Proto._dataPrototypes.TryGetValue(typeof(DescriptorSetPrototype), out var dict) ||
@@ -108,7 +109,7 @@ public sealed partial class MaterialLoadSystem : EntitySystem
 
         int validWrites = 0;
 
-        for (int i = 0; i < count && i < resourcePaths.Length; i++)
+        for (int i = 0; i < count && i < resourcePaths.Count; i++)
         {
             var bindingConfig = bindings[i];
             string path = resourcePaths[i];

@@ -78,6 +78,7 @@ public sealed class MapBrushSystem : EntitySystem
             b.Static = _bepu.AddStaticBox(t.Position.ToFloat(), t.Rotation, Vector3.Max(brush.Size, new Vector3(0.01f)));
             b.HasStatic = true;
             _statics[e] = b.Static;
+            _bepu.SetStaticOwner(b.Static, e);
         }
 
         ref var tr = ref e.Get<TransformComponent>();

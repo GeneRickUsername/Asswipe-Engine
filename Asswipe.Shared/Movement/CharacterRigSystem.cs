@@ -2,10 +2,13 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Audio;
 using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Player;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Physics;
 
 namespace Asswipe.Shared.Movement;
@@ -20,6 +23,8 @@ namespace Asswipe.Shared.Movement;
 /// <see cref="AimComponent"/> only, so tank-control turning and mouse look never fight.</item>
 /// <item>Places the camera at the pole end over the shoulder, pulled in by a world ray so it doesn't clip into walls,
 /// and blends to the shorter, tighter ADS boom while <see cref="AimComponent.Aiming"/>.</item>
+/// <item>While the character operates a machine, eases the camera to frame its panel over the shoulder, and back
+/// when they stop (<see cref="MachineView"/>).</item>
 /// <item>Traces the aim from the camera through the crosshair, then builds the shot ray from the weapon shoulder to that
 /// target (<see cref="AimComponent.Origin"/>/<see cref="AimComponent.Direction"/>), which is what weapons fire along.</item>
 /// </list>
@@ -72,6 +77,7 @@ public sealed class CharacterRigSystem : EntitySystem
             rig.Camera = SpawnEntity();
             AddComponent(rig.Camera, new TransformComponent());
             AddComponent(rig.Camera, new RigCameraComponent { Owner = e });
+            AddComponent(rig.Camera, new SpeakerComponent { Voice = e });
             AddComponent(rig.Camera, new CameraComponent { FieldOfView = rig.FieldOfView, NearClip = 0.05f, FarClip = 10000f, IsActive = false });
         }
         // Structural changes above moved e's archetype? No (only new entities), but re-fetch to be safe.
@@ -175,13 +181,18 @@ public sealed class CharacterRigSystem : EntitySystem
         rig.Pole.Get<RigPoleComponent>().Length = length;
 
         // Camera looks along -Z, so turn the aim rotation half way round.
+        Quaternion camRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI), rot));
+        float fov = rig.FieldOfView + (rig.AdsFieldOfView - rig.FieldOfView) * aim.Zoom;
+        // Only what is shown moves to a machine's panel; the aim below still traces from the normal camera position.
+        Vector3 shown = cam;
+        BlendToMachine(e, ref rig, pivot, up, dt, ref shown, ref camRot, ref fov);
         ref var ct = ref rig.Camera.Get<TransformComponent>();
-        ct.Position = cam.ToDouble();
-        ct.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI), rot));
+        ct.Position = shown.ToDouble();
+        ct.Rotation = camRot;
         ct.Scale = Vector3.One;
         ct.WorldMatrix = ct.LocalMatrix;
         if (rig.Camera.Has<CameraComponent>())
-            rig.Camera.Get<CameraComponent>().FieldOfView = rig.FieldOfView + (rig.AdsFieldOfView - rig.FieldOfView) * aim.Zoom;
+            rig.Camera.Get<CameraComponent>().FieldOfView = fov;
 
         // Aim trace: from the camera through the crosshair; the shot leaves the shoulder toward that point.
         aim.LookDirection = fwd;
@@ -202,6 +213,31 @@ public sealed class CharacterRigSystem : EntitySystem
         aim.TargetDistance = toTarget.Length();
         // A target closer than the shoulder-to-camera gap (hugging a wall) would point the shot backwards: use the look ray.
         aim.Direction = aim.TargetDistance > 0.5f && Vector3.Dot(toTarget, fwd) > 0f ? toTarget / aim.TargetDistance : fwd;
+    }
+
+    /// <summary>Seconds to ease into and out of a machine's framing.</summary>
+    public const float MachineBlendIn = 0.35f, MachineBlendOut = 0.25f;
+
+    private void BlendToMachine(Entity e, ref CharacterRigComponent rig, Vector3 pivot, Vector3 up, float dt,
+        ref Vector3 cam, ref Quaternion rot, ref float fov)
+    {
+        var machine = MachineInteraction.Operating(Core.World, e);
+        bool operating = SkeletonHierarchy.IsAlive(machine) && machine.Has<MachineComponent>() && machine.Has<TransformComponent>();
+        if (operating)
+        {
+            var view = MachineView.Frame(machine.Get<TransformComponent>(), machine.Get<MachineComponent>(), pivot, up,
+                rig.ViewAspect, Core.WorldQuery);
+            rig.MachineCameraPosition = view.Position;
+            rig.MachineCameraRotation = view.Rotation;
+            rig.MachineCameraFov = view.FieldOfView;
+        }
+        rig.MachineBlend = Movement.LaneMath.MoveTowards(rig.MachineBlend, operating ? 1f : 0f,
+            dt / (operating ? MachineBlendIn : MachineBlendOut));
+        if (rig.MachineBlend <= 0f) return;
+        float w = rig.MachineBlend * rig.MachineBlend * (3f - 2f * rig.MachineBlend);
+        cam = Vector3.Lerp(cam, rig.MachineCameraPosition, w);
+        rot = Quaternion.Slerp(rot, rig.MachineCameraRotation, w);
+        fov += (rig.MachineCameraFov - fov) * w;
     }
 
     [Event]

@@ -85,10 +85,4 @@ public sealed class WieldSystem : EntitySystem
     [Dependency] private WeaponGripSystem _grips = default!;
 
     public bool TryPickUp(Entity e, Entity item) => _reach.Grab(e, item);
-
-    /// <summary>Magazine / bow quiver size fallbacks when the weapon prototype names no count.</summary>
-    public const int DefaultBowAmmo = 20, DefaultAmmo = 1;
-    public static int StartingAmmo(CombatWeaponPrototype? w) =>
-        w == null ? 0 : w.Kind == WeaponKind.Firearm ? w.MagazineSize : w.Count > 0 ? w.Count : w.Kind == WeaponKind.Bow ? DefaultBowAmmo : DefaultAmmo;
-
 }

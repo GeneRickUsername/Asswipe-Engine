@@ -1,0 +1,180 @@
+using System.Numerics;
+using Asswipe.Shared.Prototypes.Audio;
+
+namespace Asswipe.Client.Audio.Acoustics;
+
+/// <summary>
+/// Rays sent out from the listener in every direction and bounced around the world, a few per frame. A path works the same
+/// both ways, so everything they touch is somewhere sound can come from: every sound in the scene shares these bounces and
+/// only has to ask which of them it can see (<see cref="AcousticSolver"/>). They also give the reverb time and the flat
+/// surfaces that make distinct echoes.
+/// </summary>
+public sealed class ListenerFan
+{
+    /// <summary>One surface point sound can arrive by.</summary>
+    public struct Bounce
+    {
+        public Vector3 Position, Normal;
+        /// <summary>The way the listener hears it from: the first leg's direction.</summary>
+        public Vector3 Arrival;
+        /// <summary>Energy kept over every bounce so far, this one included.</summary>
+        public Vector3 Throughput;
+        /// <summary>Metres from the listener along the path.</summary>
+        public float Travelled;
+        public float Scattering;
+    }
+
+    /// <summary>Metres a ray starts off the surface it left.</summary>
+    public const float Lift = 0.01f;
+    private const float SameNormal = 0.995f, SamePlane = 0.1f;
+    private const float GoldenAngle = 2.3999632f;
+
+    private struct RayStats
+    {
+        public float Length;
+        public bool Escaped;
+        public Vector3 Reflectance;
+    }
+
+    private readonly AcousticsPrototype _settings;
+    private readonly Random _random;
+    private readonly Bounce[] _bounces;
+    private readonly int[] _counts;
+    private readonly RayStats[] _stats;
+    private readonly List<ReflectionPlane> _planes = new();
+    private Vector3 _last;
+    private bool _traced;
+    private int _next, _lap, _planeId;
+
+    public int RayCount { get; }
+    public int MaxBounces { get; }
+    /// <summary>Flat surfaces in view, largest first.</summary>
+    public IReadOnlyList<ReflectionPlane> Planes => _planes;
+    public RoomEstimate Room { get; private set; }
+
+    public ListenerFan(AcousticsPrototype settings, int seed = 1)
+    {
+        _settings = settings;
+        _random = new Random(seed);
+        RayCount = Math.Max(8, settings.FanRays);
+        MaxBounces = Math.Max(1, settings.MaxBounces);
+        _bounces = new Bounce[RayCount * MaxBounces];
+        _counts = new int[RayCount];
+        _stats = new RayStats[RayCount];
+    }
+
+    public ReadOnlySpan<Bounce> BouncesOf(int ray) => _bounces.AsSpan(ray * MaxBounces, _counts[ray]);
+
+    /// <summary>Forgets the world (another map).</summary>
+    public void Reset() => _traced = false;
+
+    /// <summary>Refreshes the next few rays, or all of them the first time and after a jump.</summary>
+    public void Update(IAcousticScene scene, Vector3 listener)
+    {
+        int rays = Math.Clamp(_settings.RaysPerFrame, 1, RayCount);
+        if (!_traced || Vector3.Distance(listener, _last) > _settings.TeleportDistance)
+        {
+            _planes.Clear();
+            Array.Clear(_counts);
+            _next = 0;
+            _traced = true;
+            rays = RayCount;
+        }
+        _last = listener;
+        for (int i = 0; i < rays; i++)
+        {
+            TraceRay(scene, listener, _next);
+            if (++_next < RayCount) continue;
+            _next = 0;
+            EndLap();
+        }
+        Room = EstimateRoom();
+    }
+
+    /// <summary>Directions spread evenly over the sphere; each lap turns them so the gaps get looked into too.</summary>
+    private Vector3 DirectionOf(int ray)
+    {
+        float y = 1f - 2f * (ray + 0.5f) / RayCount;
+        float around = GoldenAngle * ray + _lap;
+        float r = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
+        return new Vector3(r * MathF.Cos(around), y, r * MathF.Sin(around));
+    }
+
+    private void TraceRay(IAcousticScene scene, Vector3 origin, int ray)
+    {
+        Vector3 arrival = DirectionOf(ray), direction = arrival, throughput = Vector3.One;
+        var stats = new RayStats();
+        int count = 0;
+        while (count < MaxBounces)
+        {
+            if (!scene.Trace(origin, direction, _settings.MaxRayLength, out var hit))
+            {
+                stats.Escaped = true;
+                break;
+            }
+            Vector3 point = origin + direction * hit.Distance;
+            stats.Length += hit.Distance;
+            stats.Reflectance += hit.Material.Reflectance;
+            throughput *= hit.Material.Reflectance;
+            _bounces[ray * MaxBounces + count] = new Bounce
+            {
+                Position = point,
+                Normal = hit.Normal,
+                Arrival = arrival,
+                Throughput = throughput,
+                Travelled = stats.Length,
+                Scattering = Math.Clamp(hit.Material.Scattering, 0f, 1f),
+            };
+            if (count == 0) SeePlane(point, hit.Normal);
+            count++;
+            direction = _random.NextSingle() < hit.Material.Scattering ? Scatter(hit.Normal) : Vector3.Normalize(Vector3.Reflect(direction, hit.Normal));
+            origin = point + hit.Normal * Lift;
+        }
+        _counts[ray] = count;
+        _stats[ray] = stats;
+    }
+
+    /// <summary>A direction off a rough surface, likelier the closer it is to the normal (Lambert).</summary>
+    private Vector3 Scatter(Vector3 normal)
+    {
+        float y = 1f - 2f * _random.NextSingle(), around = MathF.Tau * _random.NextSingle();
+        float r = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
+        Vector3 d = normal + new Vector3(r * MathF.Cos(around), y, r * MathF.Sin(around));
+        return d.LengthSquared() > 1e-6f ? Vector3.Normalize(d) : normal;
+    }
+
+    private void SeePlane(Vector3 point, Vector3 normal)
+    {
+        foreach (var plane in _planes)
+        {
+            if (Vector3.Dot(plane.Normal, normal) < SameNormal || MathF.Abs(plane.Side(point)) > SamePlane) continue;
+            plane.Weight++;
+            plane.LastLap = _lap;
+            return;
+        }
+        _planes.Add(new ReflectionPlane { Id = ++_planeId, Point = point, Normal = normal, Weight = 1f, LastLap = _lap });
+    }
+
+    private void EndLap()
+    {
+        _planes.RemoveAll(p => p.LastLap < _lap - 1);
+        _planes.Sort((a, b) => b.Weight.CompareTo(a.Weight));
+        foreach (var plane in _planes) plane.Weight *= 0.5f;
+        _lap++;
+    }
+
+    private RoomEstimate EstimateRoom()
+    {
+        float length = 0f;
+        int hits = 0, escapes = 0;
+        Vector3 reflectance = Vector3.Zero;
+        for (int ray = 0; ray < RayCount; ray++)
+        {
+            length += _stats[ray].Length;
+            hits += _counts[ray];
+            reflectance += _stats[ray].Reflectance;
+            if (_stats[ray].Escaped) escapes++;
+        }
+        return RoomEstimate.From(length, hits, escapes, reflectance, escapes / (float)RayCount, _settings);
+    }
+}

@@ -12,5 +12,5 @@
   - type: InventoryGrid
     width: 4
     height: 4
-    openSize: Small
+    openSeconds: 1
     isOpen: false

@@ -1,0 +1,294 @@
+# Held items for working on machine boards: tools, and loose parts (BoardToolSystem). Spawn them from the spawn menu.
+- type: entity
+  id: BoardSolderIron
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.03, 0.03, 0.14]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.7, 0.7, 0.72]
+      colorB: [0.56, 0.56, 0.58]
+      colorC: [0.42, 0.42, 0.43]
+  - type: Item
+    size: Small
+  - type: BoardTool
+    tool: Solder
+
+- type: entity
+  id: BoardCutter
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.03, 0.03, 0.14]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.8, 0.1, 0.1]
+      colorB: [0.64, 0.08, 0.08]
+      colorC: [0.48, 0.06, 0.06]
+  - type: Item
+    size: Small
+  - type: BoardTool
+    tool: Cutter
+
+- type: entity
+  id: BoardPulser
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.03, 0.03, 0.14]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.9, 0.8, 0.1]
+      colorB: [0.72, 0.64, 0.08]
+      colorC: [0.54, 0.48, 0.06]
+  - type: Item
+    size: Small
+  - type: BoardTool
+    tool: Pulser
+
+- type: entity
+  id: BoardSource
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Source
+    value: 1.2
+
+- type: entity
+  id: BoardAmplifier
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Amplifier
+    value: 2.0
+
+- type: entity
+  id: BoardAttenuator
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Attenuator
+    value: 2.0
+
+- type: entity
+  id: BoardWindow
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Window
+    min: 0.5
+    max: 5.0
+
+- type: entity
+  id: BoardClamp
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.85, 0.45, 0.05]
+      colorB: [0.68, 0.36, 0.04]
+      colorC: [0.51, 0.27, 0.03]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Clamp
+    max: 5.0
+
+- type: entity
+  id: BoardNot
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Not
+
+- type: entity
+  id: BoardAnd
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: And
+
+- type: entity
+  id: BoardOr
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Or
+
+- type: entity
+  id: BoardComparator
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.1, 0.25, 0.8]
+      colorB: [0.08, 0.20, 0.64]
+      colorC: [0.06, 0.15, 0.48]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Comparator
+    value: 1.0
+
+- type: entity
+  id: BoardLatch
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.45, 0.15, 0.6]
+      colorB: [0.36, 0.12, 0.48]
+      colorC: [0.27, 0.09, 0.36]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Latch
+
+- type: entity
+  id: BoardActuator
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.75, 0.05, 0.05]
+      colorB: [0.60, 0.04, 0.04]
+      colorC: [0.45, 0.03, 0.03]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Actuator
+    id: vend
+
+- type: entity
+  id: BoardPulse
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [0.07, 0.02, 0.05]
+  - type: LoadMesh
+    meshPath: "Assets/Models/cube.obj"
+  - type: Material
+    slots:
+    - type: Plastic
+      colorA: [0.45, 0.15, 0.6]
+      colorB: [0.36, 0.12, 0.48]
+      colorC: [0.27, 0.09, 0.36]
+  - type: Item
+    size: Small
+  - type: BoardPartItem
+    kind: Pulse
+

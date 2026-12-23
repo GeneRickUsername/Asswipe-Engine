@@ -8,6 +8,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Skills;
+using Asswipe.Shared.Events.Body;
 using Silk.NET.Maths;
 using System.Collections;
 using System.Globalization;
@@ -209,6 +210,7 @@ public static class SwordBeltScenarios
         bool located = attached.Locate(source, sword, out var pos);
         var aim = picker.Resolve(player, pos + new Vector3D<double>(0, 2, 0), -Vector3.UnitY, true);
         bool started = HandReachSystem.Busy(player) && player.Get<HandReachComponent>().Duration == 1f;
+        Report.Check("reach.no-guard", !ActRules.CanAct(player, ActKind.Guard) && ActRules.CanAct(player), "reaching stops the guard, not the body");
         for (int i = 0; i < 180 && HandReachSystem.Busy(player); i++) yield return null;
         Report.Check("belt.click", located && started && weapons.Held == sword && socket.Storage.Item == Entity.Null &&
             !OwnContest(), $"located {located}, started {started}, held {weapons.Held == sword}, {aim}");
@@ -257,8 +259,8 @@ public static class SwordBeltScenarios
         thief.Get<CombatActionComponent>().Random = expected;
         bool won = SkillRules.Opposed(ref expected, 37, 24, out int pick, out int observe);
         bool attempted = reach.Grab(thief, otherSword, otherSource);
-        attempted &= thief.Get<HandReachComponent>().Duration == 3f;
-        reach.Update(2f);
+        attempted &= thief.Get<HandReachComponent>().Duration == 2f;
+        reach.Update(1f);
         reach.Update(0.1f);
         attempted &= numbers.Popped == beforeCancel && otherSlot.Storage.Item == otherSword;
         reach.Update(1f);
@@ -281,8 +283,8 @@ public static class SwordBeltScenarios
                 thief.Get<CombatActionComponent>().Random = new SharedRandom(seed);
                 if (!reach.Grab(thief, sword, grip)) return false;
                 int popped = numbers.Popped;
-                if (thief.Get<HandReachComponent>().Duration != 3f) return false;
-                reach.Update(3f);
+                if (thief.Get<HandReachComponent>().Duration != 2f) return false;
+                reach.Update(2f);
                 if (numbers.Popped != popped || weapons.Held != sword) return false;
                 reach.Update(0.01f);
                 reach.Update(0.4f);

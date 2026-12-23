@@ -27,11 +27,15 @@ public sealed class SwordBeltTests : IClassFixture<SwordBeltRun>
     [Fact] public void SwitchBetweenEmptyHands() => _run.Assert("hands.empty-switch");
     [Fact] public void SwordGuardMirrorsOverHalfASecond() => _run.Assert("guard.left-blend");
     [Fact] public void TransferSwordToLeftHand() => _run.Assert("hands.transfer");
+<<<<<<< HEAD
     [Fact] public void HelmetRoundTrip() => _run.Assert("wear.Head");
     [Fact] public void BreastplateRoundTrip() => _run.Assert("wear.Chest");
     [Fact] public void ReequipAtWaist() => _run.Assert("wear.reequip");
     [Fact] public void ClickWithOccupiedHand() => _run.Assert("item.use");
     [Fact] public void RestoredScabbardStoresWeapon() => _run.Assert("item.stow");
+=======
+    [Fact] public void ReachingStopsGuarding() => _run.Assert("reach.no-guard");
+>>>>>>> f612d509335bbd1d3fa475b9639f6c3bffbde40a
     [Fact] public void RemoveEmptyBelt() => _run.Assert("wear.belt");
     [Fact] public void BagGridSurvivesRemoval() => _run.Assert("bag.grid");
     [Fact] public void OpenAndRemoveBag() => _run.Assert("wear.bag");

@@ -2,6 +2,7 @@
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Networking;
 using Asswipe.Shared.Components.Planet;
 using Asswipe.Shared.Engine;
@@ -22,6 +23,8 @@ public sealed class ServerPvsSystem : EntitySystem
 
     private const float PvsViewRadius = 5000.0f; // 5km visibility radius
     private readonly NetDataWriter _writer = new();
+    private NetworkEntityReferences _references = null!;
+    private static readonly HashSet<Type> Replicated = EntityComponentHelper.GetReplicatedComponentTypes().ToHashSet();
 
     // Map to your Core execution phase (PrePhysics)
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
@@ -29,6 +32,7 @@ public sealed class ServerPvsSystem : EntitySystem
     public override void RegisterSystem()
     {
         // Arch queries are declarative and evaluated dynamically via world.Query
+        _references = new NetworkEntityReferences(Core.NetworkEntityRegistry);
     }
 
     public override void Update(float deltaTime)
@@ -36,16 +40,14 @@ public sealed class ServerPvsSystem : EntitySystem
         foreach (var session in _net.ActiveSessions)
         {
             var camEnt = GetEntity(session.CameraEntity);
-            if (!camEnt.IsAlive())
-                continue;
-
-            // Arch: entity.Get<T>() returns a direct reference
-            ref var camTransform = ref camEnt.Get<TransformComponent>();
-            Vector3 camPos = camTransform.Position.ToFloat();
+            // A ghost's last body may be gone; the ghost itself is only on its client, and must keep getting the world.
+            Vector3 camPos = camEnt.IsAlive() ? camEnt.Get<TransformComponent>().Position.ToFloat() : Vector3.Zero;
 
             HashSet<uint> currentTickVisible = new();
             List<Entity> enteringEntities = new();
             List<Entity> updatingEntities = new();
+            List<Entity> stayingEntities = new();
+            bool seesGhosts = GhostSight.Sees(session);
 
             // 1. Evaluate PVS Range for all replicated entities using Arch world.Query
             Core.World.Query(in _pvsQueryDesc, (Entity e, ref TransformComponent transform, ref NetworkIdComponent netId) =>
@@ -55,6 +57,7 @@ public sealed class ServerPvsSystem : EntitySystem
 
                 if (Vector3.DistanceSquared(camPos, entPos) > (PvsViewRadius * PvsViewRadius) && !global)
                     return;
+                if (!GhostSight.Visible(e, session.GhostEntity, seesGhosts)) return;
 
                 uint id = netId.NetId.Id;
                 currentTickVisible.Add(id);
@@ -66,6 +69,7 @@ public sealed class ServerPvsSystem : EntitySystem
                 }
                 else
                 {
+                    stayingEntities.Add(e);
                     // STAYED IN VIEW: Check if any component on this entity was marked dirty this tick
                     if (HasAnyDirtyComponent(e))
                     {
@@ -93,17 +97,14 @@ public sealed class ServerPvsSystem : EntitySystem
                 _writer.Put((byte)PacketType.EntitySpawnSync);
                 _writer.Put((ushort)enteringEntities.Count);
 
-                foreach (var entity in enteringEntities)
-                {
-                    ref readonly var netId = ref entity.Get<NetworkIdComponent>();
-                    _writer.Put(netId.NetId.Id);
-
-                    // Serialize ALL components attached to this entity
-                    SerializeAllComponents(entity, _writer);
-                }
+                // Every id first, so the entities can refer to each other whatever their order.
+                foreach (var entity in enteringEntities) _writer.Put(entity.Get<NetworkIdComponent>().NetId.Id);
+                foreach (var entity in enteringEntities) SerializeAllComponents(entity, _writer);
 
                 session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.ReliableOrdered);
             }
+
+            SendReliableChanges(session, stayingEntities, enteringEntities);
 
             // B. Stayed in View & Modified (Incremental Component Updates). Unreliable packets can't be fragmented by
             //    LiteNetLib, so split the update into as many packets as it takes to stay under the MTU.
@@ -138,6 +139,48 @@ public sealed class ServerPvsSystem : EntitySystem
     }
 
     private readonly NetDataWriter _entityWriter = new();
+
+    /// <summary>Changes that happen once: components taken off, and ones marked with DirtyReliable (or just added). Items whose
+    /// holder just came into view have their place sent again, since the client had no one to give them to.</summary>
+    private void SendReliableChanges(ClientSession session, List<Entity> entities, List<Entity> entering)
+    {
+        var holders = entering.ToHashSet();
+        bool Rejoined(Entity e) => holders.Count > 0 && e.Has<ItemPlacementComponent>() && holders.Contains(e.Get<ItemPlacementComponent>().Holder);
+
+        var removed = entities.Where(e => _dirty.RemovedOf(e).Any(Replicated.Contains)).ToList();
+        if (removed.Count > 0)
+        {
+            _writer.Reset();
+            _writer.Put((byte)PacketType.ComponentRemoveSync);
+            _writer.Put((ushort)removed.Count);
+            foreach (var entity in removed)
+            {
+                var types = _dirty.RemovedOf(entity).Where(Replicated.Contains).ToList();
+                _writer.Put(entity.Get<NetworkIdComponent>().NetId.Id);
+                _writer.Put((ushort)types.Count);
+                foreach (var type in types) _writer.Put(type.FullName ?? string.Empty);
+            }
+            session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.ReliableOrdered);
+        }
+
+        var changed = entities.Where(e => _dirty.ReliableOf(e).Any(Replicated.Contains) || Rejoined(e)).ToList();
+        if (changed.Count == 0) return;
+        _writer.Reset();
+        _writer.Put((byte)PacketType.WorldStateSync);
+        _writer.Put((ushort)changed.Count);
+        foreach (var entity in changed)
+        {
+            _writer.Put(entity.Get<NetworkIdComponent>().NetId.Id);
+            var types = (Rejoined(entity) ? _dirty.ReliableOf(entity).Union([typeof(ItemPlacementComponent)]) : _dirty.ReliableOf(entity)).Where(t => Replicated.Contains(t) && EntityComponentHelper.HasComponentDynamic(entity, t)).ToList();
+            _writer.Put((ushort)types.Count);
+            foreach (var type in types)
+            {
+                _writer.Put(type.FullName ?? string.Empty);
+                EntityComponentHelper.SerializeComponentDynamic(entity, type, _writer, _references);
+            }
+        }
+        session.Peer.Send(_writer, channelNumber: 0, DeliveryMethod.ReliableOrdered);
+    }
 
     private void SendWorldState(ClientSession session, List<Entity> entities)
     {
@@ -223,7 +266,7 @@ public sealed class ServerPvsSystem : EntitySystem
             if (EntityComponentHelper.HasComponentDynamic(entity, compType))
             {
                 writer.Put(compType.FullName ?? string.Empty);
-                EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer);
+                EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer, _references);
             }
         }
     }
@@ -249,7 +292,7 @@ public sealed class ServerPvsSystem : EntitySystem
             if (_dirty.IsDirty(entity, compType) && EntityComponentHelper.HasComponentDynamic(entity, compType))
             {
                 writer.Put(compType.FullName ?? string.Empty);
-                EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer);
+                EntityComponentHelper.SerializeComponentDynamic(entity, compType, writer, _references);
             }
         }
     }
