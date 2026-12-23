@@ -36,7 +36,7 @@ public sealed class GraphicsSettings
     [
         new("reflections", "Reflections", s => s.Reflections, (s, on) => s.Reflections = on),
         new("halos", "Halos around lamps", s => s.LampHalos, (s, on) => s.LampHalos = on),
-        new("bloom", "Bloom", s => s.Bloom, (s, on) => s.Bloom = on),
+        new("bloom", "Bloom and glare of lights", s => s.Bloom, (s, on) => s.Bloom = on),
         new("flares", "Lens flares and dirt", s => s.LensFlares, (s, on) => s.LensFlares = on),
         new("focus", "Depth of field", s => s.DepthOfField, (s, on) => s.DepthOfField = on),
         new("heat", "Heat distortion", s => s.HeatHaze, (s, on) => s.HeatHaze = on),

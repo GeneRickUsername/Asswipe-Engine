@@ -30,3 +30,15 @@ public sealed class EffectRun
 {
     public readonly ScenarioRun Run = new("effects", ScenarioRun.Timeout(4));
 }
+
+/// <summary>What the lens makes of lights.</summary>
+public sealed class GlareTests(GlareRun fixture) : IClassFixture<GlareRun>
+{
+    [Fact] public void ALampHasAGlowAndAStreak() => fixture.Run.Assert("shines");
+    [Fact] public void NotFromBehindSomething() => fixture.Run.Assert("hidden");
+}
+
+public sealed class GlareRun
+{
+    public readonly ScenarioRun Run = new("glare", ScenarioRun.Timeout(3));
+}
