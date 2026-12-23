@@ -10,7 +10,7 @@ using Asswipe.Shared.YAML;
 namespace Asswipe.Client.Systems.Audio;
 
 /// <summary>
-/// Steps and landings, sounding like whatever is underfoot. A foot lands each time the walk cycle passes 0 or a half, which
+/// Steps and landings, on the ground or running on a wall, sounding like whatever is underfoot. A foot lands each time the walk cycle passes 0 or a half, which
 /// is where ProceduralLocomotionSystem plants them. PostPhysics / 49: once this frame's stride is known, before SoundSystem.
 /// </summary>
 public sealed class FootstepSoundSystem : EntitySystem
@@ -28,12 +28,18 @@ public sealed class FootstepSoundSystem : EntitySystem
     private struct Stride
     {
         public float Phase, Fall;
-        public bool Grounded;
+        public bool Grounded, OnWall;
     }
 
     private static readonly QueryDescription Walkers = new QueryDescription().WithAll<ProceduralLocomotionComponent, CombatMovementComponent, TransformComponent>();
     private readonly Dictionary<Entity, Stride> _strides = new();
-    private readonly List<(Entity Walker, float Volume, bool Landed)> _steps = new();
+    private readonly List<(Entity Walker, float Volume, bool Landed, Vector3 Wall)> _steps = new();
+
+    /// <summary>Steps heard since the start on a wall (tests).</summary>
+    public int WallSteps { get; private set; }
+
+    /// <summary>Height above the feet (m) a wall is looked for from, and how far.</summary>
+    private const float WallProbeHeight = 0.8f, WallProbeLength = 1.5f;
 
     public override void Update(float deltaTime)
     {
@@ -42,29 +48,42 @@ public sealed class FootstepSoundSystem : EntitySystem
         Core.World.Query(in Walkers, (Entity e, ref ProceduralLocomotionComponent loco, ref CombatMovementComponent move, ref TransformComponent t) =>
         {
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
-            var now = new Stride { Phase = loco.CurrentPhase, Grounded = move.Grounded, Fall = -Vector3.Dot(move.Velocity, up) };
+            bool onWall = move.Mode == MovementMode.WallRun;
+            var now = new Stride { Phase = loco.CurrentPhase, Grounded = move.Grounded, OnWall = onWall, Fall = -Vector3.Dot(move.Velocity, up) };
             bool known = _strides.TryGetValue(e, out var last);
             _strides[e] = now;
-            if (!known || !now.Grounded || move.Mode == MovementMode.Disabled) return;
+            if (!known || move.Mode == MovementMode.Disabled) return;
+            bool footDown = (int)(last.Phase * 2f) != (int)(now.Phase * 2f);
+            if (onWall)
+            {
+                // The first foot lands as the run starts; after that they land with the run cycle, as on the ground.
+                if (!last.OnWall || footDown)
+                    _steps.Add((e, SoundCueSystem.VolumeOf(move.Velocity.Length(), cues.StepFullSpeed, cues.StepMinVolume), false, move.WallNormal));
+                return;
+            }
+            if (!now.Grounded) return;
 
             if (!last.Grounded)
             {
                 if (last.Fall >= cues.LandMinSpeed)
-                    _steps.Add((e, SoundCueSystem.VolumeOf(last.Fall, cues.LandFullSpeed, cues.StepMinVolume), true));
+                    _steps.Add((e, SoundCueSystem.VolumeOf(last.Fall, cues.LandFullSpeed, cues.StepMinVolume), true, default));
             }
-            else if (loco.MoveSpeed >= cues.StepMinSpeed && (int)(last.Phase * 2f) != (int)(now.Phase * 2f))
+            else if (loco.MoveSpeed >= cues.StepMinSpeed && footDown)
             {
                 float sneak = 1f + (cues.SneakVolume - 1f) * Math.Clamp(loco.Sneak, 0f, 1f);
-                _steps.Add((e, SoundCueSystem.VolumeOf(loco.MoveSpeed, cues.StepFullSpeed, cues.StepMinVolume) * sneak, false));
+                _steps.Add((e, SoundCueSystem.VolumeOf(loco.MoveSpeed, cues.StepFullSpeed, cues.StepMinVolume) * sneak, false, default));
             }
         });
 
-        foreach (var (walker, volume, landed) in _steps)
+        foreach (var (walker, volume, landed, wall) in _steps)
         {
             ProtoId<SoundPrototype> step = cues.Footstep;
             var t = walker.Get<TransformComponent>();
             Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation), feet = SoundSystem.PositionOf(walker);
-            if (_surfaces.Trace(feet + up * ProbeUp, -up, ProbeLength, out var ground) && ground.Material.Footstep.IsValid) step = ground.Material.Footstep;
+            bool onWall = wall != default;
+            Vector3 from = feet + up * (onWall ? WallProbeHeight : ProbeUp), into = onWall ? -wall : -up;
+            if (_surfaces.Trace(from, into, onWall ? WallProbeLength : ProbeLength, out var ground) && ground.Material.Footstep.IsValid) step = ground.Material.Footstep;
+            if (onWall) WallSteps++;
             _sound.PlayAt(t.Position, step, volume);
             if (landed) _sound.PlayAt(t.Position, cues.Land, volume);
         }
