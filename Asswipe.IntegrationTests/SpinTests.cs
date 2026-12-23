@@ -64,7 +64,7 @@ public sealed class SpinTests
     public void AMachineHoldsAgainstTheSpin()
     {
         var map = new SpaceMap(8000);
-        map.Set(1, Vector3.Zero);
+        map.Add(1);
         map.Move(1, Ring);
         var at = map.Middle(1) + Rim;
         var field = new GravityField { Spaces = map };

@@ -31,7 +31,7 @@ public static class LegScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         for (int i = 0; i < 60; i++) yield return null;
         var player = sp.PlayerEntity;
         var foe = Entity.Null;

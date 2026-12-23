@@ -32,12 +32,12 @@ public static class WindScenarios
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
         Sys<WormholeSystem>().Rules.SeenRadii = 0f; // the test has no graphics card, and needs no view
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         foreach (var _ in Wait(0.5f)) yield return null;
         var player = sp.PlayerEntity;
         Entity station = Entity.Null;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<AirMapComponent, TransformComponent>(), (Entity e) => station = e);
-        int slot = Sys<SpaceSystem>().Open("Arena", mapInit: true, out string error);
+        int slot = Sys<SpaceSystem>().OpenOnGround("Arena", out string error);
         foreach (var _ in Wait(0.5f)) yield return null;
         Report.Check("load", playing && player.IsAlive() && station != Entity.Null && slot > 0, $"{sp.LastError} {error}");
         if (!player.IsAlive() || station == Entity.Null || slot <= 0) yield break;

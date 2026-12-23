@@ -50,13 +50,13 @@ public sealed class FloatTests
     public void EnginesDontThrowAnyoneFasterThanTheyMay()
     {
         var map = new SpaceMap(8000);
-        map.Set(1, Vector3.Zero);
+        map.Add(1);
         map.Move(1, new TurningFrame(new Vector3(0, 0, -9.81f), default, 1f, 15f));
         var (field, at) = (new GravityField { Spaces = map }, map.Middle(1));
         Assert.Equal(1f, field.At(at, new Vector3(0, 0, 14)).Z, 1e-3f);
         Assert.Equal(Vector3.Zero, field.At(at, new Vector3(0, 0, 16)));
         Assert.Equal(1f, field.At(at, new Vector3(0, 0, -30)).Z, 1e-3f); // slows down what comes the other way
-        Assert.Equal(-Vector3.UnitY, field.At(default, new Vector3(0, -90, 0)));
+        Assert.Equal(Vector3.Zero, field.At(default, new Vector3(0, -90, 0))); // another space
     }
 }
 

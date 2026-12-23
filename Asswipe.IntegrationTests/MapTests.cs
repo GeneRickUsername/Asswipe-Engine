@@ -10,6 +10,12 @@ public sealed class MapTests : IClassFixture<MapRun>
 
     [Fact] public void EveryEntityOfTheArenaSpawnsWithItsUid() { _run.Assert("load"); _run.Assert("load.uids"); _run.Assert("load.overrides"); }
 
+    [Fact] public void TheStarsAreAlwaysThere() => _run.Assert("stars");
+
+    [Fact] public void AMapHasNoGravityOfItsOwn() => _run.Assert("gravity.none");
+
+    [Fact] public void ReloadingStartsOver() => _run.Assert("reload");
+
     [Fact] public void MapInitFillsTheSpawnPoints() { _run.Assert("init.foes"); _run.Assert("init.editor-none"); }
 
     [Fact] public void TheEditorSavesOnlyOverrides() { _run.Assert("editor.add"); _run.Assert("editor.edit"); _run.Assert("editor.revert"); }

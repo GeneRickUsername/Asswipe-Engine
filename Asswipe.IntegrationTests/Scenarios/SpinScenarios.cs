@@ -5,6 +5,7 @@ using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Graphics;
@@ -124,24 +125,16 @@ public static class SpinScenarios
         float drifted = Around() - before;
         Report.Check("jump", high is > 0.5f and < 1f && MathF.Abs(drifted) is > 0.08f and < 0.35f && Stands(), $"{high:0.00} m high, came down {drifted:0.00} m along the ring; {How()}");
 
-        // The sun stands still out there, and the ring makes 3 turns a minute.
-        Vector3 Sun()
-        {
-            Vector3 way = default;
-            ScenarioApp.C.World.Query(new QueryDescription().WithAll<LightComponent, TransformComponent>(), (ref LightComponent l, ref TransformComponent t) =>
-            {
-                if (l.LightType == LightType.Directional) way = Vector3.Transform(-Vector3.UnitZ, t.Rotation);
-            });
-            return way;
-        }
+        // The stars stand still out there, and the ring makes 3 turns a minute.
+        var atmosphere = ScenarioApp.Sys<AtmospherePass>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        Vector3 sun = Sun();
+        var first = atmosphere.Space;
         foreach (var _ in Wait(1f)) yield return null;
         float expected = (float)clock.Elapsed.TotalSeconds * 18f;
-        Vector3 later = Sun(), a = sun with { Y = 0f }, b = later with { Y = 0f };
-        float turned = MathF.Atan2(Vector3.Cross(a, b).Y, Vector3.Dot(a, b)) * 180f / MathF.PI;
-        float off = MathF.Abs(MathF.IEEERemainder(turned + expected, 360f));
-        Report.Check("sky", off < 6f && MathF.Abs(sun.Y - later.Y) < 0.01f, $"the sun went {turned:0} degrees round in the time for {-expected:0}");
+        var later = atmosphere.Space;
+        var round = first is { } f && later is { } l ? Quaternion.Normalize(Quaternion.Conjugate(f.ToStars) * l.ToStars) : Quaternion.Identity;
+        float turned = 2f * MathF.Acos(Math.Clamp(MathF.Abs(round.W), 0f, 1f)) * 180f / MathF.PI;
+        Report.Check("sky", first is { OnlyStars: true } && MathF.Abs(turned - expected) < 6f && MathF.Abs(round.X) + MathF.Abs(round.Z) < 0.01f, $"the stars went {turned:0} degrees round in the time for {expected:0}");
 
         // The console's lever, all the way and back.
         Entity console = Entity.Null, lever = Entity.Null;

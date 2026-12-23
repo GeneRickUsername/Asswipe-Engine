@@ -2,13 +2,12 @@
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
 meta: { format: 3, nextUid: 20 }
 entities:
-# A closed cargo hold that turns 0 times a minute, so that nothing pulls in it. The console makes gravity for all of it.
+# A closed cargo hold. The console makes gravity for all of it.
 - proto: MapSettings
   entities:
   - uid: 1
     components:
     - { type: MapInfo, name: Hold, author: Asswipe, description: "A cargo hold without gravity. Push off with jump, hold on with block, and push the lever for gravity round the console. The magnetic boots walk on any wall.", killHeight: -100 }
-    - { type: Spin, turnsPerMinute: [0, 0, 0] }
 - proto: MapBrush
   entities:
   - uid: 2

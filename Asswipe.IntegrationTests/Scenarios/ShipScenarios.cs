@@ -31,7 +31,7 @@ public static class ShipScenarios
         var sp = Sys<SinglePlayerSystem>();
         var spaces = Sys<SpaceSystem>();
         var ships = Sys<ShipSystem>();
-        bool playing = sp.Play("Dock");
+        bool playing = sp.PlayOnGround("Dock");
         foreach (var _ in Wait(1f)) yield return null;
         var player = sp.PlayerEntity;
         int ship = ships.Slots.FirstOrDefault(-1);

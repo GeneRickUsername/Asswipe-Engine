@@ -9,7 +9,6 @@ entities:
     components:
     - { type: MapInfo, name: Ring, author: Asswipe, description: "A spinning station. The floor is the inside of the ring, and the sky goes round. The console makes its own gravity when its lever is pushed.", killHeight: -400 }
     - { type: Spin, turnsPerMinute: [0, 3, 0] }
-    - { type: SkyPlace, system: Sol, body: Earth, latitude: 41.9, longitude: 12.5, hours: 1924, speed: 1 }
 - proto: LightSun
   entities:
   - uid: 2

@@ -60,7 +60,7 @@ public static class EffectScenarios
         Picture Lit() => Take(deferred.HdrTarget, ImageLayout.ShaderReadOnlyOptimal);
         IEnumerable Wait(int frames) { for (int i = 0; i < frames; i++) yield return null; }
 
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         foreach (var _ in Wait(25)) yield return null;
         var (scene, shaped) = (Lit(), Take(effects.Shaped));
         Report.Check("draws", playing && scene.Fine && shaped.Fine && Take(effects.Bloom).Fine && Take(effects.Flare).Fine && scene.Mean > 0.001f, $"mean light {scene.Mean:0.000}, after the lens {shaped.Mean:0.000}, bloom {Take(effects.Bloom).Mean:0.000}, halos {Take(mirrors.Halo).Mean:0.000}, mirrored {Take(mirrors.Mirrored).Mean:0.000}. {sp.LastError}");

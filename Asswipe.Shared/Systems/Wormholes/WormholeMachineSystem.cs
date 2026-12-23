@@ -3,6 +3,7 @@ using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Networking;
@@ -121,8 +122,10 @@ public sealed class WormholeMachineSystem : EntitySystem
         ref var brush = ref floor.Get<MapBrushComponent>();
         brush.Size = new Vector3((float)(WormholeThroat.AroundLength(led) + WormholeThroat.Margin * 2.0), brush.Size.Y, length + (float)WormholeThroat.Margin * 2f);
         Put(floor, led.Throat - new Vector3D<double>(0, brush.Size.Y / 2f, 0));
-        // It pulls half as hard as both ends do together.
-        AddComponent(floor, new SpaceComponent { Slot = slot, Gravity = (_gravity.At(front).Length() + _gravity.At(back).Length()) / 2f / Rules.OneG });
+        AddComponent(floor, new SpaceComponent { Slot = slot });
+        // It pulls as hard as the ends do on average.
+        float pull = (_gravity.At(front).Length() + _gravity.At(back).Length()) / 2f;
+        AddComponent(floor, new GravityBoxComponent { Size = brush.Size with { Y = Rules.ThroatPullHeight * 2f }, Strength = pull });
         AddComponent(floor, new WormholeThroatComponent { Front = front, Back = back });
         List<Entity> parts = [floor];
         foreach (double depth in (double[])[0.0, length])

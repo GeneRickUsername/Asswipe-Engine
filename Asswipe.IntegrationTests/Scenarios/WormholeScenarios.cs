@@ -178,10 +178,10 @@ public static class WormholeScenarios
         var spaces = Sys<SpaceSystem>();
         var holes = Sys<WormholeSystem>();
         holes.Rules.Detail = 0.12f; // the test has no graphics card
-        bool playing = sp.Play("Arena");
+        bool playing = sp.PlayOnGround("Arena");
         foreach (var _ in Wait(0.5f)) yield return null;
         var player = sp.PlayerEntity;
-        int slot = spaces.Open("Arena", mapInit: true, out string error);
+        int slot = spaces.OpenOnGround("Arena", out string error);
         foreach (var _ in Wait(0.5f)) yield return null;
         Report.Check("load", playing && player.IsAlive() && slot > 0, $"{sp.LastError} {error}");
         if (!player.IsAlive() || slot <= 0) yield break;

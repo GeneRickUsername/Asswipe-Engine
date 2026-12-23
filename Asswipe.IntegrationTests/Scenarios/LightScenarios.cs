@@ -27,7 +27,7 @@ public static class LightScenarios
         var (sp, bounce) = (ScenarioApp.Sys<SinglePlayerSystem>(), ScenarioApp.Sys<BounceLightSystem>());
         var pass = bounce.Pass;
         pass.Rules.RaysPerFrame = 800_000; // frames are slow here anyway
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         for (int i = 0; i < 10; i++) yield return null;
         Entity station = Entity.Null, lamp = Entity.Null;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<BlockGridComponent, TransformComponent>(), (Entity e) => station = e);
