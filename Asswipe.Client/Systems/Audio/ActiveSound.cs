@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Client.Audio.Mixing;
@@ -12,7 +13,7 @@ public sealed class ActiveSound
     /// <summary>A player talking, which has a volume of its own in the options.</summary>
     public bool IsSpeech { get; init; }
     public VoiceHandle Voice { get; internal set; }
-    public Vector3 Position { get; internal set; }
+    public Vector3D<double> Position { get; internal set; }
     /// <summary>The entity it moves with, or <see cref="Entity.Null"/>.</summary>
     public Entity Follow { get; internal set; } = Entity.Null;
     /// <summary>Where on that entity (world axes).</summary>

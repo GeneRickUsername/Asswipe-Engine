@@ -73,10 +73,10 @@ public static class CommScenarios
 
         var air = Sys<SoundAirSystem>();
         var feet = player.Get<TransformComponent>().Position.ToFloat();
-        float before = air.Share(feet + new Vector3(5, 1, 0));
+        float before = air.Share((feet + new Vector3(5, 1, 0)).ToDouble());
         spaces.EntityOf(0).Get<MapInfoComponent>().AirPressure = 0f;
         for (int i = 0; i < 2; i++) yield return null;
-        float after = air.Share(feet + new Vector3(5, 1, 0)), own = air.Share(feet + Vector3.UnitY);
+        float after = air.Share((feet + new Vector3(5, 1, 0)).ToDouble()), own = air.Share((feet + Vector3.UnitY).ToDouble());
         string silent = Who(head);
         bool apart = double.IsInfinity(comms.Apart(by, by + new Vector3D<double>(0, 0, 2), 40));
         Report.Check("vacuum", before == 1f && after == 0f && own == 1f && apart && silent.Contains("shuttle:3"),

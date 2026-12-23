@@ -751,7 +751,7 @@ public sealed class CombatMovementSystem : EntitySystem
         Vector3 pull = free && !move.VelocityFacing && move.Grounded && move.Maneuver == Maneuver.None && !_sideExit.Contains(entity) ? _lanes.LanePull(pos, hVel) : Vector3.Zero;
         // The wind makes the feet slip. Magnetic boots don't.
         if (move.Grounded && _wind.Field.Any && !entity.Get<BodyUpComponent>().Held)
-            pull += Upright.Level(_wind.Field.PushAt(pos.ToFloat() + up * _gravity.Rules.CenterHeight, hVel), up) * _wind.Rules.Slip;
+            pull += Upright.Level(_wind.Field.PushAt(pos + (up * _gravity.Rules.CenterHeight).ToDouble(), hVel), up) * _wind.Rules.Slip;
         pos += ((hVel + pull) * dt + up * (vUp * dt)).ToDouble();
         if (move.Mode != MovementMode.WallRun) pos = Depenetrate(pos, up, move.WallClearance, ref hVel);
 

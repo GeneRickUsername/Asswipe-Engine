@@ -55,6 +55,6 @@ public sealed class ShipPowerSystem : EntitySystem
     {
         if (machine == Entity.Null || !SkeletonHierarchy.IsAlive(machine) || !machine.Has<TransformComponent>() || !Core.IsServer && machine.Has<ReplicatedTag>()) return null;
         var at = machine.Get<TransformComponent>();
-        return _rooms.GridAt(at.Position.ToFloat() + Vector3.Transform(Vector3.UnitY * IntoTheRoom, at.Rotation)) is { } ship && ship.Has<ShipPowerComponent>() ? ship : null;
+        return _rooms.GridAt(at.Position + Vector3.Transform(Vector3.UnitY * IntoTheRoom, at.Rotation).ToDouble()) is { } ship && ship.Has<ShipPowerComponent>() ? ship : null;
     }
 }

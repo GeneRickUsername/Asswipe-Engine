@@ -27,7 +27,7 @@ public sealed class MachineViewTests
         foreach (var x in new[] { -half.X, half.X })
             foreach (var y in new[] { -half.Y, half.Y })
             {
-                var p = Vector3.Transform((anchor.ToDouble() - view.Position).ToFloat() + right * x + up * y, inverse);
+                var p = Vector3.Transform((anchor - view.Position).ToFloat() + right * x + up * y, inverse);
                 Assert.True(p.Z < 0f, "corner is behind the camera");
                 Assert.InRange(p.X / -p.Z, -tanV * aspect, tanV * aspect);
                 Assert.InRange(p.Y / -p.Z, -tanV, tanV);

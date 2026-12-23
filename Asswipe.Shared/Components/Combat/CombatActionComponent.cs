@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using YamlDotNet.Serialization;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Combat;
@@ -75,7 +76,7 @@ public struct CombatActionComponent : IComponent
     [YamlIgnore] public float DefendVelocity;
     [YamlIgnore] public float DefendTimer;
     /// <summary>The incoming blow's line (world): a point on it at the striking limb's height and its direction.</summary>
-    [YamlIgnore] public System.Numerics.Vector3 DefendPoint;
+    [YamlIgnore] public Silk.NET.Maths.Vector3D<double> DefendPoint;
     [YamlIgnore] public System.Numerics.Vector3 DefendDirection;
     /// <summary>Where a guarding weapon's blade points while it crosses the blow out in front (unit; zero: no weapon crossing).</summary>
     [YamlIgnore] public System.Numerics.Vector3 DefendBlade;

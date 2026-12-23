@@ -202,7 +202,7 @@ public sealed class WoundSystem : EntitySystem
             if (w.State != WoundState.Open || !SkeletonHierarchy.BoneMap(body).TryGetValue(w.Bone, out var bone) || !SkeletonHierarchy.IsAlive(bone)) continue;
             var at = Vector3D.Transform(new Vector3D<double>(w.Local.X, w.Local.Y, w.Local.Z), bone.Get<TransformComponent>().WorldMatrix);
             if (at.Y - floor > Rules.FloorReach) continue;
-            var point = new Vector3((float)at.X, (float)floor, (float)at.Z);
+            var point = new Vector3D<double>(at.X, floor, at.Z);
             w.Dirt = MathF.Min(1f, w.Dirt + (_spills.Messy(point) ? Rules.MessDirt : Rules.FloorDirt) * seconds / 60f);
         }
     }

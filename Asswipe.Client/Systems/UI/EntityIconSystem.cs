@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Asswipe.Client.Graphics;
 using Asswipe.Client.Graphics.UI;
@@ -98,7 +99,7 @@ public sealed unsafe class EntityIconSystem : EntitySystem
             if (Proto.TryGetEntityPrototype(part) is not { } child || Get<MachineControlComponent>(child) is not { } control) continue;
             control.Value = control.Rest;
             var (position, turn) = MachineControlGeometry.Pose(in at, in control);
-            AddAt(triangles, child, position, turn);
+            AddAt(triangles, child, position.ToFloat(), turn);
         }
         foreach (var part in machine.Indicators ?? new())
         {

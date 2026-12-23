@@ -52,7 +52,7 @@ public static class LegScenarios
                 cut = foe.Has<WoundsComponent>() ? foe.Get<WoundsComponent>().List.All.FirstOrDefault(w => w.Bone == bone && w.HasLocal && w.Type.ID == "Cut") : null;
                 Sys<DamageSystem>().TryGetColliderPose(foe, bone, out var pose, out _);
                 var point = cut != null ? Vector3.Transform(cut.Local, SkeletonHierarchy.BoneMap(foe)[bone].Get<TransformComponent>().WorldMatrix.ToFloat()) : pose.Center.ToFloat();
-                if (Sys<SurgerySystem>().Find(player, held, foe, bone, point, Vector3.UnitX) is not { } aim) { made.Add($"nothing with {tool} on {bone}"); continue; }
+                if (Sys<SurgerySystem>().Find(player, held, foe, bone, point.ToDouble(), Vector3.UnitX) is not { } aim) { made.Add($"nothing with {tool} on {bone}"); continue; }
                 Sys<SurgerySystem>().Finish(player, held, aim, 0);
                 made.Add(aim.Step.ID);
             }

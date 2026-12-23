@@ -61,7 +61,7 @@ public sealed class BodyContactSystem : EntitySystem
         {
             bool simulated = ragdoll.Mode is RagdollMode.Active or RagdollMode.Limp;
             var profile = ragdoll.Profile.IsValid ? Proto.TryIndex<RagdollProfilePrototype>(ragdoll.Profile.Id!) : null;
-            if (simulated || profile == null || Vector3.DistanceSquared(t.Position.ToFloat(), _sound.Listener) > Range * Range)
+            if (simulated || profile == null || (t.Position - _sound.Listener).LengthSquared > Range * Range)
             {
                 _rigs.Remove(e);
                 return;

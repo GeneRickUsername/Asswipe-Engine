@@ -28,7 +28,7 @@ public sealed class MachineControlSystem : EntitySystem
         if (!c.Machine.IsAlive() || !c.Machine.Has<TransformComponent>() || !e.Has<TransformComponent>()) return;
         var (position, rotation) = MachineControlGeometry.Pose(c.Machine.Get<TransformComponent>(), in c);
         ref var t = ref e.Get<TransformComponent>();
-        t.Position = position.ToDouble();
+        t.Position = position;
         t.Rotation = rotation;
         t.WorldMatrix = t.LocalMatrix;
     }

@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using LiteNetLib.Utils;
 
@@ -13,7 +14,7 @@ public struct VoiceMessage : INetworkMessage
     /// <summary>The client's own view: it is a ghost, or its body has died. It can only make fewer people hear it.</summary>
     public bool Ghost;
     /// <summary>Where a ghost speaks from (nothing else on the server knows). Ignored for the living.</summary>
-    public Vector3 Position;
+    public Vector3D<double> Position;
     /// <summary>Opus, mono.</summary>
     public byte[] Data;
 
@@ -47,7 +48,7 @@ public struct HeardVoiceMessage : INetworkMessage
     /// heard as it is.</summary>
     public float Comm;
     /// <summary>Where it was said: a ghost's place, or the body's in case it hasn't arrived here.</summary>
-    public Vector3 Position;
+    public Vector3D<double> Position;
     public ushort Sequence;
     public bool Last;
     public byte[] Data;
@@ -77,12 +78,12 @@ public struct HeardVoiceMessage : INetworkMessage
 
 internal static class VoiceWire
 {
-    public static void Put(NetDataWriter writer, Vector3 v)
+    public static void Put(NetDataWriter writer, Vector3D<double> v)
     {
         writer.Put(v.X);
         writer.Put(v.Y);
         writer.Put(v.Z);
     }
 
-    public static Vector3 GetVector(NetDataReader reader) => new(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
+    public static Vector3D<double> GetVector(NetDataReader reader) => new(reader.GetDouble(), reader.GetDouble(), reader.GetDouble());
 }

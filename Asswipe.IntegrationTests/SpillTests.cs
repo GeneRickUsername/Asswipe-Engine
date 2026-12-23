@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Reactions;
@@ -254,7 +255,7 @@ public sealed class SpillTests
         var writer = new NetDataWriter();
         var wall = new SpillLook(3, new BlockCell(-4, 2, 9), new Vector3(0f, 0.5f, 1f), Vector3.UnitX, [(Blood, 0.5f), ("Water", 0.1f)]);
         new SpillMessage { GridNetId = 7, All = true, Patches = [wall, new SpillLook(4, default, default, Vector3.UnitY, [])] }.Serialize(writer);
-        new BodySpillMessage { BodyNetId = 9, Drops = [(new Vector3(1, 2, 3), Vector3.UnitZ, Blood, 0.2f)] }.Serialize(writer);
+        new BodySpillMessage { BodyNetId = 9, Drops = [(new Vector3D<double>(6371000.002, 2, 3), Vector3.UnitZ, Blood, 0.2f)] }.Serialize(writer);
         var reader = new NetDataReader(writer.CopyData());
         var spills = new SpillMessage();
         spills.Deserialize(reader);
@@ -266,6 +267,6 @@ public sealed class SpillTests
         Assert.Equal(0.5f, spills.Patches[0].At.Y, 0.01f);
         Assert.Equal(wall.Holds, spills.Patches[0].Holds);
         Assert.Empty(spills.Patches[1].Holds);
-        Assert.Equal((9u, (new Vector3(1, 2, 3), Vector3.UnitZ, Blood, 0.2f)), (drops.BodyNetId, Assert.Single(drops.Drops)));
+        Assert.Equal((9u, (new Vector3D<double>(6371000.002, 2, 3), Vector3.UnitZ, Blood, 0.2f)), (drops.BodyNetId, Assert.Single(drops.Drops)));
     }
 }

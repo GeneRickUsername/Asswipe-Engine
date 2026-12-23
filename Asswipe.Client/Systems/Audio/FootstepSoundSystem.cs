@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Components;
@@ -79,9 +80,10 @@ public sealed class FootstepSoundSystem : EntitySystem
         {
             ProtoId<SoundPrototype> step = cues.Footstep;
             var t = walker.Get<TransformComponent>();
-            Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation), feet = SoundSystem.PositionOf(walker);
+            Vector3 up = Vector3.Transform(Vector3.UnitY, t.Rotation);
             bool onWall = wall != default;
-            Vector3 from = feet + up * (onWall ? WallProbeHeight : ProbeUp), into = onWall ? -wall : -up;
+            Vector3 into = onWall ? -wall : -up;
+            var from = SoundSystem.PositionOf(walker) + (up * (onWall ? WallProbeHeight : ProbeUp)).ToDouble();
             if (_surfaces.Trace(from, into, onWall ? WallProbeLength : ProbeLength, out var ground) && ground.Material.Footstep.IsValid) step = ground.Material.Footstep;
             if (onWall) WallSteps++;
             _sound.PlayAt(t.Position, step, volume);

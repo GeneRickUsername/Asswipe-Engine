@@ -75,7 +75,7 @@ public static class GravityScenarios
         var item = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("Battery");
         item.Get<TransformComponent>().Position = (Feet() - down * 1.5f).ToDouble();
         item.Add(new FloorItemComponent { Falling = true, To = gravity.Land(item.Get<TransformComponent>().Position), Gravity = 9.81f });
-        ScenarioApp.Sys<ParticleSystem>().EmitBlood(Feet() - down * 1.2f, down, 20f);
+        ScenarioApp.Sys<ParticleSystem>().EmitBlood((Feet() - down * 1.2f).ToDouble(), down, 20f);
         foreach (var _ in Wait(1.5f)) yield return null;
         Vector3 lies = item.Get<TransformComponent>().Position.ToFloat();
         Report.Check("side.drop", !item.Get<FloorItemComponent>().Falling && MathF.Abs(Vector3.Dot(lies - Feet(), down)) < 0.1f, $"lies at {lies}, feet at {Feet()}");

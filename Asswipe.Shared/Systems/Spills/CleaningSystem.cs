@@ -78,7 +78,7 @@ public sealed class CleaningSystem : EntitySystem
         {
             var vessel = item.Get<FluidVesselComponent>();
             var mix = Vessels.Mix(vessel, Core.Substances);
-            var zone = item.Has<TransformComponent>() ? _air.ZoneAt(item.Get<TransformComponent>().Position.ToFloat()) : null;
+            var zone = item.Has<TransformComponent>() ? _air.ZoneAt(item.Get<TransformComponent>().Position) : null;
             bool any = false;
             Reactor.Step(new ReactiveVessel(mix, zone, Core.Substances, _air.Settings.StandardPressure), new ReactionState(), Core.Reactions,
                 _air.Settings.StandardPressure, seconds, (_, _) => any = true);

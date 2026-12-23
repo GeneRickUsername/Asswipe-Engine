@@ -73,7 +73,7 @@ public sealed class WindSystem : EntitySystem
             float pressure = (float)((from ?? map.Find(opening.A))?.Pressure(_rooms.Settings.StandardPressure) ?? 0.0);
             blows.Add(new WindSource
             {
-                At = Vector3.Transform(opening.Middle, grid.Rotation) + grid.Position.ToFloat(),
+                At = BlockGridSystem.ToWorld(grid, opening.Middle),
                 Way = Vector3.Transform(opening.Way, grid.Rotation) * (opening.Flow > 0.0 ? 1f : -1f),
                 Area = (float)opening.Area, Speed = speed, Density = Air.Of(pressure, _rooms.Settings.Temperature, _rooms.Settings.Breathable).Density,
             });

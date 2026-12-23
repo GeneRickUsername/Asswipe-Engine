@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core;
 using Asswipe.Shared.Components.Spills;
@@ -40,8 +42,8 @@ public sealed class CleaningTests
                 id => Blocks.Protos.TryIndex<FluidPrototype>(id));
             Cleaning = new Cleaning(Blocks.Substances, (point, normal) =>
             {
-                var cell = BlockCell.At(point + normal * 0.05f);
-                return Blocks.Catalog().HoldsAir(grid, cell) ? new SpillPlace(Map, cell, point - cell.Corner, normal) : null;
+                var cell = BlockCell.At(point + (normal * 0.05f).ToDouble());
+                return Blocks.Catalog().HoldsAir(grid, cell) ? new SpillPlace(Map, cell, (point - cell.ExactCorner).ToFloat(), normal) : null;
             });
         }
 
@@ -238,10 +240,10 @@ public sealed class CleaningTests
         World.Destroy(world);
 
         writer = new NetDataWriter();
-        new CleaningStrokeMessage { Tool = 9, From = new(1, 2, 3), To = new(4, 5, 6), Normal = Vector3.UnitZ, Starts = true }.Serialize(writer);
+        new CleaningStrokeMessage { Tool = 9, From = new(6371000.002, 2, 3), To = new(4, 5, 6), Normal = Vector3.UnitZ, Starts = true }.Serialize(writer);
         var reader = new NetDataReader(writer.CopyData());
         var stroke = new CleaningStrokeMessage();
         stroke.Deserialize(reader);
-        Assert.Equal((9u, new Vector3(1, 2, 3), new Vector3(4, 5, 6), Vector3.UnitZ, true, 0), (stroke.Tool, stroke.From, stroke.To, stroke.Normal, stroke.Starts, reader.AvailableBytes));
+        Assert.Equal((9u, new Vector3D<double>(6371000.002, 2, 3), new Vector3D<double>(4, 5, 6), Vector3.UnitZ, true, 0), (stroke.Tool, stroke.From, stroke.To, stroke.Normal, stroke.Starts, reader.AvailableBytes));
     }
 }

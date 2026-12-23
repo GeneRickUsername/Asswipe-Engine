@@ -112,7 +112,7 @@ public sealed class BuildInputSystem : EntitySystem
         if (!HandsSystem.Valid(hand)) return null;
         var held = HandsSystem.Held(hand);
         if (held != Entity.Null && held.Has<CleaningToolComponent>()) return null; // the same buttons clean
-        if ((Part(player, eye, dir, held) ?? _building.Find(player, held, eye.ToFloat(), dir, Far, Turn)) is not { } place) return null;
+        if ((Part(player, eye, dir, held) ?? _building.Find(player, held, eye, dir, Far, Turn)) is not { } place) return null;
         return _building.MoveAt(held, place, Turn) is { } move ? new Aim(place, move, hand, held) : null;
     }
 
@@ -120,14 +120,14 @@ public sealed class BuildInputSystem : EntitySystem
     private BuildPlace? Part(Entity player, Vector3D<double> eye, Vector3 dir, Entity held)
     {
         var rules = _building.Rules;
-        Vector3 from = BuildingSystem.Shoulders(player, rules);
+        var from = BuildingSystem.Shoulders(player, rules);
         var near = new List<(float Miss, BuildPlace Place)>();
         Core.World.Query(in Parts, (Entity e, ref TransformComponent t) =>
         {
             Vector3 to = (t.Position - eye).ToFloat();
             float miss = Vector3.Cross(dir, to).Length();
-            if (e != held && Vector3.Dot(to, dir) > 0f && miss <= rules.PartRadius && Vector3.Distance(t.Position.ToFloat(), from) <= rules.Reach)
-                near.Add((miss, new BuildPlace(Entity.Null, default, BlockSide.Down, e, t.Position.ToFloat())));
+            if (e != held && Vector3.Dot(to, dir) > 0f && miss <= rules.PartRadius && (t.Position - from).Length <= rules.Reach)
+                near.Add((miss, new BuildPlace(Entity.Null, default, BlockSide.Down, e, t.Position)));
         });
         foreach (var (_, place) in near.OrderBy(n => n.Miss))
             if (_building.MoveAt(held, place, Turn) != null) return place;
@@ -137,7 +137,7 @@ public sealed class BuildInputSystem : EntitySystem
     /// <summary>Works for a while. Returns the share (0..1) that is done.</summary>
     public float Work(Entity player, in Aim aim, float deltaTime)
     {
-        _working.Reach(player, aim.Hand, aim.Place.Point.ToDouble(), Tool);
+        _working.Reach(player, aim.Hand, aim.Place.Point, Tool);
         if (!_network.IsConnected) return _building.Work(player, aim.Held, aim.Place, Turn, deltaTime) ?? 0f;
         // The server does it; this only counts along, to know when to stop asking.
         float share = _building.Advance(player, aim.Held, aim.Place, Turn, deltaTime, out _) ?? 0f;

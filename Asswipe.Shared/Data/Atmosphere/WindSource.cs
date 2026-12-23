@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 
 namespace Asswipe.Shared.Data.Atmosphere;
@@ -9,7 +11,7 @@ namespace Asswipe.Shared.Data.Atmosphere;
 public struct WindSource
 {
     /// <summary>The middle of the opening, in the world (m).</summary>
-    public Vector3 At;
+    public Vector3D<double> At;
     /// <summary>The way the air goes through it. Zero for a mouth, which air goes into from all around.</summary>
     public Vector3 Way;
     /// <summary>m^2.</summary>
@@ -20,9 +22,9 @@ public struct WindSource
     public float Density;
 
     /// <summary>The wind (m/s) at a point.</summary>
-    public readonly Vector3 WindAt(Vector3 point)
+    public readonly Vector3 WindAt(in Vector3D<double> point)
     {
-        Vector3 toward = At - point;
+        Vector3 toward = (At - point).ToFloat();
         float square = toward.LengthSquared(), distance = MathF.Sqrt(square);
         float speed = Speed * MathF.Min(1f, Area / (MathF.Tau * MathF.Max(square, 1e-4f)));
         Vector3 straight = distance > 1e-3f ? toward / distance : Way;

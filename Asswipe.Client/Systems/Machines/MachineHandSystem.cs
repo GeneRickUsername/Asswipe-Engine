@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Components;
@@ -28,7 +29,7 @@ public sealed class MachineHandSystem : EntitySystem
 
     /// <summary>The hand bones this put somewhere last frame.</summary>
     private readonly Dictionary<Entity, List<string>> _driving = new();
-    private readonly List<(Entity Hand, string Bone, Vector3 Target, Quaternion Rotation)> _hands = new();
+    private readonly List<(Entity Hand, string Bone, Vector3D<double> Target, Quaternion Rotation)> _hands = new();
 
     public override void Update(float deltaTime)
     {
@@ -55,14 +56,14 @@ public sealed class MachineHandSystem : EntitySystem
             // Never past the arm: something far gets a straight arm toward it.
             if (TryArm(hand, out var shoulder, out float reach))
             {
-                Vector3 to = target - shoulder;
-                if (to.Length() > reach) target = shoulder + Vector3.Normalize(to) * reach;
+                Vector3 to = (target - shoulder).ToFloat();
+                if (to.Length() > reach) target = shoulder + (Vector3.Normalize(to) * reach).ToDouble();
             }
             SetHand(e, bone, target, rotation);
         }
     }
 
-    private void Put(Entity hand, Vector3 target, Vector3 normal, Vector3 up)
+    private void Put(Entity hand, Vector3D<double> target, Vector3 normal, Vector3 up)
     {
         if (HandsSystem.Valid(hand) && hand.Has<BoneComponent>())
             _hands.Add((hand, hand.Get<BoneComponent>().BoneName, target, HolsterSystem.LookRotation(-normal, up)));
@@ -77,15 +78,15 @@ public sealed class MachineHandSystem : EntitySystem
         var op = e.Get<MachineOperatorComponent>();
         var (_, normal, _, up, _) = MachineView.Panel(in t, in m);
 
-        Vector3 target;
+        Vector3D<double> target;
         var control = op.Grab != Entity.Null ? op.Grab : op.Hover;
         if (control != Entity.Null && control.IsAlive() && control.Has<MachineControlComponent>())
         {
             var c = control.Get<MachineControlComponent>();
             target = MachineControlGeometry.ToWorld(in t, MachineControlGeometry.LocalHandle(in c, c.Value));
-            if (op.Grab == Entity.Null) target += normal * HoverControl;
+            if (op.Grab == Entity.Null) target += (normal * HoverControl).ToDouble();
         }
-        else target = MachineCursor.SurfacePoint(in t, in m, op.Cursor) + normal * HoverPanel;
+        else target = MachineCursor.SurfacePoint(in t, in m, op.Cursor) + (normal * HoverPanel).ToDouble();
         Put(HandsSystem.Active(e), target, normal, up);
     }
 
@@ -97,27 +98,27 @@ public sealed class MachineHandSystem : EntitySystem
         var bay = grip.Machine.Get<BoardBayComponent>();
         var frame = BoardBays.MountFrame(BoardBays.FrameOf(in grip.Machine.Get<TransformComponent>(), in bay), in bay);
         if (grip.MountHand != Entity.Null)
-            Put(grip.MountHand, frame.World(new Vector2(grip.MountAt, BoardBays.MountTop), 0.06f).ToFloat(),
+            Put(grip.MountHand, frame.World(new Vector2(grip.MountAt, BoardBays.MountTop), 0.06f),
                 frame.Normal, frame.Up);
         if (grip.BoardHand != Entity.Null)
-            Put(grip.BoardHand, frame.World(grip.BoardAt).ToFloat(), frame.Normal, frame.Up);
+            Put(grip.BoardHand, frame.World(grip.BoardAt), frame.Normal, frame.Up);
     }
 
-    private static bool TryArm(Entity hand, out Vector3 shoulder, out float reach)
+    private static bool TryArm(Entity hand, out Vector3D<double> shoulder, out float reach)
     {
         shoulder = default;
         reach = 0f;
         if (!SkeletonHierarchy.TryGetParent(hand, out var fore) ||
             !SkeletonHierarchy.TryGetParent(fore, out var upper))
             return false;
-        Vector3 P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation().ToFloat();
+        Vector3D<double> P(Entity b) => SkeletonHierarchy.ComputeWorldMatrix(b).GetTranslation();
         shoulder = P(upper);
-        reach = Vector3.Distance(shoulder, P(fore)) + Vector3.Distance(P(fore), P(hand));
+        reach = (float)((shoulder - P(fore)).Length + (P(fore) - P(hand)).Length);
         return reach > 0.1f && float.IsFinite(reach);
     }
 
     /// <summary>Claims a hand for a target.</summary>
-    private static void SetHand(Entity e, string bone, Vector3 position, Quaternion rotation)
+    private static void SetHand(Entity e, string bone, in Vector3D<double> position, Quaternion rotation)
     {
         var chains = e.Get<FabrikChainSourceComponent>().Chains;
         if (chains == null) return;
@@ -125,7 +126,7 @@ public sealed class MachineHandSystem : EntitySystem
         {
             if (!string.Equals(chains[i].EndEffectorBone, bone, StringComparison.Ordinal)) continue;
             var spec = chains[i];
-            spec.TargetPosition = position.ToDouble();
+            spec.TargetPosition = position;
             spec.TargetRotation = rotation;
             spec.HasTargetRotation = spec.TargetIsSocket = spec.HasEffectorSocket;
             spec.Claimed = true;

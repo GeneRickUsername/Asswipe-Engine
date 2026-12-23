@@ -73,8 +73,8 @@ public sealed class CombatSoundSystem : EntitySystem
         _sound.PlayAt(ev.Point, Cues.BodyImpact, volume);
         // What it landed on answers too: boards boom, metal rings.
         if (ev.Direction.LengthSquared() < 1e-6f) return;
-        Vector3 into = Vector3.Normalize(ev.Direction), point = ev.Point.ToFloat();
-        if (_surfaces.Trace(point - into * ImpactProbe, into, ImpactProbe * 2f, out var hit))
+        Vector3 into = Vector3.Normalize(ev.Direction);
+        if (_surfaces.Trace(ev.Point - (into * ImpactProbe).ToDouble(), into, ImpactProbe * 2f, out var hit))
             _sound.PlayAt(ev.Point, hit.Material.Impact, volume);
     }
 
@@ -89,8 +89,7 @@ public sealed class CombatSoundSystem : EntitySystem
         if (ev.Zone is HitZone.Hand or HitZone.Foot)
         {
             sound = Cues.Footstep;
-            Vector3 point = ev.Point.ToFloat();
-            if (_surfaces.Trace(point + ev.Normal * ContactProbe, -ev.Normal, ContactProbe * 2f, out var hit) && hit.Material.Footstep.IsValid)
+            if (_surfaces.Trace(ev.Point + (ev.Normal * ContactProbe).ToDouble(), -ev.Normal, ContactProbe * 2f, out var hit) && hit.Material.Footstep.IsValid)
                 sound = hit.Material.Footstep;
         }
         _sound.PlayAt(ev.Point, sound, volume);

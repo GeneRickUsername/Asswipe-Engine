@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Systems.Animation;
@@ -346,7 +347,7 @@ public sealed class BalanceSystem : EntitySystem
     }
 
     /// <summary>
-    /// Centre of mass (world) and its height over the feet, and where the middle of each sole is. A leg that is gone has none.
+    /// Centre of mass and its height over the feet, and where the middle of each sole is, measured from the body's own place. A leg that is gone has none.
     /// False for a body with nothing to stand on.
     /// </summary>
     public bool TryMeasure(Entity rig, Vector3 up, List<(Leg Leg, Vector3 At)> feet, out Vector3 com, out float height)
@@ -355,7 +356,9 @@ public sealed class BalanceSystem : EntitySystem
         feet.Clear();
         var bones = BonesOf(rig);
         if (bones == null) return false;
-        Vector3? At(string bone) => bones.TryGetValue(bone, out var b) && SkeletonHierarchy.IsAlive(b) ? b.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat() : null;
+        var stands = rig.Get<TransformComponent>();
+        Vector3 Here(Vector3D<double> at) => (at - stands.Position).ToFloat();
+        Vector3? At(string bone) => bones.TryGetValue(bone, out var b) && SkeletonHierarchy.IsAlive(b) ? Here(b.Get<TransformComponent>().WorldMatrix.GetTranslation()) : null;
         foreach (var leg in LegsComponent.Of(rig))
         {
             if (LegsComponent.Function(rig, leg) <= 0f || At(leg.Foot) is not { } ankle) continue;
@@ -364,9 +367,8 @@ public sealed class BalanceSystem : EntitySystem
         }
         if (feet.Count == 0) return false;
         // A crutch stands on the ground beside the body, as one more foot.
-        var stands = rig.Get<TransformComponent>();
         foreach (var (crutch, left) in CrutchComponent.Of(rig))
-            feet.Add((Stick, stands.Position.ToFloat() + Vector3.Transform(Vector3.UnitX * (left ? crutch.Side : -crutch.Side), stands.Rotation) + up * Vector3.Dot(feet[0].At - stands.Position.ToFloat(), up)));
+            feet.Add((Stick, Vector3.Transform(Vector3.UnitX * (left ? crutch.Side : -crutch.Side), stands.Rotation) + up * Vector3.Dot(feet[0].At, up)));
 
         var profileId = rig.Get<RagdollComponent>().Profile;
         var profile = profileId.IsValid ? Proto.TryIndex<RagdollProfilePrototype>(profileId.Id!) : null;
@@ -377,14 +379,14 @@ public sealed class BalanceSystem : EntitySystem
             {
                 if (!bones.TryGetValue(def.Bone, out var b) || !SkeletonHierarchy.IsAlive(b)) continue;
                 float m = MathF.Max(0f, def.MassFraction);
-                var center = BoneColliderMath.GetWorldPose(b.Get<TransformComponent>().WorldMatrix, def).Center.ToFloat();
+                var center = Here(BoneColliderMath.GetWorldPose(b.Get<TransformComponent>().WorldMatrix, def).Center);
                 sum += center * m; mass += m;
             }
         }
         if (mass <= 0f)
         {
             if (!bones.TryGetValue("spine", out var pelvis)) return false;
-            com = pelvis.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
+            com = Here(pelvis.Get<TransformComponent>().WorldMatrix.GetTranslation());
         }
         else com = sum / mass;
         height = Vector3.Dot(com - Middle(feet), up);

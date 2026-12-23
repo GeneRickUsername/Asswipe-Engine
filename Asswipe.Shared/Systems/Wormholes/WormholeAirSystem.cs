@@ -57,7 +57,7 @@ public sealed class WormholeAirSystem : EntitySystem
     }
 
     private void Blow(Entity machine, in Wormhole hole, float speed, float density) =>
-        _blowing[machine] = new WindSource { At = hole.Near.Center.ToFloat(), Area = Area(hole), Speed = speed, Density = density };
+        _blowing[machine] = new WindSource { At = hole.Near.Center, Area = Area(hole), Speed = speed, Density = density };
 
     /// <summary>The part of the ball that stands over the floor.</summary>
     private static float Area(in Wormhole hole) => (float)(Math.Tau * hole.Radius * (hole.Radius + Math.Min(hole.Raise, hole.Radius)));
@@ -69,7 +69,7 @@ public sealed class WormholeAirSystem : EntitySystem
         Vector3D<double> near = Over(hole.Near), far = Over(hole.Far);
         Air here = _air.AirAt(near), there = _air.AirAt(far);
         density = MathF.Max(here.Density, there.Density);
-        AirZone? a = _rooms.ZoneAt(near.ToFloat()), b = _rooms.ZoneAt(far.ToFloat());
+        AirZone? a = _rooms.ZoneAt(near), b = _rooms.ZoneAt(far);
         if (a != null || b != null)
         {
             var (inside, other, outdoors) = a != null ? (a, b, there) : (b!, null, here);

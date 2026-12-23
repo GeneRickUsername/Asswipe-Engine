@@ -23,7 +23,7 @@ public sealed class HotAirSystem : EntitySystem
     private const float Furthest = 60f, FromMuzzle = 0.4f;
     private static readonly QueryDescription Sources = new QueryDescription().WithAll<HotAirComponent, TransformComponent>();
 
-    private record struct Puff(Vector3 At, float Age);
+    private record struct Puff(Vector3D<double> At, float Age);
 
     private readonly List<Puff> _puffs = [];
     private readonly List<(float Away, HotAir Air)> _found = [];
@@ -34,7 +34,7 @@ public sealed class HotAirSystem : EntitySystem
     [Event]
     public void OnShot(ref FirearmTriggerEvent ev)
     {
-        if (ev.Result == TriggerResult.Fired && !Core.IsServer) _puffs.Add(new Puff(ev.Origin.ToFloat() + ev.Direction * FromMuzzle, 0f));
+        if (ev.Result == TriggerResult.Fired && !Core.IsServer) _puffs.Add(new Puff(ev.Origin + (ev.Direction * FromMuzzle).ToDouble(), 0f));
     }
 
     public override void Update(float deltaTime)
@@ -62,7 +62,7 @@ public sealed class HotAirSystem : EntitySystem
         foreach (var puff in _puffs)
         {
             float share = puff.Age / rules.ShotHeatTime;
-            Add(puff.At, RenderFrameContext.CameraUp * rules.ShotHeatRise, rules.ShotHeatRadius * (1f + share), rules.ShotHeat * (1f - share));
+            Add(puff.At.ToFloat(), RenderFrameContext.CameraUp * rules.ShotHeatRise, rules.ShotHeatRadius * (1f + share), rules.ShotHeat * (1f - share));
         }
         _found.Sort((a, b) => a.Away.CompareTo(b.Away));
         _effects.HotAirs.AddRange(_found.Take(PictureEffectsPass.MostHotAirs).Select(f => f.Air));

@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Voice;
 using Asswipe.Client.Engine.Actions;
@@ -63,7 +64,7 @@ public sealed class VoiceSendSystem : EntitySystem, IDisposable
         ushort sequence = _sequence++;
         if (Echo)
         {
-            _playback.Hear(VoicePlaybackSystem.Self, 0, _sound.Listener + _sound.Forward * EchoDistance, sequence, frame);
+            _playback.Hear(VoicePlaybackSystem.Self, 0, _sound.Listener + (_sound.Forward * EchoDistance).ToDouble(), sequence, frame);
             return;
         }
         if (_network.Connection.ServerPeer is not { } server) return;

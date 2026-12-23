@@ -61,10 +61,10 @@ public sealed class CleaningServerSystem : EntitySystem
     private void OnStroke(NetPeer? peer, CleaningStrokeMessage message)
     {
         if (!Holds(peer, message.Tool, out var session, out var actor, out var tool) || !tool.Has<CleaningToolComponent>()) return;
-        Vector3 feet = actor.Get<TransformComponent>().Position.ToFloat();
+        var feet = actor.Get<TransformComponent>().Position;
         float reach = tool.Get<CleaningToolComponent>().Reach + (float)ItemPlacements.ReachSlack;
         // Written so that numbers that aren't numbers fail too.
-        if (!(Vector3.Distance(message.To, feet) <= reach && Vector3.Distance(message.From, feet) <= reach && Vector3.Distance(message.From, message.To) <= LongestStroke) ||
+        if (!((message.To - feet).Length <= reach && (message.From - feet).Length <= reach && (message.From - message.To).Length <= LongestStroke) ||
             !(MathF.Abs(message.Normal.LengthSquared() - 1f) < 0.1f)) return;
         float seconds = MathF.Min(_saved.GetValueOrDefault(session, LongestTime), LongestTime);
         _saved[session] = _saved.GetValueOrDefault(session, LongestTime) - seconds;

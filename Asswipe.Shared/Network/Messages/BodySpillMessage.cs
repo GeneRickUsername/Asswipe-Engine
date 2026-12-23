@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using LiteNetLib.Utils;
 
@@ -9,7 +10,7 @@ public struct BodySpillMessage : INetworkMessage
     public const int Most = 64;
 
     public uint BodyNetId;
-    public (Vector3 Point, Vector3 Normal, string Fluid, float Litres)[] Drops;
+    public (Vector3D<double> Point, Vector3 Normal, string Fluid, float Litres)[] Drops;
 
     public void Serialize(NetDataWriter writer)
     {
@@ -27,9 +28,9 @@ public struct BodySpillMessage : INetworkMessage
     public void Deserialize(NetDataReader reader)
     {
         BodyNetId = reader.GetUInt();
-        Drops = new (Vector3, Vector3, string, float)[Math.Min((int)reader.GetByte(), Most)];
+        Drops = new (Vector3D<double>, Vector3, string, float)[Math.Min((int)reader.GetByte(), Most)];
         for (int i = 0; i < Drops.Length; i++)
-            Drops[i] = (new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat()), new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat()),
+            Drops[i] = (new Vector3D<double>(reader.GetDouble(), reader.GetDouble(), reader.GetDouble()), new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat()),
                 reader.GetString(), reader.GetFloat());
     }
 }

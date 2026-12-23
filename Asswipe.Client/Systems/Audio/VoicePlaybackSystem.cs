@@ -1,3 +1,5 @@
+using Asswipe.Engine.Extensions;
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Audio.Voice;
@@ -34,7 +36,7 @@ public sealed class VoicePlaybackSystem : EntitySystem
         public required VoiceStream Stream { get; init; }
         public ActiveSound? Sound;
         public uint Body;
-        public Vector3 Position;
+        public Vector3D<double> Position;
         public double HeardAt;
         public required SoundPrototype As { get; init; }
     }
@@ -60,7 +62,7 @@ public sealed class VoicePlaybackSystem : EntitySystem
 
     /// <param name="body">The net id of the body it comes from, or of what holds the comm unit, or 0 for just a place.</param>
     /// <param name="comm">How far (m) the comm unit it comes from carries. 0 without one.</param>
-    public void Hear(int speaker, uint body, Vector3 position, ushort sequence, VoiceFrame frame, float comm = 0f)
+    public void Hear(int speaker, uint body, Vector3D<double> position, ushort sequence, VoiceFrame frame, float comm = 0f)
     {
         if (!_speakers.TryGetValue((speaker, comm), out var s)) _speakers[(speaker, comm)] = s = new Speaker { Stream = new VoiceStream(Tuning), As = Voice(comm) };
         s.Body = body;
@@ -96,17 +98,17 @@ public sealed class VoicePlaybackSystem : EntitySystem
     };
 
     /// <summary>What the voice moves with, where on it, and where that is now.</summary>
-    private (Entity Follow, Vector3 Offset, Vector3 Position) Source(Speaker speaker)
+    private (Entity Follow, Vector3 Offset, Vector3D<double> Position) Source(Speaker speaker)
     {
         if (speaker.Body == 0) return (Entity.Null, Vector3.Zero, speaker.Position);
         var above = Vector3.UnitY * Tuning.BonelessHeight;
         if (!_entities.TryGetEntity(new NetEntity(speaker.Body), out var body) || !SkeletonHierarchy.IsAlive(body) || !body.Has<TransformComponent>())
-            return (Entity.Null, Vector3.Zero, speaker.Position + above);
+            return (Entity.Null, Vector3.Zero, speaker.Position + above.ToDouble());
         if (OutletOf(Core.World, body) is var outlet && outlet != Entity.Null) return (outlet, Vector3.Zero, SoundSystem.PositionOf(outlet));
         // Possessed things without a camera of their own.
         return SkeletonHierarchy.BoneMap(body).TryGetValue(Tuning.MouthBone, out var head) && SkeletonHierarchy.IsAlive(head) && head.Has<TransformComponent>()
             ? (head, Vector3.Zero, SoundSystem.PositionOf(head))
-            : (body, above, SoundSystem.PositionOf(body) + above);
+            : (body, above, SoundSystem.PositionOf(body) + above.ToDouble());
     }
 
     /// <summary>The speaker a body's voice comes out of, or <see cref="Entity.Null"/>.</summary>

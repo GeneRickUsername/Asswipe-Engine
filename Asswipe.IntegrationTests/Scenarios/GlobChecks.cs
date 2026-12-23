@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Graphics;
@@ -206,7 +207,7 @@ public static unsafe class GlobChecks
         using var read = buffers.CreateBuffer(Size * Size * 4 * 4, BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         int films = new GlobLinker().Link(puddles, Look.PoolDepth);
-        pass.Stage(puddles, films, puddles.Length, Look);
+        pass.Stage(puddles, films, puddles.Length, Look, default);
         var cmd = buffers.BeginSingleTimeCommands();
         var attachments = stackalloc RenderingAttachmentInfo[4];
         for (int i = 0; i < 4; i++)
@@ -222,7 +223,7 @@ public static unsafe class GlobChecks
         var port = new Viewport(0, 0, Size, Size, 0, 1);
         vk.CmdSetViewport(cmd, 0, 1, &port);
         vk.CmdSetScissor(cmd, 0, 1, &area);
-        pass.Record(cmd, 0, view, eye);
+        pass.Record(cmd, 0, Matrix4x4.CreateLookAt(Vector3.Zero, at - eye, Vector3.UnitY) * projection, eye.ToDouble());
         vk.CmdEndRendering(cmd);
         for (int i = 0; i < 4; i++)
         {

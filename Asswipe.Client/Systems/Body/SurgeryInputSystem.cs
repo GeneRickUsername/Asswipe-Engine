@@ -86,13 +86,13 @@ public sealed class SurgeryInputSystem : EntitySystem
     /// <summary>Where an arm is gone, too: a new one can go there.</summary>
     private static bool Anything(string bone) => true;
 
-    private SurgeryAim? At(Entity player, Entity held, in CharacterRayHit hit) => _surgery.Find(player, held, hit.Target, hit.Bone, hit.Point.ToFloat(), hit.Normal);
+    private SurgeryAim? At(Entity player, Entity held, in CharacterRayHit hit) => _surgery.Find(player, held, hit.Target, hit.Bone, hit.Point, hit.Normal);
 
     /// <summary>Works for a while with the active hand. Returns the share (0..1) that is done.</summary>
     public float Work(Entity player, in SurgeryAim aim, float deltaTime)
     {
         var hand = HandsSystem.Active(player);
-        _working.Reach(player, hand, aim.Point.ToDouble(), Tool);
+        _working.Reach(player, hand, aim.Point, Tool);
         return _surgery.Work(player, HandsSystem.Held(hand), aim, deltaTime);
     }
 

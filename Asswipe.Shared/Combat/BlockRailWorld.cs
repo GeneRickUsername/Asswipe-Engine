@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using Silk.NET.Maths;
+using System.Numerics;
 
 namespace Asswipe.Shared.Combat;
 
@@ -6,7 +7,7 @@ namespace Asswipe.Shared.Combat;
 public struct BlockRailWorld
 {
     public string Name;
-    public Vector3 A, B;
+    public Vector3D<double> A, B;
     public float Radius;
     public float Absorb;
     public bool CanParry;

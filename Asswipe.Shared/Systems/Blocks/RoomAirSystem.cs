@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Shared.Data.Atmosphere;
@@ -54,13 +55,13 @@ public sealed class RoomAirSystem : EntitySystem
     }
 
     /// <summary>The air at a world point, or null outside.</summary>
-    public AirZone? ZoneAt(Vector3 point) => At(point, (map, cell) => map.ZoneAt(cell));
+    public AirZone? ZoneAt(Vector3D<double> point) => At(point, (map, cell) => map.ZoneAt(cell));
 
     /// <summary>The room a world point is in, or null outside.</summary>
-    public Room? RoomAt(Vector3 point) => At(point, (map, cell) => map.RoomAt(cell));
+    public Room? RoomAt(Vector3D<double> point) => At(point, (map, cell) => map.RoomAt(cell));
 
     /// <summary>The grid with a room around a world point.</summary>
-    public Entity? GridAt(Vector3 point)
+    public Entity? GridAt(Vector3D<double> point)
     {
         Entity? found = null;
         Core.World.Query(in Placed, (Entity e, ref AirMapComponent zones, ref TransformComponent t) =>
@@ -80,7 +81,7 @@ public sealed class RoomAirSystem : EntitySystem
     public Air AirIn(AirZone zone) =>
         Air.Of((float)zone.Pressure(Settings.StandardPressure), (float)zone.Gas.Temperature, zone.Gas.Litres.ToDictionary(g => g.Key, g => (float)g.Value));
 
-    private T? At<T>(Vector3 point, Func<AirMap, BlockCell, T?> read) where T : class
+    private T? At<T>(Vector3D<double> point, Func<AirMap, BlockCell, T?> read) where T : class
     {
         T? found = null;
         Core.World.Query(in Placed, (ref AirMapComponent zones, ref TransformComponent t) =>

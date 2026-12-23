@@ -81,10 +81,10 @@ public sealed class BuildServerSystem : EntitySystem
         if (item != Entity.Null && !_stock.Loose(item)) return;
         var place = new BuildPlace(grid, grid == Entity.Null ? default : message.Cell, grid == Entity.Null ? BlockSide.Down : (BlockSide)message.Side, item, message.Point, message.Yaw, (BlockSide)message.Edge);
         if (grid != Entity.Null && (BlockSeams.All(place.Side) & place.Edge.Bit()) == 0) return;
-        Vector3 shoulders = BuildingSystem.Shoulders(actor, _building.Rules);
+        var shoulders = BuildingSystem.Shoulders(actor, _building.Rules);
         // Written so that numbers that aren't numbers fail too.
-        if (!(Vector3.Distance(BuildingSystem.PointOf(place), shoulders) <= _building.Rules.Reach + ItemPlacements.ReachSlack + (grid == Entity.Null ? 0f : HalfDiagonal))) return;
-        if (place.OnGround && !(float.IsFinite(message.Yaw) && _building.Alone(message.Point) && Ground(message.Point + Vector3.UnitY * GroundSlack, GroundSlack * 2f) != null)) return;
+        if (!((BuildingSystem.PointOf(place) - shoulders).Length <= _building.Rules.Reach + ItemPlacements.ReachSlack + (grid == Entity.Null ? 0f : HalfDiagonal))) return;
+        if (place.OnGround && !(float.IsFinite(message.Yaw) && _building.Alone(message.Point) && Ground(message.Point + Vector3D<double>.UnitY * GroundSlack, GroundSlack * 2f) != null)) return;
         float seconds = MathF.Min(_saved.GetValueOrDefault(session), message.Seconds);
         if (!(seconds > 0f)) return;
         _saved[session] -= seconds;
@@ -97,7 +97,7 @@ public sealed class BuildServerSystem : EntitySystem
     private void OnMerge(NetPeer? peer, StackMergeMessage message)
     {
         if (!Holds(peer, message.Held, out _, out var actor, out var held) || held == Entity.Null || Find(message.Into) is var into && !_stock.Loose(into)) return;
-        double distance = Vector3.Distance(into.Get<TransformComponent>().Position.ToFloat(), BuildingSystem.Shoulders(actor, _building.Rules));
+        double distance = (into.Get<TransformComponent>().Position - BuildingSystem.Shoulders(actor, _building.Rules)).Length;
         if (distance <= _building.Rules.Reach + ItemPlacements.ReachSlack) _stock.Merge(actor, held, into);
     }
 
@@ -109,8 +109,8 @@ public sealed class BuildServerSystem : EntitySystem
         Core.NetworkMessageManager.SendMessage(session.Peer, new BuildResultMessage { Ruined = ev.Quality == null, Quality = (sbyte)(ev.Quality ?? 0) }, DeliveryMethod.ReliableOrdered);
     }
 
-    private float? Ground(Vector3 from, float down) =>
-        Core.WorldQuery is { } world && world.RaycastWorld(from.ToDouble(), -Vector3.UnitY, down, out var hit) ? from.Y - hit.Distance : null;
+    private double? Ground(Vector3D<double> from, float down) =>
+        Core.WorldQuery is { } world && world.RaycastWorld(from, -Vector3.UnitY, down, out var hit) ? from.Y - hit.Distance : null;
 
     [Event]
     public void OnMade(ref BuildMadeEvent ev)

@@ -39,7 +39,7 @@ public sealed class CleaningInputSystem : EntitySystem
     /// <summary>Seconds between strokes, how far (m) the cursor's line is followed, and the longest stroke (m).</summary>
     private const float Every = 0.1f, Far = 30f, Longest = 1f;
 
-    private Vector3? _from;
+    private Vector3D<double>? _from;
     private float _since;
 
     public override void Update(float deltaTime)
@@ -59,16 +59,16 @@ public sealed class CleaningInputSystem : EntitySystem
         if (tool == Entity.Null || !tool.Has<CleaningToolComponent>() || !player.Has<TransformComponent>() || HandReachSystem.Busy(player) || !ActRules.CanAct(player)) return false;
         if (Core.WorldQuery is not { } world || !world.RaycastWorld(eye, dir, Far, out var hit)) return false;
         var kind = tool.Get<CleaningToolComponent>();
-        Vector3 to = eye.ToFloat() + dir * hit.Distance, feet = player.Get<TransformComponent>().Position.ToFloat();
-        if (Vector3.Distance(to, feet) > kind.Reach) return false;
+        var to = eye + (dir * hit.Distance).ToDouble();
+        if ((to - player.Get<TransformComponent>().Position).Length > kind.Reach) return false;
 
-        _working.Reach(player, hand, to.ToDouble(), kind.Length);
+        _working.Reach(player, hand, to, kind.Length);
 
         bool starts = _from == null;
         _since += deltaTime;
         if (!starts && _since < Every) return true;
-        Vector3 from = _from ?? to;
-        if (Vector3.Distance(from, to) > Longest) from = to;
+        var from = _from ?? to;
+        if ((from - to).Length > Longest) from = to;
         Send(tool, new CleaningStroke(from, to, hit.Normal, starts ? Every : MathF.Min(_since, Every * 2f), starts));
         (_from, _since) = (to, 0f);
         return true;

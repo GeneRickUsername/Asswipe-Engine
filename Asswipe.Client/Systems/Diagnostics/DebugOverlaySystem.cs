@@ -297,32 +297,32 @@ public sealed class DebugOverlaySystem : EntitySystem
         foreach (var (rig, left, offset, velocity, onLine) in _weaponSprings)
         {
             if (offset == Vector3.Zero) continue;
-            Vector3 anchor;
+            Vector3D<double> anchor;
             if (rig.Has<CombatActionComponent>() && rig.Get<CombatActionComponent>() is { Defense: not AutoDefense.None } a
                 && (a.DefendSide >= 0f) == left)
-                anchor = a.DefendPoint - offset;
+                anchor = a.DefendPoint - offset.ToDouble();
             else
             {
                 _boneMap.Clear();
                 SkeletonHierarchy.BuildBoneNameMap(rig, _boneMap);
                 if (!_boneMap.TryGetValue(left ? "hand.L" : "hand.R", out var hand)) continue;
-                anchor = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation().ToFloat();
+                anchor = SkeletonHierarchy.ComputeWorldMatrix(hand).GetTranslation();
             }
-            Vector3 tip = anchor + offset;
+            var tip = anchor + offset.ToDouble();
             var key = (rig, WeaponTrailBase + (left ? 1 : 0));
             _trailSeen.Add(key);
             if (!_springTrails.TryGetValue(key, out var trail)) _springTrails[key] = trail = new Queue<Vector3D<double>>();
-            trail.Enqueue(tip.ToDouble());
+            trail.Enqueue(tip);
             while (trail.Count > Math.Max(2, SpringTrailLength)) trail.Dequeue();
             if (_trailBuffer.Length < trail.Count) _trailBuffer = new Vector3D<double>[trail.Count];
             int n = 0;
             foreach (var p in trail) _trailBuffer[n++] = p;
             Pen.Polyline(_trailBuffer.AsSpan(0, n), SpringTipColor with { W = 0.45f }, 1.5f);
 
-            Pen.Line(anchor.ToDouble(), tip.ToDouble(), onLine ? LaneColor with { W = 0.95f } : SweepHitColor, 3f);
-            Pen.Arrow(tip.ToDouble(), (tip + velocity * 0.1f).ToDouble(), SweepMissColor, 2f);
-            Pen.Point(anchor.ToDouble(), SpringTargetColor, 8f);
-            Pen.Point(tip.ToDouble(), SpringTipColor, 8f);
+            Pen.Line(anchor, tip, onLine ? LaneColor with { W = 0.95f } : SweepHitColor, 3f);
+            Pen.Arrow(tip, tip + (velocity * 0.1f).ToDouble(), SweepMissColor, 2f);
+            Pen.Point(anchor, SpringTargetColor, 8f);
+            Pen.Point(tip, SpringTipColor, 8f);
         }
     }
 

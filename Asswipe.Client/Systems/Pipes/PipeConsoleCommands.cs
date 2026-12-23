@@ -35,7 +35,7 @@ public sealed class PipeConsoleCommands : EntitySystem
     private void Run(ConsoleContext ctx)
     {
         if (_network.IsConnected) { ctx.Error("Online, pipes belong to the server."); return; }
-        if (!_blocks.Raycast(RenderFrameContext.CameraPosition, RenderFrameContext.CameraForward, Reach, out var ship, out var cell, out var side))
+        if (!_blocks.Raycast(RenderFrameContext.Eye, RenderFrameContext.CameraForward, Reach, out var ship, out var cell, out var side))
         {
             ctx.Error("No block there.");
             return;

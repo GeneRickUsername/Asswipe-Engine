@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Client.Services;
@@ -25,7 +26,7 @@ public sealed class SoundAirSystem : EntitySystem
     [Dependency] private AltClickSystem _player = default!;
     [Dependency] private ClientNetworkManager _network = default!;
 
-    private Vector3? _body;
+    private Vector3D<double>? _body;
     private float _here = float.PositiveInfinity;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
@@ -40,15 +41,15 @@ public sealed class SoundAirSystem : EntitySystem
         var body = _player.LocalPlayer();
         if (body == Entity.Null || !body.Has<TransformComponent>()) return;
         var at = body.Get<TransformComponent>().Position + (CombatMovementSystem.UpOf(body) * _comms.Rules.BodyMiddle).ToDouble();
-        _body = at.ToFloat();
+        _body = at;
         _here = _network.IsConnected ? _breathing.Told?.Pressure ?? float.PositiveInfinity : _air.AirAt(at).Pressure;
     }
 
     /// <summary>The share of a sound's loudness that gets to the player.</summary>
-    public float Share(Vector3 source)
+    public float Share(Vector3D<double> source)
     {
-        if (_body is not { } body || Vector3.Distance(body, source) <= _comms.Rules.Touch) return 1f;
+        if (_body is not { } body || (body - source).Length <= _comms.Rules.Touch) return 1f;
         float here = _comms.Rules.Share(_here, _here);
-        return here <= 0f || _network.IsConnected ? here : MathF.Min(here, _comms.Rules.Share(_here, _air.AirAt(source.ToDouble()).Pressure));
+        return here <= 0f || _network.IsConnected ? here : MathF.Min(here, _comms.Rules.Share(_here, _air.AirAt(source).Pressure));
     }
 }

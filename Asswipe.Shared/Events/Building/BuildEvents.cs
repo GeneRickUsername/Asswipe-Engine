@@ -1,8 +1,9 @@
+using Silk.NET.Maths;
 namespace Asswipe.Shared.Events.Building;
 
 /// <summary>Raised on whoever works on a step, and sent to all, for as long as it takes. Only where the world runs.</summary>
 /// <param name="Point">Where, in the world.</param>
-public record struct BuildWorkedEvent(Data.Building.BuildMove Move, System.Numerics.Vector3 Point, float Seconds);
+public record struct BuildWorkedEvent(Data.Building.BuildMove Move, Silk.NET.Maths.Vector3D<double> Point, float Seconds);
 
 /// <summary>Sent when a step forward is finished, before it counts, to find out how well it was done.</summary>
 /// <param name="Tool">What the tool is worth on the roll.</param>

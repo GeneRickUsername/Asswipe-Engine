@@ -73,14 +73,14 @@ public sealed class DefenseAnimationSystem : EntitySystem
         Vector3 ahead = -a.DefendDirection;
         ahead -= up * Vector3.Dot(ahead, up);
         ahead = ahead.LengthSquared() > 1e-6f ? Vector3.Normalize(ahead) : Vector3.Transform(Vector3.UnitZ, t.Rotation);
-        Vector3 meet = a.DefendPoint;
+        Vector3 meet = (a.DefendPoint - t.Position).ToFloat(); // measured from the body, like the target
         Vector3 target = arm
             ? meet + up * cfg.ForearmHandRise + ahead * cfg.ForearmHandForward
             : meet - up * cfg.ShinFootDrop + ahead * cfg.ShinFootForward;
 
         if (!arm)
         {
-            float h = Vector3.Dot(target - t.Position.ToFloat(), up);
+            float h = Vector3.Dot(target, up);
             if (h < cfg.ShinFootMinHeight) target += up * (cfg.ShinFootMinHeight - h);
         }
         var bones = SkeletonHierarchy.BoneMap(rig);
@@ -90,7 +90,7 @@ public sealed class DefenseAnimationSystem : EntitySystem
             Vector3 posed = RigPoseMath.CharPosition(rig, bone, ev.WorkingBones);
             if (!float.IsFinite(posed.X + posed.Y + posed.Z) || !float.IsFinite(target.X + target.Y + target.Z)) return;
             Vector3D<double> from = RigPoseMath.ToWorld(rig, posed);
-            Vector3D<double> to = new(target.X, target.Y, target.Z);
+            Vector3D<double> to = t.Position + target.ToDouble();
             var spec = chains[i];
             if (blade != Vector3.Zero)
             {
@@ -104,7 +104,7 @@ public sealed class DefenseAnimationSystem : EntitySystem
                 var goal = Quaternion.Normalize(Quaternion.Concatenate(hand, turn));
                 var offset = spec.HasEffectorSocket ? spec.EffectorSocketPosition : Vector3.Zero;
                 target = meet - Vector3.Transform(offset + localBlade * cfg.BladeMidpoint, goal);
-                to = new(target.X, target.Y, target.Z);
+                to = t.Position + target.ToDouble();
                 spec.TargetRotation = Quaternion.Slerp(hand, goal, w);
                 spec.HasTargetRotation = true;
             }

@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Machines;
 using Asswipe.Shared.Components.Machines;
@@ -78,7 +79,7 @@ public static class FluidScenarios
         int pooled0 = particles.DropsPooled;
         float litres0 = landed.LitresLanded;
         var from = spot + new Vector3(0.8f, 1.4f, -0.4f);
-        particles.EmitBlood(from, new Vector3(0.3f, 0.4f, 0.2f), 12f, 2.5f, 0.06f);
+        particles.EmitBlood(from.ToDouble(), new Vector3(0.3f, 0.4f, 0.2f), 12f, 2.5f, 0.06f);
         yield return null;
         int emitted = particles.BloodInFlight;
         int maxLanded = 0;
@@ -104,14 +105,14 @@ public static class FluidScenarios
         double pool = spills.All().Sum(m => m.Map.Total);
         Report.Check("spill.kept", Math.Abs(pool - litres) < 0.1 * litres, $"{litres * 1000f:0} ml landed, {pool * 1000:0} ml on the floor");
         spills.Clear();
-        spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, ParticleSystem.VenousBlood, 5.0);
+        spills.Pour((spot + new Vector3(2.5f, 0f, 0f)).ToDouble(), Vector3.UnitY, ParticleSystem.VenousBlood, 5.0);
         for (float t = 0; t < 5f; t += ScenarioApp.LastDelta) { HoldPlayer(); yield return null; }
         var map = spills.Open;
         Report.Check("spill.spreads", map != null && Math.Abs(map.Total - 5.0) < 0.2 && map.Patches.Count is >= 4 and <= 9, $"{map?.Total:0.00} L in {map?.Patches.Count} patches");
         var pass = IoCManager.Resolve<PuddleRenderPass>();
         Report.Check("glob.drawn", pass.PuddleCount == map?.Patches.Count && pass.PoolCount == 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
         // A tank's worth in one place stands deep enough to be a pool until it has run out over the floor, however few frames a second there are.
-        spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, "Water", 4000.0);
+        spills.Pour((spot + new Vector3(2.5f, 0f, 0f)).ToDouble(), Vector3.UnitY, "Water", 4000.0);
         int pools = 0;
         for (int i = 0; i < 20; i++) { HoldPlayer(); yield return null; pools = Math.Max(pools, pass.PoolCount); }
         Report.Check("glob.pools", pools > 0, $"{pass.PuddleCount} drawn, at most {pools} as pools");
@@ -238,7 +239,7 @@ public static class FluidScenarios
         var spills = Sys<SpillSystem>();
         double Feet() => p.Get<TransformComponent>().Position.Y;
         double before = Feet();
-        spills.Pour(spot, Vector3.UnitY, "Sand", 3000);
+        spills.Pour(spot.ToDouble(), Vector3.UnitY, "Sand", 3000);
         double most = 0.0, fastest = 0.0, last = before;
         for (float t = 0f; t < 2f; t += ScenarioApp.LastDelta)
         {
@@ -275,7 +276,7 @@ public static class FluidScenarios
         if (!held) yield break;
 
         Vector3 at = spot + new Vector3(0.8f, 0f, 0.3f);
-        spills.Pour(at, Vector3.UnitY, ParticleSystem.VenousBlood, 1.0);
+        spills.Pour(at.ToDouble(), Vector3.UnitY, ParticleSystem.VenousBlood, 1.0);
         for (int i = 0; i < 10; i++) { hold(); yield return null; }
         bool worked = false;
         for (float t = 0f; t < 4f; t += ScenarioApp.LastDelta)

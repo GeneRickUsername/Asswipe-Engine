@@ -40,9 +40,10 @@ public sealed class SpillConsoleCommands : EntitySystem
                 if (!_combat.TryGetTarget(ctx, 1, out var who)) return;
                 if (Proto.TryIndex<FluidPrototype>(ctx.Args[2]) == null) { ctx.Error($"No fluid '{ctx.Args[2]}'."); return; }
                 float litres = CombatConsoleCommands.ParseFloat(ctx, 3, 0.25f);
-                Vector3 at = who.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat(), normal = Vector3.UnitY;
-                if (Core.WorldQuery is { } world && world.RaycastWorld((at + Vector3.UnitY * From).ToDouble(), -Vector3.UnitY, From * 5f, out var hit))
-                    (at, normal) = (at + Vector3.UnitY * (From - hit.Distance), hit.Normal);
+                var at = who.Get<TransformComponent>().WorldMatrix.GetTranslation();
+                Vector3 normal = Vector3.UnitY;
+                if (Core.WorldQuery is { } world && world.RaycastWorld(at + new Vector3D<double>(0, From, 0), -Vector3.UnitY, From * 5f, out var hit))
+                    (at, normal) = (at + new Vector3D<double>(0, From - hit.Distance, 0), hit.Normal);
                 if (_spills.Pour(at, normal, ctx.Args[2], litres) is { } patch) ctx.Success($"Poured {litres:0.###} L of {ctx.Args[2]}: {Describe(patch)}");
                 else ctx.Error("That can't be poured.");
                 return;

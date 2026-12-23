@@ -415,7 +415,7 @@ public static class ParryScenarios
             bool matches = hs.Count == definition.HitShapes.Count && definition.HitShapes.All(shape =>
                 hs.Any(h => h.Name == shape.Name && h.Damage == shape.Damage && h.Radius == shape.Radius
                     && (h.A == h.B) == shape.IsPoint));
-            Report.Check("shapes.world", matches && hs.Any(h => h.Damage == DamageType.Blade && Vector3.Distance(h.A, h.B) > 0.5f)
+            Report.Check("shapes.world", matches && hs.Any(h => h.Damage == DamageType.Blade && (h.A - h.B).Length > 0.5f)
                 && hs.Any(h => h.A == h.B), $"drawn sword shapes {hs.Count}, authored {definition.HitShapes.Count}, match {matches}");
         }
         Report.Check("blade.wear", combat.WearTally.TryGetValue("Sword", out float wear) && wear > 0f, $"the clash worked out wear for the swords ({wear:0.000}); items stay indestructible");

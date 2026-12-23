@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
@@ -44,8 +45,8 @@ public sealed class AimCameraFramingSystem : EntitySystem
     /// <summary>Side-view follow smoothing (1/s).</summary>
     public float Smoothing = 9f;
 
-    private Vector3? _sideEye;
-    private Vector3 _sideLook;
+    private Vector3D<double>? _sideEye;
+    private Vector3D<double> _sideLook;
     // The shoulder pose from the last frame before lane mode, relative to the player: on a lane the look is taken over by
     // the cursor (often turning it right round), so the swing out starts from where the camera was, carried with the player.
     private Vector3 _shoulderOffset;
@@ -53,7 +54,7 @@ public sealed class AimCameraFramingSystem : EntitySystem
     private bool _haveShoulder;
 
     /// <summary>Last frame's poses (tests, debug): the shoulder camera, the side camera, and what was shown.</summary>
-    public Vector3 LastShoulderEye, LastSideEye, LastEye;
+    public Vector3D<double> LastShoulderEye, LastSideEye, LastEye;
 
     public override void Update(float deltaTime)
     {
@@ -62,17 +63,17 @@ public sealed class AimCameraFramingSystem : EntitySystem
         var rig = player.Get<CharacterRigComponent>();
         if (!SkeletonHierarchy.IsAlive(rig.Camera)) return;
         ref var ct = ref rig.Camera.Get<TransformComponent>();
-        Vector3 otsEye = ct.Position.ToFloat();
+        var otsEye = ct.Position;
         Quaternion otsRot = ct.Rotation;
         var body = player.Get<TransformComponent>();
-        Vector3 bodyPos = body.Position.ToFloat();
+        var bodyPos = body.Position;
         if (!_aim.LaneMode || !_haveShoulder)
         {
-            if (!_aim.LaneMode) { _shoulderOffset = otsEye - bodyPos; _shoulderRot = otsRot; _haveShoulder = true; }
+            if (!_aim.LaneMode) { _shoulderOffset = (otsEye - bodyPos).ToFloat(); _shoulderRot = otsRot; _haveShoulder = true; }
         }
         else
         {
-            otsEye = bodyPos + _shoulderOffset;
+            otsEye = bodyPos + _shoulderOffset.ToDouble();
             otsRot = _shoulderRot;
         }
         LastShoulderEye = LastEye = otsEye;
@@ -82,22 +83,21 @@ public sealed class AimCameraFramingSystem : EntitySystem
 
         var move = player.Get<CombatMovementComponent>();
         Vector3 up = Vector3.Transform(Vector3.UnitY, body.Rotation);
-        Vector3 pos = body.Position.ToFloat();
-        Vector3 look = pos + up * LookHeight + frame.Along * (move.Facing * Lead);
-        Vector3 eye = look + frame.Across * SideDistance + up * (SideHeight - LookHeight);
+        var look = bodyPos + (up * LookHeight + frame.Along * (move.Facing * Lead)).ToDouble();
+        var eye = look + (frame.Across * SideDistance + up * (SideHeight - LookHeight)).ToDouble();
 
         float k = 1f - MathF.Exp(-Smoothing * MathF.Max(0f, deltaTime));
-        if (_sideEye is not { } prev || Vector3.DistanceSquared(prev, eye) > 400f) { _sideEye = eye; _sideLook = look; }
+        if (_sideEye is not { } prev || (prev - eye).LengthSquared > 400) { _sideEye = eye; _sideLook = look; }
         else { _sideEye = prev + (eye - prev) * k; _sideLook += (look - _sideLook) * k; }
-        Vector3 sideEye = _sideEye.Value;
+        var sideEye = _sideEye.Value;
         LastSideEye = sideEye;
 
-        Quaternion sideRot = LookRotation(_sideLook - sideEye, up);
-        Vector3 shown = Vector3.Lerp(otsEye, sideEye, s) + up * (ArcHeight * MathF.Sin(MathF.PI * s));
+        Quaternion sideRot = LookRotation((_sideLook - sideEye).ToFloat(), up);
+        var shown = Vector3D.Lerp(otsEye, sideEye, s) + (up * (ArcHeight * MathF.Sin(MathF.PI * s))).ToDouble();
         Quaternion rot = Quaternion.Normalize(Quaternion.Slerp(otsRot, sideRot, s));
         LastEye = shown;
 
-        ct.Position = shown.ToDouble();
+        ct.Position = shown;
         ct.Rotation = rot;
         ct.WorldMatrix = ct.LocalMatrix;
         if (rig.Camera.Has<CameraComponent>())
