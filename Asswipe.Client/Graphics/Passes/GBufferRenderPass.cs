@@ -16,6 +16,8 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
 
     public VulkanBuffer InstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBoneSsbo { get; private set; }
+    /// <summary>Patches of planet ground drawn in one frame.</summary>
+    public const int MaxGroundPatchesPerFrame = 2048;
     public VulkanBuffer TerrainInstanceSsbo { get; private set; }
     public VulkanBuffer GlobalBiomeSsbo { get; private set; }
 
@@ -74,7 +76,7 @@ public sealed class GBufferRenderPass : EngineClass, IDisposable
         );
 
         TerrainInstanceSsbo = _buffer.CreateBuffer(
-            size: 4096 * (ulong)Marshal.SizeOf<TerrainInstanceData>(),
+            size: FrameRegionCount * MaxGroundPatchesPerFrame * (ulong)Marshal.SizeOf<TerrainInstanceData>(),
             usage: BufferUsageFlags.StorageBufferBit,
             properties: MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit
         );

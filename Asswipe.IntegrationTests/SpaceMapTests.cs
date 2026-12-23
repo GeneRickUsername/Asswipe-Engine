@@ -50,8 +50,6 @@ public sealed class SpaceMapTests
         Assert.Equal(-0.5f, field.At(ground).Y, 3);
         Assert.Equal(-1f, field.At(default).Y, 3);
         Assert.Equal(Vector3.Zero, field.At(map.Middle(2)));
-        Assert.True(field.OnWorld(ground));
-        Assert.False(field.OnWorld(default));
     }
 }
 

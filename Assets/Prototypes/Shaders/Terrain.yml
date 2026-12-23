@@ -2,6 +2,7 @@
   id: terrain
   vertexShaderPath: Assets/Shaders/terrain.vert
   fragmentShaderPath: Assets/Shaders/terrain.frag
+  vertexLayout: Ground
   cullMode: BackBit
   polygonMode: Fill
   depthTest: true

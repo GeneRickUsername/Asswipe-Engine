@@ -1,0 +1,78 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Client.Components.Graphics;
+using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Ground;
+using Asswipe.Client.Managers;
+using Asswipe.Client.Systems.MeshSetup;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Graphics;
+using Asswipe.Shared.Components.Planet;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes;
+using Asswipe.Shared.Systems.Ground;
+using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.YAML;
+
+namespace Asswipe.Client.Systems.Ground;
+
+/// <summary>Keeps the drawn ground of the planets in the camera's space as fine as the camera is near.</summary>
+public sealed class GroundDrawSystem : EntitySystem
+{
+    [Dependency] private GroundSystem _ground = default!;
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private VulkanMeshManager _meshes = default!;
+    [Dependency] private SceneRayTracingManager _rays = default!;
+
+    private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
+
+    private readonly Dictionary<Entity, GroundTree> _trees = new();
+    private readonly List<Entity> _planets = [];
+
+    public override ExecutionPhase Phase => ExecutionPhase.Render;
+    /// <summary>Before VulkanRenderSystem draws it.</summary>
+    public override int Order => -15;
+
+    /// <summary>The planets that are drawn this frame.</summary>
+    public IReadOnlyDictionary<Entity, GroundTree> Trees => _trees;
+
+    public override void Update(float deltaTime)
+    {
+        var camera = RenderFrameContext.CameraPosition.ToDouble();
+        int slot = _spaces.SlotAt(camera);
+        _planets.Clear();
+        _rays.Ground.Clear();
+        Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) == slot) _planets.Add(e); });
+        foreach (var gone in _trees.Keys.Where(e => !_planets.Contains(e)).ToList())
+        {
+            _trees[gone].Dispose();
+            _trees.Remove(gone);
+        }
+        foreach (var planet in _planets)
+        {
+            if (!_trees.TryGetValue(planet, out var tree))
+            {
+                var settings = planet.Get<PlanetComponent>();
+                _trees[planet] = tree = new GroundTree(_ground.Of(settings), settings.MaxElevationInMeters, _meshes);
+                Dress(planet);
+            }
+            var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
+            tree.Look(frame.In(camera));
+            foreach (var (mesh, at) in tree.Visible)
+                _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(frame.TurnFloat) * Matrix4x4.CreateTranslation(frame.Out(at).ToFloat())));
+        }
+    }
+
+    private void Dress(Entity planet)
+    {
+        if (planet.Has<MaterialComponent>()) return;
+        AddComponent(planet, new MaterialComponent
+        {
+            DescriptorSetPrototype = new ProtoId<DescriptorSetPrototype>("terrainMaterial"),
+            ResourcePaths = ["TerrainInstanceSSBO", "GlobalBiomeSSBO", MaterialLoadSystem.GroundDetailResource, MaterialLoadSystem.GroundNormalHeightResource]
+        });
+        // The textures are loaded when it is set.
+        SetComponent(planet, planet.Get<MaterialComponent>());
+    }
+}

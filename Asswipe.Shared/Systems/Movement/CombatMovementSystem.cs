@@ -768,12 +768,6 @@ public sealed class CombatMovementSystem : EntitySystem
                 move.Grounded = false;
             }
         }
-        else if (_gravity.Field.OnWorld(pos))
-        {
-            // On a planet, nothing below means its terrain colliders have not streamed in yet: hold the height.
-            move.Grounded = true;
-            if (vUp < 0f) vUp = 0f;
-        }
         else
         {
             // Off the edge of the world: keep falling (FallSystem turns a long fall into a flailing ragdoll).

@@ -84,7 +84,11 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         {
             bool ok = _bepu.RaycastWorld(origin, direction, maxDistance, out var h, underPiles: underPiles);
             hit = new WorldHit { Distance = h.Distance, Normal = h.Normal, Surface = ok ? _bepu.OwnerOf(h.Collidable) : Entity.Null };
-            return ok;
+            // There is only solid ground near bodies, but a ray can go anywhere.
+            if (maxDistance <= 0f || direction.LengthSquared() < 1e-12f || _bepu.Core.Ground is not { } ground
+                || !ground.Raycast(origin, System.Numerics.Vector3.Normalize(direction), ok ? h.Distance : maxDistance, out var below)) return ok;
+            hit = below;
+            return true;
         }
     }
 

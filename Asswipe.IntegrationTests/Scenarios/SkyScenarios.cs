@@ -3,7 +3,6 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Arch.Core;
 using Arch.Core.Extensions;
-using Asswipe.Client.Components.Planet;
 using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Graphics.Vulkan;
@@ -28,7 +27,7 @@ public static class SkyScenarios
     private const float InView = 0.8f;
 
     /// <summary>The picture before it is brought down to what a screen shows.</summary>
-    private sealed class Picture(Half[] data, int width, int height)
+    internal sealed class Picture(Half[] data, int width, int height)
     {
         public int Width => width;
         public int Height => height;
@@ -36,7 +35,7 @@ public static class SkyScenarios
         public float Light(int x, int y) => x < 0 || y < 0 || x >= width || y >= height ? 0f : Vector3.Dot(At(x, y), new Vector3(0.2126f, 0.7152f, 0.0722f));
     }
 
-    private static unsafe Picture Take()
+    internal static unsafe Picture Take()
     {
         var vulkan = IoCManager.Resolve<VulkanContext>();
         var buffers = IoCManager.Resolve<VulkanBufferManager>();
@@ -65,10 +64,6 @@ public static class SkyScenarios
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
         bool playing = sp.Play("Sky");
-        // Only the sky is looked at, and the software renderer the tests run on can't draw the ground's mesh.
-        var ground = new List<Entity>();
-        ScenarioApp.C.World.Query(new QueryDescription().WithAll<QuadtreeComponent>(), (Entity e) => ground.Add(e));
-        foreach (var chunk in ground) ScenarioApp.C.World.Destroy(chunk);
         for (int i = 0; i < 20; i++) yield return null;
         var solar = Sys<SolarSystemSystem>();
         var sky = Sys<SkySystem>();
