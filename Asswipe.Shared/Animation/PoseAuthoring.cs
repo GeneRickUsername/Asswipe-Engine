@@ -198,7 +198,12 @@ public static class PoseAuthoring
             {
                 sb.Append("    effectors:\n");
                 foreach (var e in strike.Effectors)
-                    sb.Append("    - { bone: ").Append(Quote(e.Bone)).Append(", offset: ").Append(V(e.Offset)).Append(" }\n");
+                {
+                    sb.Append("    - { bone: ").Append(Quote(e.Bone)).Append(", offset: ").Append(V(e.Offset));
+                    // A weapon's tip lands the blow: without this a reload sends the hand where the tip should go.
+                    if (e.Tip != Vector3.Zero) sb.Append(", tip: ").Append(V(e.Tip));
+                    sb.Append(" }\n");
+                }
             }
         }
 

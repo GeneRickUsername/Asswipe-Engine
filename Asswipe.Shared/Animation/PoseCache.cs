@@ -120,7 +120,7 @@ public sealed class PoseCache : EngineClass
         {
             pose.Strike = new PoseStrike { Band = strike.Band, Distance = strike.Distance };
             foreach (var e in strike.Effectors)
-                if (e != null) pose.Strike.Effectors.Add(new PoseStrikeEffector { Bone = MirrorBoneName(e.Bone), Offset = new Vector3(-e.Offset.X, e.Offset.Y, e.Offset.Z) });
+                if (e != null) pose.Strike.Effectors.Add(new PoseStrikeEffector { Bone = MirrorBoneName(e.Bone), Offset = new Vector3(-e.Offset.X, e.Offset.Y, e.Offset.Z), Tip = new Vector3(-e.Tip.X, e.Tip.Y, e.Tip.Z) });
         }
         return pose;
     }
