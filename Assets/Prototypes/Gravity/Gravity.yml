@@ -3,12 +3,14 @@
 #   turnSpeed     how fast a body turns toward a new up (degrees a second)
 #   weightless    below this much pull (g) a body keeps the up it had
 #   centerHeight  how far above the feet a body's center of mass is (m)
+#   longestDrop   how far below it something let go of looks for a floor (m)
 - type: gravityRules
   id: Default
   border: 1.0
   turnSpeed: 240
   weightless: 0.1
   centerHeight: 0.95
+  longestDrop: 60
 
 # Gravity toward the bottom of a box, turned as the entity is. Size in metres, strength in g.
 - type: entity

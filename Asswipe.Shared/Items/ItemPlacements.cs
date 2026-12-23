@@ -1,6 +1,8 @@
 using System.Numerics;
 using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
@@ -94,7 +96,7 @@ public static class ItemPlacements
         else reason = to.Kind switch
         {
             PlacementKind.Hand => ToHand(world, actor, item, to, handsNeeded),
-            PlacementKind.Floor => InHandOf(actor, item) && Finite(to) && Within(actor, to.Position) ? "" : "That can't go there.",
+            PlacementKind.Floor => InHandOf(actor, item) && Falls(actor, to) && Within(actor, to.Position) ? "" : "That can't go there.",
             PlacementKind.Slot => InHandOf(actor, item) && ToSlot(world, actor, to, drawn) ? "" : "That can't go there.",
             PlacementKind.Holster => InHandOf(actor, item) && to.Holder == actor && Free(world, to, drawn) ? "" : "That can't go there.",
             PlacementKind.Grid => InHandOf(actor, item) && ToGrid(world, actor, item, to) ? "" : "It doesn't fit there.",
@@ -107,9 +109,15 @@ public static class ItemPlacements
     private static bool InHandOf(Entity actor, Entity item) =>
         item.Get<ItemPlacementComponent>() is { Kind: PlacementKind.Hand } placement && placement.Holder == actor;
 
-    private static bool Finite(in ItemPlacementComponent to) =>
-        double.IsFinite(to.Position.X) && double.IsFinite(to.Position.Y) && double.IsFinite(to.Position.Z) && double.IsFinite(to.Ground) &&
-        to.Ground <= to.Position.Y;
+    /// <summary>It comes to lie straight below where it was let go, going by what is down for whoever lets go of it.</summary>
+    private static bool Falls(Entity actor, in ItemPlacementComponent to)
+    {
+        const double aside = 0.05;
+        double above = to.Landing.Above(to.Position);
+        return double.IsFinite((to.Position - to.Rest).LengthSquared) && MathF.Abs(to.Up.LengthSquared() - 1f) < 0.01f && above >= -aside
+               && (to.Position - to.Rest - (to.Up * (float)above).ToDouble()).Length <= aside
+               && Vector3.Dot(to.Up, CombatMovementSystem.UpOf(actor)) > 0.5f;
+    }
 
     private static string ToHand(World world, Entity actor, Entity item, in ItemPlacementComponent to, int handsNeeded)
     {

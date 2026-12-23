@@ -8,7 +8,9 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Data.Gravity;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Body;
 using Asswipe.Shared.Events.Hands;
 using Silk.NET.Maths;
@@ -66,7 +68,8 @@ public sealed class HandReachSystem : EntitySystem
     {
         var delta = point - actor.Get<TransformComponent>().Position;
         // Worn items are normally at waist or chest height. Measure from the torso, not the feet.
-        delta.Y -= Math.Clamp(delta.Y, 0, 1.4);
+        var up = CombatMovementSystem.UpOf(actor).ToDouble();
+        delta -= up * Math.Clamp(Vector3D.Dot(delta, up), 0, 1.4);
         return delta.Length;
     }
 
@@ -233,9 +236,9 @@ public sealed class HandReachSystem : EntitySystem
         else if (reach.Dropping)
         {
             if (!_hands.LetGo(e, item)) return;
-            item.Get<TransformComponent>().Position = reach.Target + new Vector3D<double>(0, config.DropHeight, 0);
+            item.Get<TransformComponent>().Position = reach.Target + (CombatMovementSystem.UpOf(e) * config.DropHeight).ToDouble();
             if (!_bodies.TryLoosen(item))
-                AddComponent(item, new FloorItemComponent { Falling = true, Ground = reach.Target.Y, Gravity = config.Gravity });
+                AddComponent(item, new FloorItemComponent { Falling = true, To = new Landing(reach.Target, CombatMovementSystem.UpOf(e)), Gravity = config.Gravity });
         }
         else
         {

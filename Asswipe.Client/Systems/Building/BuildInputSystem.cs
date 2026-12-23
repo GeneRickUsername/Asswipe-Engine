@@ -23,6 +23,7 @@ using Asswipe.Shared.Events.Hands;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Systems.Building;
+using Asswipe.Shared.Systems.Gravity;
 using LiteNetLib;
 using Silk.NET.Maths;
 
@@ -42,6 +43,7 @@ public sealed class BuildInputSystem : EntitySystem
     [Dependency] private LooseBodySystem _bodies = default!;
     [Dependency] private SurgeryInputSystem _surgery = default!;
     [Dependency] private WorkingHandSystem _working = default!;
+    [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
 
@@ -202,16 +204,15 @@ public sealed class BuildInputSystem : EntitySystem
     public void OnMade(ref BuildMadeEvent ev)
     {
         if (ev.Grid || _network.IsConnected || _bodies.TryLoosen(ev.Made)) return;
-        Vector3 at = ev.Made.Get<TransformComponent>().Position.ToFloat();
-        double ground = Core.WorldQuery is { } world && world.RaycastWorld(at, -Vector3.UnitY, Far, out var hit) ? at.Y - hit.Distance : at.Y;
+        var to = _gravity.Land(ev.Made.Get<TransformComponent>().Position);
         if (!ev.Made.Has<ItemComponent>())
         {
             ref var stands = ref ev.Made.Get<TransformComponent>();
-            stands.Position = stands.Position with { Y = ground };
+            stands.Position = to.Rest;
             stands.WorldMatrix = stands.LocalMatrix;
             return;
         }
-        AddComponent(ev.Made, new FloorItemComponent { Falling = true, Ground = ground, Gravity = 9.81f });
+        AddComponent(ev.Made, new FloorItemComponent { Falling = true, To = to, Gravity = 9.81f });
     }
 
     /// <summary>Alt-clicking a stack with more of the same in hand puts it there.</summary>

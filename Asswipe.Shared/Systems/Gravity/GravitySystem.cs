@@ -37,6 +37,19 @@ public sealed class GravitySystem : EntitySystem
     /// <summary>The pull somewhere, in g.</summary>
     public Vector3 At(in Vector3D<double> at) => Field.At(at);
 
+    /// <summary>Which way is up somewhere: against the pull, or +Y where nothing pulls.</summary>
+    public Vector3 UpAt(in Vector3D<double> at) => At(at) is var pull && pull.Length() is var strength && strength >= MathF.Max(1e-4f, Rules.Weightless) ? -pull / strength : Vector3.UnitY;
+
+    /// <summary>Where something let go of comes to lie. It stays where it is when nothing pulls, or there is nothing below.</summary>
+    public Landing Land(in Vector3D<double> from)
+    {
+        Vector3 up = UpAt(from);
+        bool falls = At(from).Length() >= Rules.Weightless && Core.WorldQuery is { } world && world.RaycastWorld(from.ToFloat(), -up, Rules.LongestDrop, out var hit) && (_drop = hit.Distance) >= 0f;
+        return new Landing(falls ? from - (up * _drop).ToDouble() : from, up);
+    }
+
+    private float _drop;
+
     public override void Update(float deltaTime)
     {
         Rules = Proto.TryIndex<GravityRulesPrototype>(GravityRulesPrototype.DefaultId) ?? Rules;

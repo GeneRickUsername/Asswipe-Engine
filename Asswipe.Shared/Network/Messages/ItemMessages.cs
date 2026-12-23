@@ -1,5 +1,7 @@
 using Asswipe.Shared.Components.Inventory;
+using System.Numerics;
 using LiteNetLib.Utils;
+using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Network.Messages;
 
@@ -17,7 +19,8 @@ public struct ItemActionMessage : INetworkMessage
     public string Slot;
     public uint Hands;
     public int X, Y;
-    public double PositionX, PositionY, PositionZ, Ground;
+    public Vector3D<double> Position, Rest;
+    public Vector3 Up;
     /// <summary>The item being drawn from the slot this one goes into (its own action follows), or 0.</summary>
     public uint Drawn;
 
@@ -33,10 +36,15 @@ public struct ItemActionMessage : INetworkMessage
         writer.Put(Hands);
         writer.Put(X);
         writer.Put(Y);
-        writer.Put(PositionX);
-        writer.Put(PositionY);
-        writer.Put(PositionZ);
-        writer.Put(Ground);
+        foreach (var at in (ReadOnlySpan<Vector3D<double>>)[Position, Rest])
+        {
+            writer.Put(at.X);
+            writer.Put(at.Y);
+            writer.Put(at.Z);
+        }
+        writer.Put(Up.X);
+        writer.Put(Up.Y);
+        writer.Put(Up.Z);
         writer.Put(Drawn);
     }
 
@@ -52,10 +60,9 @@ public struct ItemActionMessage : INetworkMessage
         Hands = reader.GetUInt();
         X = reader.GetInt();
         Y = reader.GetInt();
-        PositionX = reader.GetDouble();
-        PositionY = reader.GetDouble();
-        PositionZ = reader.GetDouble();
-        Ground = reader.GetDouble();
+        Position = new Vector3D<double>(reader.GetDouble(), reader.GetDouble(), reader.GetDouble());
+        Rest = new Vector3D<double>(reader.GetDouble(), reader.GetDouble(), reader.GetDouble());
+        Up = new Vector3(reader.GetFloat(), reader.GetFloat(), reader.GetFloat());
         Drawn = reader.GetUInt();
     }
 }

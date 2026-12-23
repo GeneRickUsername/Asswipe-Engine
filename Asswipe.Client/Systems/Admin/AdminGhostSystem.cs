@@ -23,6 +23,7 @@ using Asswipe.Shared.Components.Hands;
 using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Silk.NET.Input;
@@ -45,6 +46,7 @@ public sealed class AdminGhostSystem : EntitySystem
     [Dependency] private CombatCameraSystem _combatCamera = default!;
     [Dependency] private SinglePlayerSystem _singlePlayer = default!;
     [Dependency] private HandsSystem _hands = default!;
+    [Dependency] private GravitySystem _gravity = default!;
     [Dependency] private LooseBodySystem _bodies = default!;
     [Dependency] private BagGridSystem _bags = default!;
     [Dependency] private AdminSystem _admin = default!;
@@ -354,7 +356,7 @@ public sealed class AdminGhostSystem : EntitySystem
             var held = HandsSystem.Held(hand);
             if (held == Entity.Null || !_hands.LetGo(ghost, held)) continue;
             held.Get<TransformComponent>().Position = position;
-            if (!_bodies.TryLoosen(held)) AddComponent(held, new FloorItemComponent { Falling = true, Ground = 0, Gravity = 9.81f });
+            if (!_bodies.TryLoosen(held)) AddComponent(held, new FloorItemComponent { Falling = true, To = _gravity.Land(position), Gravity = 9.81f });
         }
         if (parts.Bag.IsAlive())
             foreach (var entry in parts.Bag.Get<InventoryGridComponent>().Entries?.ToArray() ?? [])
@@ -364,7 +366,7 @@ public sealed class AdminGhostSystem : EntitySystem
                 if (!item.Has<NetworkIdComponent>()) { DespawnEntity(item); continue; }
                 _bags.Show(item);
                 item.Get<TransformComponent>().Position = position;
-                AddComponent(item, new FloorItemComponent { Falling = true, Ground = 0, Gravity = 9.81f });
+                AddComponent(item, new FloorItemComponent { Falling = true, To = _gravity.Land(position), Gravity = 9.81f });
             }
         foreach (var e in new[] { parts.Bag, hands.LeftHand, hands.RightHand, hands.LeftGlove, hands.RightGlove, ghost })
             DespawnEntity(e);

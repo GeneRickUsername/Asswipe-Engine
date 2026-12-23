@@ -14,6 +14,7 @@ using Asswipe.Shared.Items;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Systems.Building;
+using Asswipe.Shared.Systems.Gravity;
 using LiteNetLib;
 using Silk.NET.Maths;
 
@@ -27,6 +28,7 @@ public sealed class BuildServerSystem : EntitySystem
     [Dependency] private NetworkEntityRegistry _registry = default!;
     [Dependency] private BuildingSystem _building = default!;
     [Dependency] private BuildStockSystem _stock = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
     public override int Order => 105;
@@ -34,7 +36,7 @@ public sealed class BuildServerSystem : EntitySystem
     /// <summary>Seconds of work a player can have saved up, so that late messages still count in full.</summary>
     private const float MostSaved = 0.5f;
     /// <summary>How far (m) above and below the point someone names there has to be ground, and how far things made in the air fall.</summary>
-    private const float GroundSlack = 0.3f, Fall = 50f;
+    private const float GroundSlack = 0.3f;
 
     private readonly Dictionary<ClientSession, float> _saved = new();
 
@@ -118,9 +120,9 @@ public sealed class BuildServerSystem : EntitySystem
         {
             // Here it has landed already; it falls where people see it.
             var at = ev.Made.Get<TransformComponent>().Position;
-            double ground = Ground(at.ToFloat(), Fall) ?? at.Y;
-            if (ev.Made.Has<ItemComponent>()) AddComponent(ev.Made, new ItemPlacementComponent { Kind = PlacementKind.Floor, Slot = string.Empty, Position = at, Ground = ground, Revision = 1 });
-            ev.Made.Get<TransformComponent>().Position = at with { Y = ground };
+            var to = _gravity.Land(at);
+            if (ev.Made.Has<ItemComponent>()) AddComponent(ev.Made, ItemPlacementComponent.OnFloor(at, to) with { Revision = 1 });
+            ev.Made.Get<TransformComponent>().Position = to.Rest;
         }
         _entities.RegisterReplicated(ev.Made);
     }

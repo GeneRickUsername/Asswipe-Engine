@@ -17,6 +17,7 @@ using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Movement;
 using Asswipe.Shared.Events.Hands;
 using Asswipe.Shared.Items;
 using Asswipe.Shared.Machines;
@@ -297,12 +298,15 @@ public sealed class AltClickSystem : EntitySystem
     private static bool GroundUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, out Vector3D<double> point)
     {
         point = default;
-        if (!player.Has<TransformComponent>() || dir.Y > -1e-3f) return false;
+        if (!player.Has<TransformComponent>()) return false;
+        Vector3 up = CombatMovementSystem.UpOf(player);
+        float down = -Vector3.Dot(dir, up);
+        if (down < 1e-3f) return false;
         var feet = player.Get<TransformComponent>().Position;
         if (player.Has<AdminGhostComponent>()) feet.Y = 0; // a ghost has no feet: the floor
-        double t = (feet.Y - origin.Y) / dir.Y;
+        double t = Vector3D.Dot(origin - feet, up.ToDouble()) / down;
         if (t <= 0) return false;
-        point = new Vector3D<double>(origin.X + dir.X * t, feet.Y, origin.Z + dir.Z * t);
+        point = origin + dir.ToDouble() * t;
         return true;
     }
 

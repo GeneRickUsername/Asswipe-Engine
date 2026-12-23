@@ -77,6 +77,8 @@ public sealed class GravityTests : IClassFixture<GravityRun>
 
     [Fact] public void ARoomOnItsSideCanBeStoodAndWalkedIn() { _run.Assert("load"); _run.Assert("side.stand"); _run.Assert("side.walk"); }
 
+    [Fact] public void ThingsAndBloodFallOntoTheWall() { _run.Assert("side.drop"); _run.Assert("side.blood"); }
+
     [Fact] public void SomeoneKnockedDownOnAWallGetsUpOnIt() => _run.Assert("side.getup");
 
     [Fact] public void WithoutTheMachineTheyFallBackDown() => _run.Assert("back");
