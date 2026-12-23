@@ -53,7 +53,7 @@ public sealed class WormholeViewSystem : EntitySystem
             var hole = _dark[i];
             ref var at = ref _surfaces[i].Get<TransformComponent>();
             var size = new Vector3((float)hole.Radius);
-            if (at.Position == hole.Near.Center && at.Scale == size && at.Rotation == hole.Near.Facing) continue;
+            if ((at.Position - hole.Near.Center).LengthSquared < 1e-8 && at.Scale == size && at.Rotation == hole.Near.Facing) continue;
             (at.Position, at.Rotation, at.Scale) = (hole.Near.Center, hole.Near.Facing, size);
             at.WorldMatrix = at.LocalMatrix;
             if (!_surfaces[i].Has<TransformDirtyComponent>()) AddComponent(_surfaces[i], new TransformDirtyComponent());

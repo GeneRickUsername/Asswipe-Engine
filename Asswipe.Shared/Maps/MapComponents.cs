@@ -57,7 +57,7 @@ public static class MapComponents
         object baseline = Build<T>(prototypes, e.Proto, null);
         bool inPrototype = FromPrototype(prototypes, e.Proto, name) != null;
         if (!inPrototype && e.Component(name) == null) e.Components.Add(new Dictionary<string, object> { ["type"] = name });
-        foreach (var field in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance))
+        foreach (var field in ComponentMember.Of(typeof(T)))
         {
             object? was = field.GetValue(before), now = field.GetValue(after);
             if (Equals(was, now) || now == null) continue;
