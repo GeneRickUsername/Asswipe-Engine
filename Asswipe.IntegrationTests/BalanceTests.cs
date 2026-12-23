@@ -32,5 +32,7 @@ public sealed class BalanceTests : IClassFixture<BalanceRun>
 
     [Fact] public void KnockdownBlowRecoversOrGetsUp() => _run.Assert("knockdown.recovers");
 
+    [Fact] public void GettingUpInMidAirKeepsTheMomentum() { _run.Assert("air-getup.momentum"); _run.Assert("air-getup.in-air"); }
+
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }

@@ -412,6 +412,14 @@ public sealed partial class RagdollSystem : EntitySystem
         return s.Exists ? _bepu.GetVelocity(s.Body.Handle).Linear.Length() : 0f;
     }
 
+    /// <summary>Velocity of the simulated root body (m/s, world); zero when it has none.</summary>
+    public Vector3 RootBodyVelocity(Entity rig)
+    {
+        if (!_instances.TryGetValue(rig, out var instance) || instance.RootSlot < 0) return Vector3.Zero;
+        var s = instance.Slots[instance.RootSlot];
+        return s.Exists ? _bepu.GetVelocity(s.Body.Handle).Linear : Vector3.Zero;
+    }
+
     /// <summary>The body's whole mass (kg) by its ragdoll profile; 0 when it has none.</summary>
     public float TotalMassOf(Entity rig)
     {
