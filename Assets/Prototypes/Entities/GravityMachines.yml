@@ -13,6 +13,8 @@
     meshPath: "Assets/Models/Machines/console_frame.fbx"
     offset: [0.0, 0.4, 0.0]
   - type: Machine
+    solidSize: [2.6, 1.6, 1.2]
+    solidCenter: [0.0, 0.8, 0.05]
     interactRange: 1.8
     pickCenter: [0.0, 1.4, 0.35]
     pickRadius: 0.6

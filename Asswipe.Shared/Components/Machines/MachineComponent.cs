@@ -12,6 +12,8 @@ public struct MachineComponent : IComponent
 {
     /// <summary>How near (m) the operator must stay to the machine to keep operating it.</summary>
     public float InteractRange;
+    /// <summary>The box nothing walks or falls through: its full size and its middle, machine-local (m). No size, no box.</summary>
+    public Vector3 SolidSize, SolidCenter;
     /// <summary>Where Alt-click aims, machine-local (the middle of the control panel), and how near (m) the cursor's line must pass.</summary>
     public Vector3 PickCenter;
     public float PickRadius;

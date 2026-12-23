@@ -5,18 +5,21 @@ using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Maps;
 
 namespace Asswipe.Shared.Physics;
 
 /// <summary>
-/// Ray casts against the <see cref="MapBrushComponent"/> boxes of the loaded map (oriented boxes, analytic) and block grids. The server's
+/// Ray casts against the <see cref="MapBrushComponent"/> boxes of the loaded map, the boxes of machines (oriented boxes, analytic) and block grids. The server's
 /// world; on the client <c>BepuPhysicsSystem</c> replaces it with its statics, which include the same boxes plus terrain.
 /// </summary>
 public sealed class MapCollisionQuery : IWorldQuery
 {
     private static readonly QueryDescription Brushes = new QueryDescription().WithAll<MapBrushComponent, TransformComponent>();
+    private static readonly QueryDescription Machines = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
     private readonly World _world;
     private readonly BlockCatalog _blocks;
@@ -56,19 +59,28 @@ public sealed class MapCollisionQuery : IWorldQuery
         {
             if (b.Collide) hash.Add(HashCode.Combine(e.Id, t.Position, t.Rotation, b.Size));
         });
+        _world.Query(in Machines, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
+        {
+            if (MachineSolid.TryBox(t, m, out var center, out var half)) hash.Add(HashCode.Combine(e.Id, center, t.Rotation, half));
+        });
         int now = hash.ToHashCode();
         if (_tree != null && now == _seen) return _tree;
         _seen = now;
         var solids = new List<(Vector3, Vector3, Solid)>();
-        _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+        void Add(Entity e, Vector3 center, Quaternion turn, Vector3 half)
         {
-            if (!b.Collide) return;
-            Vector3 center = t.Position.ToFloat(), half = b.Size * 0.5f;
-            var turn = t.Rotation;
             // The box around a turned box, and a little more for rounding.
             Vector3 around = Vector3.Abs(Vector3.Transform(new Vector3(half.X, 0f, 0f), turn)) + Vector3.Abs(Vector3.Transform(new Vector3(0f, half.Y, 0f), turn))
                              + Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), turn)) + new Vector3(1e-3f);
             solids.Add((center - around, center + around, new Solid(center, turn, half, e)));
+        }
+        _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+        {
+            if (b.Collide) Add(e, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f);
+        });
+        _world.Query(in Machines, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
+        {
+            if (MachineSolid.TryBox(t, m, out var center, out var half)) Add(e, center, t.Rotation, half);
         });
         return _tree = new BoxTree<Solid>(solids);
     }
@@ -110,17 +122,22 @@ public sealed class MapCollisionQuery : IWorldQuery
                 (best, bestNormal, found, surface) = (d, n, true, solid.Entity);
             return best;
         });
-        else _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+        else
         {
-            if (!b.Collide) return;
-            if (MapMath.RayBox(origin, dir, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f, best, out float d, out Vector3 n) && d <= best)
+            void Try(Entity e, Vector3 center, Quaternion turn, Vector3 half)
             {
-                best = d;
-                bestNormal = n;
-                found = true;
-                surface = e;
+                if (MapMath.RayBox(origin, dir, center, turn, half, best, out float d, out Vector3 n) && d <= best)
+                    (best, bestNormal, found, surface) = (d, n, true, e);
             }
-        });
+            _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+            {
+                if (b.Collide) Try(e, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f);
+            });
+            _world.Query(in Machines, (Entity e, ref MachineComponent m, ref TransformComponent t) =>
+            {
+                if (MachineSolid.TryBox(t, m, out var center, out var half)) Try(e, center, t.Rotation, half);
+            });
+        }
         _world.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
         {
             Vector3 local = Vector3.Transform(dir, Quaternion.Inverse(t.Rotation));
