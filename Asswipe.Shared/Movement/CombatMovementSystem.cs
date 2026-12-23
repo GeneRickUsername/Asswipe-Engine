@@ -225,6 +225,14 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Initialized = false;
             Initialize(entity, ref move, transform, up);
         }
+        if (move.CarryFlight)
+        {
+            move.CarryFlight = false;
+            move.Velocity = move.CarryVelocity;
+            move.Grounded = false;
+            move.Mode = MovementMode.Airborne;
+            _leftLane[entity] = !move.InFreeZone; // like a wall jump: fly on, land back on the nearest lane
+        }
 
         move.EvadeTime = MathF.Max(0f, move.EvadeTime - dt);
         move.DashCooldownLeft = MathF.Max(0f, move.DashCooldownLeft - dt);
