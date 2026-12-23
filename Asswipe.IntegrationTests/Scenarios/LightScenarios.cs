@@ -2,7 +2,7 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
-using Asswipe.Client.Graphics.Lights;
+using Asswipe.Client.Graphics;
 using Asswipe.Client.Systems;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
@@ -65,6 +65,11 @@ public static class LightScenarios
         lamp.Get<LightComponent>().Intensity = 0f;
         foreach (var _ in Settle()) yield return null;
         var dark = At(west);
+        // The cheaper setting still draws, and the timers tell what each part takes.
+        ScenarioApp.Sys<GraphicsSettingsSystem>().Current.Quality = GraphicsQuality.Low;
+        for (int i = 0; i < 8; i++) yield return null;
+        var parts = ScenarioApp.Sys<GraphicsSettingsSystem>().Timers.Milliseconds;
+        Report.Check("timers", parts.Count >= 9 && parts["Lights and shadows"] > 0.0 && parts.Values.All(double.IsFinite), string.Join(", ", parts.Select(p => $"{p.Key} {p.Value:0.0}")));
         Report.Check("lamp", dark.Light < room.Light * 0.4f && dark.Light >= 0f, $"{room.Light} with it, {dark.Light} without");
     }
 }

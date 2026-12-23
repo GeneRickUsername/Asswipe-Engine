@@ -33,6 +33,7 @@ public abstract class EngineApp : EngineClass, IDisposable
     public LightClusterGrid LightClusters { get; private set; } = null!;
     public RadianceCascadesPass RadianceCascades { get; private set; } = null!;
     public KeptLightPass KeptLight { get; private set; } = null!;
+    public GpuTimers GpuTimers { get; private set; } = null!;
     public AtmospherePass Atmosphere { get; private set; } = null!;
     public BloodFlowPass BloodFlow { get; private set; } = null!;
     public ShadowRenderPass ShadowPass { get; private set; } = null!;
@@ -170,6 +171,8 @@ public abstract class EngineApp : EngineClass, IDisposable
         SurfaceLighting.Initialize();
         LightClusters = new LightClusterGrid();
         LightClusters.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
+        GpuTimers = new GpuTimers();
+        GpuTimers.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         KeptLight = new KeptLightPass();
         KeptLight.Initialize(Vulkan.PrimaryTarget.Swapchain.MaxFramesInFlight);
         RadianceCascades = new RadianceCascadesPass();
@@ -237,7 +240,9 @@ public abstract class EngineApp : EngineClass, IDisposable
         Rect2D scissor = new() { Extent = swapchain.Extent };
         Vulkan.Vk.CmdSetScissor(cmd, 0, 1, &scissor);
 
+        GpuTimers.Begin(cmd, swapchain.CurrentFrame);
         SceneRayTracingManager.BuildAccelerationStructure(cmd, Core.World, BufferManager, Vulkan);
+        GpuTimers.Mark(cmd, "Scene for the rays");
         ShadowPass.UpdateDescriptorSet(swapchain.CurrentFrame);
 
         RenderFrameContext.CommandBuffer = cmd;
@@ -257,6 +262,7 @@ public abstract class EngineApp : EngineClass, IDisposable
 
         // Screen-space overlays (widgets) composite on top of the lit swapchain image
         Core.TickOverlay(deltaTime);
+        GpuTimers.Mark(cmd, "Menus and labels");
 
         swapchain.EndFrame(cmd);
         MeshManager.Tick();

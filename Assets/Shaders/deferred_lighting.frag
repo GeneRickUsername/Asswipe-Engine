@@ -90,7 +90,7 @@ layout(set = 1, binding = 0) uniform accelerationStructureEXT u_TopLevelAS;
 // =============================================================================
 layout(push_constant) uniform PushConstants {
     mat4 invViewProj;
-    vec4 cameraPos;
+    vec4 cameraPos;       // w = lamps that throw shadows at one place, the strongest ones (1024: all of them)
     vec4 cameraForward;   // xyz forward, w = this frame's first uint in u_Clusters
     vec4 clusterParams;   // x slice scale, y near, z = 1 when the radiance cascades are on, w = 1 when the TLAS may be traced
     vec4 ambientFallback; // rgb ambient outside the cascade volume, w = exposure (linear scale, applied here: pre-exposed HDR)
@@ -421,6 +421,25 @@ float TraceShadowRay(vec3 worldPos, vec3 N, vec3 V, vec3 rayDir, float maxDistan
 // =============================================================================
 // MAIN EXECUTION PASS
 // =============================================================================
+// How bright a lamp is on a surface if nothing is in the way.
+float Strength(DirectLight light, vec3 p, vec3 n) {
+    vec3 way = light.position.xyz - p;
+    float dist = length(way);
+    if (dist > light.direction.w || dist < 1e-4) return 0.0;
+    float cone = light.position.w < 1.5 ? 1.0 : clamp((dot(-way / dist, normalize(light.direction.xyz)) - light.params.y) / max(light.params.x - light.params.y, 1e-4), 0.0, 1.0);
+    return max(light.color.r, max(light.color.g, light.color.b)) * light.color.a * RangeFalloff(dist, light.direction.w) * cone * max(dot(n, way / dist), 0.0);
+}
+
+// The strength of the weakest of the `most` (4 at the most) strongest lamps in a list.
+float StrengthFrom(int most, uint first, uint count, vec3 p, vec3 n) {
+    vec4 best = vec4(0.0);
+    for (uint i = 0u; i < count; i++) {
+        float s = Strength(u_LightBuffer.lights[u_Clusters[first + i]], p, n);
+        for (int k = 0; k < 4; k++) if (s > best[k]) { float weaker = best[k]; best[k] = s; s = weaker; }
+    }
+    return best[clamp(most, 1, 4) - 1];
+}
+
 void main() {
     ivec2 pixelCoord = ivec2(gl_FragCoord.xy);
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_DepthMap, 0));
@@ -476,6 +495,10 @@ void main() {
     uint cluster = FindCluster(clusterBase, worldPos);
     uint clusterOffset = u_Clusters[clusterBase + CLUSTER_BASE + cluster * 2u];
     uint clusterCount = u_Clusters[clusterBase + CLUSTER_BASE + cluster * 2u + 1u];
+    // On slower cards only the strongest lamps get a shadow ray. The others add so little that it hardly shows.
+    int shadowed = int(pc.cameraPos.w);
+    float enough = 0.0;
+    if (int(clusterCount) > shadowed) enough = StrengthFrom(shadowed, clusterBase + CLUSTER_INDEX_BASE + clusterOffset, clusterCount, worldPos, N);
     for (uint li = 0u; li < dirCount + clusterCount; ++li) {
         uint lightIndex = li < dirCount
             ? u_Clusters[clusterBase + CLUSTER_DIR_BASE + li]
@@ -522,7 +545,8 @@ void main() {
         float shadowFactor = 0.0;
 
         if (wrapped > 0.0) {
-            shadowFactor = TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam);
+            bool traced = lightType == 0u || enough <= 0.0 || Strength(light, worldPos, N) >= enough;
+            shadowFactor = traced ? TraceShadowRay(worldPos, N, V, L, maxDistance, distToCam) : 1.0;
         }
 
         vec3 radiance = light.color.rgb * light.color.a * attenuation;

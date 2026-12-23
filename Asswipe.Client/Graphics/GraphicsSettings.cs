@@ -1,0 +1,47 @@
+using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NamingConventions;
+
+namespace Asswipe.Client.Graphics;
+
+public enum GraphicsQuality : byte { Low, Medium }
+
+/// <summary>This player's graphics choices, kept in <c>&lt;user config&gt;/AsswipeEngine/graphics.yml</c>.</summary>
+public sealed class GraphicsSettings
+{
+    /// <summary>All lights throw shadows.</summary>
+    public const int AllShadows = 1024;
+
+    public GraphicsQuality Quality { get; set; } = GraphicsQuality.Medium;
+
+    /// <summary>Lamps, the strongest at each place, that throw shadows there. The sun always does.</summary>
+    [YamlIgnore] public int ShadowedLamps => Quality == GraphicsQuality.Low ? 2 : AllShadows;
+    /// <summary>The light bounced near the camera is traced once in this many frames.</summary>
+    [YamlIgnore] public int LiveLightEvery => Quality == GraphicsQuality.Low ? 2 : 1;
+
+    /// <summary>Where they are saved (tests point it elsewhere).</summary>
+    public static string FilePath { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "AsswipeEngine", "graphics.yml");
+
+    /// <summary>The saved choices, or the defaults when there are none or they can't be read.</summary>
+    public static GraphicsSettings Load(Action<string> warn)
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).IgnoreUnmatchedProperties().Build()
+                    .Deserialize<GraphicsSettings>(File.ReadAllText(FilePath)) ?? new GraphicsSettings();
+        }
+        catch (Exception ex) { warn($"Could not read '{FilePath}': {ex.Message}"); }
+        return new GraphicsSettings();
+    }
+
+    public void Save(Action<string> warn)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, new SerializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build().Serialize(this));
+        }
+        catch (Exception ex) { warn($"Could not save '{FilePath}': {ex.Message}"); }
+    }
+}
