@@ -5,6 +5,8 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Building;
 using Asswipe.Shared.Components.Items;
+using Asswipe.Shared.Components.Inventory;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Data.Blocks;
@@ -13,6 +15,7 @@ using Asswipe.Shared.Data.Items;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Events.Building;
+using Asswipe.Shared.Machines;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Building;
 using Asswipe.Shared.Systems.Blocks;
@@ -30,10 +33,12 @@ public sealed class BuildingSystem : EntitySystem
     [Dependency] private BlockGridSystem _blocks = default!;
     [Dependency] private ToolSystem _tools = default!;
     [Dependency] private BuildStockSystem _stock = default!;
+    [Dependency] private MachineShellSystem _shells = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
 
     private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
+    private static readonly QueryDescription Shells = new QueryDescription().WithAll<MachineShellComponent, TransformComponent>();
     private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
 
     /// <summary>Seconds of work done on things that are not finished, by thing and step.</summary>
@@ -54,7 +59,10 @@ public sealed class BuildingSystem : EntitySystem
     /// <summary>What someone holding this would do there, or null when it doesn't fit.</summary>
     public BuildMove? MoveAt(Entity held, in BuildPlace place, int turn)
     {
-        if (place.Item != Entity.Null) return Usable(place.Item) ? Best(Catalog.OnItem(BuildStockSystem.IdOf(place.Item)), held, turn, null) : null;
+        if (place.Item != Entity.Null) {
+            var (item, point) = (place.Item, place.Point);
+            return Usable(item) ? Best(Catalog.OnItem(BuildStockSystem.IdOf(item)), held, turn, null, move => Enough(item, move) && MachineShellSystem.Fits(item, point, move, held)) : null;
+        }
         if (place.OnGround) return Best(Catalog.OnBlock(string.Empty), held, turn, null);
         if (!_blocks.TryGrid(place.Grid, out var grid)) return null;
         string block = grid.IdOf(grid[place.Cell]);
@@ -81,13 +89,13 @@ public sealed class BuildingSystem : EntitySystem
         };
     }
 
-    private BuildMove? Best(IReadOnlyList<BuildMove> moves, Entity held, int turn, SideState? side)
+    private BuildMove? Best(IReadOnlyList<BuildMove> moves, Entity held, int turn, SideState? side, Func<BuildMove, bool>? also = null)
     {
         BuildMove? best = null;
         int bonus = int.MinValue;
         foreach (var move in moves)
         {
-            if (move.Turn is { } way && way != turn) continue;
+            if (move.Turn is { } way && way != turn || also?.Invoke(move) == false) continue;
             if (move.Step.Side == BuildSide.None && side is { Bare: false }) continue; // the sheets come off first
             if (move.Step.Side != BuildSide.None)
             {
@@ -115,6 +123,9 @@ public sealed class BuildingSystem : EntitySystem
         }
         return best;
     }
+
+    private static bool Enough(Entity item, BuildMove move) =>
+        move.Undo || move.Step.Takes <= 1 || item.Has<BuildMaterialComponent>() && item.Get<BuildMaterialComponent>().Count >= move.Step.Takes;
 
     /// <summary>Lying around, and not holding any fluid.</summary>
     private bool Usable(Entity item) => _stock.Loose(item) && !(item.Has<FluidVesselComponent>() && item.Get<FluidVesselComponent>().Total > 1e-6);
@@ -145,6 +156,13 @@ public sealed class BuildingSystem : EntitySystem
             best = Vector3.Distance(at.Point, local);
             found = new BuildPlace(e, at.Cell, at.Side, Entity.Null, origin + dir * best, Edge: at.Edge);
         });
+        Core.World.Query(in Shells, (Entity e, ref MachineShellComponent shell, ref TransformComponent t) =>
+        {
+            if (!MachineShells.Hit(shell, BlockGridSystem.ToGrid(t, origin), Vector3.Transform(dir, Quaternion.Inverse(t.Rotation)), out _, out float distance)) return;
+            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, e, origin + dir * distance);
+            if (distance >= best || Vector3.Distance(place.Point, from) > Rules.Reach || MoveAt(held, place, turn) == null) return;
+            (best, found) = (distance, place);
+        });
         if (found != null) return found;
 
         if (!lands || hit.Normal.Y < Level) return null;
@@ -173,7 +191,7 @@ public sealed class BuildingSystem : EntitySystem
     /// <summary>Where the work at a place is, in the world.</summary>
     public static Vector3 PointOf(in BuildPlace place)
     {
-        if (place.Item != Entity.Null) return place.Item.Get<TransformComponent>().Position.ToFloat();
+        if (place.Item != Entity.Null) return place.Item.Has<MachineShellComponent>() ? place.Point : place.Item.Get<TransformComponent>().Position.ToFloat();
         if (place.OnGround) return place.Point;
         var t = place.Grid.Get<TransformComponent>();
         return t.Position.ToFloat() + Vector3.Transform(place.Cell.Center + place.Side.Normal() * 0.5f, t.Rotation);
@@ -219,7 +237,8 @@ public sealed class BuildingSystem : EntitySystem
 
     /// <summary>What work is counted on. On the ground there is nothing yet but whoever does it.</summary>
     private static (Entity, BlockCell, BlockSide, BlockSide, string) KeyOf(Entity actor, in BuildPlace place, BuildMove move) =>
-        (place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid, place.Cell, place.Side, move.Step.Side == BuildSide.Seam ? place.Edge : default, move.Id);
+        (place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid,
+            move.Step.Shell != ShellWork.None ? new BlockCell(MachineShellSystem.KeyOf(place.Item, place.Point), 0, 0) : place.Cell, place.Side, move.Step.Side == BuildSide.Seam ? place.Edge : default, move.Id);
 
     private void Finish(Entity actor, Entity held, in BuildPlace place, BuildMove move)
     {
@@ -241,7 +260,8 @@ public sealed class BuildingSystem : EntitySystem
             RaiseLocalEvent(actor, ref failed, broadcast: true);
             return;
         }
-        if (place.Item != Entity.Null) FinishItem(actor, place.Item, move, made);
+        if (move.Step.Shell != ShellWork.None) _shells.Finish(actor, place.Item, place.Point, move, held, lands);
+        else if (place.Item != Entity.Null) FinishItem(actor, place.Item, move, made);
         else
         {
             if (place.OnGround) on = Begin(place);
@@ -311,8 +331,8 @@ public sealed class BuildingSystem : EntitySystem
         }
         else if (place.Item != Entity.Null && place.Item.Has<BuildMaterialComponent>())
         {
-            _stock.Take(actor, place.Item, 1);
-            _stock.Scrap(actor, move.From, 1, lands);
+            _stock.Take(actor, place.Item, move.Step.Takes);
+            _stock.Scrap(actor, move.From, move.Step.Takes, lands);
         }
     }
 
@@ -320,11 +340,22 @@ public sealed class BuildingSystem : EntitySystem
     {
         var at = item.Get<TransformComponent>().Position;
         var before = item.Has<BuildPartComponent>() ? item.Get<BuildPartComponent>() : new BuildPartComponent();
-        _stock.Take(actor, item, 1);
+        Quaternion? stood = item.Has<ItemComponent>() ? null : item.Get<TransformComponent>().Rotation;
+        _stock.Take(actor, item, move.Undo ? 1 : move.Step.Takes);
         if (move.To.Length == 0) return;
-        if (Proto.TryIndex<BuildMaterialPrototype>(move.To) != null) _stock.Give(actor, move.To, 1, at.ToFloat());
+        if (Proto.TryIndex<BuildMaterialPrototype>(move.To) != null)
+        {
+            // Unless the way back says what is left of it.
+            if (move.Step.Undo?.Gives == null) _stock.Give(actor, move.To, move.Step.Takes, at.ToFloat());
+        }
         else _stock.Make(move.To, at.ToFloat(), made =>
         {
+            if (!made.Has<ItemComponent>())
+            {
+                // Something that stands there faces whoever made it, and stays the way it was put.
+                Vector3 to = Shoulders(actor, Rules) - at.ToFloat();
+                made.Get<TransformComponent>().Rotation = stood ?? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(to.X, to.Z));
+            }
             if (!made.Has<BuildPartComponent>()) return;
             ref var part = ref made.Get<BuildPartComponent>();
             (part.Quality, part.Steps) = (before.Quality + (move.Undo ? 0 : quality), before.Steps + (move.Undo ? 0 : 1));

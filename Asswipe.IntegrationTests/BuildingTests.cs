@@ -38,7 +38,7 @@ public sealed class BuildingTests
         foreach (var step in Steps)
         {
             foreach (string material in step.Uses.Keys.Concat(step.Gives.Keys).Concat(step.Undo?.Gives?.Keys.ToArray() ?? [])) Material(material);
-            Assert.True(step.Uses.Count <= 1 && step.Uses.Count + step.Needs.Count > 0, $"{step.ID} takes one material or a tool");
+            Assert.True(step.Uses.Count <= 1 && (step.Uses.Count + step.Needs.Count > 0 || step.Shell == ShellWork.Fit), $"{step.ID} takes one material or a tool");
             if (!step.Item)
             {
                 foreach (string block in new[] { step.From, step.To }.Where(b => b.Length > 0)) Assert.NotNull(Loaded.Value.TryIndex<BlockPrototype>(block));
@@ -71,13 +71,16 @@ public sealed class BuildingTests
             var step = left.FirstOrDefault(s => mass.ContainsKey(s.From));
             Assert.True(step != null, $"nothing leads to {string.Join(", ", left.Select(s => s.From))}");
             left.Remove(step!);
-            float used = Mass(step!.Uses, substance), after = mass[step.From] + used - Mass(step.Gives, substance);
+            float used = Mass(step!.Uses, substance), from = mass[step.From] * step.Takes, after = from + used - Mass(step.Gives, substance);
+            if (step.Shell != ShellWork.None) continue; // these work on parts of it
             if (step.To.Length == 0) Assert.Equal(0f, after, 0.001f);
             // The sheets on a girder are counted on their own.
             else if (step.Side is BuildSide.None or BuildSide.Seam && !mass.TryAdd(step.To, after)) Assert.Equal(mass[step.To], after, 0.001f);
             if (step.Undo == null) continue;
             float back = Mass(step.Undo.Gives ?? step.Uses, substance);
-            float inIt = step.Side is BuildSide.None or BuildSide.Seam ? after - mass[step.From] : used;
+            float inIt = step.Side is BuildSide.None or BuildSide.Seam ? after - from : used;
+            // A material that was built in only comes back by itself when nothing else is said.
+            if (step.Undo.Gives != null && Loaded.Value.TryIndex<BuildMaterialPrototype>(step.From) != null) inIt += from;
             Assert.True(MathF.Abs(back - inIt) < 0.001f, $"undoing {step.ID} gives {back} kg of the {inIt} kg {substance} in it");
         }
     }

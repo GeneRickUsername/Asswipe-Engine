@@ -136,6 +136,7 @@ public sealed class MachineBoardSystem : EntitySystem
         if (!machine.Has<MachineIndicatorStateComponent>())
             AddComponent(machine, new MachineIndicatorStateComponent { Levels = new List<float>(new float[indicators.Count]) });
         ref var state = ref machine.Get<MachineIndicatorStateComponent>();
+        while (state.Levels.Count < indicators.Count) state.Levels.Add(0f); // people fit new ones
         for (int i = 0; i < indicators.Count && i < state.Levels.Count; i++)
         {
             if (!_nets.TryGetValue((machine, i), out var net)) continue;

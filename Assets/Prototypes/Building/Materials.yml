@@ -69,3 +69,12 @@
   of: Wire
   kg: 0.05
   stack: 20
+
+- type: buildMaterial
+  id: BoardMount
+  name: board mounts
+  item: BoardMount
+  of: Metal
+  kg: 1
+  stack: 2
+  scrapsTo: MetalScrap

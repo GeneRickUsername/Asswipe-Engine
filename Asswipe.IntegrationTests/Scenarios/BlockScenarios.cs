@@ -10,6 +10,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Data.Building;
 using Asswipe.Shared.Data.Items;
 using Asswipe.Shared.Components.Skills;
@@ -100,6 +101,7 @@ public static class BlockScenarios
             aside = edge * 0.4f;
             cut &= Step() == "LoosePlate";
         }
+        aside = Vector3.Zero;
         foreach (var _ in Take("Crowbar")) yield return null;
         sheets = Stock("MetalSheet");
         bool pried = Step() == "Frame" && Stock("MetalSheet") == sheets + 1;
@@ -118,6 +120,51 @@ public static class BlockScenarios
         var tube = Find(new QueryDescription().WithAll<BuildPartComponent>(), e => e.Get<BuildPartComponent>().Id == "RolledSheet");
         Report.Check("build.skill", tube != Entity.Null && ItemQuality.Of(tube) == 2 && Stock("MetalSheet") == sheets - 1,
             $"a tube of quality {ItemQuality.Of(tube)}, {Stock("MetalSheet")} of {sheets} sheets left");
+
+        // A machine: a box, a hole with a button in it, and a mount. Then the button works.
+        var machine = Entity.Null;
+        string made = "";
+        void On(Entity item, Vector3 at, string held)
+        {
+            var tool = ScenarioApp.C.PrototypeManager.SpawnFromPrototype(held);
+            var place = new BuildPlace(Entity.Null, default, BlockSide.Down, item, at);
+            made += $" {building.MoveAt(tool, place, 0)?.Id ?? "nothing"}";
+            building.Work(player, tool, place, 0, 100f);
+            if (tool.IsAlive()) building.DespawnEntity(tool);
+        }
+        Entity Part(string id) => Find(new QueryDescription().WithAll<BuildPartComponent, TransformComponent>(), e => e.Get<BuildPartComponent>().Id == id);
+        var pile = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("MetalRod");
+        pile.Get<TransformComponent>().Position = new(30, 0, 30);
+        pile.Get<BuildMaterialComponent>().Count = 12;
+        On(pile, default, "WeldingTorch");
+        On(Part("MachineFrame"), default, "MetalSheet");
+        On(Part("LooseShell"), default, "Screwdriver");
+        machine = Part("MachineShell");
+        if (machine != Entity.Null)
+        {
+            var t = machine.Get<TransformComponent>();
+            Vector3 Front(float x, float y) => t.Position.ToFloat() + Vector3.Transform(new Vector3(x, y, 0.5f), t.Rotation);
+            foreach (string held in new[] { "MetalSaw", "ButtonDoodad", "Screwdriver" }) On(machine, Front(-0.2f, 0.8f), held);
+            foreach (string held in new[] { "MetalSaw", "LampDoodad", "Screwdriver" }) On(machine, Front(0.2f, 0.8f), held);
+            On(machine, Front(0f, 0.3f), "BoardMount");
+            for (int i = 0; i < 5; i++) yield return null;
+        }
+        // The board goes in as the board tools would put it there.
+        float lit = 0f;
+        if (machine != Entity.Null && machine.Has<BoardBayComponent>())
+        {
+            machine.Get<BoardComponent>() = new BoardComponent { Parts = new() { new BoardPart { Id = "go", Kind = BoardPartKind.Amplifier, In = ["button_1"], Out = "lamp_2" } } };
+            ref var bay = ref machine.Get<BoardBayComponent>();
+            (bay.BoardOut, bay.Mount) = (false, 0f);
+            var button = Find(new QueryDescription().WithAll<MachineControlComponent>(), e => e.Get<MachineControlComponent>().Machine == machine);
+            for (int i = 0; i < 40 && button != Entity.Null; i++)
+            {
+                (button.Get<MachineControlComponent>().Grabbed, button.Get<MachineControlComponent>().Target) = (true, 0.012f);
+                yield return null;
+            }
+            lit = machine.Has<MachineIndicatorStateComponent>() ? machine.Get<MachineIndicatorStateComponent>().Levels.ElementAtOrDefault(1) : -1f;
+        }
+        Report.Check("build.machine", lit >= 1f, $"lamp at {lit:0.0}:{made}");
 
         var grids = new QueryDescription().WithAll<BlockGridComponent>();
         foreach (var _ in Take("MetalRod")) yield return null;
