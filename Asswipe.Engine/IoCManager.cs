@@ -57,37 +57,41 @@ public static class IoCManager
     /// </summary>
     public static void InjectDependencies(object target)
     {
-        var type = target.GetType();
-        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        // Reflection never returns a base class's private members, so walk each class in turn:
+        // EntitySystem's private [Dependency] fields would otherwise stay null in every system.
+        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-        // 1. Inject Fields
-        foreach (var field in type.GetFields(flags))
+        for (var type = target.GetType(); type != null; type = type.BaseType)
         {
-            if (Attribute.IsDefined(field, typeof(DependencyAttribute)))
+            // 1. Inject Fields
+            foreach (var field in type.GetFields(flags))
             {
-                if (TryResolve(field.FieldType, out var dependency))
+                if (Attribute.IsDefined(field, typeof(DependencyAttribute)))
                 {
-                    field.SetValue(target, dependency);
-                }
-                else
-                {
-                    throw new InvalidOperationException($"[IoCManager] No dependency registered for field '{field.Name}' ({field.FieldType.Name}) requested by '{type.Name}'.");
+                    if (TryResolve(field.FieldType, out var dependency))
+                    {
+                        field.SetValue(target, dependency);
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException($"[IoCManager] No dependency registered for field '{field.Name}' ({field.FieldType.Name}) requested by '{target.GetType().Name}'.");
+                    }
                 }
             }
-        }
 
-        // 2. Inject Properties
-        foreach (var prop in type.GetProperties(flags))
-        {
-            if (prop.CanWrite && Attribute.IsDefined(prop, typeof(DependencyAttribute)))
+            // 2. Inject Properties
+            foreach (var prop in type.GetProperties(flags))
             {
-                if (TryResolve(prop.PropertyType, out var dependency))
+                if (prop.CanWrite && Attribute.IsDefined(prop, typeof(DependencyAttribute)))
                 {
-                    prop.SetValue(target, dependency);
-                }
-                else
-                {
-                    throw new InvalidOperationException($"[IoCManager] No dependency registered for property '{prop.Name}' ({prop.PropertyType.Name}) requested by '{type.Name}'.");
+                    if (TryResolve(prop.PropertyType, out var dependency))
+                    {
+                        prop.SetValue(target, dependency);
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException($"[IoCManager] No dependency registered for property '{prop.Name}' ({prop.PropertyType.Name}) requested by '{target.GetType().Name}'.");
+                    }
                 }
             }
         }
