@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Asswipe.Client.Context;
+using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Graphics.Vulkan;
 using Asswipe.Client.Managers;
 using Asswipe.Engine.Extensions;
@@ -9,9 +10,6 @@ using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 
 namespace Asswipe.Client.Graphics.Passes;
-
-/// <summary>One lamp or sun on the far side: where it is, which way it shines, its color with its strength, and its cone.</summary>
-public readonly record struct FarLight(Vector3 Place, float Kind, Vector3 Direction, float Range, Vector3 Color, float Inner, float Outer);
 
 /// <summary>Six views from one point, and what lights what they show.</summary>
 /// <param name="SkyUp">The sky straight up, at the horizon and below it.</param>

@@ -23,11 +23,39 @@ public sealed class WormholeTests
     private static void Same(Vector3 expected, Vector3 actual, float within = 1e-3f) => Assert.True(Vector3.Distance(expected, actual) < within, $"{actual} instead of {expected}");
 
     [Theory]
-    [InlineData("wormhole_view.frag"), InlineData("wormhole_light.frag")]
+    [InlineData("wormhole_view.frag"), InlineData("wormhole_light.frag"), InlineData("probe_trace.comp"), InlineData("reflect_trace.comp")]
     public void ShadersCompile(string file)
     {
+        var kind = file.EndsWith(".comp") ? Silk.NET.Shaderc.ShaderKind.ComputeShader : Silk.NET.Shaderc.ShaderKind.FragmentShader;
         using var compiler = new RuntimeShaderCompiler();
-        Assert.NotEmpty(compiler.LoadShaderFromFile(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", file), Silk.NET.Shaderc.ShaderKind.FragmentShader));
+        Assert.NotEmpty(compiler.LoadShaderFromFile(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "Shaders", file), kind));
+    }
+
+    [Fact]
+    public void LightIsTurnedMoreTheCloserItPasses()
+    {
+        const double fall = 1.4;
+        // Added up in many even steps from far away to the closest point, and twice for both sides of it.
+        double Slowly(double share)
+        {
+            const int steps = 200_000;
+            double sum = 0.0;
+            for (int i = 0; i < steps; i++) sum += 1.0 / Math.Sqrt(1.0 - Math.Pow(Math.Sin(Math.PI / 2.0 * (i + 0.5) / steps) * share, fall)) - 1.0;
+            return sum * Math.PI / steps;
+        }
+        var past = WormholeBend.Table(WormholeBend.Past, fall);
+        var through = WormholeBend.Table(WormholeBend.Through, fall);
+        foreach (double share in new[] { 0.1, 0.3, 0.5, 0.8, 0.95 })
+        {
+            Assert.Equal(Slowly(share), WormholeBend.Past(share, fall), 1e-3);
+            Assert.Equal(Slowly(share), WormholeBend.Read(past, (float)share), 0.02 + Slowly(share) * 0.02);
+            Assert.True(WormholeBend.Read(past, (float)share) > WormholeBend.Read(past, (float)share * 0.9f));
+            Assert.True(WormholeBend.Read(through, (float)share) > WormholeBend.Read(through, (float)share * 0.9f));
+        }
+        // Straight on nothing is turned, and at the rim light that just gets in runs as far around as light that just doesn't.
+        Assert.Equal(0f, past[0], 1e-6f);
+        Assert.Equal(0f, through[0], 1e-6f);
+        Assert.InRange(through[^1] / past[^1], 0.8f, 1.25f);
     }
 
     [Fact]

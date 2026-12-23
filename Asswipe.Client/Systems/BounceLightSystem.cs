@@ -4,6 +4,7 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Graphics.Lights;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Ground;
+using Asswipe.Client.Systems.Wormholes;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
@@ -11,12 +12,14 @@ using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Space;
 using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Graphics;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
+using Asswipe.Shared.Systems.Wormholes;
 using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems;
@@ -32,6 +35,8 @@ public sealed class BounceLightSystem : EntitySystem
     [Dependency] private GroundDrawSystem _ground = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private WormholeSystem _wormholes = default!;
+    [Dependency] private PlaceLightSystem _light = default!;
 
     private static readonly QueryDescription Lamps = new QueryDescription().WithAll<LightComponent, TransformComponent>();
 
@@ -40,6 +45,8 @@ public sealed class BounceLightSystem : EntitySystem
 
     private readonly List<ProbeSight> _sights = [];
     private readonly List<int> _known = [];
+    private readonly List<MouthLight> _mouths = [];
+    private List<Wormhole> _open = [];
     private LightChanges<Entity> _lights = new(1f, 1f);
     private HashSet<uint> _patches = [], _patchesBefore = [];
     private double _time;
@@ -66,6 +73,7 @@ public sealed class BounceLightSystem : EntitySystem
         _pass.Cache.Forget();
         _lights.Clear();
         _patchesBefore.Clear();
+        _open.Clear();
     }
 
     [Event]
@@ -77,14 +85,23 @@ public sealed class BounceLightSystem : EntitySystem
     }
 
     /// <summary>Has bounced light round a place worked out again.</summary>
-    public void Disturb(int space, Vector3 at, float reach, bool gradual) => _pass.Cache.Disturb(space, at, reach, gradual);
+    public void Disturb(int space, Vector3 at, float reach, bool gradual)
+    {
+        _pass.Cache.Disturb(space, at, reach, gradual);
+        foreach (var hole in _open)
+            if (_spaces.SlotAt(hole.Far.Center) == space && Vector3.Distance(hole.Far.Center.ToFloat(), at) < reach + _pass.Rules.MouthReach) DisturbMouth(hole, gradual);
+    }
+
+    private void DisturbMouth(in Wormhole hole, bool gradual) => _pass.Cache.Disturb(_spaces.SlotAt(hole.Near.Center), hole.Near.Center.ToFloat(), _pass.Rules.MouthReach, gradual);
 
     public override void Update(float deltaTime)
     {
         _time += deltaTime;
         Sky = SkyLight.Of(_atmosphere.View, _atmosphere.Space);
         OpenSky = _atmosphere.View != null || _atmosphere.Space != null;
-        FindSights(_spaces.SlotAt(RenderFrameContext.CameraPosition.ToDouble()));
+        int camera = _spaces.SlotAt(RenderFrameContext.Eye);
+        FindSights(camera);
+        FindMouths(camera);
         LookAtLights();
         LookAtGround();
     }
@@ -119,6 +136,21 @@ public sealed class BounceLightSystem : EntitySystem
         _pass.Look(_sights);
     }
 
+    /// <summary>The wormholes that are nearest, and those that opened or closed.</summary>
+    private void FindMouths(int camera)
+    {
+        foreach (var hole in _open) if (!_wormholes.Open.Contains(hole)) DisturbMouth(hole, false);
+        foreach (var hole in _wormholes.Open) if (!_open.Contains(hole)) DisturbMouth(hole, false);
+        _open = [.. _wormholes.Open];
+
+        var eye = RenderFrameContext.Eye;
+        _mouths.Clear();
+        foreach (var hole in _open.Where(h => _spaces.SlotAt(h.Near.Center) == camera).OrderBy(h => (h.Near.Center - eye).LengthSquared).Take(MouthTable.Most))
+            _mouths.Add(new MouthLight(hole, _light.At(hole.Far.Center)));
+        var rules = _wormholes.Rules;
+        _pass.Bend(_mouths, new WormholeLens(rules.Bend, rules.LensFall, rules.LensRadii, rules.FadeAfter, rules.LensBehind));
+    }
+
     private void LookAtLights()
     {
         _lights.Begin();
@@ -127,7 +159,7 @@ public sealed class BounceLightSystem : EntitySystem
             int own = _spaces.SlotOf(e);
             var key = Key(light, t.WorldMatrix);
             // Each in the coordinates of its own space, where it stays while a ship flies.
-            if (_sights.Exists(s => s.Space == own)) _lights.Look(e, own, key, _time);
+            if (_sights.Exists(s => s.Space == own) || _mouths.Exists(m => _spaces.SlotAt(m.Hole.Far.Center) == own)) _lights.Look(e, own, key, _time);
             if (light.LightType != LightType.Directional) return;
             // The sun outside also shines on every ship, from where that is turned to.
             foreach (var sight in _sights)
@@ -136,7 +168,11 @@ public sealed class BounceLightSystem : EntitySystem
         });
         _lights.End();
         foreach (var change in _lights.Changed)
-            if (change.Everywhere) _pass.Cache.DisturbAll(change.Space);
+            if (change.Everywhere)
+            {
+                _pass.Cache.DisturbAll(change.Space);
+                foreach (var hole in _open) if (_spaces.SlotAt(hole.Far.Center) == change.Space) DisturbMouth(hole, change.Gradual);
+            }
             else Disturb(change.Space, change.At, change.Range + _pass.Rules.LampReach, change.Gradual);
     }
 

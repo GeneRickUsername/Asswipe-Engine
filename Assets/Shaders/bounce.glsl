@@ -1,4 +1,9 @@
-// The light that leaves a surface a ray has hit. Needs u_Tlas, lights[] and SunShare() declared before this.
+// The light that leaves a surface a ray has hit. Needs u_Tlas, lights[] and SunShare() declared before this. LAMP and LAMP_AT are for lamps
+// that come from elsewhere.
+#ifndef LAMP
+#define LAMP DirectLight
+#define LAMP_AT(i) lights[i]
+#endif
 
 // Distance falloff, windowed to reach 0 at the light's range, so culling a light past its range leaves no hard edge.
 float RangeFalloff(float dist, float range) {
@@ -15,7 +20,7 @@ bool visible(vec3 from, vec3 dir, float dist) {
 }
 
 // What a lamp gives a surface if nothing is in the way: irradiance / pi.
-vec3 LampOn(DirectLight light, vec3 p, vec3 n) {
+vec3 LampOn(LAMP light, vec3 p, vec3 n) {
     vec3 toLight = light.position.xyz - p;
     float dist = length(toLight);
     if (dist > light.direction.w || dist < 1e-4) return vec3(0.0);
@@ -32,24 +37,25 @@ vec3 LightAt(vec3 p, vec3 n, uint count, float random) {
     float total = 0.0, strength = 0.0;
     uint lamp = 0u;
     for (uint i = 0u; i < count; i++) {
-        if (lights[i].position.w < 0.5) {
-            vec3 L = normalize(-lights[i].direction.xyz), share = SunShare() * max(dot(n, L), 0.0);
-            if (share.x + share.y + share.z > 0.0 && visible(p + n * 0.05, L, 10000.0)) sum += lights[i].color.rgb * lights[i].color.a * share;
+        LAMP light = LAMP_AT(i);
+        if (light.position.w < 0.5) {
+            vec3 L = normalize(-light.direction.xyz), share = SunShare() * max(dot(n, L), 0.0);
+            if (share.x + share.y + share.z > 0.0 && visible(p + n * 0.05, L, 10000.0)) sum += light.color.rgb * light.color.a * share;
             continue;
         }
-        vec3 light = LampOn(lights[i], p, n);
-        float most = max(light.r, max(light.g, light.b));
+        vec3 gives = LampOn(light, p, n);
+        float most = max(gives.r, max(gives.g, gives.b));
         if (most <= 0.0) continue;
         total += most;
         // One random number for all of them: what is left of it after each choice is random again.
         float chance = most / total;
         if (random < chance) {
-            picked = light; strength = most; lamp = i;
+            picked = gives; strength = most; lamp = i;
             random /= chance;
         } else random = (random - chance) / (1.0 - chance);
     }
     if (strength > 0.0) {
-        vec3 toLight = lights[lamp].position.xyz - p;
+        vec3 toLight = LAMP_AT(lamp).position.xyz - p;
         float dist = length(toLight);
         if (visible(p + n * 0.05, toLight / dist, max(dist - 0.1, 0.0))) sum += picked * (total / strength);
     }
