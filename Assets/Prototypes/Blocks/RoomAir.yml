@@ -1,0 +1,23 @@
+# How air moves inside a ship or station (Asswipe.Shared/Prototypes/Blocks/RoomAirPrototype.cs).
+#   flowScale         share of the real flow through a hole; 1 empties a room almost at once
+#   vacuumSpeed       real speed (m/s) of air leaving into vacuum
+#   heatRatio         how the flow slows as two pressures get closer
+#   mixSpeed          speed (m/s) at which gases mix through an opening at equal pressure
+#   stepSeconds       seconds between flow steps
+#   maxStepShare      most of the way to equal that one step moves two neighbours
+#   equal             neighbours this close (share of standard pressure) are left alone
+#   standardPressure  kPa at which 1 m3 holds 1,000 litres
+#   sameAsOutside     air next to a hole this close to the outside air (share of standard pressure) becomes outside
+#   breathable        the air rooms start with: fluid id -> share
+- type: roomAir
+  id: Default
+  flowScale: 0.1
+  vacuumSpeed: 200
+  heatRatio: 1.4
+  mixSpeed: 0.5
+  stepSeconds: 0.1
+  maxStepShare: 0.1667
+  equal: 0.0001
+  standardPressure: 101.325
+  sameAsOutside: 0.005
+  breathable: { Nitrogen: 0.79, Oxygen: 0.21 }

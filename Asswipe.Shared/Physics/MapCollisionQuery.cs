@@ -1,21 +1,29 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Maps;
 
 namespace Asswipe.Shared.Physics;
 
 /// <summary>
-/// Ray casts against the <see cref="MapBrushComponent"/> boxes of the loaded map (oriented boxes, analytic). The server's
+/// Ray casts against the <see cref="MapBrushComponent"/> boxes of the loaded map (oriented boxes, analytic) and block grids. The server's
 /// world; on the client <c>BepuPhysicsSystem</c> replaces it with its statics, which include the same boxes plus terrain.
 /// </summary>
 public sealed class MapCollisionQuery : IWorldQuery
 {
     private static readonly QueryDescription Brushes = new QueryDescription().WithAll<MapBrushComponent, TransformComponent>();
+    private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
     private readonly World _world;
+    private readonly BlockCatalog _blocks;
 
-    public MapCollisionQuery(World world) => _world = world;
+    public MapCollisionQuery(World world, BlockCatalog blocks)
+    {
+        _world = world;
+        _blocks = blocks;
+    }
 
     public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit)
     {
@@ -36,6 +44,15 @@ public sealed class MapCollisionQuery : IWorldQuery
                 found = true;
                 surface = e;
             }
+        });
+        _world.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
+        {
+            Vector3 local = Vector3.Transform(dir, Quaternion.Inverse(t.Rotation));
+            if (!BlockRay.Cast(g.Grid, _blocks, BlockGridSystem.ToGrid(t, origin), local, best, out float d, out Vector3 n, out _)) return;
+            best = d;
+            bestNormal = Vector3.Transform(n, t.Rotation);
+            found = true;
+            surface = e;
         });
         if (!found) return false;
         hit = new WorldHit { Distance = best, Normal = bestNormal, Surface = surface };

@@ -3,6 +3,7 @@ using System.Numerics;
 using Arch.Core;
 using Asswipe.Client.Audio;
 using Asswipe.Client.Audio.Synth;
+using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Engine;
@@ -91,7 +92,7 @@ public sealed class SoundPrototypeTests
         var world = World.Create();
         world.Create(new MapBrushComponent { Size = new Vector3(1f) }, new TransformComponent { Position = new Vector3D<double>(0, 0, 9) });
         var near = world.Create(new MapBrushComponent { Size = new Vector3(1f) }, new TransformComponent { Position = new Vector3D<double>(0, 0, 5) });
-        Assert.True(new MapCollisionQuery(world).RaycastWorld(Vector3.Zero, Vector3.UnitZ, 50f, out var hit));
+        Assert.True(new MapCollisionQuery(world, new BlockCatalog(_ => null)).RaycastWorld(Vector3.Zero, Vector3.UnitZ, 50f, out var hit));
         Assert.Equal(near, hit.Surface);
         Assert.Equal(4.5f, hit.Distance, 3);
         World.Destroy(world);

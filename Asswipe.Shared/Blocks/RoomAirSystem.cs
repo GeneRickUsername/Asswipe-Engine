@@ -1,0 +1,68 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Prototypes.Blocks;
+
+namespace Asswipe.Shared.Blocks;
+
+/// <summary>Maps the air of every grid with a <see cref="BlockAirComponent"/>, keeps it right as blocks change, and lets it flow.</summary>
+public sealed class RoomAirSystem : EntitySystem
+{
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -144;
+
+    private static readonly QueryDescription Unmapped = new QueryDescription().WithAll<BlockGridComponent, BlockAirComponent>().WithNone<AirMapComponent>();
+    private static readonly QueryDescription Mapped = new QueryDescription().WithAll<BlockAirComponent, AirMapComponent>();
+    private static readonly QueryDescription Placed = new QueryDescription().WithAll<AirMapComponent, TransformComponent>();
+
+    private readonly List<Entity> _scratch = new();
+    private RoomAirPrototype? _settings;
+
+    public RoomAirPrototype Settings => _settings ??= Proto.TryIndex<RoomAirPrototype>(RoomAirPrototype.DefaultId) ?? new RoomAirPrototype();
+
+    public override void Update(float deltaTime)
+    {
+        _scratch.Clear();
+        Core.World.Query(in Unmapped, (Entity e) => _scratch.Add(e));
+        foreach (var e in _scratch)
+        {
+            float pressure = e.Get<BlockAirComponent>().StartPressure;
+            AddComponent(e, new AirMapComponent { Map = new AirMap(e.Get<BlockGridComponent>().Grid, Core.Blocks, volume => Air(volume, pressure)) });
+        }
+
+        float step = MathF.Max(Settings.StepSeconds, 0.01f);
+        Core.World.Query(in Mapped, (ref BlockAirComponent air, ref AirMapComponent zones) =>
+        {
+            for (zones.Waiting += deltaTime; zones.Waiting >= step; zones.Waiting -= step)
+            {
+                AirFlow.Step(zones.Map, Settings, Air(1.0, air.OutsidePressure), step, zones.Backwards);
+                zones.Backwards = !zones.Backwards;
+            }
+        });
+    }
+
+    [Event]
+    public void OnBlockChanged(Entity<AirMapComponent> ent, ref BlockChangedEvent ev)
+    {
+        float pressure = ent.Owner.Get<BlockAirComponent>().OutsidePressure;
+        ent.Comp.Map.Changed(ev.Cell, ev.Before, volume => Air(volume, pressure));
+    }
+
+    /// <summary>The air at a world point, or null outside.</summary>
+    public AirZone? ZoneAt(Vector3 point) => At(point, (map, cell) => map.ZoneAt(cell));
+
+    /// <summary>The room a world point is in, or null outside.</summary>
+    public Room? RoomAt(Vector3 point) => At(point, (map, cell) => map.RoomAt(cell));
+
+    private T? At<T>(Vector3 point, Func<AirMap, BlockCell, T?> read) where T : class
+    {
+        T? found = null;
+        Core.World.Query(in Placed, (ref AirMapComponent zones, ref TransformComponent t) =>
+            found ??= read(zones.Map, BlockCell.At(BlockGridSystem.ToGrid(t, point))));
+        return found;
+    }
+
+    private GasMix Air(double volume, float pressure) => GasMix.Filling(volume, Settings.Breathable, pressure, Settings.StandardPressure);
+}

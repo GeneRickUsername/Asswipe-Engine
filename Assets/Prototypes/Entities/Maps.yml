@@ -51,3 +51,13 @@
     position: [0, 0, 0]
   - type: SpawnPoint
     kind: Item
+
+# A ship or station of 1 m blocks; the map gives it a BlockLayout.
+- type: entity
+  id: BlockStation
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: BlockAir
+  - type: AcousticSurface
+    material: Metal

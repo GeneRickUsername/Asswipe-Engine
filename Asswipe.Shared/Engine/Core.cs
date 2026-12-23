@@ -1,6 +1,8 @@
 ﻿using Asswipe.Shared.Animation;
+using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Blocks;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Engine;
@@ -21,6 +23,9 @@ public sealed class Core : EngineClass, IDisposable
 
     /// <summary>Compiled <c>PosePrototype</c> cache shared by every animation system (and the Animation Editor).</summary>
     public PoseCache PoseCache { get; }
+
+    /// <summary>What each kind of block looks like, blocks and seals.</summary>
+    public BlockCatalog Blocks { get; }
     public SystemRegistry SystemRegistry { get; }
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
@@ -41,13 +46,14 @@ public sealed class Core : EngineClass, IDisposable
         ComponentRegistry = new ComponentRegistry();
         PrototypeManager = new PrototypeManager(World, ComponentRegistry);
         PoseCache = new PoseCache(PrototypeManager);
+        Blocks = new BlockCatalog(id => PrototypeManager.TryIndex<BlockPrototype>(id));
         SystemRegistry = new SystemRegistry();
         NetworkEntityRegistry = new NetworkEntityRegistry();
         NetworkMessageManager = new NetworkMessageManager();
         NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
-        WorldQuery = new MapCollisionQuery(World);
+        WorldQuery = new MapCollisionQuery(World, Blocks);
     }
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")
