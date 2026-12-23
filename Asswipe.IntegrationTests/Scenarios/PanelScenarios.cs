@@ -36,7 +36,7 @@ public static class PanelScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = ScenarioApp.Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         for (int i = 0; i < 10; i++) yield return null;
         var player = Entity.Null;
         ScenarioApp.C.World.Query(new QueryDescription().WithAll<CombatMovementComponent>(), (Entity e) => { if (e.Get<CombatMovementComponent>().PlayerControlled) player = e; });

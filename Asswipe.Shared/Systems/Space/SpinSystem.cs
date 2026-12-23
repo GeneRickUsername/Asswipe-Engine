@@ -31,8 +31,7 @@ public sealed class SpinSystem : EntitySystem
         map.Still();
         _spins.Clear();
         foreach (int slot in _ships.Slots)
-            // A deck that pulls hides the engines.
-            if (map.Pull(slot) == Vector3.Zero && _ships.MotionOf(slot) is { } motion) map.Move(slot, new TurningFrame(motion.Push, motion.Turning, _ships.Rules.MostFelt, _ships.Rules.MostFall));
+            if (_ships.MotionOf(slot) is { } motion) map.Move(slot, new TurningFrame(motion.Push, motion.Turning, _ships.Rules.MostFelt, _ships.Rules.MostFall));
         Core.World.Query(in Spinning, (Entity e, ref SpinComponent spin) =>
         {
             int slot = _spaces.SlotOf(e);

@@ -97,8 +97,9 @@ public sealed class BounceLightSystem : EntitySystem
     public override void Update(float deltaTime)
     {
         _time += deltaTime;
-        Sky = SkyLight.Of(_atmosphere.View, _atmosphere.Space);
-        OpenSky = _atmosphere.View != null || _atmosphere.Space != null;
+        SpaceView? lit = _atmosphere.Space is { OnlyStars: false } space ? space : null;
+        Sky = SkyLight.Of(_atmosphere.View, lit);
+        OpenSky = _atmosphere.View != null || lit != null;
         int camera = _spaces.SlotAt(RenderFrameContext.Eye);
         FindSights(camera);
         FindMouths(camera);

@@ -25,7 +25,11 @@ public readonly record struct SkyView(AtmosphereOptics Air, Vector3 Centre, Vect
 /// <param name="SunLight">Sunlight where the camera is, in the engine's light units.</param>
 /// <param name="Stars">How bright the stars are (0 is none).</param>
 /// <param name="Glint">How much brighter than real a planet too small to see as a disc is.</param>
-public readonly record struct SpaceView(IReadOnlyList<SkySight> Sights, Quaternion ToStars, Vector3 SunLight, float Stars, float Glint);
+public readonly record struct SpaceView(IReadOnlyList<SkySight> Sights, Quaternion ToStars, Vector3 SunLight, float Stars, float Glint)
+{
+    /// <summary>There are only stars in it, which light nothing.</summary>
+    public bool OnlyStars => Sights.Count == 0;
+}
 
 /// <summary>
 /// The sky's lookup tables (Assets/Shaders/atmosphere.comp): transmittance and multiple scattering, redone when the
@@ -49,7 +53,7 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
     public SkyQuality Quality { get; set; } = SkyQuality.High;
     /// <summary>This frame's sky, set by SkySystem; null outside any planet with air.</summary>
     public SkyView? View { get; set; }
-    /// <summary>This frame's stars, planets and moons, set by SkySystem; null where the sky holds none.</summary>
+    /// <summary>This frame's stars, planets and moons, set by SkySystem; null where there are none.</summary>
     public SpaceView? Space { get; set; }
     /// <summary>Frames with a sky recorded, and times the air's tables were rebuilt (tests, debug).</summary>
     public long FramesRecorded { get; private set; }

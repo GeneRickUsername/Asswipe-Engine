@@ -45,7 +45,7 @@ public sealed class SpaceSystem : EntitySystem
         _entities.Clear();
         Core.World.Query(in Spaces, (Entity e, ref SpaceComponent space) => _entities[space.Slot] = e);
         foreach (int slot in Map.Open.ToList()) if (!_entities.ContainsKey(slot)) Map.Close(slot);
-        foreach (var (slot, e) in _entities) Map.Set(slot, -Vector3.UnitY * e.Get<SpaceComponent>().Gravity);
+        foreach (int slot in _entities.Keys) Map.Add(slot);
     }
 
     public int SlotAt(in Vector3D<double> at) => Map.SlotAt(at);
@@ -68,7 +68,7 @@ public sealed class SpaceSystem : EntitySystem
         int slot = Map.Free();
         if (slot < 0) { error = $"All {SpaceMap.Most} spaces are taken."; return -1; }
         // It counts as open while its map comes in, so whatever spawns there knows where it is.
-        Map.Set(slot, -Vector3.UnitY);
+        Map.Add(slot);
         bool made = _maps.LoadInto(map, Map.Middle(slot), slot, mapInit, out error);
         Look();
         return made ? slot : -1;
