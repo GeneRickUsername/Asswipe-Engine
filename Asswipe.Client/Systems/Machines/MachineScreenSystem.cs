@@ -64,7 +64,7 @@ public sealed class MachineScreenSystem : EntitySystem
             if (levels != null && indicator.Index < levels.Count) level = levels[indicator.Index];
         }
         string text = (level >= indicator.Threshold ? indicator.OnText : indicator.OffText) ?? "";
-        return text.Replace("{0}", level.ToString("0.0", CultureInfo.InvariantCulture));
+        return text.Replace("{0}", level.ToString("0.0", CultureInfo.InvariantCulture)).Replace("{0:0}", level.ToString("0", CultureInfo.InvariantCulture));
     }
 
     private List<Entity> Write(string text, TransformComponent screen)

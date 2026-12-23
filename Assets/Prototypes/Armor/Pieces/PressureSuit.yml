@@ -86,6 +86,10 @@
     most: 1000
     tearsAt: 10
     leaks: 0.5
+  # Its own channel is picked with a key.
+  - type: CommUnit
+    hears: 1
+    carries: 1.5
   - type: AirTank
     holds: { Oxygen: 400 }
     pressure: 30

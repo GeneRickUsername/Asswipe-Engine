@@ -11,6 +11,7 @@ public sealed class VoiceIndicatorSystem : EntitySystem
 {
     [Dependency] private VoiceSendSystem _voice = default!;
     [Dependency] private AudioSettingsSystem _options = default!;
+    [Dependency] private CommTuneSystem _comm = default!;
 
     public const string Widget = "VoiceIndicator";
     /// <summary>With the firearm HUD, under every screen.</summary>
@@ -25,7 +26,8 @@ public sealed class VoiceIndicatorSystem : EntitySystem
 
     public override void Update(float deltaTime)
     {
-        if (!_voice.Wanted)
+        var channel = _comm.Channel;
+        if (!_voice.Wanted && channel == null)
         {
             if (SkeletonHierarchy.IsAlive(_label)) _label.Get<WidgetComponent>().Visible = false;
             return;
@@ -36,11 +38,14 @@ public sealed class VoiceIndicatorSystem : EntitySystem
         ref var text = ref _label.Get<WidgetTextComponent>();
         (text.Text, text.Color) = this switch
         {
+            _ when !_voice.Wanted => ("", Idle),
             _ when _options.Current.Muted && !_voice.Echo => ($"Muted ({InputActions.Short(GameAction.MuteVoice)})", Off),
             _ when _voice.Failed => ("No microphone", Off),
             _ when _voice.Talking => (_voice.Echo ? "Hearing yourself" : "Talking", Live),
             _ when _options.Current.PushToTalk => ($"Hold {InputActions.Short(GameAction.Talk)} to talk", Idle),
             _ => ("Mic on", Idle),
         };
+        if (channel is { } on)
+            text.Text += $"{(text.Text.Length > 0 ? "   " : "")}{(on > 0 ? $"Comm channel {on}" : "Comm off")} ({InputActions.Short(GameAction.CommChannel)})";
     }
 }

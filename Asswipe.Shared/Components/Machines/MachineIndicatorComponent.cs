@@ -26,7 +26,7 @@ public struct MachineIndicatorComponent : IComponent
     public float Threshold;
     public Vector3 OffColor, OnColor;
 
-    /// <summary>Screen: what it says at or above <see cref="Threshold"/> and below it; {0} is the level.</summary>
+    /// <summary>Screen: what it says at or above <see cref="Threshold"/> and below it; {0} is the level, and {0:0} the level without decimals.</summary>
     public string OnText, OffText;
 
     [YamlIgnore] public Entity Machine;

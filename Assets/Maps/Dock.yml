@@ -1,6 +1,6 @@
 # Asswipe map (format 3): entities grouped by prototype, each with a uid unique in this map and the
 # component fields that differ from the prototype. Vectors are [x, y, z]; rotations are Euler degrees [pitch, yaw, roll].
-meta: { format: 3, nextUid: 9 }
+meta: { format: 3, nextUid: 11 }
 entities:
 - proto: MapSettings
   entities:
@@ -43,3 +43,13 @@ entities:
     components:
     - { type: Transform, position: [0, 0.42, 0] }
     - { type: MapSpace, map: Shuttle }
+- proto: CommConsole
+  entities:
+  - uid: 9
+    components:
+    - { type: Transform, position: [-6, 0, 5] }
+- proto: CommHeadset
+  entities:
+  - uid: 10
+    components:
+    - { type: Transform, position: [2, 0.05, 9] }
