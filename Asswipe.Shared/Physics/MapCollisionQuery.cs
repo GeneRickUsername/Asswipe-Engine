@@ -29,6 +29,47 @@ public sealed class MapCollisionQuery : IWorldQuery
         _blocks = blocks;
     }
 
+    private readonly record struct Solid(Vector3 Center, Quaternion Rotation, Vector3 Half, Entity Entity);
+
+    private BoxTree<Solid>? _tree;
+    private int _seen;
+    private bool _looked;
+
+    /// <summary>
+    /// Keep the map's boxes in a tree, and look at most once after each <see cref="Look"/> whether they have changed. Without
+    /// it every ray goes through all of them.
+    /// </summary>
+    public bool Remembers { get; set; }
+
+    /// <summary>Time has passed, so boxes may have moved.</summary>
+    public void Look() => _looked = false;
+
+    private BoxTree<Solid> Tree()
+    {
+        if (_tree != null && _looked) return _tree;
+        _looked = true;
+        var hash = new HashCode();
+        _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+        {
+            if (b.Collide) hash.Add(HashCode.Combine(e.Id, t.Position, t.Rotation, b.Size));
+        });
+        int now = hash.ToHashCode();
+        if (_tree != null && now == _seen) return _tree;
+        _seen = now;
+        var solids = new List<(Vector3, Vector3, Solid)>();
+        _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+        {
+            if (!b.Collide) return;
+            Vector3 center = t.Position.ToFloat(), half = b.Size * 0.5f;
+            var turn = t.Rotation;
+            // The box around a turned box, and a little more for rounding.
+            Vector3 around = Vector3.Abs(Vector3.Transform(new Vector3(half.X, 0f, 0f), turn)) + Vector3.Abs(Vector3.Transform(new Vector3(0f, half.Y, 0f), turn))
+                             + Vector3.Abs(Vector3.Transform(new Vector3(0f, 0f, half.Z), turn)) + new Vector3(1e-3f);
+            solids.Add((center - around, center + around, new Solid(center, turn, half, e)));
+        });
+        return _tree = new BoxTree<Solid>(solids);
+    }
+
     public bool RaycastWorld(Vector3 origin, Vector3 direction, float maxDistance, out WorldHit hit)
     {
         bool found = RaycastUnderPiles(origin, direction, maxDistance, out hit);
@@ -60,7 +101,13 @@ public sealed class MapCollisionQuery : IWorldQuery
         Vector3 bestNormal = Vector3.Zero;
         bool found = false;
         Entity surface = Entity.Null;
-        _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
+        if (Remembers) Tree().Cast(origin, dir, best, (solid, _) =>
+        {
+            if (MapMath.RayBox(origin, dir, solid.Center, solid.Rotation, solid.Half, best, out float d, out Vector3 n) && d <= best)
+                (best, bestNormal, found, surface) = (d, n, true, solid.Entity);
+            return best;
+        });
+        else _world.Query(in Brushes, (Entity e, ref MapBrushComponent b, ref TransformComponent t) =>
         {
             if (!b.Collide) return;
             if (MapMath.RayBox(origin, dir, t.Position.ToFloat(), t.Rotation, b.Size * 0.5f, best, out float d, out Vector3 n) && d <= best)
