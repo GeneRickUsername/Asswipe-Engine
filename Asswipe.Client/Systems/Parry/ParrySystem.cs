@@ -88,7 +88,7 @@ public sealed class ParrySystem : EntitySystem
         Entity target = hit.Target;
         if (!target.Has<CombatActionComponent>() || !target.Has<TransformComponent>() || !ActRules.CanAct(target, ActKind.Guard)) return false;
         var cfg = Config(e);
-        var defender = _damage.DefenderOf(target, out var guard, hit.Point.ToFloat());
+        var defender = _damage.DefenderOf(target, out var guard, hit.Point);
         if (guard == null) return false;
         var outcome = DefenseRules.Resolve(defender, input, hit.Collider.Zone, out var detail);
         // Bare-handed, the arms are the guard: a blow that meets a guarding arm from the front is on the guard even when it

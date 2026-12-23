@@ -10,6 +10,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
@@ -41,11 +42,11 @@ public sealed class ReactionEffectSystem : EntitySystem
     {
         if (Proto.TryIndex<ReactionPrototype>(ev.Reaction) is not { Effects.Count: > 0 } reaction || !Core.World.Has<TransformComponent>(ent.Owner)) return;
         var place = Core.World.Get<TransformComponent>(ent.Owner);
-        Vector3 at = place.Position.ToFloat() + Vector3.Transform(ev.Cell.Center, place.Rotation);
+        var at = BlockGridSystem.ToWorld(place, ev.Cell.Center);
         _near.Clear();
         Core.World.Query(in Bodies, (Entity e, ref TransformComponent t) =>
         {
-            if (Vector3.Distance(t.Position.ToFloat(), at) <= reaction.Radius && (!_network.IsConnected || e == _player.LocalPlayer)) _near.Add(e);
+            if ((t.Position - at).Length <= reaction.Radius && (!_network.IsConnected || e == _player.LocalPlayer)) _near.Add(e);
         });
         foreach (var body in _near) _effects.Apply(reaction.Effects, new EntityEffectArgs(body, ev.Seconds, Temperature: ev.Temperature, Pressure: ev.Pressure));
     }

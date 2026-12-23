@@ -134,7 +134,7 @@ public sealed partial class BodyDamageSystem
     }
 
     /// <summary>World position of a skin point in the body's current pose (tests, debug).</summary>
-    public bool SkinPointToWorld(Entity entity, SkinPoint at, out Vector3 world)
+    public bool SkinPointToWorld(Entity entity, SkinPoint at, out Vector3D<double> world)
     {
         world = default;
         if (!TryPrepare(entity, out var mesh, out _, out _)) return false;
@@ -143,7 +143,7 @@ public sealed partial class BodyDamageSystem
         if (t + 2 >= idx.Length) return false;
         Vector3 local = _skinned[idx[t]] * (1f - at.B1 - at.B2) + _skinned[idx[t + 1]] * at.B1 + _skinned[idx[t + 2]] * at.B2;
         ref readonly var transform = ref entity.Get<TransformComponent>();
-        world = Vector3.Transform(local, transform.WorldMatrix.ToFloat() with { M41 = 0, M42 = 0, M43 = 0 }) + transform.WorldMatrix.GetTranslation().ToFloat();
+        world = Vector3.Transform(local, transform.WorldMatrix.ToFloat() with { M41 = 0, M42 = 0, M43 = 0 }).ToDouble() + transform.WorldMatrix.GetTranslation();
         return true;
     }
 

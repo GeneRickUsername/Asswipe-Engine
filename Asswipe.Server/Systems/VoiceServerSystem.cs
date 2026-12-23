@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine;
@@ -65,7 +66,7 @@ public sealed class VoiceServerSystem : EntitySystem
         };
 
         float range = _settings.MaxDistance + _settings.RelayMargin;
-        var saying = ghost ? [] : _comms.Answering(body, from.ToDouble());
+        var saying = ghost ? [] : _comms.Answering(body, from);
         foreach (var listener in _net.ActiveSessions)
         {
             if (listener == speaker) continue;
@@ -73,10 +74,10 @@ public sealed class VoiceServerSystem : EntitySystem
             if (!GhostRules.CanPerceive(listenerGhost, ghost)) continue;
             // Only a ghost's own machine knows where it is, so ghosts get everything and drop what is too far.
             if (listenerGhost || !Placed(listener.PlayerEntity)) { Send(listener, heard); continue; }
-            var at = PositionOf(listener.PlayerEntity).ToDouble();
-            if (_comms.Apart(at, from.ToDouble(), range) <= range) Send(listener, heard);
+            var at = PositionOf(listener.PlayerEntity);
+            if (_comms.Apart(at, from, range) <= range) Send(listener, heard);
             if (CommNet.Nearest(saying, listener.PlayerEntity, unit => _comms.Apart(at, unit, _comms.Net.Carries + _settings.RelayMargin), _settings.RelayMargin) is { } comm)
-                Send(listener, heard with { BodyNetId = GetNetEntity(comm.Holder).Id, Position = comm.At.ToFloat(), Comm = comm.Carries });
+                Send(listener, heard with { BodyNetId = GetNetEntity(comm.Holder).Id, Position = comm.At, Comm = comm.Carries });
         }
     }
 
@@ -94,6 +95,6 @@ public sealed class VoiceServerSystem : EntitySystem
     }
 
     private static bool Placed(Entity body) => body != Entity.Null && body.IsAlive() && body.Has<TransformComponent>();
-    private static Vector3 PositionOf(Entity body) => SkeletonHierarchy.ComputeWorldMatrix(body).GetTranslation().ToFloat();
-    private static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+    private static Vector3D<double> PositionOf(Entity body) => SkeletonHierarchy.ComputeWorldMatrix(body).GetTranslation();
+    private static bool Finite(in Vector3D<double> v) => double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
 }

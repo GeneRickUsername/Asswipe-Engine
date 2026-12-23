@@ -1,3 +1,4 @@
+using Asswipe.Engine.Extensions;
 using System.Numerics;
 using Asswipe.Client.Audio.Acoustics;
 using Asswipe.Shared.Data.Wormholes;
@@ -56,7 +57,7 @@ public sealed class AcousticsTests
             var fan = new ListenerFan(settings);
             fan.Update(scene, Vector3.Zero);
             var result = new SourceAcoustics();
-            new AcousticSolver(settings).Solve(scene, fan, Vector3.Zero, source, SoundRoute.Find([hole, hole.Back], Vector3.Zero, source, 1f), 1f, 0f, result);
+            new AcousticSolver(settings).Solve(scene, fan, Vector3.Zero, source, SoundRoute.Find([hole, hole.Back], default, source.ToDouble(), 1f), 1f, 0f, result);
             return result;
         }
 

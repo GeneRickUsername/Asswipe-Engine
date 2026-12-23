@@ -299,7 +299,7 @@ public sealed class DamageSystem : EntitySystem
         HitZone zone = hit.Collider.Zone;
 
         // 1. Defense: evasion, ducking, guard (see DefenseRules).
-        var defender = DefenderOf(target, out var guard, hit.Point.ToFloat());
+        var defender = DefenderOf(target, out var guard, hit.Point);
         // A winning strike already slipped this guard. Ducking and evasion still apply.
         if (input.IsMelee && SkeletonHierarchy.IsAlive(attacker) && attacker.Has<CombatActionComponent>())
         {
@@ -430,7 +430,7 @@ public sealed class DamageSystem : EntitySystem
     }
 
     /// <summary>Guard, duck and evasion state of a character (from CombatAction, CombatMovement and hands).</summary>
-    public DefenderState DefenderOf(Entity target, out CombatWeaponPrototype? guard, Vector3? hitPoint = null)
+    public DefenderState DefenderOf(Entity target, out CombatWeaponPrototype? guard, Vector3D<double>? hitPoint = null)
     {
         guard = null;
         var state = new DefenderState { Facing = Vector3.Transform(Vector3.UnitZ, target.Get<TransformComponent>().Rotation) };
@@ -440,7 +440,7 @@ public sealed class DamageSystem : EntitySystem
             state.HasHitPoint = true;
             state.HitPoint = hitPoint.Value;
             var frame = Asswipe.Shared.Animation.PoseAuthoring.GetRigFrame(target);
-            state.RigOrigin = frame.Origin.ToFloat();
+            state.RigOrigin = frame.Origin;
             state.RigRotation = frame.Rotation;
             if (target.Has<BlockZonesComponent>())
             {

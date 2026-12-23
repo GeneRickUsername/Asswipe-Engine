@@ -1,3 +1,4 @@
+using Silk.NET.Maths;
 using System.Numerics;
 using Arch.Core;
 using Asswipe.Client.Audio;
@@ -142,7 +143,7 @@ public sealed class VoiceChatTests
     [Fact]
     public void MessagesSurviveTheWire()
     {
-        var said = new VoiceMessage { Sequence = 65535, Last = true, Ghost = true, Position = new Vector3(1, -2, 3), Data = [1, 2, 3] };
+        var said = new VoiceMessage { Sequence = 65535, Last = true, Ghost = true, Position = new Vector3D<double>(6371000.002, -2, 3), Data = [1, 2, 3] };
         var writer = new NetDataWriter();
         said.Serialize(writer);
         var read = new VoiceMessage();
@@ -150,7 +151,7 @@ public sealed class VoiceChatTests
         Assert.Equal((said.Sequence, said.Last, said.Ghost, said.Position), (read.Sequence, read.Last, read.Ghost, read.Position));
         Assert.Equal(said.Data, read.Data);
 
-        var heard = new HeardVoiceMessage { Speaker = 4, BodyNetId = 77, Position = new Vector3(5, 6, 7), Sequence = 9, Data = [4, 5] };
+        var heard = new HeardVoiceMessage { Speaker = 4, BodyNetId = 77, Position = new Vector3D<double>(5, 6, 7), Sequence = 9, Data = [4, 5] };
         writer.Reset();
         heard.Serialize(writer);
         var got = new HeardVoiceMessage();

@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Prototypes.Combat;
 using Asswipe.Shared.Prototypes.Physics;
 
@@ -46,17 +47,17 @@ public static class DefenseRules
         if (physical)
         {
             Vector3 dir = input.Direction.LengthSquared() > 1e-8f ? Vector3.Normalize(input.Direction) : Vector3.UnitZ;
-            Vector3 end = defender.HitPoint, start = end - dir * RailTraceLength;
+            Vector3 end = Vector3.Zero, start = -dir * RailTraceLength; // measured from the hit
             float best = float.MaxValue;
             if (defender.Rails != null)
                 foreach (var rail in defender.Rails)
                 {
-                    float gap = SegmentDistance(start, end, rail.A, rail.B) - rail.Radius - AttackRadius;
+                    float gap = SegmentDistance(start, end, (rail.A - defender.HitPoint).ToFloat(), (rail.B - defender.HitPoint).ToFloat()) - rail.Radius - AttackRadius;
                     if (gap <= 0f && gap < best) { best = gap; detail.Rail = rail.Name; detail.RailAbsorb = rail.Absorb; parryable = rail.CanParry; }
                 }
             if (defender.ActiveZone != null)
             {
-                Vector3 local = Vector3.Transform(defender.HitPoint - defender.RigOrigin, Quaternion.Inverse(defender.RigRotation));
+                Vector3 local = Vector3.Transform((defender.HitPoint - defender.RigOrigin).ToFloat(), Quaternion.Inverse(defender.RigRotation));
                 detail.InZone = defender.ActiveZone.Contains(local, ZoneMargin);
             }
             if (detail.Rail == null && !detail.InZone) return DefenseOutcome.None; // through the opening

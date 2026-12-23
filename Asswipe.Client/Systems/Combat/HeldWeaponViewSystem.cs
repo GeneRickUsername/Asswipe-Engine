@@ -250,8 +250,8 @@ public sealed class HeldWeaponViewSystem : EntitySystem
             into.Add(new BlockRailWorld
             {
                 Name = def.ID + "/" + r.Name,
-                A = (origin + Vector3.Transform(mirror ? FlipX(r.Start) : r.Start, rot).ToDouble()).ToFloat(),
-                B = (origin + Vector3.Transform(mirror ? FlipX(r.End) : r.End, rot).ToDouble()).ToFloat(),
+                A = origin + Vector3.Transform(mirror ? FlipX(r.Start) : r.Start, rot).ToDouble(),
+                B = origin + Vector3.Transform(mirror ? FlipX(r.End) : r.End, rot).ToDouble(),
                 Radius = r.Radius,
                 Absorb = r.Absorb,
                 CanParry = r.CanParry,

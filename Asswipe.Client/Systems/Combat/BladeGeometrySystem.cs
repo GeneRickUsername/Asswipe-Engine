@@ -79,7 +79,7 @@ public sealed class BladeGeometrySystem : EntitySystem
     }
 
     /// <summary>One hit shape of the drawn weapon in the world: a sphere (A == B) or a capsule from A to B.</summary>
-    public readonly record struct WorldHitShape(string Name, Vector3 A, Vector3 B, float Radius, DamageType Damage, bool Left);
+    public readonly record struct WorldHitShape(string Name, Vector3D<double> A, Vector3D<double> B, float Radius, DamageType Damage, bool Left);
 
     /// <summary>
     /// The wielded weapon's hit shapes (<see cref="WeaponDefinitionPrototype.HitShapes"/>) where the weapon is drawn this
@@ -97,12 +97,12 @@ public sealed class BladeGeometrySystem : EntitySystem
             foreach (var h in def.HitShapes)
             {
                 if (def.FindSocket(h.From) is not { } from) continue;
-                var a = p.ToWorld(from.Position).ToFloat();
+                var a = p.ToWorld(from.Position);
                 var b = a;
                 if (!h.IsPoint)
                 {
                     if (def.FindSocket(h.To) is not { } to) continue;
-                    b = p.ToWorld(to.Position).ToFloat();
+                    b = p.ToWorld(to.Position);
                 }
                 shapes.Add(new WorldHitShape(h.Name, a, b, h.Radius, h.Damage, left));
             }

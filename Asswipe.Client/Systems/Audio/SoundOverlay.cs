@@ -22,11 +22,11 @@ public sealed class SoundOverlay : EntitySystem
     public void Draw(OverlayPen pen)
     {
         for (int ray = 0; ray < _sound.Fan.RayCount; ray++)
-            foreach (ref readonly var bounce in _sound.Fan.BouncesOf(ray)) pen.Point(bounce.Position.ToDouble(), BounceColor, 3f);
+            foreach (ref readonly var bounce in _sound.Fan.BouncesOf(ray)) pen.Point(_sound.Origin + bounce.Position.ToDouble(), BounceColor, 3f);
 
         foreach (var sound in _sound.Active)
         {
-            var at = sound.Position.ToDouble();
+            var at = sound.Position;
             var color = sound.Acoustics.Occluded ? BlockedColor : ClearColor;
             pen.Point(at, color, 10f);
             foreach (var path in sound.Acoustics.Paths)
@@ -34,9 +34,10 @@ public sealed class SoundOverlay : EntitySystem
                 if (path.Bounces == 0) continue;
                 // Lines start at the first bounce: the listener is the camera itself.
                 var line = path.Kind == AcousticPathKind.Echo ? EchoColor with { W = Math.Clamp(path.Gain.Y / FullEcho, 0.15f, 1f) } : color;
-                var last = path.Bounces > 1 ? path.PointB.ToDouble() : path.PointA.ToDouble();
-                pen.Point(path.PointA.ToDouble(), line, 7f);
-                if (path.Bounces > 1) pen.Line(path.PointA.ToDouble(), last, line, 1.5f);
+                var first = _sound.Origin + path.PointA.ToDouble();
+                var last = path.Bounces > 1 ? _sound.Origin + path.PointB.ToDouble() : first;
+                pen.Point(first, line, 7f);
+                if (path.Bounces > 1) pen.Line(first, last, line, 1.5f);
                 pen.Line(last, at, line, 1.5f);
             }
         }

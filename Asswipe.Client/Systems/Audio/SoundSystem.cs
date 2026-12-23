@@ -11,6 +11,7 @@ using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Audio;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Prototypes.Audio;
+using Asswipe.Shared.Data.Space;
 using Asswipe.Shared.Data.Wormholes;
 using Asswipe.Shared.Systems.Wormholes;
 using Asswipe.Shared.YAML;
@@ -57,7 +58,8 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     private string _device = string.Empty;
     private readonly EarMix _mix = new();
     private readonly List<ActiveSound> _active = new();
-    private Vector3 _listener, _forward = -Vector3.UnitZ, _right = Vector3.UnitX;
+    private Vector3D<double> _listener;
+    private Vector3 _forward = -Vector3.UnitZ, _right = Vector3.UnitX;
     private double _time;
     private int _next;
 
@@ -68,7 +70,9 @@ public sealed class SoundSystem : EntitySystem, IDisposable
     public double RayMilliseconds { get; private set; }
     public IReadOnlyList<ActiveSound> Active => _active;
     /// <summary>Where the listener is and looks; the world's origin until there has been a camera.</summary>
-    public Vector3 Listener => _listener;
+    public Vector3D<double> Listener => _listener;
+    /// <summary>What <see cref="Fan"/> and the sounds' paths are measured from.</summary>
+    public Vector3D<double> Origin => _scene.Origin;
     public Vector3 Forward => _forward;
     /// <summary>A sound device is open.</summary>
     public bool Running => _output?.Running == true;
@@ -99,28 +103,28 @@ public sealed class SoundSystem : EntitySystem, IDisposable
 
     /// <summary>Plays a sound that stays where it was made. Null when it can't be heard, or there is nothing to play it on.</summary>
     public ActiveSound? PlayAt(Vector3D<double> position, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f) =>
-        Play(sound, position.ToFloat(), Entity.Null, Vector3.Zero, volume, pitch);
+        Play(sound, position, Entity.Null, Vector3.Zero, volume, pitch);
 
     /// <summary>Plays a sound in front of the camera (console).</summary>
     public bool PlayAhead(float metres, ProtoId<SoundPrototype> sound) =>
-        Play(sound, _listener + _forward * metres, Entity.Null, Vector3.Zero, 1f, 1f) != null;
+        Play(sound, _listener + (_forward * metres).ToDouble(), Entity.Null, Vector3.Zero, 1f, 1f) != null;
 
     /// <summary>Plays a sound that moves with an entity.</summary>
     public ActiveSound? PlayOn(Entity entity, ProtoId<SoundPrototype> sound, float volume = 1f, float pitch = 1f, Vector3 offset = default) =>
         SkeletonHierarchy.IsAlive(entity) && entity.Has<TransformComponent>()
-            ? Play(sound, PositionOf(entity) + offset, entity, offset, volume, pitch) : null;
+            ? Play(sound, PositionOf(entity) + offset.ToDouble(), entity, offset, volume, pitch) : null;
 
     public void Stop(ActiveSound sound, float fadeSeconds = 0.15f) => Mixer.Stop(sound.Voice, fadeSeconds);
 
     public bool IsPlaying(ActiveSound sound) => Mixer.IsPlaying(sound.Voice);
 
     /// <summary>Whether a sound at this spot would be close enough to play.</summary>
-    public bool InRange(Vector3 position, SoundPrototype sound) =>
-        Wormhole.Apparent(_wormholes.Open, _listener.ToDouble(), position.ToDouble(), out _) < sound.MaxDistance;
+    public bool InRange(Vector3D<double> position, SoundPrototype sound) =>
+        Wormhole.Apparent(_wormholes.Open, _listener, position, out _) < sound.MaxDistance;
 
-    public static Vector3 PositionOf(Entity entity) => SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation().ToFloat();
+    public static Vector3D<double> PositionOf(Entity entity) => SkeletonHierarchy.ComputeWorldMatrix(entity).GetTranslation();
 
-    private ActiveSound? Play(ProtoId<SoundPrototype> id, Vector3 position, Entity follow, Vector3 offset, float volume, float pitch)
+    private ActiveSound? Play(ProtoId<SoundPrototype> id, Vector3D<double> position, Entity follow, Vector3 offset, float volume, float pitch)
     {
         if (!Running || !id.IsValid || volume <= 0f) return null;
         var sound = Proto.TryIndex<SoundPrototype>(id.Id!);
@@ -131,16 +135,16 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         }
         if (!InRange(position, sound)) return null;
         foreach (var other in _active)
-            if (other.Sound == sound && _time - other.StartedAt < sound.MinInterval && Vector3.Distance(other.Position, position) < SameSpot) return null;
+            if (other.Sound == sound && _time - other.StartedAt < sound.MinInterval && (other.Position - position).Length < SameSpot) return null;
         return _factory.Build(sound, volume, pitch) is { } generator ? Start(generator, sound, position, follow, offset, volume) : null;
     }
 
     /// <summary>Plays a signal made elsewhere (a player's voice) as a sound in the world, moving with <paramref name="follow"/> if that is alive.</summary>
     /// <param name="heardAs">How loud and how far it is heard; its layers are not used.</param>
-    public ActiveSound? PlayStream(ISoundGenerator source, SoundPrototype heardAs, Vector3 position, Entity follow, Vector3 offset) =>
+    public ActiveSound? PlayStream(ISoundGenerator source, SoundPrototype heardAs, Vector3D<double> position, Entity follow, Vector3 offset) =>
         Running && InRange(position, heardAs) ? Start(source, heardAs, position, follow, offset, 1f, speech: true) : null;
 
-    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3 position, Entity follow, Vector3 offset, float volume, bool speech = false)
+    private ActiveSound? Start(ISoundGenerator source, SoundPrototype sound, Vector3D<double> position, Entity follow, Vector3 offset, float volume, bool speech = false)
     {
         var active = new ActiveSound { IsSpeech = speech, Sound = sound, Position = position, Follow = follow, Offset = offset, StartedAt = _time };
         Solve(_solvers[0], active);
@@ -160,13 +164,13 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         if (!Running) return;
         UpdateListener();
         long started = Stopwatch.GetTimestamp();
-        _fan.Update(_scene, _listener, Workers);
+        _fan.Update(_scene, (_listener - _scene.Origin).ToFloat(), Workers);
         var fanTime = Stopwatch.GetElapsedTime(started);
         Mixer.SetReverb(_fan.Room.DecayTime);
 
         _active.RemoveAll(s => !Mixer.IsPlaying(s.Voice));
         foreach (var sound in _active)
-            if (SkeletonHierarchy.IsAlive(sound.Follow)) sound.Position = PositionOf(sound.Follow) + sound.Offset;
+            if (SkeletonHierarchy.IsAlive(sound.Follow)) sound.Position = PositionOf(sound.Follow) + sound.Offset.ToDouble();
 
         // Each job has a sound and a solver to itself; the world, the fan and the clock stand still until all are done.
         started = Stopwatch.GetTimestamp();
@@ -211,22 +215,27 @@ public sealed class SoundSystem : EntitySystem, IDisposable
         var forward = Vector3D.TransformNormal(-Vector3D<double>.UnitZ, camera.WorldMatrix).ToFloat();
         var right = Vector3D.TransformNormal(Vector3D<double>.UnitX, camera.WorldMatrix).ToFloat();
         if (forward.LengthSquared() < 1e-6f || right.LengthSquared() < 1e-6f) return;
-        _listener = camera.WorldMatrix.GetTranslation().ToFloat();
+        _listener = camera.WorldMatrix.GetTranslation();
+        if ((_listener - _scene.Origin).Length > PatchPlace.Width)
+        {
+            _scene.Origin = _listener;
+            _fan.Reset(); // its bounces were measured from the old one
+        }
         _forward = Vector3.Normalize(forward);
         _right = Vector3.Normalize(right);
     }
 
     private void Solve(AcousticSolver solver, ActiveSound sound)
     {
-        var route = SoundRoute.Find(_wormholes.Open, _listener, sound.Position, MathF.Max(sound.Sound.ReferenceDistance, 0.01f));
-        solver.Solve(_scene, _fan, _listener, sound.Position, route, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
+        var route = SoundRoute.Find(_wormholes.Open, _listener, sound.Position, MathF.Max(sound.Sound.ReferenceDistance, 0.01f), _scene.Origin);
+        solver.Solve(_scene, _fan, (_listener - _scene.Origin).ToFloat(), (sound.Position - _scene.Origin).ToFloat(), route, sound.Sound.ReferenceDistance, (float)(_time - sound.SolvedAt), sound.Acoustics);
         sound.SolvedAt = _time;
     }
 
     private void Place(ActiveSound sound)
     {
         float range = MathF.Max(sound.Sound.MaxDistance, 0.1f);
-        float fade = Math.Clamp((range - (float)Wormhole.Apparent(_wormholes.Open, _listener.ToDouble(), sound.Position.ToDouble(), out _)) / (range * RangeFade), 0f, 1f);
+        float fade = Math.Clamp((range - (float)Wormhole.Apparent(_wormholes.Open, _listener, sound.Position, out _)) / (range * RangeFade), 0f, 1f);
         float volume = sound.IsSpeech ? _options.Current.Voices : _options.Current.Effects;
         EarPlacement.Place(sound.Acoustics, _fan.Room, _forward, _right, fade * volume * _air.Share(sound.Position), _settings, _mix);
     }

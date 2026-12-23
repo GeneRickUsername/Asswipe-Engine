@@ -194,8 +194,7 @@ public sealed class ClinchSystem : EntitySystem
         ref var move = ref e.Get<CombatMovementComponent>();
         e.Get<CombatActionComponent>().ClinchWith = o;
         Vector3 up = Up(e);
-        Vector3 pe = e.Get<TransformComponent>().Position.ToFloat(), po = o.Get<TransformComponent>().Position.ToFloat();
-        Vector3 line = po - pe; line -= up * Vector3.Dot(line, up);
+        Vector3 line = (o.Get<TransformComponent>().Position - e.Get<TransformComponent>().Position).ToFloat(); line -= up * Vector3.Dot(line, up);
         if (line.LengthSquared() < 1e-6f) return;
         // Offset, not chest to chest: each turns so the other sits off its right shoulder by LateralOffset (both do it, so
         // the heads pass each other). Done with the facing rather than by sliding the bodies sideways: a sideways slide
@@ -506,10 +505,10 @@ public sealed class ClinchSystem : EntitySystem
     {
         var n = left ? ArmL : ArmR;
         if (!bones.TryGetValue(n[0], out var u) || !bones.TryGetValue(n[1], out var f) || !bones.TryGetValue(n[2], out var h)) return 0.6f;
-        Vector3 pu = u.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-        Vector3 pf = f.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-        Vector3 ph = h.Get<TransformComponent>().WorldMatrix.GetTranslation().ToFloat();
-        return Vector3.Distance(pu, pf) + Vector3.Distance(pf, ph);
+        var pu = u.Get<TransformComponent>().WorldMatrix.GetTranslation();
+        var pf = f.Get<TransformComponent>().WorldMatrix.GetTranslation();
+        var ph = h.Get<TransformComponent>().WorldMatrix.GetTranslation();
+        return (float)((pu - pf).Length + (pf - ph).Length);
     }
 
     private static Vector3 Up(Entity e) => Vector3.Normalize(Vector3.Transform(Vector3.UnitY, e.Get<TransformComponent>().Rotation));

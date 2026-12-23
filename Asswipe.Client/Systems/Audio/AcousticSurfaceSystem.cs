@@ -41,11 +41,18 @@ public sealed class AcousticSurfaceSystem : EntitySystem, IAcousticScene
         _ = Component<MapBrushComponent>.ComponentType;
     }
 
-    public bool Trace(Vector3 origin, Vector3 direction, float maxDistance, out AcousticHit hit)
+    /// <summary>What the rays are measured from; <see cref="SoundSystem"/> keeps it near the listener.</summary>
+    public Vector3D<double> Origin { get; internal set; }
+
+    public bool Trace(Vector3 origin, Vector3 direction, float maxDistance, out AcousticHit hit) =>
+        Trace(Origin + origin.ToDouble(), direction, maxDistance, out hit);
+
+    /// <summary>The same from a place in the world.</summary>
+    public bool Trace(in Vector3D<double> origin, Vector3 direction, float maxDistance, out AcousticHit hit)
     {
         Interlocked.Increment(ref _raysTraced);
         hit = default;
-        if (!Core.WorldQuery.RaycastWorld(origin.ToDouble(), direction, maxDistance, out var world)) return false;
+        if (!Core.WorldQuery.RaycastWorld(origin, direction, maxDistance, out var world)) return false;
         hit = new AcousticHit
         {
             Distance = world.Distance,

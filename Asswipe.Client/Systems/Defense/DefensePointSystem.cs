@@ -25,7 +25,7 @@ public sealed class DefensePointSystem : EntitySystem
     [Dependency] private MeleeSweepSystem _sweep = default!;
     [Dependency] private BladeContactSystem _contact = default!;
 
-    private readonly Dictionary<Entity, Vector3> _defendPrev = new();
+    private readonly Dictionary<Entity, Vector3D<double>> _defendPrev = new();
 
     /// <summary>
     /// The blow's path at the interception point: the striking limb's root and tip (with the attacker's blade along it),
@@ -102,25 +102,26 @@ public sealed class DefensePointSystem : EntitySystem
     public void Meet(Entity e, ref CombatActionComponent a, DefenseConfigComponent cfg, in TransformComponent me, Vector3 up, Vector3 ahead,
         Vector3 myLeft, float side, bool low, float height, bool havePath, Vector3D<double> root, Vector3D<double> tip, Vector3 travelDir, float dt, float error = 0f)
     {
-        a.DefendPoint = me.Position.ToFloat() + up * height + ahead * cfg.BlockReach + myLeft * (side * cfg.SideOffset);
+        // Measured from this body.
+        Vector3 meet = up * height + ahead * cfg.BlockReach + myLeft * (side * cfg.SideOffset);
         if (havePath)
         {
-            Vector3 r0 = root.ToFloat(), r1 = tip.ToFloat();
+            Vector3 r0 = (root - me.Position).ToFloat(), r1 = (tip - me.Position).ToFloat();
             Vector3 seg = r1 - r0;
-            Vector3 guardSpot = me.Position.ToFloat() + up * height + ahead * cfg.BlockReach;
+            Vector3 guardSpot = up * height + ahead * cfg.BlockReach;
             float len2 = seg.LengthSquared();
             // The blade meets it on the attacker's blade's outer part (the extreme end of the weapon), not near the hand.
             float u = len2 > 1e-6f ? Math.Clamp(Vector3.Dot(guardSpot - r0, seg) / len2, cfg.MeetOnBladeMin, 1f) : 1f;
-            a.DefendPoint = r0 + seg * u;
+            meet = r0 + seg * u;
             // Never past our own body or further out than a limb reaches.
-            Vector3 rel = a.DefendPoint - me.Position.ToFloat();
+            Vector3 rel = meet;
             float fwd = Vector3.Dot(rel, ahead);
             // A weapon crosses the blow out in front with the arm extended (the middle of the blade is the meeting point); bare
             // hands meet it close, forearm on forearm.
             float bladeReachLength = low ? 0f : _contact.GuardBladeLength(e);
             bool crossing = bladeReachLength > cfg.CrossingThreshold;
             float clamped = crossing ? Math.Clamp(fwd, cfg.BladeCrossNear, cfg.BladeCrossFar) : Math.Clamp(fwd, cfg.BareReachNear, cfg.BareReachFar);
-            a.DefendPoint += ahead * (clamped - fwd);
+            meet += ahead * (clamped - fwd);
             Vector3 prevBlade = a.DefendBlade;
             a.DefendBlade = default;
             if (crossing)
@@ -154,14 +155,15 @@ public sealed class DefensePointSystem : EntitySystem
                 }
             }
             float h = Vector3.Dot(rel, up);
-            if (low && h < cfg.MinLowMeetHeight) a.DefendPoint += up * (cfg.MinLowMeetHeight - h);
+            if (low && h < cfg.MinLowMeetHeight) meet += up * (cfg.MinLowMeetHeight - h);
         }
         // Commit too far outside on the guarding side, even as the live blade comes back inside.
-        if (error > 0f) a.DefendPoint += myLeft * (side * cfg.MissDistance * error);
+        if (error > 0f) meet += myLeft * (side * cfg.MissDistance * error);
         // The meeting point is a smoothed target, not read fresh each frame: the attacker's aim and the pose it is predicted from
         // wobble as it winds up, and a limb chasing that wobble jumps. (No spring on it: the guard goes where the solver says.)
-        if (_defendPrev.TryGetValue(e, out var smoothFrom) && a.DefendWeight > cfg.SmoothMinWeight && Vector3.DistanceSquared(smoothFrom, a.DefendPoint) < cfg.SmoothMaxDistance * cfg.SmoothMaxDistance)
-            a.DefendPoint = Vector3.Lerp(smoothFrom, a.DefendPoint, 1f - MathF.Exp(-cfg.DefendPointFollow * (1f - 0.8f * error) * dt));
+        a.DefendPoint = me.Position + meet.ToDouble();
+        if (_defendPrev.TryGetValue(e, out var smoothFrom) && a.DefendWeight > cfg.SmoothMinWeight && (smoothFrom - a.DefendPoint).LengthSquared < cfg.SmoothMaxDistance * cfg.SmoothMaxDistance)
+            a.DefendPoint = Vector3D.Lerp(smoothFrom, a.DefendPoint, 1f - MathF.Exp(-cfg.DefendPointFollow * (1f - 0.8f * error) * dt));
         _defendPrev[e] = a.DefendPoint;
     }
 }

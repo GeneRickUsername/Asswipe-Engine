@@ -133,8 +133,8 @@ public sealed class MeleeSweepSystem : EntitySystem
 
         _lastTip[e] = tip;
         foreach (var shape in _blades.HitShapesOf(e))
-            if ((shape.B - shape.A).LengthSquared() <= 1e-6f)
-                _lastShapePos[(e, shape.Name)] = shape.B.ToDouble();
+            if ((shape.B - shape.A).LengthSquared <= 1e-6)
+                _lastShapePos[(e, shape.Name)] = shape.B;
     }
 
     /// <summary>The active window's hit test and hit-list pruning for one frame.</summary>
@@ -220,11 +220,11 @@ public sealed class MeleeSweepSystem : EntitySystem
         bool mainSkipped = false;
         foreach (var sh in shapes)
         {
-            bool capsule = (sh.B - sh.A).LengthSquared() > 1e-6f;
+            bool capsule = (sh.B - sh.A).LengthSquared > 1e-6;
             if (skipMain && capsule && !mainSkipped) { mainSkipped = true; continue; }
-            var tip = sh.B.ToDouble();
+            var tip = sh.B;
             var key = (e, sh.Name);
-            if (capsule) Cast(e, ref a, w, atk, sh.A.ToDouble(), tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
+            if (capsule) Cast(e, ref a, w, atk, sh.A, tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
             else if (_lastShapePos.TryGetValue(key, out var prev)) Cast(e, ref a, w, atk, prev, tip, facing, cfg, MathF.Max(cfg.ExtraShapeMinRadius, sh.Radius), sh.Damage);
             if (!capsule) _lastShapePos[key] = tip;
         }
