@@ -49,9 +49,9 @@ public sealed class WormholeRulesPrototype : IPrototype
     public float ThroatLightHeight = 3f;
     /// <summary>What counts as 1 g (m/s^2).</summary>
     public float OneG = 9.81f;
-    /// <summary>How far the camera may be from the player for every metre they are from a mouth, once they are near one, and how near that
-    /// is (m). It has to go in right behind them.</summary>
-    public float CameraFollow = 3f, CameraNear = 1.5f;
+    /// <summary>How far from a mouth (m) the camera starts to come closer to the player, and how far from them it is when it is close, as it
+    /// stays all the way through the throat.</summary>
+    public float CameraNear = 4.5f, CameraClose = 1f;
     /// <summary>How far off a mouth the camera stays, and how high above the player's feet (m) it is pulled in to.</summary>
     public float CameraGap = 0.15f, CameraHeight = 1.7f;
 }

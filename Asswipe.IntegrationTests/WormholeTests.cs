@@ -32,6 +32,31 @@ public sealed class WormholeTests
     }
 
     [Fact]
+    public void TheCameraComesCloseWithoutAJumpAndHasRoomBehindThePlayer()
+    {
+        const double usual = 3.0, close = 1.0, near = 4.5, gap = 0.15, step = 0.01, length = 6.0;
+        double Camera(double x) => WormholeZoom.Length(usual, x < 0 ? -x : x > length ? x - length : Math.Min(x, length - x), x is >= 0 and <= length, close, near, gap);
+        // Toward one mouth, through the throat, and away from the other.
+        double before = Camera(-8.0);
+        Assert.Equal(usual, before, 1e-9);
+        for (double x = -8.0; x < length + 8.0; x += step)
+        {
+            double now = Camera(x);
+            Assert.True(Math.Abs(now - before) <= step * 1.02, $"moves {now - before} m in a step of {step} m at {x}");
+            if (x is >= 0 and <= length) Assert.True(now <= close + 1e-9);
+            // Behind them there is the mouth that they came out of.
+            if (x > 0 && x <= length) Assert.True(now <= x + gap + 1e-9, $"{now} m at {x}");
+            if (x > length) Assert.True(now <= x - length + gap + 1e-9, $"{now} m at {x - length} from the mouth");
+            before = now;
+        }
+        Assert.Equal(close, Camera(length / 2.0), 1e-9);
+        Assert.Equal(gap, Camera(0.0), 1e-9);
+        Assert.Equal(usual, Camera(length + 8.0), 1e-9);
+        // One that is closer than that anyway doesn't go further off.
+        Assert.True(WormholeZoom.Length(0.5, 2.0, false, close, near, gap) <= 0.5);
+    }
+
+    [Fact]
     public void LightIsTurnedMoreTheCloserItPasses()
     {
         const double fall = 1.4;
