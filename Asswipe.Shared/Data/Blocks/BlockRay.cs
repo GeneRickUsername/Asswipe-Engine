@@ -6,8 +6,11 @@ namespace Asswipe.Shared.Data.Blocks;
 /// <summary>Ray casts through a grid that only look at the cells the ray crosses.</summary>
 public static class BlockRay
 {
-    /// <summary>All in the grid's coordinates; <paramref name="dir"/> is a unit vector.</summary>
-    public static bool Cast(BlockGrid grid, BlockCatalog catalog, Vector3 origin, Vector3 dir, float maxDistance, out float distance, out Vector3 normal, out BlockCell cell)
+    /// <summary>
+    /// All in the grid's coordinates; <paramref name="dir"/> is a unit vector. With <paramref name="shutDoors"/> an open door is hit
+    /// where it stands when shut, so that it can be pointed at.
+    /// </summary>
+    public static bool Cast(BlockGrid grid, BlockCatalog catalog, Vector3 origin, Vector3 dir, float maxDistance, out float distance, out Vector3 normal, out BlockCell cell, bool shutDoors = false)
     {
         distance = 0f;
         normal = Vector3.Zero;
@@ -37,7 +40,8 @@ public static class BlockRay
             {
                 float best = maxDistance;
                 bool hit = false;
-                foreach (var box in catalog.ShapeAt(grid, cell).Boxes)
+                var shape = shutDoors && block.Open ? catalog.ShapeOf(grid, block.WithOpen(false), grid.DetailAt(cell)) : catalog.ShapeAt(grid, cell);
+                foreach (var box in shape.Boxes)
                 {
                     if (!box.Collide) continue;
                     Vector3 center = cell.Corner + (box.Min + box.Max) * 0.5f;

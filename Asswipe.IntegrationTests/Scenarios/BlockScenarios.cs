@@ -19,6 +19,7 @@ using Asswipe.Shared.Components.Skills;
 using Asswipe.Shared.Systems.Building;
 using Asswipe.Client.Systems.Building;
 using Asswipe.Client.Systems.Hands;
+using Asswipe.Client.Systems.Inventory;
 using Asswipe.Engine.Extensions;
 
 namespace Asswipe.IntegrationTests.Scenarios;
@@ -210,6 +211,31 @@ public static class BlockScenarios
         var player = Find(new QueryDescription().WithAll<CombatMovementComponent, TransformComponent>(), e => e.Get<CombatMovementComponent>().PlayerControlled);
         double feet = player == Entity.Null ? double.NaN : player.Get<TransformComponent>().Position.Y;
         Report.Check("stand", Math.Abs(feet) < 0.1, $"feet at {feet:0.00} m");
+
+        // Alt-click on the door between the rooms, from a metre in front of it: both of its blocks open, and on the next click shut.
+        var clicks = Sys<AltClickSystem>();
+        var doorCell = new BlockCell(6, 1, 2);
+        var at = Sys<DoorSystem>().PointOf(station, doorCell).ToFloat() - Vector3.UnitX * 0.45f;
+        ref var body = ref player.Get<TransformComponent>();
+        var stood = body.Position;
+        body.Position = (at with { Y = 0f } - Vector3.UnitX).ToDouble();
+        var from = (at - Vector3.UnitX * 1.5f).ToDouble();
+        var deck = station.Get<BlockGridComponent>().Grid;
+        bool Both(bool state) => deck[doorCell].Open == state && deck[doorCell.Next(BlockSide.Up)].Open == state;
+        string opens = clicks.Resolve(player, from, Vector3.UnitX, true);
+        bool swung = Both(true);
+        string shuts = clicks.Resolve(player, from, Vector3.UnitX, true);
+        Report.Check("door.click", swung && Both(false), $"{opens} / {shuts}");
+        player.Get<TransformComponent>().Position = (at with { Y = 0f } - Vector3.UnitX * 5f).ToDouble();
+        string far = clicks.Resolve(player, from, Vector3.UnitX, true);
+        Report.Check("door.far", Both(false) && far.Contains("too far"), far);
+        // Just through it, with the camera still on the other side: the open door behind the player's back stays open.
+        Sys<DoorSystem>().Use(station, doorCell, true);
+        player.Get<TransformComponent>().Position = (at with { Y = 0f } + Vector3.UnitX * 1.5f).ToDouble();
+        string behind = clicks.Resolve(player, from, Vector3.UnitX, true);
+        Report.Check("door.behind", Both(true), behind);
+        Sys<DoorSystem>().Use(station, doorCell, false);
+        player.Get<TransformComponent>().Position = stood;
 
         foreach (var step in Building(player, station)) yield return step;
 

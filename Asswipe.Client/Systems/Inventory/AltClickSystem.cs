@@ -23,10 +23,16 @@ using Asswipe.Shared.Items;
 using Asswipe.Shared.Machines;
 using Silk.NET.Maths;
 using Asswipe.Client.Systems.Combat;
+using Asswipe.Client.Services;
+using Asswipe.Shared.Network;
+using Asswipe.Shared.Network.Messages;
+using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Systems.Blocks;
+using LiteNetLib;
 
 namespace Asswipe.Client.Systems.Inventory;
 
-/// <summary>Alt-click interacts with loose items and machines. Visible worn and held items use a timed reach.</summary>
+/// <summary>Alt-click interacts with loose items, machines and doors. Visible worn and held items use a timed reach.</summary>
 public sealed class AltClickSystem : EntitySystem
 {
     public override ExecutionPhase Phase => ExecutionPhase.Main;
@@ -46,6 +52,10 @@ public sealed class AltClickSystem : EntitySystem
     [Dependency] private WieldSystem _wield = default!;
     [Dependency] private HandsSystem _hands = default!;
     [Dependency] private BoardToolSystem _boards = default!;
+    [Dependency] private DoorSystem _doors = default!;
+    [Dependency] private BlockGridSystem _blocks = default!;
+    [Dependency] private ClientNetworkManager _network = default!;
+    [Dependency] private NetworkEntityRegistry _registry = default!;
 
     internal Entity LocalPlayer()
     {
@@ -233,6 +243,7 @@ public sealed class AltClickSystem : EntitySystem
             return Describe($"Bag #{bag.Id}", bag.Get<TransformComponent>().Position) + "   no visible item";
         if (BodyUnderCursor(player, origin, dir, out var body))
             return Describe($"Body #{body.Id}", body.Get<TransformComponent>().Position + new Vector3D<double>(0, .9, 0)) + "   no visible item";
+        if (DoorUnderCursor(player, origin, dir, click, out var door)) return door;
         if (!GroundUnderCursor(player, origin, dir, out var ground)) return "No target or ground intersection";
         string floor = Describe("Ground", ground);
         if ((ground - feet).Length > radius) return floor + "   out of reach";
@@ -241,6 +252,32 @@ public sealed class AltClickSystem : EntitySystem
         if (!click) return floor + "   drop";
         return floor + (_reach.DropHeld(player, ground) ? "   drop started" : "   drop refused");
     }
+
+    /// <summary>Opens or shuts the door the cursor is on. Online the server is asked to.</summary>
+    private bool DoorUnderCursor(Entity player, Vector3D<double> origin, Vector3 dir, bool click, out string label)
+    {
+        label = "";
+        // From level with the player on: an open door between the camera and their back isn't meant.
+        Vector3 along = Upright.Level(dir, CombatMovementSystem.UpOf(player));
+        if (along.LengthSquared() > 1e-4f)
+            origin += dir.ToDouble() * Math.Max(0f, Vector3.Dot((player.Get<TransformComponent>().Position - origin).ToFloat(), along) / along.LengthSquared());
+        if (player.Has<AdminGhostComponent>() || !_blocks.Raycast(origin, dir, DoorRay, out var grid, out var cell, out _, shutDoors: true) ||
+            !_doors.TryDoor(grid, cell, out bool open)) return false;
+        Marker = _doors.PointOf(grid, cell);
+        InRange = _doors.InReach(player, grid, cell);
+        label = $"Door   {(open ? "shut" : "open")}";
+        if (!InRange) label += "   too far";
+        else if (click && !_network.IsConnected) label += _doors.Use(grid, cell, !open) ? "   done" : "   failed";
+        else if (click && _network.Connection.ServerPeer is { } server && _registry.TryGetNetId(grid, out var id))
+        {
+            Core.NetworkMessageManager.SendMessage(server, new DoorUseMessage { GridNetId = id.Id, Cell = cell, Open = !open }, DeliveryMethod.ReliableOrdered);
+            label += "   asked";
+        }
+        return true;
+    }
+
+    /// <summary>How far (m) the cursor's line is followed to find a door.</summary>
+    private const float DoorRay = 30f;
 
     private static readonly QueryDescription MachineQuery = new QueryDescription().WithAll<MachineComponent, TransformComponent>();
 

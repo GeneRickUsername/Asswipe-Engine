@@ -118,6 +118,13 @@ public sealed class BlockGridTests
         Assert.True(writer.Length < BlockChunk.CellCount * 2 / 4, $"{writer.Length} bytes");
         World.Destroy(world);
 
+        var asked = new DoorUseMessage { GridNetId = 9, Cell = new BlockCell(-4, 2, 70000), Open = true };
+        var door = new NetDataWriter();
+        asked.Serialize(door);
+        var heard = new DoorUseMessage();
+        heard.Deserialize(new NetDataReader(door.CopyData()));
+        Assert.Equal(asked, heard);
+
         var sent = new BlockChangedMessage { GridNetId = 9, X = -4, Y = 2, Z = 70000, Block = "Door", Facing = 3, Open = true };
         writer.Reset();
         sent.Serialize(writer);
