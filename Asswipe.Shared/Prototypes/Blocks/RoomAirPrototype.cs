@@ -44,6 +44,9 @@ public sealed class RoomAirPrototype : IPrototype
     /// <summary>Seconds between steps of heat passing, which is slow.</summary>
     public float HeatSeconds = 1f;
 
+    /// <summary>Seconds between steps of reactions in rooms and pipes.</summary>
+    public float ReactionSeconds = 0.5f;
+
     /// <summary>W that pass between 1 m^2 and air at normal pressure for each degree between them. Thin air takes less.</summary>
     public float AirHeat = 10f;
 

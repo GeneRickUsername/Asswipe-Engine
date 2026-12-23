@@ -122,7 +122,9 @@ public sealed class AirMap
         foreach (var (cells, gas, from) in pieces.OrderByDescending(p => p.Cells.Count))
         {
             int keep = from.OrderByDescending(f => f.Value).Select(f => f.Key).FirstOrDefault(id => !_zones.ContainsKey(id));
-            changed.Add(Add(cells, gas, keep).Id);
+            var zone = Add(cells, gas, keep);
+            foreach (int id in from.Keys) zone.Reacting.Lit.UnionWith(old.First(z => z.Id == id).Reacting.Lit); // what burns keeps burning
+            changed.Add(zone.Id);
         }
         FindOpenings(changed.Concat(near).Where(_zones.ContainsKey).ToHashSet());
     }

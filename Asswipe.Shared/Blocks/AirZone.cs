@@ -1,3 +1,5 @@
+using Asswipe.Shared.Reactions;
+
 namespace Asswipe.Shared.Blocks;
 
 /// <summary>
@@ -16,6 +18,17 @@ public sealed class AirZone
     public int Id { get; }
     public IReadOnlySet<BlockCell> Cells { get; }
     public GasMix Gas { get; }
+    public ReactionState Reacting { get; } = new();
+
+    /// <summary>The cell nearest its middle.</summary>
+    public BlockCell Middle
+    {
+        get
+        {
+            var middle = Cells.Aggregate(System.Numerics.Vector3.Zero, (sum, c) => sum + c.Center) / Cells.Count;
+            return Cells.MinBy(c => System.Numerics.Vector3.DistanceSquared(c.Center, middle));
+        }
+    }
 
     /// <summary>m^3: every cell that holds air is one.</summary>
     public int Volume => Cells.Count;

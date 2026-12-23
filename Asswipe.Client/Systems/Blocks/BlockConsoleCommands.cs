@@ -7,6 +7,8 @@ using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Blocks;
+using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Reactions;
 
 namespace Asswipe.Client.Systems.Blocks;
 
@@ -19,18 +21,28 @@ public sealed class BlockConsoleCommands : EntitySystem
     [Dependency] private DevConsoleSystem _console = default!;
     [Dependency] private BlockGridSystem _blocks = default!;
     [Dependency] private RoomAirSystem _air = default!;
+    [Dependency] private ReactionSystem _reactions = default!;
     [Dependency] private ClientNetworkManager _network = default!;
 
     private const float Reach = 20f;
 
     public override void RegisterSystem() =>
-        _console.Commands.Register("block", "block [place <id>|break|door|read|air]", "Places or breaks the block you look at, opens or shuts a door block, reads its heat and damage, or reads the air where you are.", Run);
+        _console.Commands.Register("block", "block [place <id>|break|door|read|air|gas <id> <litres>|spark]", "Places or breaks the block you look at, opens or shuts a door block, reads its heat and damage, or reads the air where you are, adds gas to it or makes a spark.", Run);
 
     private void Run(ConsoleContext ctx)
     {
         if (_network.IsConnected) { ctx.Error("Online, blocks and air belong to the server."); return; }
         string verb = ctx.Args.Length > 0 ? ctx.Args[0].ToLowerInvariant() : "air";
         if (verb == "air") { Air(ctx); return; }
+        if (verb is "gas" or "spark")
+        {
+            var place = RenderFrameContext.CameraPosition;
+            if (_air.ZoneAt(place) is not { } here) ctx.Error("Not in a room.");
+            else if (verb == "spark") ctx.Print(_reactions.Start(here, "Spark") ? "It catches fire." : "Nothing here burns.");
+            else if (ctx.Args.Length < 3 || Proto.TryIndex<FluidPrototype>(ctx.Args[1]) is not { State: SubstanceState.Gas } || !float.TryParse(ctx.Args[2], out float litres)) ctx.Error("block gas <id> <litres>");
+            else ctx.Success($"{here.Gas.Add(ctx.Args[1], litres):0} L of {ctx.Args[1]}.");
+            return;
+        }
         if (!_blocks.Raycast(RenderFrameContext.CameraPosition, RenderFrameContext.CameraForward, Reach, out var grid, out var cell, out var side))
         {
             ctx.Error("No block there.");
@@ -62,7 +74,7 @@ public sealed class BlockConsoleCommands : EntitySystem
                 ctx.Print($"{read.IdOf(read[cell])}: {patch.Temperature:0.0} C in a patch of {patch.Cells.Count}, {read.IntegrityAt(cell) * 100:0}% whole, {push:0} of {BlockStress.Holds(patch.Kind, patch.Temperature):0} kPa.");
                 return;
             default:
-                ctx.Error("block [place <id>|break|door|read|air]");
+                ctx.Error("block [place <id>|break|door|read|air|gas <id> <litres>|spark]");
                 return;
         }
     }

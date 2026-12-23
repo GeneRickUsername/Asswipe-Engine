@@ -7,8 +7,8 @@ namespace Asswipe.Shared.Prototypes.Body;
 
 /// <summary>
 /// One fluid (<c>- type: fluid</c>): water, stomach acid, blood, cerebrospinal fluid and so on. Fluid containers
-/// (<see cref="Asswipe.Shared.Components.Body.FluidContainersComponent"/>) hold litres of these by id, and FluidSystem
-/// reacts the fluids that share a container once a second by the <see cref="Reactions"/> listed here.
+/// (<see cref="Asswipe.Shared.Components.Body.FluidContainersComponent"/>) hold litres of these by id, and those that
+/// share a container react by the <see cref="Asswipe.Shared.Prototypes.Reactions.ReactionPrototype"/>s.
 /// </summary>
 public sealed class FluidPrototype : IPrototype
 {
@@ -52,8 +52,8 @@ public sealed class FluidPrototype : IPrototype
     /// <summary>The stomach breaks this fluid down into this one (nutrients), at the stomach's DigestRate. Empty: it doesn't.</summary>
     public string DigestsInto = string.Empty;
 
-    /// <summary>What this fluid does when it shares a container with another.</summary>
-    public List<FluidReaction> Reactions = new();
+    /// <summary>Kinds of fluid it counts as, for reactions that take any of them (Blood).</summary>
+    public List<string> Tags = new();
 
     /// <summary>
     /// What this fluid does to the living body that holds it (<see cref="EntityEffect"/>): on an entity with a

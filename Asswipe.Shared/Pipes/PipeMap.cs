@@ -110,6 +110,7 @@ public sealed class PipeMap
             {
                 net.Gas.Add(was.Gas, share);
                 net.Rest.Add(was.Rest, share);
+                net.Reacting.Lit.UnionWith(was.Reacting.Lit);
             }
             net.EvenOut();
             _nets.Add(net);
