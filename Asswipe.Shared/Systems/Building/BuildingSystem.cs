@@ -4,10 +4,12 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Items;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Building;
+using Asswipe.Shared.Data.Items;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Blocks;
 using Asswipe.Shared.Events.Building;
@@ -225,7 +227,21 @@ public sealed class BuildingSystem : EntitySystem
         // What comes off lands on the side of whoever does it.
         Vector3 lands = point + (aside.LengthSquared() > 1e-4f ? Vector3.Normalize(aside) * 0.4f : Vector3.Zero);
         var on = place.Grid;
-        if (place.Item != Entity.Null) FinishItem(actor, place.Item, move);
+        int? quality = 0;
+        if (!move.Undo)
+        {
+            var roll = new BuildRollEvent(actor, move.Step, move.Uses.Count > 0 ? 0 : _tools.Fit(held, move.Needs).Bonus);
+            RaiseLocalEvent(ref roll);
+            quality = roll.Quality;
+        }
+        if (quality is not { } made)
+        {
+            Ruin(actor, held, place, move, lands);
+            var failed = new BuildStepDoneEvent(move.Step.ID, move.Undo, on, null);
+            RaiseLocalEvent(actor, ref failed, broadcast: true);
+            return;
+        }
+        if (place.Item != Entity.Null) FinishItem(actor, place.Item, move, made);
         else
         {
             if (place.OnGround) on = Begin(place);
@@ -234,8 +250,8 @@ public sealed class BuildingSystem : EntitySystem
         }
         if (move.Uses.Count > 0) _stock.Take(actor, held, move.Uses.First().Value);
         foreach (var (material, count) in move.Gives) _stock.Give(actor, material, count, lands);
-        var ev = new BuildStepDoneEvent(move.Step.ID, move.Undo, on);
-        RaiseLocalEvent(actor, ref ev);
+        var ev = new BuildStepDoneEvent(move.Step.ID, move.Undo, on, quality);
+        RaiseLocalEvent(actor, ref ev, broadcast: true);
         if (on != Entity.Null && on.Has<BuiltGridComponent>() && on.Get<BlockGridComponent>().Grid.BlockCount == 0) DespawnEntity(on);
     }
 
@@ -284,13 +300,36 @@ public sealed class BuildingSystem : EntitySystem
         foreach (var (material, count) in block.Sheds) _stock.Give(Entity.Null, material, count, at);
     }
 
-    private void FinishItem(Entity actor, Entity item, BuildMove move)
+    /// <summary>A step that went wrong takes its own material with it. What was there before stays as it is.</summary>
+    private void Ruin(Entity actor, Entity held, in BuildPlace place, BuildMove move, Vector3 lands)
+    {
+        if (move.Uses.Count > 0)
+        {
+            var (material, count) = move.Uses.First();
+            _stock.Take(actor, held, count);
+            _stock.Scrap(actor, material, count, lands);
+        }
+        else if (place.Item != Entity.Null && place.Item.Has<BuildMaterialComponent>())
+        {
+            _stock.Take(actor, place.Item, 1);
+            _stock.Scrap(actor, move.From, 1, lands);
+        }
+    }
+
+    private void FinishItem(Entity actor, Entity item, BuildMove move, int quality)
     {
         var at = item.Get<TransformComponent>().Position;
+        var before = item.Has<BuildPartComponent>() ? item.Get<BuildPartComponent>() : new BuildPartComponent();
         _stock.Take(actor, item, 1);
         if (move.To.Length == 0) return;
         if (Proto.TryIndex<BuildMaterialPrototype>(move.To) != null) _stock.Give(actor, move.To, 1, at.ToFloat());
-        else _stock.Make(move.To, at.ToFloat());
+        else _stock.Make(move.To, at.ToFloat(), made =>
+        {
+            if (!made.Has<BuildPartComponent>()) return;
+            ref var part = ref made.Get<BuildPartComponent>();
+            (part.Quality, part.Steps) = (before.Quality + (move.Undo ? 0 : quality), before.Steps + (move.Undo ? 0 : 1));
+            if (ItemQuality.Average(part.Quality, part.Steps) is var average && average != 0) AddComponent(made, new ItemQualityComponent { Quality = average });
+        });
     }
 
     /// <summary>A new ship, with one empty cell in its middle on the ground.</summary>

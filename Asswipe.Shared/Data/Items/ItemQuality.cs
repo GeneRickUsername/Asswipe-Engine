@@ -23,6 +23,12 @@ public static class ItemQuality
     {
         int sum = 0, count = 0;
         foreach (int quality in qualities) (sum, count) = (sum + quality, count + 1);
+        return Average(sum, count);
+    }
+
+    /// <summary>The same for qualities that are added up already.</summary>
+    public static int Average(int sum, int count)
+    {
         if (count == 0) return 0;
         int size = (2 * Math.Abs(sum) + count - 1) / (2 * count);
         return Math.Sign(sum) * size;

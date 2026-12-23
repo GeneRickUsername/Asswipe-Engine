@@ -14,6 +14,8 @@ public sealed class BuildMaterialPrototype : IPrototype
     /// <summary>What it is made of, and kg of one. Steps give back as much of a substance as they took, scrap included.</summary>
     public string Of = string.Empty;
     public float Kg = 1f;
+    /// <summary>The material that is left when it is ruined. Empty: nothing of use.</summary>
+    public string ScrapsTo = string.Empty;
     /// <summary>Most in one stack.</summary>
     public int Stack = 20;
 }

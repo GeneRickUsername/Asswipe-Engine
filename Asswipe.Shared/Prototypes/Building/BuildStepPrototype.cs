@@ -31,6 +31,9 @@ public sealed class BuildStepPrototype : IPrototype
     /// <summary>Materials it leaves.</summary>
     public Dictionary<string, int> Gives = new();
     public float Seconds = 1f;
+    /// <summary>What is added to the builder's side of the roll: more is easier (the skill rules count the other way).</summary>
+    public int Difficulty = 90;
+    public BuildBranch Branch;
 
     /// <summary>How it is taken apart again. Null: it can't be.</summary>
     public BuildUndo? Undo;

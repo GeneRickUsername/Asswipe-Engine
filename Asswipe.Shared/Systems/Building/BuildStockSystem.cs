@@ -84,6 +84,13 @@ public sealed class BuildStockSystem : EntitySystem
         }
     }
 
+    /// <summary>What ruined material leaves: as much scrap as it weighs, if there is a scrap of what it is made of.</summary>
+    public void Scrap(Entity actor, string material, int count, Vector3 at)
+    {
+        if (Proto.TryIndex<BuildMaterialPrototype>(material) is { ScrapsTo.Length: > 0 } kind && Proto.TryIndex<BuildMaterialPrototype>(kind.ScrapsTo) is { } scrap)
+            Give(actor, scrap.ID, (int)MathF.Round(kind.Kg * count / MathF.Max(scrap.Kg, 0.01f)), at);
+    }
+
     /// <summary>Puts one stack on another of the same thing. Returns whether any of it fit.</summary>
     public bool Merge(Entity actor, Entity from, Entity into)
     {

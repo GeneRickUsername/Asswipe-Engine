@@ -7,6 +7,8 @@ namespace Asswipe.Shared.Components.Building;
 public struct BuildPartComponent : IComponent
 {
     public string Id = string.Empty;
+    /// <summary>The qualities of all steps that went into it added up, and how many those were.</summary>
+    public int Quality, Steps;
 
     public BuildPartComponent() { }
 }

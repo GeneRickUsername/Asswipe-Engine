@@ -99,6 +99,14 @@ public sealed class BuildServerSystem : EntitySystem
         if (distance <= _building.Rules.Reach + ItemPlacements.ReachSlack) _stock.Merge(actor, held, into);
     }
 
+    /// <summary>Only the builder is told how it went.</summary>
+    [Event]
+    public void OnDone(Entity<TransformComponent> actor, ref BuildStepDoneEvent ev)
+    {
+        if (ev.Undo || !Core.IsServer || _net.ActiveSessions.FirstOrDefault(s => s.PlayerEntity == actor.Owner) is not { } session) return;
+        Core.NetworkMessageManager.SendMessage(session.Peer, new BuildResultMessage { Ruined = ev.Quality == null, Quality = (sbyte)(ev.Quality ?? 0) }, DeliveryMethod.ReliableOrdered);
+    }
+
     private float? Ground(Vector3 from, float down) =>
         Core.WorldQuery is { } world && world.RaycastWorld(from, -Vector3.UnitY, down, out var hit) ? from.Y - hit.Distance : null;
 

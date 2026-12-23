@@ -11,6 +11,8 @@ using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Building;
 using Asswipe.Shared.Data.Building;
+using Asswipe.Shared.Data.Items;
+using Asswipe.Shared.Components.Skills;
 using Asswipe.Shared.Systems.Building;
 using Asswipe.Client.Systems.Building;
 using Asswipe.Client.Systems.Hands;
@@ -71,6 +73,8 @@ public static class BlockScenarios
             return count;
         }
 
+        // A master, so that no step goes wrong here.
+        Sys<BuildSkillSystem>().AddComponent(player, new SkillsComponent { Skills = new() { ["Construction"] = 100 } });
         foreach (var _ in Take("MetalRod")) yield return null;
         int rods = Stock("MetalRod");
         bool frame = Step() == "Rods" && Step() == "Frame" && Stock("MetalRod") == rods - 4;
@@ -106,6 +110,15 @@ public static class BlockScenarios
         Report.Check("build.down", cut && pried && sawn && gone, $"cut {cut}, pried {pried}, sawn {sawn}, gone {gone}:{did}");
 
         var building = Sys<BuildingSystem>();
+        foreach (var _ in Take("HammerItem")) yield return null;
+        var sheet = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("MetalSheet");
+        sheet.Get<TransformComponent>().Position = (feet + Vector3.UnitX).ToDouble();
+        sheets = Stock("MetalSheet");
+        building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, sheet, feet), 0, 100f);
+        var tube = Find(new QueryDescription().WithAll<BuildPartComponent>(), e => e.Get<BuildPartComponent>().Id == "RolledSheet");
+        Report.Check("build.skill", tube != Entity.Null && ItemQuality.Of(tube) == 2 && Stock("MetalSheet") == sheets - 1,
+            $"a tube of quality {ItemQuality.Of(tube)}, {Stock("MetalSheet")} of {sheets} sheets left");
+
         var grids = new QueryDescription().WithAll<BlockGridComponent>();
         foreach (var _ in Take("MetalRod")) yield return null;
         building.Work(player, HandsSystem.Held(HandsSystem.Active(player)), new BuildPlace(Entity.Null, default, BlockSide.Down, Entity.Null, new Vector3(60, 0, 60), 0.5f), 0, 10f);

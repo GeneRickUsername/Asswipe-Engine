@@ -15,6 +15,7 @@ using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.Components.UI;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Building;
+using Asswipe.Shared.Data.Items;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Building;
 using Asswipe.Shared.Events.Hands;
@@ -47,6 +48,8 @@ public sealed class BuildInputSystem : EntitySystem
 
     /// <summary>Seconds between messages, how far (m) the cursor's line is followed, and how far tools stick out of a hand (m).</summary>
     private const float Every = 0.1f, Far = 30f, Tool = 0.25f;
+    /// <summary>Seconds the result of a step stays on screen.</summary>
+    private const float ResultSeconds = 2.5f;
 
     private static readonly QueryDescription Parts = new QueryDescription().WithAll<TransformComponent>().WithAny<BuildMaterialComponent, BuildPartComponent>();
 
@@ -55,10 +58,30 @@ public sealed class BuildInputSystem : EntitySystem
     /// <summary>The step this press has finished. Only more of the same seam can follow it.</summary>
     private BuildMove? _done;
     private float _unsent;
+    /// <summary>How the last step came out, and how much longer (s) to say so.</summary>
+    private string _result = "";
+    private float _resultFor;
     private Entity _hint = Entity.Null;
+
+    public override void RegisterSystem() => Core.NetworkMessageManager.Subscribe<BuildResultMessage>((_, m) => Tell(m.Ruined ? null : m.Quality));
+
+    /// <summary>Says how a step came out, unless it is as anyone would expect.</summary>
+    private void Tell(int? quality)
+    {
+        if (quality == 0) return;
+        _result = quality is { } made ? $"{ItemQuality.Name(made)} work" : "that went wrong, the material is ruined";
+        _resultFor = ResultSeconds;
+    }
+
+    [Event]
+    public void OnDone(Entity<TransformComponent> actor, ref BuildStepDoneEvent ev)
+    {
+        if (!ev.Undo && !_network.IsConnected && actor.Owner == _clicks.LocalPlayer()) Tell(ev.Quality);
+    }
 
     public override void Update(float deltaTime)
     {
+        _resultFor -= deltaTime;
         bool alt = InputActions.IsDown(GameAction.Interact) && !Input.IsGameplayBlockedByUi && !Input.IsMouseCapturedByUi;
         bool works = alt && InputActions.IsDown(GameAction.AimDownSights);
         if (!works) (_done, _unsent) = (null, 0f);
@@ -71,6 +94,7 @@ public sealed class BuildInputSystem : EntitySystem
             if (share >= 1f) _done = found.Move;
             hint = Describe(found, share);
         }
+        if (_resultFor > 0f) hint = hint == null ? char.ToUpperInvariant(_result[0]) + _result[1..] : $"{hint}   ({_result})";
         ShowHint(hint);
     }
 
