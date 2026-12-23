@@ -10,6 +10,7 @@
 #   sameAsOutside     air next to a hole this close to the outside air (share of standard pressure) becomes outside
 #   temperature       degrees Celsius rooms start with, and of any air outside
 #   heatSeconds       seconds between steps of heat passing between pipes, blocks and what is around them
+#   reactionSeconds   seconds between steps of reactions in rooms and pipes
 #   airHeat           W that pass between 1 m2 of pipe or block and normal air for each degree between them
 #   emissivity        share of a perfect radiator's heat that pipes and blocks give off in vacuum
 #   equallyWarm       things this close (degrees) pass no heat
@@ -29,6 +30,7 @@
   sameAsOutside: 0.005
   temperature: 15
   heatSeconds: 1
+  reactionSeconds: 0.5
   airHeat: 10
   emissivity: 0.9
   equallyWarm: 0.01

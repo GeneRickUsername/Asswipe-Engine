@@ -194,7 +194,7 @@ public sealed class PipeSystem : EntitySystem
 
     private static void Spill(Entity ent, BlockCell cell, GasMix litres)
     {
-        var ev = new PipeSpillEvent(cell, litres);
+        var ev = new SpillEvent(cell, litres);
         EventBus.Raise(ent, ref ev);
     }
 }

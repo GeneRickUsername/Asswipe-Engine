@@ -24,6 +24,9 @@ public sealed class GasMix
     /// <summary>Goes up whenever the mix or its temperature changes.</summary>
     public int Version { get; private set; }
 
+    /// <summary>Goes up when a gas appears or runs out.</summary>
+    public int KindsVersion { get; private set; }
+
     public IReadOnlyDictionary<string, double> Litres => _litres;
     public double Total => _litres.Values.Sum();
 
@@ -67,6 +70,7 @@ public sealed class GasMix
         if (now > 0.0) _litres[gas] = now;
         else _litres.Remove(gas);
         if (now != had) Version++;
+        if (now > 0.0 != had > 0.0) KindsVersion++;
         return now - had;
     }
 

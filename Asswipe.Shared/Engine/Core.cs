@@ -3,6 +3,7 @@ using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Blocks;
+using Asswipe.Shared.Reactions;
 using Asswipe.Shared.Substances;
 using Asswipe.Shared.YAML;
 
@@ -30,6 +31,9 @@ public sealed class Core : EngineClass, IDisposable
 
     /// <summary>What each fluid, gas and powder weighs, how it holds heat, and when it changes state.</summary>
     public SubstanceCatalog Substances { get; }
+
+    /// <summary>What substances that share a container turn into.</summary>
+    public ReactionCatalog Reactions { get; }
     public SystemRegistry SystemRegistry { get; }
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
@@ -52,6 +56,7 @@ public sealed class Core : EngineClass, IDisposable
         PoseCache = new PoseCache(PrototypeManager);
         Blocks = new BlockCatalog(id => PrototypeManager.TryIndex<BlockPrototype>(id));
         Substances = new SubstanceCatalog(PrototypeManager);
+        Reactions = new ReactionCatalog(PrototypeManager, Substances);
         SystemRegistry = new SystemRegistry();
         NetworkEntityRegistry = new NetworkEntityRegistry();
         NetworkMessageManager = new NetworkMessageManager();

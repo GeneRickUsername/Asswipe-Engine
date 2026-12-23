@@ -1,5 +1,6 @@
 using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Prototypes.Body;
+using Asswipe.Shared.Reactions;
 using Asswipe.Shared.Substances;
 
 namespace Asswipe.Shared.Pipes;
@@ -39,6 +40,7 @@ public sealed class PipeNet
     public GasMix Gas { get; }
     /// <summary>Litres of each liquid and solid.</summary>
     public GasMix Rest { get; }
+    public ReactionState Reacting { get; } = new();
 
     /// <summary>Litres left for gas.</summary>
     public double Free => Math.Max(0.0, Volume - Rest.Total);

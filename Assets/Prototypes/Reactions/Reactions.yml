@@ -1,0 +1,33 @@
+# What fluids, gases and powders in one container turn into (Asswipe.Shared/Prototypes/Reactions/ReactionPrototype.cs).
+# The same rules run in bodies, rooms, pipes and tanks.
+#   needs, makes   fluid id -> litres of one batch, gases at normal pressure. A tag of a fluid also works in needs. Both
+#                  sides should weigh the same: more than 5% off gives a warning
+#   rate           share of what can react that does each second
+#   minTemperature, maxTemperature, minPressure, maxPressure  where it happens (C, kPa)
+#   startsWith     what sets it off when it is colder (Spark); then it runs until something is used up
+#   doublesEvery, rateAt, mostSpeed  twice as fast for every so many degrees above rateAt, at most mostSpeed times
+#   pressurePower  speed follows pressure to this power
+#   heat           kJ a batch gives off, or below 0 takes in; heatsTo: it never warms anything past this
+#   effects        entity effects (Asswipe.Shared/EntityEffects) while it runs, on the body it is in, or in a room on
+#                  everyone within radius metres
+
+# In the stomach: one litre of acid takes three of water.
+- type: reaction
+  id: AcidDilutes
+  needs: { HydrochloricAcid: 1, Water: 3 }
+  makes: { GastricAcid: 4 }
+  rate: 0.2
+
+- type: reaction
+  id: HydrogenBurns
+  needs: { Hydrogen: 2, Oxygen: 1 }
+  makes: { WaterVapor: 2 }
+  minTemperature: 500
+  startsWith: Spark
+  rate: 0.9
+  heat: 20.5
+  radius: 3
+  effects:
+  - type: Burn
+    damage: 12
+    pain: 40
