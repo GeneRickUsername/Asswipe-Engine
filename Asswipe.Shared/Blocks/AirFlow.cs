@@ -10,62 +10,71 @@ public static class AirFlow
     public static void Step(AirMap map, RoomAirPrototype settings, GasMix outside, double seconds, bool backwards = false)
     {
         if (map.Openings.Count == 0 || seconds <= 0.0) return;
-        double outsideLitres = outside.Total;
-
         for (int i = 0; i < map.Openings.Count; i++)
         {
             var opening = map.Openings[backwards ? map.Openings.Count - 1 - i : i];
             var a = map.Find(opening.A)!;
             var b = map.Find(opening.B);
             if (opening.EqualAt == (a.Gas.Version, b?.Gas.Version ?? 0)) continue;
-            if (Differ(a, b) <= settings.Equal * GasMix.LitresPerCubicMetre)
-            {
+            if (!Exchange(a.Gas, a.Volume, b?.Gas, b?.Volume ?? 0.0, outside, opening.Area, seconds, settings.MaxStepShare, settings))
                 opening.EqualAt = (a.Gas.Version, b?.Gas.Version ?? 0);
-                continue;
-            }
-
-            double pa = a.Gas.Total / a.Volume, pb = b != null ? b.Gas.Total / b.Volume : outsideLitres;
-            double high = Math.Max(pa, pb), low = Math.Min(pa, pb);
-            // The m^3 that would make the two sides equal at once. A step only goes part of the way, as each zone has several neighbours.
-            double equalizing = (b != null ? (double)a.Volume * b.Volume / (a.Volume + b.Volume) : a.Volume) * settings.MaxStepShare;
-
-            // From high pressure to low.
-            double moved = Math.Min((high - low) * equalizing, high * Rate(low / high, settings) * opening.Area * seconds);
-            if (moved > 0.0)
-            {
-                var taken = Take(pa > pb ? a : b, moved);
-                if (pa > pb) b?.Gas.Add(taken);
-                else a.Gas.Add(taken);
-            }
-
-            // And a slow swap of equal amounts, so gases mix without a draught.
-            double swapped = low * Math.Min(settings.MixSpeed * opening.Area * seconds, equalizing);
-            if (swapped <= 0.0) continue;
-            GasMix fromA = Take(a, swapped), fromB = Take(b, swapped);
-            a.Gas.Add(fromB);
-            b?.Gas.Add(fromA);
         }
 
-        foreach (var zone in map.Zones.Where(z => z.Holed && Differ(z, null) <= settings.SameAsOutside * GasMix.LitresPerCubicMetre).ToList()) map.Dissolve(zone);
+        foreach (var zone in map.Zones.Where(z => z.Holed && Differ(z.Gas, z.Volume, null, 0.0, outside) <= settings.SameAsOutside * GasMix.LitresPerCubicMetre).ToList()) map.Dissolve(zone);
+    }
 
-        GasMix Take(AirZone? zone, double litres)
+    /// <summary>
+    /// Moves gas through one opening between two spaces for some seconds. False when they are as good as equal and were left alone.
+    /// </summary>
+    /// <param name="b">The other space; null is outside.</param>
+    /// <param name="volumeA">m^3, as <paramref name="volumeB"/>.</param>
+    /// <param name="outside">Litres of each gas in 1 m^3 outside. It never changes.</param>
+    /// <param name="area">m^2 of the opening.</param>
+    /// <param name="share">Most of the way to equal this may go. Below 1 when many openings of one space are stepped together.</param>
+    public static bool Exchange(GasMix a, double volumeA, GasMix? b, double volumeB, GasMix outside, double area, double seconds, double share, RoomAirPrototype settings)
+    {
+        if (Differ(a, volumeA, b, volumeB, outside) <= settings.Equal * GasMix.LitresPerCubicMetre) return false;
+
+        double outsideLitres = outside.Total;
+        double pa = a.Total / volumeA, pb = b != null ? b.Total / volumeB : outsideLitres;
+        double high = Math.Max(pa, pb), low = Math.Min(pa, pb);
+        // The m^3 that would make the two sides equal at once.
+        double equalizing = (b != null ? volumeA * volumeB / (volumeA + volumeB) : volumeA) * share;
+
+        // From high pressure to low.
+        double moved = Math.Min((high - low) * equalizing, high * Rate(low / high, settings) * area * seconds);
+        if (moved > 0.0)
         {
-            if (zone != null) return zone.Gas.Total > 0.0 ? zone.Gas.Take(litres / zone.Gas.Total) : new GasMix();
+            var taken = Take(pa > pb ? a : b, moved);
+            if (pa > pb) b?.Add(taken);
+            else a.Add(taken);
+        }
+
+        // And a slow swap of equal amounts, so gases mix without a draught.
+        double swapped = low * Math.Min(settings.MixSpeed * area * seconds, equalizing);
+        if (swapped <= 0.0) return true;
+        GasMix fromA = Take(a, swapped), fromB = Take(b, swapped);
+        a.Add(fromB);
+        b?.Add(fromA);
+        return true;
+
+        GasMix Take(GasMix? mix, double litres)
+        {
+            if (mix != null) return mix.Total is > 0.0 and var all ? mix.Take(litres / all) : new GasMix();
             var taken = new GasMix();
             if (outsideLitres > 0.0) taken.Add(outside, litres / outsideLitres);
             return taken;
         }
+    }
 
-        // The biggest difference in any gas, in litres per m^3.
-        double Differ(AirZone a, AirZone? b)
-        {
-            double biggest = 0.0;
-            foreach (var (gas, litres) in a.Gas.Litres) biggest = Math.Max(biggest, Math.Abs(litres / a.Volume - In(b, gas)));
-            foreach (string gas in (b?.Gas ?? outside).Litres.Keys) biggest = Math.Max(biggest, Math.Abs(In(a, gas) - In(b, gas)));
-            return biggest;
-        }
-
-        double In(AirZone? zone, string gas) => zone != null ? zone.Gas[gas] / zone.Volume : outside[gas];
+    /// <summary>The biggest difference in any gas, in litres per m^3.</summary>
+    private static double Differ(GasMix a, double volumeA, GasMix? b, double volumeB, GasMix outside)
+    {
+        double InB(string gas) => b != null ? b[gas] / volumeB : outside[gas];
+        double biggest = 0.0;
+        foreach (var (gas, litres) in a.Litres) biggest = Math.Max(biggest, Math.Abs(litres / volumeA - InB(gas)));
+        foreach (string gas in (b ?? outside).Litres.Keys) biggest = Math.Max(biggest, Math.Abs(a[gas] / volumeA - InB(gas)));
+        return biggest;
     }
 
     /// <summary>

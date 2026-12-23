@@ -1,11 +1,16 @@
 using System.Collections;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Pipes;
 using Asswipe.Client.Systems.UI.Screens;
+using Asswipe.Shared.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Pipes;
+using Asswipe.Shared.Pipes;
+using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Systems.Body;
 
 namespace Asswipe.IntegrationTests.Scenarios;
@@ -59,6 +64,16 @@ public static class BreathScenarios
         b = player.Get<BreathingComponent>();
         var c = player.Get<CirculationComponent>();
         Report.Check("no-air", b is { Share: 0f, AirShare: 0f } && c.Oxygen < c.OxygenLine, $"share {b.Share:0.00}, oxygen {c.Oxygen:0.00}");
+
+        // The oxygen tank in the same room, behind a valve.
+        var pipes = station.Get<PipeMapComponent>().Map;
+        var tank = station.Get<PipeGridComponent>().Grid.At(new BlockCell(1, 3, 4), SubstanceState.Gas);
+        double before = pipes.NetOf(tank)?["Oxygen"] ?? 0, inRooms = Litres("Oxygen");
+        bool switched = ScenarioApp.Sys<PipeSystem>().Switch(station, new BlockCell(2, 3, 4), SubstanceState.Gas, true);
+        foreach (var _ in Wait(0.7f)) yield return null;
+        double left = pipes.NetOf(tank)?["Oxygen"] ?? 0;
+        Report.Check("pipes", switched && pipes.Nets.Count == 4 && ScenarioApp.Sys<PipeViewSystem>().DrawnCount == 1 && before > 4000 && left < before - 200 && Litres("Oxygen") > inRooms + 150,
+            $"{pipes.Nets.Count} nets, tank {before:0} L -> {left:0} L, rooms {inRooms:0} L -> {Litres("Oxygen"):0} L");
         sp.Leave();
     }
 }

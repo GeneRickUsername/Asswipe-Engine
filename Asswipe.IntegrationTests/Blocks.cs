@@ -12,6 +12,7 @@ internal static class Blocks
     {
         var protos = new PrototypeManager(Arch.Core.World.Create(), new ComponentRegistry());
         protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Blocks"));
+        protos.LoadPrototypesFromDirectory(Path.Combine(ScenarioRun.RepositoryRoot(), "Assets", "Prototypes", "Pipes"));
         return protos;
     });
 

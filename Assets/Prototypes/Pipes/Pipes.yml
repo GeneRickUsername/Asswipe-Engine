@@ -1,0 +1,121 @@
+# Pipes and what is built into them (Asswipe.Shared/Prototypes/Pipes/PipePartPrototype.cs). Joined parts are one net: one
+# container that things cross at once. Only the parts below with a rate or an area limit how fast it fills and empties.
+#   carries       what it is made for: Gas, Liquid or Powder. They never join each other, but any state can end up in any
+#   volume        litres of room inside
+#   device        Valve or Pump. The pipes behind and in front of it (the side it faces) are always two nets
+#   rate          litres a second of a pump, or a liquid or powder valve (gas at normal pressure)
+#   area          m2 a gas valve opens
+#   blockedAt     share of a net that has to be solid to block a device; less slows it
+#   mostPressure  a pump gives up at this pressure (kPa) ahead of it
+#   only          a filter: a pump that carries only these substances
+#   ventArea      a vent: m2 between the net and the room it faces
+#   leakArea, leakRate  what a broken end lets out: gas through m2, anything else in litres a second
+#   width, bodySize, offset, color  how it is drawn (m); the offset keeps the three kinds apart in one cell
+- type: pipePart
+  id: GasPipe
+  name: Gas pipe
+  offset: [0, 0.3, 0]
+  color: [0.75, 0.75, 0.7, 1]
+
+- type: pipePart
+  id: GasValve
+  name: Gas valve
+  device: Valve
+  bodySize: 0.24
+  offset: [0, 0.3, 0]
+  color: [0.75, 0.3, 0.2, 1]
+
+- type: pipePart
+  id: GasPump
+  name: Gas pump
+  device: Pump
+  rate: 400
+  bodySize: 0.34
+  offset: [0, 0.3, 0]
+  color: [0.3, 0.45, 0.65, 1]
+
+- type: pipePart
+  id: CarbonDioxideFilter
+  name: Carbon dioxide filter
+  device: Pump
+  rate: 200
+  only: [CarbonDioxide]
+  bodySize: 0.34
+  offset: [0, 0.3, 0]
+  color: [0.35, 0.55, 0.35, 1]
+
+- type: pipePart
+  id: GasTank
+  name: Gas tank
+  volume: 500
+  bodySize: 0.7
+  offset: [0, 0.15, 0]
+  color: [0.55, 0.6, 0.65, 1]
+
+- type: pipePart
+  id: Vent
+  name: Vent
+  ventArea: 0.2
+  bodySize: 0.4
+  offset: [0, 0.3, 0]
+  color: [0.35, 0.37, 0.4, 1]
+
+- type: pipePart
+  id: LiquidPipe
+  name: Liquid pipe
+  carries: Liquid
+  offset: [0.25, 0, 0.25]
+  color: [0.35, 0.5, 0.6, 1]
+
+- type: pipePart
+  id: LiquidValve
+  name: Liquid valve
+  rate: 50
+  carries: Liquid
+  device: Valve
+  bodySize: 0.24
+  offset: [0.25, 0, 0.25]
+  color: [0.75, 0.3, 0.2, 1]
+
+- type: pipePart
+  id: LiquidPump
+  name: Liquid pump
+  carries: Liquid
+  device: Pump
+  rate: 20
+  bodySize: 0.34
+  offset: [0.25, 0, 0.25]
+  color: [0.3, 0.45, 0.65, 1]
+
+- type: pipePart
+  id: LiquidTank
+  name: Liquid tank
+  carries: Liquid
+  volume: 500
+  bodySize: 0.7
+  color: [0.4, 0.5, 0.55, 1]
+
+- type: pipePart
+  id: PowderPipe
+  name: Powder pipe
+  carries: Powder
+  offset: [-0.25, 0, -0.25]
+  color: [0.6, 0.5, 0.35, 1]
+
+- type: pipePart
+  id: PowderFeeder
+  name: Screw feeder
+  carries: Powder
+  device: Pump
+  rate: 5
+  bodySize: 0.34
+  offset: [-0.25, 0, -0.25]
+  color: [0.5, 0.42, 0.3, 1]
+
+- type: pipePart
+  id: PowderHopper
+  name: Powder hopper
+  carries: Powder
+  volume: 500
+  bodySize: 0.7
+  color: [0.55, 0.48, 0.38, 1]
