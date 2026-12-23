@@ -2,13 +2,13 @@
 
 layout(location = 0) in vec3 fragNormal;
 layout(location = 1) in vec2 fragUV;
+layout(location = 9) in vec3 fragPlanetPos;
 layout(location = 2) in float fragHeightSample;
 layout(location = 3) in float fragPrecipitation;
 layout(location = 4) in float fragTemperature;
 layout(location = 5) in vec3 fragSphereDir;
 layout(location = 6) flat in uint fragBiomeOffset;
 layout(location = 7) flat in uint fragBiomeCount;
-layout(location = 9) in vec3 fragPlanetPos;
 
 layout(set = 0, binding = 0) uniform sampler2D heightmapTexture;
 
