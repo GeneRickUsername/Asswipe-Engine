@@ -13,7 +13,7 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
     public float LinearDamping;
     public float AngularDamping;
 
-    /// <summary>What pulls, and where. Flat ground until the client's GravitySystem hands over its own.</summary>
+    /// <summary>What pulls, and where. Nothing until the client's GravitySystem hands over its own.</summary>
     public GravityField Field;
 
     /// <summary>What 1 g does to a loose thing (m/s²).</summary>

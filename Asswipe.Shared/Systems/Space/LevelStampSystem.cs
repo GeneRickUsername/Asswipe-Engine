@@ -320,14 +320,13 @@ public sealed class LevelStampSystem : EntitySystem
         _spaces.Look();
         int made = _spaces.Map.Free();
         if (made < 0) return Fail($"All {SpaceMap.Most} spaces are taken.", out error);
-        _spaces.Map.Set(made, Vector3.Zero);
+        _spaces.Map.Add(made);
         var middle = _spaces.Map.Middle(made);
         stamp.Get<LevelStampStateComponent>() = state with { Loaded = true, Slot = made, At = middle, Turn = Quaternion.Identity, Hull = hull };
         Pin(stamp, at, turn);
         var from = at - _spaces.Map.Middle(slot);
         var spawned = _maps.Stamp(level, what.Level, state.MapInit, new StampPlace(middle, Quaternion.Identity, state.Id), made, own: true, space =>
         {
-            space.Get<SpaceComponent>().Gravity = 0f;
             // The world has its own sky, and nothing stops a fall.
             if (space.Has<SkyPlaceComponent>()) RemoveComponent<SkyPlaceComponent>(space);
             ref var info = ref space.Get<MapInfoComponent>();

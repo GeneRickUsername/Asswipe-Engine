@@ -2,6 +2,12 @@ using System.Numerics;
 using Arch.Core.Extensions;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Gravity;
+using Asswipe.Shared.Components.Machines;
+using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Inventory;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Planet;
@@ -31,6 +37,8 @@ public sealed class MapSystem : EntitySystem
     public override int Order => -150;
 
     private static readonly QueryDescription MapEntities = new QueryDescription().WithAll<MapEntityComponent>();
+    /// <summary>What comes to be while a map is played, and isn't marked as a part of it.</summary>
+    private static readonly QueryDescription Made = new QueryDescription().WithAny<ItemComponent, FloorItemComponent, ArmorPieceComponent, BuildMaterialComponent, BuildPartComponent, BlockGridComponent, MachineComponent, GravityBoxComponent>();
     private static readonly QueryDescription SpawnPoints = new QueryDescription().WithAll<SpawnPointComponent, TransformComponent>();
     private static readonly QueryDescription Characters = new QueryDescription().WithAll<MapEntityComponent, CombatMovementComponent, TransformComponent>();
 
@@ -88,11 +96,12 @@ public sealed class MapSystem : EntitySystem
         LogInfo($"Loaded map '{mapId}' ({spawned.Count} of {doc.Entities.Count} entities).");
     }
 
-    /// <summary>Despawns every entity of the current map (characters spawned on it included).</summary>
+    /// <summary>Despawns every entity of the current map, characters spawned on it included, and whatever was dropped or built there.</summary>
     public void Unload()
     {
         _scratch.Clear();
         Core.World.Query(in MapEntities, (Entity e) => _scratch.Add(e));
+        Core.World.Query(in Made, (Entity e) => _scratch.Add(e));
         foreach (var e in _scratch)
             if (Core.World.IsAlive(e)) DespawnEntity(e);
         var ev = new MapUnloadedEvent(CurrentMapId);

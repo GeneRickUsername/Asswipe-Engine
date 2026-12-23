@@ -6,6 +6,7 @@ using Asswipe.Client.Context;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Components.Physics;
@@ -34,13 +35,13 @@ public static class SpaceScenarios
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
         var spaces = Sys<SpaceSystem>();
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         foreach (var _ in Wait(1f)) yield return null;
         var player = sp.PlayerEntity;
         Report.Check("load", playing && player.IsAlive(), sp.LastError ?? "");
         if (!player.IsAlive()) yield break;
 
-        int slot = spaces.Open("Arena", mapInit: true, out string error);
+        int slot = spaces.OpenOnGround("Arena", out string error);
         foreach (var _ in Wait(0.5f)) yield return null;
         var middle = spaces.Map.Middle(slot);
         int there = 0, here = 0;
@@ -80,8 +81,8 @@ public static class SpaceScenarios
         foreach (var _ in Wait(1f)) yield return null;
         Report.Check("fall", spaces.SlotOf(player) == slot && (At() - middle).Length < 60, $"at {At() - middle}");
 
-        // Nothing pulls in a space without gravity.
-        spaces.EntityOf(slot).Get<Asswipe.Shared.Components.Space.SpaceComponent>().Gravity = 0f;
+        // Nothing pulls in a space where nothing makes gravity.
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<GravityBoxComponent>(), (Entity e) => { if (spaces.SlotOf(e) == slot) e.Get<GravityBoxComponent>().Strength = 0f; });
         for (int i = 0; i < 3; i++) yield return null;
         var pull = Sys<GravitySystem>();
         Report.Check("gravity", pull.At(middle).Length() < 1e-4f && pull.At(home).Y < -0.99f, $"{pull.At(middle)} there, {pull.At(home)} here");

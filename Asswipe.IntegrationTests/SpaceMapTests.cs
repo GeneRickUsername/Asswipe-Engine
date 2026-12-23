@@ -23,7 +23,7 @@ public sealed class SpaceMapTests
     public void EveryPlaceIsItsOwnAndCloseEnoughForFloats()
     {
         var map = new SpaceMap(Apart);
-        while (map.Free() is var slot && slot > 0) map.Set(slot, Vector3.Zero);
+        while (map.Free() is var slot && slot > 0) map.Add(slot);
         var middles = map.Open.Select(map.Middle).ToList();
         Assert.Equal(SpaceMap.Most, middles.Distinct().Count());
         Assert.Equal(SpaceMap.Most, middles.Count);
@@ -41,14 +41,14 @@ public sealed class SpaceMapTests
     public void AWorldOnlyPullsInItsOwnSpace()
     {
         var map = new SpaceMap(Apart);
-        map.Set(1, -Vector3.UnitY);
-        map.Set(2, Vector3.Zero);
+        map.Add(1);
+        map.Add(2);
         var field = new GravityField { Spaces = map };
         // Its middle is far below its ground, among the other spaces.
         var ground = map.Middle(1);
         field.Set([new GravityPlanet(ground - new Vector3D<double>(0, 6_371_000, 0), 0.5f, double.PositiveInfinity, 1)], []);
         Assert.Equal(-0.5f, field.At(ground).Y, 3);
-        Assert.Equal(-1f, field.At(default).Y, 3);
+        Assert.Equal(Vector3.Zero, field.At(default));
         Assert.Equal(Vector3.Zero, field.At(map.Middle(2)));
     }
 }

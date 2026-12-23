@@ -36,6 +36,9 @@ public sealed class SolarBodySystem : EntitySystem
     public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
     public override int Order => -199; // right after the spaces are known
 
+    [Event]
+    public void OnMapUnloaded(ref MapUnloadedEvent ev) => _spaces.Map.LetGo();
+
     public override void Update(float deltaTime)
     {
         Core.World.Query(in Bodies, (Entity e, ref SolarBodyComponent _) =>
@@ -130,10 +133,9 @@ public sealed class SolarBodySystem : EntitySystem
 
         var level = new MapDocument();
         level.Add(ground);
-        _spaces.Map.Set(slot, Vector3.Zero);
+        _spaces.Map.Add(slot);
         var spawned = _maps.Instantiate(level, mapId, mapInit: false, _spaces.Map.Middle(slot), slot, space =>
         {
-            space.Get<SpaceComponent>().Gravity = 0f;
             ref var info = ref space.Get<MapInfoComponent>();
             (info.Name, info.AirPressure, info.KillHeight) = (body, 0f, 0f);
             // Its own axes, so that the sky over it is right: they are those of a map on its north pole.

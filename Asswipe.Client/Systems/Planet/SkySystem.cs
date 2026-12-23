@@ -31,12 +31,13 @@ public sealed partial class SkySystem : EntitySystem
     [Dependency] private ShipSystem _ships = default!;
     [Dependency] private SpinSystem _spins = default!;
     [Dependency] private SolarSystemSystem _solar = default!;
+    [Dependency] private StarSkySystem _stars = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
 
     private static readonly QueryDescription Lights = new QueryDescription().WithAll<LightComponent, TransformComponent>();
 
-    /// <summary>What is in the sky this frame, when the map says where in space it lies.</summary>
+    /// <summary>What is in the sky this frame, besides stars, when the map says where in space it lies.</summary>
     public List<SkySight> Seen { get; private set; } = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
@@ -123,19 +124,28 @@ public sealed partial class SkySystem : EntitySystem
         _atmosphere.View = new SkyView(optics, centre.ToFloat(), (camera.ToDouble() - centre).ToFloat(), toSun, sunLight);
     }
 
-    /// <summary>Turns the sunlight to where the sun is, when the map says where in space it lies.</summary>
+    /// <summary>The stars, which are there on every map. Also the planets and the sun, and the sunlight turned to where that is, when the map
+    /// says where in space it lies.</summary>
     private void LookUp()
     {
         Seen = [];
         _atmosphere.Space = null;
         // A ship is under the sky of the space it flies in, and turns beneath it.
         int slot = _spaces.SlotAt(Camera), under = slot;
+        int outer = slot;
+        while (_ships.Around(outer) is >= 0 and var further) outer = further;
         while (_solar.PlaceOf(under) == Entity.Null && _ships.Around(under) is >= 0 and var around) under = around;
         var place = _solar.PlaceOf(under);
-        if (place == Entity.Null || !_ships.Between(under, slot, out var pose)) return;
+        if (place == Entity.Null) under = outer;
+        if (!_ships.Between(under, slot, out var pose)) return;
         // One that spins stands still for itself, and its sky goes round.
         var spun = Quaternion.Conjugate(_spins.TurnOf(under));
         var turn = Quaternion.Normalize(pose.TurnFloat * spun);
+        if (place == Entity.Null)
+        {
+            if (_stars.Sky is { } stars) _atmosphere.Space = new SpaceView([], Quaternion.Normalize(Quaternion.Conjugate(stars.Turned) * Quaternion.Conjugate(turn)), Vector3.Zero, stars.Look.Bright, stars.Look.Glint);
+            return;
+        }
         var at = place.Get<SkyPlaceComponent>();
         double time = _solar.TimeOf(at);
         Seen = _solar.Seen(at, time);

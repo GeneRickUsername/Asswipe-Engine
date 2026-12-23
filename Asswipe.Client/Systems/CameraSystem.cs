@@ -1,4 +1,5 @@
 using System.Numerics;
+using Arch.Core.Extensions;
 using Asswipe.Client.Context;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
@@ -17,6 +18,11 @@ public sealed class CameraSystem : EntitySystem
     // Wire to the PostPhysics phase as requested by your pipeline layout
     public override ExecutionPhase Phase => ExecutionPhase.PostPhysics;
 
+    private Entity _resting = Entity.Null;
+
+    /// <summary>Looks through a camera that isn't active until there is one that is.</summary>
+    public void Rest(Entity camera) => _resting = camera;
+
     public override void RegisterSystem()
     {
         // Arch queries are executed on-demand via world.Query using descriptions.
@@ -31,6 +37,9 @@ public sealed class CameraSystem : EntitySystem
         float aspectRatio = width / height;
 
         var cameraData = GetCamera();
+        if (cameraData.entity != default) _resting = Entity.Null;
+        else if (_resting != Entity.Null && Core.World.IsAlive(_resting))
+            cameraData = (_resting, _resting.Get<CameraComponent>(), _resting.Get<TransformComponent>());
         if (cameraData.entity == default || cameraData.camera is not { } cameraComp || cameraData.transform is not { } transform)
             return;
 

@@ -20,7 +20,7 @@ public sealed class GravityTests : IClassFixture<GravityRun>
     private static Vector3D<double> V(double x, double y, double z) => new(x, y, z);
 
     [Fact]
-    public void FlatGroundPullsDown() => Assert.Equal(-Vector3.UnitY, new GravityField().At(V(5000, 20, -3)));
+    public void NothingPullsWhereNothingMakesGravity() => Assert.Equal(Vector3.Zero, new GravityField().At(V(5000, 20, -3)));
 
     [Fact]
     public void AMoonWinsNearItAndNothingPullsBetweenWorlds()
@@ -39,8 +39,8 @@ public sealed class GravityTests : IClassFixture<GravityRun>
         field.Set([], [new(V(0, 0, 0), OnItsSide, new Vector3(2f), 0.5f, 1f), new(V(0, 0, 0), Quaternion.Identity, new Vector3(10f), 2f, 1f)]);
         Near(Vector3.UnitX * 0.5f, field.At(V(0, 0, 0)));
         Near(-Vector3.UnitY * 2f, field.At(V(5, 0, 0)));
-        Near(-Vector3.UnitY, field.At(V(20, 0, 0)));
-        Near(-Vector3.UnitY * 1.5f, field.At(V(9.5, 0, 0)));
+        Near(Vector3.Zero, field.At(V(20, 0, 0)));
+        Near(-Vector3.UnitY, field.At(V(9.5, 0, 0)));
         Vector3 before = field.At(V(-12, 0, 0));
         for (double x = -12; x < 12; x += 0.01)
         {

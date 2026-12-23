@@ -73,7 +73,7 @@ public static class ChipScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         for (int i = 0; i < 10; i++) yield return null;
         var player = sp.PlayerEntity;
         Report.Check("load", playing && player != Entity.Null, sp.LastError ?? "");

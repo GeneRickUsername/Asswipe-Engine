@@ -185,7 +185,7 @@ public static class BlockScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Station");
+        bool playing = sp.PlayOnGround("Station");
         for (int i = 0; i < 30; i++) yield return null;
         var station = Find(new QueryDescription().WithAll<BlockGridComponent, AirMapComponent>(), _ => true);
         Report.Check("load", playing && station != Entity.Null, sp.LastError ?? "");

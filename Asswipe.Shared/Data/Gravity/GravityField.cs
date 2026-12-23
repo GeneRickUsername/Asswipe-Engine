@@ -8,7 +8,7 @@ namespace Asswipe.Shared.Data.Gravity;
 
 /// <summary>
 /// Answers what the gravity is somewhere: which way, and how strong in g. Machines win over worlds, and the smaller of two
-/// machines or worlds that overlap wins. A space with no world has one pull everywhere: flat ground, a ship's deck, or nothing at all.
+/// machines or worlds that overlap wins. Where none of them reaches there is only what is felt of a place that moves, such as a ring that spins. Otherwise nothing pulls.
 /// </summary>
 public sealed class GravityField
 {
@@ -49,7 +49,7 @@ public sealed class GravityField
         return Vector3.Zero;
     }
 
-    /// <summary>A world, a deck or a machine pulls here, and not only the way the place moves.</summary>
+    /// <summary>A world or a machine pulls here, and not only the way the place moves.</summary>
     public bool Firm(in Vector3D<double> at)
     {
         foreach (var room in _rooms) if (room.ShareAt(at) > 0f && room.Strength != 0f) return true;
@@ -86,6 +86,6 @@ public sealed class GravityField
             (reach, nearest) = (planet.Reach, distance);
             pull = (toward / distance).ToFloat() * planet.Strength;
         }
-        return world ? pull : Spaces?.PullAt(slot, at) ?? -Vector3.UnitY;
+        return world ? pull : Spaces?.PullAt(slot, at) ?? Vector3.Zero;
     }
 }

@@ -2,11 +2,14 @@ using System.Collections;
 using Arch.Core;
 using Asswipe.Engine;
 using Arch.Core.Extensions;
+using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Editor;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.YAML;
@@ -25,14 +28,28 @@ public static class MapScenarios
         return found;
     }
 
+    static List<Entity> StarSkies()
+    {
+        var found = new List<Entity>();
+        ScenarioApp.C.World.Query(new QueryDescription().WithAll<StarSkyComponent>(), (Entity e) => found.Add(e));
+        return found;
+    }
+
     public static IEnumerator Run()
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
+        // The stars are there before any map is.
+        var first = StarSkies();
+        var space = Sys<AtmospherePass>();
+        bool menu = first.Count == 1 && space.Space is { OnlyStars: true };
         bool playing = sp.Play("Arena");
         Report.Check("load", playing, sp.LastError ?? "");
         if (!playing) yield break;
         for (int i = 0; i < 30; i++) yield return null;
+        bool during = StarSkies().Count == 1 && space.Space is { OnlyStars: true };
+        float pull = Sys<GravitySystem>().At(sp.PlayerEntity.Get<TransformComponent>().Position).Length();
+        Report.Check("gravity.none", pull == 0f, $"{pull} g");
 
         var doc = Sys<MapSystem>().Current!;
         var uids = MapEntities().Where(m => m.Uid != 0).Select(m => m.Uid).Order().ToList();
@@ -47,7 +64,18 @@ public static class MapScenarios
         int foes = doc.Entities.Count(e => e.Proto == "EnemySpawn");
         int characters = MapEntities().Count(m => m.Uid == 0);
         Report.Check("init.foes", characters == foes + 1, $"{characters} characters for {foes} enemy spawns and the player");
+        // Playing it again starts over: what was dropped there is gone, and there is as much as the first time.
+        var dropped = ScenarioApp.C.PrototypeManager.SpawnFromPrototype("Battery");
+        int mapped = MapEntities().Count;
+        sp.Play("Arena");
+        for (int i = 0; i < 30; i++) yield return null;
+        Report.Check("reload", !dropped.IsAlive() && MapEntities().Count == mapped && StarSkies().Count == 1, $"{MapEntities().Count} things, {mapped} before; the dropped one is {(dropped.IsAlive() ? "still there" : "gone")}");
+        var old = StarSkies();
         sp.Leave();
+        var after = StarSkies();
+        for (int i = 0; i < 3; i++) yield return null;
+        Report.Check("stars", menu && during && MapEntities().Count == 0 && after.Count == 1 && !old.Contains(after[0]) && space.Space is { OnlyStars: true },
+            $"at the menu {menu}, on the map {during}, {after.Count} after it with {MapEntities().Count} things of the map left");
 
         bool shown = Sys<UiScreenSystem>().Show(MapEditorSystem.ScreenId);
         Report.Check("editor", shown);

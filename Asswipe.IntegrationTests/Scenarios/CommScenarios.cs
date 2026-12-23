@@ -31,7 +31,7 @@ public static class CommScenarios
     {
         for (int i = 0; i < 5; i++) yield return null;
         var sp = Sys<SinglePlayerSystem>();
-        bool playing = sp.Play("Dock");
+        bool playing = sp.PlayOnGround("Dock");
         for (int i = 0; i < 10; i++) yield return null;
         var player = sp.PlayerEntity;
         var (spaces, comms) = (Sys<SpaceSystem>(), Sys<CommSystem>());
