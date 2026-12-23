@@ -36,6 +36,19 @@ public sealed class BlockPrototype : IPrototype
     public float CoverThickness = 0.03f;
     public Vector4 CoverColor = new(0.42f, 0.44f, 0.48f, 1f), WeldedColor = new(0.6f, 0.62f, 0.66f, 1f);
 
+    /// <summary>
+    /// m^2 that air leaks through for each edge that isn't welded (<see cref="BlockSeams"/>), or for a sheet of
+    /// <see cref="Covers"/> by its four edges. Its sealed sides then shut in a room, but not tightly.
+    /// </summary>
+    public float Seams;
+
+    /// <summary>What it becomes, with one edge open, once it is only this whole (0..1). Empty: it doesn't crack.</summary>
+    public string CracksTo = string.Empty;
+    public float CracksAt = 0.5f;
+    /// <summary>What stays when it breaks, and the build materials that fly off. Empty: nothing.</summary>
+    public string BreaksTo = string.Empty;
+    public Dictionary<string, int> Sheds = new();
+
     /// <summary>kJ that warm one block by 1 degree. A wall is thin steel on a frame, not a slab.</summary>
     public float HeatCapacity = 15f;
 

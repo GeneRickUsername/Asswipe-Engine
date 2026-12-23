@@ -55,11 +55,11 @@ public static class BlockScenarios
         }
         // Looks at the floor half a metre from the feet and does whatever step fits there.
         Vector3 feet = player.Get<TransformComponent>().Position.ToFloat();
-        Vector3 target = new(MathF.Floor(feet.X) + 0.5f, 0f, MathF.Floor(feet.Z) + 1.5f), eye = target + new Vector3(0f, 1.6f, 0f);
+        Vector3 target = new(MathF.Floor(feet.X) + 0.5f, 0f, MathF.Floor(feet.Z) + 1.5f), eye = target + new Vector3(0f, 1.6f, 0f), aside = Vector3.Zero;
         BlockCell cell = BlockCell.At(BlockGridSystem.ToGrid(station.Get<TransformComponent>(), target + new Vector3(0f, 0.5f, 0f)));
         string Step()
         {
-            if (input.Find(player, eye.ToDouble(), -Vector3.UnitY) is not { } aim) { did += " nothing"; return grid.IdOf(grid[cell]); }
+            if (input.Find(player, (eye + aside).ToDouble(), -Vector3.UnitY) is not { } aim) { did += " nothing"; return grid.IdOf(grid[cell]); }
             did += $" {aim.Move.Id}";
             for (int i = 0; i < 60 && input.Work(player, aim, 0.5f) is > 0f and < 1f; i++) { }
             return grid.IdOf(grid[cell]);
@@ -78,11 +78,24 @@ public static class BlockScenarios
         int sheets = Stock("MetalSheet");
         bool plate = Step() == "LoosePlate" && Stock("MetalSheet") == sheets - 1;
         foreach (var _ in Take("WeldingTorch")) yield return null;
-        plate &= Step() == "Plate";
+        // Around its four edges.
+        string welded = "";
+        foreach (var edge in new[] { Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitX, -Vector3.UnitZ })
+        {
+            plate &= welded != "Plate";
+            aside = edge * 0.4f;
+            welded = Step();
+        }
+        plate &= welded == "Plate";
         Report.Check("build.up", frame && plate, $"frame {frame}, plate {plate}:{did}");
 
         did = "";
-        bool cut = Step() == "LoosePlate";
+        bool cut = true;
+        foreach (var edge in new[] { Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitX, -Vector3.UnitZ })
+        {
+            aside = edge * 0.4f;
+            cut &= Step() == "LoosePlate";
+        }
         foreach (var _ in Take("Crowbar")) yield return null;
         sheets = Stock("MetalSheet");
         bool pried = Step() == "Frame" && Stock("MetalSheet") == sheets + 1;

@@ -72,12 +72,13 @@ public sealed class BuildServerSystem : EntitySystem
 
     private void OnWork(NetPeer? peer, BuildWorkMessage message)
     {
-        if (!Holds(peer, message.Held, out var session, out var actor, out var held) || message.Side >= BlockSides.Count) return;
+        if (!Holds(peer, message.Held, out var session, out var actor, out var held) || message.Side >= BlockSides.Count || message.Edge >= BlockSides.Count) return;
         Entity grid = Find(message.Grid), item = Find(message.Item);
         // Something that has gone in the meantime isn't bare ground.
         if (message.Grid != 0 && (grid == Entity.Null || !grid.Has<BlockGridComponent>() || !grid.Has<TransformComponent>()) || message.Item != 0 && item == Entity.Null) return;
         if (item != Entity.Null && !_stock.Loose(item)) return;
-        var place = new BuildPlace(grid, grid == Entity.Null ? default : message.Cell, grid == Entity.Null ? BlockSide.Down : (BlockSide)message.Side, item, message.Point, message.Yaw);
+        var place = new BuildPlace(grid, grid == Entity.Null ? default : message.Cell, grid == Entity.Null ? BlockSide.Down : (BlockSide)message.Side, item, message.Point, message.Yaw, (BlockSide)message.Edge);
+        if (grid != Entity.Null && (BlockSeams.All(place.Side) & place.Edge.Bit()) == 0) return;
         Vector3 shoulders = BuildingSystem.Shoulders(actor, _building.Rules);
         // Written so that numbers that aren't numbers fail too.
         if (!(Vector3.Distance(BuildingSystem.PointOf(place), shoulders) <= _building.Rules.Reach + ItemPlacements.ReachSlack + (grid == Entity.Null ? 0f : HalfDiagonal))) return;

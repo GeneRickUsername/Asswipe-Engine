@@ -3,7 +3,8 @@
 #   from, to   what it is before and after: block ids (Blocks/Blocks.yml), empty for an empty cell
 #   item       true: it is about something lying around. from is then a material (Materials.yml) or the id of a BuildPart,
 #              and to an entity (undone, it is the other way round: what it was made from comes back by itself)
-#   side       Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
+#   side       Seam: welds one edge of a plate, for every plate that meets there; four make it `to`.
+#              Cover, Weld: puts a sheet on one side of a block that has covers, or welds it. Six welds make it `to`
 #   turn       how the part is held: 0 flat, 1 upright; left out, either way does
 #   uses       one material and how many of it
 #   needs      ratings the tool in hand must have (Tools/Tools.yml), for a step that uses nothing
@@ -12,11 +13,12 @@
 #   undo       the way back: name, needs, seconds, gives (left out: everything it used). A bare hand is a tool too
 - type: buildRules
   id: Default
-  reach: 2.2
+  reach: 2.5
   shoulders: 1.3
   apart: 1.5
   partRadius: 0.35
   stackReach: 1.5
+  torchStarts: Spark
   grid: BuiltGrid
 
 - type: buildStep
@@ -69,12 +71,13 @@
 
 - type: buildStep
   id: WeldPlate
-  name: weld the plate
+  name: weld this edge
   from: LoosePlate
   to: Plate
+  side: Seam
   needs: { Heating: 4 }
-  seconds: 8
-  undo: { name: cut the welds, needs: { Heating: 5 }, seconds: 8 }
+  seconds: 2
+  undo: { name: cut this edge open, needs: { Heating: 5 }, seconds: 2 }
 
 - type: buildStep
   id: GlassInFrame

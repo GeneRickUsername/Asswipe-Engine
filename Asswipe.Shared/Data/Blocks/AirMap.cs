@@ -240,10 +240,10 @@ public sealed class AirMap
                     if (other == id) continue;
                     var passage = _catalog.Passage(_grid, cell, (BlockSide)s);
                     if (passage == BlockPassage.Sealed) continue;
-                    if (other == Outside && passage == BlockPassage.Open) zone.Holed = true;
+                    if (other == Outside && passage != BlockPassage.Doorway) zone.Holed = true;
                     if (ids.Contains(other) && other < id) continue; // counted from the other side
                     if (!found.TryGetValue((id, other), out var opening)) _openings.Add(found[(id, other)] = opening = new AirOpening(id, other));
-                    opening.Area++;
+                    opening.Area += passage == BlockPassage.Leak ? _catalog.LeakArea(_grid, cell, (BlockSide)s) : 1.0;
                     if (passage == BlockPassage.Open) opening.Doorway = false;
                 }
         }

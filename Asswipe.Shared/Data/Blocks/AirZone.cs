@@ -38,7 +38,7 @@ public sealed class AirZone
     /// <summary>m^3 left for the gas.</summary>
     public double Room => Math.Max(0.01, Volume - Flooded);
 
-    /// <summary>It is open to outside through a missing block. An open door is not a hole.</summary>
+    /// <summary>It is open to outside through a missing block, or leaks. An open door is not a hole.</summary>
     public bool Holed { get; internal set; }
 
     /// <summary>kPa.</summary>
@@ -56,9 +56,9 @@ public sealed class AirOpening
     public int A { get; }
     /// <summary>The other zone, or <see cref="AirMap.Outside"/>.</summary>
     public int B { get; }
-    /// <summary>m^2: one for each cell side air can pass.</summary>
-    public int Area { get; internal set; }
-    /// <summary>Only open doors: the two sides are different rooms.</summary>
+    /// <summary>m^2: one for each cell side air can pass, less where it only leaks.</summary>
+    public double Area { get; internal set; }
+    /// <summary>Only open doors and leaks: the two sides are different rooms.</summary>
     public bool Doorway { get; internal set; } = true;
 
     /// <summary>The gas on both sides (<see cref="GasMix.Version"/>) when they were last found equal: nothing to do until it changes.</summary>

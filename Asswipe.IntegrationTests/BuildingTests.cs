@@ -74,10 +74,10 @@ public sealed class BuildingTests
             float used = Mass(step!.Uses, substance), after = mass[step.From] + used - Mass(step.Gives, substance);
             if (step.To.Length == 0) Assert.Equal(0f, after, 0.001f);
             // The sheets on a girder are counted on their own.
-            else if (step.Side == BuildSide.None && !mass.TryAdd(step.To, after)) Assert.Equal(mass[step.To], after, 0.001f);
+            else if (step.Side is BuildSide.None or BuildSide.Seam && !mass.TryAdd(step.To, after)) Assert.Equal(mass[step.To], after, 0.001f);
             if (step.Undo == null) continue;
             float back = Mass(step.Undo.Gives ?? step.Uses, substance);
-            float inIt = step.Side == BuildSide.None ? after - mass[step.From] : used;
+            float inIt = step.Side is BuildSide.None or BuildSide.Seam ? after - mass[step.From] : used;
             Assert.True(MathF.Abs(back - inIt) < 0.001f, $"undoing {step.ID} gives {back} kg of the {inIt} kg {substance} in it");
         }
     }
@@ -104,9 +104,11 @@ public sealed class BuildingTests
         var skin = new BlockSkin().WithCover(BlockSide.East, true);
         grid.SetDetail(cell, skin.Value);
         Assert.Equal(bare + 1, catalog.ShapeAt(grid, cell).Boxes.Length);
-        Assert.Equal(0, catalog.ShapeAt(grid, cell).Sealed);
+        Assert.Equal(BlockPassage.Leak, catalog.Passage(grid, cell, BlockSide.East));
+        Assert.Equal(BlockPassage.Open, catalog.Passage(grid, cell, BlockSide.West));
+        Assert.Equal(0.02f, catalog.LeakArea(grid, cell, BlockSide.East), 0.0001f);
         grid.SetDetail(cell, skin.WithWeld(BlockSide.East, true).Value);
-        Assert.Equal(BlockSide.East.Bit(), catalog.ShapeAt(grid, cell).Sealed);
+        Assert.Equal(BlockPassage.Sealed, catalog.Passage(grid, cell, BlockSide.East));
         Assert.Equal(new BlockSkin(), new BlockSkin(grid.DetailAt(cell)).WithCover(BlockSide.East, false)); // the weld goes with it
 
         grid[cell] = new Block(grid.TypeOf("Frame"), BlockSide.Down);
@@ -117,7 +119,7 @@ public sealed class BuildingTests
         Assert.Equal(BlockSkin.Whole, all);
     }
 
-    private static BuildAim.Spot? Aim(BlockGrid grid, Vector3 from, Vector3 to, Func<BlockCell, BlockSide, string, bool> fits) =>
+    private static BuildAim.Spot? Aim(BlockGrid grid, Vector3 from, Vector3 to, Func<BuildAim.Spot, string, bool> fits) =>
         BuildAim.Find(grid, new BlockCatalog(id => Loaded.Value.TryIndex<BlockPrototype>(id)), from, to - from, 20f, fits, _ => true);
 
     /// <summary>A floor of one plate at (0, 0, 0), looked at from above.</summary>
@@ -128,13 +130,13 @@ public sealed class BuildingTests
         grid[new BlockCell(0, 0, 0)] = new Block(grid.TypeOf("Plate"), BlockSide.Down);
         var eye = new Vector3(0.5f, 1.6f, 0.5f);
 
-        var beside = Aim(grid, eye, new Vector3(1.4f, 0f, 0.5f), (_, _, block) => block.Length == 0);
+        var beside = Aim(grid, eye, new Vector3(1.4f, 0f, 0.5f), (_, block) => block.Length == 0);
         Assert.Equal((new BlockCell(1, 0, 0), BlockSide.Down), (beside!.Value.Cell, beside.Value.Side));
         // On the plate there is no room for another, and three cells off nothing to fix it to.
-        Assert.Null(Aim(grid, eye, new Vector3(0.6f, 0f, 0.5f), (_, _, block) => block.Length == 0));
-        Assert.Null(Aim(grid, eye with { X = 3.5f }, new Vector3(3.5f, 0f, 0.5f), (_, _, block) => block.Length == 0));
+        Assert.Null(Aim(grid, eye, new Vector3(0.6f, 0f, 0.5f), (_, block) => block.Length == 0));
+        Assert.Null(Aim(grid, eye with { X = 3.5f }, new Vector3(3.5f, 0f, 0.5f), (_, block) => block.Length == 0));
         // The plate itself, for a step that is about plates.
-        Assert.Equal(new BlockCell(0, 0, 0), Aim(grid, eye, new Vector3(0.6f, 0f, 0.5f), (_, _, block) => block == "Plate")!.Value.Cell);
+        Assert.Equal(new BlockCell(0, 0, 0), Aim(grid, eye, new Vector3(0.6f, 0f, 0.5f), (_, block) => block == "Plate")!.Value.Cell);
     }
 
     /// <summary>A wall stands on the edge of the floor, in the cell outside it.</summary>
@@ -143,7 +145,7 @@ public sealed class BuildingTests
     {
         var grid = new BlockGrid();
         grid[new BlockCell(0, 0, 0)] = new Block(grid.TypeOf("Plate"), BlockSide.Down);
-        var wall = Aim(grid, new Vector3(0.5f, 0.8f, 0.5f), new Vector3(1f, 0.7f, 0.5f), (_, _, block) => block.Length == 0)!.Value;
+        var wall = Aim(grid, new Vector3(0.5f, 0.8f, 0.5f), new Vector3(1f, 0.7f, 0.5f), (_, block) => block.Length == 0)!.Value;
         Assert.Equal((new BlockCell(1, 0, 0), BlockSide.West), (wall.Cell, wall.Side));
         Assert.True(BuildAim.Fixed(grid, new BlockCatalog(id => Loaded.Value.TryIndex<BlockPrototype>(id)), wall.Cell, wall.Side));
     }
@@ -154,10 +156,10 @@ public sealed class BuildingTests
     {
         var grid = new BlockGrid();
         grid[new BlockCell(2, 0, 0)] = new Block(grid.TypeOf("Girder"), BlockSide.Down);
-        var side = Aim(grid, new Vector3(0.5f, 0.5f, 0.5f), new Vector3(2f, 0.5f, 0.5f), (_, _, block) => block == "Girder")!.Value;
+        var side = Aim(grid, new Vector3(0.5f, 0.5f, 0.5f), new Vector3(2f, 0.5f, 0.5f), (_, block) => block == "Girder")!.Value;
         Assert.Equal((new BlockCell(2, 0, 0), BlockSide.West), (side.Cell, side.Side));
         // Something that doesn't go into it goes on it.
-        var on = Aim(grid, new Vector3(0.5f, 0.5f, 0.5f), new Vector3(2f, 0.5f, 0.5f), (_, _, block) => block.Length == 0)!.Value;
+        var on = Aim(grid, new Vector3(0.5f, 0.5f, 0.5f), new Vector3(2f, 0.5f, 0.5f), (_, block) => block.Length == 0)!.Value;
         Assert.Equal((new BlockCell(1, 0, 0), BlockSide.East), (on.Cell, on.Side));
     }
 }

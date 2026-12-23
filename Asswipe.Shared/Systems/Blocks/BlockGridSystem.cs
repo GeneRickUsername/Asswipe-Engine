@@ -77,12 +77,31 @@ public sealed class BlockGridSystem : EntitySystem
     }
 
     /// <summary>
-    /// Sets how whole (0..1) a block is. At 0 it breaks. <see cref="BlockDamagedEvent"/> is only raised when that passes
+    /// Sets how whole (0..1) a block is. On the way down it may crack, and at 0 it breaks, by its prototype. <see cref="BlockDamagedEvent"/> is only raised when that passes
     /// another whole <paramref name="step"/>.
     /// </summary>
     public void Damage(Entity ent, BlockCell cell, float integrity, float step)
     {
         if (!TryGrid(ent, out var grid) || grid[cell].IsEmpty) return;
+        string id = grid.IdOf(grid[cell]);
+        if (Core.Blocks.Find(id) is { } block)
+        {
+            if (integrity <= 0f && Core.Blocks.Find(block.BreaksTo) != null)
+            {
+                Swap(ent, cell, block.BreaksTo);
+                var shed = new BlockShedEvent(cell, id);
+                EventBus.Raise(ent, ref shed);
+                return;
+            }
+            if (integrity > 0f && integrity <= block.CracksAt && Core.Blocks.Find(block.CracksTo) != null)
+            {
+                // One edge gives way: which one is up to where it is, so that everyone sees the same.
+                var facing = grid[cell].Facing;
+                var edges = Enumerable.Range(0, BlockSides.Count).Select(s => (BlockSide)s).Where(s => (BlockSeams.All(facing) & s.Bit()) != 0).ToList();
+                var open = edges[Math.Abs(cell.X * 7 + cell.Y * 13 + cell.Z * 31) % edges.Count];
+                Swap(ent, cell, block.CracksTo, (ushort)(BlockSeams.All(facing) & ~open.Bit()));
+            }
+        }
         if (integrity <= 0f) { Break(ent, cell); return; }
         int Steps(double whole) => (int)Math.Ceiling(whole / Math.Max(step, 0.001f));
         bool seen = Steps(grid.IntegrityAt(cell)) != Steps(integrity);
