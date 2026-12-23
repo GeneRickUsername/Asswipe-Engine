@@ -1,4 +1,5 @@
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;

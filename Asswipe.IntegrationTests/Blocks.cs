@@ -1,7 +1,7 @@
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Substances;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Blocks;
-using Asswipe.Shared.Substances;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.IntegrationTests;

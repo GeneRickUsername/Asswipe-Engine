@@ -1,9 +1,9 @@
 using Arch.Core;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Pipes;
 using Asswipe.Shared.Components.Pipes;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Pipes;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Pipes;
 using LiteNetLib.Utils;

@@ -1,4 +1,4 @@
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;

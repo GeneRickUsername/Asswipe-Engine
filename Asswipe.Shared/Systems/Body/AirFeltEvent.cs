@@ -1,4 +1,4 @@
-using Asswipe.Shared.Atmosphere;
+using Asswipe.Shared.Data.Atmosphere;
 
 namespace Asswipe.Shared.Systems.Body;
 

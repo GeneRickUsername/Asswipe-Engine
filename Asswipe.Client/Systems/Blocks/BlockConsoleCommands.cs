@@ -3,12 +3,13 @@ using Asswipe.Client.Services;
 using Asswipe.Client.Systems.UI.DevTools;
 using Asswipe.Client.Context;
 using Arch.Core.Extensions;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Reactions;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Prototypes.Blocks;
 using Asswipe.Shared.Prototypes.Body;
-using Asswipe.Shared.Reactions;
 
 namespace Asswipe.Client.Systems.Blocks;
 

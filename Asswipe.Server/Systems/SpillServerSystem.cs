@@ -4,10 +4,11 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
+using Asswipe.Shared.Data.Spills;
+using Asswipe.Shared.Systems.Spills;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Spills;
 using LiteNetLib;
 
 namespace Asswipe.Server.Systems;

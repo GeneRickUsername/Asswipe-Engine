@@ -1,4 +1,4 @@
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Prototypes.Blocks;
 using Asswipe.Shared.YAML;

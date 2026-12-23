@@ -4,7 +4,7 @@ using Asswipe.Client.Graphics.Buffers;
 using Asswipe.Client.Managers;
 using Asswipe.Client.Systems.Maps;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Mesh;

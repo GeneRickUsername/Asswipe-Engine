@@ -1,12 +1,12 @@
 using Arch.Core;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Data.Substances;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.EntityEffects.Conditions;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Reactions;
-using Asswipe.Shared.Reactions;
-using Asswipe.Shared.Substances;
 using Asswipe.Shared.YAML;
 using LiteNetLib.Utils;
 using Xunit;

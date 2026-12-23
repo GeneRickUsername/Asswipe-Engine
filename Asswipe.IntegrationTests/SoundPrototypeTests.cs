@@ -3,7 +3,7 @@ using System.Numerics;
 using Arch.Core;
 using Asswipe.Client.Audio;
 using Asswipe.Client.Audio.Synth;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Engine;

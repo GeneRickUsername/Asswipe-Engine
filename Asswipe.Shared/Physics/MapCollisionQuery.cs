@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 using Asswipe.Engine.Extensions;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Components.Maps;

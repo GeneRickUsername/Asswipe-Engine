@@ -1,5 +1,5 @@
 using System.Numerics;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
 using LiteNetLib.Utils;
 
 namespace Asswipe.Shared.Network.Messages;

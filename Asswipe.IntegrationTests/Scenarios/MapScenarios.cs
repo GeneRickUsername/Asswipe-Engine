@@ -7,6 +7,7 @@ using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Maps;
 using Asswipe.Shared.Components.Movement;
+using Asswipe.Shared.Systems.Maps;
 using Asswipe.Shared.Maps;
 using Asswipe.Shared.YAML;
 

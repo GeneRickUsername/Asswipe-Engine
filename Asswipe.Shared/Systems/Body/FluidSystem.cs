@@ -1,11 +1,12 @@
 using Arch.Core.Extensions;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.EntityEffects;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Reactions;
-using Asswipe.Shared.Reactions;
 
 namespace Asswipe.Shared.Systems.Body;
 

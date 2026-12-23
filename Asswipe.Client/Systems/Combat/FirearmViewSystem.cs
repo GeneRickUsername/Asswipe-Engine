@@ -12,6 +12,7 @@ using Asswipe.Shared.Components.Weapons;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.Weapons;
 using Asswipe.Shared.Weapons;
 using Silk.NET.Maths;
 

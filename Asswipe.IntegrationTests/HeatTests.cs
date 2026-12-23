@@ -1,7 +1,7 @@
-using Asswipe.Shared.Blocks;
-using Asswipe.Shared.Pipes;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Pipes;
+using Asswipe.Shared.Data.Substances;
 using Asswipe.Shared.Prototypes.Pipes;
-using Asswipe.Shared.Substances;
 using Xunit;
 
 namespace Asswipe.IntegrationTests;

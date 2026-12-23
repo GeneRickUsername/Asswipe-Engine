@@ -1,5 +1,5 @@
 using Arch.Core.Extensions;
-using Asswipe.Shared.Atmosphere;
+using Asswipe.Shared.Data.Atmosphere;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Components.Inventory;

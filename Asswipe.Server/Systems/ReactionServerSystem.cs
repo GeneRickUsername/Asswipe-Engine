@@ -1,7 +1,8 @@
 using Asswipe.Shared.Components.Blocks;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network.Messages;
-using Asswipe.Shared.Reactions;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Events.Reactions;
 using LiteNetLib;
 
 namespace Asswipe.Server.Systems;

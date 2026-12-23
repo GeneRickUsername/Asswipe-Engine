@@ -4,6 +4,7 @@ using Asswipe.Shared.Combat;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Events.Combat;
 using Asswipe.Shared.Prototypes.Combat;
+using Asswipe.Shared.Systems.EntityEffects;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.Engine;
 

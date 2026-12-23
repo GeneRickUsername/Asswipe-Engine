@@ -1,10 +1,10 @@
 using System.Numerics;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Data.Spills;
 using Asswipe.Shared.Network.Messages;
 using Asswipe.Shared.Prototypes.Body;
 using Asswipe.Shared.Prototypes.Spills;
-using Asswipe.Shared.Reactions;
-using Asswipe.Shared.Spills;
 using LiteNetLib.Utils;
 using Xunit;
 

@@ -1,8 +1,9 @@
 using Arch.Core.Extensions;
 using Asswipe.Client.Services;
 using Asswipe.Client.Systems.Networking;
-using Asswipe.Shared.Atmosphere;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Atmosphere;
+using Asswipe.Shared.Systems.Atmosphere;
+using Asswipe.Shared.Systems.Blocks;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Network.Messages;

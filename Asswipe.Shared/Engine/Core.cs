@@ -1,10 +1,10 @@
 ﻿using Asswipe.Shared.Animation;
-using Asswipe.Shared.Blocks;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Reactions;
+using Asswipe.Shared.Data.Substances;
 using Asswipe.Shared.Network;
 using Asswipe.Shared.Physics;
 using Asswipe.Shared.Prototypes.Blocks;
-using Asswipe.Shared.Reactions;
-using Asswipe.Shared.Substances;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Shared.Engine;
