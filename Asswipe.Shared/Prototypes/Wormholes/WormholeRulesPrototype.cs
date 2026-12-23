@@ -12,10 +12,10 @@ public sealed class WormholeRulesPrototype : IPrototype
     [YamlDotNet.Serialization.YamlMember(Alias = "id")] public string ID { get; set; } = DefaultId;
 
     /// <summary>No mouth is smaller than this (m): a body wouldn't fit.</summary>
-    public float Smallest = 2f;
+    public float Smallest = 1.5f;
     /// <summary>How long (s) a machine waits before it tries again when something is in the way.</summary>
     public float Retry = 1f;
-    /// <summary>How high above the middle (m) the room around a mouth is looked at, and in how many directions.</summary>
+    /// <summary>How high above the floor (m) the room around a mouth is looked at, and in how many directions.</summary>
     public float LookHeight = 1f;
     public int LookDirections = 16;
     /// <summary>How far past a wormhole people and items are still sent to a player who stands right at it (m).</summary>

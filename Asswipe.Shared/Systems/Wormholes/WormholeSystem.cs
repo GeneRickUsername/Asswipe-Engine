@@ -15,7 +15,7 @@ using Silk.NET.Maths;
 namespace Asswipe.Shared.Systems.Wormholes;
 
 /// <summary>
-/// Knows the wormholes that are open, and takes whoever walks into a mouth to its throat, and from there to the other side: by their feet, so that people on
+/// Knows the wormholes that are open, and takes whoever walks into a mouth to its throat, and from there to the other side: by their feet (<see cref="Wormhole.Takes"/>), so that people on
 /// level ground stay upright. Client and server do the same with the same numbers. Runs right after everyone has moved.
 /// </summary>
 public sealed class WormholeSystem : EntitySystem
@@ -58,11 +58,11 @@ public sealed class WormholeSystem : EntitySystem
     /// <summary>Whether someone there goes on to somewhere else: into the near mouth, or out of the throat by it. From its other side a
     /// wormhole looks after the other end.</summary>
     private static bool Passes(in Wormhole hole, in Vector3D<double> point) =>
-        hole.Holds(point) || WormholeThroat.Holds(hole, point) && WormholeThroat.At(hole, point) is var place && (place.Depth < 0.0 || Math.Abs(place.Side) > WormholeThroat.AroundLength(hole) / 2.0 + Seam);
+        hole.Takes(point) || WormholeThroat.Holds(hole, point) && WormholeThroat.At(hole, point) is var place && (place.Depth < 0.0 || Math.Abs(place.Side) > WormholeThroat.AroundLength(hole) / 2.0 + Seam);
 
     private static Vector3D<double> Next(in Wormhole hole, in Vector3D<double> point, out Quaternion turn)
     {
-        if (!hole.HasThroat) return hole.Across(point, out turn);
+        if (!hole.HasThroat) return hole.Carry(point, out turn);
         if (hole.Holds(point)) return WormholeThroat.Into(hole, point, out turn);
         var place = WormholeThroat.At(hole, point);
         if (place.Depth < 0.0) return WormholeThroat.Out(hole, point, out turn);
@@ -93,7 +93,7 @@ public sealed class WormholeSystem : EntitySystem
     /// <summary>The straight pieces of a line that goes through every mouth in its way.</summary>
     public List<LinePiece> Along(in Vector3D<double> origin, Vector3 direction, float length) => Wormhole.Along(_open, origin, direction, length, Rules.ShotCrossings);
 
-    /// <summary>The same place seen from the side of a mouth that is nearest to <paramref name="reference"/>: someone who has just gone
+    /// <summary>Where someone stands, seen from the side of a mouth that is nearest to <paramref name="reference"/>: someone who has just gone
     /// through for one of client and server, and not yet for the other, is still in almost the same place.</summary>
     public Vector3D<double> SameSide(in Vector3D<double> point, in Vector3D<double> reference)
     {
@@ -112,7 +112,7 @@ public sealed class WormholeSystem : EntitySystem
                 Try(Around(hole, WormholeThroat.At(hole, point)), reference);
             }
             else if ((point - hole.Near.Center).LengthSquared <= hole.Radius * hole.Radius * 4.0)
-                Try(hole.HasThroat ? WormholeThroat.Into(hole, point, out _) : hole.Across(point, out _), reference);
+                Try(hole.HasThroat ? WormholeThroat.Into(hole, point, out _) : hole.Carry(point, out _), reference);
         }
         return best;
     }

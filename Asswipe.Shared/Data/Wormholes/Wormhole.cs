@@ -24,15 +24,17 @@ public readonly record struct LinePiece(Vector3D<double> Origin, Vector3 Directi
 /// <param name="Length">From one end of the throat to the other (m). 0 for none.</param>
 /// <param name="Throat">The middle of the throat's floor, in the space it has to itself.</param>
 /// <param name="Flipped">Seen from the end that lies toward the throat's own -Z.</param>
-public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double Radius, double Length = 0.0, Vector3D<double> Throat = default, bool Flipped = false)
+/// <param name="Raise">How high the middle of both mouths is over the floor (m). At 0 half a ball stands on it. A throat has its floor level with
+/// the middle, so a raised wormhole has none.</param>
+public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double Radius, double Length = 0.0, Vector3D<double> Throat = default, bool Flipped = false, double Raise = 0.0)
 {
     /// <summary>The same wormhole from the other side.</summary>
-    public Wormhole Back => new(Far, Near, Radius, Length, Throat, !Flipped);
+    public Wormhole Back => new(Far, Near, Radius, Length, Throat, !Flipped, Raise);
 
     public bool HasThroat => Length > 0.0;
 
     /// <summary>It joins the same two places, whatever lies between them.</summary>
-    public bool Joins(in Wormhole other) => Near == other.Near && Far == other.Far && Radius == other.Radius;
+    public bool Joins(in Wormhole other) => Near == other.Near && Far == other.Far && Radius == other.Radius && Raise == other.Raise;
 
     public bool Holds(in Vector3D<double> point) => (point - Near.Center).LengthSquared < Radius * Radius;
 
@@ -47,6 +49,20 @@ public readonly record struct Wormhole(WormholeEnd Near, WormholeEnd Far, double
         local.Z = -local.Z;
         return Far.Center + Vector3.Normalize(Vector3.Transform(local, Far.Facing)).ToDouble() * (2.0 * Radius - length);
     }
+
+    /// <summary>Whether someone with their feet at a point has gone in. What counts is the part of them that is level with the middle, so
+    /// that people on level ground stay upright and the two floors join.</summary>
+    public bool Takes(in Vector3D<double> feet) => Holds(feet + Lift(Near));
+
+    /// <summary><see cref="Across"/> for a whole body, from its feet to its feet.</summary>
+    public Vector3D<double> Carry(in Vector3D<double> feet, out Quaternion turn)
+    {
+        var lift = Lift(Near);
+        var there = Across(feet + lift, out turn);
+        return there - Vector3.Transform(lift.ToFloat(), turn).ToDouble();
+    }
+
+    private Vector3D<double> Lift(in WormholeEnd end) => Vector3.Transform(Vector3.UnitY, end.Facing).ToDouble() * Raise;
 
     /// <summary>How something that crosses where the sphere faces <paramref name="normal"/> gets turned: turned back by the sphere and
     /// mirrored from front to back, which together are a rotation.</summary>
