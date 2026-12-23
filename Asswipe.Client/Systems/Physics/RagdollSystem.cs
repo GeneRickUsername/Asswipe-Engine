@@ -569,7 +569,7 @@ public sealed partial class RagdollSystem : EntitySystem
             var velocity = _bepu.GetVelocity(slot.Body.Handle);
             var offset = (pose.Position.ToDouble() - ev.From).ToFloat();
             _bepu.Teleport(slot.Body.Handle, new RigidPose((ev.To + Vector3.Transform(offset, ev.Turn).ToDouble()).ToFloat(), Quaternion.Normalize(ev.Turn * pose.Orientation)));
-            _bepu.SetVelocity(slot.Body.Handle, new BodyVelocity(Vector3.Transform(velocity.Linear, ev.Turn), Vector3.Transform(velocity.Angular, ev.Turn)));
+            _bepu.SetVelocity(slot.Body.Handle, new BodyVelocity(Vector3.Transform(velocity.Linear, ev.Turn) + ev.Added, Vector3.Transform(velocity.Angular, ev.Turn)));
             slot.HasPrev = false; // not something that hit it
         }
     }

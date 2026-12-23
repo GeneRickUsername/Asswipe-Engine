@@ -1,0 +1,237 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components.Networking;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Space;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Space;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Systems.Space;
+
+/// <summary>
+/// Knows where every ship is now, and so how to get from the coordinates of one space to those of another. Whoever decides (the
+/// server, or a client that plays alone) also flies them: pushes and turns them, and stops them at what is solid.
+/// Runs right after <see cref="SpaceSystem"/>.
+/// </summary>
+public sealed class ShipSystem : EntitySystem
+{
+    [Dependency] private SpaceSystem _spaces = default!;
+
+    /// <summary>Ships in ships in ships.</summary>
+    private const int Deepest = 4;
+    /// <summary>How far (m) over a hull someone who stands on it can be.</summary>
+    private const double Sole = 0.05;
+    private const float Degrees = MathF.PI / 180f;
+
+    private readonly record struct Ship(Entity Entity, int Around, ShipMotion Now, ShipHull Hull, SpacePose Pose);
+
+    private static readonly QueryDescription Ships = new QueryDescription().WithAll<ShipComponent, SpaceComponent>();
+    private readonly Dictionary<int, Ship> _ships = new();
+    private readonly Dictionary<int, float> _reported = new();
+    private readonly List<Entity> _scratch = [];
+    private readonly Dictionary<int, List<SpaceLink>> _links = new();
+    private static readonly List<SpaceLink> NoLinks = [];
+    private ShipRulesPrototype? _rules;
+
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -195;
+
+    public ShipRulesPrototype Rules => _rules ??= Proto.TryIndex<ShipRulesPrototype>(ShipRulesPrototype.DefaultId) ?? new ShipRulesPrototype();
+
+    /// <summary>The spaces that are ships.</summary>
+    public IEnumerable<int> Slots => _ships.Keys;
+
+    private double Time => Core.NetworkMessageManager.Clock.Now.TotalSeconds;
+
+    /// <summary>What the drives aboard each ship ask for, along its axes: a push (m/s^2) and a turn (radians a second, each second).</summary>
+    public Dictionary<int, (Vector3 Push, Vector3 Turn)> Asked { get; } = new();
+
+    public override void Update(float deltaTime)
+    {
+        _scratch.Clear();
+        Core.World.Query(in Ships, (Entity e) => _scratch.Add(e));
+        foreach (var e in _scratch)
+            if (Decides(e)) Fly(e, deltaTime);
+        Look();
+    }
+
+    private bool Decides(Entity e) => Core.IsServer || !e.Has<ReplicatedTag>();
+
+    /// <summary>Works out where the ships are now.</summary>
+    public void Look()
+    {
+        _ships.Clear();
+        double time = Time;
+        Core.World.Query(in Ships, (Entity e, ref ShipComponent ship, ref SpaceComponent space) =>
+        {
+            if (ship.Around == space.Slot) return;
+            // Whoever flies it has moved it already. The others go on from what they last heard.
+            var now = Decides(e) ? ship.Motion : ship.Motion.After(time - ship.Since);
+            var pose = new SpacePose(-_spaces.Map.Middle(space.Slot), Quaternion<double>.Identity)
+                .Then(new SpacePose(_spaces.Map.Middle(ship.Around) + now.Position, now.Rotation));
+            _ships[space.Slot] = new Ship(e, ship.Around, now, ship.Hull, pose);
+            // A deck that pulls hides the engines.
+            if (space.Gravity == 0f) _spaces.Map.Set(space.Slot, now.Felt(Rules.MostFelt));
+        });
+        _links.Clear();
+        if (_ships.Count == 0) return;
+        foreach (int from in _spaces.Map.Open)
+            foreach (int to in _spaces.Map.Open)
+                if (from != to && Between(from, to, out var pose))
+                {
+                    if (!_links.TryGetValue(from, out var links)) _links[from] = links = [];
+                    links.Add(new SpaceLink(to, pose, _spaces.Map.Middle(to).ToFloat(), _ships.TryGetValue(to, out var ship) && !Inside(from, to) && !_ships.Values.Any(s => s.Around == to) ? ship.Hull : null));
+                }
+        if (Core.WorldQuery is { } world and not ShipWorldQuery) Core.WorldQuery = new ShipWorldQuery(world, this);
+    }
+
+    /// <summary>The spaces that can be seen and touched from a point, besides its own. Only read while the ships stand still, so any thread may ask.</summary>
+    public IReadOnlyList<SpaceLink> LinksAt(in Vector3D<double> point) => _links.Count > 0 && _links.TryGetValue(_spaces.SlotAt(point), out var links) ? links : NoLinks;
+
+    // ------------------------------------------------------------------ from one space to another
+
+    /// <summary>The way from one space to another: into the ships round it, and out of the ships it is in. False when they have nothing to do with each other.</summary>
+    public bool Between(int from, int to, out SpacePose pose)
+    {
+        pose = SpacePose.Same;
+        if (from == to) return true;
+        if (_ships.Count == 0) return false;
+        // Out of the one until the other is somewhere on the way out too.
+        var outward = SpacePose.Same;
+        for (int at = from, depth = 0; depth <= Deepest; depth++)
+        {
+            var inward = SpacePose.Same;
+            for (int other = to, deep = 0; deep <= Deepest; deep++)
+            {
+                if (other == at) { pose = outward.Then(inward.Back); return true; }
+                if (!_ships.TryGetValue(other, out var in_)) break;
+                inward = inward.Then(in_.Pose);
+                other = in_.Around;
+            }
+            if (!_ships.TryGetValue(at, out var ship)) return false;
+            outward = outward.Then(ship.Pose);
+            at = ship.Around;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a space is a ship in another one, or in a ship in it.</summary>
+    public bool Inside(int slot, int other)
+    {
+        for (int i = 0; i <= Deepest && _ships.TryGetValue(slot, out var ship); i++)
+            if ((slot = ship.Around) == other) return true;
+        return false;
+    }
+
+    /// <summary>The space a ship flies in, or -1.</summary>
+    public int Around(int slot) => _ships.TryGetValue(slot, out var ship) ? ship.Around : -1;
+
+    public ShipMotion? MotionOf(int slot) => _ships.TryGetValue(slot, out var ship) ? ship.Now : null;
+
+    /// <summary>How fast a point of a ship's space moves in the space around it, in the axes of that.</summary>
+    public Vector3 VelocityAt(int slot, in Vector3D<double> point) =>
+        _ships.TryGetValue(slot, out var ship) ? ship.Now.VelocityAt(point - _spaces.Map.Middle(slot)).ToFloat() : Vector3.Zero;
+
+    /// <summary>The ship someone is aboard, or just went off: the smallest one whose box holds their middle or their feet, so that one can stand on a roof too.
+    /// Their own space when they stay in it.</summary>
+    public int Aboard(in Vector3D<double> feet, in Vector3D<double> point)
+    {
+        int here = _spaces.SlotAt(point), best = here;
+        float smallest = float.PositiveInfinity;
+        foreach (var (slot, ship) in _ships)
+        {
+            if (ship.Around != here || ship.Hull.Volume >= smallest) continue;
+            var (back, middle) = (ship.Pose.Back, _spaces.Map.Middle(slot));
+            if (ship.Hull.Holds(back.Of(point) - middle) || ship.Hull.Holds(back.Of(feet) - middle, Sole)) (best, smallest) = (slot, ship.Hull.Volume);
+        }
+        if (best != here || !_ships.TryGetValue(here, out var own)) return best;
+        // Too far out for the space around it, they stay with the ship.
+        return own.Hull.Holds(point - _spaces.Map.Middle(here), Rules.Leave) || own.Hull.Holds(feet - _spaces.Map.Middle(here), Rules.Leave) || _spaces.SlotAt(own.Pose.Of(point)) != own.Around ? here : own.Around;
+    }
+
+    /// <summary>The same place in the space of <paramref name="reference"/>: someone may have boarded for one of client and server, and not yet for the other.</summary>
+    public Vector3D<double> SameSide(in Vector3D<double> point, in Vector3D<double> reference) =>
+        _ships.Count > 0 && Between(_spaces.SlotAt(point), _spaces.SlotAt(reference), out var pose) ? pose.Of(point) : point;
+
+    // ------------------------------------------------------------------ flying
+
+    /// <summary>Puts a ship somewhere, in the space it flies in.</summary>
+    public void Set(int slot, in ShipMotion motion)
+    {
+        var e = _spaces.EntityOf(slot);
+        if (e == Entity.Null || !e.Has<ShipComponent>()) return;
+        Write(e, motion, reliable: true);
+        Look();
+    }
+
+    private void Write(Entity e, in ShipMotion motion, bool reliable)
+    {
+        ref var ship = ref e.Get<ShipComponent>();
+        ship.Motion = motion;
+        ship.Since = Time;
+        if (reliable) DirtyReliable<ShipComponent>(e); else Dirty<ShipComponent>(e);
+    }
+
+    private void Fly(Entity e, float dt)
+    {
+        var ship = e.Get<ShipComponent>();
+        int slot = e.Get<SpaceComponent>().Slot;
+        var (push, turn) = Asked.GetValueOrDefault(slot);
+        var now = ship.Motion.After(dt);
+
+        Vector3 turning = turn != Vector3.Zero ? Limit(now.Turning + turn * dt, Rules.MostTurning * Degrees) : Slowed(now.Turning, Rules.Steady * Degrees * dt);
+        var velocity = now.Velocity;
+        double speed = velocity.Length;
+        // At full speed the engines only bring it round.
+        if (speed > Rules.MostSpeed) velocity *= Rules.MostSpeed / speed;
+        if (speed >= Rules.MostSpeed && Vector3D.Dot(Vector3D.Transform(push.ToDouble(), now.Rotation), velocity) > 0) push = Vector3.Zero;
+        var next = now with { Turning = turning, Push = push, Velocity = velocity };
+        next = Stopped(slot, ship, next, dt);
+
+        // The moment something begins or ends has to arrive. In between, the next report is as good as the last.
+        bool changed = (next.Push == Vector3.Zero) != (ship.Push == Vector3.Zero) || (next.Turning == Vector3.Zero) != (ship.Turning == Vector3.Zero) || (next.Velocity - now.Velocity).Length > 1e-3;
+        bool curves = next.Turning != ship.Turning || next.Push != ship.Push || next.Push != Vector3.Zero && next.Turning != Vector3.Zero;
+        float waited = _reported.GetValueOrDefault(slot) + dt;
+        bool due = changed || curves && waited >= Rules.Report;
+        _reported[slot] = due ? 0f : waited;
+        if (due) Write(e, next, changed);
+        else
+        {
+            ref var kept = ref e.Get<ShipComponent>();
+            kept.Motion = next;
+            kept.Since = Time;
+        }
+    }
+
+    private static Vector3 Limit(Vector3 v, float most) => v.Length() is var length && length > most ? v * (most / length) : v;
+    private static Vector3 Slowed(Vector3 v, float by) => v.Length() is var length && length <= by ? Vector3.Zero : v * (1f - by / length);
+
+    /// <summary>Takes away the part of the movement that would bring the hull into something solid of the space around it.</summary>
+    private ShipMotion Stopped(int slot, in ShipComponent ship, ShipMotion motion, float dt)
+    {
+        if (Core.WorldQuery is not ShipWorldQuery world) return motion;
+        var push = Vector3D.Transform(motion.Push.ToDouble(), motion.Rotation);
+        var velocity = motion.Velocity + push * dt;
+        if (velocity.Length < 1e-6 && motion.Turning == Vector3.Zero) return motion;
+        var middle = _spaces.Map.Middle(ship.Around) + motion.Position;
+        var turned = new SpacePose(middle, motion.Rotation);
+        bool hit = false;
+        Vector3 own = turned.Back.TurnFloat is var back ? Vector3.Transform(velocity.ToFloat(), back) : default;
+        // What turns swings its corners about, so then every side looks.
+        IEnumerable<Vector3> points = motion.Turning == Vector3.Zero ? ship.Hull.Facing(own, Rules.LookPoints) : ship.Hull.Facing(Vector3.One, Rules.LookPoints).Concat(ship.Hull.Facing(-Vector3.One, Rules.LookPoints));
+        foreach (var point in points)
+        {
+            var moves = (motion with { Velocity = velocity }).VelocityAt(point.ToDouble()).ToFloat();
+            float speed = moves.Length();
+            if (speed < 1e-4f) continue;
+            if (!world.RaycastFor(slot, turned.Of(point.ToDouble()).ToFloat(), moves / speed, speed * dt + Rules.Clearance, out var wall)) continue;
+            hit = true;
+            double into = Vector3D.Dot(velocity, wall.Normal.ToDouble());
+            if (into < 0) velocity -= wall.Normal.ToDouble() * into;
+        }
+        return hit ? motion with { Velocity = velocity, Push = Vector3.Zero, Turning = Vector3.Zero } : motion;
+    }
+}

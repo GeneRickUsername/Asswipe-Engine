@@ -4,6 +4,7 @@ using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Bones;
 using Asswipe.Shared.Components.Mesh;
+using Silk.NET.Maths;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
 
@@ -20,6 +21,10 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
     public VulkanMeshManager MeshManager;
     /// <summary>The patches of planet ground drawn this frame: the mesh, and where it is.</summary>
     public List<(uint Mesh, Matrix4x4 Place)> Ground { get; } = [];
+
+    /// <summary>What is aboard a ship, or outside it, is there twice: in its own space, and moved by this to where the camera's space sees
+    /// it. Null while there is no ship.</summary>
+    public Func<Vector3D<double>, Matrix4X4<double>?>? AlsoAt { get; set; }
 
     // Arch: Declarative query descriptions for ray tracing instance collection
     private readonly QueryDescription _meshQueryDesc = new QueryDescription()
@@ -95,7 +100,7 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 }
             }
 
-            instances.Add(new AccelerationStructureInstanceKHR
+            var instance = new AccelerationStructureInstanceKHR
             {
                 Transform = ConvertToVulkanMatrix(transform.WorldMatrix.ToFloat()),
                 InstanceCustomIndex = (uint)e.Id,
@@ -103,7 +108,11 @@ public unsafe class SceneRayTracingManager : EngineClass, IDisposable
                 InstanceShaderBindingTableRecordOffset = 0,
                 Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
                 AccelerationStructureReference = blasAddress
-            });
+            };
+            instances.Add(instance);
+            if (AlsoAt?.Invoke(transform.WorldMatrix.GetTranslation()) is not { } also) return;
+            instance.Transform = ConvertToVulkanMatrix((transform.WorldMatrix * also).ToFloat());
+            instances.Add(instance);
         });
 
         // 2. The ground of planets, exactly as it is drawn

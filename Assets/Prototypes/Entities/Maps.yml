@@ -74,3 +74,11 @@
     spaceTemperature: 15
   - type: AcousticSurface
     material: Metal
+
+# Opens another map as a space of its own. If that is a ship (Assets/Maps/Shuttle.yml), it starts where this stands.
+- type: entity
+  id: MapSpace
+  components:
+  - type: Transform
+    position: [0, 0, 0]
+  - type: MapSpace
