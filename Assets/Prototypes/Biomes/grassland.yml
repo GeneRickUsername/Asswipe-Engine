@@ -1,5 +1,5 @@
 - type: biome
   id: grassland
   color: [0.30, 0.58, 0.25, 1.0]
-  percipitation: 0.50
+  precipitation: 0.50
   temperature: 30
