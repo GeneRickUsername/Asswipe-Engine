@@ -11,7 +11,8 @@ namespace Asswipe.Shared.Data.Gravity;
 /// <param name="Push">How the place speeds up, along its own axes (m/s^2).</param>
 /// <param name="Spin">How it turns about its middle (radians a second).</param>
 /// <param name="Most">The most of it that is felt (g).</param>
-public readonly record struct TurningFrame(Vector3 Push, Vector3 Spin, float Most = float.PositiveInfinity)
+/// <param name="MostSpeed">What falls faster than this (m/s) because of it isn't sped up any more, so that nothing goes through a wall.</param>
+public readonly record struct TurningFrame(Vector3 Push, Vector3 Spin, float Most = float.PositiveInfinity, float MostSpeed = float.PositiveInfinity)
 {
     /// <summary>One g (m/s^2).</summary>
     public const float Gravity = 9.81f;

@@ -246,7 +246,8 @@ public sealed partial class BepuPhysicsSystem : EntitySystem
         where TShape : unmanaged, IConvexShape
     {
         TypedIndex shapeIndex = _physics.Simulation.Shapes.Add(shape);
-        var collidable = new CollidableDescription(shapeIndex, speculativeMargin);
+        // Small and fast things look along their whole way, or they would pass through a thin wall in one step.
+        var collidable = new CollidableDescription(shapeIndex, 0f, speculativeMargin, ContinuousDetection.Continuous());
         var activity = BodyDescription.GetDefaultActivity(shape);
 
         if (motionKind == RigidBodyMotionKind.Kinematic)

@@ -16,6 +16,8 @@ public sealed class ShipRulesPrototype : IPrototype
     public float Steady = 10f;
     /// <summary>The most the crew feels of the engines (g).</summary>
     public float MostFelt = 1f;
+    /// <summary>The fastest anything falls aboard because of them (m/s).</summary>
+    public float MostFall = 15f;
     /// <summary>How far (m) someone has to be out of the hull's box to be off the ship, so that nobody at its edge flickers.</summary>
     public float Leave = 0.5f;
     /// <summary>How far (m) from something solid a ship stops, and how many points along each edge of its hull look for it.</summary>

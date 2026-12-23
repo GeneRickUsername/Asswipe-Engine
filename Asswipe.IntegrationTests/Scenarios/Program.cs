@@ -28,6 +28,7 @@ public static class Program
             "breath" => BreathScenarios.Run(),
             "ship" => ShipScenarios.Run(),
             "spin" => SpinScenarios.Run(),
+            "float" => FloatScenarios.Run(),
             "gravity" => GravityScenarios.Run(),
             "planet" => PlanetScenarios.Run(),
             "spaces" => SpaceScenarios.Run(),

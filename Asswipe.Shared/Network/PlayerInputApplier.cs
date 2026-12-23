@@ -30,6 +30,7 @@ public static class PlayerInputApplier
             if (i.Run) msg.Buttons |= PlayerButtons.Run;
             if (i.Duck) msg.Buttons |= PlayerButtons.Duck;
             if (i.Roll) msg.Buttons |= PlayerButtons.Roll;
+            if (i.Grip) msg.Buttons |= PlayerButtons.Grip;
             if (i.Jump) msg.Buttons |= PlayerButtons.Jump;
         }
         if (e.Has<AimComponent>())
@@ -80,6 +81,7 @@ public static class PlayerInputApplier
             i.Run = (b & PlayerButtons.Run) != 0;
             i.Duck = (b & PlayerButtons.Duck) != 0;
             i.Roll = (b & PlayerButtons.Roll) != 0;
+            i.Grip = (b & PlayerButtons.Grip) != 0;
             i.Jump |= (b & PlayerButtons.Jump) != 0;
         }
         if (e.Has<AimComponent>())
