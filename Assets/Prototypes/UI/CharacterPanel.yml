@@ -1,0 +1,96 @@
+# What your character is good at (CharacterPanelSystem): U opens and closes it. The game goes on beside it.
+- type: widget
+  id: CharacterPanel
+  components:
+  - type: WidgetRect
+    anchorMin: [1, 0.5]
+    anchorMax: [1, 0.5]
+    pivot: [1, 0.5]
+    position: [-16, 0]
+    size: [440, 0]
+  - type: WidgetLayout
+    direction: Vertical
+    spacing: 6
+    padding: [12, 8, 12, 10]
+  - type: WidgetPanel
+    color: [0.06, 0.06, 0.07, 0.93]
+    cornerRadius: 8
+    borderThickness: 1
+    borderColor: [0.28, 0.28, 0.30, 1.0]
+  - type: WidgetInteractable   # clicks on it don't swing a weapon
+  - type: CharacterPanel
+    rows: 28
+    hint: "Hold {0} and point at an entry to see what it does."
+    scrollHint: "Hold {0} to point at an entry, or to scroll for more."
+    titleColor: [1.0, 0.78, 0.25, 1.0]
+    textColor: [0.85, 0.85, 0.85, 1.0]
+    dimColor: [0.55, 0.55, 0.60, 1.0]
+  children:
+  - components:
+    - type: WidgetRect
+      size: [0, 26]
+    children:
+    - widget: Label
+      components:
+      - type: WidgetRect
+        anchorMin: [0, 0]
+        anchorMax: [1, 1]
+        size: [-32, 0]
+      - type: WidgetText
+        text: "Character"
+        fontSize: 18
+    - widget: DangerButton
+      components:
+      - type: WidgetRect
+        anchorMin: [1, 0.5]
+        anchorMax: [1, 0.5]
+        pivot: [1, 0.5]
+        size: [26, 22]
+      - type: WidgetText
+        text: X
+        font: mono
+        fontSize: 13
+        padding: [0, 0, 0, 0]
+      - type: WidgetClickAction
+        action: character:close
+  - name: List
+    components:
+    - type: WidgetRect
+      size: [0, 0]
+    - type: WidgetLayout
+      direction: Vertical
+      spacing: 0
+  - widget: DimMonoLabel
+    name: Explained
+    components:
+    - type: WidgetRect
+      size: [0, 20]
+    - type: WidgetText
+      font: default
+
+# One line: a section's title, or an entry with its value.
+- type: widget
+  id: CharacterRow
+  components:
+  - type: WidgetRect
+    size: [0, 20]
+  - type: WidgetInteractable
+  children:
+  - widget: Label
+    name: Name
+    components:
+    - type: WidgetRect
+      anchorMin: [0, 0]
+      anchorMax: [0.62, 1]
+    - type: WidgetText
+      text: ""
+      fontSize: 14
+  - widget: Label
+    name: Value
+    components:
+    - type: WidgetRect
+      anchorMin: [0.62, 0]
+      anchorMax: [1, 1]
+    - type: WidgetText
+      text: ""
+      fontSize: 14

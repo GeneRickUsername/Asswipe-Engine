@@ -30,7 +30,7 @@ public static class InputActions
     public static IReadOnlyList<ActionInfo> All => Infos;
 
     /// <summary>Menu categories in order.</summary>
-    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera", "Voice" };
+    public static readonly string[] Categories = { "Movement", "Maneuvers", "Combat", "Firearm", "Camera", "Voice", "Interface" };
 
     /// <summary>Bumped on every change (rebind, clear, reset, load).</summary>
     public static int Revision { get; private set; }
@@ -301,7 +301,7 @@ public static class InputActions
     {
         static InputBinding K(Key k) => InputBinding.Of(k);
         static InputBinding M(MouseButton b) => InputBinding.Of(b);
-        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera", Vc = "Voice";
+        const string Mv = "Movement", Mn = "Maneuvers", Cb = "Combat", Fa = "Firearm", Cam = "Camera", Vc = "Voice", Ui = "Interface";
         const ActionContext G = ActionContext.Gameplay;
 
         var list = new List<ActionInfo>
@@ -347,6 +347,8 @@ public static class InputActions
             new(GameAction.Talk, "Talk (hold; only with push to talk on)", Vc, G, new[] { K(Key.K) }),
             new(GameAction.MuteVoice, "Mute / unmute your microphone", Vc, G, new[] { K(Key.M) }),
             new(GameAction.CommChannel, "Next channel of the comm unit you wear", Vc, G, new[] { K(Key.O) }),
+
+            new(GameAction.CharacterPanel, "Character panel (attributes, skills, talents, proficiencies, specializations)", Ui, G, new[] { K(Key.U) }),
         };
         list.Sort((x, y) => x.Action.CompareTo(y.Action));
         for (int i = 0; i < list.Count; i++)

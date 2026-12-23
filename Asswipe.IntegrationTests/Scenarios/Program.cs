@@ -34,6 +34,7 @@ public static class Program
             "power" => PowerScenarios.Run(),
             "legs" => LegScenarios.Run(),
             "light" => LightScenarios.Run(),
+            "panel" => PanelScenarios.Run(),
             "gravity" => GravityScenarios.Run(),
             "planet" => PlanetScenarios.Run(),
             "spaces" => SpaceScenarios.Run(),
