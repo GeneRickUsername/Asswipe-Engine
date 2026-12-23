@@ -42,6 +42,7 @@ public static class Program
             "spaces" => SpaceScenarios.Run(),
             "wormhole" => WormholeScenarios.Run(),
             "sky" => SkyScenarios.Run(),
+            "impact-sounds" => ImpactSoundScenarios.Run(),
             _ => null
         };
         if (ScenarioDriverSystem.Script == null)

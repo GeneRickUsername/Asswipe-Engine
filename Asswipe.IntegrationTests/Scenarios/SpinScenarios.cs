@@ -2,15 +2,21 @@ using System.Collections;
 using System.Numerics;
 using Arch.Core;
 using Arch.Core.Extensions;
+using Asswipe.Client.Systems.Body;
 using Asswipe.Client.Systems.UI.Screens;
 using Asswipe.Engine.Extensions;
 using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Graphics;
 using Asswipe.Shared.Components.Gravity;
 using Asswipe.Shared.Components.Machines;
 using Asswipe.Shared.Components.Movement;
 using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Extensions;
 using Asswipe.Shared.Systems.Gravity;
+using Silk.NET.Maths;
+using Vector3 = System.Numerics.Vector3;
 
 namespace Asswipe.IntegrationTests.Scenarios;
 
@@ -57,6 +63,53 @@ public static class SpinScenarios
         }
         Report.Check("run", stood && went[0] > 10f && went[1] < -10f && weight[0] is > 1.25f and < 1.4f && weight[1] is > 0.6f and < 0.75f,
             $"{went[0]:0.0} m at {weight[0]:0.00} g, {went[1]:0.0} m at {weight[1]:0.00} g; {How()}");
+
+        // The walk cycle goes by the floor's up and the way walked, whichever way round the ring that is.
+        var bones = SkeletonHierarchy.BoneMap(player);
+        Vector3D<double> Ankle() => SkeletonHierarchy.ComputeWorldMatrix(bones["foot.L"]).GetTranslation();
+        Vector3 InBody() => Vector3.Transform((Ankle() - player.Get<TransformComponent>().Position).ToFloat(), Quaternion.Inverse(player.Get<TransformComponent>().Rotation));
+        foreach (var _ in Wait(1f)) yield return null;
+        float rest = InBody().Y;
+        bool strides = true;
+        string steps = "";
+        foreach (var (name, spin, axis) in new[] { ("with the spin", 1f, 0f), ("against it", -1f, 0f), ("across it", 0f, 1f), ("back across", 0f, -1f) })
+        {
+            Vector3 low = new(float.MaxValue), top = new(float.MinValue);
+            float slid = 0f, walked = 0f;
+            (Vector3D<double> Foot, Vector3D<double> Body)? planted = null;
+            for (float t = 0; t < 2.5f; t += ScenarioApp.LastDelta)
+            {
+                player.Get<CombatMovementComponent>().Velocity = (Vector3.Cross(Vector3.UnitY, -In()) * spin + Vector3.UnitY * axis) * 1.6f;
+                yield return null;
+                if (t < 1.2f) continue; // turning round
+                Vector3 foot = InBody();
+                low = Vector3.Min(low, foot);
+                top = Vector3.Max(top, foot);
+                // While it is down, the foot stays where it is and the body passes over it.
+                (Vector3D<double> Foot, Vector3D<double> Body) now = (Ankle(), player.Get<TransformComponent>().Position);
+                bool down = foot.Y < rest + 0.01f;
+                if (down && planted is { } was) { slid += (float)(now.Foot - was.Foot).Length; walked += (float)(now.Body - was.Body).Length; }
+                planted = down ? now : null;
+            }
+            Vector3 range = top - low; // x to the side, y up, z forward
+            strides &= range.Z > 0.3f && range.X < 0.05f && range.Y is > 0.04f and < 0.3f && MathF.Abs(low.Y - rest) < 0.03f && slid < 0.3f * walked;
+            steps += $"{name}: {range.Z:0.00} m fore and aft, {range.X:0.00} m sideways, {range.Y:0.00} m up, slid {slid:0.00} of {walked:0.00} m; ";
+            foreach (var _ in Wait(0.5f)) yield return null;
+        }
+        Report.Check("gait", strides, steps);
+
+        // Walking costs the same oxygen along the floor whichever way it goes, the spin's own axis included.
+        var limbs = ScenarioApp.Sys<LimbConditionSystem>();
+        float Draw(Vector3 velocity)
+        {
+            player.Get<CombatMovementComponent>().Velocity = velocity;
+            player.Get<CirculationComponent>().LimbDraw = 0f;
+            limbs.Update(1f / 60f);
+            return player.Get<CirculationComponent>().LimbDraw;
+        }
+        float still = Draw(Vector3.Zero), along = Draw(Vector3.Cross(Vector3.UnitY, -In()) * 1.6f), athwart = Draw(Vector3.UnitY * 1.6f);
+        player.Get<CombatMovementComponent>().Velocity = Vector3.Zero;
+        Report.Check("stamina", along > still && MathF.Abs(athwart - along) < 0.01f * along, $"draws {still:0.00000} still, {along:0.00000} along the ring, {athwart:0.00000} across it");
 
         foreach (var _ in Wait(1f)) yield return null;
         float before = Around(), high = 0f;

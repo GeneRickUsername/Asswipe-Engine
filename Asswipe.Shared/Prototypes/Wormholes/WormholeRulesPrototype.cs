@@ -12,10 +12,10 @@ public sealed class WormholeRulesPrototype : IPrototype
     [YamlDotNet.Serialization.YamlMember(Alias = "id")] public string ID { get; set; } = DefaultId;
 
     /// <summary>No mouth is smaller than this (m): a body wouldn't fit.</summary>
-    public float Smallest = 2f;
+    public float Smallest = 1.5f;
     /// <summary>How long (s) a machine waits before it tries again when something is in the way.</summary>
     public float Retry = 1f;
-    /// <summary>How high above the middle (m) the room around a mouth is looked at, and in how many directions.</summary>
+    /// <summary>How high above the floor (m) the room around a mouth is looked at, and in how many directions.</summary>
     public float LookHeight = 1f;
     public int LookDirections = 16;
     /// <summary>How far past a wormhole people and items are still sent to a player who stands right at it (m).</summary>
@@ -35,6 +35,20 @@ public sealed class WormholeRulesPrototype : IPrototype
     public float SkyShare = 0.25f;
     /// <summary>The sky over ground with air, straight up, at the horizon and below it, as parts of the sunlight.</summary>
     public Vector3 SkyUp = new(0.06f, 0.13f, 0.32f), SkyLevel = new(0.28f, 0.34f, 0.42f), SkyDown = new(0.1f, 0.1f, 0.1f);
+    /// <summary>What a throat's floor gives back of the light that meets it, and the glow of the lines across it, which are this far apart (m).</summary>
+    public float FloorShine = 0.55f;
+    public Vector3 FloorGlow = new(0.1f, 0.22f, 0.4f);
+    public float FloorLines = 1f;
+    /// <summary>After this many times around the throat (radians) light starts to fade.</summary>
+    public float FadeAfter = 9f;
+    /// <summary>Light from all sides on whoever is in a throat, seen from outside, and how high its lamps hang (m).</summary>
+    public Vector3 ThroatAmbient = new(0.3f, 0.32f, 0.36f);
+    public float ThroatLightHeight = 3f;
+    /// <summary>What counts as 1 g (m/s^2).</summary>
+    public float OneG = 9.81f;
+    /// <summary>How far the camera may be from the player for every metre they are from a mouth, once they are near one, and how near that
+    /// is (m). It has to go in right behind them.</summary>
+    public float CameraFollow = 3f, CameraNear = 1.5f;
     /// <summary>How far off a mouth the camera stays, and how high above the player's feet (m) it is pulled in to.</summary>
     public float CameraGap = 0.15f, CameraHeight = 1.7f;
 }

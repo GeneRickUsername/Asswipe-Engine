@@ -5,13 +5,14 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.Combat;
 using Asswipe.Shared.Engine;
 using Asswipe.Shared.Events.Combat;
+using Asswipe.Shared.Prototypes.Physics;
 using Asswipe.Shared.Prototypes.Audio;
 using Asswipe.Shared.Weapons;
 using Asswipe.Shared.YAML;
 
 namespace Asswipe.Client.Systems.Audio;
 
-/// <summary>Swings, hits, parries, body slams and guns, each from where it happened.</summary>
+/// <summary>Swings, hits, parries, body slams and touches, and guns, each from where it happened.</summary>
 public sealed class CombatSoundSystem : EntitySystem
 {
     [Dependency] private SoundSystem _sound = default!;
@@ -24,12 +25,17 @@ public sealed class CombatSoundSystem : EntitySystem
 
     /// <summary>How far (m) from a slammed body the surface it hit is looked for.</summary>
     private const float ImpactProbe = 0.6f;
+    /// <summary>How far (m) either side of a touch its surface's material is looked for.</summary>
+    private const float ContactProbe = 0.25f;
 
     private static readonly QueryDescription Fighters = new QueryDescription().WithAll<CombatActionComponent, TransformComponent>();
     private readonly Dictionary<Entity, CombatActionState> _states = new();
     private readonly List<(Entity Fighter, bool Heavy)> _swings = new();
 
     private SoundCuesPrototype Cues => _cues.Cues;
+
+    /// <summary>The last body touches heard (tests).</summary>
+    public readonly List<BodyContactEvent> RecentContacts = new();
 
     public override void Update(float deltaTime)
     {
@@ -47,8 +53,9 @@ public sealed class CombatSoundSystem : EntitySystem
     [Event]
     public void OnHit(ref CharacterHitEvent ev)
     {
-        if (ev.Damage > 0f && Cues.Wounds.TryGetValue(ev.Wound, out var sound))
-            _sound.PlayAt(ev.Point, sound, SoundCueSystem.VolumeOf(ev.Damage, Cues.HitFullDamage, Cues.MinHitVolume));
+        // A hit that does no harm is still heard, at the quietest.
+        _sound.PlayAt(ev.Point, Cues.Wounds.TryGetValue(ev.Wound, out var sound) ? sound : Cues.BodyTap,
+            SoundCueSystem.VolumeOf(ev.Damage, Cues.HitFullDamage, Cues.MinHitVolume));
     }
 
     [Event]
@@ -68,6 +75,24 @@ public sealed class CombatSoundSystem : EntitySystem
         Vector3 into = Vector3.Normalize(ev.Direction), point = ev.Point.ToFloat();
         if (_surfaces.Trace(point - into * ImpactProbe, into, ImpactProbe * 2f, out var hit))
             _sound.PlayAt(ev.Point, hit.Material.Impact, volume);
+    }
+
+    /// <summary>Hands and feet sound like a step on what they touched; the rest of the body thuds.</summary>
+    [Event]
+    public void OnContact(ref BodyContactEvent ev)
+    {
+        RecentContacts.Add(ev);
+        if (RecentContacts.Count > 64) RecentContacts.RemoveAt(0);
+        float volume = SoundCueSystem.VolumeOf(ev.Speed, Cues.ContactFullSpeed, Cues.ContactMinVolume);
+        ProtoId<SoundPrototype> sound = Cues.BodyTap;
+        if (ev.Zone is HitZone.Hand or HitZone.Foot)
+        {
+            sound = Cues.Footstep;
+            Vector3 point = ev.Point.ToFloat();
+            if (_surfaces.Trace(point + ev.Normal * ContactProbe, -ev.Normal, ContactProbe * 2f, out var hit) && hit.Material.Footstep.IsValid)
+                sound = hit.Material.Footstep;
+        }
+        _sound.PlayAt(ev.Point, sound, volume);
     }
 
     [Event]

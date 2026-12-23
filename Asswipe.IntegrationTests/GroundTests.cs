@@ -125,6 +125,8 @@ public sealed class PlanetWalkTests : IClassFixture<PlanetRun>
 
     [Fact] public void ThingsLieOnIt() => _run.Assert("lie");
 
+    [Fact] public void AWormholeLeadsToAnotherPartOfIt() { _run.Assert("mouths"); _run.Assert("behind"); _run.Assert("through"); _run.Assert("back"); }
+
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
 }
 

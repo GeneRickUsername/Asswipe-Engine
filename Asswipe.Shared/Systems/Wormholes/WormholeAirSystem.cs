@@ -59,8 +59,8 @@ public sealed class WormholeAirSystem : EntitySystem
     private void Blow(Entity machine, in Wormhole hole, float speed, float density) =>
         _blowing[machine] = new WindSource { At = hole.Near.Center.ToFloat(), Area = Area(hole), Speed = speed, Density = density };
 
-    /// <summary>The half ball that stands over the floor.</summary>
-    private static float Area(in Wormhole hole) => (float)(Math.Tau * hole.Radius * hole.Radius);
+    /// <summary>The part of the ball that stands over the floor.</summary>
+    private static float Area(in Wormhole hole) => (float)(Math.Tau * hole.Radius * (hole.Radius + Math.Min(hole.Raise, hole.Radius)));
 
     /// <summary>Moves the air of some seconds, and gives back how fast it goes in at the near mouth (m/s). Below 0 it comes out there.</summary>
     private float Flow(in Wormhole hole, float seconds, out float density)

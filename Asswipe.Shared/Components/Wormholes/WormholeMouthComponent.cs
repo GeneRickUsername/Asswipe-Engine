@@ -10,14 +10,19 @@ public struct WormholeMouthComponent : IComponent
 {
     public Vector3D<double> Center, FarCenter;
     public Quaternion Facing, FarFacing;
-    public float Radius;
+    public float Radius, Raise;
+    /// <summary>How long the throat between them is (m), where the middle of its floor lies, and whether this is the end toward its -Z.</summary>
+    public float Length;
+    public Vector3D<double> Throat;
+    public bool Flipped;
 
     public WormholeMouthComponent(in Wormhole hole)
     {
         (Center, Facing) = (hole.Near.Center, hole.Near.Facing);
         (FarCenter, FarFacing) = (hole.Far.Center, hole.Far.Facing);
-        Radius = (float)hole.Radius;
+        (Radius, Raise) = ((float)hole.Radius, (float)hole.Raise);
+        (Length, Throat, Flipped) = ((float)hole.Length, hole.Throat, hole.Flipped);
     }
 
-    public readonly Wormhole Hole() => new(new WormholeEnd(Center, Facing), new WormholeEnd(FarCenter, FarFacing), Radius);
+    public readonly Wormhole Hole() => new(new WormholeEnd(Center, Facing), new WormholeEnd(FarCenter, FarFacing), Radius, Length, Throat, Flipped, Raise);
 }

@@ -43,6 +43,7 @@
   - type: WormholePart
     pair: Blue
     radius: 3
+    throat: 4   # metres to walk between the two mouths
     offset: [0.0, 0.0, -4.5]
 
 - type: entity
@@ -87,6 +88,7 @@
   - type: WormholePart
     pair: Amber
     radius: 3
+    throat: 4   # metres to walk between the two mouths
     offset: [0.0, 0.0, -4.5]
 
 # One mouth without a machine, for maps. Two with the same pair are always open.
@@ -114,3 +116,31 @@
       colorA: [0.02, 0.03, 0.08]
       colorB: [0.02, 0.03, 0.08]
       colorC: [0.02, 0.03, 0.08]
+
+# The space inside a wormhole (WormholeMachineSystem): its floor, which WormholePass draws, and a lamp at each end. It is as long and wide
+# as the wormhole needs.
+- type: entity
+  id: WormholeThroat
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: MapInfo
+    name: Wormhole
+    mode: sandbox
+    killHeight: -30
+  - type: MapBrush
+    size: [30.0, 0.5, 12.0]
+    visible: false
+
+- type: entity
+  id: WormholeThroatLight
+  components:
+  - type: Transform
+    position: [0.0, 0.0, 0.0]
+    scale: [1.0, 1.0, 1.0]
+  - type: Light
+    lightType: Point
+    color: [0.85, 0.92, 1.0]
+    intensity: 3.0
+    range: 9.0

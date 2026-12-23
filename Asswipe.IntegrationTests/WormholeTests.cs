@@ -70,6 +70,28 @@ public sealed class WormholeTests
         Assert.Equal(MathF.Cos(MathF.PI / 6f), Vector3.Transform(Vector3.UnitY, turn).Y, 1e-3f);
     }
 
+    /// <summary>A whole ball stands over the floor, between two places on a round world where up is not the same way.</summary>
+    [Fact]
+    public void ARaisedMouthJoinsTheFloorsAndKeepsPeopleUpright()
+    {
+        var over = Around(Vector3.UnitZ, -76f);
+        Vector3 up = Vector3.Transform(Vector3.UnitY, over);
+        var floor = new Vector3D<double>(3000, -2300, 0);
+        var hole = new Wormhole(new WormholeEnd(new(0, 1, 0), Around(Vector3.UnitY, 40f)), new WormholeEnd(floor + up.ToDouble(), over), 1.5, Raise: 1.0);
+        for (int angle = 0; angle < 360; angle += 20)
+        {
+            var way = new Vector3(MathF.Sin(angle), 0f, MathF.Cos(angle));
+            Assert.False(hole.Takes((way * 1.51f).ToDouble()));
+            Assert.True(hole.Takes((way * 1.49f).ToDouble()));
+            var feet = hole.Carry((way * 1.49f).ToDouble(), out var turn);
+            Same(up, Vector3.Transform(Vector3.UnitY, turn));
+            Assert.Equal(0.0, Vector3D.Dot(feet - floor, up.ToDouble()), 1e-3);
+            Assert.Equal(1.51, (feet - floor).Length, 1e-3);
+            Assert.False(hole.Back.Takes(feet));
+            Same(way * 1.49f, hole.Back.Carry(feet, out _).ToFloat(), 2e-3f);
+        }
+    }
+
     [Fact]
     public void AMouthMakesWhatIsBehindItLookSmaller()
     {
@@ -114,6 +136,91 @@ public sealed class WormholeTests
         Assert.InRange(Math.Abs(before - after), 0.0, 0.05);
     }
 
+    private static Wormhole Long(double length = 4.0) => Tilted() with { Length = length, Throat = new Vector3D<double>(8000, 0, 0) };
+
+    [Fact]
+    public void TheThroatLeadsFromOneMouthToTheOther()
+    {
+        var hole = Long();
+        var random = new Random(5);
+        for (int i = 0; i < 200; i++)
+        {
+            Vector3 normal = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, random.NextSingle() * 0.5f, random.NextSingle() - 0.5f));
+            normal = Vector3.Transform(normal, hole.Near.Facing);
+            var surface = hole.Near.Center + (normal * 3f).ToDouble();
+            var inside = WormholeThroat.Into(hole, surface, out var turn);
+            Assert.True(WormholeThroat.Holds(hole, inside));
+            var place = WormholeThroat.At(hole, inside);
+            Assert.Equal(0.0, place.Depth, 1e-4);
+            // In is in, and the other end sees the same place from the other side.
+            Same(-Vector3.UnitZ, Vector3.Transform(-normal, turn), 2e-3f);
+            var other = WormholeThroat.At(hole.Back, inside);
+            Assert.Equal((-place.Side, place.Up, 4.0 - place.Depth), (other.Side, other.Up, other.Depth));
+            // Straight through comes out where it would without a throat, turned the same way.
+            var end = WormholeThroat.PointAt(hole, place with { Depth = 4.0 });
+            var there = WormholeThroat.Out(hole.Back, end, out var again);
+            var direct = hole.Across(surface, out var whole);
+            Same(Vector3.Zero, (there - direct).ToFloat(), 2e-3f);
+            Same(Vector3.Transform(new Vector3(1, 2, 3), whole), Vector3.Transform(new Vector3(1, 2, 3), again * turn), 4e-3f);
+            // And back out by the same end.
+            Same(Vector3.Zero, (WormholeThroat.Out(hole, inside, out _) - surface).ToFloat(), 2e-3f);
+        }
+    }
+
+    [Fact]
+    public void ALineRunsAroundTheThroat()
+    {
+        var hole = Level() with { Length = 4.0, Throat = new Vector3D<double>(8000, 0, 0) };
+        Wormhole[] holes = [hole, hole.Back];
+        // Straight in is straight out, four metres later.
+        var pieces = Wormhole.Along(holes, new Vector3D<double>(0, 1e-3, 10), -Vector3.UnitZ, 50f, most: 4);
+        Assert.Equal(3, pieces.Count);
+        Assert.Equal((7f, 4f, 39f), (pieces[0].Length, MathF.Round(pieces[1].Length, 3), MathF.Round(pieces[2].Length, 3)));
+        Same(new Vector3(100, 0, -3), pieces[2].Origin.ToFloat(), 5e-3f);
+        Same(-Vector3.UnitZ, pieces[2].Direction, 5e-3f);
+        // To the side it comes back to where it was, once around, and level it never meets the floor.
+        var middle = hole.Throat + new Vector3D<double>(0, 1e-7, 0);
+        var way = WormholeThroat.Follow(hole, middle, Vector3.UnitX, (float)WormholeThroat.AroundLength(hole));
+        Assert.Null(way.Out);
+        // Up it goes over the top and down onto the floor of the other half.
+        way = WormholeThroat.Follow(hole, middle, Vector3.UnitY, 50f);
+        Assert.Equal(Math.PI * 3.0, way.Length, 1e-3);
+        Assert.Equal(0.0, (way.End - hole.Throat).Y, 1e-3);
+        // Down it meets the floor.
+        way = WormholeThroat.Follow(hole, hole.Throat + new Vector3D<double>(0, 1.5, 0), -Vector3.UnitY, 50f);
+        Assert.Equal(1.5, way.Length, 1e-3);
+        // Many short steps go the same way as one long one.
+        var from = hole.Throat + new Vector3D<double>(0, 1.2, 1.9);
+        Vector3 aim = Vector3.Normalize(new Vector3(0.5f, 0.2f, -1f));
+        var once = Wormhole.Along(holes, from, aim, 10f, most: 4);
+        var at = from;
+        Vector3 toward = aim;
+        for (int i = 0; i < 100; i++)
+        {
+            var steps = Wormhole.Along(holes, at, toward, 0.1f, most: 4);
+            at = steps[^1].Origin + (steps[^1].Direction * steps[^1].Length).ToDouble();
+            toward = steps[^1].Onward;
+        }
+        Same((once[^1].Origin + (once[^1].Direction * once[^1].Length).ToDouble()).ToFloat(), at.ToFloat(), 0.05f);
+    }
+
+    [Fact]
+    public void AThroatMakesThingsSeemFurtherOff()
+    {
+        var hole = Long();
+        Wormhole[] holes = [hole, hole.Back];
+        Assert.True(hole.Seems(5, 5) > Tilted().Seems(5, 5) + 4);
+        Assert.Equal(2000, hole.Seems(47, hole.Reach(2000, 47)), 1e-6);
+        // The same whether someone stands right before the near end or right behind it.
+        var out1 = hole.Near.Center + new Vector3D<double>(0, 0, 3.001);
+        var far = hole.Far.Center + new Vector3D<double>(0, 9, 0);
+        double before = Wormhole.Apparent(holes, out1, far, out _), after = Wormhole.Apparent(holes, WormholeThroat.Into(hole, out1, out _), far, out var through);
+        Assert.InRange(Math.Abs(before - after), 0.0, 0.05);
+        Assert.Equal(hole, through);
+        // Two in the throat are as far apart as they stand.
+        Assert.Equal(2.0, Wormhole.Apparent(holes, hole.Throat, hole.Throat + new Vector3D<double>(0, 0, 2), out _), 1e-6);
+    }
+
     [Fact]
     public void AnEyeBehindAMouthSeesLessFar()
     {
@@ -136,6 +243,10 @@ public sealed class WormholePlayTests(WormholeRun fixture) : IClassFixture<Wormh
     [Fact] public void TheOtherSideIsSeenWhereRaysEnd() => fixture.Run.Assert("seen");
 
     [Fact] public void SomeoneWalksThrough() { fixture.Run.Assert("walk"); fixture.Run.Assert("camera"); }
+
+    [Fact] public void InTheThroatBothSidesAreSeen() => fixture.Run.Assert("inside");
+
+    [Fact] public void ClosingPutsWhoeverIsInItOut() { fixture.Run.Assert("close"); fixture.Run.Assert("out"); }
 
     [Fact] public void AFallingBodyGoesThroughWhole() => fixture.Run.Assert("fall");
 

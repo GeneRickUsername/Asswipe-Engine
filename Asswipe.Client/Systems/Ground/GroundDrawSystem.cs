@@ -17,6 +17,7 @@ using Asswipe.Shared.Prototypes;
 using Asswipe.Shared.Systems.Ground;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.YAML;
+using Silk.NET.Maths;
 
 namespace Asswipe.Client.Systems.Ground;
 
@@ -36,6 +37,8 @@ public sealed class GroundDrawSystem : EntitySystem
     private readonly Dictionary<Entity, GroundTree> _trees = new();
     private readonly Dictionary<Entity, GroundLook> _looks = new();
     private readonly List<Entity> _planets = [];
+    private readonly List<(int Slot, Vector3D<double> Eye)> _from = [];
+    private readonly List<Vector3D<double>> _eyes = [];
 
     public override ExecutionPhase Phase => ExecutionPhase.Render;
     /// <summary>Before VulkanRenderSystem draws it.</summary>
@@ -48,13 +51,14 @@ public sealed class GroundDrawSystem : EntitySystem
     {
         var camera = RenderFrameContext.CameraPosition.ToDouble();
         int slot = _spaces.SlotAt(camera);
-        // Someone behind a wormhole's far mouth sees what is around that.
-        var through = _wormhole.Sight?.Capture ?? camera;
-        int far = _spaces.SlotAt(through);
+        // The camera's own space first, then what is seen through a wormhole.
+        _from.Clear();
+        _from.Add((slot, camera));
+        if (_wormhole.Sight is { } sight) foreach (var view in sight.Views) _from.Add((_spaces.SlotAt(view.From), view.From));
         _planets.Clear();
         _rays.Ground.Clear();
         _rays.AlsoAt = _ships.Slots.Any() ? at => _spaces.SlotAt(at) is var other && other != slot && _ships.Between(other, slot, out SpacePose seen) ? seen.Matrix : null : null;
-        Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) is var at && (_ships.Between(at, slot, out SpacePose _) || _ships.Between(at, far, out SpacePose _))) _planets.Add(e); });
+        Core.World.Query(in Planets, (Entity e, ref PlanetComponent _) => { if (_spaces.SlotOf(e) is var at && _from.Any(f => _ships.Between(at, f.Slot, out SpacePose _))) _planets.Add(e); });
         foreach (var gone in _trees.Keys.Where(e => !_planets.Contains(e)).ToList())
         {
             _trees[gone].Dispose();
@@ -71,10 +75,16 @@ public sealed class GroundDrawSystem : EntitySystem
             }
             var frame = GroundSystem.FrameOf(planet.Get<TransformComponent>());
             // From aboard a ship the planet moves, and its own coordinates stay.
-            bool near = _ships.Between(slot, _spaces.SlotOf(planet), out var pose);
-            if (!near) _ships.Between(far, _spaces.SlotOf(planet), out pose);
-            tree.Look(frame.In(pose.Of(near ? camera : through)));
-            var back = pose.Back;
+            SpacePose? first = null;
+            _eyes.Clear();
+            foreach (var (at, eye) in _from)
+            {
+                if (!_ships.Between(at, _spaces.SlotOf(planet), out var pose)) continue;
+                first ??= pose;
+                _eyes.Add(frame.In(pose.Of(eye)));
+            }
+            tree.Look(_eyes);
+            var back = first!.Value.Back;
             if (!_looks.TryGetValue(planet, out var look)) _looks[planet] = look = LookOf(planet.Get<PlanetComponent>());
             foreach (var (mesh, at, _) in tree.Visible)
                 _rays.Ground.Add((mesh, Matrix4x4.CreateFromQuaternion(System.Numerics.Quaternion.Normalize(back.TurnFloat * frame.TurnFloat)) * Matrix4x4.CreateTranslation(back.Of(frame.Out(at)).ToFloat()), look));

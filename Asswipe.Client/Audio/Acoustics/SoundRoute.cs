@@ -22,12 +22,30 @@ public readonly record struct SoundRoute(Wormhole? Hole, float Distance, Vector3
     {
         double distance = Wormhole.Apparent(holes, listener.ToDouble(), source.ToDouble(), out var through);
         if (through is not { } hole) return new(null, (float)distance, source, reference, 1f, 0f, source);
-        float radius = (float)hole.Radius, seems = (float)distance;
-        Vector3 near = Surface(hole.Near.Center, listener, radius, out _), exit = Surface(hole.Far.Center, source, radius, out float after);
-        float there = reference / (1f + 2f * after / radius);
+        float radius = (float)hole.Radius, seems = (float)distance, after = 0f;
+        double inside = hole.Length;
+        Vector3 near, exit;
+        // Someone in the throat hears the far end of it, and what is in the throat is heard from the near mouth.
+        if (WormholeThroat.Holds(hole, listener.ToDouble()))
+        {
+            near = End(hole, listener, hole.Length);
+            inside -= WormholeThroat.At(hole, listener.ToDouble()).Depth;
+        }
+        else near = Surface(hole.Near.Center, listener, radius, out _);
+        bool within = WormholeThroat.Holds(hole, source.ToDouble());
+        if (within)
+        {
+            exit = End(hole, source, 0.0);
+            inside = after = (float)WormholeThroat.At(hole, source.ToDouble()).Depth;
+        }
+        else exit = Surface(hole.Far.Center, source, radius, out after);
+        float there = reference / (float)hole.Spread(Math.Max(0.0, inside), within ? 0.0 : after);
         float scale = reference / MathF.Max(seems, reference) * MathF.Max(Vector3.Distance(listener, near), there) / there;
         return new(hole, seems, near, there, scale, after, exit);
     }
+
+    /// <summary>The spot at an end of the throat straight ahead of a point in it.</summary>
+    private static Vector3 End(in Wormhole hole, Vector3 point, double depth) => WormholeThroat.PointAt(hole, WormholeThroat.At(hole, point.ToDouble()) with { Depth = depth }).ToFloat();
 
     /// <summary>The spot on a mouth that faces a point, and how far the point is from it.</summary>
     private static Vector3 Surface(in Vector3D<double> center, Vector3 point, float radius, out float distance)

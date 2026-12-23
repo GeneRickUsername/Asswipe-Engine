@@ -3,7 +3,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "wormhole.glsl"
 
-// Lights the six views around the far mouth: the sun and the nearest lamps with their shadows, and an even light from all sides.
+// Lights the views, six from each point, the second six below the first: the sun and the nearest lamps with their shadows, and an even light from all sides.
 // Simpler than deferred_lighting.frag, which needs tables that are only made for the camera.
 layout(set = 0, binding = 0) uniform sampler2D u_RT0;
 layout(set = 0, binding = 1) uniform sampler2D u_RT1;
@@ -30,18 +30,18 @@ bool Shadowed(vec3 from, vec3 way, float far) {
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    int size = int(holes[pc.at.x].capture.w);
+    int size = int(holes[pc.at.x].views[0].capture.w);
     ivec2 cell = pixel / size;
-    if (cell.x > 2 || cell.y > 1) discard;
-    int face = cell.y * 3 + cell.x;
+    if (cell.x > 2 || cell.y > 3) discard;
+    int at6 = cell.y / 2, face = (cell.y % 2) * 3 + cell.x;
     vec2 uv = (vec2(pixel - cell * size) + 0.5) / float(size);
     float depth = texelFetch(u_Depth, pixel, 0).r;
-    vec4 place = holes[pc.at.x].fromFace[face] * vec4(uv * 2.0 - 1.0, max(depth, 1e-6), 1.0);
+    vec4 place = holes[pc.at.x].views[at6].fromFace[face] * vec4(uv * 2.0 - 1.0, max(depth, 1e-6), 1.0);
     vec3 at = place.xyz / place.w;
     float exposure = holes[pc.at.x].up.w;
     if (depth <= 0.0) {
         float high = normalize(at).y;
-        vec3 sky = high > 0.0 ? mix(holes[pc.at.x].skyLevel.rgb, holes[pc.at.x].skyUp.rgb, sqrt(high)) : holes[pc.at.x].skyDown.rgb;
+        vec3 sky = high > 0.0 ? mix(holes[pc.at.x].views[at6].skyLevel.rgb, holes[pc.at.x].views[at6].skyUp.rgb, sqrt(high)) : holes[pc.at.x].views[at6].skyDown.rgb;
         out_Color = vec4(sky * exposure, SKY);
         return;
     }
@@ -50,10 +50,10 @@ void main() {
     vec4 surface = texelFetch(u_RT2, pixel, 0);
     vec3 toEye = -normalize(at);
     float shine = exp2(10.0 * (1.0 - surface.r) + 1.0);
-    vec3 light = albedo * (holes[pc.at.x].ambient.rgb + GlowOf(texelFetch(u_RT0, pixel, 0).a));
-    vec3 from = holes[pc.at.x].capture.xyz + at + normal * 0.02;
-    for (int i = 0; i < int(holes[pc.at.x].skyUp.w); i++) {
-        FarLight lamp = holes[pc.at.x].lights[i];
+    vec3 light = albedo * (holes[pc.at.x].views[at6].ambient.rgb + GlowOf(texelFetch(u_RT0, pixel, 0).a));
+    vec3 from = holes[pc.at.x].views[at6].capture.xyz + at + normal * 0.02;
+    for (int i = 0; i < int(holes[pc.at.x].views[at6].skyUp.w); i++) {
+        FarLight lamp = holes[pc.at.x].views[at6].lights[i];
         vec3 way = -lamp.direction.xyz;
         float far = 1000.0, strength = 1.0;
         if (lamp.place.w > 0.5) {
@@ -65,7 +65,7 @@ void main() {
         }
         float facing = dot(normal, way);
         if (facing <= 0.0 || strength <= 1e-4) continue;
-        if (holes[pc.at.x].ambient.w > 0.5 && Shadowed(from, way, far - 0.05)) continue;
+        if (holes[pc.at.x].views[at6].ambient.w > 0.5 && Shadowed(from, way, far - 0.05)) continue;
         float glint = pow(max(dot(normal, normalize(way + toEye)), 0.0), shine) * (shine + 8.0) / 25.0 * 0.08 * surface.g;
         light += (albedo + glint) * lamp.color.rgb * strength * facing;
     }
