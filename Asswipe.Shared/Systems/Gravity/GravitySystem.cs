@@ -23,6 +23,7 @@ namespace Asswipe.Shared.Systems.Gravity;
 public sealed class GravitySystem : EntitySystem
 {
     [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private MagneticBootSystem _boots = default!;
 
     private static readonly QueryDescription Planets = new QueryDescription().WithAll<PlanetComponent, TransformComponent>();
     private static readonly QueryDescription Boxes = new QueryDescription().WithAll<GravityBoxComponent, TransformComponent>();
@@ -83,9 +84,12 @@ public sealed class GravitySystem : EntitySystem
         Vector3 up = first ? Vector3.Normalize(Vector3.Transform(Vector3.UnitY, transform.Rotation)) : stands.Up;
         var center = transform.Position + (up * Rules.CenterHeight).ToDouble();
         Vector3 pull = At(center);
+        bool held = stands.Held;
+        stands.Held = !first && !Field.Firm(center) && _boots.Holds(body, ref move, ref transform, ref stands, up, ref pull, held);
         float strength = pull.Length();
         // Running along a spinning ring makes one heavier or lighter, and a jump there drifts to the side.
-        Vector3 drift = DriftAt(center, move.Velocity);
+        Vector3 drift = stands.Held ? Vector3.Zero : DriftAt(center, move.Velocity);
+        if (!stands.Held && !move.Grounded && Field.At(center, move.Velocity) == Vector3.Zero) strength = 0f;
         stands.Drift = move.Grounded ? Vector3.Zero : Upright.Level(stands.Drift + drift * dt, up);
         bool weightless = strength < MathF.Max(1e-4f, Rules.Weightless);
         move.Weight = weightless ? strength : MathF.Max(0f, strength + Vector3.Dot(drift, pull / strength) / TurningFrame.Gravity);
@@ -94,18 +98,30 @@ public sealed class GravitySystem : EntitySystem
         // It starts out standing right, and has a heading only once it moves.
         if (first || !move.Initialized) return stands.Up = wanted;
 
-        Vector3 forward = CombatMovementSystem.Forward(up, move.Yaw);
-        var turn = Upright.Toward(up, wanted, Vector3.Cross(forward, up), Rules.TurnSpeed * MathF.PI / 180f * dt);
+        var turn = Upright.Toward(up, wanted, Vector3.Cross(CombatMovementSystem.Forward(up, move.Yaw), up), Rules.TurnSpeed * MathF.PI / 180f * dt);
         if (turn.IsIdentity) return up;
-        Vector3 now = Vector3.Normalize(Vector3.Transform(up, turn));
-        float Heading(float yaw) => CombatMovementSystem.YawOf(now, Vector3.Transform(CombatMovementSystem.Forward(up, yaw), turn));
+        if (!move.Grounded && move.Mode == MovementMode.Airborne) return Turn(body, ref move, ref transform, center, turn, Rules.CenterHeight);
+        // Whoever walks round an edge keeps walking the same way for themselves.
+        if (stands.Held) move.Velocity = Vector3.Transform(move.Velocity, turn);
+        return Turn(body, ref move, ref transform, transform.Position, turn, 0f);
+    }
 
-        // A player's look turns with them.
-        if (body.Has<AimComponent>()) { ref var aim = ref body.Get<AimComponent>(); if (aim.Initialized) aim.Yaw = Heading(aim.Yaw); }
-        if (move.ArenaCarry != 0) move.ArenaCarryYaw = Heading(move.ArenaCarryYaw);
-        move.Yaw = Heading(move.Yaw);
-        transform.Rotation = Quaternion.Normalize(Quaternion.Concatenate(transform.Rotation, turn));
-        if (!move.Grounded && move.Mode == MovementMode.Airborne) transform.Position = center - (now * Rules.CenterHeight).ToDouble();
-        return stands.Up = now;
+    /// <summary>Turns a body about a point of it, and gives back its new up. Where it looks turns with it.</summary>
+    /// <param name="pivot">Where that point is in the world, after the turn.</param>
+    /// <param name="height">How high over the feet it is (m).</param>
+    public Vector3 Turn(Entity body, ref CombatMovementComponent move, ref TransformComponent transform, in Vector3D<double> pivot, Quaternion turn, float height)
+    {
+        Vector3 up = Vector3.Normalize(Vector3.Transform(Vector3.UnitY, transform.Rotation)), now = Vector3.Normalize(Vector3.Transform(up, turn));
+        float Heading(float yaw) => CombatMovementSystem.YawOf(now, Vector3.Transform(CombatMovementSystem.Forward(up, yaw), turn));
+        if (!turn.IsIdentity)
+        {
+            if (body.Has<AimComponent>()) { ref var aim = ref body.Get<AimComponent>(); if (aim.Initialized) aim.Yaw = Heading(aim.Yaw); }
+            if (move.ArenaCarry != 0) move.ArenaCarryYaw = Heading(move.ArenaCarryYaw);
+            move.Yaw = Heading(move.Yaw);
+            transform.Rotation = Quaternion.Normalize(Quaternion.Concatenate(transform.Rotation, turn));
+        }
+        transform.Position = pivot - (now * height).ToDouble();
+        if (body.Has<BodyUpComponent>()) body.Get<BodyUpComponent>().Up = now;
+        return now;
     }
 }

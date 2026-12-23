@@ -38,6 +38,23 @@ public sealed class GravityField
         return pull;
     }
 
+    /// <summary>The pull (g) on something that already moves: none any more on what falls fast enough because of a ship's engines.</summary>
+    public Vector3 At(in Vector3D<double> at, Vector3 velocity)
+    {
+        Vector3 pull = At(at);
+        if (Spaces is null || Spaces.MostSpeed(Spaces.SlotAt(at)) is var most && float.IsInfinity(most) || pull == Vector3.Zero) return pull;
+        if (Vector3.Dot(velocity, pull) <= most * pull.Length()) return pull;
+        foreach (var room in _rooms) if (room.ShareAt(at) > 0f) return pull;
+        return Vector3.Zero;
+    }
+
+    /// <summary>A world, a deck or a machine pulls here, and not only the way the place moves.</summary>
+    public bool Firm(in Vector3D<double> at)
+    {
+        foreach (var room in _rooms) if (room.ShareAt(at) > 0f && room.Strength != 0f) return true;
+        return Spaces?.Moves(Spaces.SlotAt(at)) != true && OfWorlds(at) != Vector3.Zero;
+    }
+
     /// <summary>The push to the side (m/s^2) on something that moves, in a place that turns. A gravity machine holds against it.</summary>
     public Vector3 DriftAt(in Vector3D<double> at, Vector3 velocity)
     {

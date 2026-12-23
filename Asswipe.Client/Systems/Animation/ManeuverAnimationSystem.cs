@@ -331,7 +331,7 @@ public sealed partial class ManeuverAnimationSystem : EntitySystem
     {
         // A spring-damper, not a ramp: the jump poses ease in with a little follow-through and, on touch-down, ease out while
         // the crouch spring takes the landing impulse (CombatMovementSystem), so there is no separate landing snap.
-        bool inAir = !move.Grounded && move.Mode == MovementMode.Airborne && move.Maneuver is Maneuver.None or Maneuver.AirFlip;
+        bool inAir = !move.Grounded && move.Mode is MovementMode.Airborne or MovementMode.Float && move.Maneuver is Maneuver.None or Maneuver.AirFlip;
         var (w, v) = _air.GetValueOrDefault(rig);
         // In with a little follow-through; out slower and critically damped, so a landing passes through the jump pose
         // into the crouch spring's give instead of cutting straight to the idle or the walk cycle.

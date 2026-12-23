@@ -61,6 +61,12 @@ public sealed class SpaceMap(double apart)
     /// <summary>The push to the side (m/s^2) on something that moves in a space.</summary>
     public Vector3 Drift(int slot, Vector3 velocity) => _moving.TryGetValue(slot, out var frame) ? frame.Drift(velocity) : Vector3.Zero;
 
+    /// <summary>The speed (m/s) from which on a space's own movement speeds nothing up any more.</summary>
+    public float MostSpeed(int slot) => _moving.TryGetValue(slot, out var frame) ? frame.MostSpeed : float.PositiveInfinity;
+
+    /// <summary>Whatever pulls in a space only comes from how it moves.</summary>
+    public bool Moves(int slot) => _moving.ContainsKey(slot);
+
     /// <summary>What is felt of how a space itself moves takes the place of its own gravity.</summary>
     public void Move(int slot, in TurningFrame frame) => _moving[slot] = frame;
 

@@ -55,6 +55,7 @@ public sealed class CombatMovementSystem : EntitySystem
     [Dependency] private WallRunMovementSystem _wallRuns = default!;
     [Dependency] private LaneTrackSystem _lanes = default!;
     [Dependency] private GravitySystem _gravity = default!;
+    [Dependency] private FloatMovementSystem _floating = default!;
 
     /// <summary>Marks the character as having left its lane (a jump rides off it) or not.</summary>
     public void SetLeftLane(Entity e, bool left) => _leftLane[e] = left;
@@ -228,6 +229,13 @@ public sealed class CombatMovementSystem : EntitySystem
             move.Mode = MovementMode.Lane;
             move.Initialized = false;
             Initialize(entity, ref move, transform, up);
+        }
+
+        if (_floating.Step(entity, ref move, ref transform, dt))
+        {
+            if (hasLoco) entity.Get<ProceduralLocomotionComponent>().MoveSpeed = 0f;
+            _rollWasHeld[entity] = move.Intent.Roll;
+            return;
         }
 
         move.EvadeTime = MathF.Max(0f, move.EvadeTime - dt);

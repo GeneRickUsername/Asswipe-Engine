@@ -15,6 +15,7 @@ using LiteNetLib;
 using Silk.NET.Maths;
 using Asswipe.Client.Systems.Combat;
 using Asswipe.Shared.Components.Weapons;
+using Asswipe.Shared.Systems.Gravity;
 using Asswipe.Shared.Systems.Space;
 using Asswipe.Shared.Systems.Wormholes;
 
@@ -44,6 +45,7 @@ public sealed class NetworkPlayerSystem : EntitySystem
     [Dependency] private AdminGhostSystem _ghosts = default!;
     [Dependency] private WormholeSystem _wormholes = default!;
     [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private GravitySystem _gravity = default!;
 
     public override ExecutionPhase Phase => ExecutionPhase.Main;
     public override int Order => -72;
@@ -225,11 +227,25 @@ public sealed class NetworkPlayerSystem : EntitySystem
             Corrections++;
             LogInfo($"Corrected prediction by {LastError:0.00} m (input {ack}, speed {speed:0.0} m/s).");
         }
+        if (move.Mode == MovementMode.Float) FollowTurn(e, server.Rotation);
         else if (atRest && SameSide(LastServerPosition, local.Position) - local.Position is { Length: > 0.01 } off)
         {
             local.Position += off * 0.2;
         }
     }
+
+    /// <summary>A tumble that began a moment apart stays apart, so a floating body eases toward how the server has it.</summary>
+    private void FollowTurn(Entity e, System.Numerics.Quaternion server)
+    {
+        ref var local = ref e.Get<TransformComponent>();
+        var off = System.Numerics.Quaternion.Normalize(server * System.Numerics.Quaternion.Inverse(local.Rotation));
+        float height = _gravity.Rules.CenterHeight;
+        var center = local.Position + (System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, local.Rotation) * height).ToDouble();
+        _gravity.Turn(e, ref e.Get<CombatMovementComponent>(), ref local, center, System.Numerics.Quaternion.Slerp(System.Numerics.Quaternion.Identity, off, FollowShare), height);
+    }
+
+    /// <summary>The share of the difference a floating body makes up with each report.</summary>
+    private const float FollowShare = 0.1f;
 
     private Vector3D<double> SameSide(in Vector3D<double> server, in Vector3D<double> ours) => _wormholes.SameSide(_ships.SameSide(server, ours), ours);
 
