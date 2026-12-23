@@ -24,7 +24,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
     [Dependency] private EffectViewBuffer _view = default!;
 
     public const int MostHotAirs = 16;
-    private const int Blooms = 6;
+    private const int Blooms = 7;
     private const uint FocusSet = 0, BokehSet = 1, ShapeSet = 2, DownSet = 3, UpSet = DownSet + Blooms, FlareSet = UpSet + Blooms, DirtSet = FlareSet + 1, SetCount = DirtSet + 1;
 
     /// <summary>What air is hot this frame, the nearest first.</summary>
@@ -145,7 +145,7 @@ public sealed unsafe class PictureEffectsPass : EngineClass, IDisposable
         if (bloom)
         {
             for (uint i = 0; i < Blooms; i++) Run(cmd, DownSet + i, "bloom_down", _blooms[i], new Vector4(i == 0 ? rules.BloomFrom : -1f, rules.BloomSoftness, 0f, 0f));
-            if (settings.LensFlares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), 0f, 0f, 0f));
+            if (settings.LensFlares) Run(cmd, FlareSet, "flare", _flare!, new Vector4(MathF.Max(rules.FlareFrom - rules.BloomFrom, 0f), rules.FlareMost, 0f, 0f));
             for (int i = Blooms - 2; i >= 0; i--) Run(cmd, UpSet + (uint)i, "bloom_up", _blooms[i], new Vector4(rules.BloomSpread, 0f, 0f, 0f));
         }
 

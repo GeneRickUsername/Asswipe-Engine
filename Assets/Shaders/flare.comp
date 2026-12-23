@@ -1,13 +1,13 @@
 #version 460
 // Lens flares: light thrown back and forth between the lenses shows again across the middle of the picture, and as a ring. how: x from
-// how bright on.
+// how bright on, y the most that counts (the sun is far brighter than that).
 #include "effect.glsl"
 
 vec3 Get(vec2 uv) {
     vec2 edge = smoothstep(vec2(0.0), vec2(0.08), uv) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - uv);
     vec3 c = textureLod(u_A, clamp(uv, 0.0, 1.0), 0.0).rgb;
     float bright = Bright(c);
-    return c * (max(bright - pc.how.x, 0.0) / max(bright, 1e-4)) * edge.x * edge.y;
+    return c * (clamp(bright - pc.how.x, 0.0, pc.how.y) / max(bright, 1e-4)) * edge.x * edge.y;
 }
 
 // Glass bends each colour a little differently.

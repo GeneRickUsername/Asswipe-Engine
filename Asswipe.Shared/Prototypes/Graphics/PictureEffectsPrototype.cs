@@ -25,8 +25,10 @@ public sealed class PictureEffectsPrototype : IPrototype
     public float Bloom = 0.35f;
     /// <summary>How much each wider ring of the bloom counts.</summary>
     public float BloomSpread = 0.6f;
-    /// <summary>Brighter than this makes lens flares.</summary>
-    public float FlareFrom = 8f;
+    /// <summary>How many times brighter the sun itself is than its light on us. The more, the wider it glows.</summary>
+    public float SunGlow = 3000f;
+    /// <summary>Brighter than this makes lens flares, and the most that counts.</summary>
+    public float FlareFrom = 8f, FlareMost = 12f;
     public float Flare = 0.12f;
     public float LensDirt = 0.6f;
     /// <summary>How much darker the corners of the picture are.</summary>

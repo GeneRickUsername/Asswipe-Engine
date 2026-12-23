@@ -82,6 +82,9 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
     private DescriptorPool _pool;
     private DescriptorSet _set;
     private AtmosphereOptics? _built;
+    /// <summary>How many times brighter the sun itself is than its light on us (PictureEffectsPrototype).</summary>
+    public float SunGlow { get; set; } = 2f;
+
     private bool _drawing;
     private bool _initialized;
 
@@ -189,6 +192,8 @@ public sealed unsafe class AtmospherePass : EngineClass, IDisposable
             p.Quality = new Vector4(low ? 96 : SkyWidth, low ? 50 : SkyHeight, low ? 8 : 30, 0f);
             p.Centre = new Vector4(v.Centre, 0f);
         }
+
+        p.Quality.W = SunGlow;
 
         if (space is { } s)
         {

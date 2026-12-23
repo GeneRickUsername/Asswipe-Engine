@@ -100,6 +100,8 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             _bounceLight.Effort = _settings.Current.BounceLightEffort;
             _bounceLight.Record(cmd, frameIndex, eye, deltaTime, _bounce.Sky, _bounce.OpenSky);
             _timers.Mark(cmd, "Bounced light");
+            var effects = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? DefaultEffects;
+            _atmosphere.SunGlow = effects.SunGlow;
             _atmosphere.Record(cmd); // the sky's tables (SkySystem set this frame's view)
             ref DeferredLightingPushConstants lightingPush = ref RenderFrameContext.DeferredLightingPushConstants;
             _timers.Mark(cmd, "Sky");
@@ -238,7 +240,6 @@ public sealed partial class VulkanRenderSystem : EntitySystem
             // 5. REFLECTIONS AND THE GLOW OF AIR, added to the lit scene
             // =========================================================================
             var settings = _settings.Current;
-            var effects = Proto.TryIndex<PictureEffectsPrototype>(PictureEffectsPrototype.DefaultId) ?? DefaultEffects;
             _deferred.HdrTarget.Move(cmd, ImageLayout.ColorAttachmentOptimal, ImageLayout.General);
             _effectView.Send(cmd, ViewOf(effects, settings, lightingPush));
             _reflections.Record(cmd, frameIndex, settings.Reflections, settings.LampHalos && _ray.HasSceneThisFrame);

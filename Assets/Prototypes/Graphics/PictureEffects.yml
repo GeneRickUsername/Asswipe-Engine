@@ -5,7 +5,9 @@
   halo: 0.006
   bloomFrom: 4
   bloom: 0.35
+  sunGlow: 3000
   flareFrom: 8
+  flareMost: 12
   flare: 0.12
   lensDirt: 0.6
   darkCorners: 0.18

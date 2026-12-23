@@ -11,7 +11,7 @@ layout(std430, set = 0, binding = SKY_PARAMS) readonly buffer AtmosphereParams {
     vec4 mie;
     vec4 sun;       // xyz direction to the sun, w top of the air (radius)
     vec4 sunLight;  // rgb sunlight above the air, a = enabled
-    vec4 quality;   // x sky view width, y height
+    vec4 quality;   // x sky view width, y height, w how many times brighter than its light on us the sun itself is
     vec4 centre;    // xyz planet centre
     vec4 toStars;   // the turn from the world's axes to those of the stars
     vec4 spaceLight; // rgb sunlight here, without air
@@ -137,7 +137,7 @@ vec4 SpaceBodies(vec3 dir, float pixel, float night) {
         float off = length(aside), drawn = max(size, pixel * 0.7);
         if (along <= 0.0 || off > drawn + pixel) continue;
         float fills = 1.0 - smoothstep(drawn - pixel * 0.5, drawn + pixel * 0.5, off);
-        if (body.color.w == 1.0) { found = vec4(body.color.rgb * u_Air.spaceLight.rgb * 2.0, fills); nearest = distance; continue; }
+        if (body.color.w == 1.0) { found = vec4(body.color.rgb * u_Air.spaceLight.rgb * u_Air.quality.w, fills); nearest = distance; continue; }
 
         vec3 toSun = sun < 0 ? vec3(0.0) : u_Air.bodies[sun].place.xyz - body.place.xyz;
         float far = max(length(toSun), 1e-6);
@@ -205,7 +205,7 @@ vec3 SkyRadiance(vec3 viewDir, float pixel) {
     float angle = length(viewDir - u_Air.sun.xyz);
     float disc = 1.0 - smoothstep(SUN_RADIUS * 0.85, SUN_RADIUS * 1.15, angle);
     vec3 through = disc > 0.0 || space ? SunThroughAir(r, mu) : vec3(0.0);
-    vec3 beyond = space ? vec3(0.0) : disc * u_Air.sunLight.rgb * 2.0; // the sun is one of the bodies
+    vec3 beyond = space ? vec3(0.0) : disc * u_Air.sunLight.rgb * u_Air.quality.w; // the sun is one of the bodies
     if (space) {
         // Bright sky drowns out stars.
         float night = exp(-dot(sky, vec3(0.2126, 0.7152, 0.0722)) * 60.0);

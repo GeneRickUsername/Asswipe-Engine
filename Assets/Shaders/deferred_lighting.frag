@@ -182,7 +182,7 @@ void main() {
         if (u_Air.sunLight.a > 0.5 || u_Air.space.w > 0.5) {
             vec3 viewDir = normalize(FromCamera(uv, 1.0));
             vec3 below = normalize(FromCamera(uv + vec2(0.0, 1.0 / float(textureSize(u_DepthMap, 0).y)), 1.0));
-            out_Color.rgb += SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w;
+            out_Color.rgb += min(SkyRadiance(viewDir, length(below - viewDir)) * pc.ambientFallback.w, vec3(60000.0)); // as much as the picture can hold
         }
         return;
     }
