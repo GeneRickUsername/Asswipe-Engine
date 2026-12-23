@@ -1,0 +1,286 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Engine.Extensions;
+using Asswipe.Shared.Components;
+using Asswipe.Shared.Components.Blocks;
+using Asswipe.Shared.Components.Building;
+using Asswipe.Shared.Components.Maps;
+using Asswipe.Shared.Components.Spills;
+using Asswipe.Shared.Data.Blocks;
+using Asswipe.Shared.Data.Building;
+using Asswipe.Shared.Engine;
+using Asswipe.Shared.Events.Building;
+using Asswipe.Shared.Physics;
+using Asswipe.Shared.Prototypes.Building;
+using Asswipe.Shared.Systems.Blocks;
+using Asswipe.Shared.Systems.Tools;
+
+namespace Asswipe.Shared.Systems.Building;
+
+/// <summary>
+/// Building by hand. What is held and where it is put decide what is made (<see cref="BuildStepPrototype"/>); there is no
+/// list to pick from. The object itself is the only record, so anyone can carry on with it. It runs where the world does:
+/// on the server, or in single player. A client only asks it what would happen.
+/// </summary>
+public sealed class BuildingSystem : EntitySystem
+{
+    [Dependency] private BlockGridSystem _blocks = default!;
+    [Dependency] private ToolSystem _tools = default!;
+    [Dependency] private BuildStockSystem _stock = default!;
+
+    public override ExecutionPhase Phase => ExecutionPhase.Main;
+
+    private static readonly QueryDescription Grids = new QueryDescription().WithAll<BlockGridComponent, TransformComponent>();
+    private static readonly QueryDescription Maps = new QueryDescription().WithAll<MapInfoComponent>();
+
+    /// <summary>Seconds of work done on things that are not finished, by thing and step.</summary>
+    private readonly Dictionary<(Entity On, BlockCell Cell, BlockSide Side, string Move), float> _begun = new();
+    /// <summary>How level ground has to be to build on: the upward part of its normal.</summary>
+    private const float Level = 0.9f;
+
+    private BuildCatalog? _catalog;
+    private BuildRulesPrototype? _rules;
+
+    public BuildCatalog Catalog => _catalog ??= new BuildCatalog(Proto.EnumeratePrototypes<BuildStepPrototype>());
+    public BuildRulesPrototype Rules => _rules ??= Proto.TryIndex<BuildRulesPrototype>(BuildRulesPrototype.DefaultId) ?? new BuildRulesPrototype();
+
+    public static Vector3 Shoulders(Entity actor, BuildRulesPrototype rules) => actor.Get<TransformComponent>().Position.ToFloat() + Vector3.UnitY * rules.Shoulders;
+
+    // ------------------------------------------------------------------ what can be done
+
+    /// <summary>What someone holding this would do there, or null when it doesn't fit.</summary>
+    public BuildMove? MoveAt(Entity held, in BuildPlace place, int turn)
+    {
+        if (place.Item != Entity.Null) return Usable(place.Item) ? Best(Catalog.OnItem(BuildStockSystem.IdOf(place.Item)), held, turn, null) : null;
+        if (place.OnGround) return Best(Catalog.OnBlock(string.Empty), held, turn, null);
+        if (!_blocks.TryGrid(place.Grid, out var grid)) return null;
+        string block = grid.IdOf(grid[place.Cell]);
+        if (block.Length == 0 && !BuildAim.Fixed(grid, Core.Blocks, place.Cell, place.Side)) return null;
+        return MoveOn(held, block, turn, SkinAt(grid, place.Cell, block).Of(place.Side));
+    }
+
+    /// <summary>The same for a kind of block, without looking at what is around it.</summary>
+    public BuildMove? MoveOn(Entity held, string block, int turn, SideState side) => Best(Catalog.OnBlock(block), held, turn, side);
+
+    /// <summary>What is on one side of a block that is covered side by side.</summary>
+    /// <param name="Bare">Nothing is on any side.</param>
+    public readonly record struct SideState(bool Covered, bool Welded, bool Bare = true);
+
+    private readonly record struct Skin(BlockSkin Value)
+    {
+        public SideState Of(BlockSide side) => new(Value.Covered(side), Value.Welded(side), Value.Value == 0);
+    }
+
+    /// <summary>A finished block of that kind counts as covered and welded all around.</summary>
+    private Skin SkinAt(BlockGrid grid, BlockCell cell, string block) =>
+        new(Core.Blocks.Find(block) is { Solid: true } ? BlockSkin.Whole : new BlockSkin(grid.DetailAt(cell)));
+
+    private BuildMove? Best(IReadOnlyList<BuildMove> moves, Entity held, int turn, SideState? side)
+    {
+        BuildMove? best = null;
+        int bonus = int.MinValue;
+        foreach (var move in moves)
+        {
+            if (move.Turn is { } way && way != turn) continue;
+            if (move.Step.Side == BuildSide.None && side is { Bare: false }) continue; // the sheets come off first
+            if (move.Step.Side != BuildSide.None)
+            {
+                if (side is not { } now) continue;
+                bool fits = (move.Step.Side, move.Undo) switch
+                {
+                    (BuildSide.Cover, false) => !now.Covered,
+                    (BuildSide.Cover, true) => now is { Covered: true, Welded: false },
+                    (_, false) => now is { Covered: true, Welded: false },
+                    _ => now.Welded,
+                };
+                if (!fits) continue;
+            }
+            int suits;
+            if (move.Uses.Count > 0)
+            {
+                if (!BuildStockSystem.Holds(held, move.Uses)) continue;
+                suits = 0;
+            }
+            else if (_tools.Fit(held, move.Needs) is { Able: true } fit) suits = fit.Bonus;
+            else continue;
+            // Going on comes before taking apart.
+            if (best != null && (best.Undo == move.Undo ? suits <= bonus : move.Undo)) continue;
+            (best, bonus) = (move, suits);
+        }
+        return best;
+    }
+
+    /// <summary>Lying around, and not holding any fluid.</summary>
+    private bool Usable(Entity item) => _stock.Loose(item) && !(item.Has<FluidVesselComponent>() && item.Get<FluidVesselComponent>().Total > 1e-6);
+
+    /// <summary>Seconds a move takes with what is held.</summary>
+    public float SecondsOf(BuildMove move, Entity held) =>
+        MathF.Max(0.05f, move.Uses.Count > 0 ? move.Seconds : _tools.Fit(held, move.Needs).Seconds(move.Seconds, _tools.Rules));
+
+    // ------------------------------------------------------------------ where
+
+    /// <summary>The place on a ship, or on bare ground, that a line from the eye points at and where what is held fits.</summary>
+    public BuildPlace? Find(Entity actor, Entity held, Vector3 origin, Vector3 direction, float most, int turn)
+    {
+        Vector3 dir = Vector3.Normalize(direction), from = Shoulders(actor, Rules);
+        var hit = default(WorldHit);
+        bool lands = Core.WorldQuery is { } world && world.RaycastWorld(origin, dir, most, out hit);
+        if (lands) most = MathF.Min(most, hit.Distance + BuildAim.Behind);
+        BuildPlace? found = null;
+        float best = most;
+        Core.World.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
+        {
+            var back = Quaternion.Inverse(t.Rotation);
+            Vector3 local = BlockGridSystem.ToGrid(t, origin), along = Vector3.Transform(dir, back), body = BlockGridSystem.ToGrid(t, from);
+            var grid = g.Grid;
+            var spot = BuildAim.Find(grid, Core.Blocks, local, along, best,
+                (cell, side, block) => MoveOn(held, block, turn, SkinAt(grid, cell, block).Of(side)) != null, p => Vector3.Distance(p, body) <= Rules.Reach);
+            if (spot is not { } at) return;
+            best = Vector3.Distance(at.Point, local);
+            found = new BuildPlace(e, at.Cell, at.Side, Entity.Null, origin + dir * best);
+        });
+        if (found != null) return found;
+
+        if (!lands || hit.Normal.Y < Level) return null;
+        Vector3 point = origin + dir * hit.Distance;
+        if (Vector3.Distance(point, from) > Rules.Reach || !Alone(point) || Best(Catalog.OnBlock(string.Empty), held, turn, null) == null) return null;
+        Vector3 facing = Vector3.Transform(Vector3.UnitZ, actor.Get<TransformComponent>().Rotation);
+        return new BuildPlace(Entity.Null, default, BlockSide.Down, Entity.Null, point, MathF.Atan2(facing.X, facing.Z));
+    }
+
+    /// <summary>No ship is near enough to join.</summary>
+    public bool Alone(Vector3 point)
+    {
+        bool alone = true;
+        int far = (int)MathF.Ceiling(Rules.Apart);
+        Core.World.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
+        {
+            var at = BlockCell.At(BlockGridSystem.ToGrid(t, point));
+            for (int x = -far; x <= far && alone; x++)
+            for (int y = -far; y <= far && alone; y++)
+            for (int z = -far; z <= far && alone; z++)
+                alone &= g.Grid[new BlockCell(at.X + x, at.Y + y, at.Z + z)].IsEmpty;
+        });
+        return alone;
+    }
+
+    /// <summary>Where the work at a place is, in the world.</summary>
+    public static Vector3 PointOf(in BuildPlace place)
+    {
+        if (place.Item != Entity.Null) return place.Item.Get<TransformComponent>().Position.ToFloat();
+        if (place.OnGround) return place.Point;
+        var t = place.Grid.Get<TransformComponent>();
+        return t.Position.ToFloat() + Vector3.Transform(place.Cell.Center + place.Side.Normal() * 0.5f, t.Rotation);
+    }
+
+    // ------------------------------------------------------------------ working
+
+    /// <summary>
+    /// Works at a place for a while. Work that isn't finished stays as far as it got. Returns the share (0..1) that is done
+    /// now, or null when there is nothing to do there with this.
+    /// </summary>
+    public float? Work(Entity actor, Entity held, in BuildPlace place, int turn, float seconds)
+    {
+        if (Advance(actor, held, place, turn, seconds, out var move) is not { } done) return null;
+        if (done >= 1f) Finish(actor, held, place, move!);
+        return done;
+    }
+
+    /// <summary>Counts work without making anything of it: all a client does, while it waits for the server.</summary>
+    public float? Advance(Entity actor, Entity held, in BuildPlace place, int turn, float seconds, out BuildMove? move)
+    {
+        move = MoveAt(held, place, turn);
+        if (move == null) return null;
+        // On the ground there is nothing yet to keep count on but whoever does it.
+        var key = (place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid, place.Cell, place.Side, move.Id);
+        const float enough = 0.999f; // many small steps don't add up to exactly 1
+        float done = _begun.GetValueOrDefault(key) + seconds / SecondsOf(move, held);
+        if (done < enough)
+        {
+            _begun[key] = done;
+            return done;
+        }
+        _begun.Remove(key);
+        return 1f;
+    }
+
+    /// <summary>How far (0..1) a move is that was left half done.</summary>
+    public float Begun(Entity actor, in BuildPlace place, BuildMove move) =>
+        _begun.GetValueOrDefault((place.Item != Entity.Null ? place.Item : place.OnGround ? actor : place.Grid, place.Cell, place.Side, move.Id));
+
+    private void Finish(Entity actor, Entity held, in BuildPlace place, BuildMove move)
+    {
+        Vector3 point = PointOf(place), aside = Shoulders(actor, Rules) - point;
+        // What comes off lands on the side of whoever does it.
+        Vector3 lands = point + (aside.LengthSquared() > 1e-4f ? Vector3.Normalize(aside) * 0.4f : Vector3.Zero);
+        var on = place.Grid;
+        if (place.Item != Entity.Null) FinishItem(actor, place.Item, move);
+        else
+        {
+            if (place.OnGround) on = Begin(place);
+            if (on == Entity.Null || !_blocks.TryGrid(on, out var grid)) return;
+            FinishBlock(on, grid, place, move);
+        }
+        if (move.Uses.Count > 0) _stock.Take(actor, held, move.Uses.First().Value);
+        foreach (var (material, count) in move.Gives) _stock.Give(actor, material, count, lands);
+        var ev = new BuildStepDoneEvent(move.Step.ID, move.Undo, on);
+        RaiseLocalEvent(actor, ref ev);
+        if (on != Entity.Null && on.Has<BuiltGridComponent>() && on.Get<BlockGridComponent>().Grid.BlockCount == 0) DespawnEntity(on);
+    }
+
+    private void FinishBlock(Entity ent, BlockGrid grid, in BuildPlace place, BuildMove move)
+    {
+        if (move.Step.Side == BuildSide.None)
+        {
+            if (move.To.Length == 0) _blocks.Break(ent, place.Cell);
+            else if (grid[place.Cell].IsEmpty) _blocks.Place(ent, place.Cell, move.To, place.Side);
+            else _blocks.Swap(ent, place.Cell, move.To);
+            return;
+        }
+        var skin = SkinAt(grid, place.Cell, grid.IdOf(grid[place.Cell])).Value;
+        skin = move.Step.Side == BuildSide.Cover ? skin.WithCover(place.Side, !move.Undo) : skin.WithWeld(place.Side, !move.Undo);
+        // Welded all around it is one solid block, and stops being that with the first seam cut open.
+        bool whole = skin == BlockSkin.Whole && move.Step.Side == BuildSide.Weld;
+        _blocks.Swap(ent, place.Cell, whole ? move.Step.To : move.Step.From, whole ? (ushort)0 : skin.Value);
+    }
+
+    private void FinishItem(Entity actor, Entity item, BuildMove move)
+    {
+        var at = item.Get<TransformComponent>().Position;
+        _stock.Take(actor, item, 1);
+        if (move.To.Length == 0) return;
+        if (Proto.TryIndex<BuildMaterialPrototype>(move.To) != null) _stock.Give(actor, move.To, 1, at.ToFloat());
+        else _stock.Make(move.To, at.ToFloat());
+    }
+
+    /// <summary>A new ship, with one empty cell in its middle on the ground.</summary>
+    private Entity Begin(in BuildPlace place)
+    {
+        var ent = Proto.SpawnFromPrototype(Rules.Grid);
+        if (!SkeletonHierarchy.IsAlive(ent)) return Entity.Null;
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, place.Yaw);
+        ref var t = ref ent.Get<TransformComponent>();
+        t.Position = (place.Point - Vector3.Transform(new Vector3(0.5f, 0f, 0.5f), turn)).ToDouble();
+        t.Rotation = turn;
+        t.WorldMatrix = t.LocalMatrix;
+        if (ent.Has<BlockAirComponent>())
+        {
+            ref var air = ref ent.Get<BlockAirComponent>();
+            float pressure = new MapInfoComponent().AirPressure;
+            Core.World.Query(in Maps, (ref MapInfoComponent map) => pressure = map.AirPressure);
+            air.OutsidePressure = pressure;
+        }
+        AddComponent(ent, new BlockGridComponent());
+        var made = new BuildMadeEvent(ent, Grid: true);
+        RaiseLocalEvent(ref made);
+        return ent;
+    }
+
+    /// <summary>What was begun on something that is gone is forgotten.</summary>
+    [Event]
+    public void OnDeleted(ref EntityBeforeDeletedEvent ev)
+    {
+        var gone = ev.Entity;
+        foreach (var key in _begun.Keys.Where(k => k.On == gone).ToList()) _begun.Remove(key);
+    }
+}

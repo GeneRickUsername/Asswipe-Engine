@@ -330,6 +330,7 @@ public static class InputActions
             new(GameAction.Reload, "Reload", Cb, G, new[] { K(Key.R) }),
             new(GameAction.Interact, "Interact (hold Alt, then click: grab what is in reach, or stow what is in hand)", Cb, G, new[] { K(Key.AltLeft), K(Key.AltRight) }),
             new(GameAction.SwitchHand, "Switch the active hand", Cb, G, new[] { K(Key.X) }),
+            new(GameAction.TurnPart, "Turn the part in hand flat or upright (with Interact held)", Cb, G, new[] { K(Key.Z) }),
 
             new(GameAction.EjectMagazine, "Drop magazine", Fa, ActionContext.Firearm, new[] { K(Key.G) }),
             new(GameAction.InsertMagazine, "Insert magazine", Fa, ActionContext.Firearm, new[] { K(Key.Z) }),
@@ -339,7 +340,7 @@ public static class InputActions
             new(GameAction.PressCheck, "Press check", Fa, ActionContext.Firearm, new[] { K(Key.H) }),
             new(GameAction.CockHammer, "Cock hammer", Fa, ActionContext.Firearm, new[] { K(Key.Y) }),
 
-            new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed). With Interact held: use the mop, broom, shovel or bucket in hand", Cam, G, new[] { M(MouseButton.Right) }),
+            new(GameAction.AimDownSights, "Aim down sights (zoom; a firearm only fires zoomed). With Interact held: clean, build or take apart with what is in hand", Cam, G, new[] { M(MouseButton.Right) }),
             new(GameAction.ToggleCamera, "Switch aim / side camera", Cam, G, new[] { K(Key.V) }),
             new(GameAction.FlyDown, "Fly camera down", Cam, ActionContext.FlyCamera, new[] { K(Key.ControlLeft) }),
 

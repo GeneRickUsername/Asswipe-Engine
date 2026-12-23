@@ -28,6 +28,14 @@ public sealed class BlockPrototype : IPrototype
     /// <summary>What it looks like and what stops you. Empty on a solid block: the whole cell.</summary>
     public List<BlockBox> Boxes = new();
 
+    /// <summary>
+    /// A cage that fills its cell and is covered with sheets side by side (<see cref="BlockSkin"/>). Each is this thick (m)
+    /// and has this color, before and after it is welded.
+    /// </summary>
+    public bool Covers;
+    public float CoverThickness = 0.03f;
+    public Vector4 CoverColor = new(0.42f, 0.44f, 0.48f, 1f), WeldedColor = new(0.6f, 0.62f, 0.66f, 1f);
+
     /// <summary>kJ that warm one block by 1 degree. A wall is thin steel on a frame, not a slab.</summary>
     public float HeatCapacity = 15f;
 

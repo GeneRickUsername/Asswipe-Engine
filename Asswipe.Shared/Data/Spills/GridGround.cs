@@ -15,5 +15,5 @@ public sealed class GridGround(BlockGrid grid, BlockCatalog catalog, Func<AirMap
 
     /// <summary>The block that makes up a side: a plate in the cell itself, or the next one over.</summary>
     private BlockPatch? Block(BlockCell cell, BlockSide side) =>
-        heat() is not { } map ? null : (catalog.ShapeOf(grid, grid[cell]).Sealed & side.Bit()) != 0 ? map.At(cell) : map.At(cell.Next(side));
+        heat() is not { } map ? null : (catalog.ShapeAt(grid, cell).Sealed & side.Bit()) != 0 ? map.At(cell) : map.At(cell.Next(side));
 }

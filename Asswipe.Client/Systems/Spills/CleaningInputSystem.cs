@@ -1,6 +1,5 @@
 using System.Numerics;
 using Arch.Core.Extensions;
-using Asswipe.Client.Components;
 using Asswipe.Client.Engine;
 using Asswipe.Client.Engine.Actions;
 using Asswipe.Client.Services;
@@ -30,6 +29,7 @@ public sealed class CleaningInputSystem : EntitySystem
 {
     [Dependency] private AltClickSystem _clicks = default!;
     [Dependency] private CleaningSystem _cleaning = default!;
+    [Dependency] private WorkingHandSystem _working = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private NetworkEntityRegistry _registry = default!;
 
@@ -38,10 +38,6 @@ public sealed class CleaningInputSystem : EntitySystem
 
     /// <summary>Seconds between strokes, how far (m) the cursor's line is followed, and the longest stroke (m).</summary>
     private const float Every = 0.1f, Far = 30f, Longest = 1f;
-    /// <summary>Seconds for the hand to get to the tool's work or back.</summary>
-    private const float HandSeconds = 0.2f;
-    /// <summary>The shoulders over the feet, and how close to them the hand comes (m).</summary>
-    private const float Shoulders = 1.3f, Closest = 0.35f;
 
     private Vector3? _from;
     private float _since;
@@ -53,7 +49,6 @@ public sealed class CleaningInputSystem : EntitySystem
         var player = wants || _from != null ? _clicks.LocalPlayer() : Entity.Null;
         bool works = wants && player != Entity.Null && EditorViewport.TryMouseRay(out var origin, out var dir) && Draw(player, origin, dir, deltaTime);
         if (!works) _from = null;
-        MoveHands(works ? player : Entity.Null, deltaTime);
     }
 
     /// <summary>Draws the held tool to where the line from the eye meets a surface. False: nothing to draw, or out of reach.</summary>
@@ -67,11 +62,7 @@ public sealed class CleaningInputSystem : EntitySystem
         Vector3 to = eye.ToFloat() + dir * hit.Distance, feet = player.Get<TransformComponent>().Position.ToFloat();
         if (Vector3.Distance(to, feet) > kind.Reach) return false;
 
-        Vector3 up = feet + Vector3.UnitY * Shoulders - to;
-        var at = (to + Vector3.Normalize(up) * MathF.Max(0f, MathF.Min(kind.Length, up.Length() - Closest))).ToDouble();
-        if (!player.Has<CleaningStrokeComponent>()) AddComponent(player, new CleaningStrokeComponent());
-        ref var stroke = ref player.Get<CleaningStrokeComponent>();
-        (stroke.Hand, stroke.Target) = (hand, at);
+        _working.Reach(player, hand, to.ToDouble(), kind.Length);
 
         bool starts = _from == null;
         _since += deltaTime;
@@ -99,10 +90,4 @@ public sealed class CleaningInputSystem : EntitySystem
         Core.NetworkMessageManager.SendMessage(server, new VesselExchangeMessage { Tool = tool.Id, Target = into.Id }, DeliveryMethod.ReliableOrdered);
         ev.Handled = true;
     }
-
-    private static readonly QueryDescription Drawing = new QueryDescription().WithAll<CleaningStrokeComponent>();
-
-    private void MoveHands(Entity working, float deltaTime) =>
-        Core.World.Query(in Drawing, (Entity e, ref CleaningStrokeComponent stroke) =>
-            stroke.Weight = Math.Clamp(stroke.Weight + (e == working ? deltaTime : -deltaTime) / HandSeconds, 0f, 1f));
 }

@@ -14,7 +14,7 @@ public sealed class BlockSyncSystem : EntitySystem
     public override void RegisterSystem()
     {
         Core.NetworkMessageManager.Subscribe<BlockChangedMessage>((_, m) =>
-            _blocks.Apply(GetEntity(new NetEntity(m.GridNetId)), new BlockCell(m.X, m.Y, m.Z), m.Block, (BlockSide)m.Facing, m.Open));
+            _blocks.Apply(GetEntity(new NetEntity(m.GridNetId)), new BlockCell(m.X, m.Y, m.Z), m.Block, (BlockSide)m.Facing, m.Open, m.Detail));
         Core.NetworkMessageManager.Subscribe<BlockDamagedMessage>((_, m) =>
             _blocks.ApplyDamage(GetEntity(new NetEntity(m.GridNetId)), new BlockCell(m.X, m.Y, m.Z), m.Integrity));
     }

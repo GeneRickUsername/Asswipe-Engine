@@ -1,0 +1,67 @@
+# What things are built from (Asswipe.Shared/Prototypes/Building/BuildMaterialPrototype.cs).
+#   item    the entity that is a stack of it (its BuildMaterial component says how many)
+#   of, kg  what it is made of, and how much one weighs: no step makes more of a substance than it takes
+#   stack   most in one stack
+- type: buildMaterial
+  id: MetalRod
+  name: metal rods
+  item: MetalRod
+  of: Metal
+  kg: 4
+  stack: 20
+
+- type: buildMaterial
+  id: MetalSheet
+  name: metal sheets
+  item: MetalSheet
+  of: Metal
+  kg: 16
+  stack: 10
+
+- type: buildMaterial
+  id: MetalScrap
+  name: metal scrap
+  item: MetalScrap
+  of: Metal
+  kg: 1
+  stack: 50
+
+- type: buildMaterial
+  id: Glass
+  name: glass panes
+  item: GlassPane
+  of: Glass
+  kg: 12
+  stack: 5
+
+- type: buildMaterial
+  id: Sealant
+  name: sealant
+  item: SealantTube
+  of: Sealant
+  kg: 0.3
+  stack: 10
+
+- type: buildMaterial
+  id: DoorMotor
+  name: door motors
+  item: DoorMotor
+  of: Motor
+  kg: 8
+  stack: 2
+
+- type: buildMaterial
+  id: Cloth
+  name: cloth
+  item: ClothPile
+  of: Cloth
+  kg: 0.2
+  stack: 10
+
+- type: buildMaterial
+  id: Wire
+  name: wire
+  item: WireSpool
+  of: Wire
+  kg: 0.05
+  stack: 20

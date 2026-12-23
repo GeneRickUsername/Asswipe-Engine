@@ -49,6 +49,9 @@ public sealed class BlockChunk
     /// <summary>How whole (0..1) its damaged blocks are, by their place in the chunk. Blocks that aren't here are whole.</summary>
     public Dictionary<ushort, float> Damaged { get; set; } = new();
 
+    /// <summary>More about some blocks, by their place in the chunk, 0 where there is nothing to say. See <see cref="BlockSkin"/>.</summary>
+    public Dictionary<ushort, ushort> Details { get; set; } = new();
+
     public BlockCell Origin => new(X << Bits, Y << Bits, Z << Bits);
 
     /// <summary>A cell by its place in the chunk (each 0 to 15).</summary>
@@ -60,7 +63,11 @@ public sealed class BlockChunk
             ref ushort cell = ref _cells[Index(x, y, z)];
             if (cell == value.Value) return;
             Filled += (value.IsEmpty ? 0 : 1) - (new Block(cell).IsEmpty ? 0 : 1);
-            if (new Block(cell).Type != value.Type) Damaged.Remove((ushort)Index(x, y, z));
+            if (new Block(cell).Type != value.Type)
+            {
+                Damaged.Remove((ushort)Index(x, y, z));
+                Details.Remove((ushort)Index(x, y, z));
+            }
             cell = value.Value;
             Revision++;
         }
@@ -74,6 +81,15 @@ public sealed class BlockChunk
         if (integrity >= 1f) Damaged.Remove((ushort)Index(x, y, z));
         else Damaged[(ushort)Index(x, y, z)] = integrity;
         if (seen) Revision++;
+    }
+
+    internal ushort Detail(int x, int y, int z) => Details.GetValueOrDefault((ushort)Index(x, y, z));
+
+    internal void SetDetail(int x, int y, int z, ushort detail)
+    {
+        if (detail == 0) Details.Remove((ushort)Index(x, y, z));
+        else Details[(ushort)Index(x, y, z)] = detail;
+        Revision++;
     }
 
     private static int Index(int x, int y, int z) => x | z << Bits | y << 2 * Bits;

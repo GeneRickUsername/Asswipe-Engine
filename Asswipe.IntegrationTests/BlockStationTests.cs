@@ -16,6 +16,8 @@ public sealed class BlockStationTests : IClassFixture<BlockRun>
 
     [Fact] public void BreakingAWallOpensItAndTheRoomDrains() { _run.Assert("break"); _run.Assert("drain"); }
 
+    [Fact] public void PeopleBuildAndTakeApartByHand() { _run.Assert("build.up"); _run.Assert("build.down"); _run.Assert("build.ship"); }
+
     [Fact] public void LeavingTheMapRemovesIt() => _run.Assert("leave");
 
     [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");

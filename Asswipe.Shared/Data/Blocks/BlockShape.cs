@@ -19,7 +19,7 @@ public sealed class BlockShape
     /// <summary>Axes (bit 0 = X, 1 = Y, 2 = Z) along which equal neighbours join into one box.</summary>
     public byte JoinAxes { get; private init; }
 
-    public static BlockShape Of(BlockPrototype block, BlockSide facing, bool open)
+    public static BlockShape Of(BlockPrototype block, BlockSide facing, bool open, BlockSkin skin = default)
     {
         open &= block.Door;
         byte sides = 0;
@@ -32,6 +32,20 @@ public sealed class BlockShape
             return new Box(Vector3.Min(a, c), Vector3.Max(a, c), b.Color, b.Collide, b.Visible);
         }).ToArray();
         if (block.Solid && boxes.Length == 0) boxes = [new Box(Vector3.Zero, Vector3.One, block.Color, true, true)];
+
+        // The sheets on a girder. Only a welded one keeps air in.
+        if (block.Covers)
+        {
+            sides |= skin.Welds;
+            for (int s = 0; s < BlockSides.Count; s++)
+            {
+                var side = (BlockSide)s;
+                if (!skin.Covered(side)) continue;
+                Vector3 half = new(0.5f), a = BlockSides.Turn(-half, side) + half, c = BlockSides.Turn(new Vector3(0.5f, block.CoverThickness - 0.5f, 0.5f), side) + half;
+                Vector4 color = skin.Welded(side) ? block.WeldedColor : block.CoverColor;
+                boxes = [.. boxes, new Box(Vector3.Min(a, c), Vector3.Max(a, c), color, true, true)];
+            }
+        }
 
         byte join = 0;
         for (int axis = 0; axis < 3; axis++)

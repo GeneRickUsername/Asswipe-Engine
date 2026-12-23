@@ -12,6 +12,8 @@ public struct BlockChangedMessage : INetworkMessage
     /// <summary>The side it sits against.</summary>
     public byte Facing;
     public bool Open;
+    /// <summary>The sheets on it, or its seams (<see cref="Data.Blocks.BlockGrid.DetailAt"/>).</summary>
+    public ushort Detail;
 
     public void Serialize(NetDataWriter writer)
     {
@@ -22,6 +24,7 @@ public struct BlockChangedMessage : INetworkMessage
         writer.Put(Block ?? string.Empty);
         writer.Put(Facing);
         writer.Put(Open);
+        writer.Put(Detail);
     }
 
     public void Deserialize(NetDataReader reader)
@@ -33,5 +36,6 @@ public struct BlockChangedMessage : INetworkMessage
         Block = reader.GetString();
         Facing = reader.GetByte();
         Open = reader.GetBool();
+        Detail = reader.GetUShort();
     }
 }
