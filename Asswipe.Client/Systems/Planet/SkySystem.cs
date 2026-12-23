@@ -158,12 +158,12 @@ public sealed partial class SkySystem : EntitySystem
             Quaternion.Normalize(_solar.Stars(at, time) * Quaternion.Conjugate(turn)), sunLight, at.Stars, at.Glint);
         if (light == Entity.Null || star < 0) return;
         // The first light is the first star's, the second the second's, and so on.
-        var stars = Seen.Where(s => s.Body.Star).ToList();
+        var burning = Seen.Where(s => s.Body.Star).ToList();
         var lights = SunsBeside(light);
-        for (int i = 0; i < Math.Min(stars.Count, lights.Count); i++)
+        for (int i = 0; i < Math.Min(burning.Count, lights.Count); i++)
         {
             ref var t = ref lights[i].Get<TransformComponent>();
-            t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, -Vector3.Transform(stars[i].Direction, own ? turn : spun));
+            t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, -Vector3.Transform(burning[i].Direction, own ? turn : spun));
             t.WorldMatrix = t.LocalMatrix;
             if (!lights[i].Has<TransformDirtyComponent>()) AddComponent(lights[i], new TransformDirtyComponent());
         }
@@ -178,12 +178,12 @@ public sealed partial class SkySystem : EntitySystem
         {
             if (e != first && light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot) suns.Add(e);
         });
-        suns.Sort((a, b) => Order(a).CompareTo(Order(b)));
+        suns.Sort((a, b) => ListedAt(a).CompareTo(ListedAt(b)));
         suns.Insert(0, first);
         return suns;
     }
 
-    private static int Order(Entity e) => e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
+    private static int ListedAt(Entity e) => e.Has<MapEntityComponent>() ? e.Get<MapEntityComponent>().Uid : int.MaxValue;
 
     private static Silk.NET.Maths.Vector3D<double> Camera => RenderFrameContext.CameraPosition.ToDouble();
 
@@ -194,7 +194,7 @@ public sealed partial class SkySystem : EntitySystem
         for (int slot = _spaces.SlotAt(Camera); sun == Entity.Null && slot >= 0; slot = _ships.Around(slot))
             Core.World.Query(in Lights, (Entity e, ref LightComponent light, ref TransformComponent _) =>
             {
-                if (light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot && (sun == Entity.Null || Order(e) < Order(sun))) sun = e;
+                if (light.LightType == LightType.Directional && _spaces.SlotOf(e) == slot && (sun == Entity.Null || ListedAt(e) < ListedAt(sun))) sun = e;
             });
         return sun;
     }

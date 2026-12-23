@@ -1,0 +1,61 @@
+using Asswipe.Shared.Data.Space;
+using Silk.NET.Maths;
+using Xunit;
+
+namespace Asswipe.IntegrationTests;
+
+/// <summary>What of a satellite can be worked out on paper.</summary>
+public sealed class StampPathTests
+{
+    private const double Mu = 8.829e7;
+
+    [Theory]
+    [InlineData(166.1, 0, 3200, 3200)] // round
+    [InlineData(200, 0, 3200, 8445)] // stretched
+    [InlineData(300, 0, 3200, double.PositiveInfinity)] // leaves
+    public void AnOrbitKnowsHowLowAndHighItGoes(double along, double up, double low, double high)
+    {
+        var (l, h) = new Orbit(new Vector3D<double>(0, 3200, 0), new Vector3D<double>(along, up, 0), Mu, 0).Range;
+        Assert.InRange(l, low - 5, low + 5);
+        if (double.IsInfinity(high)) Assert.Equal(high, h); else Assert.InRange(h, high * 0.99, high * 1.01);
+    }
+
+    [Fact]
+    public void NoSpaceOpensInAPlanet()
+    {
+        var map = new SpaceMap(8000);
+        var middle = new Vector3D<double>(0, -3000, 0);
+        map.Hold(0, middle, 4000);
+        for (int i = 0; i < 20; i++) map.Add(map.Free());
+        foreach (int slot in map.Open.Where(s => s != 0)) Assert.True((map.Middle(slot) - middle).Length > 7999);
+        Assert.Equal(0, map.SlotAt(middle * 2.3));
+        map.LetGo();
+        Assert.Contains(map.Free(), Enumerable.Range(1, 20));
+    }
+}
+
+/// <summary>Runs the stamps scenario once for all its tests.</summary>
+public sealed class StampRun
+{
+    public readonly ScenarioRun Run = new("stamps", ScenarioRun.Timeout(8));
+}
+
+/// <summary>Levels stamped into the Solar map, in the real game.</summary>
+public sealed class StampTests(StampRun fixture) : IClassFixture<StampRun>
+{
+    private readonly ScenarioRun _run = fixture.Run;
+
+    [Fact] public void OnlyWhatIsNearLoads() { _run.Assert("load"); _run.Assert("asleep"); }
+
+    [Fact] public void ALockedLevelBecomesPartOfThePlanet() { _run.Assert("locked"); _run.Assert("ship"); _run.Assert("go.arena"); }
+
+    [Fact] public void AMovingOneGoesRoundThePlanet() { _run.Assert("orbit.loads"); _run.Assert("orbit"); _run.Assert("orbit.floats"); }
+
+    [Fact] public void AMoonOpensWhenSomeoneNeedsIt() { _run.Assert("moon.opens"); _run.Assert("moon"); _run.Assert("spin"); }
+
+    [Fact] public void StampsAreMadeAndRemoved() { _run.Assert("make"); _run.Assert("falls"); _run.Assert("itself"); _run.Assert("remove"); _run.Assert("occupied"); }
+
+    [Fact] public void LeavingCleansEverything() => _run.Assert("reload");
+
+    [Fact] public void ScenarioRanWithoutErrors() => Assert.False(_run.Results.TryGetValue("script", out var r) && !r.Pass, _run.Results.TryGetValue("script", out var s) ? s.Detail : "");
+}

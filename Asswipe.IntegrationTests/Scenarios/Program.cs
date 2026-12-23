@@ -24,6 +24,7 @@ public static class Program
             "animation-editor-weapon" => AnimationEditorWeaponScenarios.Run(),
             "weapon-editor-model" => WeaponEditorModelScenarios.Run(),
             "maps" => MapScenarios.Run(),
+            "stamps" => StampScenarios.Run(),
             "blocks" => BlockScenarios.Run(),
             "breath" => BreathScenarios.Run(),
             "ship" => ShipScenarios.Run(),
@@ -54,7 +55,7 @@ public static class Program
             Console.Error.WriteLine($"unknown scenario '{name}'");
             return 2;
         }
-        using var app = new ScenarioApp();
+        using var app = new ScenarioApp(small: name is "stamps");
         app.InitializeAndRun();
         return Report.Fails == 0 ? 0 : 1;
     }
