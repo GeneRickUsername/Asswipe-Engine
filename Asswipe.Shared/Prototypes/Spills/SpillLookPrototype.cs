@@ -28,6 +28,8 @@ public sealed class SpillLookPrototype : IPrototype
     /// <summary>Widest patch (m), and how much wider than its film each is drawn so that covered cells leave no gaps.</summary>
     public float Widest = 0.8f, Widen = 1.15f;
     public float Roughness = 0.05f, Specular = 0.5f;
+    /// <summary>The same for powder.</summary>
+    public float PowderRoughness = 0.95f, PowderSpecular = 0.1f;
 
     /// <summary>Seconds for a patch to spread most of the way (63%) to its size.</summary>
     public float SpreadTime = 0.6f;

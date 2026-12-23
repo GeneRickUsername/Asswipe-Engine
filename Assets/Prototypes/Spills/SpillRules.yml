@@ -2,10 +2,13 @@
 # fluid lies (filmThickness) and what it leaves behind (dries) is in Body/Fluids.yml.
 #   spread        share of the difference in height that flows to each lower neighbor in one step (at most 0.2)
 #   wallHolds     share of a floor's film that stays on a wall; the rest runs down
+#   powderSlope   powder slides to a neighbor where a heap is steeper than this (degrees)
+#   pileStep      heaps are solid in steps this high (m); pileRise: how fast one grows under someone's feet (m/s)
 #   drySpeed      how fast puddles dry: 400 is about 5 minutes for a film of water in normal dry air
 #   outdoorDamp   how damp the air outside is already (0..1)
 #   warmSeconds   how fast a puddle takes on the temperature of what it lies on
 #   tellShare     clients hear of a puddle again once its volume changed by this share
+#   tellPowder    with powder in it, a change of this many litres is enough
 #   reportReach   how far (m) from a body its blood can land
 #   bodyRefill    litres a second a body can make again: a client can't report more blood than that and what the body held
 - type: spillRules
@@ -19,11 +22,15 @@
   mergeAngle: 30
   mergeDistance: 0.05
   mostFall: 64
+  powderSlope: 35
+  pileStep: 0.1
+  pileRise: 2
   drySpeed: 400
   leastPressure: 1
   outdoorDamp: 0.5
   warmSeconds: 20
   tellSeconds: 0.25
   tellShare: 0.1
+  tellPowder: 10
   reportReach: 12
   bodyRefill: 0.01

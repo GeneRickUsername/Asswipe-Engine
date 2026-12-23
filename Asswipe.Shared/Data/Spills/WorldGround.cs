@@ -24,7 +24,7 @@ public sealed class WorldGround(Func<IWorldQuery?> world, double outsidePressure
     {
         if (_floors.TryGetValue(cell, out var known)) return known;
         var top = cell.Center with { Y = cell.Y + 1f - 1e-3f };
-        return _floors[cell] = world() is { } query && query.RaycastWorld(top, -Vector3.UnitY, 1f + Slack, out var hit) ? Math.Clamp(1f - hit.Distance, 0f, 1f) : null;
+        return _floors[cell] = world() is { } query && query.RaycastUnderPiles(top, -Vector3.UnitY, 1f + Slack, out var hit) ? Math.Clamp(1f - hit.Distance, 0f, 1f) : null;
     }
 
     public bool Open(BlockCell cell, BlockSide side)
@@ -32,6 +32,6 @@ public sealed class WorldGround(Func<IWorldQuery?> world, double outsidePressure
         if (side == BlockSide.Down) return Floor(cell) == null;
         if (_open.TryGetValue((cell, side), out bool known)) return known;
         var from = side == BlockSide.Up ? cell.Center : cell.Center with { Y = MathF.Min(cell.Y + (Floor(cell) ?? 0f) + Knee, cell.Y + 1f) };
-        return _open[(cell, side)] = world()?.RaycastWorld(from, side.Normal(), 1f, out _) != true;
+        return _open[(cell, side)] = world()?.RaycastUnderPiles(from, side.Normal(), 1f, out _) != true;
     }
 }

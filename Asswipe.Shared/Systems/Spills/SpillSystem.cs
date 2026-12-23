@@ -72,6 +72,14 @@ public sealed class SpillSystem : EntitySystem
     {
         normal = normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : Vector3.UnitY;
 
+        // Anywhere on a heap is that heap.
+        foreach (var (grid, map) in All())
+        {
+            Vector3 inside = point - normal * Off;
+            if (grid != Entity.Null) inside = BlockGridSystem.ToGrid(grid.Get<TransformComponent>(), inside);
+            if (map.Heap(inside) is { } heap) return new SpillPlace(map, heap.Cell, new Vector3(inside.X - heap.Cell.X, heap.At.Y, inside.Z - heap.Cell.Z), Vector3.UnitY);
+        }
+
         bool done = false;
         Core.World.Query(in Grids, (Entity e, ref BlockGridComponent g, ref TransformComponent t) =>
         {

@@ -46,6 +46,9 @@ public sealed class FluidPrototype : IPrototype
     /// </summary>
     public float FilmThickness = 0.003f;
 
+    /// <summary>A powder that holds on to walls and ceilings (a crust of blood). Others fall off.</summary>
+    public bool Sticks;
+
     /// <summary>A stomach (or any container with <c>absorbInto</c>) passes this fluid on into the bloodstream.</summary>
     public bool Absorbable;
 

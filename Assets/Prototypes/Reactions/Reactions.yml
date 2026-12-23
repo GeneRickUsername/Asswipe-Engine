@@ -38,3 +38,10 @@
   needs: { DriedBlood: 0.163, Water: 0.848 }
   makes: { DeoxygenatedBlood: 1 }
   rate: 0.9
+
+# It dries back into dust.
+- type: reaction
+  id: DustMakesMud
+  needs: { Dust: 0.5, Water: 0.5 }
+  makes: { Mud: 1 }
+  rate: 0.3

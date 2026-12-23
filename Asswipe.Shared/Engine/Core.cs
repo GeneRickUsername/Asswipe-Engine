@@ -1,4 +1,5 @@
-﻿using Asswipe.Shared.Animation;
+﻿using Asswipe.Shared.Data.Spills;
+using Asswipe.Shared.Animation;
 using Asswipe.Shared.Data.Blocks;
 using Asswipe.Shared.Data.Reactions;
 using Asswipe.Shared.Data.Substances;
@@ -38,6 +39,8 @@ public sealed class Core : EngineClass, IDisposable
     public NetworkEntityRegistry NetworkEntityRegistry { get; }
     public NetworkMessageManager NetworkMessageManager { get; }
     public NetworkDirtyManager NetworkDirtyManager { get; }
+    /// <summary>Heaps of powder that can be stood on.</summary>
+    public PileMap Piles { get; } = new();
 
     private double _elapsedTime;
     private const double PhysicsStartDelay = 10.0;
@@ -63,7 +66,7 @@ public sealed class Core : EngineClass, IDisposable
         NetworkDirtyManager = new NetworkDirtyManager();
         NetworkMessageManager.RegisterAllMessages(typeof(INetworkMessage).Assembly);
         PhysicsContext = new PhysicsContext();
-        WorldQuery = new MapCollisionQuery(World, Blocks);
+        WorldQuery = new MapCollisionQuery(World, Blocks, Piles);
     }
 
     public void Initialize(string prototypesDirectory = "Assets/Prototypes")
