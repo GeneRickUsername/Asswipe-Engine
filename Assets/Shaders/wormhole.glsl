@@ -19,7 +19,7 @@ struct Hole {
     Views views[4]; // around the far mouth, the near side, and the throat: from outside once, from inside from the left and from the right
     vec4 near;      // xyz the near mouth from the camera, w its radius
     vec4 nearFacing, farFacing;
-    vec4 far;       // xyz the far mouth from its views' capture point
+    vec4 far;       // xyz the far mouth from its views' capture point, w how many radii behind the near mouth things are bent in full
     vec4 nearFrom;  // xyz the near mouth from the near side's capture point, w how far under the ball's equator the throat's floor is (radians)
     vec4 forward, right, up; // of the camera, right and up as long as half the picture is wide and high at 1 m; w near and far plane, exposure
     vec4 throat;    // its length, 0 none; 1 when the camera is in it; how far under the ball's equator its floor is, -1 when nobody is in it; how far to the sides of the camera its views are from

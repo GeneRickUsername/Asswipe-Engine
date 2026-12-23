@@ -11,6 +11,7 @@
 #   bend                        how much of a real wormhole's bending of light there is around a mouth. 0 is off
 #   lensFall, lensRadii         how quickly that falls off away from the mouth (a higher number is quicker), and at how many of its
 #                               radii it ends
+#   lensBehind                  how many radii behind a mouth things are bent in full. The ground closer to it is bent less
 #   fadeAfter                   how far around the throat light goes before it fades (radians)
 #   ambient, skyShare           light from all sides on the other side, and how much of its sky is added to it
 #   skyUp, skyLevel, skyDown    the sky there straight up, at the horizon and below it, as parts of the sunlight
@@ -33,6 +34,7 @@
   bend: 1
   lensFall: 1.4
   lensRadii: 8
+  lensBehind: 3
   ambient: [0.05, 0.05, 0.05]
   skyShare: 0.25
   skyUp: [0.06, 0.13, 0.32]

@@ -89,6 +89,9 @@ void Pass(vec3 way, vec3 middle, float radius, float scene) {
     if (past < 1e-4 * away || nears && scene < toward) discard;
     vec4 lens = holes[pc.at.x].lens;
     float much = lens.x * (1.0 - smoothstep(0.5, 1.0, nearest / (radius * lens.z)));
+    // The closer behind the middle something stands, the less it is bent. Else the ground beside the mouth would end in a hard line, with
+    // straight ground before it and bent sky right behind it.
+    if (nears) much *= smoothstep(0.0, 1.0, (scene - toward) / max(radius * holes[pc.at.x].far.w, 1e-4));
     if (much <= 0.0) discard;
     float before = nears ? much * Extra(past / radius, radius / away, radius / nearest) : 0.0, after = much * Extra(past / radius, 0.0, radius / nearest);
     if (before + after < 5e-4) discard;
