@@ -59,7 +59,8 @@ public struct PlanetGravityPoseIntegratorCallbacks : IPoseIntegratorCallbacks
         {
             if (integrationMask[lane] == 0) continue;
             Vector3Wide.ReadSlot(ref position, lane, out var at);
-            Vector3Wide.WriteSlot(GravityAt(at), lane, ref accumulatedAccel);
+            Vector3Wide.ReadSlot(ref velocity.Linear, lane, out var moves);
+            Vector3Wide.WriteSlot(GravityAt(at) + Field.DriftAt(at.ToDouble(), moves), lane, ref accumulatedAccel);
         }
 
         // Apply linear damping and accumulated gravity velocity change (a * dt)

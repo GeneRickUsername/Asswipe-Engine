@@ -1,0 +1,54 @@
+using System.Numerics;
+using Arch.Core.Extensions;
+using Asswipe.Shared.Components.Space;
+using Asswipe.Shared.Data.Gravity;
+using Asswipe.Shared.Engine;
+using Silk.NET.Maths;
+
+namespace Asswipe.Shared.Systems.Space;
+
+/// <summary>
+/// Works out what is felt of places that move: stations that spin, and ships without a deck that pulls. Runs right after
+/// <see cref="ShipSystem"/>.
+/// </summary>
+public sealed class SpinSystem : EntitySystem
+{
+    [Dependency] private SpaceSystem _spaces = default!;
+    [Dependency] private ShipSystem _ships = default!;
+
+    private static readonly QueryDescription Spinning = new QueryDescription().WithAll<SpinComponent>();
+
+    private readonly Dictionary<int, Vector3> _spins = new();
+
+    public override ExecutionPhase Phase => ExecutionPhase.PrePhysics;
+    public override int Order => -194;
+
+    public override void Update(float deltaTime) => Look();
+
+    public void Look()
+    {
+        var map = _spaces.Map;
+        map.Still();
+        _spins.Clear();
+        foreach (int slot in _ships.Slots)
+            // A deck that pulls hides the engines.
+            if (map.Pull(slot) == Vector3.Zero && _ships.MotionOf(slot) is { } motion) map.Move(slot, new TurningFrame(motion.Push, motion.Turning, _ships.Rules.MostFelt));
+        Core.World.Query(in Spinning, (Entity e, ref SpinComponent spin) =>
+        {
+            int slot = _spaces.SlotOf(e);
+            Vector3 rate = spin.TurnsPerMinute * TurningFrame.TurnPerMinute;
+            _spins[slot] = rate;
+            map.Move(slot, new TurningFrame(Vector3.Zero, rate));
+        });
+    }
+
+    /// <summary>How far a place that spins on its own has turned: from its own axes to those of the stars. A ship's turn is in its <see cref="ShipSystem.Between"/>.</summary>
+    public Quaternion TurnOf(int slot)
+    {
+        if (!_spins.TryGetValue(slot, out var spin) || _ships.Around(slot) >= 0) return Quaternion.Identity;
+        float rate = spin.Length();
+        if (rate < 1e-6f) return Quaternion.Identity;
+        double angle = Core.NetworkMessageManager.Clock.Now.TotalSeconds * rate % Math.Tau;
+        return Quaternion.CreateFromAxisAngle(spin / rate, (float)angle);
+    }
+}

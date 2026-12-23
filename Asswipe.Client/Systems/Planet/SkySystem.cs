@@ -28,6 +28,7 @@ public sealed partial class SkySystem : EntitySystem
     [Dependency] private AirSystem _air = default!;
     [Dependency] private SpaceSystem _spaces = default!;
     [Dependency] private ShipSystem _ships = default!;
+    [Dependency] private SpinSystem _spins = default!;
     [Dependency] private SolarSystemSystem _solar = default!;
     [Dependency] private ClientNetworkManager _network = default!;
     [Dependency] private DevConsoleSystem _console = default!;
@@ -131,7 +132,9 @@ public sealed partial class SkySystem : EntitySystem
         while (_solar.PlaceOf(under) == Entity.Null && _ships.Around(under) is >= 0 and var around) under = around;
         var place = _solar.PlaceOf(under);
         if (place == Entity.Null || !_ships.Between(under, slot, out var pose)) return;
-        var turn = pose.TurnFloat;
+        // One that spins stands still for itself, and its sky goes round.
+        var spun = Quaternion.Conjugate(_spins.TurnOf(under));
+        var turn = Quaternion.Normalize(pose.TurnFloat * spun);
         var at = place.Get<SkyPlaceComponent>();
         double time = _solar.TimeOf(at);
         Seen = _solar.Seen(at, time);
@@ -144,7 +147,7 @@ public sealed partial class SkySystem : EntitySystem
             Quaternion.Normalize(_solar.Stars(at, time) * Quaternion.Conjugate(turn)), sunLight, at.Stars, at.Glint);
         if (light == Entity.Null || star < 0) return;
         ref var t = ref light.Get<TransformComponent>();
-        t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, own ? -Vector3.Transform(Seen[star].Direction, turn) : -Seen[star].Direction);
+        t.Rotation = QuaternionExtensions.CreateFromTwoVectors(-Vector3.UnitZ, own ? -Vector3.Transform(Seen[star].Direction, turn) : -Vector3.Transform(Seen[star].Direction, spun));
         t.WorldMatrix = t.LocalMatrix;
         if (!light.Has<TransformDirtyComponent>()) AddComponent(light, new TransformDirtyComponent());
     }

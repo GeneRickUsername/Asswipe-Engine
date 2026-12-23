@@ -1,4 +1,5 @@
 using System.Numerics;
+using Asswipe.Shared.Data.Gravity;
 using Silk.NET.Maths;
 
 namespace Asswipe.Shared.Data.Space;
@@ -22,6 +23,7 @@ public sealed class SpaceMap(double apart)
         select new Vector3D<double>(x, y, z)).ToArray();
 
     private readonly SortedDictionary<int, Vector3> _pulls = new() { [0] = -Vector3.UnitY };
+    private readonly Dictionary<int, TurningFrame> _moving = new();
 
     public static int Most => Lattice.Length;
 
@@ -52,6 +54,17 @@ public sealed class SpaceMap(double apart)
     }
 
     public Vector3 Pull(int slot) => _pulls.GetValueOrDefault(slot, -Vector3.UnitY);
+
+    /// <summary>The gravity (g) somewhere in a space, where no world or machine pulls.</summary>
+    public Vector3 PullAt(int slot, in Vector3D<double> at) => _moving.TryGetValue(slot, out var frame) ? frame.PullAt(at - Middle(slot)) : Pull(slot);
+
+    /// <summary>The push to the side (m/s^2) on something that moves in a space.</summary>
+    public Vector3 Drift(int slot, Vector3 velocity) => _moving.TryGetValue(slot, out var frame) ? frame.Drift(velocity) : Vector3.Zero;
+
+    /// <summary>What is felt of how a space itself moves takes the place of its own gravity.</summary>
+    public void Move(int slot, in TurningFrame frame) => _moving[slot] = frame;
+
+    public void Still() => _moving.Clear();
 
     /// <summary>The space a point is in: of the ones that are open, the one with the nearest middle.</summary>
     public int SlotAt(in Vector3D<double> at)

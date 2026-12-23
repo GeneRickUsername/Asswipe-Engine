@@ -33,15 +33,4 @@ public readonly record struct ShipMotion(Vector3D<double> Position, Quaternion<d
     /// <summary>How fast a point of the ship moves in the space around it.</summary>
     /// <param name="from">The point, from the ship's middle, in its own axes.</param>
     public Vector3D<double> VelocityAt(in Vector3D<double> from) => Velocity + Vector3D.Transform(Vector3D.Cross(Turning.ToDouble(), from), Rotation);
-
-    /// <summary>What the crew feels of the engines (g, in the ship's axes): a pull the other way, and never more than <paramref name="most"/>.</summary>
-    public Vector3 Felt(float most)
-    {
-        Vector3 pull = -Push / Gravity;
-        float strength = pull.Length();
-        return strength > most ? pull * (most / strength) : pull;
-    }
-
-    /// <summary>One g (m/s^2).</summary>
-    public const float Gravity = 9.81f;
 }

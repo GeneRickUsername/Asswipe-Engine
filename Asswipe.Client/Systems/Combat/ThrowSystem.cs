@@ -64,7 +64,7 @@ public sealed class ThrowSystem : EntitySystem
             var p = Projectiles[i];
             var cfg = Config(p.Thrower);
             p.Age += dt;
-            p.Velocity += _gravity.At(p.Position) * (cfg.Gravity * dt);
+            p.Velocity += _gravity.At(p.Position) * (cfg.Gravity * dt) + _gravity.DriftAt(p.Position, p.Velocity) * dt;
             Vector3 step = p.Velocity * dt;
             float len = step.Length();
             if (len < 1e-5f) continue;
