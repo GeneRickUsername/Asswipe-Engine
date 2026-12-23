@@ -4,6 +4,7 @@ using Arch.Core;
 using Arch.Core.Extensions;
 using Asswipe.Client.Graphics.Passes;
 using Asswipe.Client.Systems.Body;
+using Asswipe.Client.Systems.Hands;
 using Asswipe.Client.Systems.Particles;
 using Asswipe.Client.Systems.Spills;
 using Asswipe.Engine;
@@ -15,6 +16,7 @@ using Asswipe.Shared.Components;
 using Asswipe.Shared.Components.AI;
 using Asswipe.Shared.Components.Body;
 using Asswipe.Shared.Components.Combat;
+using Asswipe.Shared.Components.Spills;
 using Asswipe.Shared.EntityEffects;
 using Asswipe.Shared.EntityEffects.Effects;
 using Asswipe.Shared.Prototypes.Body;
@@ -106,9 +108,13 @@ public static class FluidScenarios
         Report.Check("glob.drawn", pass.PuddleCount == map?.Patches.Count && pass.PoolCount == 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
         // A tub's worth in one place stands deep enough to be a pool until it has run out over the floor.
         spills.Pour(spot + new Vector3(2.5f, 0f, 0f), Vector3.UnitY, "Water", 200.0);
-        for (int i = 0; i < 20; i++) { HoldPlayer(); yield return null; }
-        Report.Check("glob.pools", pass.PoolCount > 0, $"{pass.PuddleCount} drawn, {pass.PoolCount} as pools");
+        int pools = 0;
+        for (int i = 0; i < 20; i++) { HoldPlayer(); yield return null; pools = Math.Max(pools, pass.PoolCount); }
+        Report.Check("glob.pools", pools > 0, $"{pass.PuddleCount} drawn, at most {pools} as pools");
         spills.Clear();
+
+        // ------------------------------------------------------------------ a mop in the player's hand
+        foreach (var step in Mopping(p, spot, HoldPlayer)) yield return step;
 
         // ------------------------------------------------------------------ fluid on the skin: B amount, A type, capped
         var damage = Sys<BodyDamageSystem>();
@@ -153,6 +159,50 @@ public static class FluidScenarios
         Report.Check("skin.fills-to-capacity", fuller > 0 && over == 0, $"{fuller} took more, {over} bad");
         Report.Check("skin.overflow-drops", spilledUnits > 0 && damage.Spills > spills0 && maxInFlight > inFlight0, $"{spilledUnits} units, {damage.Spills - spills0} spills, {maxInFlight - inFlight0} drops");
         damage.BloodFlow = true;
+    }
+
+    /// <summary>The player draws a mop over blood on the floor and wrings it into a bucket. Nothing gets lost on the way.</summary>
+    static IEnumerable Mopping(Entity p, Vector3 spot, Action hold)
+    {
+        var spills = Sys<SpillSystem>();
+        var input = Sys<CleaningInputSystem>();
+        var hands = Sys<HandsSystem>();
+        var proto = ScenarioApp.C.PrototypeManager;
+        var mop = proto.SpawnFromPrototype("Mop");
+        var bucket = proto.SpawnFromPrototype("Bucket");
+        bool made = mop.Has<FluidVesselComponent>() && bucket.Has<FluidVesselComponent>() && proto.TryGetEntityPrototype("Broom") != null && proto.TryGetEntityPrototype("Shovel") != null;
+        var hand = HandsSystem.Active(p);
+        if (HandsSystem.Held(hand) is var had && had != Entity.Null) hands.LetGo(p, had);
+        mop.Get<TransformComponent>().Position = (spot + new Vector3(0.4f, 0.1f, 0.2f)).ToDouble();
+        bool held = made && Sys<HandReachSystem>().Grab(p, mop);
+        for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { hold(); yield return null; }
+        held &= HandsSystem.Held(HandsSystem.Active(p)) == mop;
+        Report.Check("clean.held", held, $"made {made}, held {held}");
+        if (!held) yield break;
+
+        Vector3 at = spot + new Vector3(0.8f, 0f, 0.3f);
+        spills.Pour(at, Vector3.UnitY, ParticleSystem.VenousBlood, 1.0);
+        for (int i = 0; i < 10; i++) { hold(); yield return null; }
+        bool worked = false;
+        for (float t = 0f; t < 4f; t += ScenarioApp.LastDelta)
+        {
+            hold();
+            var eye = at + new Vector3(0.3f * MathF.Sin(t * 5f), 3f, 0.3f * MathF.Cos(t * 3f));
+            worked |= input.Draw(p, eye.ToDouble(), -Vector3.UnitY, ScenarioApp.LastDelta);
+            yield return null;
+        }
+        double inMop = mop.Get<FluidVesselComponent>().Total, left = spills.All().Sum(m => m.Map.Total);
+        Report.Check("clean.mop", worked && inMop > 0.5 && inMop + left is > 0.95 and <= 1.0001, $"drew {worked}, {inMop:0.000} L in the mop, {left:0.000} L on the floor");
+
+        bucket.Get<TransformComponent>().Position = (spot + new Vector3(0.5f, 0.15f, 0.2f)).ToDouble();
+        bool reached = Sys<HandReachSystem>().Interact(p, bucket);
+        for (int i = 0; i < 240 && HandReachSystem.Busy(p); i++) { hold(); yield return null; }
+        double inBucket = bucket.Get<FluidVesselComponent>().Total;
+        Report.Check("clean.wring", reached && mop.Get<FluidVesselComponent>().Total < 1e-6 && Math.Abs(inBucket - inMop) < 1e-6, $"reached {reached}, {inBucket:0.000} L in the bucket");
+        hands.LetGo(p, mop);
+        ScenarioApp.C.World.Destroy(mop);
+        ScenarioApp.C.World.Destroy(bucket);
+        spills.Clear();
     }
 
     /// <summary>

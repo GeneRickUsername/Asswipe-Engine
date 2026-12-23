@@ -31,3 +31,10 @@
   - type: Burn
     damage: 12
     pain: 40
+
+# Water makes a crust of dried blood wet again, so a wet mop can lift it.
+- type: reaction
+  id: DriedBloodWets
+  needs: { DriedBlood: 0.163, Water: 0.848 }
+  makes: { DeoxygenatedBlood: 1 }
+  rate: 0.9

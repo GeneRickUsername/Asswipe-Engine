@@ -64,6 +64,12 @@ public sealed class SpillSystem : EntitySystem
         if (!(litres > 0.0) || !double.IsFinite(litres) || Proto.TryIndex<FluidPrototype>(fluid) is not { State: not SubstanceState.Gas }) return null;
         var mix = new GasMix(Core.Substances);
         mix.Add(fluid, litres);
+        return Place(point, normal) is { } to ? to.Map.Add(to.Cell, to.At, to.Normal, mix) : null;
+    }
+
+    /// <summary>The surface at a world point: on a block grid if there is one, else in the open world. Null inside a block.</summary>
+    public SpillPlace? Place(Vector3 point, Vector3 normal)
+    {
         normal = normal.LengthSquared() > 1e-6f ? Vector3.Normalize(normal) : Vector3.UnitY;
 
         bool done = false;
@@ -84,11 +90,11 @@ public sealed class SpillSystem : EntitySystem
         if (done)
         {
             var (cell, at, up) = _pouring;
-            return MapOf(_scratch[0]).Add(cell, at, up, mix);
+            return new SpillPlace(MapOf(_scratch[0]), cell, at, up);
         }
         var into = BlockCell.At(point + normal * Off);
         Open ??= new SpillMap(new WorldGround(() => Core.WorldQuery, OpenPressure()), Core.Substances, Rules, Fluid);
-        return Open.Add(into, point - into.Corner, normal, mix);
+        return new SpillPlace(Open, into, point - into.Corner, normal);
     }
 
     private (BlockCell Cell, Vector3 At, Vector3 Normal) _pouring;

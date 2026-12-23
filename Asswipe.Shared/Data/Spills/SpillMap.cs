@@ -47,6 +47,21 @@ public sealed class SpillMap
         return sum;
     }
 
+    /// <summary>Litres in it that are not liquid.</summary>
+    public double Powder(SpillPatch patch) => patch.Holds.Total - Liquid(patch);
+
+    /// <summary>Litres of all that is in it that lie on a square metre.</summary>
+    public double Thickness(SpillPatch patch)
+    {
+        double all = 0.0, film = 0.0;
+        foreach (var (id, litres) in patch.Holds.Litres)
+        {
+            all += litres;
+            film += litres * (_kinds(id)?.FilmThickness ?? new FluidPrototype().FilmThickness);
+        }
+        return all > 0.0 ? film / all * LitresPerCell : 0.0;
+    }
+
     /// <summary>Litres of its liquids that a square metre of floor holds as a film.</summary>
     public double Film(SpillPatch patch)
     {
@@ -255,11 +270,16 @@ public sealed class SpillMap
     }
 
     /// <summary>Takes litres of liquid out, of each kind in proportion. Powder stays.</summary>
-    public GasMix TakeLiquid(SpillPatch patch, double litres)
+    public GasMix TakeLiquid(SpillPatch patch, double litres) => Take(patch, litres, Liquid(patch), liquid: true);
+
+    /// <summary>Takes litres of powder out, of each kind in proportion. Liquid stays.</summary>
+    public GasMix TakePowder(SpillPatch patch, double litres) => Take(patch, litres, Powder(patch), liquid: false);
+
+    private GasMix Take(SpillPatch patch, double litres, double all, bool liquid)
     {
         var taken = new GasMix(_substances, patch.Holds.Temperature);
-        double share = Liquid(patch) is > 0.0 and var all ? Math.Min(1.0, litres / all) : 0.0;
-        foreach (string id in patch.Holds.Litres.Keys.Where(IsLiquid).ToArray())
+        double share = all > 0.0 ? Math.Min(1.0, litres / all) : 0.0;
+        foreach (string id in patch.Holds.Litres.Keys.Where(id => IsLiquid(id) == liquid).ToArray())
             taken.Add(id, -patch.Holds.Add(id, share >= 1.0 ? double.NegativeInfinity : -patch.Holds[id] * share));
         return taken;
     }
